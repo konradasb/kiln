@@ -84,6 +84,11 @@ leaves it paused.
   guest, because Linux does not support a longer gap there
   ([decision 0116](decisions/0116-aarch64-restore.md)). The [guest agent](guest-agent.md) then
   corrects the wall clock. In a guest without the agent, `hwclock --hctosys` does the same.
+- **The guest reports the time since the snapshot as stolen time** (`st` in `top`) on x86-64. This
+  prevents an overflow in the scheduler of Linux
+  ([decision 0210](decisions/0210-stolen-time-after-a-pause.md)). If the kernel of the guest does
+  not support stolen time (`CONFIG_PARAVIRT_TIME_ACCOUNTING`), use `--clock continue` for snapshots
+  that are older than a day.
 - **The guest is told that it is a copy.** Linux reseeds its random number generator if it has
   `CONFIG_VMGENID`. Programs can detect the restore through `/dev/vmclock0`, where the disruption
   marker and the generation counter change. Until the guest has handled this, in its first moments,

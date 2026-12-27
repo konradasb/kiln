@@ -10,7 +10,8 @@
 
 use std::time::Duration;
 
-use kiln_hypervisor::{ClockReading, HypervisorError, VcpuClock, Vm, counter_frequency};
+use kiln_hypervisor::{ClockReading, HypervisorError, VcpuClock, VcpuState, Vm, counter_frequency};
+use kiln_memory::GuestMemory;
 use kiln_spec::SavedClock;
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +41,7 @@ pub(in crate::machine) struct StoppedClocks {
     /// The saved values.
     pub(in crate::machine) saved: SavedClocks,
     /// The time of the clocks after the restore.
-    pub(in crate::machine) mode: SavedClock,
+    mode: SavedClock,
 }
 
 impl SavedClocks {
@@ -98,6 +99,7 @@ pub(in crate::machine) fn end_pause(
     vm: &dyn Vm,
     vcpus: PausedVcpus,
     paused: Duration,
+    _memory: &GuestMemory,
 ) -> Result<PausedVcpus, MachineError> {
     if paused <= LONGEST_JUMP {
         return Ok(vcpus);
@@ -132,11 +134,21 @@ fn change(clocks: Vec<VcpuClock>, change: impl Fn(u64) -> u64) -> Vec<VcpuClock>
 }
 
 impl StoppedClocks {
+    /// Returns the clocks of a guest. The states of the vCPUs have no effect.
+    pub(in crate::machine) fn new(
+        saved: SavedClocks,
+        mode: SavedClock,
+        _states: &[VcpuState],
+    ) -> Self {
+        Self { saved, mode }
+    }
+
     /// Starts the clocks. The returned vCPUs must run immediately.
     pub(in crate::machine) fn start(
         &self,
         vm: &dyn Vm,
         vcpus: PausedVcpus,
+        _memory: &GuestMemory,
     ) -> Result<PausedVcpus, MachineError> {
         let now = vm.clock()?;
         let passed = match self.mode {

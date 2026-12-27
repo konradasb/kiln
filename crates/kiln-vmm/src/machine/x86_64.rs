@@ -10,6 +10,7 @@ mod extended_registers;
 mod firmware;
 mod platform_devices;
 mod processors;
+mod stolen_time;
 
 pub(super) use kiln_cpu::HostProcessor;
 pub(crate) use kiln_cpu::ProcessorDescription;

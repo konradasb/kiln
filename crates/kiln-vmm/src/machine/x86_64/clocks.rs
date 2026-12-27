@@ -5,11 +5,13 @@
 
 use std::time::Duration;
 
-use kiln_hypervisor::{ClockReading, VcpuClock, Vm};
+use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState, Vm};
+use kiln_memory::GuestMemory;
 use kiln_spec::SavedClock;
 use serde::{Deserialize, Serialize};
 
 use super::GuestProcessors;
+use super::stolen_time::{self, StolenTimeRecords};
 use crate::PausedVcpus;
 use crate::machine::MachineError;
 
@@ -25,6 +27,10 @@ pub(in crate::machine) struct SavedClocks {
     pub(super) tsc_khz: u32,
     /// The clocks of the vCPUs, by index.
     vcpus: Vec<VcpuClock>,
+    /// The length of the pause before the save, in nanoseconds, if it was long. The clocks include
+    /// this time, but the guest has not been notified of it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paused_ns: Option<u64>,
 }
 
 /// The clocks of a guest that has not run since it was saved.
@@ -33,30 +39,34 @@ pub(in crate::machine) struct StoppedClocks {
     /// The saved values.
     pub(in crate::machine) saved: SavedClocks,
     /// The time of the clocks after the restore.
-    pub(in crate::machine) mode: SavedClock,
+    mode: SavedClock,
+    /// The records in the guest memory for the time that the guest has missed.
+    records: StolenTimeRecords,
 }
 
 impl SavedClocks {
-    /// Returns the values for the clocks of the vCPUs, read together with the clock of the VM. The
-    /// length of the pause has no effect.
+    /// Returns the values for the clocks of the vCPUs, read together with the clock of the VM after a
+    /// pause of this length.
     pub(in crate::machine) fn new(
         at: &ClockReading,
         processors: &GuestProcessors,
         vcpus: Vec<VcpuClock>,
-        _paused: Duration,
+        paused: Duration,
     ) -> Self {
-        Self::with_frequency(at, processors.tsc_khz, vcpus)
+        Self {
+            paused_ns: (paused >= stolen_time::SHORTEST).then(|| nanoseconds(paused)),
+            ..Self::with_frequency(at, processors.tsc_khz, vcpus)
+        }
     }
 
     /// Returns the values for vCPUs with this TSC frequency.
     fn with_frequency(at: &ClockReading, tsc_khz: u32, vcpus: Vec<VcpuClock>) -> Self {
-        // The value was read as a `u64`. The limit of a `u64` is more than five centuries.
-        let nanoseconds = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
         Self {
             guest_ns: nanoseconds(at.guest),
             wall_ns: nanoseconds(at.wall),
             tsc_khz,
             vcpus,
+            paused_ns: None,
         }
     }
 
@@ -92,25 +102,47 @@ impl SavedClocks {
     }
 }
 
-/// Ends a pause. KVM notifies the guest of it, so the clocks need no change.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the function for aarch64 can fail, and has the same signature"
-)]
+/// Returns the nanoseconds in this time. The limit of a `u64` is more than five centuries.
+fn nanoseconds(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Ends a pause of this length. The clocks continued during the pause, so they need no change. The
+/// guest learns the length of a long pause.
 pub(in crate::machine) fn end_pause(
-    _vm: &dyn Vm,
+    vm: &dyn Vm,
     vcpus: PausedVcpus,
-    _paused: Duration,
+    paused: Duration,
+    memory: &GuestMemory,
 ) -> Result<PausedVcpus, MachineError> {
+    if paused >= stolen_time::SHORTEST {
+        let (states, _) = vcpus.states(vm.clock()?)?;
+        StolenTimeRecords::of(&states).add(memory, paused);
+    }
     Ok(vcpus)
 }
 
 impl StoppedClocks {
-    /// Starts the clocks. The returned vCPUs must run immediately.
+    /// Returns the clocks of vCPUs with these states.
+    pub(in crate::machine) fn new(
+        saved: SavedClocks,
+        mode: SavedClock,
+        states: &[VcpuState],
+    ) -> Self {
+        Self {
+            saved,
+            mode,
+            records: StolenTimeRecords::of(states),
+        }
+    }
+
+    /// Starts the clocks, and informs the guest of the time that it has missed. The returned vCPUs
+    /// must run immediately.
     pub(in crate::machine) fn start(
         &self,
         vm: &dyn Vm,
         vcpus: PausedVcpus,
+        memory: &GuestMemory,
     ) -> Result<PausedVcpus, MachineError> {
         let since = match self.mode {
             SavedClock::CatchUp => Some(Duration::from_nanos(self.saved.wall_ns)),
@@ -118,6 +150,10 @@ impl StoppedClocks {
         };
         vm.set_clock(Duration::from_nanos(self.saved.guest_ns), since)?;
         let now = vm.clock()?;
+        let paused = Duration::from_nanos(self.saved.paused_ns.unwrap_or(0));
+        let saved = Duration::from_nanos(self.saved.guest_ns);
+        let missed = now.guest.saturating_sub(saved).saturating_add(paused);
+        self.records.add(memory, missed);
         Ok(vcpus.set_clocks(self.saved.vcpus_at(now.guest), now)?)
     }
 }

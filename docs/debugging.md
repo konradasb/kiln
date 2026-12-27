@@ -118,7 +118,7 @@ this:
 was paused before. The same happens if GDB crashes or the connection is lost. `kill` ends the VM.
 
 The events `paused` and `resumed` mark the start and the end of a session, not each breakpoint.
-Clocks of the guest stop while it is stopped, as with `kiln pause`.
+The clocks of the guest continue while it is stopped, as with `kiln pause`.
 
 ## LLDB
 

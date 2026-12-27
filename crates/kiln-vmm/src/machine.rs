@@ -266,9 +266,14 @@ impl PausedMachine {
         let mut vcpus = match self.parts.stopped_clocks.take() {
             Some(clocks) => {
                 self.parts.board.notify_of_identity();
-                clocks.start(&*self.parts.board.vm, self.vcpus)?
+                clocks.start(&*self.parts.board.vm, self.vcpus, self.parts.board.memory())?
             }
-            None => end_pause(&*self.parts.board.vm, self.vcpus, self.parts.pause_length())?,
+            None => end_pause(
+                &*self.parts.board.vm,
+                self.vcpus,
+                self.parts.pause_length(),
+                self.parts.board.memory(),
+            )?,
         };
         if self.parts.paused_at.take().is_some() {
             self.parts.io_devices.end_pause();

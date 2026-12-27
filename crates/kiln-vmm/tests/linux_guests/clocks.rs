@@ -168,6 +168,84 @@ fn no_time_passes_for_a_guest_whose_clock_continues() {
     check_after_a_month("same-time", "", SavedClock::Continue, 0.0);
 }
 
+/// The scheduler of Linux can overflow if a task appears to have run for more than a day while a task
+/// with the highest priority waits. The guest then crashes.
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[ignore = "needs a lab host"]
+fn a_busy_guest_continues_after_a_month() {
+    let socket = ScratchFile::new("busy-month");
+    let running = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
+    let mut running = running.resume().unwrap();
+    let tasks = [
+        "while :; do :; done",
+        "busybox renice -n -20 -p $$; while :; do busybox usleep 2000; done",
+    ];
+    for task in tasks.iter().cycle().take(6) {
+        ask(
+            socket.path(),
+            &format!("({task}) </dev/null >/dev/null 2>&1 &"),
+        );
+    }
+    ask(socket.path(), "busybox dmesg -c >/dev/null");
+    let mut uptime = times(socket.path()).0;
+    // The tasks that run at the time of a snapshot depend on chance.
+    for _ in 0..5 {
+        let (mut state, memory) = save(running.pause().unwrap());
+        make_old(&mut state);
+        let restored = restore(&state, memory, SavedClock::CatchUp).unwrap();
+        running = restored.wake().resume().unwrap();
+        thread::sleep(Duration::from_millis(200));
+        let now = times(socket.path()).0;
+        assert!(now - uptime >= MONTH.as_secs_f64(), "{now}");
+        uptime = now;
+    }
+    let log = ask(socket.path(), "busybox dmesg");
+    for trouble in ["Oops", "BUG", "WARNING", "lockup", "stall"] {
+        assert!(!log.contains(trouble), "{log}");
+    }
+    let stolen = stolen_seconds(socket.path());
+    assert!(stolen >= 5.0 * MONTH.as_secs_f64(), "{stolen}");
+}
+
+/// Returns the time during which the host did not run the first vCPU, according to the guest.
+#[cfg(target_arch = "x86_64")]
+fn stolen_seconds(socket: &Path) -> f64 {
+    let line = ask(socket, "busybox grep '^cpu0 ' /proc/stat");
+    // The guest reports hundredths of a second.
+    line.split_whitespace()
+        .nth(8)
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        / 100.0
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_learns_the_length_of_a_pause() {
+    let socket = ScratchFile::new("stolen");
+    let running = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
+    let running = running.resume().unwrap();
+    assert!(stolen_seconds(socket.path()) < 1.0);
+    let paused = running.pause().unwrap();
+    thread::sleep(Duration::from_millis(1500));
+    let running = paused.resume().unwrap();
+    let stolen = stolen_seconds(socket.path());
+    assert!((1.5..3.0).contains(&stolen), "{stolen}");
+
+    // The state after a pause contains its length, so a restored guest learns it too.
+    let paused = running.pause().unwrap();
+    thread::sleep(Duration::from_millis(1500));
+    let (state, memory) = save(paused);
+    let restored = restore(&state, memory, SavedClock::Continue).unwrap();
+    let running = restored.wake().resume().unwrap();
+    let stolen = stolen_seconds(socket.path());
+    assert!((3.0..6.0).contains(&stolen), "{stolen}");
+    drop(running);
+}
+
 /// Returns the clock of the VM and the TSC of each vCPU in a state.
 #[cfg(target_arch = "x86_64")]
 fn clocks(state: &Value) -> (u64, Vec<u64>) {

@@ -201,7 +201,8 @@ impl RestingMachine {
         board.complete_vm()?;
         // The vCPU threads set the states in parallel with the creation of the devices.
         let (new_vcpus, processors) = GuestProcessors::create_again(&mut board, &vcpus, &clocks)?;
-        let states = vcpus.into_iter().map(|vcpu| vcpu.state).collect();
+        let states: Vec<_> = vcpus.into_iter().map(|vcpu| vcpu.state).collect();
+        let stopped_clocks = StoppedClocks::new(clocks, clock, &states);
         let vcpus = new_vcpu_threads(&spec, None, new_vcpus, &board, sender.clone())?
             .start()?
             .restore(states)?;
@@ -228,10 +229,7 @@ impl RestingMachine {
             parts: Parts {
                 spec,
                 processors,
-                stopped_clocks: Some(StoppedClocks {
-                    saved: clocks,
-                    mode: clock,
-                }),
+                stopped_clocks: Some(stopped_clocks),
                 paused_at: None,
                 events,
                 sender,
