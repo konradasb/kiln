@@ -1,0 +1,36 @@
+[package]
+name = "kiln-boot"
+description = "Kernel, initramfs and firmware loader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-hypervisor.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+kiln-compressed-kernel.workspace = true
+kiln-device-tree.workspace = true
+kiln-efi.workspace = true
+
+[dev-dependencies]
+kiln-lab-files.workspace = true
+proptest.workspace = true
+
+[target.'cfg(target_arch = "aarch64")'.dev-dependencies]
+kiln-bus.workspace = true
+kiln-compressed-kernel = { workspace = true, features = ["files"] }
+
+[target.'cfg(target_arch = "x86_64")'.dev-dependencies]
+kiln-cpu.workspace = true
+
+[lints]
+workspace = true

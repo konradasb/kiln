@@ -1,0 +1,12 @@
+{
+  "name": "kiln-vmm-reference",
+  "description": "Writes the reference documentation of the package kiln-vmm",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-markdown": "4.14.1",
+    "typescript": "5.9.3"
+  }
+}

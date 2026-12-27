@@ -1,0 +1,137 @@
+//! API server, which handles all connections on the thread of the caller.
+
+use std::io::{self, ErrorKind};
+use std::os::unix::net::UnixListener;
+use std::path::Path;
+
+use kiln_unix_socket::{ListenError, SocketPath, listen};
+use rustix::event::{PollFd, PollFlags};
+
+use crate::connection::{Connection, Liveness};
+use crate::routes;
+use crate::upgraded_connection::Line;
+use crate::{Version, VmService};
+
+/// The maximum number of connections. Further clients wait until a connection ends.
+const MAX_CONNECTIONS: usize = 64;
+
+/// A server for the API on a Unix socket, which is removed on drop.
+#[derive(Debug)]
+pub struct Server {
+    /// The listening socket.
+    listener: UnixListener,
+    /// The path of the socket file, if the server has to remove it.
+    _path: Option<SocketPath>,
+    /// The open connections.
+    connections: Vec<Connection>,
+    /// The version document of this process.
+    version: Version,
+}
+
+impl Server {
+    /// Creates the socket, which only the user of this process can connect to. A stale socket of a
+    /// killed process is replaced. `version` is the document that clients receive about this
+    /// process.
+    ///
+    /// # Errors
+    ///
+    /// Fails if another process is listening on the socket, or the socket cannot be created.
+    pub fn bind(path: &Path, version: Version) -> Result<Self, ListenError> {
+        let (listener, path) = listen(path)?;
+        Ok(Self {
+            listener,
+            _path: Some(path),
+            connections: Vec::new(),
+            version,
+        })
+    }
+
+    /// Serves on an existing listening socket, whose creator also removes it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the socket cannot be configured.
+    pub fn with_listener(listener: UnixListener, version: Version) -> io::Result<Self> {
+        // Most programming languages create blocking sockets.
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            listener,
+            _path: None,
+            connections: Vec::new(),
+            version,
+        })
+    }
+
+    /// Returns the files to poll and their events. When one of them is ready, call
+    /// [`Server::serve`].
+    pub fn files(&self) -> impl Iterator<Item = PollFd<'_>> {
+        let has_room = self.connections.len() < MAX_CONNECTIONS;
+        let listener = has_room.then(|| PollFd::new(&self.listener, PollFlags::IN));
+        let connections = self.connections.iter();
+        let connections =
+            connections.map(|connection| PollFd::new(&connection.stream, connection.awaited()));
+        listener.into_iter().chain(connections)
+    }
+
+    /// Handles all pending requests without blocking.
+    pub fn serve(&mut self, service: &mut dyn VmService) {
+        self.connections.retain_mut(|connection| {
+            let answer = &mut |request: &_, line: Line<'_>| {
+                routes::answer(service, &self.version, request, line)
+            };
+            connection.advance(answer) == Liveness::Open
+        });
+        self.accept(service);
+        // A snapshot may have completed during these requests.
+        self.connections.retain_mut(|connection| {
+            if !connection.awaits_snapshot() {
+                return true;
+            }
+            if connection.answer_about_snapshot(service) == Liveness::Over {
+                return false;
+            }
+            let answer = &mut |request: &_, line: Line<'_>| {
+                routes::answer(service, &self.version, request, line)
+            };
+            connection.advance(answer) == Liveness::Open
+        });
+        // The requests may have caused events, so the events are sent last.
+        self.connections
+            .retain_mut(|connection| connection.send_events(service) == Liveness::Open);
+    }
+
+    /// Returns whether a response is outstanding.
+    #[must_use]
+    pub fn has_output(&self) -> bool {
+        self.connections.iter().any(Connection::has_answer)
+    }
+
+    /// Accepts new connections, up to the maximum number. The request of a client usually arrives
+    /// with its connection, so it is answered before the next client is accepted.
+    fn accept(&mut self, service: &mut dyn VmService) {
+        while self.connections.len() < MAX_CONNECTIONS {
+            let client = self.listener.accept();
+            match client.and_then(|(stream, _)| Connection::new(stream)) {
+                Ok(mut connection) => {
+                    let answer = &mut |request: &_, line: Line<'_>| {
+                        routes::answer(service, &self.version, request, line)
+                    };
+                    if connection.advance(answer) == Liveness::Open {
+                        self.connections.push(connection);
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+                Err(error) => {
+                    // The process has probably reached its limit of open files. Disconnected
+                    // clients can connect again.
+                    log::warn!("cannot accept a connection: {error}");
+                    self.connections.clear();
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

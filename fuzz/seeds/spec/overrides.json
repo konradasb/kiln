@@ -1,0 +1,1 @@
+{"name":"x","boot":{"kernel":"/k","initramfs":"/i"},"io":{"workers":2},"disks":{"a":{"path":"/c"},"b":{"path":"d"}},"networks":{"n":{"backend":"tap","tap":"u"}},"vsock":{"socket":"/w","host_ports":{"80":"/h"}},"serial":{"output":"file","path":"/s","keep":"1MiB"},"lifecycle":{"on_stop":"exit","on_reboot":"restart"}}

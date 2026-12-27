@@ -1,0 +1,26 @@
+[package]
+name = "kiln-message-socket"
+description = "Connections for JSON messages and open files to programs on the same host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The listening side, for tests and examples.
+listener = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-unix-socket.workspace = true
+rustix = { workspace = true, features = ["event", "net"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

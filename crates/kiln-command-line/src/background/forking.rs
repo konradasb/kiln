@@ -1,0 +1,262 @@
+//! Forks of background VMs.
+//!
+//! The confined process of a VM cannot open files, so this module creates the resources of a child:
+//! its directory, its networks and its overlays. It also computes the contents of the `vm.json`
+//! files from the recorded spec of the parent. The responses of the processes are not trusted for
+//! this. A compromised process could otherwise name arbitrary files, which Kiln would open at the
+//! next start of the VM.
+
+mod child_networks;
+mod new_child;
+mod new_overlays;
+
+use std::collections::BTreeMap;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+
+use kiln_api::{CreateForks, ForkedChild, Vm, VmState};
+use kiln_error_codes::ErrorCode;
+use kiln_sdk::fork_files::OverlayNames;
+use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
+use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
+
+use super::open_file_limit::raise_open_file_limit;
+use super::{BackgroundVm, PATIENCE, last_words};
+use crate::failure::Failure;
+use crate::runtime_directory::{Claim, RuntimeDirectory};
+use child_networks::check_networks;
+use new_child::NewVm;
+use new_overlays::NewOverlays;
+
+pub(crate) use child_networks::ChildNetworks;
+
+/// The options of a fork.
+#[derive(Debug)]
+pub(crate) struct ForkOptions {
+    /// The names of the children.
+    pub(crate) names: ChildNames,
+    /// Whether the children run or stay paused.
+    pub(crate) start: bool,
+    /// The directory for temporary overlays of the children, if requested.
+    pub(crate) temporary_overlays: Option<PathBuf>,
+    /// The tap devices or the published ports of the children, by the ID of the network card.
+    pub(crate) networks: BTreeMap<String, ChildNetworks>,
+}
+
+/// The names of the children of a VM.
+#[derive(Debug)]
+pub(crate) enum ChildNames {
+    /// These names.
+    Given(Vec<String>),
+    /// The name of the parent with a number, for this number of children.
+    Numbered(NonZeroU32),
+}
+
+impl BackgroundVm {
+    /// Forks the VM. Returns the name of each child, or the reason for its failure.
+    pub(crate) fn fork(
+        &self,
+        options: &ForkOptions,
+    ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        let mut recorded = self.recorded()?;
+        let size = children_at_once(&recorded.spec)?;
+        raise_open_file_limit();
+        let claims = self.claim_children(&options.names)?;
+        check_networks(&options.networks, &recorded.spec, claims.len())?;
+        // All children continue from the same moment, even if several requests are necessary.
+        let has_to_pause = claims.len() > size && self.vm()?.state == VmState::Running;
+        if has_to_pause {
+            self.client.pause()?;
+        }
+        let forked = self.fork_in_turns(claims, size, options, &mut recorded);
+        if has_to_pause {
+            self.client.resume()?;
+        }
+        forked
+    }
+
+    /// Forks the VM in as many requests as necessary.
+    fn fork_in_turns(
+        &self,
+        claims: Vec<Claim>,
+        size: usize,
+        options: &ForkOptions,
+        recorded: &mut Vm,
+    ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        let mut names = OverlayNames::default();
+        let mut claims = claims.into_iter().enumerate().peekable();
+        let mut outcomes = Vec::new();
+        while claims.peek().is_some() {
+            let turn: Vec<_> = claims.by_ref().take(size).collect();
+            match self.fork_once(turn, options, recorded, &mut names) {
+                Ok(children) => outcomes.extend(children),
+                // The user must learn of the children from earlier requests.
+                Err(failure) if !outcomes.is_empty() => {
+                    outcomes.push(Err(failure));
+                    break;
+                }
+                Err(failure) => return Err(failure),
+            }
+        }
+        Ok(outcomes)
+    }
+
+    /// Creates the resources of the children, forks the VM, and records the result.
+    fn fork_once(
+        &self,
+        claims: Vec<(usize, Claim)>,
+        options: &ForkOptions,
+        recorded: &mut Vm,
+        names: &mut OverlayNames,
+    ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        let mut own = NewOverlays::default();
+        let mut request = CreateForks {
+            children: Vec::new(),
+            disks: own.create(&recorded.spec, None, names)?,
+            start: options.start,
+        };
+        let mut children = Vec::new();
+        for (index, claim) in claims {
+            let (child, sent) = NewVm::prepare(claim, index, &recorded.spec, options, names)?;
+            children.push(child);
+            request.children.push(sent);
+        }
+        // A restored guest may have to load all its memory first.
+        let forked = self
+            .client
+            .patient()
+            .fork_with_files(self.directory.name(), request);
+        // The VM may have new overlays even after a failed fork.
+        let now = match &forked {
+            Ok(forks) => Some(forks.vm.spec.clone()),
+            Err(_) => self.vm().ok().map(|vm| vm.spec),
+        };
+        if own.settle(&mut recorded.spec, now.as_ref()) {
+            self.directory.write_vm(recorded)?;
+        }
+        match forked {
+            Ok(forks) => Ok(children
+                .into_iter()
+                .zip(forks.children)
+                .map(|(child, forked)| finish(child, forked, &recorded.spec))
+                .collect()),
+            Err(error) => {
+                children.into_iter().for_each(NewVm::abandon);
+                Err(self.client.failure(error))
+            }
+        }
+    }
+
+    /// Creates the directories of the children.
+    fn claim_children(&self, names: &ChildNames) -> Result<Vec<Claim>, Failure> {
+        let directories = RuntimeDirectory::of_user();
+        match names {
+            ChildNames::Given(names) => {
+                let mut claims = Vec::new();
+                for name in names {
+                    kiln_spec::check_name(name)?;
+                    claims.push(directories.vm(name).claim()?);
+                }
+                Ok(claims)
+            }
+            ChildNames::Numbered(count) => {
+                let mut claims = Vec::new();
+                let mut numbers = 1_u32..;
+                while claims.len() < usize::try_from(count.get()).unwrap_or(usize::MAX) {
+                    let number = numbers.next().unwrap_or(u32::MAX);
+                    let name = format!("{}-{number}", self.directory.name());
+                    kiln_spec::check_name(&name)?;
+                    match directories.vm(&name).claim() {
+                        Ok(claim) => claims.push(claim),
+                        Err(failure) if failure.code == ErrorCode::NameTaken => {}
+                        Err(failure) => return Err(failure),
+                    }
+                }
+                Ok(claims)
+            }
+        }
+    }
+}
+
+/// Records a child once it responds, and returns its name. All resources of an unresponsive child
+/// are removed.
+fn finish(child: NewVm, forked: ForkedChild, parent: &VmSpec) -> Result<String, Failure> {
+    let process = match forked {
+        ForkedChild {
+            process: Some(process),
+            ..
+        } => process,
+        ForkedChild { name, problem, .. } => {
+            child.abandon();
+            let problem = problem.map(|problem| ClientError::Problem(Box::new(problem)));
+            return Err(
+                problem.map_or_else(|| not_started(&name, "no process was created"), Into::into)
+            );
+        }
+    };
+    let vm = child.vm();
+    let answer = vm.client.vm(PATIENCE);
+    let recorded = match answer {
+        Ok(answer) => child.write_down(&answer, process, parent),
+        Err(ClientError::Interrupted(_) | ClientError::NotConnected { .. }) => {
+            let reason = last_words(&vm.directory.kiln_log());
+            Err(not_started(vm.directory.name(), &reason))
+        }
+        Err(error) => Err(error.into()),
+    };
+    match recorded {
+        Ok(()) => Ok(child.keep()),
+        Err(failure) => {
+            child.abandon();
+            Err(failure)
+        }
+    }
+}
+
+/// Returns the failure of a child that did not start.
+fn not_started(name: &str, reason: &str) -> Failure {
+    Failure {
+        code: ErrorCode::ProcessNotStarted,
+        detail: format!("cannot create the child `{name}`: {reason}"),
+        fix: None,
+    }
+}
+
+/// Returns the maximum number of children for one request, with all their files.
+///
+/// # Errors
+///
+/// Fails if the files of a single child exceed the limit of a request.
+fn children_at_once(spec: &VmSpec) -> Result<usize, Failure> {
+    // Each overlay requires two descriptors.
+    let overlays = 2 * spec.disks.iter().filter(|disk| disk.has_overlay()).count();
+    let networks = spec.networks.iter().map(descriptors_of).sum::<usize>();
+    // The API socket and the three standard files.
+    let of_child = 4 + networks + usize::from(spec.vsock.is_some()) + overlays;
+    match MAX_PASSED_FILES.saturating_sub(overlays) / of_child {
+        0 => Err(Failure {
+            code: ErrorCode::InvalidValue,
+            detail: format!(
+                "cannot fork the VM: a request for one child requires {} open files, and can contain \
+                 {MAX_PASSED_FILES}",
+                of_child + overlays
+            ),
+            fix: Some("create the VM with fewer `queues` for its network cards".to_owned()),
+        }),
+        count => Ok(count),
+    }
+}
+
+/// Returns the number of descriptors for the network of a child's network card.
+fn descriptors_of(card: &NetworkSpec) -> usize {
+    let queues = usize::try_from(card.queues).unwrap_or(usize::MAX);
+    match card.backend {
+        NetworkBackend::Tap => queues,
+        // The netlink socket that owns the packet filter rules.
+        NetworkBackend::Automatic => queues.saturating_add(1),
+        NetworkBackend::User => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests;

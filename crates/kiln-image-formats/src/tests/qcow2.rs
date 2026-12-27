@@ -1,0 +1,403 @@
+//! Tests of qcow2 images.
+
+use kiln_units::ByteSize;
+
+use super::*;
+use crate::writer::{Cluster, Qcow2Settings, Qcow2Writer};
+use crate::{BlockError, ImageOutline, Place, Unsupported};
+
+/// The size of a cluster in most tests.
+const CLUSTER: usize = 1 << 16;
+
+/// Returns an image with these settings and clusters.
+fn image(settings: Qcow2Settings, clusters: &[(u64, Cluster<'_>)]) -> File {
+    let file = new_file();
+    let mut writer = Qcow2Writer::new(&file, None, settings);
+    for (index, cluster) in clusters {
+        writer.write(*index, *cluster).unwrap();
+    }
+    writer.finish().unwrap();
+    file
+}
+
+/// Returns settings with the defaults for a disk with `count` clusters.
+fn disk(count: u64) -> Qcow2Settings {
+    Qcow2Settings {
+        size: count << 16,
+        ..Qcow2Settings::default()
+    }
+}
+
+/// Returns the settings of an image with a backing file.
+fn on_backing(count: u64, name: &str, format: &str) -> Qcow2Settings {
+    Qcow2Settings {
+        backing: Some((name.to_owned(), format.to_owned())),
+        ..disk(count)
+    }
+}
+
+/// Returns the error of an image whose bytes at `position` are replaced.
+fn error_with(settings: Qcow2Settings, position: u64, bytes: &[u8]) -> FormatError {
+    let data = pattern(1, CLUSTER);
+    let file = image(settings, &[(0, Cluster::Data(&data))]);
+    file.write_all_at(bytes, position).unwrap();
+    read_map(ImageFormat::Qcow2, &file, &[]).unwrap_err()
+}
+
+/// Returns the message of an error for an image without other files.
+fn message(file: &File) -> String {
+    let error = read_map(ImageFormat::Qcow2, file, &[]).unwrap_err();
+    error.to_string()
+}
+
+#[test]
+fn every_kind_of_cluster_is_read() {
+    let (data, compressed) = (pattern(1, CLUSTER), pattern(2, CLUSTER));
+    for uses_zstd in [false, true] {
+        let settings = Qcow2Settings {
+            uses_zstd,
+            ..disk(5)
+        };
+        let clusters = [
+            (3, Cluster::Data(&data)),
+            (0, Cluster::Compressed(&compressed)),
+            (1, Cluster::Zeros),
+        ];
+        let file = image(settings, &clusters);
+        let zeros = vec![0; CLUSTER];
+        let expected = [&compressed, &zeros, &zeros, &data, &zeros].map(Vec::as_slice);
+        assert!(content_of(ImageFormat::Qcow2, &file, &[]) == expected.concat());
+    }
+}
+
+#[test]
+fn a_preallocated_cluster_with_zeros_has_no_data() {
+    let file = image(disk(1), &[(0, Cluster::Data(&pattern(1, CLUSTER)))]);
+    // The entry contains the position of the cluster, and the flag for zeros.
+    let level_2 = 2 << 16;
+    file.write_all_at(&0x1_0001_u64.to_be_bytes(), level_2)
+        .unwrap();
+    assert!(content_of(ImageFormat::Qcow2, &file, &[]) == vec![0; CLUSTER]);
+}
+
+#[test]
+fn adjacent_clusters_share_an_extent() {
+    let data = pattern(1, CLUSTER);
+    let clusters: Vec<_> = (0..100)
+        .map(|index| (index, Cluster::Data(&data)))
+        .collect();
+    let map = read_map(ImageFormat::Qcow2, &image(disk(100), &clusters), &[]).unwrap();
+    assert_eq!(map.extent_count(), 1);
+    assert!(!map.has_blocks());
+    let run = map.run(130..200);
+    assert_eq!(run.end, 200);
+    let position = (1 << 16) + 130 * 512;
+    assert_eq!(run.place, Place::File { file: 0, position });
+}
+
+#[test]
+fn missing_clusters_are_in_the_backing_file() {
+    let (one, two) = (pattern(1, CLUSTER), pattern(2, CLUSTER));
+    // The raw file is smaller than the disk above it, and its end is within a sector.
+    let raw = file_with(&pattern(3, 2 * CLUSTER + 700));
+    let middle = image(
+        on_backing(3, "base.img", "raw"),
+        &[(0, Cluster::Compressed(&one))],
+    );
+    let top = image(
+        on_backing(4, "../some/where/middle", "qcow2"),
+        &[(1, Cluster::Data(&two))],
+    );
+    let files = [("/images/base.img", &raw), ("middle", &middle)];
+    let mut expected = [
+        one,
+        two,
+        pattern(3, 2 * CLUSTER + 700).split_off(2 * CLUSTER),
+    ]
+    .concat();
+    expected.resize(4 * CLUSTER, 0);
+    assert!(content_of(ImageFormat::Qcow2, &top, &files) == expected);
+}
+
+#[test]
+fn zero_clusters_hide_the_backing_file() {
+    let raw = file_with(&pattern(3, 2 * CLUSTER));
+    let top = image(on_backing(2, "raw", "raw"), &[(0, Cluster::Zeros)]);
+    let content = content_of(ImageFormat::Qcow2, &top, &[("raw", &raw)]);
+    assert!(content[..CLUSTER].iter().all(|byte| *byte == 0));
+    assert!(content[CLUSTER..] == pattern(3, 2 * CLUSTER)[CLUSTER..]);
+}
+
+#[test]
+fn a_backing_file_can_be_larger_than_the_disk() {
+    let below = pattern(3, 5 * CLUSTER);
+    let clusters: Vec<_> = below.chunks(CLUSTER).map(Cluster::Compressed).collect();
+    let clusters: Vec<_> = (0..).zip(clusters).collect();
+    let backing = image(disk(5), &clusters);
+    // The disk ends within a compressed cluster.
+    let settings = Qcow2Settings {
+        size: (1 << 16) + 1024,
+        ..on_backing(0, "below", "qcow2")
+    };
+    let content = content_of(
+        ImageFormat::Qcow2,
+        &image(settings, &[]),
+        &[("below", &backing)],
+    );
+    assert!(content == below[..CLUSTER + 1024]);
+}
+
+#[test]
+fn only_named_files_are_used() {
+    let raw = file_with(&pattern(3, CLUSTER));
+    let secret = image(on_backing(1, "/etc/shadow", "raw"), &[]);
+    let error = read_map(ImageFormat::Qcow2, &secret, &[]).unwrap_err();
+    assert!(matches!(error, FormatError::NotNamed { .. }), "{error}");
+    assert!(error.to_string().contains("`referenced_files`"), "{error}");
+    let error = read_map(ImageFormat::Qcow2, &secret, &[("base", &raw)]).unwrap_err();
+    assert!(matches!(error, FormatError::NotNamed { .. }), "{error}");
+    // A file that the image does not need is probably a mistake.
+    let files = [("shadow", &raw), ("base", &raw)];
+    let error = read_map(ImageFormat::Qcow2, &secret, &files).unwrap_err();
+    assert!(
+        matches!(error, FormatError::NotReferenced { .. }),
+        "{error}"
+    );
+    let files = [("a/shadow", &raw), ("b/shadow", &raw)];
+    let error = read_map(ImageFormat::Qcow2, &secret, &files).unwrap_err();
+    assert!(matches!(error, FormatError::SameName { .. }), "{error}");
+}
+
+#[test]
+fn a_chain_cannot_contain_a_file_twice() {
+    let own = image(on_backing(1, "own", "qcow2"), &[]);
+    let error = read_map(ImageFormat::Qcow2, &own, &[("own", &own)]).unwrap_err();
+    let FormatError::InReferencedFile { name, source } = &error else {
+        panic!("{error}");
+    };
+    assert_eq!(name, "own");
+    assert!(
+        matches!(**source, FormatError::ReferencedTwice { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_format_of_a_backing_file_is_not_guessed() {
+    let mut settings = on_backing(1, "base", "raw");
+    let named = |settings| message(&image(settings, &[]));
+    settings.backing = Some(("base".to_owned(), "vmdk".to_owned()));
+    assert!(named(settings).contains("only `raw` and `qcow2`"));
+    // The type of the extension is replaced by an unknown one.
+    let file = image(on_backing(1, "base", "raw"), &[]);
+    file.write_all_at(&[1, 2, 3, 4], 112).unwrap();
+    assert!(message(&file).contains("qemu-img rebase"));
+}
+
+#[test]
+fn clusters_can_be_in_another_file() {
+    let (image, data) = (new_file(), new_file());
+    let settings = Qcow2Settings {
+        data_file: Some("disk.data".to_owned()),
+        ..disk(3)
+    };
+    let mut writer = Qcow2Writer::new(&image, Some(&data), settings);
+    let (one, two) = (pattern(1, CLUSTER), pattern(2, CLUSTER));
+    // The first cluster of the data file has the position 0.
+    writer.write(2, Cluster::Data(&one)).unwrap();
+    writer.write(0, Cluster::Data(&two)).unwrap();
+    writer.finish().unwrap();
+    let content = content_of(ImageFormat::Qcow2, &image, &[("disk.data", &data)]);
+    assert!(content == [two, vec![0; CLUSTER], one].concat());
+    let outline = ImageOutline::read(ImageFormat::Qcow2, &image).unwrap();
+    assert_eq!(outline.references, ["disk.data"]);
+    assert_eq!(outline.size, ByteSize::from_kib(192));
+    assert_eq!(outline.cluster_size, Some(ByteSize::from_kib(64)));
+}
+
+#[test]
+fn subclusters_have_their_own_locations() {
+    let below = file_with(&pattern(3, CLUSTER));
+    let own = pattern(1, CLUSTER);
+    let settings = Qcow2Settings {
+        has_subclusters: true,
+        ..on_backing(1, "below", "raw")
+    };
+    let cluster = Cluster::Divided {
+        content: &own,
+        allocated: 0b0110,
+        zeros: 0b1000,
+    };
+    let image = image(settings, &[(0, cluster)]);
+    let mut expected = pattern(3, CLUSTER);
+    expected[2048..6144].copy_from_slice(&own[2048..6144]);
+    expected[6144..8192].fill(0);
+    assert!(content_of(ImageFormat::Qcow2, &image, &[("below", &below)]) == expected);
+}
+
+#[test]
+fn a_file_can_end_within_its_last_cluster() {
+    let data = pattern(1, CLUSTER);
+    // The tables are before the clusters, as in images of QEMU.
+    let mut settings = disk(1);
+    settings.cluster_bits = 16;
+    let file = image(settings, &[(0, Cluster::Data(&data))]);
+    let position: u64 = 4 << 16;
+    file.write_all_at(&position.to_be_bytes(), 2 << 16).unwrap();
+    file.set_len(position + 1000).unwrap();
+    file.write_all_at(&data[..1000], position).unwrap();
+    let mut expected = data[..1000].to_vec();
+    expected.resize(CLUSTER, 0);
+    assert!(content_of(ImageFormat::Qcow2, &file, &[]) == expected);
+    // A whole cluster beyond the end indicates a truncated file.
+    file.set_len(position).unwrap();
+    assert!(message(&file).contains("truncated"));
+}
+
+#[test]
+fn unsupported_features_are_named() {
+    let bits = |bits: u64| error_with(disk(1), 72, &bits.to_be_bytes()).to_string();
+    assert!(bits(1).contains("qemu-img check -r all"));
+    assert!(bits(2).contains("marked as corrupt"));
+    assert!(bits(1 << 5).contains("unknown features (bits 0x20)"));
+    let encryption = error_with(disk(1), 32, &2_u32.to_be_bytes());
+    assert!(matches!(
+        encryption,
+        FormatError::Unsupported(Unsupported::Encryption)
+    ));
+    let version = error_with(disk(1), 4, &4_u32.to_be_bytes()).to_string();
+    assert!(version.contains("version 4"), "{version}");
+    let zstd = Qcow2Settings {
+        uses_zstd: true,
+        ..disk(1)
+    };
+    let method = error_with(zstd, 104, &[2]).to_string();
+    assert!(method.contains("compression method 2"), "{method}");
+}
+
+#[test]
+fn another_format_is_an_error() {
+    let raw = file_with(&pattern(1, CLUSTER));
+    assert_eq!(message(&raw), "the file is not a qcow2 image");
+    assert_eq!(message(&new_file()), "the file is not a qcow2 image");
+    assert_eq!(ImageFormat::suggested_by(&raw), None);
+    let qcow2 = image(disk(1), &[]);
+    assert_eq!(ImageFormat::suggested_by(&qcow2), Some(ImageFormat::Qcow2));
+}
+
+#[test]
+fn invalid_headers_are_refused() {
+    let invalid = |position, bytes: &[u8]| {
+        let error = error_with(disk(1), position, bytes);
+        assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    };
+    // The cluster size.
+    invalid(20, &8_u32.to_be_bytes());
+    invalid(20, &22_u32.to_be_bytes());
+    // The size of the disk.
+    invalid(24, &1000_u64.to_be_bytes());
+    // A level 1 table that is smaller than the disk, or not aligned.
+    invalid(36, &0_u32.to_be_bytes());
+    invalid(40, &0x1_0001_u64.to_be_bytes());
+    // The size of the header.
+    invalid(100, &96_u32.to_be_bytes());
+    invalid(100, &0x2_0000_u32.to_be_bytes());
+    // A compression method without the feature.
+    invalid(104, &[1]);
+    // An extension that is longer than the cluster.
+    invalid(112, &[1, 1, 1, 1, 0xff, 0xff, 0xff, 0xff]);
+    // The name of the backing file.
+    invalid(8, &[0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0xff]);
+    invalid(8, &[0xff; 12]);
+}
+
+#[test]
+fn invalid_tables_are_refused() {
+    // The image consists of the header, the cluster, the level 2 table and the level 1 table.
+    let (level_2, level_1) = (2 << 16, 3 << 16);
+    let error = |position, entry: u64| error_with(disk(1), position, &entry.to_be_bytes());
+    for (position, entry) in [
+        (level_1, 0x2_0001),
+        (level_1, 0x2_0200),
+        (level_2, 0x1_0002),
+        (level_2, 0x1_0200),
+        (level_2, 1 << 60),
+    ] {
+        let error = error(position, entry);
+        assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    }
+    for (position, entry) in [
+        (level_1, 0x00ff_ffff_ffff_0000),
+        (level_1, 0x4_0000),
+        (level_2, 0x00ff_ffff_ffff_0000),
+        (level_2, 0x4_0000),
+        (level_2, 0x7fff_ffff_ffff_ffff),
+    ] {
+        let error = error(position, entry);
+        assert!(matches!(error, FormatError::BeyondEnd { .. }), "{error}");
+    }
+    // Version 2 has no clusters with zeros.
+    let old = Qcow2Settings {
+        version: 2,
+        ..disk(1)
+    };
+    let error = error_with(old, level_2, &1_u64.to_be_bytes());
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+}
+
+#[test]
+fn a_level_1_table_cannot_repeat_tables_without_a_limit() {
+    // Each of 2 million entries names the same level 2 table.
+    let settings = Qcow2Settings {
+        size: 1 << 50,
+        ..Qcow2Settings::default()
+    };
+    let file = image(settings, &[(0, Cluster::Zeros)]);
+    let entries = (2_u64 << 16 >> 1).to_be_bytes().repeat(1 << 21);
+    file.write_all_at(&entries, 2 << 16).unwrap();
+    let error = read_map(ImageFormat::Qcow2, &file, &[]).unwrap_err();
+    assert!(matches!(error, FormatError::TooLarge), "{error}");
+}
+
+#[test]
+fn a_damaged_compressed_cluster_is_an_error() {
+    let data = pattern(1, CLUSTER);
+    for uses_zstd in [false, true] {
+        let settings = Qcow2Settings {
+            uses_zstd,
+            ..disk(1)
+        };
+        let file = image(settings, &[(0, Cluster::Compressed(&data))]);
+        let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+        file.write_all_at(&[0xff; 600], 1 << 16).unwrap();
+        let error = converted(&map, &file, &[]).unwrap_err();
+        let is_invalid = matches!(
+            error,
+            ConversionError::Block(BlockError::Invalid { sector: 0 })
+        );
+        assert!(is_invalid, "{error}");
+    }
+}
+
+#[test]
+fn a_compressed_cluster_must_have_the_size_of_a_cluster() {
+    let short = pattern(1, CLUSTER - 512);
+    for uses_zstd in [false, true] {
+        let settings = Qcow2Settings {
+            uses_zstd,
+            ..disk(1)
+        };
+        let file = image(settings, &[(0, Cluster::Compressed(&short))]);
+        let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+        converted(&map, &file, &[]).unwrap_err();
+    }
+}
+
+#[test]
+fn a_conversion_can_be_interrupted() {
+    let data = pattern(1, CLUSTER);
+    let file = image(disk(1), &[(0, Cluster::Data(&data))]);
+    let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+    let error = convert_to_raw(&map, &[&file], &new_file(), || false).unwrap_err();
+    assert!(matches!(error, ConversionError::Interrupted));
+}

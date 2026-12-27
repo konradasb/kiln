@@ -1,0 +1,31 @@
+[package]
+name = "kiln-pci"
+description = "PCI bus: configuration space, BARs and MSI-X"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Memory that is shown to no guest, for tests that use no KVM.
+shown-memory = []
+
+[dependencies]
+kiln-bus.workspace = true
+kiln-hypervisor.workspace = true
+kiln-interrupts.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+
+[dev-dependencies]
+kiln-interrupts = { workspace = true, features = ["recording"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

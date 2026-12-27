@@ -1,0 +1,20 @@
+[package]
+name = "kiln-devices"
+description = "Platform devices: serial port, real-time clocks, power button, power control, i8042, pvpanic and the hotplug of PCI devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-units.workspace = true
+kiln-bus.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,143 @@
+/* The end of the main page: the links, and a field of dots from which the wordmark grows. */
+
+.closing {
+  --pitch: calc((100vw - 2 * var(--gutter)) / 47);
+
+  position: relative;
+  isolation: isolate;
+  margin-top: clamp(72px, 9vw, 128px);
+  padding: 52px var(--gutter) 0;
+  overflow: hidden;
+}
+
+/* The field. Its dots are on the grid of the word, and so pale that text on them stays readable. The
+   edge of the page goes through the middle of the last row. */
+.closing::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    radial-gradient(circle, var(--line) calc(var(--pitch) * 0.07), transparent 0) center bottom
+    calc(var(--pitch) * -0.5) / var(--pitch) var(--pitch);
+  mask: linear-gradient(transparent, black 60%);
+  content: "";
+}
+
+.closing .heading {
+  align-items: baseline;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 16px 48px;
+  margin-bottom: 24px;
+}
+
+.directory {
+  display: grid;
+  grid-template-columns: repeat(8, auto);
+  gap: 28px 24px;
+  justify-content: space-between;
+  font-size: 0.97rem;
+}
+
+.directory .long {
+  grid-column: span 2;
+}
+
+.directory .long ul {
+  columns: 2;
+  column-gap: 32px;
+}
+
+.directory h3 {
+  margin-bottom: 4px;
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+
+.directory ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.directory li {
+  break-inside: avoid;
+}
+
+.directory li a {
+  display: inline-block;
+  padding: 2px 0;
+  color: var(--ink-soft);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.directory li a:hover {
+  color: var(--on-orange);
+}
+
+/* The first rows of the word are behind the text. */
+.wordmark {
+  position: relative;
+}
+
+.wordmark :is(svg, canvas) {
+  position: relative;
+  z-index: -1;
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--columns) / var(--rows);
+  margin-top: calc(var(--pitch) * var(--behind) * -1);
+}
+
+.wordmark path {
+  fill: none;
+  /* The colour is opaque, because the field is behind the dots. */
+  stroke: color-mix(in srgb, var(--orange) var(--strength), var(--paper));
+  stroke-linecap: round;
+}
+
+.wordmark.live svg {
+  display: none;
+}
+
+.wordmark p {
+  max-width: none;
+  margin: 24px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  text-align: right;
+}
+
+@media (width < 1200px) {
+  .directory {
+    display: block;
+    columns: 4 160px;
+    column-gap: 24px;
+  }
+
+  .directory > div {
+    margin-bottom: 24px;
+    break-inside: avoid;
+  }
+
+  .directory .long ul {
+    columns: auto;
+  }
+}
+
+@media (width < 900px) {
+  .closing .heading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wordmark p {
+    text-align: left;
+  }
+}
+
+@media (width < 620px) {
+  .directory {
+    columns: 2 140px;
+  }
+}

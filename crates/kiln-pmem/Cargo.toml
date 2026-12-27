@@ -1,0 +1,25 @@
+[package]
+name = "kiln-pmem"
+description = "virtio-pmem device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-event-loop.workspace = true
+kiln-image.workspace = true
+kiln-memory.workspace = true
+kiln-rate-limit.workspace = true
+kiln-units.workspace = true
+kiln-virtio.workspace = true
+log.workspace = true
+vmm-sys-util.workspace = true
+
+[dev-dependencies]
+kiln-virtio = { workspace = true, features = ["driver"] }
+
+[lints]
+workspace = true

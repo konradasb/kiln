@@ -1,0 +1,9 @@
+{
+  "destination": "root@lab.example.com",
+  "architecture": "x86_64",
+  "processors": "1-3",
+  "shared": {
+    "memory_limit": "20G",
+    "services": ["ssh"]
+  }
+}

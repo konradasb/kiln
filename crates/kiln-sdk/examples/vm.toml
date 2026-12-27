@@ -1,0 +1,12 @@
+# The VM of the example. The program fills in the paths.
+name = "example"
+
+[memory]
+size = "256MiB"
+
+[boot]
+kernel = "vmlinux"
+
+[[disks]]
+path = "rootfs.ext4"
+read_only = true

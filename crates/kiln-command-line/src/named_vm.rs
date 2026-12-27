@@ -1,0 +1,135 @@
+//! The VM that a command refers to, on this or another host.
+
+use std::io::ErrorKind;
+use std::time::Duration;
+
+use kiln_api::{Vm, VmState};
+use kiln_error_codes::ErrorCode;
+use kiln_sdk::{Error as ClientError, GuestAgent};
+use kiln_spec::descriptor_in;
+
+use crate::background::BackgroundVm;
+use crate::failure::Failure;
+use crate::remote_vm;
+use crate::vm_client::VmClient;
+
+/// The time limit for each check whether a remote VM has stopped.
+const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The VM that a command refers to.
+#[derive(Debug)]
+pub(crate) enum NamedVm {
+    /// A VM in the runtime directory.
+    Background(BackgroundVm),
+    /// A VM on another host.
+    Remote(VmClient),
+}
+
+impl NamedVm {
+    /// Returns the VM for a name, a unique prefix of a name, or a URL.
+    pub(crate) fn find(vm: &str) -> Result<Self, Failure> {
+        match remote_vm::address_in(vm) {
+            Some(address) => remote_vm::connect(vm, address).map(Self::Remote),
+            None => BackgroundVm::named(vm).map(Self::Background),
+        }
+    }
+
+    /// Returns the client, for requests that are identical in both cases.
+    pub(crate) fn client(&self) -> &VmClient {
+        match self {
+            Self::Background(vm) => vm.client(),
+            Self::Remote(client) => client,
+        }
+    }
+
+    /// Returns the name or URL of the VM for messages.
+    pub(crate) fn label(&self) -> &str {
+        self.client().label()
+    }
+
+    /// Returns the current state of the VM.
+    pub(crate) fn vm(&self) -> Result<Vm, Failure> {
+        match self {
+            Self::Background(vm) => vm.vm(),
+            Self::Remote(client) => client.describe(),
+        }
+    }
+
+    /// Returns the metrics of the VM in the Prometheus text format.
+    pub(crate) fn metrics(&self) -> Result<String, Failure> {
+        match self {
+            Self::Background(vm) => vm.metrics(),
+            Self::Remote(client) => client.metrics(),
+        }
+    }
+
+    /// Returns the client of the guest agent. `wait` is the time limit of each request.
+    pub(crate) fn agent(&self, wait: Duration) -> Result<GuestAgent, Failure> {
+        let (label, vm) = (self.label(), self.vm()?);
+        let start = match vm.state {
+            VmState::Running => None,
+            VmState::Paused => Some(("is paused", "resume")),
+            VmState::Created => Some(("has not been started", "start")),
+            VmState::Stopped => Some(("has stopped", "start")),
+        };
+        if let Some((state, command)) = start {
+            return Err(Failure {
+                code: ErrorCode::StateNotAllowed,
+                detail: format!("`{label}` {state}, but the command requires a running guest"),
+                fix: Some(format!("run `kiln {command} {label}` first")),
+            });
+        }
+        let vsock = vm.spec.vsock.ok_or_else(|| Failure {
+            code: ErrorCode::AgentNotReached,
+            detail: format!("`{label}` has no vsock device, which the guest agent requires"),
+            fix: Some("create the VM with `--vsock cid=3`".to_owned()),
+        })?;
+        let socket = vsock.socket.filter(|path| descriptor_in(path).is_none());
+        let agent = match (self, socket) {
+            // An older process of a VM can lack vsock connections over the API.
+            (Self::Background(_), Some(socket)) => GuestAgent::new(&socket),
+            _ => self.client().agent(),
+        };
+        Ok(agent.with_timeout(wait))
+    }
+
+    /// Returns whether the process of the VM is still waiting for it.
+    pub(crate) fn is_waiting(&self) -> bool {
+        match self {
+            Self::Background(vm) => vm.is_waiting(),
+            Self::Remote(_) => false,
+        }
+    }
+
+    /// Starts the VM. A stopped background VM starts again in a new process.
+    pub(crate) fn start(&self) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.start(),
+            Self::Remote(client) => client.start(),
+        }
+    }
+
+    /// Returns whether the VM has stopped or no longer exists.
+    pub(crate) fn has_stopped(&self) -> bool {
+        match self {
+            Self::Background(vm) => vm.has_stopped(),
+            Self::Remote(client) => match client.vm(LOOK_TIMEOUT) {
+                Ok(vm) => vm.state == VmState::Stopped,
+                // `kiln expose` ends with the VM process. Other errors do not show the state of the
+                // VM, which may still be running.
+                Err(ClientError::HostNotReached { source, .. }) => {
+                    source.kind() == ErrorKind::ConnectionRefused
+                }
+                Err(_) => false,
+            },
+        }
+    }
+
+    /// Kills the VM and removes its files on this host.
+    pub(crate) fn remove(&self) -> Result<(), Failure> {
+        match self {
+            Self::Background(vm) => vm.remove(),
+            Self::Remote(client) => client.delete(),
+        }
+    }
+}

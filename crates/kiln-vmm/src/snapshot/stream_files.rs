@@ -1,0 +1,145 @@
+//! The output and the input for snapshot streams.
+//!
+//! The client chooses the open file, which may be in blocking or non-blocking mode. A blocking
+//! write to a pipe without a reader would never return, and the VM could never resume. The output
+//! is therefore in non-blocking mode during the write, and Kiln waits with `poll`.
+
+use std::fs::File;
+use std::io::{self, Read, Write};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{OFlags, fcntl_getfl};
+use rustix::io::{Errno, ioctl_fionbio};
+
+/// The interval at which a blocked output checks for a cancellation. The VM has already resumed at
+/// that time, so the interval only delays the next request to the thread.
+const CHECK_INTERVAL: Timespec = Timespec {
+    tv_sec: 0,
+    tv_nsec: 50_000_000,
+};
+
+/// An output that fails after the cancellation of the snapshot.
+pub(super) struct StreamOutput<'job, F> {
+    /// The open file.
+    file: &'job File,
+    /// Whether the client passed the file in blocking mode.
+    was_blocking: bool,
+    /// Returns whether the snapshot is still wanted.
+    is_wanted: F,
+}
+
+impl<'job, F: Fn() -> bool> StreamOutput<'job, F> {
+    /// Puts the file into non-blocking mode. The mode belongs to the open file description, which
+    /// other processes may share, so it is restored on drop.
+    pub(super) fn new(file: &'job File, is_wanted: F) -> io::Result<Self> {
+        let was_blocking = !fcntl_getfl(file)?.contains(OFlags::NONBLOCK);
+        if was_blocking {
+            ioctl_fionbio(file, true)?;
+        }
+        Ok(Self {
+            file,
+            was_blocking,
+            is_wanted,
+        })
+    }
+
+    /// Waits until the file accepts more data.
+    fn wait(&self) -> io::Result<()> {
+        loop {
+            if !(self.is_wanted)() {
+                return Err(io::Error::other("the snapshot was cancelled"));
+            }
+            let mut files = [PollFd::new(self.file, PollFlags::OUT)];
+            match poll(&mut files, Some(&CHECK_INTERVAL)) {
+                Ok(0) | Err(Errno::INTR) => {}
+                // The next write reports an error of the file.
+                Ok(_) => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+impl<F: Fn() -> bool> Write for StreamOutput<'_, F> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        loop {
+            match self.file.write(data) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => self.wait()?,
+                result => return result,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<F> Drop for StreamOutput<'_, F> {
+    fn drop(&mut self) {
+        if self.was_blocking {
+            // This error does not affect the result of the snapshot.
+            let _ = ioctl_fionbio(self.file, false);
+        }
+    }
+}
+
+/// An input that waits for data in blocking and non-blocking mode.
+#[derive(Debug)]
+pub(super) struct StreamInput(pub(super) File);
+
+impl Read for StreamInput {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.0.read(data) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                result => return result,
+            }
+            let mut files = [PollFd::new(&self.0, PollFlags::IN)];
+            match poll(&mut files, None) {
+                Ok(_) | Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::pipe;
+    use std::os::fd::OwnedFd;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn a_cancellation_ends_a_blocked_write() {
+        let (_reader, writer) = pipe().unwrap();
+        let file = File::from(OwnedFd::from(writer));
+        let mut output = StreamOutput::new(&file, || false).unwrap();
+        // Without a reader, the write fills the pipe and then waits.
+        output.write_all(&vec![1; 4 << 20]).unwrap_err();
+        assert!(fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
+        drop(output);
+        assert!(!fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
+    }
+
+    #[test]
+    fn a_non_blocking_pipe_transfers_all_data() {
+        let (reader, writer) = pipe().unwrap();
+        ioctl_fionbio(&reader, true).unwrap();
+        let sent = vec![7; 3 << 20];
+        let received = thread::scope(|scope| {
+            scope.spawn(|| {
+                let file = File::from(OwnedFd::from(writer));
+                let mut output = StreamOutput::new(&file, || true).unwrap();
+                output.write_all(&sent).unwrap();
+            });
+            let mut received = Vec::new();
+            let mut input = StreamInput(File::from(OwnedFd::from(reader)));
+            input.read_to_end(&mut received).unwrap();
+            received
+        });
+        assert!(received == sent);
+    }
+}

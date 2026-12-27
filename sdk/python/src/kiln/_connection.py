@@ -1,0 +1,211 @@
+"""Connections to Kiln and to guests, with a deadline for the whole operation."""
+
+import contextlib
+import errno
+import http.client
+import io
+import socket
+import time
+from collections.abc import Mapping, Sequence
+from typing import TypeVar
+
+from ._documents import from_json
+from ._models import Problem
+from ._remote import RemoteHost
+from .errors import (
+    ConnectionLostError,
+    InvalidResponseError,
+    NotConnectedError,
+    ProblemError,
+)
+
+T = TypeVar("T")
+
+MAX_RESPONSE_SIZE = 16 << 20
+"""The maximum size of a response. A guest may have compromised the process that sends it."""
+
+MAX_PASSED_FILES = 253
+"""The maximum number of open files in a request."""
+
+_BUSY_INTERVAL = 0.001
+
+
+class Deadline:
+    """The end of an optional time limit."""
+
+    def __init__(self, timeout: float | None) -> None:
+        self._end = None if timeout is None else time.monotonic() + timeout
+
+    def remaining(self) -> float | None:
+        """Returns the remaining seconds. Raises TimeoutError if there are none."""
+        if self._end is None:
+            return None
+        remaining = self._end - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("the time limit was exceeded")
+        return remaining
+
+    def sleep(self, seconds: float) -> None:
+        """Sleeps, but at most for the remaining time."""
+        remaining = self.remaining()
+        time.sleep(seconds if remaining is None else min(seconds, remaining))
+
+
+class Connection:
+    """A connection to a Unix socket, or to another host."""
+
+    socket: socket.socket
+
+    def __init__(
+        self,
+        target: str | RemoteHost,
+        deadline: Deadline,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        self.deadline = deadline
+        self._headers = headers or {}
+        if isinstance(target, RemoteHost):
+            self.socket = target.connect(deadline)
+        else:
+            self.socket = _connect(target, deadline)
+
+    def __enter__(self) -> "Connection":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Closes the connection, and wakes a thread that waits for the peer."""
+        # Closing the socket alone does not wake the thread.
+        with contextlib.suppress(OSError):
+            self.socket.shutdown(socket.SHUT_RDWR)
+        self.socket.close()
+
+    def send(self, content: bytes, files: Sequence[int] = ()) -> None:
+        """Sends all bytes, and the open files with the first of them."""
+        view = memoryview(content)
+        while view:
+            self.socket.settimeout(self.deadline.remaining())
+            if files:
+                sent = socket.send_fds(self.socket, [view], files)
+                files = ()
+            else:
+                sent = self.socket.send(view)
+            view = view[sent:]
+
+    def receive(self, size: int) -> bytes:
+        """Receives some bytes, or none after the peer has closed the connection."""
+        self.socket.settimeout(self.deadline.remaining())
+        return self.socket.recv(size)
+
+    def receive_exactly(self, size: int) -> bytes:
+        """Receives this many bytes."""
+        content = bytearray()
+        while len(content) < size:
+            more = self.receive(size - len(content))
+            if not more:
+                raise ConnectionLostError("the connection ended early")
+            content += more
+        return bytes(content)
+
+    def makefile(self, _mode: str) -> io.BufferedReader:
+        """Returns a file object for reading, as :mod:`http.client` requires."""
+        return io.BufferedReader(_Reader(self), self._read_ahead)
+
+    _read_ahead = io.DEFAULT_BUFFER_SIZE
+
+    def request(
+        self, method: str, path: str, headers: dict[str, str], body: bytes, files: Sequence[int]
+    ) -> http.client.HTTPResponse:
+        """Sends a request, and returns the response. An error response raises a ProblemError."""
+        if len(files) > MAX_PASSED_FILES:
+            raise ValueError(
+                f"the request has {len(files)} files, but the maximum is {MAX_PASSED_FILES}"
+            )
+        headers = {
+            "Host": "kiln",
+            "Content-Type": "application/json",
+            "Content-Length": str(len(body)),
+            "Connection": "close",
+            **self._headers,
+            **headers,
+        }
+        lines = [f"{method} {path} HTTP/1.1", *(f"{name}: {headers[name]}" for name in headers)]
+        if "Upgrade" in headers:
+            # The bytes after the response belong to the caller.
+            self._read_ahead = 1
+        try:
+            self.send("\r\n".join([*lines, "", ""]).encode() + body, files)
+            # HTTPResponse uses only the method makefile of a socket.
+            response = http.client.HTTPResponse(self, method=method)  # type: ignore[arg-type]
+            response.begin()
+        except TimeoutError:
+            raise
+        except http.client.RemoteDisconnected as error:
+            raise ConnectionLostError("the connection ended early") from error
+        except http.client.HTTPException as error:
+            raise InvalidResponseError(f"invalid response: {error!r}") from error
+        except OSError as error:
+            raise ConnectionLostError(f"the connection ended early: {error}") from error
+        if response.status >= 300:
+            raise ProblemError(read_document(response, Problem))
+        return response
+
+
+def read_document(response: http.client.HTTPResponse, kind: type[T]) -> T:
+    """Reads the document in a response."""
+    return from_json(kind, read_body(response))
+
+
+def read_body(response: http.client.HTTPResponse) -> bytes:
+    """Reads the body of a response."""
+    try:
+        body = response.read(MAX_RESPONSE_SIZE + 1)
+    except TimeoutError:
+        raise
+    except (OSError, http.client.HTTPException) as error:
+        raise ConnectionLostError(f"the connection ended early: {error}") from error
+    if len(body) > MAX_RESPONSE_SIZE:
+        raise InvalidResponseError(f"the size of the response exceeds {MAX_RESPONSE_SIZE} bytes")
+    if response.length:
+        raise ConnectionLostError("the connection ended early")
+    return body
+
+
+class _Reader(io.RawIOBase):
+    """Reads from a connection, without closing it at the end."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: "memoryview") -> int:  # type: ignore[override]
+        content = self._connection.receive(len(buffer))
+        buffer[: len(content)] = content
+        return len(content)
+
+
+def _connect(path: str, deadline: Deadline) -> socket.socket:
+    while True:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            connection.settimeout(deadline.remaining())
+            connection.connect(path)
+        except TimeoutError:
+            connection.close()
+            raise
+        except OSError as error:
+            connection.close()
+            if error.errno != errno.EAGAIN:
+                raise NotConnectedError(f"cannot connect to {path}: {error}") from error
+            # The process serves many other clients. Linux blocks in connect only for a socket
+            # without a deadline.
+            deadline.sleep(_BUSY_INTERVAL)
+        except BaseException:
+            connection.close()
+            raise
+        else:
+            return connection

@@ -1,0 +1,211 @@
+//! The files of devices that are added to a running VM.
+//!
+//! The process of a VM can open no files, so the client opens them. [`Client::add_disk`],
+//! [`Client::add_network`] and [`Client::add_host_device`] do this by themselves. These functions are
+//! for programs that build the requests for [`Client::add_disk_with_files`],
+//! [`Client::add_network_with_files`] and [`Client::add_host_device_with_files`].
+//!
+//! [`Client::add_disk`]: crate::Client::add_disk
+//! [`Client::add_network`]: crate::Client::add_network
+//! [`Client::add_host_device`]: crate::Client::add_host_device
+//! [`Client::add_disk_with_files`]: crate::Client::add_disk_with_files
+//! [`Client::add_network_with_files`]: crate::Client::add_network_with_files
+//! [`Client::add_host_device_with_files`]: crate::Client::add_host_device_with_files
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+use std::path::{Path, PathBuf, absolute};
+use std::sync::Arc;
+
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, NewNetwork, OverlayFiles};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec};
+use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
+use rustix::fs::OFlags;
+
+use crate::fork_files::{OVERLAY_MODE, create_overlay, open_tap};
+use crate::{Error, OverlayLocation};
+
+/// The open files of a new disk.
+#[derive(Debug)]
+pub struct OpenDisk {
+    /// The request with the files.
+    pub request: AddDisk<OwnedFd>,
+    /// The path of the overlay, if it did not exist before. The caller has to remove the file if no
+    /// VM uses it after all.
+    pub new_overlay: Option<PathBuf>,
+}
+
+/// Opens the image and the overlay of a disk. An overlay that does not exist is created. All paths
+/// in the request are absolute.
+///
+/// A block device that the guest writes to is claimed exclusively, so the host cannot mount it while
+/// the VM has the disk.
+///
+/// # Errors
+///
+/// Fails if a file cannot be opened, if the host uses the block device, or if the disk has a disk
+/// server or an image that consists of several files.
+pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
+    if disk.server.is_some() {
+        let detail = "a disk with a `server` cannot be added to a running VM";
+        return Err(Error::Disk {
+            path: disk.path,
+            source: io::Error::new(ErrorKind::Unsupported, detail),
+        });
+    }
+    if !disk.referenced_files.is_empty() {
+        let detail = "a disk with `referenced_files` cannot be added to a running VM; convert its \
+                      image with `kiln disk convert`";
+        return Err(Error::Disk {
+            path: disk.path,
+            source: io::Error::new(ErrorKind::Unsupported, detail),
+        });
+    }
+    let has_overlay = disk.has_overlay();
+    let paths = [&mut disk.path].into_iter();
+    let paths = paths
+        .chain(&mut disk.overlay)
+        .chain(&mut disk.temporary_overlay);
+    for path in paths {
+        *path = absolute(&*path).map_err(|source| Error::Disk {
+            path: path.clone(),
+            source,
+        })?;
+    }
+    let is_writable = !disk.read_only && !has_overlay;
+    let image = open_image(&disk.path, is_writable).map_err(|source| Error::Disk {
+        path: disk.path.clone(),
+        source,
+    })?;
+    let (overlay, new_overlay) = match (&disk.overlay, &disk.temporary_overlay) {
+        (Some(path), _) => {
+            let (files, is_new) = open_overlay(path)?;
+            (Some(files), is_new.then(|| path.clone()))
+        }
+        (None, Some(directory)) => {
+            let files = create_overlay(&OverlayLocation::Temporary(directory.clone()))?;
+            let files = OverlayFiles {
+                writable: files.writable,
+                readable: files.readable,
+            };
+            (Some(files), None)
+        }
+        (None, None) => (None, None),
+    };
+    Ok(OpenDisk {
+        request: AddDisk {
+            disk,
+            image: image.into(),
+            overlay,
+        },
+        new_overlay,
+    })
+}
+
+/// Opens an image or a block device.
+fn open_image(path: &Path, is_writable: bool) -> io::Result<File> {
+    // This checks the file type before the open, because the open of a FIFO can block forever.
+    let kind = fs::metadata(path)?.file_type();
+    if !kind.is_file() && !kind.is_block_device() {
+        let detail = "the path is neither a regular file nor a block device";
+        return Err(io::Error::new(ErrorKind::InvalidInput, detail));
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(is_writable);
+    if is_writable && kind.is_block_device() {
+        options.custom_flags(OFlags::EXCL.bits().cast_signed());
+    }
+    options.open(path)
+}
+
+/// Opens an overlay, and creates it if it does not exist. Also returns whether it is new.
+fn open_overlay(path: &Path) -> Result<(OverlayFiles<OwnedFd>, bool), Error> {
+    let failed = |source| Error::Overlay {
+        path: path.to_owned(),
+        source,
+    };
+    let mut options = OpenOptions::new();
+    let options = options.read(true).write(true).mode(OVERLAY_MODE);
+    let (writable, is_new) = match options.clone().create_new(true).open(path) {
+        Ok(file) => (file, true),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            (options.open(path).map_err(failed)?, false)
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    let files = OverlayFiles {
+        writable: writable.into(),
+        readable: File::open(path).map_err(failed)?.into(),
+    };
+    Ok((files, is_new))
+}
+
+/// Opens the tap device of a network card.
+///
+/// # Errors
+///
+/// Fails if the backend of the card is not `tap`, or if the device cannot be opened.
+pub fn open_network(network: NetworkSpec) -> Result<AddNetwork<OwnedFd>, Error> {
+    let tap = network.tap.as_deref();
+    let Some(tap) = tap.filter(|_| network.backend == NetworkBackend::Tap) else {
+        let detail = "the network card has no tap device; create a network with `create_networks`, \
+                      and pass its files";
+        return Err(Error::InvalidRequest(detail.to_owned()));
+    };
+    let files = open_tap(tap, network.queues)?;
+    Ok(with_files(network, files))
+}
+
+/// Returns the request to add a network card on a network that is already open, such as one for a
+/// child of a fork. The name of the tap device and the ports are those in the spec of the card.
+#[must_use]
+pub fn with_files(network: NetworkSpec, files: NewNetwork<OwnedFd>) -> AddNetwork<OwnedFd> {
+    let NewNetwork {
+        device,
+        other_queues,
+        mtu,
+        rules,
+        address,
+        tap: _,
+        ports: _,
+    } = files;
+    AddNetwork {
+        network,
+        device,
+        other_queues,
+        mtu,
+        rules,
+        address,
+    }
+}
+
+/// Opens the VFIO files of a PCI device of the host.
+///
+/// # Errors
+///
+/// Fails if the host has no such device, if the device is not bound to `vfio-pci`, or if it is in
+/// use.
+pub fn open_host_device(host_device: HostDeviceSpec) -> Result<AddHostDevice<OwnedFd>, Error> {
+    let address = host_device.address;
+    let files = HostDeviceFiles::open(&[address])?;
+    let files = files.into_iter().next();
+    let files = files.ok_or(VfioFilesError::NotFound { address })?;
+    // The request owns its files, which devices of one VM can share otherwise.
+    let owned = |file: Arc<File>| {
+        let file = Arc::try_unwrap(file).or_else(|shared| shared.try_clone());
+        file.map(OwnedFd::from)
+            .map_err(|source| VfioFilesError::Open {
+                address,
+                path: "a copy of its VFIO file".to_owned(),
+                source,
+            })
+    };
+    Ok(AddHostDevice {
+        host_device,
+        device: owned(files.device)?,
+        memory: owned(files.memory)?,
+        group: files.group,
+    })
+}

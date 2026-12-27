@@ -1,0 +1,242 @@
+//! Development tasks of Kiln: checks, builds, tests and benchmarks.
+//!
+//! The tasks are a Rust program instead of shell scripts, so that they behave identically on macOS
+//! and Linux.
+#![forbid(unsafe_code)]
+
+mod architecture;
+mod bench;
+mod build;
+mod build_output;
+mod check;
+mod command_reference;
+mod distributions;
+mod earlier_releases;
+mod environment;
+mod example_tests;
+mod firmware;
+mod fuzz;
+mod guest;
+mod guides;
+mod kvm_tests;
+mod node_package;
+mod pinned_download;
+mod process;
+mod readme;
+mod regressions;
+mod release_files;
+mod releases;
+mod sdk_documentation;
+mod sdk_tests;
+mod tools;
+
+use std::error::Error;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use crate::architecture::Architecture;
+use crate::environment::{Files, Selection};
+
+/// Development tasks of Kiln.
+#[derive(Debug, Parser)]
+#[command(name = "cargo xtask", version)]
+struct Arguments {
+    /// The task to run.
+    #[command(subcommand)]
+    task: Task,
+}
+
+/// The available tasks.
+#[derive(Debug, Subcommand)]
+enum Task {
+    /// Check whether the tools for development are installed, and print how to install them.
+    Doctor,
+    /// Run all checks of CI: format, lints, tests, documentation and dependencies.
+    Check,
+    /// Build a static release binary, or all tests.
+    Build {
+        /// Target architecture.
+        #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
+        architecture: Architecture,
+        /// Build all tests, including those that require KVM, for execution on another machine.
+        #[arg(long)]
+        tests: bool,
+    },
+    /// Build the guest kernel and root file system for tests and benchmarks.
+    Guest {
+        /// Target architecture.
+        #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
+        architecture: Architecture,
+    },
+    /// Build the files of a release: programs, client for macOS, example guest, packages and SDKs.
+    Release {
+        /// Architecture of the files. The default is both, and the client for macOS.
+        #[arg(long, value_enum)]
+        architecture: Option<Architecture>,
+    },
+    /// Download the pinned releases of Firecracker and Cloud Hypervisor.
+    Releases {
+        /// Architecture of the releases.
+        #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
+        architecture: Architecture,
+    },
+    /// Generate the README's feature tables and benchmark chart from `docs/`.
+    Readme,
+    /// Generate the reference documentation of the SDKs and the code of their guide in `docs/sdk`.
+    SdkReference,
+    /// Generate the reference of all commands and flags in `docs/commands.md`.
+    CommandReference,
+    /// Run all tests, including those that require KVM.
+    Test {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+        /// Arguments for each test binary, after `--`.
+        #[arg(last = true)]
+        arguments: Vec<String>,
+    },
+    /// Fuzz all interfaces to guests and clients, starting with the corpus of previous runs.
+    Fuzz {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+        /// The options for fuzzing.
+        #[command(flatten)]
+        options: fuzz::Options,
+    },
+    /// Boot common Linux distributions with their own kernel, and test Kiln's features with them.
+    Distributions {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+        /// The distributions.
+        #[command(flatten)]
+        options: distributions::Options,
+    },
+    /// Build a release, and run the commands of the guides.
+    Guides {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+    },
+    /// Benchmark Kiln against the pinned releases.
+    Bench {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+        /// Arguments for `kiln-bench`, after `--`.
+        #[arg(last = true)]
+        arguments: Vec<String>,
+    },
+    /// Compare benchmark results of Kiln with the published ones of the same host type.
+    Regressions {
+        /// The file `results.json` of the benchmark.
+        file: PathBuf,
+    },
+    /// Manage the lab hosts.
+    #[command(subcommand)]
+    Host(HostTask),
+}
+
+/// The tasks for the lab hosts themselves.
+#[derive(Debug, Subcommand)]
+enum HostTask {
+    /// Build Kiln, and copy it to the host.
+    Sync {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+    },
+    /// Check the other services of the lab host.
+    Check {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+    },
+    /// List the AWS hosts that cost money.
+    List,
+    /// Terminate all AWS hosts, also those of running tasks.
+    Stop,
+    /// Terminate the AWS hosts of a task when the standard input ends.
+    #[command(hide = true)]
+    Guard {
+        /// The start of the client token of each host.
+        token: String,
+    },
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    match run(arguments.task) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+impl Task {
+    /// Returns whether the task builds programs, for which the disk needs free space.
+    fn builds(&self) -> bool {
+        match self {
+            Self::Doctor
+            | Self::Readme
+            | Self::SdkReference
+            | Self::Regressions { .. }
+            | Self::Releases { .. } => false,
+            Self::Host(task) => matches!(task, HostTask::Sync { .. }),
+            _ => true,
+        }
+    }
+}
+
+/// Runs a task.
+fn run(task: Task) -> Result<(), Box<dyn Error>> {
+    if task.builds() {
+        build_output::make_room()?;
+    }
+    match task {
+        Task::Doctor => tools::report()?,
+        Task::Check => check::run()?,
+        Task::Build {
+            architecture,
+            tests: true,
+        } => println!("tests: {}", kvm_tests::build(architecture)?.display()),
+        Task::Build { architecture, .. } => {
+            println!("built {}", build::release(architecture, "kiln")?.display());
+        }
+        Task::Guest { architecture } => guest::build(architecture)?,
+        Task::Release { architecture: None } => release_files::pack_all()?,
+        Task::Release {
+            architecture: Some(one),
+        } => release_files::pack_for(one)?,
+        Task::Releases { architecture } => {
+            println!("downloaded to {}", releases::fetch(architecture)?.display());
+        }
+        Task::Readme => readme::write()?,
+        Task::SdkReference => sdk_documentation::write()?,
+        Task::CommandReference => command_reference::write()?,
+        Task::Test { on, arguments } => kvm_tests::run(on.environment(), arguments)?,
+        Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
+        Task::Distributions { on, options } => distributions::run(on.environment(), &options)?,
+        Task::Guides { on } => guides::follow(on.environment())?,
+        Task::Bench { on, arguments } => bench::run(on.environment(), arguments)?,
+        Task::Regressions { file } => regressions::check(&file)?,
+        Task::Host(HostTask::Sync { on }) => {
+            let host = on.environment().host()?;
+            let kiln = build::release(host.architecture(), "kiln")?;
+            host.copy(&[Files::Single {
+                from: vec![kiln],
+                to: "",
+            }])?;
+        }
+        Task::Host(HostTask::Check { on }) => on.environment().host()?.check()?,
+        Task::Host(HostTask::List) => environment::list()?,
+        Task::Host(HostTask::Stop) => environment::stop_all()?,
+        Task::Host(HostTask::Guard { token }) => environment::guard(&token)?,
+    }
+    Ok(())
+}

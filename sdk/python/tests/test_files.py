@@ -1,0 +1,383 @@
+import os
+import signal
+import socket
+import stat
+import threading
+
+from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
+
+import kiln
+from kiln._vfio import find_vfio_files
+
+SNAPSHOT = {
+    "id": "s2",
+    "kiln": "1.0.0",
+    "architecture": "x86_64",
+    "created": "2026-12-23T01:02:03Z",
+    "memory_size": "128MiB",
+}
+
+
+class SnapshotTest(FakeTest):
+    def test_the_client_creates_the_files_of_a_snapshot(self) -> None:
+        disks = [
+            {"id": "a", "path": "/a", "overlay": "/a.o"},
+            {"id": "b", "path": "/b"},
+            {"id": "c", "path": "/c", "temporary_overlay": "/tmp"},
+        ]
+
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, vm_document(disks)
+            for position in range(len(request.files)):
+                request.write(position, b"content")
+            return 201, SNAPSHOT
+
+        directory = self.directory / "snapshot"
+        client = self.kiln(respond)
+        snapshot = client.snapshot("web", directory, changes_since="s1", with_disks=True)
+        self.assertEqual((snapshot.id, snapshot.created.minute), ("s2", 2))
+        names = ["changed-pages", "disk-a", "disk-c", "memory", "state"]
+        self.assertEqual(self.names(directory), names)
+        self.assertEqual((directory / "disk-c").read_bytes(), b"content")
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+        expected = {
+            "state": {"fd": 0},
+            "memory": {"fd": 1},
+            "incremental": {"parent": "s1", "changed_pages": {"fd": 2}},
+            "disks": {"a": {"fd": 3}, "c": {"fd": 4}},
+        }
+        self.assertEqual(self.requests[1].body, expected)
+
+    def test_a_snapshot_stream_goes_to_a_pipe(self) -> None:
+        disks = [
+            {"id": "a", "path": "/a", "overlay": "/a.o"},
+            {"id": "c", "path": "/c", "temporary_overlay": "/tmp"},
+        ]
+
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, vm_document(disks)
+            request.write(0, b"content")
+            return 201, SNAPSHOT
+
+        reader, writer = os.pipe()
+        with open(reader, "rb", buffering=0) as output, open(writer, "wb") as file:
+            snapshot = self.kiln(respond).stream_snapshot("web", file, changes_since="s1")
+            self.assertEqual(output.read(100), b"content")
+        self.assertEqual(snapshot.id, "s2")
+        stream = {"fd": 0, "parent": "s1", "disks": ["c"]}
+        self.assertEqual(self.requests[1].body, {"stream": stream})
+
+    def test_a_failed_snapshot_leaves_no_files(self) -> None:
+        astray = [{"id": "a/../../b", "path": "/a", "temporary_overlay": "/tmp"}]
+        for disks, error in (([], kiln.ProblemError), (astray, kiln.InvalidResponseError)):
+
+            def respond(request: Request, disks: list[dict[str, str]] = disks) -> Answer:
+                if request.line.startswith("GET"):
+                    return 200, vm_document(disks)
+                return 404, NOT_FOUND
+
+            with self.assertRaises(error):
+                self.kiln(respond).snapshot("web", self.directory / "snapshot")
+            self.assertEqual(self.names(), [])
+
+    def test_an_interrupted_snapshot_leaves_no_files(self) -> None:
+        is_over = threading.Event()
+        client_thread = threading.get_ident()
+        # Python ignores Ctrl-C if its parent does, as a shell script does for background jobs.
+        handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, handler)
+
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, vm_document()
+            # Ctrl-C while the client waits for the response.
+            signal.pthread_kill(client_thread, signal.SIGINT)
+            is_over.wait(10)
+            return b""
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.kiln(respond).snapshot("web", self.directory / "snapshot")
+        is_over.set()
+        self.assertEqual(self.names(), [])
+
+    def test_a_dump_is_a_new_private_file(self) -> None:
+        answers: list[Answer] = [(201, {"kernel": "6.18.53"}), (404, NOT_FOUND)]
+
+        def respond(request: Request) -> Answer:
+            request.write(0, b"content")
+            return answers.pop(0)
+
+        client = self.kiln(respond)
+        path = self.directory / "web.core"
+        self.assertEqual(client.create_dump("web", path).kernel, "6.18.53")
+        self.assertEqual(self.requests[0].body, {"file": {"fd": 0}})
+        self.assertEqual(path.read_bytes(), b"content")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        with self.assertRaises(FileExistsError):
+            client.create_dump("web", path)
+        with self.assertRaises(kiln.ProblemError):
+            client.create_dump("web", self.directory / "other.core")
+        self.assertFalse((self.directory / "other.core").exists())
+
+    def test_a_working_set_is_added_to_its_snapshot(self) -> None:
+        def respond(request: Request) -> Answer:
+            if len(self.requests) > 1:
+                return 404, NOT_FOUND
+            request.write(0, b"pages")
+            return 200, {"snapshot": "s1", "read_size": "4KiB", "written_size": "8KiB"}
+
+        state = self.directory / "state"
+        state.write_text('{"kiln_snapshot":1,"id":"s1"}\n{}\n')
+        client = self.kiln(respond)
+        working_set = client.record_working_set("web", self.directory)
+        self.assertEqual(working_set.written_size, "8KiB")
+        self.assertEqual(self.requests[0].body, {"snapshot": "s1", "file": {"fd": 0}})
+        with self.assertRaises(kiln.ProblemError):
+            client.record_working_set("web", self.directory)
+        self.assertEqual(self.names(), ["state", "working-set"])
+        state.write_text("{}\n")
+        with self.assertRaisesRegex(kiln.KilnError, "is not the state of a snapshot"):
+            client.record_working_set("web", self.directory)
+
+
+class DeviceTest(FakeTest):
+    def test_a_disk_is_added_with_its_files(self) -> None:
+        image, overlay = self.directory / "image", self.directory / "overlay"
+        image.write_bytes(b"image")
+
+        def respond(request: Request) -> Answer:
+            if request.files:
+                with self.assertRaises(OSError):
+                    request.write(0, b"x")
+                request.write(1, b"written")
+                self.assertEqual(os.read(request.files[2], 9), b"written")
+            return 201, vm_document([{"id": "disk0", "path": "/root"}])
+
+        client = self.kiln(respond)
+        client.add_disk("web", kiln.DiskSpec(path=str(image), overlay=str(overlay)))
+        request = self.requests[1]
+        self.assertEqual(request.line, "PUT /v1/vms/web/disks/disk1")
+        self.assertEqual(
+            request.body,
+            {
+                "disk": {"id": "disk1", "path": str(image), "overlay": str(overlay)},
+                "image": {"fd": 0},
+                "overlay": {"writable": {"fd": 1}, "readable": {"fd": 2}},
+            },
+        )
+        # The next VM continues with the earlier overlay.
+        client.add_disk("web", kiln.DiskSpec(id="data", path=str(image), overlay=str(overlay)))
+        temporary = kiln.DiskSpec(path=str(image), temporary_overlay=str(self.directory))
+        client.add_disk("web", temporary)
+        self.assertEqual(self.names(), ["image", "overlay"])
+
+    def test_a_merged_layer_is_sent_as_a_file(self) -> None:
+        merged = self.directory / "merged"
+        merged.touch()
+        client = self.kiln(lambda _: (200, vm_document()))
+        client.use_merged_layer("web", "data", 3, merged)
+        request = self.requests[0]
+        self.assertEqual(request.line, "PUT /v1/vms/web/disks/data/merged-layer")
+        self.assertEqual(request.body, {"count": 3, "path": str(merged), "layer": {"fd": 0}})
+        with self.assertRaises(FileNotFoundError):
+            client.use_merged_layer("web", "data", 3, self.directory / "nothing")
+
+    def test_a_refused_disk_leaves_no_overlay(self) -> None:
+        image, overlay = self.directory / "image", self.directory / "overlay"
+        image.touch()
+        disk = kiln.DiskSpec(id="data", path=str(image), overlay=str(overlay))
+        with self.assertRaises(kiln.ProblemError):
+            self.kiln(lambda _: (404, NOT_FOUND)).add_disk("web", disk)
+        self.assertEqual(self.names(), ["image"])
+        with self.assertRaisesRegex(OSError, "neither a regular file nor a block device"):
+            self.kiln(lambda _: b"").add_disk(
+                "web", kiln.DiskSpec(id="data", path=str(self.directory))
+            )
+        with self.assertRaisesRegex(ValueError, "server"):
+            self.kiln(lambda _: b"").add_disk(
+                "web", kiln.DiskSpec(id="a", path="s", server=kiln.DiskServerSpec(image="debian"))
+            )
+        with self.assertRaisesRegex(ValueError, "referenced files"):
+            self.kiln(lambda _: b"").add_disk(
+                "web", kiln.DiskSpec(id="data", path=str(image), referenced_files=["base.img"])
+            )
+        # The VM may use the overlay, because its response was lost.
+        with self.assertRaises(kiln.ConnectionLostError):
+            self.kiln(lambda _: b"").add_disk("web", disk)
+        self.assertEqual(self.names(), ["image", "overlay"])
+
+    def test_an_open_network_is_added(self) -> None:
+        device = os.open(self.directory / "tap", os.O_RDWR | os.O_CREAT)
+        self.addCleanup(os.close, device)
+        client = self.kiln(lambda _: (201, vm_document()))
+        backend = kiln.ChildNetwork(device=device, other_queues=[device], mtu=9000)
+        client.add_network("web", kiln.NetworkSpec(id="lan", queues=2), backend)
+        request = self.requests[0]
+        self.assertEqual(request.line, "PUT /v1/vms/web/networks/lan")
+        self.assertEqual(
+            request.body,
+            {
+                "network": {"id": "lan", "queues": 2},
+                "device": {"fd": 0},
+                "other_queues": [{"fd": 1}],
+                "mtu": 9000,
+            },
+        )
+        with self.assertRaises(ValueError):
+            client.add_network("web", kiln.NetworkSpec(id="lan"))
+
+    def test_the_files_of_a_host_device_are_found(self) -> None:
+        device = self.directory / "sys/bus/pci/devices/0000:01:00.0"
+        with self.assertRaisesRegex(OSError, "has no PCI device"):
+            find_vfio_files("01:00.0", self.directory)
+        device.mkdir(parents=True)
+        with self.assertRaisesRegex(OSError, "is not bound"):
+            find_vfio_files("01:00.0", self.directory)
+        (device / "driver").symlink_to("../vfio-pci")
+        with self.assertRaisesRegex(OSError, "has no IOMMU group"):
+            find_vfio_files("01:00.0", self.directory)
+        (device / "iommu_group").symlink_to("../groups/7")
+        (device / "vfio-dev/vfio3").mkdir(parents=True)
+        files = find_vfio_files("0000:01:00.0", self.directory)
+        dev = self.directory / "dev"
+        self.assertEqual(files, (dev / "vfio/7", dev / "vfio/vfio", 7))
+        (dev / "vfio/devices/vfio3").mkdir(parents=True)
+        (dev / "iommu").touch()
+        files = find_vfio_files("01:00.0", self.directory)
+        self.assertEqual(files, (dev / "vfio/devices/vfio3", dev / "iommu", None))
+        absent = kiln.HostDeviceSpec(id="nic", address="ffff:ff:1f.7")
+        with self.assertRaisesRegex(OSError, "has no PCI device"):
+            self.kiln(lambda _: (201, vm_document())).add_host_device("web", absent)
+        self.assertEqual(self.requests, [])
+
+    def test_a_new_and_a_restored_vm_get_networks(self) -> None:
+        files = [os.open(self.directory / name, os.O_RDWR | os.O_CREAT) for name in "abc"]
+        for file in files:
+            self.addCleanup(os.close, file)
+        rules, device, kernel = files
+        received = []
+
+        def answer(request: Request) -> Answer:
+            received.append([os.fstat(file).st_ino for file in request.files])
+            return 201, vm_document()
+
+        client = self.kiln(answer)
+        network = kiln.ChildNetwork(device=device, rules=rules, mtu=1500, address="10.1.2.3")
+        client.run(
+            kiln.VmSpec(boot=kiln.BootSpec(kernel=f"/dev/fd/{kernel}")), networks={"net0": network}
+        )
+        client.restore("/snapshot", networks={"net0": network})
+        numbers = [kernel + 1, 0]
+        for request, first in zip(self.requests, numbers, strict=True):
+            body = {"mtu": 1500, "address": "10.1.2.3"}
+            files_of_network = {"device": {"fd": first}, "rules": {"fd": first + 1}}
+            self.assertEqual(request.body["networks"], {"net0": {**body, **files_of_network}})
+        # The files are in ascending order of the numbers.
+        inodes = [os.fstat(file).st_ino for file in (kernel, device, rules)]
+        self.assertEqual(received, [inodes, inodes[1:]])
+        network = kiln.ChildNetwork(tap="tap0")
+        with self.assertRaisesRegex(ValueError, "network card net0"):
+            client.create(kiln.VmSpec(boot=kiln.BootSpec()), networks={"net0": network})
+
+    def test_a_removal_waits_for_the_guest(self) -> None:
+        def respond(_: Request) -> Answer:
+            data = [{"id": "data", "path": "/data"}]
+            return 200, vm_document(data if len(self.requests) < 3 else [])
+
+        self.kiln(respond).remove_disk("web", "data")
+        lines = [request.line for request in self.requests]
+        get = "GET /v1/vms/web"
+        self.assertEqual(lines, ["DELETE /v1/vms/web/disks/data", get, get])
+        client = self.kiln(lambda _: (200, vm_document([{"id": "data", "path": "/data"}])))
+        with self.assertRaisesRegex(TimeoutError, "has not released data"):
+            client.remove_disk("web", "data", timeout=0)
+
+
+class ForkTest(FakeTest):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.directory / "web.o.1").touch()
+        self.vm = vm_document(
+            [
+                {"id": "disk0", "path": "/root", "overlay": self.path("web.o.1")},
+                {"id": "disk1", "path": "/data", "temporary_overlay": str(self.directory)},
+            ]
+        )
+
+    def path(self, name: str) -> str:
+        return str(self.directory / name)
+
+    def forkable(self, answer: Answer) -> kiln.Client:
+        def respond(request: Request) -> Answer:
+            if request.line.startswith("GET"):
+                return 200, self.vm
+            for child in request.body.get("children", []) if request.body else []:
+                # A layer is read-only, and is the same file as the writable one.
+                overlay = child["disks"]["disk1"]
+                with self.assertRaises(OSError):
+                    request.write(overlay["readable"]["fd"], b"x")
+                request.write(overlay["writable"]["fd"], b"x")
+                self.assertEqual(os.read(request.files[overlay["readable"]["fd"]], 9), b"x")
+            return answer
+
+        return self.kiln(respond)
+
+    def test_a_fork_gets_sockets_and_overlays(self) -> None:
+        problem = {**NOT_FOUND, "code": "KILN-E0104"}
+        children = [{"name": "a", "process": {"id": 8}}, {"name": "b", "problem": problem}]
+        client = self.forkable((201, {"vm": self.vm, "children": children}))
+        device = os.open(self.path("tap"), os.O_RDWR | os.O_CREAT)
+        self.addCleanup(os.close, device)
+        network = kiln.ChildNetwork(device=device, other_queues=[device], mtu=1500)
+        path = self.path
+        forks = client.fork(
+            "web",
+            [
+                kiln.Child(
+                    "a", path("a.s"), vsock=path("a.v"), stdout=device, networks={"net0": network}
+                ),
+                kiln.Child(
+                    "b",
+                    path("b.s"),
+                    vsock=path("b.v"),
+                    cid=9,
+                    disks={"disk0": kiln.Overlay(path("b.o"))},
+                ),
+            ],
+            paused=True,
+        )
+        first, second = forks.children
+        self.assertEqual((first.process, first.error), (kiln.HostProcess(id=8), None))
+        self.assertEqual(second.error and second.error.code, kiln.ErrorCode.HOST_EXHAUSTED)
+        # The VM kept its overlay, and child b does not exist.
+        self.assertEqual(self.names(), ["a.s", "a.v", "tap", "web.o.1", "web.o.3"])
+        with socket.socket(socket.AF_UNIX) as stale, self.assertRaises(ConnectionRefusedError):
+            # The listener is closed, because the fake process closed its descriptor.
+            stale.connect(path("a.s"))
+
+        body = self.requests[1].body
+        self.assertNotIn("start", body)
+        a, b = body["children"]
+        self.assertEqual(body["disks"]["disk0"]["overlay"], path("web.o.2"))
+        self.assertEqual(body["disks"]["disk1"]["temporary_overlay"], str(self.directory))
+        self.assertEqual(a["disks"]["disk0"]["overlay"], path("web.o.3"))
+        network = a["networks"]["net0"]
+        self.assertEqual(network["mtu"], 1500)
+        self.assertEqual(network["other_queues"], [{"fd": network["device"]["fd"] + 1}])
+        self.assertEqual((b["vsock"]["socket"], b["vsock"]["cid"]), (path("b.v"), 9))
+        self.assertEqual(b["disks"]["disk0"]["overlay"], path("b.o"))
+        self.assertEqual(len(self.requests[1].files), 19)
+
+    def test_a_failed_fork_leaves_no_files(self) -> None:
+        child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))
+        with self.assertRaises(kiln.ProblemError):
+            self.forkable((404, NOT_FOUND)).fork("web", [child])
+        self.assertEqual(self.names(), ["web.o.1"])
+        with self.assertRaises(kiln.ConnectionLostError):
+            self.forkable(b"").fork("web", [child])
+        self.assertEqual(self.names(), ["web.o.1"])
+        with self.assertRaises(FileExistsError):
+            self.forkable(b"").fork("web", [child, kiln.Child("b", self.path("web.o.1"))])
+        self.assertEqual(self.names(), ["web.o.1"])

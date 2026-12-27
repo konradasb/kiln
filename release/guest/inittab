@@ -1,0 +1,6 @@
+# What busybox's init runs. There is no OpenRC, so that the guest is up at once.
+::sysinit:/etc/start
+::respawn:/usr/sbin/kiln-agent
+::respawn:/sbin/acpid -f
+ttyS0::respawn:-/bin/sh
+::ctrlaltdel:/sbin/reboot

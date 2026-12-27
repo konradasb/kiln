@@ -1,0 +1,20 @@
+{
+  "name": "function-service",
+  "private": true,
+  "description": "Runs functions in Kiln VMs, which are restored from snapshots on demand",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node source/main.ts",
+    "lint": "../../sdk/typescript/node_modules/.bin/biome ci --error-on-warnings --config-path=../../sdk/typescript package.json tsconfig.json source tests labtests",
+    "types": "../../sdk/typescript/node_modules/.bin/tsc",
+    "bundle": "../../sdk/typescript/node_modules/.bin/esbuild tests/*.test.ts --bundle --platform=node --format=esm --outdir=build --log-level=warning",
+    "test": "npm run --silent types && npm run --silent bundle && node --test --test-timeout=60000 --test-reporter=spec 'build/*.test.js'"
+  },
+  "dependencies": {
+    "kiln-vmm": "file:../../sdk/typescript"
+  }
+}

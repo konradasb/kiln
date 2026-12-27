@@ -1,0 +1,364 @@
+//! Tests of disks that a VM shares with its children.
+
+use kiln_overlay::{MAX_LAYERS, OverlayError, WhenNew};
+
+use super::overlays::{COUNT, read_all, write};
+
+use super::*;
+
+/// The address of the header of a flush, separate from other requests.
+const FLUSH_AT: u64 = DATA + 0x8_0000;
+
+/// Returns the initial content of the disk with other values in some sectors.
+fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
+    let mut content = content();
+    for (sector, value) in changes {
+        content[sector * SECTOR..(sector + 1) * SECTOR].fill(*value);
+    }
+    content
+}
+
+fn start(disk: Disk) -> Guest {
+    let worker = Arc::new(Worker::start("test").unwrap());
+    Guest::start(
+        Block::new(vec![worker], disk, IoMethod::IoUring, RateLimits::default()).unwrap(),
+        FEATURE_FLUSH,
+    )
+}
+
+impl Image {
+    /// Returns the path of a new overlay.
+    pub(super) fn new_overlay(&self, name: &str) -> PathBuf {
+        self.0.with_extension(name)
+    }
+
+    fn create_overlay(&self, name: &str) -> NewOverlay {
+        NewOverlay::create(&self.new_overlay(name)).unwrap()
+    }
+
+    /// Opens the disk with its first overlay as a layer.
+    fn open_layered(&self, name: &str) -> Result<Disk, DiskError> {
+        let base = self.open(ImageAccess::ReadOnly)?;
+        base.with_overlay(&self.new_overlay(name), &[self.overlay()], WhenNew::Refuse)
+    }
+}
+
+#[test]
+fn parent_and_child_write_to_separate_overlays() {
+    let image = Image::new();
+    let mut parent = image.start_overlaid(FEATURE_FLUSH);
+    // The guest does not flush these writes.
+    write(&mut parent, 1, 0xaa);
+    write(&mut parent, 2, 0xaa);
+    let queues = parent.stop();
+    let new = image.create_overlay("parent");
+    let settler = settler_of(parent.device.freeze_overlay(new).unwrap());
+    let shared = parent
+        .device
+        .share_disk(Some(image.create_overlay("child")));
+    let mut child = start(shared.unwrap());
+    parent.resume(queues);
+
+    write(&mut parent, 2, 0xbb);
+    write(&mut parent, 3, 0xbb);
+    write(&mut child, 1, 0xcc);
+    write(&mut child, 4, 0xcc);
+    let of_parent = content_with(&[(1, 0xaa), (2, 0xbb), (3, 0xbb)]);
+    let of_child = content_with(&[(1, 0xcc), (2, 0xaa), (4, 0xcc)]);
+    assert!(read_all(&mut parent) == of_parent);
+    assert!(read_all(&mut child) == of_child);
+
+    settler.run().unwrap();
+    // The shared layer stays read-only, even after both VMs have ended.
+    for guest in [&mut parent, &mut child] {
+        assert_eq!(ask(guest, FLUSH, 0, 0, 0), (DONE, 1));
+    }
+    drop((parent, child));
+    let base = image.open(ImageAccess::ReadOnly).unwrap();
+    let refused = base.with_overlay(&image.overlay(), &[], WhenNew::Create);
+    let refused = refused.unwrap_err();
+    let expected = matches!(refused, DiskError::Overlay(OverlayError::Frozen));
+    assert!(expected, "{refused}");
+    let mut parent = start(image.open_layered("parent").unwrap());
+    let mut child = start(image.open_layered("child").unwrap());
+    assert!(read_all(&mut parent) == of_parent);
+    assert!(read_all(&mut child) == of_child);
+    assert!(fs::read(&image.0).unwrap() == content());
+}
+
+/// Freezes the overlay of a running guest.
+fn freeze(guest: &mut Guest, new: NewOverlay) -> Settler {
+    let queues = guest.stop();
+    let outcome = guest.device.freeze_overlay(new).unwrap();
+    guest.resume(queues);
+    settler_of(outcome)
+}
+
+/// Returns the settler of a new layer.
+fn settler_of(outcome: FreezeOutcome) -> Settler {
+    let FreezeOutcome::Frozen {
+        settler: Some(settler),
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    *settler
+}
+
+/// Submits a flush without waiting for it.
+fn begin_flush(guest: &mut Guest) {
+    let header = [FLUSH.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat();
+    guest.write(FLUSH_AT, &header);
+    guest.write(FLUSH_AT + 16, &[0xff]);
+    guest.ask(0, &[(FLUSH_AT, 16)], &[(FLUSH_AT + 16, 1)]);
+}
+
+/// Returns the status of the flush.
+fn flushed(guest: &Guest) -> u8 {
+    guest.read(FLUSH_AT + 16, 1)[0]
+}
+
+#[test]
+fn only_a_flush_waits_for_the_layers_below() {
+    let image = Image::new();
+    let mut parent = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut parent, 1, 0xaa);
+    let first = freeze(&mut parent, image.create_overlay("parent"));
+    write(&mut parent, 2, 0xbb);
+    let second = freeze(&mut parent, image.create_overlay("child"));
+    begin_flush(&mut parent);
+    // Other requests complete meanwhile.
+    write(&mut parent, 3, 0xcc);
+    assert!(read_all(&mut parent) == content_with(&[(1, 0xaa), (2, 0xbb), (3, 0xcc)]));
+    assert_eq!(flushed(&parent), 0xff);
+
+    // The second settler waits for the first, regardless of the order of their start.
+    let second = thread::spawn(|| second.run());
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(flushed(&parent), 0xff);
+    first.run().unwrap();
+    second.join().unwrap().unwrap();
+    assert_eq!(parent.answers(0, 1)[0].1, 1);
+    assert_eq!(flushed(&parent), DONE);
+}
+
+#[test]
+fn a_flush_fails_if_the_layer_below_cannot_become_durable() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let settler = freeze(&mut guest, image.create_overlay("parent"));
+    begin_flush(&mut guest);
+    drop(settler);
+    // The status byte of a failed request is not counted.
+    assert_eq!(guest.answers(0, 1)[0].1, 0);
+    assert_eq!(flushed(&guest), FAILED);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (FAILED, 0));
+    assert_eq!(guest.device.activity().failures, 2);
+    assert!(read_all(&mut guest) == content_with(&[(1, 0xaa)]));
+}
+
+#[test]
+fn a_layer_with_an_interrupted_freeze_can_be_used_when_it_is_unlocked() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    write(&mut guest, 2, 0xaa);
+    let settler = freeze(&mut guest, image.create_overlay("parent"));
+    let refused = image.open_layered("parent").unwrap_err();
+    let DiskError::Layer { source, .. } = &refused else {
+        panic!("{refused}");
+    };
+    assert!(
+        matches!(**source, DiskError::Image(ImageError::InUse)),
+        "{refused}"
+    );
+    drop((settler, guest));
+    // The data that was flushed before the fork is available.
+    let mut guest = start(image.open_layered("parent").unwrap());
+    assert!(read_all(&mut guest) == content_with(&[(1, 0xaa)]));
+}
+
+#[test]
+fn an_empty_overlay_does_not_become_a_layer() {
+    let image = Image::new();
+    let mut parent = image.start_overlaid(FEATURE_FLUSH);
+    let queues = parent.stop();
+    let new = image.create_overlay("parent");
+    let outcome = parent.device.freeze_overlay(new).unwrap();
+    assert!(matches!(outcome, FreezeOutcome::Unchanged), "{outcome:?}");
+    let shared = parent
+        .device
+        .share_disk(Some(image.create_overlay("child")));
+    let mut child = start(shared.unwrap());
+    parent.resume(queues);
+    write(&mut child, 1, 0xcc);
+    write(&mut parent, 2, 0xaa);
+    assert!(read_all(&mut child) == content_with(&[(1, 0xcc)]));
+    assert!(read_all(&mut parent) == content_with(&[(2, 0xaa)]));
+    drop(parent);
+    // The disk still has its first overlay.
+    let mut parent = image.start_overlaid(FEATURE_FLUSH);
+    assert!(read_all(&mut parent) == content_with(&[]));
+}
+
+#[test]
+fn a_disk_continues_after_a_failed_freeze() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    let new_overlay = || {
+        let path = image.new_overlay("parent");
+        let _ = fs::remove_file(&path);
+        NewOverlay::create(&path).unwrap()
+    };
+    for number in 0..u8::try_from(MAX_LAYERS).unwrap() {
+        write(&mut guest, number.into(), 0xaa);
+        let queues = guest.stop();
+        let outcome = guest.device.freeze_overlay(new_overlay()).unwrap();
+        guest.resume(queues);
+        settler_of(outcome).run().unwrap();
+    }
+    write(&mut guest, 100, 0xaa);
+    let queues = guest.stop();
+    let refused = guest.device.freeze_overlay(new_overlay()).unwrap_err();
+    let expected = matches!(refused, DiskError::Overlay(OverlayError::TooManyLayers));
+    assert!(expected, "{refused}");
+    // The current overlay is not frozen, so the disk cannot be shared.
+    let refused = guest.device.share_disk(Some(new_overlay())).unwrap_err();
+    assert!(matches!(refused, DiskError::NotShareable), "{refused}");
+    guest.resume(queues);
+    write(&mut guest, 101, 0xaa);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    let changed = (0..MAX_LAYERS)
+        .chain([100, 101])
+        .map(|sector| (sector, 0xaa));
+    assert!(read_all(&mut guest) == content_with(&changed.collect::<Vec<_>>()));
+}
+
+#[test]
+fn a_writable_disk_without_an_overlay_cannot_be_shared() {
+    let image = Image::new();
+    let block = |access| {
+        let worker = Arc::new(Worker::start("test").unwrap());
+        Block::new(
+            vec![worker],
+            image.open(access).unwrap(),
+            IoMethod::IoUring,
+            RateLimits::default(),
+        )
+        .unwrap()
+    };
+    let refused = block(ImageAccess::ReadWrite).share_disk(None).unwrap_err();
+    assert!(matches!(refused, DiskError::NotShareable), "{refused}");
+    let new = image.create_overlay("parent");
+    let refused = block(ImageAccess::ReadOnly)
+        .freeze_overlay(new)
+        .unwrap_err();
+    assert!(matches!(refused, DiskError::NotShareable), "{refused}");
+    block(ImageAccess::ReadOnly).share_disk(None).unwrap();
+}
+
+#[test]
+fn a_merged_layer_replaces_the_original_layers() {
+    let image = Image::new();
+    let paths = ["parent", "child", "merged"].map(|name| image.new_overlay(name));
+    let [second, top, merged] = &paths;
+    let layers = [image.overlay(), second.clone()];
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    for (sector, value) in [(1, 0xaa), (2, 0xaa), (COUNT - 1, 0xaa)] {
+        write(&mut guest, sector, value);
+    }
+    for (path, sector) in [(second, 2), (top, 3)] {
+        let new = NewOverlay::create(path).unwrap();
+        freeze(&mut guest, new).run().unwrap();
+        write(&mut guest, sector, 0xbb);
+    }
+    // The VM with the original layers may still be running.
+    merge_layers(&layers, merged, || true).unwrap();
+    let expected = read_all(&mut guest);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    drop(guest);
+    let open = |layers: &[PathBuf]| {
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        base.with_overlay(top, layers, WhenNew::Refuse)
+    };
+    let mut guest = start(open(std::slice::from_ref(merged)).unwrap());
+    assert!(read_all(&mut guest) == expected);
+    let changed = [(1, 0xaa), (2, 0xbb), (3, 0xbb), (SECTOR_COUNT - 1, 0xaa)];
+    assert!(expected == content_with(&changed));
+    drop(guest);
+
+    // Layers in the middle can also be merged, but do not match without the layers below.
+    let upper = image.new_overlay("upper");
+    merge_layers(&layers[1..], &upper, || true).unwrap();
+    drop(open(&[layers[0].clone(), upper.clone()]).unwrap());
+    open(&[upper]).unwrap_err();
+
+    // A merge neither replaces an existing file nor leaves an incomplete one.
+    let before = fs::read(merged).unwrap();
+    merge_layers(&layers, merged, || true).unwrap_err();
+    assert!(fs::read(merged).unwrap() == before);
+    fs::remove_file(merged).unwrap();
+    let turned = [layers[1].clone(), layers[0].clone()];
+    for wrong in [&[][..], &turned, std::slice::from_ref(&image.0)] {
+        merge_layers(wrong, merged, || true).unwrap_err();
+        assert!(!merged.exists());
+    }
+}
+
+#[test]
+fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    for (value, name) in [(1, "second"), (2, "third"), (3, "fourth")] {
+        write(&mut guest, 1, value);
+        write(&mut guest, value.into(), value);
+        freeze(&mut guest, image.create_overlay(name))
+            .run()
+            .unwrap();
+    }
+    write(&mut guest, 4, 4);
+    let expected = content_with(&[(1, 3), (2, 2), (3, 3), (4, 4)]);
+    let merged = image.new_overlay("merged");
+    let lowest = [image.overlay(), image.new_overlay("second")];
+    merge_layers(&lowest, &merged, || true).unwrap();
+
+    let queues = guest.stop();
+    let open = |path: &Path| File::open(path).unwrap();
+    let refused = |count, file| guest.device.use_merged_layer(count, file).unwrap_err();
+    // The file contains two layers.
+    for count in [1, 3] {
+        let error = refused(count, open(&merged));
+        assert!(matches!(error, DiskError::Overlay(_)), "{count}: {error}");
+    }
+    for count in [0, 4] {
+        let error = refused(count, open(&merged));
+        let expected = matches!(error, DiskError::MergedLayerCount { listed: 3, .. });
+        assert!(expected, "{count}: {error}");
+    }
+    let writable = fs::OpenOptions::new().read(true).write(true).open(&merged);
+    let error = refused(2, writable.unwrap());
+    assert!(matches!(error, DiskError::NotAPassedLayer), "{error}");
+    guest.device.use_merged_layer(2, open(&merged)).unwrap();
+    guest.resume(queues);
+
+    assert!(read_all(&mut guest) == expected);
+    write(&mut guest, 5, 5);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    // The disk still has the lock of its overlay.
+    let listed = [merged, image.new_overlay("third")];
+    let open = || {
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        base.with_overlay(&image.new_overlay("fourth"), &listed, WhenNew::Refuse)
+    };
+    let error = open().unwrap_err();
+    assert!(
+        matches!(error, DiskError::Image(ImageError::InUse)),
+        "{error}"
+    );
+    drop(guest);
+    let mut guest = start(open().unwrap());
+    let expected = content_with(&[(1, 3), (2, 2), (3, 3), (4, 4), (5, 5)]);
+    assert!(read_all(&mut guest) == expected);
+}

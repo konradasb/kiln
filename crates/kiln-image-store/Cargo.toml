@@ -1,0 +1,29 @@
+[package]
+name = "kiln-image-store"
+description = "Store of converted container images, which confined processes download and create"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-confinement.workspace = true
+kiln-error-codes.workspace = true
+kiln-fork.workspace = true
+kiln-oci-image.workspace = true
+kiln-registry.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+nix = { workspace = true, features = ["fs", "signal"] }
+rustix = { workspace = true, features = ["event", "fs", "pipe", "process", "stdio", "thread"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-oci-image = { workspace = true, features = ["verification"] }
+
+[lints]
+workspace = true

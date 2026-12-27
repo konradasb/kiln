@@ -1,0 +1,68 @@
+# Instructions for coding agents
+
+Kiln is a virtual machine monitor for Linux and KVM, written in Rust. Its guests run untrusted code,
+so correctness and isolation come before convenience.
+
+Read these before you change code:
+
+- [docs/code-standard.md](docs/code-standard.md): the rules for code, comments, documentation and
+  commits. Every change must meet them.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the crates, and what each of them does.
+- The `README.md` of each crate that you change.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) lists the tools to install.
+
+## Limits
+
+- Work on a branch. Do not push to `main`, publish releases, or start GitHub workflows.
+- Commit, push and open pull requests only if your user asks for it.
+- Do not run tasks on lab hosts or AWS hosts (`--on lab`, `--on aws-…`) unless your user asks for
+  it. AWS hosts cost money.
+- `cargo xtask test` on Linux runs as root and changes settings of the machine. Ask your user first.
+- Report a vulnerability to your user, and not in an issue, a commit message or a pull request. See
+  [SECURITY.md](SECURITY.md).
+
+## Commands
+
+| Command | Purpose | Duration |
+|---|---|---|
+| `cargo xtask doctor` | missing tools, with their installation | seconds |
+| `cargo clippy -p CRATE --all-targets --target x86_64-unknown-linux-musl` | lints of one crate, also on a Mac | seconds |
+| `cargo test -p CRATE` | unit tests of one crate; on a Mac, some crates have none | seconds |
+| `cargo xtask check` | everything that CI checks | 1 to 5 minutes |
+| `cargo xtask readme` | the changelog, the generated parts of the README and the benchmark pages | seconds |
+| `cargo xtask sdk-reference` | the pages in `docs/sdk`, after a change of an SDK | seconds |
+| `cargo xtask command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
+| `cargo xtask test -- FILTER` | tests that boot guests; needs KVM | minutes |
+| `cargo xtask fuzz TARGET --seconds 20` | one fuzz target | 1 minute |
+
+Run `cargo fmt` and `cargo xtask check` before you report a change as finished. A test that needs
+KVM has the attribute `#[ignore]`: say so if you could not run it.
+
+## Map
+
+| Path | Content |
+|---|---|
+| `crates/kiln` | the command line program |
+| `crates/kiln-vmm` | the VM: vCPUs, devices, snapshots, forks and the tests with Linux guests |
+| `crates/kiln-*` | one concern each, such as `kiln-memory`, `kiln-block` or `kiln-vsock` |
+| `crates/xtask` | the development tasks |
+| `fuzz` | the fuzz targets |
+| `sdk` | the SDKs for Go, Python and TypeScript; the Rust SDK is `crates/kiln-sdk` |
+| `site` | the website, which publishes `docs`; a new guide or decision must be listed there |
+| `guest` | the kernel and the root filesystem for tests |
+| `docs/releases` | the release notes; describe changes that users notice in the file of the next release |
+| `docs/decisions` | the reasons for the design; search here before you change a design |
+| `.lab`, `target` | outputs, which Git ignores |
+
+## Rules that are easy to miss
+
+- Every value from a guest is untrusted. Use checked arithmetic, and return an error instead of
+  panicking.
+- A new system call or ioctl also needs an entry in `crates/kiln-confinement`. Without it, the
+  kernel kills the process with signal 31.
+- Field names of serialized state are the snapshot format. Never rename them, and never change the
+  files in `crates/kiln-vmm/tests/snapshots`.
+- A change of the API, the VM spec or an error code also changes `docs/openapi.json`, the
+  documentation and the SDKs. The tests name the file that is out of date.
+- A claim about performance needs a measurement. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).

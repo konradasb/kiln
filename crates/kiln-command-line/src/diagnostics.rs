@@ -1,0 +1,173 @@
+//! Kiln's own log, on standard error.
+//!
+//! A guest can cause warnings, for example by repeated violations of a device protocol. Each place
+//! in the code can therefore print only a limited number of them ([`call_sites`]), so that a guest
+//! can neither fill the disk of the host nor hide other warnings.
+
+mod call_sites;
+mod entry;
+
+use std::fmt;
+use std::io::{self, Write};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use clap::ValueEnum;
+use log::{Level, LevelFilter, Log, Metadata, Record};
+
+use crate::failure::Failure;
+use call_sites::{CallSite, CallSites, Suppressed};
+use entry::Entry;
+#[cfg(target_os = "linux")]
+pub(crate) use entry::message_of_line;
+
+/// The maximum length of a message, in bytes. A message can contain text of the guest.
+const MAX_MESSAGE_LENGTH: usize = 2048;
+
+/// The target of messages that no module logs, such as the failure of a command.
+const TARGET: &str = "kiln";
+
+/// The format of the log.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub(crate) enum LogFormat {
+    /// Lines for people.
+    Text,
+    /// One JSON object per line.
+    Json,
+}
+
+#[cfg(target_os = "linux")]
+impl LogFormat {
+    /// Returns the value of the option.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Json => "json",
+        }
+    }
+}
+
+/// The logger of this process.
+static LOGGER: StandardError = StandardError(Mutex::new(State {
+    format: LogFormat::Text,
+    vm: None,
+    call_sites: CallSites::new(),
+}));
+
+/// A logger that writes one line per message to standard error.
+///
+/// Every function locks standard error before the state. A fork holds the lock of standard error
+/// (`kiln_fork::fork`), so no other thread can hold the lock of the state at that time, which would
+/// never be released in the child.
+#[derive(Debug)]
+struct StandardError(Mutex<State>);
+
+/// The state of the logger.
+#[derive(Debug)]
+struct State {
+    /// The format.
+    format: LogFormat,
+    /// The name of the VM in this process, if there is one.
+    vm: Option<String>,
+    /// The numbers of messages from each place in the code.
+    call_sites: CallSites,
+}
+
+impl StandardError {
+    /// Returns the state. The caller must hold the lock of standard error.
+    fn state(&self, _: &io::StderrLock<'_>) -> MutexGuard<'_, State> {
+        // No thread panics while it holds the lock.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    /// Writes a message as one line, or several lines if it is a text for people.
+    ///
+    /// Unlike `eprintln!`, this does not panic on failure. The terminal may have been closed, and
+    /// the VM must still shut down.
+    fn write(&self, output: &mut io::StderrLock<'_>, entry: &Entry<'_>) {
+        let mut line = match self.format {
+            LogFormat::Text => entry.to_text(),
+            LogFormat::Json => entry.to_json(self.vm.as_deref()),
+        };
+        line.push('\n');
+        // One write for the whole line, because several processes can append to the file.
+        let _ = output.write_all(line.as_bytes());
+    }
+
+    /// Writes how many messages were suppressed.
+    fn write_suppressed(&self, output: &mut io::StderrLock<'_>, suppressed: Suppressed) {
+        self.write(output, &Entry::suppressed(suppressed));
+    }
+}
+
+impl Log for StandardError {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        // The level from `start` is the only filter.
+        true
+    }
+
+    fn log(&self, record: &Record<'_>) {
+        let mut output = io::stderr().lock();
+        let mut state = self.state(&output);
+        // The limit does not apply to levels below warnings, which the user has enabled explicitly.
+        if record.level() <= Level::Warn {
+            let now = Instant::now();
+            for suppressed in state.call_sites.take_due(now) {
+                state.write_suppressed(&mut output, suppressed);
+            }
+            if !state.call_sites.admit(&CallSite::of(record), record, now) {
+                return;
+            }
+        }
+        state.write(&mut output, &Entry::of_record(record));
+    }
+
+    /// Writes how many messages were suppressed since the last ones.
+    fn flush(&self) {
+        let mut output = io::stderr().lock();
+        let mut state = self.state(&output);
+        for suppressed in state.call_sites.take_all() {
+            state.write_suppressed(&mut output, suppressed);
+        }
+    }
+}
+
+/// Enables log messages of this level and above.
+pub(crate) fn start(level: LevelFilter, format: LogFormat) {
+    LOGGER.state(&io::stderr().lock()).format = format;
+    // This fails only if the logger is already installed.
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(level);
+    }
+}
+
+/// Returns the format of the log.
+#[cfg(target_os = "linux")]
+pub(crate) fn format() -> LogFormat {
+    LOGGER.state(&io::stderr().lock()).format
+}
+
+/// Sets the name of the VM that all further messages in JSON contain.
+#[cfg(target_os = "linux")]
+pub(crate) fn set_vm(name: &str) {
+    LOGGER.state(&io::stderr().lock()).vm = Some(name.to_owned());
+}
+
+/// Writes a notice for the user, whatever the level of the log.
+pub(crate) fn tell(message: fmt::Arguments<'_>) {
+    write(&Entry::notice(message));
+}
+
+/// Writes the failure of a command or of the process of a VM, whatever the level of the log.
+pub(crate) fn report(failure: &Failure) {
+    write(&Entry::failure(failure));
+}
+
+/// Writes a message without a limit.
+fn write(entry: &Entry<'_>) {
+    let mut output = io::stderr().lock();
+    let state = LOGGER.state(&output);
+    state.write(&mut output, entry);
+}

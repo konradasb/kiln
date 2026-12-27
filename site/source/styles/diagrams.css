@@ -1,0 +1,78 @@
+/* Diagrams of Mermaid. */
+
+.diagram {
+  margin: 0 0 1.6em;
+  padding: 24px 20px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+}
+
+.sequence {
+  display: block;
+  margin: 0 auto;
+  font-family: var(--text);
+  font-size: 14px;
+  text-anchor: middle;
+  fill: var(--ink);
+}
+
+.sequence rect {
+  rx: 0;
+}
+
+.sequence .lifeline {
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.sequence .head {
+  fill: var(--ink);
+}
+
+.sequence .head-label {
+  fill: var(--paper);
+  font-weight: 600;
+}
+
+.sequence .message {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.sequence marker {
+  fill: var(--ink);
+}
+
+.sequence .message-label {
+  /* Safari would paint the outline of each letter over the letter before it. */
+  letter-spacing: normal;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 6px;
+}
+
+.sequence .note {
+  fill: var(--orange);
+}
+
+.sequence .note-label {
+  fill: var(--on-orange);
+}
+
+.sequence .block {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-dasharray: 5 4;
+}
+
+.sequence .block-label {
+  /* The lifelines end at the edge of the letters. */
+  /* Safari would paint the outline of each letter over the letter before it. */
+  letter-spacing: normal;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 6px;
+  fill: var(--ink-soft);
+  font-weight: 600;
+  text-anchor: start;
+}

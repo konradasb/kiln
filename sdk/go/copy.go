@@ -1,0 +1,240 @@
+package kiln
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+)
+
+// CopyIn copies a file or a directory tree into the guest. If to is an existing
+// directory, the copy is created in it, as with cp. Links in a directory are
+// copied as links. After an error, a part of the copy may exist.
+func (a *Agent) CopyIn(ctx context.Context, from, to string) error {
+	name, err := copyName(filepath.Base(from))
+	if err != nil {
+		return err
+	}
+	return a.sendFiles(ctx, to, name, func(conn net.Conn) error { return sendTree(conn, from) })
+}
+
+// WriteFile writes a file in the guest with this content and these permissions,
+// like [os.WriteFile]. It replaces an existing file. The directory must exist.
+// After an error, a part of the file may exist. To read a file, run cat.
+func (a *Agent) WriteFile(
+	ctx context.Context, path string, content []byte, mode fs.FileMode,
+) error {
+	// Without a name, the agent refuses a path that is a directory.
+	return a.sendFiles(ctx, path, "", func(conn net.Conn) error {
+		entry := copiedEntry{Path: []string{}, Kind: entryFile, Mode: uint32(mode.Perm())}
+		if err := writeDocument(conn, messageEntry, entry); err != nil {
+			return err
+		}
+		return sendContent(conn, bytes.NewReader(content))
+	})
+}
+
+// sendFiles sends files to a path in the guest. The name is that of the copy in
+// an existing directory.
+func (a *Agent) sendFiles(
+	ctx context.Context, to, name string, send func(net.Conn) error,
+) error {
+	return a.converse(ctx, func(conn net.Conn) error {
+		request := agentRequest{WriteFiles: &writeFiles{Path: to, Name: name}}
+		err := writeDocument(conn, messageRequest, request)
+		if err == nil {
+			err = send(conn)
+		}
+		if err == nil {
+			err = writeMessage(conn, messageInput, nil)
+		}
+		if err != nil && !isGone(err) {
+			return err
+		}
+		// If the agent has closed the connection, it has probably sent the reason.
+		kind, content, readErr := readMessage(conn)
+		switch {
+		case readErr != nil:
+			return errors.Join(readErr, err)
+		case kind == messageRefused:
+			return refusalOf(content)
+		case kind != messageEnded:
+			return strayMessage(kind)
+		}
+		return err
+	})
+}
+
+// CopyOut copies a file or a directory tree from the guest. If to is an
+// existing directory, the copy is created in it, as with cp. After an error, a
+// part of the copy may exist.
+//
+// The guest determines the amount of data, which is unlimited by default. If it
+// exceeds [WithMaxCopySize], the error matches [ErrGuestDataTooLarge]. Links in a
+// directory are copied as links, whose targets can be any path. CopyOut itself
+// does not follow links out of the copied directory.
+func (a *Agent) CopyOut(ctx context.Context, from, to string) error {
+	name, err := copyName(path.Base(from))
+	if err != nil {
+		return err
+	}
+	destination, err := newCopyDestination(to, name, a.maxCopySize)
+	if err != nil {
+		return err
+	}
+	return a.converse(ctx, func(conn net.Conn) error {
+		request := agentRequest{ReadFiles: &readFiles{Path: from}}
+		err := writeDocument(conn, messageRequest, request)
+		if err == nil {
+			err = receiveTree(conn, destination)
+		}
+		return errors.Join(err, destination.close())
+	})
+}
+
+// converse connects to the agent, and closes the connection when the context
+// ends.
+func (a *Agent) converse(ctx context.Context, speak func(net.Conn) error) error {
+	conn, err := a.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	err = speak(conn)
+	if err != nil && ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return err
+}
+
+// copyName returns the name of a copy, if it is valid.
+func copyName(name string) (string, error) {
+	if !isEntryName(name) {
+		return "", fmt.Errorf("kiln: %q is not a valid name for a copy", name)
+	}
+	return name, nil
+}
+
+// isEntryName returns whether a name is valid for an entry in a directory. Such
+// names come from the guest, and must not refer to other locations.
+func isEntryName(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		!strings.ContainsAny(name, "/\x00") && utf8.ValidString(name)
+}
+
+// sendTree sends a file or a directory tree. If path is a link, its target is
+// sent.
+func sendTree(conn net.Conn, from string) error {
+	resolved, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return fmt.Errorf("kiln: %w", err)
+	}
+	return filepath.WalkDir(resolved, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("kiln: %w", err)
+		}
+		relative, err := filepath.Rel(resolved, path)
+		if err != nil {
+			return err
+		}
+		names := []string{}
+		if relative != "." {
+			names = strings.Split(relative, string(filepath.Separator))
+		}
+		return sendEntry(conn, path, names, entry)
+	})
+}
+
+// sendEntry sends a file, a directory or a link.
+func sendEntry(conn net.Conn, path string, names []string, entry fs.DirEntry) error {
+	info, err := entry.Info()
+	if err != nil {
+		return fmt.Errorf("kiln: %w", err)
+	}
+	if !utf8.ValidString(path) {
+		return fmt.Errorf("kiln: the name of %q is not valid UTF-8", path)
+	}
+	sent := copiedEntry{Path: names, Mode: uint32(info.Mode().Perm())}
+	switch info.Mode().Type() {
+	case fs.ModeDir:
+		sent.Kind = entryDirectory
+	case fs.ModeSymlink:
+		sent.Kind = entryLink
+		if sent.Target, err = os.Readlink(path); err != nil {
+			return fmt.Errorf("kiln: %w", err)
+		}
+	case 0:
+		sent.Kind = entryFile
+		// The file is opened first, so that the guest does not create a file without
+		// content after an error.
+		file, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("kiln: %w", err)
+		}
+		defer file.Close()
+		if err := writeDocument(conn, messageEntry, sent); err != nil {
+			return err
+		}
+		return sendContent(conn, file)
+	default:
+		return fmt.Errorf("kiln: %s is neither a file, a directory nor a link", path)
+	}
+	return writeDocument(conn, messageEntry, sent)
+}
+
+// sendContent sends the content of a file.
+func sendContent(conn net.Conn, file io.Reader) error {
+	content := make([]byte, maxContentSize)
+	for {
+		count, err := file.Read(content)
+		if count > 0 {
+			if err := writeMessage(conn, messageInput, content[:count]); err != nil {
+				return err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("kiln: %w", err)
+		}
+	}
+}
+
+// receiveTree creates the files that the guest sends.
+func receiveTree(conn net.Conn, destination *copyDestination) error {
+	for {
+		kind, content, err := readMessage(conn)
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case messageEntry:
+			var entry copiedEntry
+			if err = readDocument(content, &entry); err == nil {
+				err = destination.add(entry)
+			}
+		case messageOutput:
+			err = destination.write(content)
+		case messageEnded:
+			return nil
+		case messageRefused:
+			return refusalOf(content)
+		default:
+			return strayMessage(kind)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}

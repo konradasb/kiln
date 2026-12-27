@@ -1,0 +1,184 @@
+//! Tests of back ends that end and start again while the guest uses the device.
+
+use super::*;
+
+/// The time in which a device that must not stop is observed.
+const PATIENCE: Duration = Duration::from_millis(300);
+
+#[test]
+fn a_new_back_end_continues_an_idle_disk() {
+    let path = socket("idle-loss");
+    let missing = protocol::REQUEST_RECORD;
+    let service = disk();
+    let back_end = TestBackEnd::start_without(missing, &path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    read_sector(&mut device, 0, 1);
+    device.answers(0, 1);
+    drop(back_end);
+    let back_end = TestBackEnd::start_without(missing, &path, service, FEATURES);
+    // Before that, the device could not tell a new request from one in flight.
+    back_end.wait_for_queue();
+    read_sector(&mut device, 1, 2);
+    device.answers(0, 1);
+    assert_sector(&device, 1, 2);
+}
+
+#[test]
+fn a_new_back_end_repeats_only_the_requests_in_flight() {
+    let path = socket("record");
+    let service = disk();
+    let back_end = TestBackEnd::start(&path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    // The positions of the queue differ from those of the record.
+    for _ in 0..20 {
+        read_sector(&mut device, 0, 9);
+        device.answers(0, 1);
+    }
+    back_end.hold_requests(true);
+    for slot in 0..3 {
+        read_sector(&mut device, slot, slot + 1);
+    }
+    back_end.wait_for_held(3);
+    back_end.return_newest();
+    device.answers(0, 1);
+    assert_sector(&device, 2, 3);
+    drop(back_end);
+
+    let back_end = TestBackEnd::start(&path, service, FEATURES);
+    device.answers(0, 2);
+    assert_sector(&device, 0, 1);
+    assert_sector(&device, 1, 2);
+    read_sector(&mut device, 3, 4);
+    device.answers(0, 1);
+    assert_sector(&device, 3, 4);
+    assert_eq!(back_end.completed_count(), 3);
+}
+
+#[test]
+fn unknown_requests_in_flight_break_a_disk() {
+    let path = socket("no-record");
+    let missing = protocol::REQUEST_RECORD;
+    let service = disk();
+    let back_end = TestBackEnd::start_without(missing, &path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    back_end.hold_requests(true);
+    read_sector(&mut device, 0, 1);
+    back_end.wait_for_held(1);
+    drop(back_end);
+    let back_end = TestBackEnd::start_without(missing, &path, service, FEATURES);
+    device.wait_until_broken();
+    assert_eq!(back_end.completed_count(), 0);
+    // A driver can reset the device.
+    assert_eq!(device.stop().len(), 1);
+}
+
+#[test]
+fn a_network_continues_without_a_record() {
+    let path = socket("network-loss");
+    let missing = protocol::REQUEST_RECORD;
+    let back_end = TestBackEnd::start_without(missing, &path, Service::Network, FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Network);
+    // A receive buffer is always outstanding.
+    device.ask(0, &[], &[(DATA, 2048)]);
+    back_end.hold_requests(true);
+    device.ask(1, &[(DATA, 64)], &[]);
+    back_end.wait_for_held(1);
+    drop(back_end);
+    let _back_end = TestBackEnd::start_without(missing, &path, Service::Network, FEATURES);
+    device.answers(1, 1);
+    assert!(!device.signal.is_broken());
+}
+
+#[test]
+fn a_new_back_end_must_have_the_features_of_the_guest() {
+    let path = socket("fewer-features");
+    let service = disk();
+    let back_end = TestBackEnd::start(&path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    drop(back_end);
+    let without_index = FEATURES & !features::EVENT_INDEX;
+    let back_end = TestBackEnd::start(&path, service.clone(), without_index);
+    // The front end does not use this back end, and tries again.
+    back_end.wait_for_connections(3);
+    read_sector(&mut device, 0, 1);
+    assert_eq!(back_end.completed_count(), 0);
+    drop(back_end);
+    let _back_end = TestBackEnd::start(&path, service, FEATURES);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+}
+
+#[test]
+fn a_new_back_end_may_have_other_registers() {
+    let path = socket("other-registers");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = start(path.clone(), DeviceKind::Block);
+    let generation = device.configuration_generation();
+    drop(back_end);
+    let larger = Service::Disk(Arc::new(Mutex::new(vec![0; 4 * DISK_SIZE])));
+    let _back_end = TestBackEnd::start(&path, larger, FEATURES);
+    wait_until(|| device.configuration_generation() != generation);
+    let mut capacity = [0; 8];
+    device.device.read_configuration(0, &mut capacity);
+    assert_eq!(u64::from_le_bytes(capacity), 4 * SECTOR_COUNT);
+}
+
+/// Returns a disk with a request in flight in a lost back end.
+fn disk_with_lost_request(name: &str) -> (DeviceUnderTest<VhostUser>, Service, PathBuf) {
+    let path = socket(name);
+    let service = disk();
+    let back_end = TestBackEnd::start(&path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    back_end.hold_requests(true);
+    read_sector(&mut device, 0, 1);
+    back_end.wait_for_held(1);
+    (device, service, path)
+}
+
+#[test]
+fn a_pause_waits_for_a_new_back_end() {
+    let (mut device, service, path) = disk_with_lost_request("pause");
+    let mut stopping = device.device.stop();
+    assert!(stopping.wait(PATIENCE).is_none());
+    let _back_end = TestBackEnd::start(&path, service, FEATURES);
+    let queues = stopping.wait(Duration::from_secs(10)).unwrap();
+    assert_eq!(queues[0].queue.state().unwrap().position, 1);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+}
+
+#[test]
+fn a_cancelled_pause_keeps_the_requests_in_flight() {
+    let (mut device, service, path) = disk_with_lost_request("cancelled-pause");
+    let mut stopping = device.device.stop();
+    assert!(stopping.wait(PATIENCE).is_none());
+    device.device.cancel_stop(stopping).unwrap();
+    let _back_end = TestBackEnd::start(&path, service, FEATURES);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 1);
+    read_sector(&mut device, 1, 2);
+    device.answers(0, 1);
+    assert_sector(&device, 1, 2);
+}
+
+#[test]
+fn a_reset_does_not_wait_for_a_back_end() {
+    let (device, _, _) = disk_with_lost_request("reset");
+    device.device.abandon_requests();
+    assert_eq!(device.stop().len(), 1);
+}
+
+#[test]
+fn a_stopped_device_survives_the_loss_of_its_back_end() {
+    let path = socket("loss-at-rest");
+    let service = disk();
+    let back_end = TestBackEnd::start(&path, service.clone(), FEATURES);
+    let mut device = start(path.clone(), DeviceKind::Block);
+    let queues = device.stop();
+    drop(back_end);
+    read_sector(&mut device, 0, 6);
+    device.resume(queues);
+    let _back_end = TestBackEnd::start(&path, service, FEATURES);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 6);
+}

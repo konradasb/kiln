@@ -1,0 +1,244 @@
+# Unit tests of kiln-alerts.yaml. Run them after each change of a rule:
+#
+#   docker run --rm --volume "$PWD/docs/monitoring:/rules" --entrypoint promtool \
+#     prom/prometheus test rules /rules/kiln-alerts-test.yaml
+rule_files:
+  - kiln-alerts.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: A failed VM alerts until it is started again
+    interval: 1m
+    input_series:
+      - series: kiln_vm_stop_reason{instance="host1", vm="web", reason="failed"}
+        values: 0x10 1x20 0x20
+      - series: kiln_vm_stop_reason{instance="host1", vm="web", reason="crashed"}
+        values: 0x50
+      # The VM was just being started again.
+      - series: kiln_vm_stop_reason{instance="host1", vm="restarted", reason="failed"}
+        values: 0x10 1 0x40
+      - series: kiln_vm_stop_reason{instance="host1", vm="off", reason="powered-off"}
+        values: 1x50
+      - series: kiln_vm_stop_reason{instance="host1", vm="off", reason="failed"}
+        values: 0x50
+    alert_rule_test:
+      - alertname: KilnVmFailed
+        eval_time: 11m
+      - alertname: KilnVmFailed
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: host1, vm: web, reason: failed}
+            exp_annotations:
+              summary: The VM web on host1 has failed
+              description: >-
+                Kiln or the host has stopped the VM, or the host has killed its process. The error is
+                in the output of kiln inspect. The kernel log of the host shows processes that were
+                killed for lack of memory.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnvmfailed
+      - alertname: KilnVmFailed
+        eval_time: 40m
+      - alertname: KilnVmCrashed
+        eval_time: 25m
+
+  - name: A panic alerts once, as a crash if the VM has stopped
+    interval: 1m
+    input_series:
+      - series: kiln_vm_panics_total{instance="host1", vm="stopped"}
+        values: 0x10 1x40
+      - series: kiln_vm_stop_reason{instance="host1", vm="stopped", reason="crashed"}
+        values: 0x10 1x40
+      - series: kiln_vm_panics_total{instance="host1", vm="continues"}
+        values: 0x10 1x40
+      - series: kiln_vm_stop_reason{instance="host1", vm="continues", reason="crashed"}
+        values: 0x50
+      # The new process of the VM counts from zero.
+      - series: kiln_vm_panics_total{instance="host1", vm="restarted"}
+        values: 0x10 1x2 0x37
+      - series: kiln_vm_stop_reason{instance="host1", vm="restarted", reason="crashed"}
+        values: 0x10 1x2 0x37
+    alert_rule_test:
+      - alertname: KilnVmCrashed
+        eval_time: 10m
+      - alertname: KilnGuestPanic
+        eval_time: 10m
+      - alertname: KilnVmCrashed
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: stopped, reason: crashed}
+            exp_annotations: &crashed
+              summary: The guest of the VM stopped on host1 has crashed
+              description: >-
+                The VM has stopped, because the guest kernel panicked or a fault shut a vCPU down.
+                The console log shows the last messages of the kernel.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnvmcrashed
+      - alertname: KilnGuestPanic
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: continues}
+            exp_annotations:
+              summary: The guest kernel of the VM continues on host1 has panicked
+              description: &panic >-
+                The guest kernel has panicked in the last 15 minutes. The VM is still running, or was
+                started again since then. The console log shows the panic.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnguestpanic
+          - exp_labels: {severity: warning, instance: host1, vm: restarted}
+            exp_annotations:
+              summary: The guest kernel of the VM restarted on host1 has panicked
+              description: *panic
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnguestpanic
+      - alertname: KilnVmCrashed
+        eval_time: 45m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: stopped, reason: crashed}
+            exp_annotations: *crashed
+      - alertname: KilnGuestPanic
+        eval_time: 45m
+
+  - name: One disk request that the host fails alerts for 15 minutes, although the VM restarts
+    interval: 1m
+    input_series:
+      - series: kiln_disk_failures_total{instance="host1", vm="web", disk="disk0", cause="host"}
+        values: 0x10 1x5 0x40
+      - series: kiln_disk_failures_total{instance="host1", vm="web", disk="disk1", cause="host"}
+        values: 7x55
+      # Invalid requests of a guest need no person.
+      - series: kiln_disk_failures_total{instance="host1", vm="web", disk="disk1", cause="guest"}
+        values: 0+1x55
+      # A series without a label for the cause.
+      - series: kiln_disk_failures_total{instance="host1", vm="old", disk="disk0"}
+        values: 0x10 1x5 0x40
+    alert_rule_test:
+      - alertname: KilnDiskFailures
+        eval_time: 10m
+      - alertname: KilnDiskFailures
+        eval_time: 13m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: host1, vm: web, disk: disk0, cause: host}
+            exp_annotations:
+              summary: I/O errors on disk0 of the VM web on host1
+              description: &disk >-
+                The storage of the host has failed requests of the guest in the last 15 minutes. The
+                log of the VM shows the error.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilndiskfailures
+          - exp_labels: {severity: critical, instance: host1, vm: old, disk: disk0}
+            exp_annotations:
+              summary: I/O errors on disk0 of the VM old on host1
+              description: *disk
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilndiskfailures
+      - alertname: KilnDiskFailures
+        eval_time: 40m
+
+  - name: Only a running VM needs its file server
+    interval: 1m
+    input_series:
+      - series: kiln_share_server_running{instance="host1", vm="web", share="share0"}
+        values: 1x5 0x20
+      - series: kiln_vm_state{instance="host1", vm="web", state="running"}
+        values: 1x26
+      - series: kiln_share_server_running{instance="host2", vm="web", share="share0"}
+        values: 0x26
+      - series: kiln_vm_state{instance="host2", vm="web", state="running"}
+        values: 0x26
+      - series: kiln_vm_state{instance="host2", vm="web", state="stopped"}
+        values: 1x26
+    alert_rule_test:
+      - alertname: KilnShareServerDown
+        eval_time: 7m
+      - alertname: KilnShareServerDown
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: host1, vm: web, share: share0}
+            exp_annotations:
+              summary: No file server for share0 of the VM web on host1
+              description: >-
+                The file server of the shared directory has exited. All access of the guest to the
+                directory fails until the VM is started again or restored from a snapshot.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnshareserverdown
+
+  - name: Three reboots are maintenance, and a reboot each minute is a loop
+    interval: 1m
+    input_series:
+      - series: kiln_vm_reboots_total{instance="host1", vm="updated"}
+        values: 0x5 1 2 3x30
+      - series: kiln_vm_reboots_total{instance="host1", vm="looping"}
+        values: 0x5 1+1x30
+    alert_rule_test:
+      - alertname: KilnGuestRebootLoop
+        eval_time: 9m
+      - alertname: KilnGuestRebootLoop
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: looping}
+            exp_annotations:
+              summary: The guest of the VM looping on host1 reboots repeatedly
+              description: >-
+                The guest has rebooted about 15 times in 15 minutes. The console log shows the last
+                messages before each reboot.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnguestrebootloop
+
+  - name: A short shortage of memory does not alert
+    interval: 1m
+    input_series:
+      - series: kiln_guest_memory_total_bytes{instance="host1", vm="short"}
+        values: 1000x60
+      - series: kiln_guest_memory_available_bytes{instance="host1", vm="short"}
+        values: 500x20 40x10 500x30
+      - series: kiln_guest_memory_total_bytes{instance="host1", vm="long"}
+        values: 1000x60
+      - series: kiln_guest_memory_available_bytes{instance="host1", vm="long"}
+        values: 500x20 40x40
+    alert_rule_test:
+      - alertname: KilnGuestMemoryLow
+        eval_time: 30m
+      - alertname: KilnGuestMemoryLow
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: long}
+            exp_annotations:
+              summary: The guest of the VM long on host1 has little memory left
+              description: Only 4% of the guest memory is available to programs.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnguestmemorylow
+
+  - name: A killed process alerts once, and earlier kills do not
+    interval: 1m
+    input_series:
+      - series: kiln_guest_out_of_memory_kills_total{instance="host1", vm="web"}
+        values: 2x10 3x40
+    alert_rule_test:
+      - alertname: KilnGuestOutOfMemory
+        eval_time: 10m
+      - alertname: KilnGuestOutOfMemory
+        eval_time: 13m
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: host1, vm: web}
+            exp_annotations:
+              summary: The guest of the VM web on host1 has run out of memory
+              description: >-
+                The guest kernel has killed processes for lack of memory in the last 15 minutes.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnguestoutofmemory
+      - alertname: KilnGuestOutOfMemory
+        eval_time: 40m
+
+  - name: Files of other programs are not Kiln metrics
+    interval: 1m
+    input_series:
+      - series: node_textfile_mtime_seconds{instance="host1", file="/var/lib/textfile/kiln.prom"}
+        values: 0+60x10 600x20
+      - series: node_textfile_mtime_seconds{instance="host1", file="/var/lib/textfile/raid.prom"}
+        values: 0x30
+    alert_rule_test:
+      - alertname: KilnMetricsStale
+        eval_time: 14m
+      - alertname: KilnMetricsStale
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: host1
+              file: /var/lib/textfile/kiln.prom
+            exp_annotations:
+              summary: The Kiln metrics of host1 are out of date
+              description: >-
+                /var/lib/textfile/kiln.prom is 10m 0s old. The other alerts for the VMs of this host
+                cannot fire until the file is written again.
+              runbook_url: https://github.com/konradasb/kiln/blob/main/docs/monitoring.md#kilnmetricsstale

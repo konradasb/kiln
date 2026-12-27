@@ -1,0 +1,15 @@
+[package]
+name = "kiln-cpu-caches"
+description = "Description of the CPU caches of the host, for the firmware tables of a guest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-units.workspace = true
+
+[lints]
+workspace = true

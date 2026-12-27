@@ -1,0 +1,308 @@
+//! The task that serves one queue of a disk.
+
+use std::io;
+use std::os::fd::OwnedFd;
+use std::sync::Arc;
+use std::time::Instant;
+
+use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_rate_limit::RateLimits;
+use kiln_units::ByteSize;
+use kiln_virtio::{
+    ActiveQueue, AdaptivePolling, Coalescing, DriverSignal, Hold, QueueError, Session,
+};
+use vmm_sys_util::eventfd::EventFd;
+
+use crate::FEATURE_FLUSH;
+use crate::activity::DiskCounters;
+use crate::fetching::Fetching;
+use crate::formatted_reads::FormattedReads;
+use crate::overlaid::Overlaid;
+use crate::ring::Ring;
+use crate::storage::Storage;
+use served_queue::{ServedQueue, Work, outcome_of};
+
+mod served_queue;
+
+/// The maximum number of bytes that the worker itself writes to buffers in one turn: zeros, and the
+/// content of compressed clusters. More would delay its other tasks.
+const WRITTEN_AT_ONCE: ByteSize = ByteSize::from_mib(4);
+
+/// The driver has new requests.
+const NOTIFICATION: Token = Token(0);
+
+/// The kernel has completed requests.
+const COMPLETION: Token = Token(1);
+
+/// The layer below the overlay is durable, or never will be.
+const SETTLEMENT: Token = Token(2);
+
+/// A snapshot has copied sectors that held writes wait for.
+const COPY_PROGRESS: Token = Token(3);
+
+/// The task of another queue has ended a commit.
+const COMMIT: Token = Token(4);
+
+/// A read from a disk server can continue.
+const FETCHED: Token = Token(5);
+
+/// The state of a queue that the device provides.
+pub(crate) struct QueueResources {
+    /// The overlay, if the disk has one.
+    pub(crate) overlaid: Option<Overlaid>,
+    /// The processing of reads from the base, unless the base is a raw file.
+    pub(crate) base_reads: Option<BaseReads>,
+    /// The I/O statistics.
+    pub(crate) counters: Arc<DiskCounters>,
+}
+
+/// The processing of reads from a base that is not a complete raw file.
+pub(crate) enum BaseReads {
+    /// A disk server writes the base on demand, so reads may have to wait.
+    Served(Fetching),
+    /// The base has another format, so its data is at other positions.
+    Formatted(FormattedReads),
+}
+
+impl BaseReads {
+    /// Returns the reads that wait for a disk server, if there is one.
+    fn fetching(&self) -> Option<&Fetching> {
+        match self {
+            Self::Served(fetching) => Some(fetching),
+            Self::Formatted(_) => None,
+        }
+    }
+
+    /// Returns the reads that wait for a disk server, if there is one.
+    fn fetching_mut(&mut self) -> Option<&mut Fetching> {
+        match self {
+            Self::Served(fetching) => Some(fetching),
+            Self::Formatted(_) => None,
+        }
+    }
+}
+
+/// Serves the requests of a driver in one queue.
+pub(crate) struct BlockTask {
+    /// The disk, which receives the rings at the end.
+    storage: Arc<Storage>,
+    /// The queue.
+    queue: ServedQueue,
+    /// Reports a violation of the protocol to the driver.
+    signal: Arc<DriverSignal>,
+    /// Whether every write must be durable at completion.
+    is_write_through: bool,
+    /// The rate limits.
+    limits: RateLimits,
+    /// The current phase.
+    phase: Phase,
+}
+
+/// The phase of a task.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Phase {
+    /// The task accepts new requests and completes those in flight.
+    Serving,
+    /// The task only completes requests in flight, because the device is about to stop.
+    Stopping,
+    /// The task only waits for requests in flight, because the driver violated the protocol.
+    Broken,
+}
+
+/// The registrations of the event sources, which end with this value.
+struct QueueSources {
+    /// The driver has new requests.
+    _notifications: Source<Arc<EventFd>>,
+    /// The kernel has completed requests.
+    _completions: Option<Source<OwnedFd>>,
+    /// The layer below the overlay is durable, or never will be.
+    _settlement: Option<Source<OwnedFd>>,
+    /// A snapshot has copied sectors that held writes wait for.
+    _copy_progress: Option<Source<EventFd>>,
+    /// The task of another queue has ended a commit.
+    _commits: Option<Source<Arc<EventFd>>>,
+    /// A read from a disk server can continue.
+    _fetched: Option<Source<Arc<EventFd>>>,
+}
+
+impl BlockTask {
+    /// Returns a task that serves the queue of this session.
+    pub(crate) fn new(
+        session: Session,
+        storage: Arc<Storage>,
+        resources: QueueResources,
+        limits: RateLimits,
+        sources: &Sources,
+    ) -> io::Result<Self> {
+        let active = session.queues.into_iter().next();
+        let active = active.ok_or_else(|| io::Error::other("the session has no queue"))?;
+        let ring = Ring::new(Arc::clone(&storage), active.queue.memory())?;
+        let QueueResources {
+            overlaid,
+            base_reads,
+            counters,
+        } = resources;
+        let shared = overlaid.as_ref();
+        let settlement = shared.map(Overlaid::settlement).transpose()?.flatten();
+        let settlement = settlement.map(|below| sources.add(below, SETTLEMENT));
+        let copy_progress = shared.map(Overlaid::copy_progress).transpose()?.flatten();
+        let copy_progress = copy_progress.map(|event| sources.add(event, COPY_PROGRESS));
+        let commits = shared.and_then(Overlaid::wakeup);
+        let commits = commits.map(|event| sources.add(event, COMMIT));
+        let fetched = base_reads.as_ref().and_then(BaseReads::fetching);
+        let fetched = fetched.map(Fetching::event);
+        let fetched = fetched.map(|event| sources.add(event, FETCHED));
+        let completions = ring.completions()?;
+        let completions = completions.map(|descriptor| sources.add(descriptor, COMPLETION));
+        let notifications = Arc::clone(&active.notifications);
+        let sources = QueueSources {
+            _notifications: sources.add(notifications, NOTIFICATION)?,
+            _completions: completions.transpose()?,
+            _settlement: settlement.transpose()?,
+            _copy_progress: copy_progress.transpose()?,
+            _commits: commits.transpose()?,
+            _fetched: fetched.transpose()?,
+        };
+        let queue = ServedQueue {
+            _sources: sources,
+            active,
+            ring,
+            counters,
+            overlaid,
+            base_reads,
+            polling: AdaptivePolling::new(Instant::now()),
+            coalescing: Coalescing::default(),
+            bytes_left: WRITTEN_AT_ONCE,
+            postponed: Vec::new(),
+        };
+        Ok(Self {
+            storage,
+            queue,
+            signal: session.signal,
+            is_write_through: session.features & FEATURE_FLUSH == 0,
+            limits,
+            phase: Phase::Serving,
+        })
+    }
+
+    /// Processes completions and new requests.
+    fn serve(&mut self) -> Result<Progress, QueueError> {
+        let queue = &mut self.queue;
+        queue.bytes_left = WRITTEN_AT_ONCE;
+        queue.ring.begin_turn();
+        queue.submit_postponed()?;
+        queue.answer_completed(&self.storage.disk)?;
+        queue.submit_held()?;
+        queue.submit_fetched()?;
+        let mut progress = Progress::Waiting;
+        if self.phase == Phase::Serving {
+            let (disk, limits) = (&self.storage.disk, &self.limits);
+            progress = queue.begin_requests(disk, self.is_write_through, limits)?;
+        }
+        queue.proceed_with_commit()?;
+        queue.ring.submit();
+        // Data in the page cache is available immediately.
+        queue.answer_completed(&self.storage.disk)?;
+        queue.proceed_with_commit()?;
+        let is_paused = matches!(progress, Progress::Paused(_));
+        let now = Instant::now();
+        let hold = queue.publish(self.phase == Phase::Serving && !is_paused, now)?;
+        // The driver sends no notifications while the task polls or holds requests.
+        let has_more = match hold {
+            Hold::Poll => true,
+            Hold::Sleep(end) => {
+                progress = progress.and(Progress::Paused(end));
+                false
+            }
+            Hold::Publish => {
+                self.phase == Phase::Serving
+                    && progress == Progress::Waiting
+                    && (queue.polling.continues(now)
+                        || queue.active.queue.resume_notifications()?)
+            }
+        };
+        if has_more || queue.ring.has_unsubmitted() || !queue.postponed.is_empty() {
+            progress = Progress::More;
+        }
+        Ok(progress)
+    }
+
+    /// Discards completed requests without a response. More work remains if the kernel has not
+    /// accepted all requests.
+    fn discard(&mut self) -> Progress {
+        let queue = &mut self.queue;
+        queue.ring.begin_turn();
+        queue.ring.submit();
+        while let Some((work, result)) = queue.ring.take_completed() {
+            if let (Work::Step(step), Some(overlaid)) = (work, &mut queue.overlaid) {
+                // The overlay must record a failed sync.
+                overlaid.end_step(outcome_of(&step, &result));
+            }
+        }
+        if let Some(fetching) = queue.base_reads.as_mut().and_then(BaseReads::fetching_mut) {
+            fetching.give_up();
+        }
+        if let Some(overlaid) = &mut queue.overlaid
+            && queue.ring.is_idle()
+        {
+            // The other queues of the disk continue until the driver resets the device.
+            overlaid.give_up();
+        }
+        Progress::with(queue.ring.has_unsubmitted())
+    }
+}
+
+impl Task for BlockTask {
+    type Output = Vec<ActiveQueue>;
+
+    fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        if self.phase == Phase::Broken {
+            return self.discard();
+        }
+        self.serve().unwrap_or_else(|error| {
+            log::warn!(
+                "the driver of disk {} violated the virtio protocol: {error}",
+                self.storage.disk.id()
+            );
+            self.phase = Phase::Broken;
+            self.signal.report_broken();
+            self.discard()
+        })
+    }
+
+    fn begin_stop(&mut self) {
+        if self.phase == Phase::Serving {
+            self.phase = Phase::Stopping;
+        }
+    }
+
+    fn cancel_stop(&mut self) {
+        if self.phase == Phase::Stopping {
+            self.phase = Phase::Serving;
+        }
+    }
+
+    fn is_idle(&self) -> bool {
+        let queue = &self.queue;
+        // After a violation of the protocol, requests that wait for zeros are never completed, and
+        // completed requests are not published.
+        let is_settled = self.phase == Phase::Broken
+            || queue.postponed.is_empty() && queue.active.queue.unpublished_count() == 0;
+        let is_overlay_idle = queue.overlaid.as_ref().is_none_or(Overlaid::is_idle);
+        let is_fetching = queue
+            .base_reads
+            .as_ref()
+            .and_then(BaseReads::fetching)
+            .is_some_and(|fetching| !fetching.is_idle());
+        queue.ring.is_idle() && is_settled && is_overlay_idle && !is_fetching
+    }
+
+    fn finish(self) -> Vec<ActiveQueue> {
+        let queue = self.queue;
+        self.storage.spare_queues.put_back(queue.ring.into_queues());
+        if let (Some(file), Some(overlaid)) = (self.storage.disk.overlay(), queue.overlaid) {
+            overlaid.put_back(file);
+        }
+        vec![queue.active]
+    }
+}

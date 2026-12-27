@@ -1,0 +1,4 @@
+HTTP/1.1 307 Temporary Redirect
+Location: https://blobs.example/a?signature=b%20c
+Content-Length: 0
+

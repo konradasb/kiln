@@ -1,0 +1,4 @@
+#!/sbin/openrc-run
+# The guest agent as a service of OpenRC.
+supervisor=supervise-daemon
+command=/usr/sbin/kiln-agent

@@ -1,0 +1,32 @@
+[package]
+name = "kiln-vhost-user"
+description = "vhost-user front end, for devices in other processes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A back end in a thread, for tests of the front end and of whole VMs.
+back-end = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-confinement.workspace = true
+kiln-event-loop.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+kiln-unix-socket.workspace = true
+kiln-virtio.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "net"] }
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-virtio = { workspace = true, features = ["driver"] }
+
+[lints]
+workspace = true

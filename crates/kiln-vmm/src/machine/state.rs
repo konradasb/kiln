@@ -1,0 +1,59 @@
+//! The serializable state of a machine.
+
+use kiln_core_file::Registers;
+use kiln_file_server::SavedFiles;
+use kiln_packet_filter::ResolvedAddress;
+use kiln_spec::VmSpec;
+use kiln_virtio::PciTransportState;
+use serde::{Deserialize, Serialize};
+
+use super::architecture::{self, BoardState, SavedClocks, SavedVcpu};
+use super::memory_layout::GrownMemory;
+
+/// The state of a machine at rest, without the guest memory.
+///
+/// This type has no version. It is part of the snapshot format (`docs/snapshot-format.md`), whose
+/// version must change with it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MachineState {
+    /// The spec, including all generated values. The host resources of the devices may be changed
+    /// before a restore.
+    pub spec: VmSpec,
+    /// The vCPUs, by index.
+    pub(super) vcpus: Vec<SavedVcpu>,
+    /// The clocks.
+    pub(super) clocks: SavedClocks,
+    /// The devices on the board.
+    pub(super) board: BoardState,
+    /// The state of the hotplug memory, if there is any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) memory: Option<GrownMemory>,
+    /// The open files of the guest in each shared directory, in the order of the spec.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) shares: Vec<SavedFiles>,
+    /// The addresses that each network card may reach because of the names that the guest has looked
+    /// up, in the order of the spec. The list is empty if there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) resolved: Vec<Vec<ResolvedAddress>>,
+}
+
+impl MachineState {
+    /// Returns the registers of each vCPU for a crash dump.
+    pub(crate) fn processor_registers(&self) -> Vec<Registers> {
+        let vcpus = self.vcpus.iter();
+        vcpus
+            .map(|vcpu| architecture::registers_of(&vcpu.state))
+            .collect()
+    }
+}
+
+/// The state of a virtio device.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VirtioState {
+    /// The PCI slot.
+    pub(super) slot: u8,
+    /// The state of the transport.
+    pub(super) transport: PciTransportState,
+}

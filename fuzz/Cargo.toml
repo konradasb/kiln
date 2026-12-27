@@ -1,0 +1,323 @@
+[package]
+name = "kiln-fuzz"
+description = "Fuzz targets for every guest-facing and client-facing input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+# Links libFuzzer, which needs a C++ compiler. Without it the targets are
+# functions that tests call.
+libfuzzer = ["dep:libfuzzer-sys"]
+
+[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
+kiln-device-tree.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arbitrary = { workspace = true, features = ["derive"] }
+kiln-agent-protocol.workspace = true
+kiln-api = { workspace = true, features = ["simulated-service"] }
+kiln-balloon.workspace = true
+kiln-block.workspace = true
+kiln-image.workspace = true
+kiln-image-formats = { workspace = true, features = ["writer"] }
+kiln-boot.workspace = true
+kiln-bus.workspace = true
+kiln-compressed-kernel = { workspace = true, features = ["files"] }
+kiln-confinement.workspace = true
+kiln-debugger.workspace = true
+kiln-devices.workspace = true
+kiln-dhcp.workspace = true
+kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-entropy.workspace = true
+kiln-event-loop = { workspace = true, features = ["stepped"] }
+kiln-file-copy.workspace = true
+kiln-file-server.workspace = true
+kiln-hypervisor.workspace = true
+kiln-interrupts = { workspace = true, features = ["recording"] }
+kiln-memory.workspace = true
+kiln-memory-hotplug.workspace = true
+kiln-metadata.workspace = true
+kiln-memory-protocol = { workspace = true, features = ["server"] }
+kiln-oci-image = { workspace = true, features = ["verification"] }
+kiln-overlay.workspace = true
+kiln-packet-filter.workspace = true
+kiln-paging.workspace = true
+kiln-passthrough.workspace = true
+kiln-net = { workspace = true, features = ["socket"] }
+kiln-pci = { workspace = true, features = ["shown-memory"] }
+kiln-pmem.workspace = true
+kiln-rate-limit.workspace = true
+kiln-registry = { workspace = true, features = ["verification"] }
+kiln-served-image = { workspace = true, features = ["stepped"] }
+kiln-shared-directory.workspace = true
+kiln-migration.workspace = true
+kiln-snapshot.workspace = true
+kiln-spec.workspace = true
+kiln-trace.workspace = true
+kiln-units.workspace = true
+kiln-unix-socket.workspace = true
+kiln-vhost-user.workspace = true
+kiln-virtio = { workspace = true, features = ["driver"] }
+kiln-vmm.workspace = true
+kiln-vsock.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net"] }
+libfuzzer-sys = { workspace = true, optional = true }
+ruzstd = { workspace = true, features = ["hash", "std"] }
+serde_json.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "api"
+path = "fuzz_targets/api.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "balloon"
+path = "fuzz_targets/balloon.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "block"
+path = "fuzz_targets/block.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "compressed_kernel"
+path = "fuzz_targets/compressed_kernel.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "debugger"
+path = "fuzz_targets/debugger.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "dhcp"
+path = "fuzz_targets/dhcp.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "disk_server"
+path = "fuzz_targets/disk_server.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "entropy"
+path = "fuzz_targets/entropy.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "file_server"
+path = "fuzz_targets/file_server.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "guest_agent"
+path = "fuzz_targets/guest_agent.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "kernel"
+path = "fuzz_targets/kernel.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "machine_state"
+path = "fuzz_targets/machine_state.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "memory_hotplug"
+path = "fuzz_targets/memory_hotplug.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "memory_server"
+path = "fuzz_targets/memory_server.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "metadata"
+path = "fuzz_targets/metadata.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "migration"
+path = "fuzz_targets/migration.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "network"
+path = "fuzz_targets/network.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "oci_image"
+path = "fuzz_targets/oci_image.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "overlay"
+path = "fuzz_targets/overlay.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "packet_filter"
+path = "fuzz_targets/packet_filter.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "passthrough"
+path = "fuzz_targets/passthrough.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "pmem"
+path = "fuzz_targets/pmem.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "qcow2"
+path = "fuzz_targets/qcow2.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "registers"
+path = "fuzz_targets/registers.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "registry"
+path = "fuzz_targets/registry.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "shared_directory"
+path = "fuzz_targets/shared_directory.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "snapshot"
+path = "fuzz_targets/snapshot.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "spec"
+path = "fuzz_targets/spec.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "trace"
+path = "fuzz_targets/trace.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "vhd"
+path = "fuzz_targets/vhd.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "vhdx"
+path = "fuzz_targets/vhdx.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "vmdk"
+path = "fuzz_targets/vmdk.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "vhost_user"
+path = "fuzz_targets/vhost_user.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "virtqueue"
+path = "fuzz_targets/virtqueue.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
+name = "vsock"
+path = "fuzz_targets/vsock.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false

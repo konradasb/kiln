@@ -1,0 +1,25 @@
+[package]
+name = "kiln-tls"
+description = "TLS configuration for the API over TCP and for public servers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Certificates and clients, for tests.
+test-authority = ["dep:rcgen"]
+
+[dependencies]
+rcgen = { workspace = true, optional = true }
+rustix = { workspace = true, features = ["net"] }
+rustls.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+
+[lints]
+workspace = true

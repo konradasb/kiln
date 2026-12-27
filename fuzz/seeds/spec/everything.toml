@@ -1,0 +1,29 @@
+    name = "web"
+    [boot]
+    kernel = "vmlinux"
+    initramfs = "/boot/initramfs.cpio"
+    arguments = "console=ttyS0"
+    extra_arguments = "quiet"
+    [cpu]
+    count = 2
+    performance_counters = true
+    [memory]
+    size = "1GiB"
+    [io]
+    workers = 2
+    [[disks]]
+    id = "root"
+    path = "rootfs.ext4"
+    read_only = true
+    format = "raw"
+    [[networks]]
+    id = "lan"
+    tap = "tap0"
+    mac = "06:00:00:00:00:01"
+    [vsock]
+    cid = 4
+    socket = "vsock.sock"
+    host_ports = { 5000 = "agent.sock" }
+    [serial]
+    output = "file"
+    path = "console.log"

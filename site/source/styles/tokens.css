@@ -1,0 +1,52 @@
+/*
+ * Colours, type and measures.
+ *
+ * The site has one colour, the orange of the logo, and it always marks something: Kiln in a drawing,
+ * the current page, or the best result in a table. Other VMMs are grey. The first colour of each
+ * pair is for light mode, the second for dark mode.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --paper: light-dark(#ffffff, #111210);
+  --slab: light-dark(#f4f4f0, #1d1e19);
+  --line: light-dark(#dbdcd5, #35372f);
+  /* The border of a form field needs a contrast of 3:1 with the paper. */
+  --field-line: light-dark(#84867c, #7b7d72);
+  --ink: light-dark(#15160f, #f3f3ee);
+  --ink-soft: light-dark(#5a5c53, #aeb0a5);
+  /* The same as ORANGE in brand/logo.ts. */
+  --orange: #db5518;
+  /* Text on orange has a contrast of 5.0:1. White on orange has only 3.9:1. */
+  --on-orange: #0d0c08;
+
+  /* The bars of the other VMMs. */
+  --other: light-dark(#85877e, #6a6c62);
+  --on-other: light-dark(#15160f, #ffffff);
+
+  /* The dark band of the main page. */
+  --night: light-dark(#15160f, #1d1e19);
+  --night-ink: #f3f3ee;
+  --night-soft: #b3b5aa;
+  --night-line: #44463c;
+
+  --code-keyword: light-dark(#8c2453, #f2a3c3);
+  --code-string: light-dark(#6d5300, #e9d27a);
+  --code-name: light-dark(#0c5675, #90cfec);
+  --code-comment: light-dark(#5f6158, #a0a297);
+
+  --text: "Instrument Sans", "Instrument fallback", sans-serif;
+  --mono: "Commit Mono", "Mono fallback", ui-monospace, monospace;
+
+  --gutter: clamp(16px, 3.4vw, 48px);
+  --header-height: 68px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

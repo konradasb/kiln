@@ -1,0 +1,357 @@
+//! A machine at rest, which can be saved.
+//!
+//! A pause stops only the vCPUs, so it is short. The devices still process outstanding requests,
+//! write to the guest memory and raise interrupts. All of this must end before the state and the
+//! memory of a machine are consistent.
+//!
+//! The order is important for a save and for a restore. The last operations of a device can raise
+//! interrupts, and pending interrupts are part of the vCPU state. The vCPUs are therefore saved
+//! after all devices are at rest, and restored before the first device resumes.
+
+use std::sync::Arc;
+
+use kiln_hypervisor::HypervisorError;
+use kiln_memory::GuestMemory;
+use kiln_shared_directory::SharedDirectory;
+use kiln_snapshot::SnapshotId;
+use kiln_spec::{SavedClock, VmSpec};
+
+use super::architecture::{self, GuestProcessors, SavedClocks, StoppedClocks};
+use super::assembly::Assembly;
+use super::board::{Board, RestingDevice};
+use super::host_files::{DiskOrigin, HostFiles};
+use super::loader::{BootFiles, Loader, Start};
+use super::memory_changes::MemoryChanges;
+use super::memory_layout::{GrownMemory, MemoryLayout};
+use super::pager::Pager;
+use super::pmem_files::attach_images;
+use super::provisions::{Groundwork, Provisions};
+use super::restored_disks::RestoredDisks;
+use super::restored_memory::RestoredMemory;
+use super::state::MachineState;
+use super::vcpu_threads::new_vcpu_threads;
+use super::{MachineError, Parts, PausedMachine, shares};
+use crate::PausedVcpus;
+use crate::VcpuActivity;
+use crate::open_files::make_room_for_open_files;
+
+/// A machine without running vCPUs and without outstanding requests of its devices. Only such a
+/// machine has a consistent state.
+#[derive(Debug)]
+#[must_use = "the devices of the machine stay at rest"]
+pub struct RestingMachine {
+    /// The vCPUs. They are dropped first, because they use the other parts.
+    vcpus: PausedVcpus,
+    /// The virtio devices.
+    devices: Vec<RestingDevice>,
+    /// All other parts.
+    pub(super) parts: Parts,
+}
+
+impl PausedMachine {
+    /// Brings the devices to rest: they complete the outstanding requests, and process no new ones.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a device exceeds the time limit, if the boot files cannot be read, or if a thread
+    /// of a new machine cannot be started. The machine is unchanged in these cases.
+    pub fn rest(mut self) -> Result<RestingMachine, (Box<Self>, MachineError)> {
+        // The boot files of a new guest may not be completely loaded.
+        let loaded = self.prepare_to_run();
+        let loaded = loaded.and_then(|()| self.parts.loader.wait_until_confined());
+        let loaded = loaded.and_then(|()| self.parts.loader.wait_until_idle());
+        let loaded = loaded.and_then(|()| Ok(self.vcpus.wait_until_started()?));
+        match loaded.and_then(|()| self.parts.board.rest()) {
+            Ok(devices) => {
+                self.parts.restore_disk_changes();
+                Ok(RestingMachine {
+                    devices,
+                    vcpus: self.vcpus,
+                    parts: self.parts,
+                })
+            }
+            Err(error) => Err((Box::new(self), error)),
+        }
+    }
+}
+
+/// The inputs for a machine that has already run.
+pub(super) struct Origin {
+    /// The machine state.
+    pub(super) state: MachineState,
+    /// The guest memory.
+    pub(super) memory: RestoredMemory,
+    /// The time of the clocks after the restore.
+    pub(super) clock: SavedClock,
+    /// The open files for the spec in the state.
+    pub(super) files: HostFiles,
+    /// The boot files for a reboot, if they exist on this host.
+    pub(super) boot_files: Option<Arc<BootFiles>>,
+    /// The resources of the start, to release when the guest has probably started.
+    pub(super) start: Option<Start>,
+}
+
+impl RestingMachine {
+    /// Creates a machine from a saved state. The memory must have its saved contents before the
+    /// devices resume, or accesses to it must wait until then. The clocks stop until the guest
+    /// runs, and then show the time that `clock` specifies. `disks` contains the disks with data in
+    /// snapshots. Each of them needs a new overlay.
+    ///
+    /// The state is untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the state is invalid, or if this host cannot provide the required resources.
+    pub fn restore(
+        mut state: MachineState,
+        memory: impl Into<RestoredMemory>,
+        mut disks: RestoredDisks,
+        clock: SavedClock,
+        provisions: impl Into<Provisions>,
+    ) -> Result<Self, MachineError> {
+        state.spec.validate()?;
+        let Provisions {
+            terminal,
+            groundwork,
+            files: passed,
+            networks,
+        } = provisions.into();
+        let mut groundwork = groundwork.map_or_else(Groundwork::at_once, Ok)?;
+        let host = groundwork.take_host_processor()?;
+        architecture::check_saved(&mut state.vcpus, &host)?;
+        disks.list_in(&mut state.spec);
+        let memory = memory.into();
+        let start_servers = || shares::start_servers(&state.spec, &passed);
+        let servers = if state.spec.shares.is_empty() {
+            Vec::new()
+        } else {
+            memory.memory.exclude_from_forks(start_servers)??
+        };
+        groundwork.drop_boot_threads();
+        let start = Start::begin();
+        let boot_files = BootFiles::open(&state.spec, &passed, state.board.large_bar_window())
+            .inspect_err(|error| log::warn!("the guest cannot reboot: {error}"))
+            .ok();
+        let disks = DiskOrigin::Saved(disks);
+        let mut files = HostFiles::open(
+            &state.spec,
+            groundwork,
+            terminal,
+            &disks,
+            servers,
+            &passed,
+            networks,
+        )?;
+        files.start_workers()?;
+        shares::restore_files(&state.spec, &files.devices.shares, &state.shares)?;
+        attach_images(&state.spec.pmem, &files.devices.pmem, &memory.memory)?;
+        Self::from_origin(Origin {
+            files,
+            boot_files: boot_files.map(Arc::new),
+            state,
+            memory,
+            clock,
+            start: Some(start),
+        })
+    }
+
+    /// Creates a machine from its open files. This method opens no files.
+    pub(super) fn from_origin(origin: Origin) -> Result<Self, MachineError> {
+        let Origin {
+            state,
+            memory,
+            clock,
+            mut files,
+            boot_files,
+            start,
+        } = origin;
+        check_state(&state, &memory.memory)?;
+        let MachineState {
+            mut spec,
+            vcpus,
+            clocks,
+            board: board_state,
+            memory: _,
+            shares: _,
+            resolved,
+        } = state;
+        let RestoredMemory {
+            memory,
+            missing,
+            snapshot,
+            early_use,
+        } = memory;
+        make_room_for_open_files();
+        let (sender, events) = files.groundwork.take_events()?;
+        memory.signal_losses_to(sender.signal());
+        // The memory can be accessed from now on.
+        let pager = missing.map(|missing| Pager::start(missing, sender.clone()));
+        let pager = pager.transpose()?;
+        // A memory server receives the working set itself, and the pages are not available before
+        // it sends them.
+        let read_ahead = pager.is_none().then(|| early_use.read_ahead(&memory));
+        let read_ahead = read_ahead.flatten().map(Arc::new);
+        let mut loader = Loader::start_idle(boot_files, memory.clone(), sender.clone(), start)?;
+        let kvm = Arc::clone(&files.groundwork.kvm);
+        let panic_dump = files.panic_dump.take();
+        let mut empty = files.groundwork.take_vm()?;
+        empty.add_memory(&memory)?;
+        empty.vm.add_attached_files(&memory)?;
+        let mut board = Board::new(empty, memory, &sender, &board_state)?;
+        board.complete_vm()?;
+        // The vCPU threads set the states in parallel with the creation of the devices.
+        let (new_vcpus, processors) = GuestProcessors::create_again(&mut board, &vcpus, &clocks)?;
+        let states = vcpus.into_iter().map(|vcpu| vcpu.state).collect();
+        let vcpus = new_vcpu_threads(&spec, None, new_vcpus, &board, sender.clone())?
+            .start()?
+            .restore(states)?;
+        let mut assembly = Assembly::new(&mut spec, board, files, &sender, &board_state)?;
+        assembly.io_devices.restore_resolved(resolved);
+        // The devices write to the memory before they resume, and these writes must be tracked too.
+        let snapshot = snapshot.filter(|_| spec.memory.track_changes);
+        if snapshot.is_some() {
+            assembly.io_devices.suspend_vhost();
+        }
+        let board = &assembly.board;
+        let changes = snapshot.map(|id| MemoryChanges::since(id, &*board.vm, board.memory()));
+        let changes = changes.transpose()?;
+        let devices = assembly
+            .board
+            .restore_virtio(assembly.devices, &board_state.virtio)?;
+        assembly.board.connect_interrupts()?;
+        let vcpus = vcpus.wait()?;
+        assembly.board.restore_interrupts(&board_state)?;
+        loader.wait_until_confined()?;
+        Ok(Self {
+            vcpus,
+            devices,
+            parts: Parts {
+                spec,
+                processors,
+                stopped_clocks: Some(StoppedClocks {
+                    saved: clocks,
+                    mode: clock,
+                }),
+                paused_at: None,
+                events,
+                sender,
+                board: assembly.board,
+                io_devices: assembly.io_devices,
+                memory_devices: assembly.memory_devices,
+                kvm,
+                loader,
+                workers: assembly.workers,
+                host_rules: assembly.host_rules,
+                addresses: assembly.addresses,
+                console: assembly.console,
+                panic_dump,
+                changes,
+                earlier_disk_changes: Vec::new(),
+                pager,
+                read_ahead,
+                early_use,
+                held_vcpus: Vec::new(),
+            },
+        })
+    }
+
+    /// Returns the machine state, which matches the current contents of the memory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot read the state of a vCPU, or if a file server does not respond.
+    pub fn state(&self) -> Result<MachineState, MachineError> {
+        let parts = &self.parts;
+        // Console input can arrive at any time. An interrupt without a byte in the saved serial
+        // port is harmless, but a byte without its interrupt is not. The interrupts are therefore
+        // saved last.
+        let board = parts.board.state(&self.devices)?;
+        let now = parts.board.vm.clock()?;
+        let (states, clocks) = self.vcpus.states(now)?;
+        let clocks = match &parts.stopped_clocks {
+            Some(clocks) => clocks.saved.clone(),
+            None => SavedClocks::new(&now, &parts.processors, clocks, parts.pause_length()),
+        };
+        Ok(MachineState {
+            spec: parts.spec.clone(),
+            vcpus: parts.processors.save(states),
+            clocks,
+            board,
+            memory: GrownMemory::of(parts.board.memory()),
+            shares: shares::for_each(
+                &parts.spec,
+                &parts.io_devices.shares,
+                SharedDirectory::save_files,
+            )?,
+            resolved: parts.io_devices.resolved(),
+        })
+    }
+
+    /// Returns the activity of each vCPU.
+    pub(super) fn vcpu_activity(&self) -> Vec<VcpuActivity> {
+        self.vcpus.activity()
+    }
+
+    /// Returns the guest memory. Nothing writes to it while the machine is at rest.
+    #[must_use]
+    pub fn memory(&self) -> &GuestMemory {
+        self.parts.board.memory()
+    }
+
+    /// Tracks changes of the memory from now on. The snapshot must contain all current contents.
+    pub(super) fn count_changes_since(
+        &mut self,
+        snapshot: SnapshotId,
+    ) -> Result<(), HypervisorError> {
+        // The previous changes are no longer valid, even if this method fails.
+        self.parts.changes = None;
+        self.parts.io_devices.suspend_vhost();
+        let board = &self.parts.board;
+        let changes = MemoryChanges::since(snapshot, &*board.vm, board.memory())?;
+        self.parts.changes = Some(changes);
+        Ok(())
+    }
+
+    /// Resumes the devices.
+    #[must_use]
+    pub fn wake(mut self) -> PausedMachine {
+        self.parts.board.wake(self.devices);
+        PausedMachine {
+            vcpus: self.vcpus,
+            parts: self.parts,
+        }
+    }
+}
+
+/// Checks that the parts of a saved state match its spec, and that the memory does.
+fn check_state(state: &MachineState, memory: &GuestMemory) -> Result<(), MachineError> {
+    let processors = &state.spec.cpu;
+    if !MemoryLayout::of_state(state)?.is_of(memory) {
+        return Err(MachineError::WrongState {
+            problem: "the memory size differs from the spec",
+        });
+    }
+    if !state.spec.host_devices.is_empty() {
+        return Err(MachineError::WrongState {
+            problem: "a VM with PCI devices of the host cannot be restored",
+        });
+    }
+    check_vcpu_count(&state.spec, state.vcpus.len())?;
+    state.clocks.check(processors.possible())?;
+    if !state.board.has_processor_state_of(processors) {
+        return Err(MachineError::WrongState {
+            problem: "the hotplug state of the vCPUs differs from the spec",
+        });
+    }
+    Ok(())
+}
+
+/// Checks that the number of possible vCPUs matches the spec.
+fn check_vcpu_count(spec: &VmSpec, vcpu_count: usize) -> Result<(), MachineError> {
+    if u32::try_from(vcpu_count) != Ok(spec.cpu.possible()) {
+        return Err(MachineError::WrongState {
+            problem: "the number of vCPUs differs from the spec",
+        });
+    }
+    Ok(())
+}

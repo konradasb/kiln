@@ -1,0 +1,220 @@
+"""Starts Kiln processes."""
+
+import os
+import subprocess
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Any
+
+from ._connection import Connection, Deadline
+from .client import Client
+from .errors import LaunchError, NotConnectedError
+
+_INTERVAL = 0.0005
+_MAX_LAST_WORDS = 4 << 10
+
+
+class Process(Client):
+    """A Kiln process that this program has started, together with a client for its API.
+
+    A ``with`` statement kills the process and its VM at its end. Otherwise the process ends when
+    its VM is deleted, and survives the end of this program.
+    """
+
+    def __init__(
+        self,
+        socket: "str | os.PathLike[str]",
+        process: "subprocess.Popen[bytes]",
+        *,
+        timeout: float | None = None,
+    ) -> None:
+        super().__init__(socket, timeout=timeout)
+        self.socket: str = os.fspath(socket)
+        """The path of the socket."""
+        self.process = process
+        """The process."""
+
+    def __enter__(self) -> "Process":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.kill()
+
+    def kill(self) -> None:
+        """Kills the process together with its VM."""
+        self.process.kill()
+        self.process.wait()
+
+
+@dataclass(frozen=True, kw_only=True)
+class Jail:
+    """The isolation of the process of a VM.
+
+    A guest that escapes from its VM cannot access the host. The process sees only the files in the
+    root directory, and runs as an unprivileged user. All paths in its requests, such as those in a
+    :class:`kiln.VmSpec`, are relative to the jail. The caller must place the files of the VM there,
+    and make writable files belong to the user. The files are not removed with the VM.
+    """
+
+    root: "str | os.PathLike[str]"
+    """The directory that becomes the root of the file system."""
+
+    user: int
+    """The user ID of the process. Each VM should have its own user, because processes of the same
+    user can access each other."""
+
+    group: int | None = None
+    """The group ID of the process. The default is the same number as the user ID."""
+
+    socket: str = "/run/api.sock"
+    """The path of the API socket in the jail."""
+
+    network_namespace: "str | os.PathLike[str] | None" = None
+    """The network namespace to join, such as ``/run/netns/web``. The default is a new, empty
+    one."""
+
+    control_group: str | None = None
+    """The control group (version 2) to join, such as ``kiln/web``. It is created if it does not
+    exist."""
+
+    control_group_limits: Mapping[str, str] = field(default_factory=dict)
+    """The limits of the control group by file name, such as ``{"memory.max": "1G"}``."""
+
+    open_files: int | None = None
+    """The maximum number of open files of the process."""
+
+    file_size: str | None = None
+    """The maximum size of files that the process writes, such as ``10GiB``."""
+
+    def path(self, path: str) -> Path:
+        """Converts a path in the jail to a path on the host.
+
+        Do not follow links in the jail after the VM has run. A guest that escaped from its VM can
+        have created links to locations outside the jail.
+        """
+        # As in the jail, the result cannot be outside the root.
+        return Path(self.root) / os.path.normpath(f"/{path}").lstrip("/")
+
+    def arguments(self) -> list[str]:
+        """Returns the command-line arguments for the jail."""
+        user = str(self.user) if self.group is None else f"{self.user}:{self.group}"
+        arguments = ["jail", "--root", os.fspath(self.root), "--user", user]
+        arguments += ["--socket", self.socket]
+        if self.network_namespace is not None:
+            arguments += ["--network-namespace", os.fspath(self.network_namespace)]
+        if self.control_group is not None:
+            arguments += ["--cgroup", self.control_group]
+        for file, limit in self.control_group_limits.items():
+            arguments += ["--cgroup-limit", f"{file}={limit}"]
+        if self.open_files is not None:
+            arguments += ["--open-files", str(self.open_files)]
+        if self.file_size is not None:
+            arguments += ["--file-size", self.file_size]
+        return arguments
+
+
+def launch(
+    socket: "str | os.PathLike[str]",
+    *,
+    command: Sequence[str] = ("kiln",),
+    patience: float = 10,
+    timeout: float | None = None,
+    **options: Any,
+) -> Process:
+    """Starts a Kiln process with an API socket, and waits until it accepts connections.
+
+    The standard output receives the output of the guest, unless the spec says otherwise.
+
+    Args:
+        socket: The path of the API socket, which Kiln creates.
+        command: The program, and arguments that precede those of this function.
+        patience: The time limit for the start in seconds. The start normally takes some
+            milliseconds.
+        timeout: The timeout of the client.
+        options: Further arguments for :class:`subprocess.Popen`, such as ``stdout``, ``env`` or
+            ``user``. Without ``stderr``, a :class:`kiln.LaunchError` contains the messages of Kiln.
+
+    """
+    path = os.fspath(socket)
+    arguments = [*command, "serve", "--socket", path]
+    return _launch(arguments, path, patience=patience, timeout=timeout, options=options)
+
+
+def launch_in_jail(
+    jail: Jail,
+    *,
+    command: Sequence[str] = ("kiln",),
+    patience: float = 10,
+    timeout: float | None = None,
+    **options: Any,
+) -> Process:
+    """Starts a Kiln process in a jail, and waits until its API is available.
+
+    This requires root privileges, which the process drops before it serves the API. The process ID
+    stays the same.
+
+    Args:
+        jail: The jail.
+        command: The program, and arguments that precede those of the jail.
+        patience: The time limit for the start in seconds.
+        timeout: The timeout of the client.
+        options: Further arguments for :class:`subprocess.Popen`, as with :func:`launch`.
+
+    """
+    arguments = [*command, *jail.arguments()]
+    socket = str(jail.path(jail.socket))
+    return _launch(arguments, socket, patience=patience, timeout=timeout, options=options)
+
+
+def _launch(
+    arguments: Sequence[str],
+    path: str,
+    *,
+    patience: float,
+    timeout: float | None,
+    options: dict[str, Any],
+) -> Process:
+    # Otherwise the existing process would be mistaken for the new one.
+    if _serves(path):
+        raise LaunchError(f"another process already listens on {path}")
+    # A pipe would break when this program ends before Kiln does.
+    with tempfile.TemporaryFile() as messages:
+        options.setdefault("stderr", messages)
+        process = subprocess.Popen(arguments, **options)
+        try:
+            _wait_until_it_serves(process, path, Deadline(patience))
+        except BaseException as error:
+            process.kill()
+            process.wait()
+            if isinstance(error, TimeoutError):
+                raise LaunchError("Kiln did not start in time" + _last_words(messages)) from error
+            if isinstance(error, LaunchError):
+                raise LaunchError(f"{error}{_last_words(messages)}") from None
+            raise
+    return Process(path, process, timeout=timeout)
+
+
+def _wait_until_it_serves(
+    process: "subprocess.Popen[bytes]", path: str, deadline: Deadline
+) -> None:
+    while not _serves(path):
+        if process.poll() is not None:
+            raise LaunchError(f"Kiln ended with code {process.returncode}")
+        deadline.sleep(_INTERVAL)
+
+
+def _serves(path: str) -> bool:
+    # A process that was killed can leave an unused socket behind.
+    try:
+        Connection(path, Deadline(None)).close()
+    except NotConnectedError:
+        return False
+    return True
+
+
+def _last_words(messages: IO[bytes]) -> str:
+    messages.seek(0)
+    text = messages.read(_MAX_LAST_WORDS).decode(errors="replace").strip()
+    return f": {text}" if text else ""

@@ -1,0 +1,105 @@
+# UEFI firmware
+
+With UEFI firmware, a VM boots like a PC: the firmware starts the boot loader of a disk, which
+selects the kernel. A cloud image of a distribution then boots without a separate kernel, and an
+updated kernel in the guest takes effect at the next reboot.
+
+Without firmware, Kiln starts the kernel directly. This is faster, and is the better choice for VMs
+that you start often ([guest distributions](guest-distributions.md)).
+
+```sh
+kiln run --firmware CLOUDHV.fd --memory 1GiB --net \
+  --disk path=debian-13-nocloud-amd64.qcow2,format=qcow2,overlay=debian.overlay
+```
+
+## Cloud image
+
+Download the firmware, and verify its checksum:
+
+```sh
+curl -fLO https://github.com/cloud-hypervisor/edk2/releases/download/ch-97eeb7b09/CLOUDHV.fd
+echo 'dc2fc8f0e43b96712d9fccc52a3a590769606412b3e1bc911d217addd3bef624  CLOUDHV.fd' | sha256sum -c
+```
+
+Download a cloud image, and start it with the command above. The writes of the guest go to an
+overlay, and the image stays unchanged:
+
+```sh
+curl -fLO https://cloud.debian.org/images/cloud/trixie/latest/debian-13-nocloud-amd64.qcow2
+```
+
+The same VM as a spec file:
+
+```toml
+[boot]
+firmware = "CLOUDHV.fd"
+
+[memory]
+size = "1GiB"
+
+[[disks]]
+path = "debian-13-nocloud-amd64.qcow2"
+format = "qcow2"
+overlay = "debian.overlay"
+
+[[networks]]
+```
+
+`boot.kernel`, `boot.initramfs`, `boot.arguments` and `boot.extra_arguments` are not allowed with
+firmware. Change the kernel arguments in the configuration of the boot loader, inside the guest.
+
+## Supported firmware
+
+| Firmware | Tested version | Properties |
+|---|---|---|
+| `CLOUDHV.fd` of EDK2 | [`ch-97eeb7b09`](https://github.com/cloud-hypervisor/edk2/releases/tag/ch-97eeb7b09) | complete UEFI firmware, for any image. The recommended choice |
+| [`rust-hypervisor-firmware`](https://github.com/cloud-hypervisor/rust-hypervisor-firmware) | 0.5.0 | small, and without UEFI variables. It cannot start images that use `shim`, such as Debian 13 |
+
+Other builds of EDK2, such as `OVMF.fd` for QEMU, expect the hardware of a PC, and Kiln refuses them
+([KILN-E0409](errors.md#kiln-e0409)). Kiln does not contain firmware. A vulnerability in the
+firmware affects only the guest that runs it, but replace the file when a new version is available.
+
+## Behaviour
+
+- **Boot order.** The firmware starts `\EFI\BOOT\BOOTX64.EFI` from the first disk with this file,
+  unless the guest has set a boot order.
+- **Reboot.** The firmware file must exist as long as the guest can reboot, because each boot reads
+  it again.
+- **All other features are independent of the firmware,** including [snapshots](snapshots.md),
+  [forks](forks.md) and [hotplug](hotplug.md).
+
+## Performance
+
+The firmware adds this time to each boot, from the start of the VM to the first output of a small
+EFI program on the disk:
+
+| Firmware | Time |
+|---|---:|
+| `CLOUDHV.fd` | 395 ms (342 to 468) |
+| `rust-hypervisor-firmware` | 48 ms (31 to 62) |
+
+These are medians of 10 runs with the minimum and the maximum, on an Intel Pentium J5040 server that
+also ran other programs. The guest had 2 vCPUs and 256 MiB of memory. The boot loader and the kernel
+take additional time. To avoid all of it, restore a [snapshot](snapshots.md) of a booted VM.
+
+## Limits
+
+- **UEFI variables are lost when the VM ends.** This includes a boot order that the guest has set.
+  Images that boot from the default path are not affected.
+- **There is no Secure Boot.**
+- **Only x86-64 guests** can use firmware.
+- **Windows has not been tested.** It needs `cpu.hyper_v = true`, which gives the guest the Hyper-V
+  interface of KVM, and the drivers for virtio devices of the project `virtio-win`.
+
+## Internals
+
+| Crate | Content |
+|---|---|
+| [`kiln-boot`](../crates/kiln-boot/README.md) | the loader for firmware and kernels |
+| [`kiln-pci`](../crates/kiln-pci/README.md) | the configuration ports and the BARs |
+| [`kiln-devices`](../crates/kiln-devices/README.md) | the ACPI timer |
+
+Decision records:
+
+- [0201](decisions/0201-uefi-firmware.md): UEFI firmware
+- [0202](decisions/0202-hyper-v-interface.md): Hyper-V interface

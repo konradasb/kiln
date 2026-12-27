@@ -1,0 +1,267 @@
+/* Elements, before any component. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: calc(var(--header-height) + 20px);
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem / 1.58 var(--text);
+  letter-spacing: 0.003em;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+h1 {
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+
+h2 {
+  line-height: 1.04;
+  letter-spacing: -0.032em;
+}
+
+h3 {
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+h4,
+h5,
+h6 {
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+p,
+ul,
+ol,
+dl {
+  margin: 0 0 1em;
+}
+
+/* No line at the end of a paragraph with a single short word. */
+p,
+li,
+dd,
+td {
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  background: var(--orange);
+  color: var(--on-orange);
+  text-decoration-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+}
+
+:not(pre) > code {
+  padding: 0.1em 0.22em;
+  background: var(--slab);
+  font-size: 0.9em;
+  letter-spacing: 0;
+}
+
+a:hover > code:not(pre code) {
+  background: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+[hidden]:not(label, .tools button, .controls, .pause) {
+  /* biome-ignore lint/complexity/noImportantStyles: No other rule may show a hidden element. */
+  display: none !important;
+}
+
+/*
+ * The scripts show the buttons of the header and the filters of long lists. Their place is empty
+ * until then, so nothing moves. Without scripts, a rule in the head of the page removes them.
+ */
+:is(label, .tools button, .controls, .pause)[hidden] {
+  visibility: hidden;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  left: 8px;
+  padding: 8px 14px;
+  background: var(--orange);
+  color: var(--on-orange);
+  transform: translateY(-200%);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.unbroken {
+  white-space: nowrap;
+}
+
+/* The colours of these parts are their meaning, so a contrast theme does not replace them. */
+@media (forced-colors: active) {
+  .fork-bands :is(.history, li, svg),
+  .bars i,
+  .durations i,
+  .layers h3::before,
+  .action,
+  .request b,
+  [aria-current],
+  input:checked + label,
+  td.right strong::before {
+    forced-color-adjust: none;
+  }
+}
+
+@media print {
+  .site-header,
+  .site-footer,
+  .closing,
+  .navigation,
+  .contents,
+  .neighbours,
+  .permalink,
+  .copy,
+  .controls,
+  .version,
+  .skip {
+    /* biome-ignore lint/complexity/noImportantStyles: These parts are useless on paper. */
+    display: none !important;
+  }
+
+  body {
+    font-size: 10.5pt;
+  }
+
+  pre {
+    white-space: pre-wrap;
+  }
+
+  h2,
+  h3,
+  h4,
+  .main .heading {
+    break-after: avoid;
+  }
+
+  pre,
+  tr,
+  svg,
+  .fork-bands,
+  .main .heading,
+  .layers li,
+  .key,
+  .pair > div,
+  .main dl > div,
+  .comparison > li,
+  .durations {
+    break-inside: avoid;
+  }
+
+  /* The bands and the bars have a meaning, so a browser does not leave out their colours. */
+  .fork-bands,
+  .clone-memory,
+  .open-source,
+  .bars,
+  .durations,
+  .layers,
+  .action,
+  input:checked + label,
+  td strong {
+    print-color-adjust: exact;
+  }
+
+  .table {
+    overflow: visible;
+    font-size: 0.86em;
+  }
+
+  :is(th, td):is(*, :first-child:not(:only-child)) {
+    min-width: 0;
+  }
+
+  /* All answers, also those that are closed. */
+  details::details-content {
+    content-visibility: visible;
+  }
+
+  /* The first screen fits on a page. */
+  .main main > .hero {
+    padding-top: 0;
+  }
+
+  .introduction {
+    margin-bottom: 20px;
+  }
+
+  /* A band on two pages has its margin on both. */
+  .clone-memory,
+  .open-source {
+    box-decoration-break: clone;
+  }
+
+  /* Browsers cut entries at the end of a page if they are in columns. */
+  .main .layers,
+  .main .layers ol {
+    display: block;
+    columns: auto;
+  }
+
+  /* The drawings show their last state. */
+  svg *,
+  .fork-bands * {
+    /* biome-ignore lint/complexity/noImportantStyles: No rule of a drawing may start its animation. */
+    animation: none !important;
+  }
+}

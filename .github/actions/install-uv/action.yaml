@@ -1,0 +1,17 @@
+# Installs uv, which builds the Python package and runs its checks.
+name: Install uv
+description: Installs a pinned uv for this user
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        UV_VERSION: 0.13.14
+        UV_SHA256: 9d643b9d7195db774996f9d1eaf6a3ca9e0a48dded21572014cc0b24ef551c26
+      run: |
+        name=uv-x86_64-unknown-linux-musl
+        curl -fsSL -o "$RUNNER_TEMP/uv.tar.gz" \
+          "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$name.tar.gz"
+        echo "$UV_SHA256  $RUNNER_TEMP/uv.tar.gz" | sha256sum --check
+        tar -xzf "$RUNNER_TEMP/uv.tar.gz" -C "$RUNNER_TEMP"
+        install "$RUNNER_TEMP/$name/uv" ~/.cargo/bin/

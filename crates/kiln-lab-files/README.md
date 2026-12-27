@@ -1,0 +1,23 @@
+# kiln-lab-files
+
+Paths of the guest images and programs on a lab host, for tests.
+
+**Used by** the tests of `kiln`, `kiln-sdk`, `kiln-boot` and `kiln-vmm` · **Any host** · **No
+`unsafe`**
+
+The tests that need KVM boot a Linux guest. `cargo xtask test` and `cargo xtask test --on mac` copy
+the kernel, the root file system and the program `kiln` to the host of the tests, and set the
+environment variable `KILN_LAB_DIRECTORY` to the directory of these files:
+
+| Function | x86-64 | aarch64 |
+|---|---|---|
+| `lab_directory` | `$KILN_LAB_DIRECTORY` | the same |
+| `lab_kernel` | `guest/vmlinux-x86_64` | `guest/Image-aarch64` |
+| `lab_root_disk` | `guest/rootfs-x86_64.ext4` | `guest/rootfs-aarch64.ext4` |
+| `kiln_program` | `programs/kiln` | the same |
+
+The functions panic if the variable is not set, because a test cannot continue without the files.
+Such tests have the attribute `#[ignore = "needs a lab host"]`, so `cargo test` does not run them.
+
+[`crates/xtask/src/architecture.rs`](../xtask/src/architecture.rs) has the same file names for the
+build of the images.

@@ -1,0 +1,128 @@
+package memoryserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+)
+
+// pageSize is the alignment of positions and sizes.
+const pageSize = 4096
+
+// VM describes a VM that requests its memory.
+type VM struct {
+	// Snapshot is the ID of the snapshot, which is in the first line of its file
+	// "state".
+	Snapshot string
+	// MemoryBytes is the memory size of the guest.
+	MemoryBytes int64
+}
+
+// Memory is the memory of one VM, which corresponds to the file "memory" of a
+// full snapshot. It consists of chunks of equal size.
+type Memory struct {
+	// Size is the memory size in bytes. It must equal that of the VM.
+	Size int64
+	// ChunkSize is the size of each chunk except the last, which can be shorter.
+	// It must be a multiple of 4096. A multiple of 2 MiB allows huge pages, which
+	// make the guest faster.
+	ChunkSize int64
+	// Fetch returns the chunk with this index, starting with 0. It is called once
+	// for each chunk, from several goroutines concurrently. Its context ends when
+	// the chunk is no longer needed.
+	Fetch func(ctx context.Context, index int) (Chunk, error)
+	// IsZero returns whether a chunk is known to contain only zeros, so that it
+	// does not need to be fetched. Such chunks use no memory until the guest
+	// writes to them. IsZero can be nil.
+	IsZero func(index int) bool
+	// Ahead contains the chunks to prefetch, in descending order of priority. They
+	// are fetched after those that Kiln specifies. Ahead can be empty.
+	Ahead []int
+	// Waited is called when the guest waits for a chunk, at most once for each
+	// chunk and never concurrently. It must return immediately, and can be nil. It
+	// is not called for chunks that were prefetched in time. The best Ahead for
+	// the next restore of the same snapshot consists of this Ahead followed by the
+	// chunks passed to Waited.
+	Waited func(index int)
+}
+
+// check verifies the fields.
+func (m *Memory) check(vm VM) error {
+	switch {
+	case m == nil:
+		return errors.New("the memory of this snapshot does not exist")
+	case m.Size != vm.MemoryBytes:
+		return fmt.Errorf("the memory has a size of %d bytes, but the VM has %d bytes", m.Size, vm.MemoryBytes)
+	case m.ChunkSize <= 0 || m.ChunkSize%pageSize != 0:
+		return fmt.Errorf("the chunk size of %d bytes is not a multiple of %d", m.ChunkSize, pageSize)
+	case m.Fetch == nil:
+		return errors.New("Memory.Fetch is not set")
+	}
+	for _, index := range m.Ahead {
+		if index < 0 || index >= m.chunks() {
+			return fmt.Errorf("Memory.Ahead contains chunk %d, but the memory has %d chunks", index, m.chunks())
+		}
+	}
+	return nil
+}
+
+// chunks returns the number of chunks.
+func (m *Memory) chunks() int {
+	return int((m.Size-1)/m.ChunkSize) + 1
+}
+
+// part returns the memory range of consecutive chunks. The last chunk can be
+// shorter.
+func (m *Memory) part(first, count int) part {
+	position := int64(first) * m.ChunkSize
+	return part{Position: position, Size: min(int64(count)*m.ChunkSize, m.Size-position)}
+}
+
+// Chunk is the content of a chunk of memory. [File], [Bytes] and [Zeros] create
+// chunks.
+type Chunk struct {
+	contents contents
+	file     *os.File
+	offset   int64
+	release  func()
+	data     []byte
+}
+
+// contents is the location of the content of a chunk.
+type contents int
+
+const (
+	// unknown is the value of an uninitialized Chunk. It ensures that an ignored
+	// error does not become zeros in a guest.
+	unknown contents = iota
+	inFile
+	inBytes
+	onlyZeros
+)
+
+// File returns a chunk whose content starts at offset in a file. This is the
+// fastest option, because Kiln reads the file directly. The file can be longer
+// than the chunk. It must stay open and unchanged until release is called,
+// which can be nil.
+func File(file *os.File, offset int64, release func()) Chunk {
+	return Chunk{contents: inFile, file: file, offset: offset, release: release}
+}
+
+// Bytes returns a chunk with content from the memory of this program. It
+// requires one more copy than [File].
+func Bytes(data []byte) Chunk {
+	return Chunk{contents: inBytes, data: data}
+}
+
+// Zeros returns a chunk that contains only zeros.
+func Zeros() Chunk {
+	return Chunk{contents: onlyZeros}
+}
+
+// done releases the chunk.
+func (c Chunk) done() {
+	if c.release != nil {
+		c.release()
+	}
+}

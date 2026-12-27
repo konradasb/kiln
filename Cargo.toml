@@ -1,0 +1,311 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "fuzz"]
+default-members = ["crates/kiln"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/konradasb/kiln"
+publish = false
+
+[workspace.dependencies]
+arbitrary = "1.5.0"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
+clap_mangen = "0.3.4"
+crc32fast = "1.5.6"
+dlmalloc = { version = "0.2.14", features = ["global"] }
+httparse = { version = "1.10.1", default-features = false }
+io-uring = "0.7.17"
+kiln-acpi = { path = "crates/kiln-acpi" }
+kiln-agent-protocol = { path = "crates/kiln-agent-protocol" }
+kiln-api = { path = "crates/kiln-api" }
+kiln-balloon = { path = "crates/kiln-balloon" }
+kiln-block = { path = "crates/kiln-block" }
+kiln-bus = { path = "crates/kiln-bus" }
+kiln-boot = { path = "crates/kiln-boot" }
+kiln-command-line = { path = "crates/kiln-command-line" }
+kiln-compressed-kernel = { path = "crates/kiln-compressed-kernel" }
+kiln-confinement = { path = "crates/kiln-confinement" }
+kiln-core-file = { path = "crates/kiln-core-file" }
+kiln-cpu = { path = "crates/kiln-cpu" }
+kiln-cpu-caches = { path = "crates/kiln-cpu-caches" }
+kiln-cpu-profile = { path = "crates/kiln-cpu-profile" }
+kiln-crash-report = { path = "crates/kiln-crash-report" }
+kiln-debugger = { path = "crates/kiln-debugger" }
+kiln-device-tree = { path = "crates/kiln-device-tree" }
+kiln-dhcp = { path = "crates/kiln-dhcp" }
+kiln-devices = { path = "crates/kiln-devices" }
+kiln-disk-protocol = { path = "crates/kiln-disk-protocol" }
+kiln-efi = { path = "crates/kiln-efi" }
+kiln-entropy = { path = "crates/kiln-entropy" }
+kiln-error-codes = { path = "crates/kiln-error-codes" }
+kiln-event-loop = { path = "crates/kiln-event-loop" }
+kiln-file-copy = { path = "crates/kiln-file-copy" }
+kiln-file-server = { path = "crates/kiln-file-server" }
+kiln-fork = { path = "crates/kiln-fork" }
+kiln-host-network = { path = "crates/kiln-host-network" }
+kiln-hypervisor = { path = "crates/kiln-hypervisor" }
+kiln-identity = { path = "crates/kiln-identity" }
+kiln-image = { path = "crates/kiln-image" }
+kiln-image-formats = { path = "crates/kiln-image-formats" }
+kiln-image-store = { path = "crates/kiln-image-store" }
+kiln-interrupts = { path = "crates/kiln-interrupts" }
+kiln-jailer = { path = "crates/kiln-jailer" }
+kiln-lab-files = { path = "crates/kiln-lab-files" }
+kiln-memory = { path = "crates/kiln-memory" }
+kiln-memory-hotplug = { path = "crates/kiln-memory-hotplug" }
+kiln-metadata = { path = "crates/kiln-metadata" }
+kiln-metrics = { path = "crates/kiln-metrics" }
+kiln-migration = { path = "crates/kiln-migration" }
+kiln-net = { path = "crates/kiln-net" }
+kiln-memory-protocol = { path = "crates/kiln-memory-protocol" }
+kiln-message-socket = { path = "crates/kiln-message-socket" }
+kiln-oci-image = { path = "crates/kiln-oci-image" }
+kiln-overlay = { path = "crates/kiln-overlay" }
+kiln-packet-filter = { path = "crates/kiln-packet-filter" }
+kiln-paging = { path = "crates/kiln-paging" }
+kiln-passthrough = { path = "crates/kiln-passthrough" }
+kiln-pci = { path = "crates/kiln-pci" }
+kiln-pmem = { path = "crates/kiln-pmem" }
+kiln-program-memory = { path = "crates/kiln-program-memory" }
+kiln-rate-limit = { path = "crates/kiln-rate-limit" }
+kiln-registry = { path = "crates/kiln-registry" }
+kiln-sdk = { path = "crates/kiln-sdk" }
+kiln-served-image = { path = "crates/kiln-served-image" }
+kiln-shared-directory = { path = "crates/kiln-shared-directory" }
+kiln-snapshot = { path = "crates/kiln-snapshot" }
+kiln-spec = { path = "crates/kiln-spec" }
+kiln-unix-socket = { path = "crates/kiln-unix-socket" }
+kiln-tap = { path = "crates/kiln-tap" }
+kiln-thread = { path = "crates/kiln-thread" }
+kiln-tls = { path = "crates/kiln-tls" }
+kiln-tls-gateway = { path = "crates/kiln-tls-gateway" }
+kiln-trace = { path = "crates/kiln-trace" }
+kiln-trace-exporter = { path = "crates/kiln-trace-exporter" }
+kiln-units = { path = "crates/kiln-units" }
+kiln-user-network = { path = "crates/kiln-user-network" }
+kiln-vfio-files = { path = "crates/kiln-vfio-files" }
+kiln-vhost = { path = "crates/kiln-vhost" }
+kiln-vhost-user = { path = "crates/kiln-vhost-user" }
+kiln-virtio = { path = "crates/kiln-virtio" }
+kiln-vmm = { path = "crates/kiln-vmm" }
+kiln-vsock = { path = "crates/kiln-vsock" }
+kvm-bindings = { version = "0.14.2", features = ["fam-wrappers", "serde"] }
+kvm-ioctls = "0.25.1"
+landlock = "0.4.8"
+libc = "0.2.192"
+libfuzzer-sys = "0.4.13"
+log = "0.4.28"
+miniz_oxide = { version = "0.9.1", default-features = false }
+nix = { version = "0.31.4", default-features = false }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
+rustix = { version = "1.1.6", features = ["mount", "thread"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+ruzstd = { version = "0.9.1", default-features = false }
+schemars = "1.2.3"
+seccompiler = "0.5.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+strsim = "0.11.1"
+thiserror = "2.0.21"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+vsock = "0.5.5"
+vmm-sys-util = "0.15.0"
+zerocopy = { version = "0.8.66", features = ["derive"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+invalid_html_tags = "warn"
+private_intra_doc_links = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+as_conversions = "warn"
+expect_used = "warn"
+missing_docs_in_private_items = "warn"
+panic = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+
+# The tests boot guests on a slow host, where this takes a quarter off them. It costs the build
+# next to nothing, and every check of a debug build stays.
+[profile.dev]
+opt-level = 1
+# Backtraces need only the lines. With complete debug information, the binary of
+# `kiln` has 197 MB instead of 69 MB.
+debug = "line-tables-only"
+
+# Tests copy the memory of whole guests, for which there is no fast function in a debug build.
+[profile.dev.package.kiln-memory]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = "symbols"
+
+# Every VM has the whole program in its memory, so what runs once or never is built to
+# be small. The profile itself must stay at level 3, as the program is slow without the
+# passes that this brings, whatever its crates ask for (decision 0045).
+[profile.release.package."*"]
+opt-level = "z"
+
+# These crates are a part of what a running guest waits for. The checksum counts, because the guest
+# is paused while its memory is written to a stream.
+[profile.release.package.crc32fast]
+opt-level = 3
+
+[profile.release.package.dlmalloc]
+opt-level = 3
+
+[profile.release.package.io-uring]
+opt-level = 3
+
+[profile.release.package.kvm-ioctls]
+opt-level = 3
+
+# The guest waits for the decompression of its kernel (decision 0191).
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.rustix]
+opt-level = 3
+
+# The conversion of an image waits for the decompression and the digests of its layers.
+[profile.release.package.ruzstd]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.vmm-sys-util]
+opt-level = 3
+
+[profile.release.package.zerocopy]
+opt-level = 3
+
+# These are ours, and no guest waits for them.
+[profile.release.package.kiln-acpi]
+opt-level = "z"
+
+[profile.release.package.kiln-cpu-caches]
+opt-level = "z"
+
+[profile.release.package.kiln-agent]
+opt-level = "z"
+
+[profile.release.package.kiln-agent-protocol]
+opt-level = "z"
+
+[profile.release.package.kiln-api]
+opt-level = "z"
+
+[profile.release.package.kiln-command-line]
+opt-level = "z"
+
+[profile.release.package.kiln-confinement]
+opt-level = "z"
+
+[profile.release.package.kiln-core-file]
+opt-level = "z"
+
+[profile.release.package.kiln-debugger]
+opt-level = "z"
+
+[profile.release.package.kiln-device-tree]
+opt-level = "z"
+
+[profile.release.package.kiln-dhcp]
+opt-level = "z"
+
+[profile.release.package.kiln-efi]
+opt-level = "z"
+
+[profile.release.package.kiln-error-codes]
+opt-level = "z"
+
+[profile.release.package.kiln-file-copy]
+opt-level = "z"
+
+[profile.release.package.kiln-fork]
+opt-level = "z"
+
+[profile.release.package.kiln-host-network]
+opt-level = "z"
+
+[profile.release.package.kiln-identity]
+opt-level = "z"
+
+[profile.release.package.kiln-image-store]
+opt-level = "z"
+
+[profile.release.package.kiln-jailer]
+opt-level = "z"
+
+[profile.release.package.kiln-migration]
+opt-level = "z"
+
+[profile.release.package.kiln-oci-image]
+opt-level = "z"
+
+[profile.release.package.kiln-program-memory]
+opt-level = "z"
+
+[profile.release.package.kiln-registry]
+opt-level = "z"
+
+[profile.release.package.kiln-sdk]
+opt-level = "z"
+
+[profile.release.package.kiln-snapshot]
+opt-level = "z"
+
+[profile.release.package.kiln-spec]
+opt-level = "z"
+
+[profile.release.package.kiln-tap]
+opt-level = "z"
+
+[profile.release.package.kiln-tls]
+opt-level = "z"
+
+[profile.release.package.kiln-tls-gateway]
+opt-level = "z"
+
+[profile.release.package.kiln-trace]
+opt-level = "z"
+
+[profile.release.package.kiln-trace-exporter]
+opt-level = "z"
+
+[profile.release.package.kiln-vfio-files]
+opt-level = "z"
+
+# For fuzzing: fast, but with every check that a debug build has.
+[profile.fuzz]
+inherits = "release"
+codegen-units = 16
+debug = "line-tables-only"
+debug-assertions = true
+lto = "off"
+overflow-checks = true
+strip = "none"
+
+# A release build that perf can attribute to functions.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"

@@ -1,0 +1,177 @@
+# Remote access to a VM
+
+A VM's API is served on a Unix socket, which only the user running the VM process can access.
+`kiln expose` makes the API available to other hosts over TCP. Connections are encrypted, and only
+clients with a certificate are accepted:
+
+```console
+$ kiln expose web --listen 10.0.0.2:7443 \
+    --certificate host.pem --key host.key --client-authority clients.pem
+10.0.0.2:7443
+```
+
+The command runs until the VM process exits, and any service manager can supervise it. For a VM
+started by `kiln serve` or `kiln jail`, pass `--socket` instead of a name. The whole API is
+available, including events, the console, connections to programs in the guest, and VM creation.
+
+**A client certificate grants full access.** A spec names files, so any certificate holder can use
+every host file that Kiln can. If the guest runs the [agent](guest-agent.md), the holder can also
+run commands as root in the guest. Use a certificate authority (CA) that is dedicated to this
+purpose and signs for nobody else.
+
+## Certificates
+
+A private CA consists of a key and a certificate. The following commands create a CA, a host
+certificate for the address that clients connect to, and a client certificate:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+  -subj "/CN=Kiln clients" -keyout authority.key -out clients.pem
+
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -subj "/CN=host" -keyout host.key -out host.csr
+printf 'subjectAltName=IP:10.0.0.2' >host.ext
+openssl x509 -req -in host.csr -CA clients.pem -CAkey authority.key -days 365 \
+  -extfile host.ext -out host.pem
+
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -subj "/CN=laptop" -keyout client.key -out client.csr
+printf 'extendedKeyUsage=clientAuth' >client.ext
+openssl x509 -req -in client.csr -CA clients.pem -CAkey authority.key -days 365 \
+  -extfile client.ext -out client.pem
+```
+
+Keep `authority.key` off both the host and the client. The host needs `host.pem`, `host.key` and
+`clients.pem`. The client needs `client.pem`, `client.key` and `clients.pem`.
+
+`kiln expose` reads its files at startup. Restart it after they change. The VM can keep running.
+
+## Commands
+
+A `kiln` command takes the URL of a remote VM in place of its name:
+
+```sh
+mkdir -p ~/.config/kiln/credentials
+cp client.pem client.key ~/.config/kiln/credentials
+cp clients.pem ~/.config/kiln/credentials/authority.pem
+
+kiln inspect https://10.0.0.2:7443
+kiln console https://10.0.0.2:7443
+kiln exec https://10.0.0.2:7443 -- uname -r
+kiln cp site https://10.0.0.2:7443:/srv
+kiln forward https://10.0.0.2:7443 8080:80
+kiln snapshot create https://10.0.0.2:7443 web.snapshot
+kiln stop https://10.0.0.2:7443
+```
+
+The directory contains the client's certificate, its key, and the certificate of the authority that
+signed the host's certificate. `KILN_CREDENTIALS` selects another directory.
+
+- `snapshot create` and `dump` store their files on the client's host.
+- `debug` connects a debugger on the client's host: `target remote | kiln debug
+  https://10.0.0.2:7443` in GDB.
+- `rm` ends the VM and its process. If it is a background VM, its logs stay on the other host until
+  `kiln rm --stopped` runs there.
+- `logs`, `fork`, `device add`, `disk merge --vm`, `migrate` and `snapshot record` work only on the
+  host of the VM. The destination of [`migrate`](migration.md) can be a URL.
+
+The same commands work on a Mac with Apple Silicon. Each release contains the client for
+macOS, which has no commands for local VMs, such as `run` and `ps`:
+
+```console
+$ releases=https://github.com/konradasb/kiln/releases/latest/download
+$ curl -fsSL $releases/kiln-macos-aarch64.tar.gz | tar -xz
+$ ./kiln/kiln inspect https://10.0.0.2:7443
+```
+
+## HTTP clients and the SDKs
+
+```sh
+curl --cert client.pem --key client.key --cacert clients.pem https://10.0.0.2:7443/v1/vms
+```
+
+Any client that supports HTTP/1.1 and TLS 1.3 works. In the Rust SDK, enable the feature `tls`, and
+use `Client::remote`:
+
+```rust
+use std::path::Path;
+
+use kiln_sdk::{Client, ClientCredentials, SnapshotOptions};
+
+let credentials = ClientCredentials {
+    certificate: "client.pem".into(),
+    key: "client.key".into(),
+    host_authority: "clients.pem".into(),
+};
+let client = Client::remote("10.0.0.2:7443", &credentials)?;
+let mut console = client.console("web")?;
+let agent = client.guest_agent("web");
+client.create_snapshot("web", Path::new("web.snapshot"), &SnapshotOptions::default())?;
+```
+
+`create_snapshot` stores the snapshot on the client's host. The other SDKs have the same function,
+and depend only on the standard library of their language:
+
+```go
+client, err := kiln.NewRemoteClient("10.0.0.2:7443", kiln.Credentials{
+	Certificate: "client.pem", Key: "client.key", HostAuthority: "clients.pem",
+})
+```
+
+```python
+client = kiln.Client.remote("10.0.0.2:7443", kiln.Credentials(
+    certificate="client.pem", key="client.key", host_authority="clients.pem",
+))
+```
+
+```ts
+const client = await Client.remote("10.0.0.2:7443", {
+  certificate: "client.pem", key: "client.key", hostAuthority: "clients.pem",
+});
+```
+
+`connect_to_guest` of the client connects to any [vsock port](vsock.md#connections-over-the-api) of
+the guest. The agent runs commands, copies files and connects to TCP servers. The Go functions are
+`DialGuest` and `Agent`.
+
+A request that sends open files, such as one for a fork, is not possible over TCP. To save a VM
+with `curl`, request the snapshot as a [stream](snapshots.md#api) in the response, and store it
+as a snapshot directory:
+
+```sh
+curl --fail --cert client.pem --key client.key --cacert clients.pem \
+  --json '{ "stream": {} }' https://10.0.0.2:7443/v1/vms/web/snapshots |
+  kiln snapshot receive web.snapshot
+```
+
+`kiln snapshot receive` fails if the stream is incomplete, for example because the connection was
+lost.
+
+## Limits
+
+- The guest cannot connect to programs on the client's host. `host_ports` refers to sockets on the
+  host of the VM.
+- With TLS 1.3, a client whose certificate is refused learns that from the response to its first
+  request, and not when it connects.
+- A client has ten seconds to present its certificate. Up to 48 clients can be connected at once,
+  and those that have not yet presented a certificate are dropped to make room for others.
+- Certificate revocation lists are not supported. Issue short-lived certificates, or create a new
+  CA.
+- Connections have forward secrecy: an attacker who records a connection and later steals a key
+  cannot decrypt either side of it. There is no such protection against a future quantum computer
+  yet.
+
+## Internals
+
+| Crate | Content |
+|---|---|
+| [`kiln-tls-gateway`](../crates/kiln-tls-gateway/README.md) | the gateway from TCP to the API socket |
+| [`kiln-tls`](../crates/kiln-tls/README.md) | certificates and the TLS configuration |
+
+Decision records:
+
+- [0046](decisions/0046-the-api-over-a-network.md): A separate process for the network API
+- [0109](decisions/0109-remote-clients-in-the-rust-sdk.md): Remote clients in the Rust SDK
+- [0110](decisions/0110-url-of-a-remote-vm-in-commands.md): URL of a remote VM in commands
+- [0111](decisions/0111-remote-clients-in-the-other-sdks.md): Remote clients in the Go, Python and
+  TypeScript SDKs

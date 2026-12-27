@@ -1,0 +1,129 @@
+//! Tests of images.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+use std::{env, process};
+
+use super::*;
+
+/// A file of 4 KiB, which is removed on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kiln-image-test-{}-{number}", process::id());
+        let path = env::temp_dir().join(name);
+        fs::write(&path, [7; 4096]).unwrap();
+        Self(path)
+    }
+
+    fn open(&self, access: ImageAccess) -> Result<Image, ImageError> {
+        Image::open(&self.0, access)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn an_image_has_one_writer_or_several_readers() {
+    let scratch = Scratch::new();
+    let readers = [(); 2].map(|()| scratch.open(ImageAccess::ReadOnly).unwrap());
+    let refused = scratch.open(ImageAccess::ReadWrite).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
+    drop(readers);
+    let writer = scratch.open(ImageAccess::ReadWrite).unwrap();
+    let refused = scratch.open(ImageAccess::ReadOnly).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
+    writer.unlock().unwrap();
+    scratch.open(ImageAccess::ReadOnly).unwrap();
+}
+
+#[test]
+fn a_shared_image_stays_locked_until_the_last_user_closes_it() {
+    let scratch = Scratch::new();
+    let image = scratch.open(ImageAccess::ReadOnly).unwrap();
+    let shared = image.share().unwrap();
+    assert_eq!(shared.access(), ImageAccess::ReadOnly);
+    drop(image);
+    assert!(scratch.open(ImageAccess::ReadWrite).is_err());
+    drop(shared);
+    scratch.open(ImageAccess::ReadWrite).unwrap();
+}
+
+#[test]
+fn only_a_writable_image_has_a_descriptor_for_syncs() {
+    let scratch = Scratch::new();
+    let image = scratch.open(ImageAccess::ReadOnly).unwrap();
+    assert!(image.synced_file().is_none());
+    drop(image);
+    let image = scratch.open(ImageAccess::ReadWrite).unwrap();
+    let synced = image.synced_file().unwrap();
+    // The position belongs to the open file, so this is another one.
+    let mut position = image.file();
+    position.seek(SeekFrom::Start(7)).unwrap();
+    assert_eq!((&**synced).stream_position().unwrap(), 0);
+}
+
+#[test]
+fn an_image_that_is_released_shortly_afterwards_can_be_opened() {
+    let scratch = Scratch::new();
+    let former = scratch.open(ImageAccess::ReadWrite).unwrap();
+    let leaving = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        drop(former);
+    });
+    scratch.open(ImageAccess::ReadWrite).unwrap();
+    leaving.join().unwrap();
+}
+
+#[test]
+fn a_file_without_content_or_of_another_type_is_refused() {
+    let scratch = Scratch::new();
+    let image = scratch.open(ImageAccess::ReadWrite).unwrap();
+    assert_eq!(image.place(), ImagePlace::File);
+    assert_eq!(image.size().unwrap(), ByteSize::from_kib(4));
+    image.file().set_len(0).unwrap();
+    drop(image);
+    let refused = scratch.open(ImageAccess::ReadOnly).unwrap_err();
+    assert!(matches!(refused, ImageError::Empty), "{refused}");
+    for path in [env::temp_dir(), PathBuf::from("/dev/null")] {
+        let refused = Image::open(&path, ImageAccess::ReadOnly).unwrap_err();
+        assert!(matches!(refused, ImageError::WrongFileType), "{refused}");
+    }
+}
+
+#[test]
+fn the_access_mode_of_a_passed_file_is_checked() {
+    let scratch = Scratch::new();
+    let open = |options: &mut OpenOptions, access| {
+        Image::from_file(options.open(&scratch.0).unwrap(), access, WhenInUse::Refuse)
+    };
+    let read = OpenOptions::new().read(true).clone();
+    for (mut options, access) in [
+        (read.clone(), ImageAccess::ReadWrite),
+        (read.clone().append(true).clone(), ImageAccess::ReadWrite),
+        (
+            OpenOptions::new().write(true).clone(),
+            ImageAccess::ReadOnly,
+        ),
+    ] {
+        let refused = open(&mut options, access).unwrap_err();
+        assert!(matches!(refused, ImageError::WrongAccess), "{refused}");
+    }
+    drop(open(&mut read.clone(), ImageAccess::ReadOnly).unwrap());
+
+    // The file is locked, like a file that Kiln has opened.
+    let _image = open(read.clone().write(true), ImageAccess::ReadWrite).unwrap();
+    let started = Instant::now();
+    let refused = open(read.clone().write(true), ImageAccess::ReadWrite).unwrap_err();
+    assert!(matches!(refused, ImageError::InUse), "{refused}");
+    assert!(started.elapsed() < Duration::from_millis(400));
+}

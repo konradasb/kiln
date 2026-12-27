@@ -1,0 +1,159 @@
+/* Code blocks, and tabs for examples in several languages. */
+
+.code {
+  position: relative;
+  margin: 0 0 1.25em;
+}
+
+.code pre {
+  margin: 0;
+  padding: 18px 20px;
+  overflow-x: auto;
+  background: var(--slab);
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.62;
+  letter-spacing: 0;
+  tab-size: 4;
+}
+
+.copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 7px 14px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.88rem;
+  opacity: 0;
+}
+
+.copy:hover {
+  background: var(--orange);
+  color: var(--on-orange);
+}
+
+.code:hover .copy,
+.copy:focus-visible {
+  opacity: 1;
+}
+
+/* Without a pointer, the button is always visible, in a line of its own above the code. */
+@media (hover: none) {
+  .copy {
+    padding: 9px 20px;
+    background: none;
+    color: var(--ink-soft);
+    opacity: 1;
+  }
+
+  .code pre {
+    padding-top: 42px;
+  }
+}
+
+.prompt {
+  color: var(--code-comment);
+  user-select: none;
+}
+
+.output {
+  color: var(--ink-soft);
+}
+
+.hljs-keyword,
+.hljs-section,
+.hljs-built_in,
+.hljs-literal {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--code-string);
+}
+
+.hljs-number,
+.hljs-variable,
+.hljs-symbol,
+.hljs-title,
+.hljs-type,
+.hljs-name,
+.hljs-attr,
+.hljs-attribute {
+  color: var(--code-name);
+}
+
+.hljs-comment,
+.hljs-meta {
+  color: var(--code-comment);
+}
+
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0 0 1.25em;
+  padding: 0;
+  border: 0;
+}
+
+.languages > input {
+  position: absolute;
+  opacity: 0;
+}
+
+.languages > label {
+  padding: 7px 16px;
+  color: var(--ink-soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.languages > label:hover {
+  color: var(--ink);
+}
+
+.languages > input:checked + label {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.languages > input:focus-visible + label {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* All labels come first, and the panels follow in the next line. */
+.languages > .panel {
+  display: none;
+  order: 1;
+  width: 100%;
+}
+
+.languages > input:checked + label + .panel {
+  display: block;
+}
+
+.languages .code {
+  margin: 0;
+}
+
+@media print {
+  .languages {
+    display: block;
+  }
+
+  .languages > label {
+    display: block;
+    width: fit-content;
+    break-after: avoid;
+  }
+
+  .languages > .panel {
+    display: block;
+    margin-bottom: 1em;
+  }
+}

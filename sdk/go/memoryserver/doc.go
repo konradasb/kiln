@@ -1,0 +1,43 @@
+// Package memoryserver implements a memory server for lazy restores of Kiln.
+//
+// A VM can be restored before its memory is on the host. Kiln then requests
+// each page from a memory server when the guest first accesses it. This package
+// implements such a server, independently of the storage of the memory, which
+// can be object storage, a cache or another host. The caller provides a
+// function that fetches a chunk:
+//
+//	server := memoryserver.Server{
+//		Open: func(ctx context.Context, vm memoryserver.VM) (*memoryserver.Memory, error) {
+//			manifest, err := store.Manifest(ctx, vm.Snapshot)
+//			if err != nil {
+//				return nil, err
+//			}
+//			return &memoryserver.Memory{
+//				Size:      manifest.MemoryBytes,
+//				ChunkSize: 2 << 20,
+//				IsZero:    manifest.IsZero,
+//				Fetch: func(ctx context.Context, index int) (memoryserver.Chunk, error) {
+//					data, err := store.Get(ctx, manifest.Chunks[index])
+//					return memoryserver.Bytes(data), err
+//				},
+//			}, nil
+//		},
+//	}
+//	listener, err := memoryserver.Listen("/run/memory.sock")
+//	if err != nil {
+//		return err
+//	}
+//	return server.Serve(ctx, listener)
+//
+// The snapshot is then restored with kiln.WithMemoryServer.
+//
+// Chunks that a vCPU waits for have priority. The others are prefetched in the
+// order that Kiln and [Memory.Ahead] specify.
+//
+// If a chunk cannot be fetched, the VM is killed, because a guest cannot
+// continue with a part of its memory missing. Fetch should therefore retry as
+// long as success is possible.
+//
+// The file docs/memory-server-protocol.md in the repository of Kiln describes
+// the protocol.
+package memoryserver

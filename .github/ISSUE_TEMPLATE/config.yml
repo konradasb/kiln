@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Vulnerability
+    url: https://github.com/konradasb/kiln/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
+  - name: Error codes
+    url: https://github.com/konradasb/kiln/blob/main/docs/errors.md
+    about: The cause and the fix of every KILN-E error. `kiln explain CODE` prints the same text.
+  - name: Documentation
+    url: https://github.com/konradasb/kiln/blob/main/docs/README.md
+    about: The guides, the cookbook, and the reference of the command line and the API.

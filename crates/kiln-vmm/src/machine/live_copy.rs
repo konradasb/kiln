@@ -1,0 +1,181 @@
+//! Copies of the guest memory for a snapshot while the guest is running, which reduce the pause to
+//! the most recent writes.
+//!
+//! The host logs all writes to the memory from the start of the first pass. Each further pass
+//! copies the pages that were written during the previous one. The copy ends when few pages are
+//! left, or when a pass does not reduce their number enough: a guest may write as fast as the host
+//! copies.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
+
+use super::{Parts, RunningMachine};
+use crate::snapshot::{MemoryPass, PassPages, SnapshotError, SnapshotTarget, random_snapshot_id};
+
+/// The number of remaining pages at which the machine is paused. Copying them takes about one
+/// millisecond.
+const REMAINDER: u64 = (1 << 20) / PAGE_SIZE;
+
+/// The maximum number of passes while the guest is running.
+const MAX_PASSES: u32 = 5;
+
+/// The maximum number of passes of a migration. A network is slower than local memory, so the
+/// guest writes more during each pass.
+const MAX_MIGRATION_PASSES: u32 = 30;
+
+/// A copy of the memory in progress while the guest is running.
+#[derive(Debug)]
+pub(crate) struct LiveCopy {
+    /// The ID of the future snapshot.
+    id: SnapshotId,
+    /// The target of the snapshot.
+    target: Arc<SnapshotTarget>,
+    /// Whether the snapshot is still wanted. A cancellation clears this flag.
+    is_wanted: Arc<AtomicBool>,
+    /// The number of passes that have started.
+    pass_count: u32,
+    /// The number of bytes that the first pass has copied.
+    copied: u64,
+    /// The known pages that were written after their copy.
+    written: PageSet,
+}
+
+/// The next step of a copy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LiveCopyStep {
+    /// Another pass has started.
+    Pass,
+    /// The machine must be brought to rest for the remaining pages.
+    Rest,
+}
+
+impl RunningMachine {
+    /// Starts to copy the memory while the guest is running. Returns `None` if this has no
+    /// advantage: for a stream, or if little has changed since the parent snapshot. Also returns
+    /// `None` if the VM has vhost-user devices or PCI devices of the host, because the log would
+    /// lack the writes of these devices.
+    ///
+    /// The event [`MemoryCopied`](crate::MachineEvent::MemoryCopied) reports the end of each pass.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the changes since the parent of the target are unknown, or if the host cannot log
+    /// writes.
+    pub(crate) fn begin_live_copy(
+        &mut self,
+        target: &Arc<SnapshotTarget>,
+    ) -> Result<Option<LiveCopy>, SnapshotError> {
+        let parts = &mut self.parts;
+        if let Some(parent) = target.parent() {
+            parts.check_parent(parent)?;
+        }
+        let is_migration = matches!(&**target, SnapshotTarget::Migration(_));
+        if !is_migration && target.memory_file().is_none() {
+            return Ok(None);
+        }
+        if !parts.spec.vhost_user.is_empty() || !parts.spec.host_devices.is_empty() {
+            return Ok(None);
+        }
+        let id = random_snapshot_id()?;
+        parts.start_write_log()?;
+        let pages = match (target.parent(), &parts.changes) {
+            (Some(_), Some(changes)) if changes.pages().count() <= REMAINDER => return Ok(None),
+            (Some(_), Some(changes)) => PassPages::Changed(changes.pages().clone()),
+            _ => PassPages::All,
+        };
+        let mut copy = LiveCopy {
+            id,
+            target: Arc::clone(target),
+            is_wanted: target.new_flag(),
+            pass_count: 0,
+            copied: 0,
+            written: PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE),
+        };
+        copy.begin_pass(parts, pages);
+        Ok(Some(copy))
+    }
+}
+
+impl LiveCopy {
+    /// Returns the ID of the future snapshot.
+    pub(crate) fn id(&self) -> SnapshotId {
+        self.id
+    }
+
+    /// Returns the target of the snapshot.
+    pub(crate) fn target(&self) -> &Arc<SnapshotTarget> {
+        &self.target
+    }
+
+    /// Returns the flag that a cancellation clears.
+    pub(crate) fn is_wanted(&self) -> &Arc<AtomicBool> {
+        &self.is_wanted
+    }
+
+    /// Returns the size of the first pass in bytes.
+    pub(crate) fn copied(&self) -> u64 {
+        self.copied
+    }
+
+    /// Returns the pages that were written after their copy. The machine must be at rest, and
+    /// `last` must contain the last pages from the log.
+    pub(super) fn into_remaining_pages(mut self, last: &PageSet) -> PageSet {
+        self.written.insert_all(last);
+        self.written
+    }
+
+    /// Continues after a pass that has copied this many bytes. The guest may be running.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot report the written pages, or if the pause for the rest of a
+    /// migration would be too long.
+    pub(crate) fn go_on(
+        &mut self,
+        parts: &mut Parts,
+        copied: u64,
+    ) -> Result<LiveCopyStep, SnapshotError> {
+        if self.pass_count == 1 {
+            self.copied = copied;
+        }
+        let written = parts.take_logged_pages()?;
+        self.written.insert_all(&written);
+        let count = self.written.count();
+        let is_effective = count.saturating_mul(2) <= copied / PAGE_SIZE;
+        let (max_passes, migration) = match &*self.target {
+            SnapshotTarget::Migration(migration) => (MAX_MIGRATION_PASSES, Some(migration)),
+            _ => (MAX_PASSES, None),
+        };
+        if count <= REMAINDER || !is_effective || self.pass_count >= max_passes {
+            if let Some(migration) = migration {
+                migration.check_pause(count.saturating_mul(PAGE_SIZE))?;
+            }
+            return Ok(LiveCopyStep::Rest);
+        }
+        let none = PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE);
+        let pages = std::mem::replace(&mut self.written, none);
+        self.begin_pass(parts, PassPages::Again(pages));
+        Ok(LiveCopyStep::Pass)
+    }
+
+    /// Requests a copy of these pages from the loader thread.
+    fn begin_pass(&mut self, parts: &Parts, pages: PassPages) {
+        self.pass_count = self.pass_count.saturating_add(1);
+        parts.loader.copy_memory(MemoryPass {
+            id: self.id,
+            target: Arc::clone(&self.target),
+            memory: parts.board.memory().clone(),
+            pages,
+            is_wanted: Arc::clone(&self.is_wanted),
+        });
+    }
+
+    /// Cancels the copy without waiting. The next incremental snapshot is still complete, because
+    /// the machine has kept all logged changes.
+    pub(crate) fn cancel(self, parts: &Parts) {
+        self.is_wanted.store(false, Ordering::Release);
+        parts.end_write_log();
+    }
+}

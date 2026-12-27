@@ -1,0 +1,27 @@
+[package]
+name = "kiln-compressed-kernel"
+description = "Decoder for the compressed aarch64 kernels of Linux distributions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Files that contain a kernel, for tests.
+files = []
+
+[dependencies]
+crc32fast.workspace = true
+kiln-units.workspace = true
+miniz_oxide.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+miniz_oxide = { workspace = true, features = ["with-alloc"] }
+proptest.workspace = true
+ruzstd = { workspace = true, features = ["hash", "std"] }
+
+[lints]
+workspace = true

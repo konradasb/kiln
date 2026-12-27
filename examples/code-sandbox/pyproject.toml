@@ -1,0 +1,23 @@
+[project]
+name = "code-sandbox"
+version = "0.0.0"
+description = "An HTTP service that runs untrusted programs in Kiln VMs"
+requires-python = ">=3.11"
+dependencies = ["kiln-vmm @ git+https://github.com/konradasb/kiln#subdirectory=sdk/python"]
+
+[tool.mypy]
+strict = true
+cache_dir = "../../target/check/mypy-examples"
+python_version = "3.11"
+files = ["code_sandbox", "tests", "labtests"]
+
+# The checks use the tools and the sources of the SDK in this repository.
+[tool.ruff]
+extend = "../../sdk/python/pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+# As in the other examples and tests of the SDK.
+"code_sandbox/*" = ["S"]
+# Fakes ignore some of the arguments.
+"tests/*" = ["ARG", "D", "S"]
+"labtests/*" = ["D", "S"]

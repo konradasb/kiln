@@ -1,0 +1,206 @@
+//! The side of the source, which sends the VM.
+
+use std::io::{self, Read, Write};
+use std::ops::Range;
+
+use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
+
+use crate::message::{GuestState, Hello, MemoryPart, Message, Reply};
+use crate::{MIGRATION_PROTOCOL, MigrationError, Refusal};
+
+/// A VM that the destination has accepted. The guest may run.
+#[derive(Debug)]
+pub struct DepartingVm<R, W: Write> {
+    /// The replies of the destination.
+    replies: RecordReader<R>,
+    /// The messages to the destination.
+    messages: RecordWriter<W>,
+}
+
+/// A VM whose contents have all arrived. The guest is paused, and still belongs to the source.
+#[derive(Debug)]
+#[must_use = "the destination waits for the release of the VM"]
+pub struct SentVm<R, W: Write>(DepartingVm<R, W>);
+
+/// The result of a handover.
+#[derive(Debug)]
+#[must_use = "the source must know whether its guest may run"]
+pub enum Handover {
+    /// The VM belongs to the destination. The source must not run the guest again.
+    Completed,
+    /// The destination does not run the guest, and has given up everything that belongs to it. The
+    /// guest can continue on the source.
+    Refused(Refusal),
+    /// The connection has failed, and the destination may or may not run the guest.
+    Unknown(MigrationError),
+}
+
+impl<R: Read, W: Write> DepartingVm<R, W> {
+    /// Offers a VM to the destination, and waits until the destination has accepted it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the destination cannot run the VM, or if the connection fails.
+    pub fn offer(replies: R, messages: W, outline: &[u8]) -> Result<Self, MigrationError> {
+        let mut vm = Self {
+            replies: RecordReader::new(replies),
+            messages: RecordWriter::new(messages),
+        };
+        let sent = vm.send_outline(outline);
+        vm.explained(sent)?;
+        match vm.read_reply()? {
+            Reply::Accepted {} => Ok(vm),
+            reply => Err(unexpected(reply)),
+        }
+    }
+
+    /// Sends the first messages.
+    fn send_outline(&mut self, outline: &[u8]) -> io::Result<()> {
+        let protocol = MIGRATION_PROTOCOL;
+        self.messages.write_record(&Hello { protocol })?;
+        let bytes = size_of(outline);
+        self.messages.write_record(&Message::Outline { bytes })?;
+        self.messages.write_data(outline)?;
+        self.messages.flush()
+    }
+
+    /// Sends the content of these parts of the memory, of which there are at most
+    /// [`MAX_MEMORY_PARTS`](crate::MAX_MEMORY_PARTS). `write_content` writes exactly this content
+    /// to the connection, in this order.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_memory(
+        &mut self,
+        parts: &[Range<u64>],
+        write_content: impl FnOnce(&mut W) -> io::Result<()>,
+    ) -> Result<(), MigrationError> {
+        let parts = parts.iter().map(MemoryPart::of).collect();
+        let sent = self.messages.write_record(&Message::Pages { parts });
+        let sent = sent.and_then(|()| write_content(self.messages.output()?));
+        self.explained(sent)
+    }
+
+    /// Reports that these parts of the memory contain zeros. There are at most
+    /// [`MAX_MEMORY_PARTS`](crate::MAX_MEMORY_PARTS). A part that the destination has never
+    /// received need not be reported.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_zeros(&mut self, parts: &[Range<u64>]) -> Result<(), MigrationError> {
+        let parts = parts.iter().map(MemoryPart::of).collect();
+        let sent = self.messages.write_record(&Message::Zeros { parts });
+        self.explained(sent)
+    }
+
+    /// Sends the machine state. The memory must be complete, and disks can follow.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_state(&mut self, state: &[u8]) -> Result<(), MigrationError> {
+        let bytes = size_of(state);
+        let sent = self.messages.write_record(&Message::State { bytes });
+        let sent = sent.and_then(|()| self.messages.write_data(state));
+        self.explained(sent)
+    }
+
+    /// Starts the contents of a disk, which have this size.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn begin_disk(&mut self, id: &str, bytes: u64) -> Result<(), MigrationError> {
+        let id = id.to_owned();
+        let sent = self.messages.write_record(&Message::Disk { id, bytes });
+        self.explained(sent)
+    }
+
+    /// Sends content of the current disk. Positions must increase. Blocks of zeros are omitted.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_disk_data(&mut self, position: u64, data: &[u8]) -> Result<(), MigrationError> {
+        let sent = runs(data).try_for_each(|run| match run {
+            Run::Content(part) => {
+                let position = position.saturating_add(widened(part.start));
+                let content = data.get(part).ok_or(io::ErrorKind::InvalidInput)?;
+                let bytes = size_of(content);
+                self.messages
+                    .write_record(&Message::Data { position, bytes })?;
+                self.messages.write_data(content)
+            }
+            Run::Zeros(_) => Ok(()),
+        });
+        self.explained(sent)
+    }
+
+    /// Ends the contents, and waits until the destination has confirmed them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination cannot use the contents.
+    pub fn finish(mut self) -> Result<SentVm<R, W>, MigrationError> {
+        let sent = self.messages.write_record(&Message::End {});
+        let sent = sent.and_then(|()| self.messages.flush());
+        self.explained(sent)?;
+        match self.read_reply()? {
+            Reply::Received {} => Ok(SentVm(self)),
+            reply => Err(unexpected(reply)),
+        }
+    }
+
+    /// Replaces a failure to send with the reason that the destination has given, if there is one.
+    /// The destination closes the connection after a refusal, so this does not wait for long.
+    fn explained(&mut self, sent: io::Result<()>) -> Result<(), MigrationError> {
+        sent.map_err(|error| match self.replies.read_record() {
+            Ok(Reply::Failed(refusal)) => MigrationError::Refused(refusal),
+            _ => error.into(),
+        })
+    }
+
+    /// Waits for the next reply.
+    fn read_reply(&mut self) -> Result<Reply, MigrationError> {
+        Ok(self.replies.read_record()?)
+    }
+}
+
+impl<R: Read, W: Write> SentVm<R, W> {
+    /// Releases the VM, and waits until the destination has taken it over. The caller must have
+    /// unlocked the disk images. It must not resume the guest, unless the destination refuses it.
+    pub fn hand_over(mut self, guest: GuestState) -> Handover {
+        let messages = &mut self.0.messages;
+        let sent = messages.write_record(&Message::Released { guest });
+        // Even if this fails, the destination may have received the message.
+        if let Err(error) = sent.and_then(|()| messages.flush()) {
+            return Handover::Unknown(error.into());
+        }
+        match self.0.read_reply() {
+            Ok(Reply::TakenOver {}) => Handover::Completed,
+            Ok(Reply::Failed(refusal)) => Handover::Refused(refusal),
+            Ok(reply) => Handover::Unknown(unexpected(reply)),
+            Err(error) => Handover::Unknown(error),
+        }
+    }
+}
+
+/// Returns the error for a reply that does not belong here.
+fn unexpected(reply: Reply) -> MigrationError {
+    match reply {
+        Reply::Failed(refusal) => MigrationError::Refused(refusal),
+        _ => MigrationError::Damaged("the destination sent an unexpected reply"),
+    }
+}
+
+/// Returns the length of the data.
+fn size_of(data: &[u8]) -> u64 {
+    widened(data.len())
+}
+
+/// Converts a length in memory.
+fn widened(length: usize) -> u64 {
+    u64::try_from(length).unwrap_or(u64::MAX)
+}

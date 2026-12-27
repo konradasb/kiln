@@ -1,0 +1,349 @@
+//! The serving of a disk with an overlay.
+//!
+//! A read may need several files, one after the other. A write is entered in the map only after its
+//! completion, because the overlay does not contain the data before. A discard only affects sectors
+//! that the overlay contains, so that it never grows the overlay.
+//!
+//! The queues of the disk share the overlay, because all of them read and extend its map. A flush
+//! is a commit of several steps, which the task of one queue executes. The commit covers the
+//! completed writes of all queues, and completes the waiting flushes of all of them. Flushes that
+//! arrive during a commit share the next.
+//!
+//! During the copy of the overlay for a snapshot, writes to uncopied sectors are held.
+
+use std::io;
+use std::mem;
+use std::ops::Range;
+use std::os::fd::OwnedFd;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use kiln_memory::GuestMemory;
+use kiln_overlay::{CommitOutcome, Overlay, Place, Step, StepOutcome};
+use kiln_units::ByteSize;
+use kiln_virtio::QueueError;
+use vmm_sys_util::eventfd::EventFd;
+
+use crate::copy_guard::{CopyGuard, WriteOrder};
+use crate::overlay_file::{Lifetime, OverlayFile};
+use crate::request::{Located, Request, Status};
+use crate::settling::{Settlement, Settling};
+
+/// The overlay of a disk, as one of its queues uses it.
+pub(crate) struct Overlaid {
+    /// The state that all queues share.
+    shared: Arc<Shared>,
+    /// The position of the queue in the shared state.
+    index: usize,
+    /// The writes that wait for the copy of their sectors.
+    held: Vec<Request>,
+}
+
+/// The state that all queues of a disk share.
+struct Shared {
+    /// The state that changes.
+    state: Mutex<State>,
+    /// The lifetime of the overlay.
+    lifetime: Lifetime,
+    /// Wakes the task of each queue after a commit that another task executed.
+    wakeups: Vec<Arc<EventFd>>,
+}
+
+/// The state of an overlay that is in use.
+struct State {
+    /// The overlay.
+    overlay: Overlay,
+    /// The state of the layer below, until it is durable. The overlay cannot be durable before the
+    /// layer.
+    below: Option<Settling>,
+    /// Orders writes and the copy of the overlay for a snapshot.
+    guard: Option<CopyGuard>,
+    /// The queue whose task executes the current commit.
+    committer: Option<usize>,
+    /// The requests of each queue that depend on commits.
+    queues: Vec<DurableRequests>,
+}
+
+/// The requests of a queue that complete when all earlier writes are durable.
+#[derive(Default)]
+struct DurableRequests {
+    /// The requests that the current commit completes.
+    committing: Vec<Request>,
+    /// Later requests. The current commit may not include their data.
+    waiting: Vec<Request>,
+    /// The requests whose commit has ended, with its result.
+    ended: Vec<(Vec<Request>, Status)>,
+}
+
+/// The next action for the requests that depend on commits.
+pub(crate) enum Next {
+    /// Submit this step.
+    Step(Step),
+    /// Complete these requests.
+    Answer(Vec<Request>, Status),
+    /// None until a step or request completes, a commit of another task ends, or the layer below
+    /// becomes durable.
+    Nothing,
+}
+
+impl DurableRequests {
+    /// Returns whether there is no request.
+    fn is_empty(&self) -> bool {
+        self.committing.is_empty() && self.waiting.is_empty() && self.ended.is_empty()
+    }
+
+    /// Ends the current commit with this result.
+    fn end_commit(&mut self, status: Status) {
+        if !self.committing.is_empty() {
+            let requests = mem::take(&mut self.committing);
+            self.ended.push((requests, status));
+        }
+    }
+}
+
+impl State {
+    /// Starts a commit for the waiting requests of all queues, if the overlay permits one. The task
+    /// of queue `index` executes it. Returns whether requests of any queue have ended instead.
+    fn begin_commit(&mut self, index: usize) -> bool {
+        let is_wanted = self.queues.iter().any(|queue| !queue.waiting.is_empty());
+        if self.committer.is_some() || !is_wanted {
+            return false;
+        }
+        let settlement = self.below.as_ref().map(Settling::settlement);
+        if settlement == Some(Settlement::Pending) {
+            return false;
+        }
+        for queue in &mut self.queues {
+            queue.committing = mem::take(&mut queue.waiting);
+        }
+        if settlement == Some(Settlement::Failed) || self.overlay.begin_commit().is_err() {
+            self.end_commit(Status::Failed);
+            return true;
+        }
+        self.below = None;
+        self.committer = Some(index);
+        false
+    }
+
+    /// Ends the current commit with this result.
+    fn end_commit(&mut self, status: Status) {
+        self.committer = None;
+        for queue in &mut self.queues {
+            queue.end_commit(status);
+        }
+    }
+
+    /// Records discarded sectors. The overlay contains zeros for those that it contained before,
+    /// and the others keep their location.
+    fn record_discard(&mut self, mut sectors: Range<u64>) {
+        while !sectors.is_empty() {
+            let run = self.overlay.run(sectors.clone());
+            if run.place == Place::Overlay {
+                self.overlay.insert(sectors.start..run.end);
+            }
+            sectors.start = run.end;
+        }
+    }
+}
+
+impl Shared {
+    /// Returns the state that changes.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Wakes the tasks of all queues except `index`.
+    fn wake_others(&self, index: usize) {
+        let wakeups = self.wakeups.iter().enumerate();
+        for (_, wakeup) in wakeups.filter(|(other, _)| *other != index) {
+            // This fails only after 2^64 - 1 signals.
+            let _ = wakeup.write(1);
+        }
+    }
+}
+
+impl Overlaid {
+    /// Takes the overlay from its file, for each of `count` queues. `wakeups` contains an event for
+    /// each queue, or none for a single one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the previous driver still has requests in flight.
+    pub(crate) fn for_queues(
+        file: &OverlayFile,
+        count: usize,
+        wakeups: &[Arc<EventFd>],
+    ) -> io::Result<Vec<Self>> {
+        let state = State {
+            overlay: file.take()?,
+            below: file.below().cloned(),
+            guard: file.copy_guard(),
+            committer: None,
+            queues: (0..count).map(|_| DurableRequests::default()).collect(),
+        };
+        let shared = Arc::new(Shared {
+            state: Mutex::new(state),
+            lifetime: file.lifetime(),
+            wakeups: wakeups.to_vec(),
+        });
+        let queues = (0..count).map(|index| Self {
+            shared: Arc::clone(&shared),
+            index,
+            held: Vec::new(),
+        });
+        Ok(queues.collect())
+    }
+
+    /// Returns the event that another task signals at the end of its commit, if there are other
+    /// tasks.
+    pub(crate) fn wakeup(&self) -> Option<Arc<EventFd>> {
+        self.shared.wakeups.get(self.index).cloned()
+    }
+
+    /// Returns a descriptor that becomes readable when the layer below is durable, or never will
+    /// be. Each task needs its own descriptor, because an epoll instance accepts each only once.
+    pub(crate) fn settlement(&self) -> io::Result<Option<OwnedFd>> {
+        let state = self.shared.state();
+        state.below.as_ref().map(Settling::duplicate).transpose()
+    }
+
+    /// Returns a descriptor that becomes readable when held writes may be submitted.
+    pub(crate) fn copy_progress(&self) -> io::Result<Option<EventFd>> {
+        let state = self.shared.state();
+        state.guard.as_ref().map(CopyGuard::duplicate).transpose()
+    }
+
+    /// Returns the request if it can be submitted now. A write to uncopied sectors is held instead.
+    pub(crate) fn admit(&mut self, request: Request) -> Option<Request> {
+        let sectors = request.changed_sectors();
+        let mut state = self.shared.state();
+        if let Some(guard) = &state.guard
+            && let Some(sectors) = sectors
+        {
+            match guard.order_write(sectors) {
+                WriteOrder::AfterCopy => {
+                    drop(state);
+                    self.held.push(request);
+                    return None;
+                }
+                WriteOrder::Now => {}
+                WriteOrder::CopyEnded => state.guard = None,
+            }
+        }
+        Some(request)
+    }
+
+    /// Takes the held writes, to submit them again.
+    pub(crate) fn take_held(&mut self) -> Vec<Request> {
+        mem::take(&mut self.held)
+    }
+
+    /// Determines the location of the next part of a request; see [`Request::locate`].
+    pub(crate) fn locate(
+        &self,
+        request: &mut Request,
+        memory: &GuestMemory,
+        bytes_left: &mut ByteSize,
+    ) -> Result<Located, QueueError> {
+        request.locate(Some(&self.shared.state().overlay), memory, bytes_left)
+    }
+
+    /// Queues a request until all earlier writes are durable. Returns the request if it can be
+    /// completed immediately, because the overlay is temporary.
+    pub(crate) fn wait(&mut self, request: Request) -> Option<Request> {
+        if self.shared.lifetime == Lifetime::Temporary {
+            return Some(request);
+        }
+        if let Some(own) = self.shared.state().queues.get_mut(self.index) {
+            own.waiting.push(request);
+        }
+        None
+    }
+
+    /// Records a completed read or write. Returns the request if it can be completed, or queues it
+    /// if its data must be durable first.
+    pub(crate) fn finish(&mut self, request: Request) -> Option<Request> {
+        if let Some(sectors) = request.changed_sectors() {
+            let mut state = self.shared.state();
+            if request.is_discard() {
+                state.record_discard(sectors);
+            } else {
+                state.overlay.insert(sectors);
+            }
+        }
+        if request.is_durable_write() {
+            return self.wait(request);
+        }
+        Some(request)
+    }
+
+    /// Records a failed request.
+    pub(crate) fn note_failure(&mut self, request: &Request) {
+        if let Some(sectors) = request.changed_sectors() {
+            self.shared.state().overlay.note_failed_write(sectors);
+        }
+    }
+
+    /// Returns the next action.
+    pub(crate) fn next(&mut self) -> Next {
+        let mut state = self.shared.state();
+        if state.begin_commit(self.index) {
+            self.shared.wake_others(self.index);
+        }
+        let own = state.queues.get_mut(self.index);
+        if let Some((requests, status)) = own.and_then(|own| own.ended.pop()) {
+            return Next::Answer(requests, status);
+        }
+        if state.committer != Some(self.index) {
+            return Next::Nothing;
+        }
+        state.overlay.next_step().map_or(Next::Nothing, Next::Step)
+    }
+
+    /// Records the outcome of a step. After the last step, [`Self::next`] returns the requests that
+    /// can be completed.
+    pub(crate) fn end_step(&mut self, outcome: StepOutcome) {
+        let mut state = self.shared.state();
+        let status = match state.overlay.end_step(outcome) {
+            None => return,
+            Some(CommitOutcome::Durable) => Status::Done,
+            Some(CommitOutcome::Failed) => Status::Failed,
+        };
+        state.end_commit(status);
+        self.shared.wake_others(self.index);
+    }
+
+    /// Drops the requests of this queue, which are never completed. If its task executes a commit,
+    /// another queue begins a new one. No step may be in progress.
+    pub(crate) fn give_up(&mut self) {
+        self.held.clear();
+        let mut state = self.shared.state();
+        if let Some(own) = state.queues.get_mut(self.index) {
+            *own = DurableRequests::default();
+        }
+        if state.committer == Some(self.index) {
+            state.overlay.abandon_commit();
+            state.committer = None;
+            for queue in &mut state.queues {
+                queue.waiting.append(&mut queue.committing);
+            }
+            self.shared.wake_others(self.index);
+        }
+    }
+
+    /// Returns whether no request of this queue waits, and its task executes no commit.
+    pub(crate) fn is_idle(&self) -> bool {
+        let state = self.shared.state();
+        let own = state.queues.get(self.index);
+        self.held.is_empty()
+            && state.committer != Some(self.index)
+            && own.is_none_or(DurableRequests::is_empty)
+    }
+
+    /// Returns the overlay to its file, if this is the last queue to end. The queue must be idle.
+    pub(crate) fn put_back(self, file: &OverlayFile) {
+        if let Some(shared) = Arc::into_inner(self.shared) {
+            let state = shared.state.into_inner();
+            file.put_back(state.unwrap_or_else(PoisonError::into_inner).overlay);
+        }
+    }
+}

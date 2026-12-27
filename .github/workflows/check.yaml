@@ -1,0 +1,73 @@
+# Runs `cargo xtask check`, the same checks that a developer runs, and fuzzes each target briefly.
+# The tests that need KVM are in kvm.yaml. Longer fuzzing and benchmarks run on a lab host.
+name: Check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push supersedes the older run, and CI minutes are limited.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The runner has no `llvm-ar`, and links only code for its own architecture.
+  AR_x86_64_unknown_linux_musl: ar
+  AR_aarch64_unknown_linux_musl: ar
+  # No guests boot here, and on these small runners optimisation takes longer than it saves.
+  CARGO_PROFILE_DEV_OPT_LEVEL: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_DENY_VERSION: 0.22.3
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-directories: target/check
+      - name: Install cargo-deny
+        run: |
+          name=cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl
+          curl -fsSL -o /tmp/cargo-deny.tar.gz \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$name.tar.gz"
+          echo "$CARGO_DENY_SHA256  /tmp/cargo-deny.tar.gz" | sha256sum --check
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
+          install "/tmp/$name/cargo-deny" ~/.cargo/bin/
+      - uses: ./.github/actions/install-uv
+      - name: Check
+        run: cargo xtask check
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-directories: target/fuzz
+      # The runner is not root, and the `kernel` target uses userfaultfd.
+      - name: Allow userfaultfd
+        run: sudo sysctl vm.unprivileged_userfaultfd=1
+      - name: Fuzz each target briefly
+        run: cargo xtask fuzz --on local --seconds 10
+      - name: Upload the failing inputs
+        if: failure()
+        run: find .lab/results/local/fuzz/failures -type f -print -exec base64 {} +

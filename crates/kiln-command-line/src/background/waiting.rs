@@ -1,0 +1,85 @@
+//! Background processes that wait for a VM: from another host, or from a client of the API.
+//!
+//! Such a process has the directory of its future VM from the start, so commands on this host can
+//! use the name of the VM as soon as the VM exists.
+
+use std::os::unix::net::UnixStream;
+
+use kiln_error_codes::ErrorCode;
+use rustix::io::Errno;
+use rustix::net::sockopt::socket_peercred;
+use rustix::process::{Pid, Signal, kill_process};
+
+use super::BackgroundVm;
+use crate::failure::{Failure, host_failure};
+use crate::runtime_directory::RuntimeDirectory;
+
+/// A process that waits for its VM.
+#[derive(Debug)]
+pub(crate) struct WaitingProcess {
+    /// The name of the future VM.
+    pub(crate) name: String,
+    /// The process ID.
+    pub(crate) id: Pid,
+}
+
+impl BackgroundVm {
+    /// Starts a process that waits for a VM, and reserves the name of the VM.
+    pub(crate) fn wait_for(name: &str) -> Result<Self, Failure> {
+        kiln_spec::check_name(name)?;
+        let claim = RuntimeDirectory::of_user().vm(name).claim()?;
+        claim.directory().mark_as_waiting()?;
+        if let Some(lock) = claim.lock() {
+            Self::new(claim.directory().clone()).launch_process(lock)?;
+        }
+        Ok(Self::new(claim.keep()))
+    }
+
+    /// Returns the processes of the current user that wait for a VM.
+    pub(crate) fn all_waiting() -> Result<Vec<WaitingProcess>, Failure> {
+        let directories = RuntimeDirectory::of_user().waiting()?;
+        let vms = directories.into_iter().map(Self::new);
+        let processes = vms.filter_map(|vm| {
+            let id = vm.process()?;
+            let name = vm.directory.name().to_owned();
+            Some(WaitingProcess { name, id })
+        });
+        Ok(processes.collect())
+    }
+
+    /// Returns whether the VM has not arrived yet.
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.directory.is_waiting()
+    }
+
+    /// Fails if the VM has not arrived yet.
+    pub(super) fn check_that_it_has_arrived(&self) -> Result<(), Failure> {
+        if !self.is_waiting() {
+            return Ok(());
+        }
+        let name = self.directory.name();
+        Err(Failure {
+            code: ErrorCode::VmNotFound,
+            detail: format!("the process `{name}` is still waiting for its VM"),
+            fix: Some(format!(
+                "migrate or create the VM, or end the process with `kiln rm {name}`"
+            )),
+        })
+    }
+
+    /// Kills the process that waits for the VM. If the VM is just arriving, it stays on its source.
+    pub(super) fn end_waiting_process(&self) -> Result<(), Failure> {
+        match self.process().map(|id| kill_process(id, Signal::KILL)) {
+            None | Some(Ok(()) | Err(Errno::SRCH)) => Ok(()),
+            Some(Err(error)) => Err(host_failure("to end a process", &error.into())),
+        }
+    }
+
+    /// Returns the ID of the process that serves the socket, if there is one. In contrast to an ID
+    /// in a file, this one cannot belong to another program.
+    fn process(&self) -> Option<Pid> {
+        let connection = UnixStream::connect(self.directory.api_socket()).ok()?;
+        let process = socket_peercred(connection).ok()?;
+        Some(process.pid)
+    }
+}

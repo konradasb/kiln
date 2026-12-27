@@ -1,0 +1,36 @@
+Check for an empty entry before the lookup of its page in DAX
+
+Linux 7.3 contains this fix, commit 8e2b86140398 ("fs/dax: check zero or empty
+entry before converting xarray entry"). This patch is a minimal version for
+Linux 6.18. An empty entry has the
+page frame number 0. The memory of an aarch64 guest does not start at address 0,
+so the kernel crashes when a process maps a file on a virtio-pmem device.
+
+--- a/fs/dax.c
++++ b/fs/dax.c
+@@ -468,21 +468,23 @@
+ static void dax_disassociate_entry(void *entry, struct address_space *mapping,
+ 				bool trunc)
+ {
+-	struct folio *folio = dax_to_folio(entry);
++	struct folio *folio;
+ 
+ 	if (dax_is_zero_entry(entry) || dax_is_empty_entry(entry))
+ 		return;
+ 
++	folio = dax_to_folio(entry);
+ 	dax_folio_put(folio);
+ }
+ 
+ static struct page *dax_busy_page(void *entry)
+ {
+-	struct folio *folio = dax_to_folio(entry);
++	struct folio *folio;
+ 
+ 	if (dax_is_zero_entry(entry) || dax_is_empty_entry(entry))
+ 		return NULL;
+ 
++	folio = dax_to_folio(entry);
+ 	if (folio_ref_count(folio) - folio_mapcount(folio))
+ 		return &folio->page;
+ 	else

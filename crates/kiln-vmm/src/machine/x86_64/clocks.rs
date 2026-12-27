@@ -1,0 +1,152 @@
+//! The clocks of a saved guest.
+//!
+//! The clocks stop at the save, and start only when the guest runs again. A restored machine that
+//! has not run can therefore be saved again with the same clocks.
+
+use std::time::Duration;
+
+use kiln_hypervisor::{ClockReading, VcpuClock, Vm};
+use kiln_spec::SavedClock;
+use serde::{Deserialize, Serialize};
+
+use super::GuestProcessors;
+use crate::PausedVcpus;
+use crate::machine::MachineError;
+
+/// The values of all clocks of a guest at the same moment.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::machine) struct SavedClocks {
+    /// The paravirtual clock of KVM, in nanoseconds.
+    guest_ns: u64,
+    /// The wall clock of the host, in nanoseconds since the Unix epoch.
+    wall_ns: u64,
+    /// The TSC frequency.
+    pub(super) tsc_khz: u32,
+    /// The clocks of the vCPUs, by index.
+    vcpus: Vec<VcpuClock>,
+}
+
+/// The clocks of a guest that has not run since it was saved.
+#[derive(Clone, Debug)]
+pub(in crate::machine) struct StoppedClocks {
+    /// The saved values.
+    pub(in crate::machine) saved: SavedClocks,
+    /// The time of the clocks after the restore.
+    pub(in crate::machine) mode: SavedClock,
+}
+
+impl SavedClocks {
+    /// Returns the values for the clocks of the vCPUs, read together with the clock of the VM. The
+    /// length of the pause has no effect.
+    pub(in crate::machine) fn new(
+        at: &ClockReading,
+        processors: &GuestProcessors,
+        vcpus: Vec<VcpuClock>,
+        _paused: Duration,
+    ) -> Self {
+        Self::with_frequency(at, processors.tsc_khz, vcpus)
+    }
+
+    /// Returns the values for vCPUs with this TSC frequency.
+    fn with_frequency(at: &ClockReading, tsc_khz: u32, vcpus: Vec<VcpuClock>) -> Self {
+        // The value was read as a `u64`. The limit of a `u64` is more than five centuries.
+        let nanoseconds = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+        Self {
+            guest_ns: nanoseconds(at.guest),
+            wall_ns: nanoseconds(at.wall),
+            tsc_khz,
+            vcpus,
+        }
+    }
+
+    /// Checks that there is a clock for each vCPU, and that the frequency is valid.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the saved values are invalid.
+    pub(in crate::machine) fn check(&self, vcpu_count: u32) -> Result<(), MachineError> {
+        let problem = if u32::try_from(self.vcpus.len()) != Ok(vcpu_count) {
+            "the number of clocks differs from the number of vCPUs"
+        } else if self.tsc_khz == 0 {
+            "the TSC frequency is zero"
+        } else {
+            return Ok(());
+        };
+        Err(MachineError::WrongState { problem })
+    }
+
+    /// Returns the clocks of the vCPUs for a later value of the paravirtual clock. All clocks
+    /// advance by the same time.
+    fn vcpus_at(&self, guest: Duration) -> Vec<VcpuClock> {
+        let passed = guest.saturating_sub(Duration::from_nanos(self.guest_ns));
+        let ticks = passed.as_nanos().saturating_mul(self.tsc_khz.into()) / 1_000_000;
+        // The limit is more than a century.
+        let ticks = u64::try_from(ticks).unwrap_or(u64::MAX);
+        let clocks = self.vcpus.iter().map(|clock| VcpuClock {
+            // A guest can set any counter value, so an overflow is possible.
+            time_stamp_counter: clock.time_stamp_counter.wrapping_add(ticks),
+            ..*clock
+        });
+        clocks.collect()
+    }
+}
+
+/// Ends a pause. KVM notifies the guest of it, so the clocks need no change.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the function for aarch64 can fail, and has the same signature"
+)]
+pub(in crate::machine) fn end_pause(
+    _vm: &dyn Vm,
+    vcpus: PausedVcpus,
+    _paused: Duration,
+) -> Result<PausedVcpus, MachineError> {
+    Ok(vcpus)
+}
+
+impl StoppedClocks {
+    /// Starts the clocks. The returned vCPUs must run immediately.
+    pub(in crate::machine) fn start(
+        &self,
+        vm: &dyn Vm,
+        vcpus: PausedVcpus,
+    ) -> Result<PausedVcpus, MachineError> {
+        let since = match self.mode {
+            SavedClock::CatchUp => Some(Duration::from_nanos(self.saved.wall_ns)),
+            SavedClock::Continue => None,
+        };
+        vm.set_clock(Duration::from_nanos(self.saved.guest_ns), since)?;
+        let now = vm.clock()?;
+        Ok(vcpus.set_clocks(self.saved.vcpus_at(now.guest), now)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_clocks_advance_by_the_same_time() {
+        let clock = |time_stamp_counter| VcpuClock {
+            time_stamp_counter,
+            timer_deadline: 77,
+        };
+        let at = ClockReading {
+            guest: Duration::from_secs(10),
+            wall: Duration::from_secs(1000),
+            host_counter: 5,
+        };
+        let saved = SavedClocks::with_frequency(&at, 2_000_000, vec![clock(100), clock(u64::MAX)]);
+        let later = saved.vcpus_at(Duration::from_secs(13));
+        assert_eq!(later, [clock(6_000_000_100), clock(5_999_999_999)]);
+        // The clock of a VM never runs backwards.
+        assert_eq!(saved.vcpus_at(Duration::from_secs(9)), saved.vcpus);
+        // No state causes a panic.
+        let odd = SavedClocks {
+            tsc_khz: u32::MAX,
+            ..saved
+        };
+        assert_eq!(odd.vcpus_at(Duration::MAX).len(), 2);
+    }
+}

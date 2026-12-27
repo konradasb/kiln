@@ -1,0 +1,213 @@
+//! Tests of the permitted and the denied actions of a confined thread.
+//!
+//! A violation kills the process. Each action therefore runs in a separate process: this test
+//! program, started again with the name of the action.
+#![cfg(target_os = "linux")]
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![expect(unsafe_code, reason = "an io_uring request is submitted")]
+
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsFd;
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus};
+use std::{env, process, thread};
+
+use io_uring::{IoUring, opcode, types};
+use kiln_confinement::{Confinement, ThreadKind};
+
+/// The environment variable with the kind of thread and the action for a child process.
+const ACTION: &str = "KILN_CONFINEMENT_TEST_ACTION";
+
+/// The kinds of threads, by name.
+const KINDS: [(&str, ThreadKind); 12] = [
+    ("vcpu", ThreadKind::Vcpu),
+    ("passthrough", ThreadKind::PassthroughVcpu),
+    ("worker", ThreadKind::Worker),
+    ("client", ThreadKind::DeviceClient),
+    ("loader", ThreadKind::Loader),
+    ("pager", ThreadKind::Pager),
+    ("control", ThreadKind::Control),
+    ("hotplug", ThreadKind::HotplugControl),
+    ("forking", ThreadKind::ForkingControl),
+    ("exporter", ThreadKind::TraceExporter),
+    ("converter", ThreadKind::ImageConverter),
+    ("downloader", ThreadKind::ImageDownloader),
+];
+
+/// Runs an action in a confined thread of another process. Returns the exit status of the process.
+fn try_in_thread(kind: &str, action: &str) -> ExitStatus {
+    let mut process = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "the_action_of_another_process"])
+        .env(ACTION, format!("{kind} {action}"))
+        .spawn()
+        .unwrap();
+    let status = process.wait().unwrap();
+    fs::remove_file(own_file(process.id())).unwrap();
+    status
+}
+
+/// Does nothing unless [`try_in_thread`] started this process.
+#[test]
+fn the_action_of_another_process() {
+    let Ok(action) = env::var(ACTION) else {
+        return;
+    };
+    let (kind, action) = action.split_once(' ').unwrap();
+    let (_, kind) = KINDS.into_iter().find(|(name, _)| *name == kind).unwrap();
+    let action: fn() = match action {
+        "allocate" => || drop(vec![1_u8; 1 << 24]),
+        "panic" => || {
+            let _ = std::panic::catch_unwind(|| panic!("as the test wants"));
+        },
+        "open a file" => || drop(File::open("/dev/null")),
+        "start a program" => || drop(Command::new("/bin/true").status()),
+        "start a thread" => || drop(thread::Builder::new().spawn(|| {})),
+        "make a ring" => || drop(IoUring::new(8)),
+        "open a file with a ring" => || {
+            let path = c"/dev/null";
+            let entry = opcode::OpenAt::new(types::Fd(libc::AT_FDCWD), path.as_ptr()).build();
+            let mut ring = IoUring::new(8).unwrap();
+            // SAFETY: the path is a constant, and therefore valid when the kernel reads it.
+            unsafe { ring.submission().push(&entry) }.unwrap();
+            ring.submit_and_wait(1).unwrap();
+            let result = ring.completion().next().unwrap().result();
+            assert_eq!(result, -libc::EACCES);
+        },
+        "use the network" => || drop(TcpListener::bind("127.0.0.1:0")),
+        "remove a file" => || {
+            let error = fs::remove_file(own_file(process::id())).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        },
+        "change a file" => || drop(File::options().write(true).open("/dev/null")),
+        "open another file" => || {
+            let error = File::open("/dev/null").unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        },
+        "accept connections" => || {
+            let error = TcpListener::bind("127.0.0.1:0").unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        },
+        "connect to a server" => || {
+            let error = TcpStream::connect("127.0.0.1:1").unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::ConnectionRefused);
+        },
+        "write at an offset" => || {
+            let file = File::from(io::stderr().as_fd().try_clone_to_owned().unwrap());
+            // A pipe or a terminal has no offsets, so the call may fail.
+            let _ = file.write_at(b"", 0);
+        },
+        "use a socket of this host" => || drop(UnixStream::connect("/nowhere")),
+        other => panic!("there is no action {other}"),
+    };
+    fs::write(own_file(process::id()), "").unwrap();
+    let confinement = Confinement::new(kind).unwrap();
+    let thread = thread::spawn(move || {
+        confinement.apply().unwrap();
+        action();
+    });
+    thread.join().unwrap();
+}
+
+/// Returns the path of the file that belongs to a child process.
+fn own_file(process: u32) -> PathBuf {
+    env::temp_dir().join(format!("kiln-violations-{process}"))
+}
+
+#[test]
+fn a_thread_can_do_its_work() {
+    for (kind, _) in KINDS {
+        for action in ["allocate", "panic"] {
+            let status = try_in_thread(kind, action);
+            assert!(status.success(), "{kind}: {action}: {status}");
+        }
+    }
+    assert!(try_in_thread("worker", "use a socket of this host").success());
+}
+
+/// The filter of the control thread allows the removal of files, and cannot see their paths.
+#[test]
+fn the_control_thread_can_remove_only_what_it_was_told() {
+    let status = try_in_thread("control", "remove a file");
+    assert!(status.success(), "{status}");
+}
+
+/// The filter of a download allows the files and sockets for the resolution of names. It cannot see
+/// paths, and a UDP socket uses the same system calls as a TCP server.
+#[test]
+fn the_landlock_rules_limit_a_download() {
+    for action in ["open another file", "accept connections"] {
+        let status = try_in_thread("downloader", action);
+        assert!(status.success(), "{action}: {status}");
+    }
+}
+
+#[test]
+fn a_download_uses_the_network_and_changes_no_files() {
+    let status = try_in_thread("downloader", "connect to a server");
+    assert!(status.success(), "{status}");
+    for action in ["change a file", "use a socket of this host"] {
+        let status = try_in_thread("downloader", action);
+        assert_eq!(status.signal(), Some(libc::SIGSYS), "{action}: {status}");
+    }
+}
+
+/// Requests in an `io_uring` bypass the filter, but not the Landlock rules.
+#[test]
+fn a_control_thread_that_can_make_rings_opens_no_file_with_one() {
+    for kind in ["hotplug", "forking"] {
+        let status = try_in_thread(kind, "open a file with a ring");
+        assert!(status.success(), "{kind}: {status}");
+    }
+}
+
+#[test]
+fn anything_else_ends_the_process() {
+    let violations = [
+        "open a file",
+        "start a program",
+        "start a thread",
+        "make a ring",
+        "use the network",
+    ];
+    for (kind, _) in KINDS {
+        for action in violations {
+            // The filter of a download allows a part of these, and the Landlock rules prevent the rest.
+            if kind == "downloader" && ["open a file", "use the network"].contains(&action) {
+                continue;
+            }
+            let status = try_in_thread(kind, action);
+            // These threads create the threads and rings of a new device or a forked VM. A conversion
+            // and a download use several threads.
+            let is_allowed = match kind {
+                "hotplug" | "forking" => ["start a thread", "make a ring"].contains(&action),
+                "converter" | "downloader" => action == "start a thread",
+                _ => false,
+            };
+            if is_allowed {
+                assert!(status.success(), "{action}: {status}");
+                continue;
+            }
+            assert_eq!(
+                status.signal(),
+                Some(libc::SIGSYS),
+                "{kind}: {action}: {status}"
+            );
+        }
+    }
+    let status = try_in_thread("vcpu", "use a socket of this host");
+    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+}
+
+/// The registers of a PCI device of the host are in a file at an offset.
+#[test]
+fn only_a_vcpu_with_passthrough_writes_at_an_offset() {
+    let status = try_in_thread("passthrough", "write at an offset");
+    assert!(status.success(), "{status}");
+    let status = try_in_thread("vcpu", "write at an offset");
+    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+}

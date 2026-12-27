@@ -1,0 +1,71 @@
+//! The reads of a queue that wait for pieces from a disk server.
+
+use std::mem;
+use std::sync::Arc;
+
+use kiln_served_image::{Outcome, ServedImage, Want};
+use vmm_sys_util::eventfd::EventFd;
+
+use crate::request::Request;
+
+/// The reads of a queue that wait for pieces from a disk server.
+#[derive(Debug)]
+pub(crate) struct Fetching {
+    /// The image.
+    image: Arc<ServedImage>,
+    /// The event that wakes the task of the queue when a read can continue.
+    event: Arc<EventFd>,
+    /// The waiting reads.
+    waiting: Vec<(Request, Arc<Want>)>,
+}
+
+impl Fetching {
+    /// Returns a queue without waiting reads.
+    pub(crate) fn new(image: Arc<ServedImage>, event: Arc<EventFd>) -> Self {
+        Self {
+            image,
+            event,
+            waiting: Vec::new(),
+        }
+    }
+
+    /// Returns the event that wakes the task when a read can continue.
+    pub(crate) fn event(&self) -> Arc<EventFd> {
+        Arc::clone(&self.event)
+    }
+
+    /// Returns the request if its located part can be processed now. A read of missing pieces is
+    /// kept instead.
+    pub(crate) fn admit(&mut self, request: Request) -> Option<Request> {
+        match request.base_positions() {
+            Some(positions) if !self.image.is_ready(&positions) => {
+                let want = self.image.want(&positions, &self.event);
+                self.waiting.push((request, want));
+                None
+            }
+            _ => Some(request),
+        }
+    }
+
+    /// Takes the reads that no longer wait, with the results.
+    pub(crate) fn take_ended(&mut self) -> Vec<(Request, Outcome)> {
+        let mut ended = Vec::new();
+        for (request, want) in mem::take(&mut self.waiting) {
+            match want.outcome() {
+                Some(outcome) => ended.push((request, outcome)),
+                None => self.waiting.push((request, want)),
+            }
+        }
+        ended
+    }
+
+    /// Drops the waiting reads, which are never completed.
+    pub(crate) fn give_up(&mut self) {
+        self.waiting.clear();
+    }
+
+    /// Returns whether no read waits.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.waiting.is_empty()
+    }
+}

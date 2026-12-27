@@ -1,0 +1,143 @@
+//! `kiln fork`: clones a running VM. The children continue from the same moment.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::num::NonZeroU32;
+use std::path::{self, PathBuf};
+
+use clap::Args;
+use kiln_spec::InvalidPublishedPort;
+
+use crate::Error;
+use crate::background::{BackgroundVm, ChildNames, ChildNetworks, ForkOptions};
+use crate::failure::host_failure;
+
+/// The arguments of `kiln fork`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Examples:
+  kiln run --detach --name web --set lifecycle.forkable=true -f vm.toml
+  kiln fork web                                # web-1
+  kiln fork --count 10 web                     # web-2 to web-11
+  kiln fork --name red --name blue web
+  kiln fork --count 2 --net net0=tap1,tap2 web
+  kiln fork --count 2 --net net0=ports=8081:80,8082:80 web
+
+The command prints the names of the children. Each child is an independent VM with its own process,
+and continues from the state of the parent. Parent and children share memory copy-on-write, so an
+idle child uses little memory. The parent is paused for some milliseconds.
+
+The spec of the parent must have `lifecycle.forkable = true`, and an overlay for each disk that the
+guest writes to. Each child gets a new overlay beside the old one, such as `web.overlay.1` for
+`web.overlay`, and so does the parent. The old overlay becomes a read-only layer of all their
+disks. Do not move or remove it.
+
+Each child gets its own copy of a network that Kiln created, with the same guest addresses.
+`kiln inspect` prints the address at which the host reaches the child. The ports of a
+userspace network remain with the parent. A child publishes ports only with `--net`. Children inherit all secrets in memory.
+Their open network connections are broken. A Linux guest reseeds its random number generator.")]
+pub(crate) struct Fork {
+    /// Number of children. Their names are the name of the parent and a number.
+    #[arg(short = 'n', long, value_name = "NUMBER", default_value = "1")]
+    count: NonZeroU32,
+    /// Name of a child. Repeat this option for each child.
+    #[arg(long = "name", value_name = "NAME", conflicts_with = "count")]
+    names: Vec<String>,
+    /// Leave the children paused.
+    #[arg(long)]
+    paused: bool,
+    /// Create temporary overlays in this directory, which are deleted with the children.
+    #[arg(long, value_name = "DIRECTORY")]
+    temporary_overlays: Option<PathBuf>,
+    /// Tap devices for a network card, by its ID: one for each child, separated by commas. Or the
+    /// ports that each child publishes over a userspace network, as in
+    /// `net0=ports=8081:80,8082:80`. `+` joins the ports of one child. Can be repeated.
+    #[arg(long = "net", value_name = "ID=TAP,...|ID=ports=PORTS,...", value_parser = parse_networks)]
+    networks: Vec<(String, ChildNetworks)>,
+    /// Name of the VM, or a unique prefix of it.
+    #[arg(value_name = "VM")]
+    name: String,
+}
+
+/// Parses the networks of the children for a network card: `net0=tap1,tap2` or
+/// `net0=ports=8081:80,8082:80`.
+fn parse_networks(text: &str) -> Result<(String, ChildNetworks), String> {
+    let (id, networks) = text
+        .split_once('=')
+        .filter(|(id, networks)| !id.is_empty() && !networks.is_empty())
+        .ok_or_else(|| {
+            "expected the ID of a network card and tap devices or ports, such as `net0=tap1,tap2` \
+             or `net0=ports=8081:80,8082:80`"
+                .to_owned()
+        })?;
+    let networks = match networks.strip_prefix("ports=") {
+        Some(children) => ChildNetworks::Ports(
+            children
+                .split(',')
+                .map(|ports| ports.split('+').map(str::parse).collect())
+                .collect::<Result<_, _>>()
+                .map_err(|error: InvalidPublishedPort| error.to_string())?,
+        ),
+        None => ChildNetworks::Taps(networks.split(',').map(str::to_owned).collect()),
+    };
+    Ok((id.to_owned(), networks))
+}
+
+impl Fork {
+    /// Creates the children, and prints their names. A failed child does not affect the others.
+    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        let directory = self.temporary_overlays.as_deref().map(path::absolute);
+        let directory = directory.transpose();
+        let options = ForkOptions {
+            names: if self.names.is_empty() {
+                ChildNames::Numbered(self.count)
+            } else {
+                ChildNames::Given(self.names.clone())
+            },
+            start: !self.paused,
+            temporary_overlays: directory
+                .map_err(|error| host_failure("to resolve a path", &error))?,
+            networks: self.networks.iter().cloned().collect::<BTreeMap<_, _>>(),
+        };
+        let children = BackgroundVm::named(&self.name)?.fork(&options)?;
+        let mut failures = Vec::new();
+        for child in children {
+            match child {
+                Ok(name) => writeln!(output, "{name}")?,
+                Err(failure) => failures.push(failure),
+            }
+        }
+        // The children most likely failed for the same reason.
+        failures
+            .into_iter()
+            .next()
+            .map_or(Ok(()), |failure| Err(failure.into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_networks_of_the_children_are_separated_by_commas() {
+        let taps = |names: &[&str]| {
+            ChildNetworks::Taps(names.iter().map(|name| (*name).to_owned()).collect())
+        };
+        let parsed = |text| parse_networks(text).unwrap();
+        assert_eq!(parsed("net0=a,b"), ("net0".into(), taps(&["a", "b"])));
+        assert_eq!(parsed("net0=a"), ("net0".into(), taps(&["a"])));
+        let port = |text: &str| text.parse().unwrap();
+        let ports = vec![
+            vec![port("8081:80"), port("udp:53:53")],
+            vec![port("8082:80")],
+        ];
+        assert_eq!(
+            parsed("net0=ports=8081:80+udp:53:53,8082:80"),
+            ("net0".into(), ChildNetworks::Ports(ports))
+        );
+        for wrong in ["net0", "=a", "net0=", "net0=ports=", "net0=ports=8081:80,"] {
+            parse_networks(wrong).unwrap_err();
+        }
+    }
+}

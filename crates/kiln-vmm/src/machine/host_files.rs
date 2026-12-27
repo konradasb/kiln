@@ -1,0 +1,273 @@
+//! The open files of a machine, except its boot files.
+//!
+//! A machine is created from open files. Their origin is a separate concern: a new machine opens
+//! the files in its spec, but the process of a forked child cannot open files, and inherits them
+//! from its parent.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::net::Ipv4Addr;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::path::Path;
+
+use kiln_block::Disk;
+use kiln_dhcp::Lease;
+use kiln_file_server::Connection;
+use kiln_host_network::{HostNetwork, HostRules};
+use kiln_image::Image;
+use kiln_net::{FrameStream, Link, Tap};
+use kiln_packet_filter::Surroundings;
+use kiln_passthrough::PassthroughError;
+use kiln_spec::{NetworkSpec, VmSpec};
+use kiln_vfio_files::HostDeviceFiles;
+use kiln_vhost::VhostNet;
+use kiln_vsock::{UnboundSocket, VsockSocket};
+
+use super::connected_console::{console_worker, open_console};
+use super::disk_files::open_disk;
+use super::panic_dump_file::open_panic_dump;
+use super::passed_files::PassedFiles;
+use super::pmem_files::open_pmem;
+use super::provisions::Groundwork;
+use super::virtio_devices::open_network;
+use super::workers::first_worker;
+use super::{MachineError, RestoredDisks};
+use crate::console::ConsoleFiles;
+
+/// The origin of the disk contents.
+pub(super) enum DiskOrigin {
+    /// The files in the spec. Overlays may not exist yet.
+    New,
+    /// The files in the spec, for a guest that has already run. Some of its writes may be in
+    /// snapshots.
+    Saved(RestoredDisks),
+}
+
+/// The open files of a machine.
+pub(super) struct HostFiles {
+    /// KVM, and the resources that were created in advance.
+    pub(super) groundwork: Groundwork,
+    /// The console files, if any.
+    pub(super) console: Option<ConsoleFiles>,
+    /// The file for the crash dump after a panic of the guest, if there is one.
+    pub(super) panic_dump: Option<File>,
+    /// The files of the virtio devices.
+    pub(super) devices: DeviceFiles,
+}
+
+/// The files of the virtio devices.
+pub(super) struct DeviceFiles {
+    /// The disks, in the order of the spec.
+    pub(super) disks: Vec<Disk>,
+    /// The networks, in the order of the spec.
+    pub(super) networks: Vec<OpenNetwork>,
+    /// The connections to the file servers of shared directories, in the order of the spec.
+    pub(super) shares: Vec<Connection>,
+    /// The Unix socket of the vsock device, if there is one.
+    pub(super) vsock: Option<VsockSocket>,
+    /// The images of the pmem devices, in the order of the spec.
+    pub(super) pmem: Vec<Image>,
+    /// The PCI devices of the host, in the order of the spec.
+    pub(super) host_devices: Vec<HostDeviceFiles>,
+}
+
+/// The open network of a network card.
+pub(super) struct OpenNetwork {
+    /// The host side of the link.
+    pub(super) link: Link,
+    /// The connections to vhost-net, one for each queue pair, if the host kernel is to serve the
+    /// card.
+    pub(super) vhost: Vec<VhostNet>,
+    /// The firewall rules of an automatic network.
+    pub(super) rules: Option<HostRules>,
+    /// The address at which the host reaches the guest.
+    pub(super) address: Option<Ipv4Addr>,
+    /// The configuration that the guest can request by DHCP. On a userspace network, `passt` answers
+    /// the requests.
+    pub(super) lease: Option<Lease>,
+    /// The addresses for the packet filter. Only networks that Kiln manages have them.
+    pub(super) surroundings: Option<Surroundings>,
+}
+
+impl From<Tap> for OpenNetwork {
+    fn from(tap: Tap) -> Self {
+        Self {
+            link: tap.into(),
+            vhost: Vec::new(),
+            rules: None,
+            address: None,
+            lease: None,
+            surroundings: None,
+        }
+    }
+}
+
+impl From<FrameStream> for OpenNetwork {
+    fn from(stream: FrameStream) -> Self {
+        Self {
+            link: stream.into(),
+            vhost: Vec::new(),
+            rules: None,
+            address: None,
+            lease: None,
+            // The source address of connections to published ports is the gateway.
+            surroundings: Some(Surroundings {
+                host: NetworkSpec::GATEWAY,
+                name_server: NetworkSpec::GATEWAY,
+            }),
+        }
+    }
+}
+
+impl From<HostNetwork> for OpenNetwork {
+    fn from(network: HostNetwork) -> Self {
+        Self {
+            link: network.tap.into(),
+            vhost: Vec::new(),
+            rules: Some(network.rules),
+            address: Some(network.address),
+            lease: Some(Lease {
+                address: NetworkSpec::GUEST_ADDRESS,
+                prefix: NetworkSpec::PREFIX,
+                gateway: NetworkSpec::GATEWAY,
+            }),
+            surroundings: Some(Surroundings {
+                host: HostNetwork::host_for(network.address),
+                name_server: NetworkSpec::GATEWAY,
+            }),
+        }
+    }
+}
+
+impl HostFiles {
+    /// Opens the files in a spec. `terminal` contains the console files for a terminal, `disks` is
+    /// the origin of the disk contents, `shares` contains the connections to the file servers, and
+    /// `passed` contains the passed file descriptors that the spec refers to. `networks` contains the
+    /// automatic networks that already exist, by the ID of the network card.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a file does not exist, or if this process has no permission to open it.
+    pub(super) fn open(
+        spec: &VmSpec,
+        mut groundwork: Groundwork,
+        terminal: Option<ConsoleFiles>,
+        disks: &DiskOrigin,
+        shares: Vec<Connection>,
+        passed: &PassedFiles,
+        mut networks: BTreeMap<String, HostNetwork>,
+    ) -> Result<Self, MachineError> {
+        // A valid spec contains the socket.
+        let vsock_path = spec
+            .vsock
+            .as_ref()
+            .and_then(|vsock| vsock.socket.as_deref());
+        let host_devices = spec.host_devices.iter().map(|device| device.address);
+        let unbound = groundwork.vsock_socket.take();
+        Ok(Self {
+            groundwork,
+            console: open_console(&spec.serial, terminal, passed)?,
+            panic_dump: open_panic_dump(&spec.lifecycle, passed)?,
+            devices: DeviceFiles {
+                disks: spec
+                    .disks
+                    .iter()
+                    .map(|disk| open_disk(disk, disks, &spec.memory, passed))
+                    .collect::<Result<_, _>>()?,
+                networks: spec
+                    .networks
+                    .iter()
+                    .map(|card| open_network(card, passed, &mut networks))
+                    .collect::<Result<_, _>>()?,
+                shares,
+                vsock: vsock_path
+                    .map(|path| vsock_socket(path, passed, unbound))
+                    .transpose()?,
+                pmem: spec
+                    .pmem
+                    .iter()
+                    .map(|device| open_pmem(device, passed))
+                    .collect::<Result<_, _>>()?,
+                host_devices: HostDeviceFiles::open(&host_devices.collect::<Vec<_>>())
+                    .map_err(PassthroughError::from)?,
+            },
+        })
+    }
+
+    /// Starts the threads that every machine with these files needs, unless they were started in
+    /// advance. The threads become ready while the caller creates the devices.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot create a thread.
+    pub(super) fn start_workers(&mut self) -> Result<(), MachineError> {
+        let groundwork = &mut self.groundwork;
+        if self.console.is_some() && groundwork.console_worker.is_none() {
+            groundwork.console_worker = Some(console_worker()?);
+        }
+        if groundwork.device_worker.is_none() {
+            groundwork.device_worker = Some(first_worker()?);
+        }
+        Ok(())
+    }
+
+    /// Returns all file descriptors.
+    pub(super) fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        let console = self.console.iter().flat_map(ConsoleFiles::files);
+        console
+            .chain(self.panic_dump.iter().map(File::as_fd))
+            .chain(self.devices.files())
+            .chain([self.groundwork.as_fd()])
+    }
+}
+
+/// Opens or creates the Unix socket of the vsock device. `unbound` was created in advance, if
+/// possible.
+fn vsock_socket(
+    path: &Path,
+    passed: &PassedFiles,
+    unbound: Option<UnboundSocket>,
+) -> Result<VsockSocket, MachineError> {
+    let failed = |source| MachineError::VsockDescriptor {
+        path: path.to_owned(),
+        source,
+    };
+    if let Some(socket) = passed.duplicate(path).map_err(failed)? {
+        return VsockSocket::from_passed(socket).map_err(failed);
+    }
+    Ok(match unbound {
+        Some(socket) => VsockSocket::listen_on(socket, path)?,
+        None => VsockSocket::listen(path)?,
+    })
+}
+
+impl DeviceFiles {
+    /// Returns the addresses at which the host reaches the guest, by the ID of the network card.
+    pub(super) fn addresses(&self, spec: &VmSpec) -> BTreeMap<String, Ipv4Addr> {
+        let networks = spec.networks.iter().zip(&self.networks);
+        networks
+            .filter_map(|(card, network)| Some((card.id.clone()?, network.address?)))
+            .collect()
+    }
+
+    /// Returns all file descriptors.
+    fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        let disks = self.disks.iter().flat_map(Disk::files);
+        let links = self
+            .networks
+            .iter()
+            .flat_map(|network| network.link.files());
+        let rules = self
+            .networks
+            .iter()
+            .filter_map(|network| network.rules.as_ref());
+        let vsock = self.vsock.iter().map(AsFd::as_fd);
+        disks
+            .chain(links)
+            .chain(rules.map(AsFd::as_fd))
+            .chain(self.shares.iter().map(AsFd::as_fd))
+            .chain(vsock)
+            .chain(self.pmem.iter().flat_map(Image::files))
+            .chain(self.host_devices.iter().flat_map(HostDeviceFiles::files))
+    }
+}

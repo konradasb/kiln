@@ -1,0 +1,365 @@
+package kiln
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+)
+
+// The documents of the requests to add a device.
+type (
+	addDisk struct {
+		Disk    Disk          `json:"disk"`
+		Image   passedFile    `json:"image"`
+		Overlay *overlayFiles `json:"overlay,omitempty"`
+	}
+	overlayFiles struct {
+		Writable passedFile `json:"writable"`
+		Readable passedFile `json:"readable"`
+	}
+	addNetwork struct {
+		Network     Network      `json:"network"`
+		Device      passedFile   `json:"device"`
+		OtherQueues []passedFile `json:"other_queues,omitempty"`
+		MTU         int          `json:"mtu"`
+		Rules       *passedFile  `json:"rules,omitempty"`
+		Address     netip.Addr   `json:"address,omitzero"`
+	}
+	addHostDevice struct {
+		HostDevice HostDevice `json:"host_device"`
+		Device     passedFile `json:"device"`
+		Memory     passedFile `json:"memory"`
+		Group      *int       `json:"group,omitempty"`
+	}
+	useMergedLayer struct {
+		Count int        `json:"count"`
+		Path  string     `json:"path"`
+		Layer passedFile `json:"layer"`
+	}
+)
+
+// AddDisk adds a disk to a running VM, and returns the VM. The guest detects the
+// disk without a rescan. The spec of the VM requires [Lifecycle.Hotplug].
+//
+//	vm, err := client.AddDisk(ctx, "web", kiln.Disk{ID: "data", Path: "/images/data.img"})
+//
+// AddDisk opens the image, and creates the overlay if it does not exist. A disk
+// without an ID gets the first free one, such as "disk1". If AddDisk fails, the
+// VM is unchanged, unless the error is [ErrInterrupted] or that of the context.
+func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if disk.ID == "" {
+		id, err := c.freeID(ctx, name, "disk")
+		if err != nil {
+			return nil, err
+		}
+		disk.ID = id
+	}
+	var making resources
+	defer making.closeFiles()
+	body, err := making.disk(disk)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("kiln: disk %s: %w", disk.ID, err), making.remove())
+	}
+	vm, err := do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "disks", disk.ID), body: body, files: making.passed,
+	})
+	if err != nil {
+		if len(making.paths) > 0 {
+			err = errors.Join(err, making.removeUnused(ctx, c, name))
+		}
+		return nil, err
+	}
+	return vm, nil
+}
+
+// UseMergedLayer replaces the lowest count layers of the disk with this ID with
+// the merged layer in a file, and returns the VM. The content of the disk stays
+// the same. The spec of the VM requires [Lifecycle.Forkable], and the guest is
+// paused during the replacement.
+//
+// The command "kiln disk merge" creates such a file from the lowest layers in
+// the spec, also while the VM is running.
+func (c *Client) UseMergedLayer(
+	ctx context.Context, name, disk string, count int, merged string,
+) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	path, err := filepath.Abs(merged)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
+	}
+	defer file.Close()
+	var passed passedFiles
+	body := useMergedLayer{Count: count, Path: path, Layer: passed.add(file)}
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "disks", disk, "merged-layer"), body: body,
+		files: passed,
+	})
+}
+
+// AddNetwork adds a network card to a running VM, and returns the VM. The guest
+// detects the card without a rescan, but has to configure its address itself.
+// The spec of the VM requires [Lifecycle.Hotplug].
+//
+// If backend is the zero value, AddNetwork opens the device in [Network.Tap].
+// Otherwise it uses backend, as for a child of [Client.Fork]. [CreateNetworks]
+// creates a network for a card with another backend. A card without an ID gets
+// the first free one, such as "net1".
+func (c *Client) AddNetwork(
+	ctx context.Context, name string, card Network, backend ChildNetwork,
+) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if card.ID == "" {
+		id, err := c.freeID(ctx, name, "net")
+		if err != nil {
+			return nil, err
+		}
+		card.ID = id
+	}
+	if backend.Device == nil && backend.Tap == "" {
+		backend.Tap = card.Tap
+	}
+	if backend.Device == nil && backend.Tap == "" {
+		return nil, fmt.Errorf("kiln: network card %s: no tap device: %w", card.ID, fs.ErrInvalid)
+	}
+	var making resources
+	defer making.closeFiles()
+	files, err := making.network(Spec{Networks: []Network{card}}, card.ID, backend)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: network card %s: %w", card.ID, err)
+	}
+	body := addNetwork{
+		Network: card, Device: files.Device, OtherQueues: files.OtherQueues,
+		MTU: files.MTU, Rules: files.Rules, Address: files.Address,
+	}
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "networks", card.ID), body: body,
+		files: making.passed,
+	})
+}
+
+// AddHostDevice adds a PCI device of the host to a running VM, and returns the
+// VM. The guest detects the device without a rescan. The device must be bound to
+// vfio-pci, and the spec of the VM requires [Lifecycle.Hotplug].
+//
+// The first such device pins the whole memory of the guest, so the call takes
+// longer for a larger VM. A device without an ID gets the first free one, such
+// as "host0".
+func (c *Client) AddHostDevice(ctx context.Context, name string, device HostDevice) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if device.ID == "" {
+		id, err := c.freeID(ctx, name, "host")
+		if err != nil {
+			return nil, err
+		}
+		device.ID = id
+	}
+	var making resources
+	defer making.closeFiles()
+	body, err := making.hostDevice(device)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: %w", err)
+	}
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "host-devices", device.ID), body: body,
+		files: making.passed,
+	})
+}
+
+// RemoveDisk requests the guest to release a disk, and waits until it has done
+// so. Unmount the file systems of the disk in the guest first.
+//
+// An idle guest releases a disk within milliseconds, but a guest that is still
+// booting may miss the request. The context should therefore have a deadline.
+// The request stays in effect after the deadline, and another call notifies the
+// guest again.
+func (c *Client) RemoveDisk(ctx context.Context, name, id string) error {
+	return c.removeDevice(ctx, name, "disks", id)
+}
+
+// RemoveNetwork requests the guest to release a network card, and waits like
+// [Client.RemoveDisk].
+func (c *Client) RemoveNetwork(ctx context.Context, name, id string) error {
+	return c.removeDevice(ctx, name, "networks", id)
+}
+
+// RemoveHostDevice requests the guest to release a PCI device of the host, and
+// waits like [Client.RemoveDisk]. The host can use the device again afterwards.
+func (c *Client) RemoveHostDevice(ctx context.Context, name, id string) error {
+	return c.removeDevice(ctx, name, "host-devices", id)
+}
+
+// removeDevice removes a device.
+func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error {
+	path := vmPath(name, kind, id)
+	vm, err := do[VM](ctx, c, request{method: http.MethodDelete, path: path})
+	if err != nil {
+		return err
+	}
+	if !vm.hasDevice(id) {
+		return nil
+	}
+	for event, err := range c.Events(ctx, name, 0) {
+		if err != nil {
+			return err
+		}
+		switch event.Type {
+		case EventDiskRemoved, EventNetworkRemoved, EventHostDeviceRemoved, EventStopped:
+		default:
+			continue
+		}
+		// The event may belong to an earlier device with this ID.
+		vm, err := c.VM(ctx, name)
+		if err != nil {
+			return err
+		}
+		if !vm.hasDevice(id) || vm.State == StateStopped {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: the VM no longer exists", ErrInterrupted)
+}
+
+// hasDevice returns whether a removable device has this ID.
+func (v *VM) hasDevice(id string) bool {
+	for _, disk := range v.Spec.Disks {
+		if disk.ID == id {
+			return true
+		}
+	}
+	for _, card := range v.Spec.Networks {
+		if card.ID == id {
+			return true
+		}
+	}
+	for _, device := range v.Spec.HostDevices {
+		if device.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// freeID returns the first ID with this prefix that no device of the VM has.
+func (c *Client) freeID(ctx context.Context, name, prefix string) (string, error) {
+	vm, err := c.VM(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	for number := 0; ; number++ {
+		if id := fmt.Sprintf("%s%d", prefix, number); !vm.hasDevice(id) {
+			return id, nil
+		}
+	}
+}
+
+// disk opens the files of a new disk.
+func (r *resources) disk(disk Disk) (*addDisk, error) {
+	if disk.Server != nil {
+		return nil, fmt.Errorf("a disk with a server cannot be added to a running VM: %w", errors.ErrUnsupported)
+	}
+	if len(disk.ReferencedFiles) > 0 {
+		return nil, fmt.Errorf("a disk with referenced files cannot be added to a running VM; "+
+			"convert its image with \"kiln disk convert\": %w", errors.ErrUnsupported)
+	}
+	for _, path := range []*string{&disk.Path, &disk.Overlay, &disk.TemporaryOverlay} {
+		if *path == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(*path)
+		if err != nil {
+			return nil, err
+		}
+		*path = absolute
+	}
+	image, err := openImage(disk.Path, !disk.ReadOnly && !disk.hasOverlay())
+	if err != nil {
+		return nil, err
+	}
+	r.opened = append(r.opened, image)
+	body := &addDisk{Disk: disk, Image: r.passed.add(image)}
+	if !disk.hasOverlay() {
+		return body, nil
+	}
+	sent, err := r.overlay(NewOverlay{Path: disk.Overlay, TemporaryDirectory: disk.TemporaryOverlay})
+	if errors.Is(err, fs.ErrExist) {
+		sent, err = r.existingOverlay(disk.Overlay)
+	}
+	body.Overlay = &overlayFiles{Writable: sent.Writable, Readable: sent.Readable}
+	return body, err
+}
+
+// openImage opens a disk image or a block device.
+func openImage(path string, isWritable bool) (*os.File, error) {
+	// The open of a FIFO could block forever.
+	status, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	isBlockDevice := status.Mode()&(fs.ModeDevice|fs.ModeCharDevice) == fs.ModeDevice
+	if !status.Mode().IsRegular() && !isBlockDevice {
+		return nil, fmt.Errorf("%s is neither a regular file nor a block device: %w",
+			path, fs.ErrInvalid)
+	}
+	switch {
+	case !isWritable:
+		return os.Open(path)
+	case isBlockDevice:
+		// The exclusive open fails if the host has mounted the device.
+		return os.OpenFile(path, os.O_RDWR|os.O_EXCL, 0)
+	default:
+		return os.OpenFile(path, os.O_RDWR, 0)
+	}
+}
+
+// existingOverlay opens an overlay that a disk has used before.
+func (r *resources) existingOverlay(path string) (sentOverlay, error) {
+	writable, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return sentOverlay{}, err
+	}
+	r.opened = append(r.opened, writable)
+	readable, err := os.Open(path)
+	if err != nil {
+		return sentOverlay{}, err
+	}
+	r.opened = append(r.opened, readable)
+	return sentOverlay{Writable: r.passed.add(writable), Readable: r.passed.add(readable)}, nil
+}
+
+// hostDevice opens the files of a PCI device of the host.
+func (r *resources) hostDevice(device HostDevice) (*addHostDevice, error) {
+	files, err := findVFIOFiles("/", device.Address)
+	if err != nil {
+		return nil, err
+	}
+	var passed [2]passedFile
+	for i, path := range []string{files.device, files.memory} {
+		file, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			return nil, fmt.Errorf("the PCI device %s: %w", device.Address, err)
+		}
+		r.opened = append(r.opened, file)
+		passed[i] = r.passed.add(file)
+	}
+	return &addHostDevice{
+		HostDevice: device, Device: passed[0], Memory: passed[1], Group: files.group,
+	}, nil
+}

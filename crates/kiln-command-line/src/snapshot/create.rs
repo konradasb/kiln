@@ -1,0 +1,112 @@
+//! `kiln snapshot create`: saves a VM to a directory or to standard output.
+
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+
+use clap::Args;
+use kiln_error_codes::ErrorCode;
+use kiln_sdk::{SnapshotDisks, SnapshotOptions};
+use kiln_snapshot::SnapshotId;
+
+use super::inspect::read;
+use super::progress_line::ProgressLine;
+use super::stream_file::STANDARD_STREAM;
+#[cfg(target_os = "linux")]
+use super::stream_file::enlarge_pipe;
+use crate::Error;
+use crate::deferred_signals::DeferredSignals;
+use crate::failure::Failure;
+use crate::named_vm::NamedVm;
+
+/// The arguments of `kiln snapshot create`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Examples:
+  kiln snapshot create web /var/lib/snapshots/web-1
+  kiln snapshot create --parent web-1 web web-2
+  kiln snapshot create web - > web.snapshot
+
+The command prints the ID of the snapshot. A snapshot contains the whole memory of the guest,
+including all secrets, so protect its files.
+
+The snapshot contains all guest writes to disks with a `temporary_overlay`. With --with-disks, it
+also contains the writes to disks with an `overlay`. It never contains the images below the
+overlays. Pause the VM and copy all other writable disks yourself before you resume it.
+
+The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of
+the moment of that pause.
+
+With --parent, the snapshot is incremental: it contains only the changes since the parent, and a
+restore requires both. The spec of the VM must have `memory.track_changes = true`. The parent must
+be the last snapshot of the VM, or the snapshot from which the VM was restored.
+
+If the snapshot takes longer than a second, the command shows the progress on the terminal.
+
+To cancel the snapshot, press Ctrl-C or send SIGTERM. The command then removes the incomplete
+directory, and a VM that was paused for the snapshot resumes at once.
+
+With - as the directory, the command writes the snapshot to standard output as a stream, and the ID
+to standard error. The VM is paused until the reader has consumed the stream. Pass the stream to
+`kiln snapshot receive` or `kiln snapshot restore`, on this host or on another one.")]
+pub(super) struct Create {
+    /// Save only the changes since this snapshot, given as a directory or an ID.
+    #[arg(long, value_name = "SNAPSHOT")]
+    parent: Option<PathBuf>,
+    /// Include the guest's writes to all disks with an overlay.
+    #[arg(long)]
+    with_disks: bool,
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    #[arg(value_name = "VM")]
+    name: String,
+    /// New directory for the snapshot, or - for a stream on standard output.
+    #[arg(value_name = "DIRECTORY")]
+    directory: PathBuf,
+}
+
+impl Create {
+    /// Saves the VM, and prints the ID of the snapshot.
+    pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        let vm = NamedVm::find(&self.name)?;
+        let options = SnapshotOptions {
+            parent: self.parent.as_deref().map(id_of).transpose()?,
+            disks: if self.with_disks {
+                SnapshotDisks::WithOverlay
+            } else {
+                SnapshotDisks::Temporary
+            },
+        };
+        if self.directory != Path::new(STANDARD_STREAM) {
+            let signals = DeferredSignals::block()?;
+            let client = vm.client().cancelled_by(signals.file()?);
+            let progress = ProgressLine::show(&client);
+            let snapshot = client.save(&self.directory, &options)?;
+            drop(progress);
+            writeln!(output, "{}", snapshot.id)?;
+            return Ok(());
+        }
+        let stream = io::stdout();
+        if stream.is_terminal() {
+            return Err(Error::Failure(Failure {
+                code: ErrorCode::InvalidValue,
+                detail: "a snapshot stream cannot be written to a terminal".to_owned(),
+                fix: Some("redirect standard output to a file or a pipe".to_owned()),
+            }));
+        }
+        #[cfg(target_os = "linux")]
+        enlarge_pipe(&stream);
+        let progress = ProgressLine::show(vm.client());
+        let snapshot = vm.client().save_to_stream(&stream, &options)?;
+        drop(progress);
+        writeln!(io::stderr(), "{}", snapshot.id)?;
+        Ok(())
+    }
+}
+
+/// Returns the ID of a snapshot, given its directory or its ID.
+fn id_of(parent: &Path) -> Result<String, Failure> {
+    let id = parent.to_str().and_then(|text| text.parse().ok());
+    match id {
+        Some::<SnapshotId>(id) if !parent.exists() => Ok(id.to_string()),
+        _ => Ok(read(parent)?.0.id.to_string()),
+    }
+}

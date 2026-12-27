@@ -1,0 +1,42 @@
+/*
+ * The fonts are a part of the site. Each fallback has the measures of its font, so that the text
+ * does not move when the font arrives.
+ */
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("../fonts/instrument-sans-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  src: url("../fonts/commit-mono.woff2") format("woff2");
+  font-weight: 200 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  size-adjust: 102.4%;
+  ascent-override: 94.7%;
+  descent-override: 24.4%;
+}
+
+@font-face {
+  font-family: "Mono fallback";
+  src: local("Menlo"), local("DejaVu Sans Mono"), local("Liberation Mono"), local("Courier New");
+  size-adjust: 99.7%;
+  ascent-override: 90.3%;
+  descent-override: 20.1%;
+}

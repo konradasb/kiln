@@ -1,0 +1,70 @@
+[package]
+name = "kiln-command-line"
+description = "Implementation of the kiln commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The generator of `docs/commands.md`. Released programs do not contain it.
+reference = []
+
+[[example]]
+name = "command_reference"
+required-features = ["reference"]
+
+[dependencies]
+clap.workspace = true
+clap_complete.workspace = true
+clap_mangen.workspace = true
+kiln-api.workspace = true
+kiln-cpu-profile.workspace = true
+kiln-error-codes.workspace = true
+kiln-metrics.workspace = true
+kiln-sdk = { workspace = true, features = ["tls"] }
+kiln-snapshot.workspace = true
+kiln-spec.workspace = true
+kiln-thread.workspace = true
+kiln-trace.workspace = true
+kiln-units.workspace = true
+log = { workspace = true, features = ["std"] }
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["event", "net", "stdio", "termios"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+# VMs run only on Linux. Elsewhere, Kiln checks files and is a client of remote VMs.
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring.workspace = true
+kiln-agent-protocol.workspace = true
+kiln-confinement.workspace = true
+kiln-cpu.workspace = true
+kiln-crash-report.workspace = true
+kiln-hypervisor.workspace = true
+kiln-image-store.workspace = true
+kiln-jailer.workspace = true
+kiln-oci-image.workspace = true
+kiln-registry.workspace = true
+kiln-tls-gateway.workspace = true
+kiln-trace-exporter.workspace = true
+kiln-vfio-files.workspace = true
+kiln-user-network.workspace = true
+kiln-unix-socket.workspace = true
+kiln-vmm.workspace = true
+rustix = { workspace = true, features = ["fs", "pipe", "process", "thread"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["event"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { workspace = true, features = ["pthread"] }
+
+[lints]
+workspace = true

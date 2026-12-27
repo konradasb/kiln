@@ -1,0 +1,250 @@
+//! Tests of VMDK images.
+
+use super::*;
+use crate::writer::{VmdkGrain, VmdkSettings, vmdk_descriptor, write_vmdk_extent};
+use crate::{BlockError, ImageOutline, Unsupported};
+
+/// The size of a grain: 4 KiB.
+const GRAIN: usize = 4096;
+
+/// The line of the extent in an image with a single one.
+const SPARSE: &str = "RW 32 SPARSE \"anything.vmdk\"";
+
+/// Returns the settings of a sparse extent with four grains, which is a whole image.
+fn whole(create_type: &str) -> VmdkSettings {
+    VmdkSettings {
+        sector_count: 32,
+        grain_size: 8,
+        is_compressed: create_type == "streamOptimized",
+        descriptor: Some(vmdk_descriptor(create_type, &[SPARSE.to_owned()])),
+    }
+}
+
+/// Returns a sparse extent with these grains.
+fn extent(settings: &VmdkSettings, grains: &[(u64, Option<&[u8]>)]) -> File {
+    let file = new_file();
+    let grains: Vec<_> = grains
+        .iter()
+        .map(|(index, content)| VmdkGrain {
+            index: *index,
+            content: *content,
+        })
+        .collect();
+    write_vmdk_extent(&file, settings, &grains).unwrap();
+    file
+}
+
+/// Returns a file with a descriptor.
+fn descriptor(create_type: &str, extents: &[&str]) -> File {
+    let extents: Vec<_> = extents.iter().map(|line| (*line).to_owned()).collect();
+    file_with(vmdk_descriptor(create_type, &extents).as_bytes())
+}
+
+/// Returns the error of an image without other files.
+fn error(file: &File) -> FormatError {
+    read_map(ImageFormat::Vmdk, file, &[]).unwrap_err()
+}
+
+/// Returns the unsupported feature of an image without other files.
+fn unsupported(file: &File) -> Unsupported {
+    match error(file) {
+        FormatError::Unsupported(feature) => feature,
+        error => panic!("{error}"),
+    }
+}
+
+#[test]
+fn a_sparse_vmdk_image_contains_its_descriptor() {
+    let (first, second) = (pattern(1, GRAIN), pattern(2, GRAIN));
+    for create_type in ["monolithicSparse", "streamOptimized"] {
+        let grains = [(3, Some(&*first)), (0, Some(&*second)), (1, None)];
+        let file = extent(&whole(create_type), &grains);
+        let zeros = vec![0; GRAIN];
+        let expected = [&second, &zeros, &zeros, &first].map(Vec::as_slice);
+        assert!(content_of(ImageFormat::Vmdk, &file, &[]) == expected.concat());
+        let outline = ImageOutline::read(ImageFormat::Vmdk, &file).unwrap();
+        assert_eq!(outline.size.as_u64(), 4 << 12);
+        assert_eq!(outline.cluster_size.unwrap().as_u64(), 4096);
+        assert_eq!(outline.references, Vec::<String>::new());
+        assert_eq!(ImageFormat::suggested_by(&file), Some(ImageFormat::Vmdk));
+    }
+}
+
+#[test]
+fn a_vmdk_image_can_have_several_files() {
+    let (flat, grain) = (pattern(1, 3 * 512), pattern(2, GRAIN));
+    let flat_file = file_with(&flat);
+    let settings = VmdkSettings {
+        descriptor: None,
+        ..whole("")
+    };
+    let sparse_file = extent(&settings, &[(1, Some(&grain))]);
+    let image = descriptor(
+        "twoGbMaxExtentSparse",
+        &[
+            "RW 2 FLAT \"C=1/flat.vmdk\" 1",
+            "RDONLY 3 ZERO",
+            // The disk ends within the second grain of the extent.
+            "RW 10 SPARSE \"sparse.vmdk\"",
+        ],
+    );
+    let referenced = [("a/flat.vmdk", &flat_file), ("b/sparse.vmdk", &sparse_file)];
+    let zeros = vec![0; 3 * 512 + GRAIN];
+    let expected = [&flat[512..], &zeros, &grain[..1024]].concat();
+    assert!(content_of(ImageFormat::Vmdk, &image, &referenced) == expected);
+    let outline = ImageOutline::read(ImageFormat::Vmdk, &image).unwrap();
+    assert_eq!(
+        (outline.size.as_u64(), outline.cluster_size),
+        (15 * 512, None)
+    );
+    assert_eq!(outline.references, ["C=1/flat.vmdk", "sparse.vmdk"]);
+    assert_eq!(ImageFormat::suggested_by(&image), Some(ImageFormat::Vmdk));
+
+    let refused = read_map(ImageFormat::Vmdk, &image, &referenced[..1]).unwrap_err();
+    assert!(matches!(refused, FormatError::NotNamed { name } if name == "sparse.vmdk"));
+    assert!(matches!(
+        unsupported(&sparse_file),
+        Unsupported::SingleExtent
+    ));
+}
+
+#[test]
+fn a_flat_extent_must_be_complete() {
+    let flat = file_with(&[1; 1024]);
+    for (line, is_valid) in [
+        ("RW 2 FLAT \"flat\" 0", true),
+        ("RW 2 VMFS \"flat\"", true),
+        ("RW 3 FLAT \"flat\" 0", false),
+        ("RW 1 FLAT \"flat\" 2", false),
+        ("RW 1 FLAT \"flat\" 18446744073709551615", false),
+        ("RW 18446744073709551615 FLAT \"flat\" 0", false),
+    ] {
+        let image = descriptor("monolithicFlat", &[line]);
+        let map = read_map(ImageFormat::Vmdk, &image, &[("flat", &flat)]);
+        assert_eq!(map.is_ok(), is_valid, "{line}");
+    }
+    let huge = "RW 18446744073709551615 ZERO";
+    for lines in [&[huge][..], &[huge, huge]] {
+        let image = descriptor("monolithicFlat", lines);
+        assert!(matches!(error(&image), FormatError::TooLarge));
+        ImageOutline::read(ImageFormat::Vmdk, &image).unwrap_err();
+    }
+}
+
+#[test]
+fn unsupported_vmdk_images_are_named() {
+    let delta = vmdk_descriptor("monolithicSparse", &[]).replace("ffffffff", "0badcafe");
+    let feature = unsupported(&file_with(delta.as_bytes()));
+    assert_eq!(feature, Unsupported::Differencing);
+    let feature = unsupported(&descriptor("fullDevice", &["RW 8 FLAT \"/dev/sda\" 0"]));
+    assert_eq!(feature, Unsupported::ImageType("fullDevice".to_owned()));
+    let feature = unsupported(&descriptor("vmfs", &["RW 8 VMFSSPARSE \"delta\""]));
+    assert_eq!(feature, Unsupported::ExtentType("VMFSSPARSE".to_owned()));
+    // The fields of the header: version, flags, state and compression method.
+    for (position, byte, expected) in [
+        (4, 4, Unsupported::Version(4)),
+        (11, 1, Unsupported::UnknownFeatures(1 << 24)),
+        (72, 1, Unsupported::UncleanShutdown),
+        (77, 2, Unsupported::Compression(2)),
+    ] {
+        let file = extent(&whole("monolithicSparse"), &[]);
+        file.write_all_at(&[byte], position).unwrap();
+        assert_eq!(unsupported(&file), expected);
+    }
+    for text in ["text", "# Disk Labels, a longer text"] {
+        let refused = error(&file_with(text.as_bytes()));
+        assert_eq!(refused.to_string(), "the file is not a vmdk image");
+    }
+}
+
+#[test]
+fn invalid_vmdk_descriptors_are_refused() {
+    for line in [
+        "RW",
+        "RW x ZERO",
+        "RW -1 ZERO",
+        "NOACCESS 1 ZERO",
+        "RW 1 FLAT rest \"flat\" 0",
+        "RW 1 FLAT \"flat\" x",
+        "text",
+    ] {
+        let error = error(&descriptor("monolithicFlat", &[line]));
+        assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    }
+    let mut large = vmdk_descriptor("monolithicFlat", &[]).into_bytes();
+    large.resize(65 << 10, b' ');
+    let refused = error(&file_with(&large));
+    assert!(matches!(refused, FormatError::InvalidField { .. }));
+    // A sparse extent cannot refer to other files.
+    let lines = [SPARSE.to_owned(), "RW 1 FLAT \"/etc/shadow\" 0".to_owned()];
+    let settings = VmdkSettings {
+        descriptor: Some(vmdk_descriptor("monolithicSparse", &lines)),
+        ..whole("monolithicSparse")
+    };
+    let refused = error(&extent(&settings, &[]));
+    assert!(matches!(refused, FormatError::InvalidField { .. }));
+}
+
+#[test]
+fn invalid_vmdk_extents_are_refused() {
+    // The grain size, the length of a table, the line ends, and compression without its flags.
+    for (position, bytes) in [
+        (20, &[0][..]),
+        (20, &[9]),
+        (21, &[0x20]),
+        (45, &[0]),
+        (73, b"\r"),
+        (77, &[1]),
+    ] {
+        let file = extent(&whole("monolithicSparse"), &[]);
+        file.write_all_at(bytes, position).unwrap();
+        let error = error(&file);
+        assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
+    }
+    // The positions of the descriptor, of the directory, of a table and of a grain.
+    let content = pattern(1, GRAIN);
+    let new = || extent(&whole("monolithicSparse"), &[(0, Some(&content))]);
+    // The table follows the grain, and the directory follows the table.
+    let (table, directory) = (17 * 512, 21 * 512);
+    for (position, bytes) in [
+        (34, &[1][..]),
+        (62, &[1]),
+        (directory + 3, &[1]),
+        (table + 3, &[1]),
+    ] {
+        let file = new();
+        read_map(ImageFormat::Vmdk, &file, &[]).unwrap();
+        file.write_all_at(bytes, position).unwrap();
+        let error = error(&file);
+        assert!(matches!(error, FormatError::BeyondEnd { .. }), "{error}");
+    }
+    // The tables of a huge disk.
+    let file = new();
+    file.write_all_at(&(1_u64 << 54).to_le_bytes(), 12).unwrap();
+    assert!(matches!(error(&file), FormatError::TooLarge));
+    // A stream without its footer.
+    let file = extent(&whole("streamOptimized"), &[]);
+    let size = file.metadata().unwrap().len();
+    file.set_len(size - 512).unwrap();
+    let refused = error(&file);
+    assert!(matches!(refused, FormatError::InvalidField { .. }));
+}
+
+#[test]
+fn a_damaged_vmdk_grain_is_an_error() {
+    let content = pattern(1, GRAIN);
+    let start = 9 * 512;
+    // The size in the marker, the zlib header and the compressed data.
+    for position in [start + 9, start + 12, start + 40] {
+        let file = extent(&whole("streamOptimized"), &[(0, Some(&content))]);
+        let mut byte = [0];
+        file.read_exact_at(&mut byte, position).unwrap();
+        file.write_all_at(&[!byte[0]], position).unwrap();
+        let map = read_map(ImageFormat::Vmdk, &file, &[]).unwrap();
+        let error = converted(&map, &file, &[]).unwrap_err();
+        assert!(matches!(
+            error,
+            ConversionError::Block(BlockError::Invalid { sector: 0 })
+        ));
+    }
+}

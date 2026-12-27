@@ -1,0 +1,291 @@
+//! The gateway, which serves all clients on the thread of its owner.
+
+use std::io::{self, ErrorKind};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kiln_tls::{CredentialsError, HostCredentials, set_tcp_options};
+use rustix::event::{PollFd, PollFlags};
+use rustls::{ServerConfig, ServerConnection};
+use thiserror::Error;
+
+use crate::connection::{Connection, Liveness};
+
+/// The maximum number of clients. The API server accepts a few more connections, which remain
+/// available to clients on this host.
+const MAX_CONNECTIONS: usize = 48;
+
+/// The time limit for the TLS handshake, which is sufficient for slow networks.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The time that clients have to receive the last data after the VM process has exited.
+const FAREWELL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Forwards the connections of clients with a valid certificate to the socket of a VM.
+#[derive(Debug)]
+pub struct Gateway {
+    /// The TCP socket for new clients.
+    listener: TcpListener,
+    /// The TLS configuration.
+    config: Arc<ServerConfig>,
+    /// The path of the VM's socket.
+    socket: PathBuf,
+    /// The state of the VM process.
+    vm: VmProcess,
+    /// The time limit for the TLS handshake.
+    handshake_timeout: Duration,
+    /// The time that clients have to receive the last data of the VM.
+    farewell_timeout: Duration,
+    /// The clients, the oldest first.
+    connections: Vec<Connection>,
+}
+
+/// The state of the VM process.
+#[derive(Debug)]
+enum VmProcess {
+    /// The process runs. This idle connection closes when the process exits.
+    Present(UnixStream),
+    /// The process has exited. Clients can receive its last data until this time.
+    Gone(Instant),
+}
+
+/// Why the gateway cannot start.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum GatewayError {
+    /// The credentials cannot be used.
+    #[error(transparent)]
+    Credentials(#[from] CredentialsError),
+    /// No process serves at the socket of the VM.
+    #[error("cannot connect to {}: {source}", socket.display())]
+    NoVm {
+        /// The path of the socket.
+        socket: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
+    /// The process cannot listen at the address.
+    #[error("cannot listen at {address}: {source}")]
+    NotListening {
+        /// The address.
+        address: SocketAddr,
+        /// The cause.
+        source: io::Error,
+    },
+}
+
+/// Whether the VM behind a gateway still exists.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VmPresence {
+    /// The VM process runs, or a client has not received its last data yet.
+    Present,
+    /// The VM process has exited, and no client waits for data.
+    Gone,
+}
+
+impl Gateway {
+    /// Listens at `address` for clients of the VM that serves at `socket`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no VM, or if the address or the credentials are unusable.
+    pub fn open(
+        address: SocketAddr,
+        credentials: &HostCredentials,
+        socket: &Path,
+    ) -> Result<Self, GatewayError> {
+        let config = Arc::new(credentials.server_config()?);
+        let watch = connect(socket).map_err(|source| GatewayError::NoVm {
+            socket: socket.to_owned(),
+            source,
+        })?;
+        let listener =
+            listen(address).map_err(|source| GatewayError::NotListening { address, source })?;
+        Ok(Self {
+            listener,
+            config,
+            socket: socket.to_owned(),
+            vm: VmProcess::Present(watch),
+            handshake_timeout: HANDSHAKE_TIMEOUT,
+            farewell_timeout: FAREWELL_TIMEOUT,
+            connections: Vec::new(),
+        })
+    }
+
+    /// Returns the address for clients. If the requested port was 0, the kernel has chosen the
+    /// port.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel does not report the address.
+    pub fn address(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// Returns the sockets to poll, and the events. [`Gateway::serve`] must be called when one is
+    /// ready, or after [`Gateway::timeout`].
+    pub fn files(&self) -> impl Iterator<Item = PollFd<'_>> {
+        let watch = match &self.vm {
+            VmProcess::Present(watch) => Some(watch),
+            VmProcess::Gone(_) => None,
+        };
+        let listener = watch.filter(|_| self.has_room()).map(|_| &self.listener);
+        let listener = listener.map(|listener| PollFd::new(listener, PollFlags::IN));
+        let watch = watch.map(|watch| PollFd::new(watch, PollFlags::IN));
+        let connections = self.connections.iter().flat_map(Connection::files);
+        listener.into_iter().chain(watch).chain(connections)
+    }
+
+    /// Returns the timeout for `poll`, if there is one.
+    #[must_use]
+    pub fn timeout(&self) -> Option<Duration> {
+        let deadlines = self.connections.iter().filter_map(Connection::deadline);
+        let farewell = match self.vm {
+            VmProcess::Present(_) => None,
+            VmProcess::Gone(deadline) => Some(deadline),
+        };
+        let next = deadlines.chain(farewell).min()?;
+        Some(next.saturating_duration_since(Instant::now()))
+    }
+
+    /// Forwards all available data without blocking. If the result is [`VmPresence::Gone`], the
+    /// gateway has no further use.
+    pub fn serve(&mut self) -> VmPresence {
+        if matches!(self.vm, VmProcess::Present(_)) {
+            self.accept();
+        }
+        let now = Instant::now();
+        self.connections.retain_mut(|connection| {
+            let is_late = connection
+                .deadline()
+                .is_some_and(|deadline| deadline <= now);
+            !is_late && connection.advance(&self.socket) == Liveness::Open
+        });
+        self.look_for_vm();
+        match self.vm {
+            VmProcess::Gone(deadline) if self.connections.is_empty() || deadline <= now => {
+                VmPresence::Gone
+            }
+            _ => VmPresence::Present,
+        }
+    }
+
+    /// Updates the state of the VM process.
+    fn look_for_vm(&mut self) {
+        let VmProcess::Present(watch) = &mut self.vm else {
+            return;
+        };
+        match io::Read::read(watch, &mut [0]) {
+            Err(error) if is_temporary(&error) => return,
+            // The VM process also closes all connections when it has too many open files.
+            _ => {}
+        }
+        self.vm = if let Ok(watch) = connect(&self.socket) {
+            VmProcess::Present(watch)
+        } else {
+            // There is no last data for clients with an incomplete handshake.
+            self.connections
+                .retain(|connection| connection.deadline().is_none());
+            let now = Instant::now();
+            VmProcess::Gone(now.checked_add(self.farewell_timeout).unwrap_or(now))
+        };
+    }
+
+    /// Returns whether another client can be accepted.
+    fn has_room(&self) -> bool {
+        self.connections.len() < MAX_CONNECTIONS || self.oldest_unverified().is_some()
+    }
+
+    /// Returns the index of the oldest connection with an incomplete handshake.
+    fn oldest_unverified(&self) -> Option<usize> {
+        let mut connections = self.connections.iter();
+        connections.position(|connection| connection.deadline().is_some())
+    }
+
+    /// Accepts new clients while there is room.
+    fn accept(&mut self) {
+        // The number is limited, so that new clients cannot starve the connected ones.
+        for _ in 0..MAX_CONNECTIONS {
+            if !self.has_room() {
+                return;
+            }
+            match self.listener.accept() {
+                Ok((stream, address)) => self.add(stream, address),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+                Err(error) if is_of_client(&error) => {}
+                Err(error) => {
+                    // The likely cause is that this process has too many open files. Dropped
+                    // clients can connect again.
+                    log::warn!("cannot accept a client: {error}");
+                    self.connections.clear();
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Adds a new client.
+    fn add(&mut self, stream: TcpStream, address: SocketAddr) {
+        if self.connections.len() >= MAX_CONNECTIONS
+            && let Some(position) = self.oldest_unverified()
+        {
+            // Clients that never complete a handshake must not block others.
+            self.connections.remove(position);
+        }
+        let tls = match ServerConnection::new(Arc::clone(&self.config)) {
+            Ok(tls) => tls,
+            Err(error) => {
+                return log::warn!("cannot start TLS with the client at {address}: {error}");
+            }
+        };
+        // The addition fails only if the clock cannot represent the deadline.
+        let Some(deadline) = Instant::now().checked_add(self.handshake_timeout) else {
+            return;
+        };
+        match Connection::new(stream, address, tls, deadline) {
+            Ok(connection) => self.connections.push(connection),
+            Err(error) => log::warn!("cannot accept the client at {address}: {error}"),
+        }
+    }
+}
+
+/// Connects to the socket of a VM, and makes the connection non-blocking.
+pub(crate) fn connect(socket: &Path) -> io::Result<UnixStream> {
+    let stream = UnixStream::connect(socket)?;
+    stream.set_nonblocking(true)?;
+    Ok(stream)
+}
+
+/// Listens at an address. Accepted connections inherit the TCP options of the listener.
+fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+    let listener = TcpListener::bind(address)?;
+    listener.set_nonblocking(true)?;
+    // Without keepalive, an unreachable client would keep its place forever.
+    set_tcp_options(&listener)?;
+    Ok(listener)
+}
+
+/// Returns whether the operation can be repeated later.
+pub(crate) fn is_temporary(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
+}
+
+/// Returns whether an error of `accept` concerns only the client that was next in the queue.
+fn is_of_client(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Interrupted
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::ConnectionReset
+            | ErrorKind::HostUnreachable
+            | ErrorKind::NetworkUnreachable
+            | ErrorKind::NetworkDown
+            | ErrorKind::TimedOut
+    )
+}
+
+#[cfg(test)]
+mod tests;

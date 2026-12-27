@@ -1,0 +1,130 @@
+/*
+ * The memory of a parent and its clones, to scale, on the dark band. The entry of the key with the
+ * pointer or the focus marks its part of the drawing.
+ */
+
+.clone-sheets {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  overflow: visible;
+}
+
+.clone-sheets.narrow {
+  display: none;
+}
+
+.clone-sheets path {
+  stroke: #0d0c08;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.clone-sheets .shared {
+  fill: #d6d8cd;
+}
+
+.clone-sheets .shared .top {
+  fill: #f4f4f0;
+}
+
+.clone-sheets .shared .end {
+  fill: #afb1a4;
+}
+
+.clone-sheets .shared text {
+  fill: var(--on-orange);
+  font:
+    600 17px "Instrument Sans",
+    sans-serif;
+}
+
+.clone-sheets .shared text:first-of-type {
+  font-size: 34px;
+  letter-spacing: -0.03em;
+}
+
+.clone-sheets.narrow .shared text {
+  font-size: 25px;
+}
+
+.clone-sheets .sheet path {
+  fill: var(--orange);
+  stroke-width: 0.7;
+}
+
+.clone-sheets .sheet .top {
+  fill: #e97a47;
+}
+
+.clone-sheets .leader {
+  fill: none;
+  stroke: var(--night-soft);
+  stroke-width: 1;
+}
+
+.clone-sheets .own text {
+  fill: var(--night-ink);
+}
+
+.clone-sheets .own .name {
+  font:
+    13px "Instrument Sans",
+    sans-serif;
+}
+
+.clone-sheets .own .sum {
+  font:
+    600 26px "Instrument Sans",
+    sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.clone-sheets .part {
+  transition: opacity 0.15s;
+}
+
+.clone-memory:has(.shared:is(:hover, :focus-within)) .part.own,
+.clone-memory:has(.own:is(:hover, :focus-within)) .part.shared {
+  opacity: 0.16;
+}
+
+/* The sheets come apart while the drawing scrolls into the window. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .clone-sheets {
+      view-timeline: --sheets block;
+    }
+
+    .clone-sheets .sheet {
+      animation: come-apart linear both;
+      animation-timeline: --sheets;
+      animation-range: entry 45% cover 48%;
+    }
+
+    /* The names would cover each other before the sheets are apart. */
+    .clone-sheets .own :is(.leader, .name, .sum) {
+      animation: appear linear both;
+      animation-timeline: --sheets;
+      animation-range: cover 40% cover 48%;
+    }
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (width < 700px) {
+  .clone-sheets.wide {
+    display: none;
+  }
+
+  .clone-sheets.narrow {
+    display: block;
+    max-width: 420px;
+  }
+}

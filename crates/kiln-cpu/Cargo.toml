@@ -1,0 +1,18 @@
+[package]
+name = "kiln-cpu"
+description = "Features and feature registers of vCPUs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-cpu-profile.workspace = true
+kiln-hypervisor.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

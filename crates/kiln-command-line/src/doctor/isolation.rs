@@ -1,0 +1,90 @@
+//! Checks of the host's protection against side channels between VMs.
+//!
+//! Kiln cannot provide this protection. `docs/threat-model.md` describes the risks.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use super::finding::Finding;
+use super::host_files::HostFiles;
+
+/// The directory of the kernel with one file for each known CPU vulnerability.
+const VULNERABILITIES: &str = "sys/devices/system/cpu/vulnerabilities";
+
+impl HostFiles {
+    /// Runs all checks.
+    pub(super) fn isolation(&self) -> [Finding; 3] {
+        [
+            self.processor_vulnerabilities(),
+            self.core_sharing(),
+            self.page_merging(),
+        ]
+    }
+
+    /// Checks whether the processor has vulnerabilities without a mitigation.
+    fn processor_vulnerabilities(&self) -> Finding {
+        /// The part of the host.
+        const SUBJECT: &str = "processor";
+        match self.unmitigated_vulnerabilities() {
+            Ok(names) if names.is_empty() => {
+                Finding::good(SUBJECT, "the kernel mitigates all known vulnerabilities")
+            }
+            Ok(names) => Finding::limited(
+                SUBJECT,
+                format!("vulnerable to attacks by guests: {}", names.join(", ")),
+                format!("update the kernel and the microcode, and see /{VULNERABILITIES}"),
+            ),
+            Err(error) => Finding::limited(
+                SUBJECT,
+                format!("cannot read its vulnerabilities from /{VULNERABILITIES}: {error}"),
+                "use a newer kernel",
+            ),
+        }
+    }
+
+    /// Returns the names of the vulnerabilities without a mitigation, in order.
+    fn unmitigated_vulnerabilities(&self) -> io::Result<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(self.path(VULNERABILITIES))? {
+            let name = entry?.file_name();
+            let state = self.read(Path::new(VULNERABILITIES).join(&name))?;
+            if state.starts_with("Vulnerable") {
+                names.push(name.to_string_lossy().into_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// Checks whether the threads of a core are shared, which enables side channels.
+    fn core_sharing(&self) -> Finding {
+        let is_shared = self.read("sys/devices/system/cpu/smt/active");
+        let detail = if is_shared.is_ok_and(|value| value == "1") {
+            "on: do not run VMs of different tenants on one core"
+        } else {
+            "off, so two VMs never share a core at the same time"
+        };
+        Finding::good("SMT", detail)
+    }
+
+    /// Checks whether the kernel merges identical pages, which reveals the memory contents of other
+    /// VMs through timing.
+    fn page_merging(&self) -> Finding {
+        /// The part of the host.
+        const SUBJECT: &str = "KSM";
+        // A kernel without this file does not merge pages.
+        let state = self.read("sys/kernel/mm/ksm/run");
+        if state.is_ok_and(|value| value == "1") {
+            return Finding::limited(
+                SUBJECT,
+                "on: a guest can detect the memory contents of programs that use it, through timing",
+                "echo 2 | sudo tee /sys/kernel/mm/ksm/run",
+            );
+        }
+        Finding::good(
+            SUBJECT,
+            "off, so the kernel does not merge pages of different VMs",
+        )
+    }
+}

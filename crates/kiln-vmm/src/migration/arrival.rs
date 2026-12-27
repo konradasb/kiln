@@ -1,0 +1,340 @@
+//! The destination of a migration, which receives a VM.
+//!
+//! The memory of the new guest is allocated before the source sends any of it, and the pages go
+//! directly there. A disk with a temporary overlay arrives as an unnamed temporary file, which
+//! exists as long as the VM.
+
+use std::collections::BTreeMap;
+use std::env::consts::ARCH;
+use std::fs::File;
+use std::io;
+use std::ops::Range;
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use kiln_memory::{GuestMemory, IoBuffers};
+use kiln_migration::{GuestState, MigrationError, MigrationSink, Refusal, TakenVm};
+use kiln_snapshot::STATE_FILE;
+use kiln_spec::{SavedClock, SpecError, SpecOverrides, VmSpec};
+
+use super::{MigrationConnection, Outline};
+use crate::machine::{MemoryLayout, RestoredDisks, check_images};
+use crate::snapshot::{TemporaryFile, read_machine};
+use crate::{
+    Action, ActionError, Groundwork, MachineError, PassedFiles, Provisions, RestoreError,
+    RestoredMemory, Vm,
+};
+
+/// The connection to the source.
+type Connection = kiln_migration::ArrivingVm<MigrationConnection, MigrationConnection>;
+
+/// A VM that the source offers.
+#[derive(Debug)]
+#[must_use = "the source waits for an answer"]
+pub struct ArrivingVm {
+    /// The connection.
+    connection: Connection,
+    /// The outline.
+    outline: Outline,
+    /// The changes of the host resources.
+    overrides: SpecOverrides,
+}
+
+/// A VM that this process owns after its migration, but whose source does not know that yet.
+#[derive(Debug)]
+#[must_use = "the source waits for an answer"]
+pub struct ArrivedVm {
+    /// The paused VM.
+    vm: Vm,
+    /// The connection.
+    connection: TakenVm<MigrationConnection, MigrationConnection>,
+}
+
+impl ArrivingVm {
+    /// Waits for the outline of a VM on this connection.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the other side does not send a VM that this version can receive.
+    pub fn receive(connection: File) -> Result<Self, RestoreError> {
+        // Nobody can cancel this side: the process of the VM does nothing else.
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        let connection = MigrationConnection::new(connection, is_wanted);
+        let connection = connection.map_err(MigrationError::from)?;
+        let (connection, outline) = Connection::receive(connection.clone(), connection)?;
+        let outline: Outline = match serde_json::from_slice(&outline) {
+            Ok(outline) => outline,
+            Err(error) => {
+                log::debug!("the outline of the VM is invalid: {error}");
+                let error = MigrationError::NotAMigration("its VM has features of a later version");
+                return Err(refused(connection, error.into()));
+            }
+        };
+        if outline.architecture != ARCH {
+            let architecture = outline.architecture;
+            return Err(refused(
+                connection,
+                RestoreError::OtherArchitecture { architecture },
+            ));
+        }
+        Ok(Self {
+            connection,
+            outline,
+            overrides: SpecOverrides::default(),
+        })
+    }
+
+    /// Returns the spec of the future VM.
+    #[must_use]
+    pub fn spec(&self) -> &VmSpec {
+        &self.outline.spec
+    }
+
+    /// Changes the host resources of the future VM.
+    ///
+    /// # Errors
+    ///
+    /// Fails if an override refers to a device that the VM does not have.
+    pub fn override_spec(&mut self, overrides: SpecOverrides) -> Result<(), SpecError> {
+        overrides.apply_to(&mut self.outline.spec)?;
+        self.overrides = overrides;
+        Ok(())
+    }
+
+    /// Tells the source that this process cannot run the VM.
+    pub fn refuse(self, code: &str, detail: &str) {
+        self.connection.refuse(Refusal {
+            code: code.to_owned(),
+            detail: detail.to_owned(),
+        });
+    }
+
+    /// Receives the contents of the VM, and takes it over from the source. Returns only after the
+    /// guest has been paused on the source.
+    ///
+    /// # Errors
+    ///
+    /// Fails if this host cannot run the VM, or if the migration is interrupted. The guest then
+    /// continues on the source.
+    pub fn take(self, mut provisions: Provisions) -> Result<ArrivedVm, RestoreError> {
+        let Self {
+            mut connection,
+            outline,
+            overrides,
+        } = self;
+        let contents = match Contents::prepare(&outline, &provisions.files) {
+            Ok(contents) => contents,
+            Err(error) => return Err(refused(connection, error)),
+        };
+        // The guest is paused while its state arrives, so everything else precedes it.
+        let groundwork = provisions.groundwork.take();
+        let memory = &contents.memory;
+        let groundwork = Groundwork::for_arriving_guest(groundwork, &outline.processor, memory);
+        provisions.groundwork = match groundwork {
+            Ok(groundwork) => Some(groundwork),
+            Err(error) => return Err(refused(connection, error.into())),
+        };
+        connection.accept()?;
+        let (state, contents) = match contents.fill(&mut connection) {
+            Ok(filled) => filled,
+            Err(error) => return Err(refused(connection, error)),
+        };
+        let connection = connection.confirm()?;
+        match contents.into_vm(&state, &overrides, provisions) {
+            Ok(vm) => Ok(ArrivedVm { vm, connection }),
+            Err(error) => {
+                connection.refuse(refusal(&error));
+                Err(error)
+            }
+        }
+    }
+}
+
+impl ArrivedVm {
+    /// Returns the VM.
+    #[must_use]
+    pub fn vm(&self) -> &Vm {
+        &self.vm
+    }
+
+    /// Gives the VM back to the source, because it cannot run here.
+    pub fn refuse(self, code: &str, detail: &str) {
+        // The disk images must be unlocked before the source continues.
+        drop(self.vm);
+        self.connection.refuse(Refusal {
+            code: code.to_owned(),
+            detail: detail.to_owned(),
+        });
+    }
+
+    /// Returns the VM, for work that must precede the resumption of the guest.
+    pub fn vm_mut(&mut self) -> &mut Vm {
+        &mut self.vm
+    }
+
+    /// Resumes the guest if it was running before the migration, and reports to the source that the
+    /// VM is here.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the guest cannot run. It then continues on the source.
+    pub fn go_on(self) -> Result<Vm, ActionError> {
+        let Self { mut vm, connection } = self;
+        if connection.guest() == GuestState::Running
+            && let Err(error) = vm.act(Action::Resume)
+        {
+            let arrived = Self { vm, connection };
+            arrived.refuse(&error.code().to_string(), &error.to_string());
+            return Err(error);
+        }
+        vm.announce_networks();
+        if let Err(error) = connection.take_over() {
+            log::warn!("the source of the migration may not know that the VM runs here: {error}");
+        }
+        Ok(vm)
+    }
+}
+
+/// The contents of a VM during their transfer.
+struct Contents {
+    /// The address ranges of the memory.
+    layout: MemoryLayout,
+    /// The memory.
+    memory: GuestMemory,
+    /// The files for the disks with a temporary overlay, by their ID.
+    disks: BTreeMap<String, TemporaryFile>,
+    /// The ID of the current disk.
+    current_disk: String,
+}
+
+impl Contents {
+    /// Checks the images, and allocates the memory.
+    fn prepare(outline: &Outline, passed: &PassedFiles) -> Result<Self, RestoreError> {
+        check_images(&outline.spec, passed)?;
+        let mut disks = BTreeMap::new();
+        for disk in &outline.spec.disks {
+            if let Some(directory) = &disk.temporary_overlay {
+                let id = disk.id.clone().unwrap_or_default();
+                let file = passed.directory(directory);
+                let file = file.and_then(|directory| TemporaryFile::create(&directory));
+                let file = file.map_err(|source| not_stored(&id, source))?;
+                disks.insert(id, file);
+            }
+        }
+        let layout = MemoryLayout::of_guest(&outline.spec, outline.memory.as_ref())?;
+        let memory = layout.allocate()?;
+        memory.open_page_table();
+        Ok(Self {
+            layout,
+            memory,
+            disks,
+            current_disk: String::new(),
+        })
+    }
+
+    /// Receives all contents. Returns the machine state too.
+    fn fill(mut self, connection: &mut Connection) -> Result<(Vec<u8>, Self), RestoreError> {
+        let state = connection.read_contents(&mut self)?;
+        self.layout.prefault(&self.memory)?;
+        Ok((state, self))
+    }
+
+    /// Creates the VM with this state.
+    fn into_vm(
+        self,
+        state: &[u8],
+        overrides: &SpecOverrides,
+        provisions: Provisions,
+    ) -> Result<Vm, RestoreError> {
+        let (description, mut state) = read_machine(state, Path::new(STATE_FILE))?;
+        // The spec may differ from that in the outline only because of an error of the source.
+        overrides
+            .apply_to(&mut state.spec)
+            .map_err(MachineError::from)?;
+        if MemoryLayout::of_state(&state)? != self.layout {
+            let error = MigrationError::Damaged("the memory differs from that in the outline");
+            return Err(error.into());
+        }
+        let mut layers = RestoredDisks::default();
+        for (id, file) in &self.disks {
+            layers.insert(id.clone(), vec![file.path.clone()]);
+        }
+        let memory = RestoredMemory::from_stream(self.memory, description.id);
+        let clock = SavedClock::CatchUp;
+        // The temporary files are unlinked on return. The VM has them open.
+        Ok(Vm::restore(state, memory, layers, clock, provisions)?)
+    }
+}
+
+impl MigrationSink<MigrationConnection> for Contents {
+    type Error = RestoreError;
+
+    fn read_memory(
+        &mut self,
+        parts: &[Range<u64>],
+        start: &[u8],
+        connection: &mut MigrationConnection,
+    ) -> Result<(), RestoreError> {
+        let mut buffers = IoBuffers::new(self.memory.clone());
+        for part in parts {
+            buffers.push_part_of_whole_file(part.clone())?;
+        }
+        buffers.advance(buffers.fill_from(start, &mut [])?);
+        let received = connection.receive(&mut buffers);
+        Ok(received.map_err(MigrationError::from)?)
+    }
+
+    fn clear_memory(&mut self, part: Range<u64>) -> Result<(), RestoreError> {
+        let bytes = part.end.saturating_sub(part.start);
+        Ok(self.memory.clear_part_of_whole_file(part.start, bytes)?)
+    }
+
+    fn begin_disk(&mut self, id: &str, bytes: u64) -> Result<(), RestoreError> {
+        id.clone_into(&mut self.current_disk);
+        self.change_disk(|file| file.set_len(bytes))
+    }
+
+    fn write_disk(&mut self, position: u64, data: &[u8]) -> Result<(), RestoreError> {
+        self.change_disk(|file| file.write_all_at(data, position))
+    }
+}
+
+impl Contents {
+    /// Changes the file of the current disk.
+    fn change_disk(
+        &self,
+        change: impl FnOnce(&File) -> io::Result<()>,
+    ) -> Result<(), RestoreError> {
+        let id = &self.current_disk;
+        let disk = self.disks.get(id).ok_or(io::ErrorKind::NotFound.into());
+        let changed = disk.and_then(|disk| change(&disk.file));
+        changed.map_err(|source| not_stored(id, source))
+    }
+}
+
+/// Tells the source why its VM cannot run here, and returns the error.
+fn refused(connection: Connection, error: RestoreError) -> RestoreError {
+    connection.refuse(refusal(&error));
+    error
+}
+
+/// Returns the message to the source for an error.
+fn refusal(error: &RestoreError) -> Refusal {
+    Refusal {
+        code: error.code().to_string(),
+        detail: error.to_string(),
+    }
+}
+
+/// Returns the error for a disk whose contents cannot be stored.
+fn not_stored(id: &str, source: io::Error) -> RestoreError {
+    RestoreError::DiskNotStored {
+        disk: format!("the disk `{id}`"),
+        source,
+    }
+}
+
+#[cfg(test)]
+mod tests;

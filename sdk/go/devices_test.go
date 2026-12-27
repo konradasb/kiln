@@ -1,0 +1,146 @@
+package kiln
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestADiskIsAddedWithItsFiles(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	os.WriteFile(in("image"), []byte("image"), 0o400)
+	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
+		return 201, vmDocument(`[{"id":"disk0","path":"/root"}]`)
+	})
+	disk := Disk{Path: in("image"), Overlay: in("overlay")}
+	for range 2 {
+		// The second disk has the overlay of the first one.
+		if _, err := client.AddDisk(t.Context(), "web", disk); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(in("overlay"), []byte("written"), 0)
+	}
+	first, second := requests()[1], requests()[3]
+	if first.line != "PUT /v1/vms/web/disks/disk1" {
+		t.Error(first.line)
+	}
+	expectJSON(t, strings.ReplaceAll(first.body, directory, "D"), `{
+		"disk":{"id":"disk1","path":"D/image","overlay":"D/overlay"},"image":{"fd":0},
+		"overlay":{"writable":{"fd":1},"readable":{"fd":2}}}`)
+	if _, err := first.files[0].Write([]byte("x")); err == nil {
+		t.Error("the image is writable")
+	}
+	content := make([]byte, 7)
+	if _, err := second.files[2].Read(content); err != nil || string(content) != "written" {
+		t.Errorf("got %q, %v", content, err)
+	}
+}
+
+func TestAMergedLayerIsSentAsAReadOnlyFile(t *testing.T) {
+	merged := filepath.Join(scratch(t), "merged")
+	os.WriteFile(merged, []byte("layer"), 0o600)
+	client, requests := fakeKiln(t, func(fakeRequest) (int, string) { return 200, vmDocument("[]") })
+	if _, err := client.UseMergedLayer(t.Context(), "web", "data", 3, merged); err != nil {
+		t.Fatal(err)
+	}
+	sent := requests()[0]
+	if sent.line != "PUT /v1/vms/web/disks/data/merged-layer" {
+		t.Error(sent.line)
+	}
+	expectJSON(t, strings.ReplaceAll(sent.body, merged, "M"), `{"count":3,"path":"M","layer":{"fd":0}}`)
+	if _, err := sent.files[0].Write([]byte("x")); err == nil {
+		t.Error("the layer is writable")
+	}
+	_, err := client.UseMergedLayer(t.Context(), "web", "data", 3, merged+"-none")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Error(err)
+	}
+}
+
+func TestNothingIsLeftOfADiskThatWasRefused(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	os.WriteFile(in("image"), nil, 0o600)
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") {
+			return 200, vmDocument("[]")
+		}
+		return 409, `{"code":"KILN-E0312","detail":"No.","status":409}`
+	})
+	disk := Disk{ID: "data", Path: in("image"), Overlay: in("overlay")}
+	if _, err := client.AddDisk(t.Context(), "web", disk); !errors.Is(err, ErrNotHotpluggable) {
+		t.Error(err)
+	}
+	if names := directoryNames(t, directory); names != "image" {
+		t.Error(names)
+	}
+	for path, want := range map[string]error{in("none"): fs.ErrNotExist, directory: fs.ErrInvalid} {
+		if _, err := client.AddDisk(t.Context(), "web", Disk{Path: path}); !errors.Is(err, want) {
+			t.Error(err)
+		}
+	}
+	served := Disk{Path: in("socket"), Server: &DiskServer{Image: "debian"}}
+	divided := Disk{Path: in("image"), Format: DiskQcow2, ReferencedFiles: []string{in("base")}}
+	for _, disk := range []Disk{served, divided} {
+		_, err := client.AddDisk(t.Context(), "web", disk)
+		if !errors.Is(err, errors.ErrUnsupported) {
+			t.Error(err)
+		}
+	}
+}
+
+func TestAnOpenNetworkIsAdded(t *testing.T) {
+	device, err := os.Create(filepath.Join(scratch(t), "tap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
+		return 201, vmDocument("[]")
+	})
+	card := Network{ID: "lan", Tap: "tap9", Queues: 2}
+	backend := ChildNetwork{Device: device, OtherQueues: []*os.File{device}, MTU: 9000}
+	if _, err := client.AddNetwork(t.Context(), "web", card, backend); err != nil {
+		t.Fatal(err)
+	}
+	request := requests()[0]
+	if request.line != "PUT /v1/vms/web/networks/lan" || len(request.files) != 2 {
+		t.Error(request.line, len(request.files))
+	}
+	expectJSON(t, request.body, `{"network":{"id":"lan","tap":"tap9","queues":2},
+		"device":{"fd":0},"other_queues":[{"fd":1}],"mtu":9000}`)
+	_, err = client.AddNetwork(t.Context(), "web", Network{ID: "lan"}, ChildNetwork{})
+	if !errors.Is(err, fs.ErrInvalid) {
+		t.Error(err)
+	}
+}
+
+func TestARemovalWaitsForTheGuest(t *testing.T) {
+	const removed = `data: {"id":1,"type":"disk-removed","disk":"data"}` + "\n\n"
+	present := 2
+	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasSuffix(request.line, "/events") {
+			return 200, removed + removed
+		}
+		if present > 0 {
+			present--
+			return 202, vmDocument(`[{"id":"data","path":"/data"}]`)
+		}
+		return 200, vmDocument("[]")
+	})
+	if err := client.RemoveDisk(t.Context(), "web", "data"); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, request := range requests() {
+		lines = append(lines, request.line)
+	}
+	want := "DELETE /v1/vms/web/disks/data, GET /v1/vms/web/events, GET /v1/vms/web, GET /v1/vms/web"
+	if got := strings.Join(lines, ", "); got != want {
+		t.Errorf("got %s", got)
+	}
+}

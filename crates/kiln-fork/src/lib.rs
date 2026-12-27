@@ -1,0 +1,18 @@
+//! Process fork for live VM forks, with an explicit list of what the child inherits.
+//!
+//! `fork` duplicates a process, and shares its memory copy-on-write. This makes the fork of a VM
+//! fast, but the child has only the thread that called `fork`. Values that belong to other threads
+//! are still in its memory, and dropping one of them would wait for its thread forever. The child
+//! therefore never returns to the caller. It runs one function and exits, and leaves all other
+//! values of the parent unused in memory.
+//!
+//! The child closes all files that it was not given explicitly. The kernel releases a vCPU, a tap
+//! device or a socket only when no process has it open. An inherited file would keep them alive
+//! after the parent has closed them.
+#![deny(unsafe_code)]
+#![cfg(target_os = "linux")]
+
+#[expect(unsafe_code, reason = "no safe library provides these functions")]
+mod process;
+
+pub use process::{forget_children, fork};

@@ -1,0 +1,163 @@
+//! Signals as files, so that a thread can wait for them together with other files.
+
+#[cfg(target_os = "linux")]
+mod ignored;
+#[cfg(target_os = "macos")]
+mod kernel_queue;
+#[cfg(target_os = "linux")]
+mod signal_descriptor;
+
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::time::Duration;
+
+use nix::sys::signal::{SigSet, Signal};
+use rustix::event::{PollFd, Timespec, poll};
+use rustix::io::Errno;
+
+use crate::failure::{Failure, host_failure};
+#[cfg(target_os = "macos")]
+pub(crate) use kernel_queue::SignalFile;
+#[cfg(target_os = "linux")]
+pub(crate) use signal_descriptor::SignalFile;
+
+/// Waits until a file is ready, at most for `timeout`. Returns false after the timeout. A signal can
+/// end the wait early.
+pub(crate) fn wait(files: &mut [PollFd<'_>], timeout: Option<Duration>) -> Result<bool, Failure> {
+    // A timeout beyond the range of the system call is equivalent to none.
+    let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout).ok());
+    match poll(files, timeout.as_ref()) {
+        Ok(count) => Ok(count > 0),
+        Err(Errno::INTR) => Ok(true),
+        Err(error) => Err(host_failure("to wait", &error.into())),
+    }
+}
+
+/// Returns the signals that this process does not ignore. A file for signals also reports ignored
+/// ones, but `nohup kiln run` must continue after the end of its terminal.
+///
+/// macOS does not tell a process which signals it ignores, so all of them are returned.
+pub(crate) fn without_ignored(signals: &[Signal]) -> SigSet {
+    #[cfg(target_os = "linux")]
+    let ignored = ignored::ignored_signals();
+    #[cfg(not(target_os = "linux"))]
+    let ignored = SigSet::empty();
+    let signals = signals.iter().copied();
+    signals
+        .filter(|signal| !ignored.contains(*signal))
+        .collect()
+}
+
+/// Returns the number of a signal.
+pub(crate) fn number_of(signal: Signal) -> u8 {
+    #[expect(clippy::as_conversions, reason = "the type has no other conversion")]
+    let number = signal as i32;
+    // All signals of this type have numbers below 32.
+    u8::try_from(number).unwrap_or_default()
+}
+
+/// Receives the signals that request the end of this process, so that it can stop the VM and
+/// restore the terminal.
+#[derive(Debug)]
+pub(crate) struct EndSignals(SignalFile);
+
+impl EndSignals {
+    /// Blocks the signals for this thread and all threads that it starts later. Signals that the
+    /// process ignores remain ignored.
+    ///
+    /// This also blocks SIGXFSZ, so a file at its size limit does not end the process. A guest
+    /// could otherwise end it with its output. The failed write is sufficient.
+    pub(crate) fn block() -> io::Result<Self> {
+        let signals = without_ignored(&[
+            Signal::SIGINT,
+            Signal::SIGTERM,
+            Signal::SIGHUP,
+            Signal::SIGQUIT,
+        ]);
+        signals.thread_block()?;
+        SigSet::from(Signal::SIGXFSZ).thread_block()?;
+        Ok(Self(SignalFile::open(&signals)?))
+    }
+
+    /// Returns the next signal, if one has arrived.
+    pub(crate) fn next(&self) -> Option<Signal> {
+        self.0.next()
+    }
+}
+
+/// The file is readable when a signal has arrived.
+impl AsFd for EndSignals {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+/// Receives the signals for a new size of the terminal.
+#[derive(Debug)]
+pub(crate) struct SizeChanges(SignalFile);
+
+impl SizeChanges {
+    /// Blocks the signal for this thread and all threads that it starts later.
+    pub(crate) fn block() -> io::Result<Self> {
+        let signals = SigSet::from(Signal::SIGWINCH);
+        signals.thread_block()?;
+        Ok(Self(SignalFile::open(&signals)?))
+    }
+
+    /// Returns whether the size has changed since the last call.
+    pub(crate) fn have_come(&self) -> bool {
+        self.0.next().is_some()
+    }
+}
+
+/// The file is readable when a signal has arrived.
+impl AsFd for SizeChanges {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    #[cfg(target_os = "linux")]
+    use nix::sys::pthread::{pthread_kill, pthread_self};
+    use rustix::event::PollFlags;
+
+    use super::*;
+
+    /// Returns whether the file is readable.
+    fn is_ready(file: &SignalFile) -> bool {
+        let mut files = [PollFd::new(file, PollFlags::IN)];
+        wait(&mut files, Some(Duration::ZERO)).unwrap()
+    }
+
+    /// Sends a signal that other threads ignore.
+    fn send_new_size() {
+        // Linux discards an ignored signal unless it is for a thread that blocks it, and macOS
+        // reports only signals for the process.
+        #[cfg(target_os = "linux")]
+        pthread_kill(pthread_self(), Signal::SIGWINCH).unwrap();
+        #[cfg(target_os = "macos")]
+        nix::sys::signal::kill(nix::unistd::getpid(), Signal::SIGWINCH).unwrap();
+    }
+
+    #[test]
+    fn a_blocked_signal_makes_the_file_readable() {
+        // The mask of blocked signals applies only to this thread.
+        let received = thread::spawn(|| {
+            let signals: SigSet = [Signal::SIGTERM, Signal::SIGWINCH].into_iter().collect();
+            signals.thread_block().unwrap();
+            let file = SignalFile::open(&signals).unwrap();
+            assert!(!is_ready(&file));
+            assert_eq!(file.next(), None);
+            send_new_size();
+            assert!(is_ready(&file));
+            let first = file.next();
+            assert!(!is_ready(&file));
+            (first, file.next())
+        });
+        assert_eq!(received.join().unwrap(), (Some(Signal::SIGWINCH), None));
+    }
+}

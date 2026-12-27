@@ -1,0 +1,182 @@
+//! Streams with a deadline and a cancellation.
+//!
+//! The timeouts of a socket apply to each read and write separately, so a peer that sends one byte
+//! now and then could take forever. Here, all reads and writes share one deadline.
+//!
+//! A cancellation is a file that becomes readable. A wait for the stream can include such a file,
+//! so a cancellation takes effect at once.
+
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kiln_unix_socket::send_with_files;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+use thiserror::Error;
+
+/// The conditions that end the use of a stream early.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Limits {
+    /// The deadline, if any.
+    pub(crate) deadline: Option<Instant>,
+    /// A file that is readable after the cancellation.
+    pub(crate) cancellation: Option<Arc<OwnedFd>>,
+}
+
+/// The cause of an I/O error after a cancellation.
+#[derive(Debug, Error)]
+#[error("the request was cancelled")]
+struct Cancelled;
+
+/// A stream with a deadline and a cancellation. The deadline has no effect on a stream in blocking
+/// mode.
+#[derive(Debug)]
+pub(crate) struct TimedStream<S> {
+    /// The stream.
+    stream: S,
+    /// The deadline and the cancellation.
+    limits: Limits,
+}
+
+impl Limits {
+    /// Returns limits with only a deadline.
+    pub(crate) fn until(deadline: Option<Instant>) -> Self {
+        Self {
+            deadline,
+            cancellation: None,
+        }
+    }
+
+    /// Returns an error after the cancellation.
+    pub(crate) fn check_cancellation(&self) -> io::Result<()> {
+        let Some(cancellation) = &self.cancellation else {
+            return Ok(());
+        };
+        let mut files = [PollFd::new(cancellation, PollFlags::IN)];
+        match poll(&mut files, Some(&Timespec::default())) {
+            Ok(0) | Err(Errno::INTR) => Ok(()),
+            Ok(_) => Err(io::Error::other(Cancelled)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Waits for an event of a stream, at most until the deadline or the cancellation.
+    pub(crate) fn wait(&self, stream: impl AsFd, event: PollFlags) -> io::Result<()> {
+        let timeout = match self.deadline {
+            Some(deadline) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+                // A timeout that is too long for the system is equivalent to none.
+                Timespec::try_from(remaining).ok()
+            }
+            None => None,
+        };
+        let mut files = vec![PollFd::new(&stream, event)];
+        let cancellation = self.cancellation.as_ref();
+        files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
+        match poll(&mut files, timeout.as_ref()) {
+            // The caller repeats its action, which returns the error of the stream, if any.
+            Ok(_) | Err(Errno::INTR) => self.check_cancellation(),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+/// Returns whether an I/O error is the result of a cancellation.
+pub(crate) fn is_cancellation(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Cancelled>)
+}
+
+impl<S> TimedStream<S> {
+    /// Adds limits to a stream.
+    pub(crate) fn new(stream: S, limits: Limits) -> Self {
+        Self { stream, limits }
+    }
+
+    /// Removes the deadline, for a stream that lasts for as long as its VM.
+    pub(crate) fn remove_deadline(&mut self) {
+        self.limits.deadline = None;
+    }
+
+    /// Returns the stream, still in non-blocking mode.
+    pub(crate) fn into_inner(self) -> S {
+        self.stream
+    }
+}
+
+impl TimedStream<UnixStream> {
+    /// Connects to a Unix socket.
+    pub(crate) fn connect(socket: &Path, limits: Limits) -> io::Result<Self> {
+        let stream = UnixStream::connect(socket)?;
+        stream.set_nonblocking(true)?;
+        Ok(Self::new(stream, limits))
+    }
+
+    /// Returns the socket in blocking mode, without a deadline.
+    pub(crate) fn into_blocking(self) -> io::Result<UnixStream> {
+        let stream = self.into_inner();
+        stream.set_nonblocking(false)?;
+        Ok(stream)
+    }
+
+    /// Sends bytes, and open files together with the first of them.
+    pub(crate) fn write_with_files(
+        &mut self,
+        bytes: &[u8],
+        files: &[BorrowedFd<'_>],
+    ) -> io::Result<()> {
+        let sent = self.when_ready(PollFlags::OUT, |stream| {
+            send_with_files(stream, bytes, files)
+        })?;
+        self.write_all(bytes.get(sent..).unwrap_or_default())
+    }
+}
+
+impl<S: AsFd> TimedStream<S> {
+    /// Repeats an action until it does not have to wait. The check for a cancellation comes first,
+    /// because a stream that is faster than the use of its data never waits.
+    fn when_ready<T>(
+        &mut self,
+        event: PollFlags,
+        mut action: impl FnMut(&mut S) -> io::Result<T>,
+    ) -> io::Result<T> {
+        self.limits.check_cancellation()?;
+        loop {
+            match action(&mut self.stream) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    self.limits.wait(&self.stream, event)?;
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+impl<S: Read + AsFd> Read for TimedStream<S> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.when_ready(PollFlags::IN, |stream| stream.read(buffer))
+    }
+}
+
+impl<S: Write + AsFd> Write for TimedStream<S> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.when_ready(PollFlags::OUT, |stream| stream.write(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.when_ready(PollFlags::OUT, Write::flush)
+    }
+}
+
+/// Returns the deadline after a timeout, or `None` if the clock cannot represent it.
+pub(crate) fn deadline_after(timeout: Duration) -> Option<Instant> {
+    Instant::now().checked_add(timeout)
+}

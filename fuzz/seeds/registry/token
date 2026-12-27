@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Transfer-Encoding: chunked
+
+24
+{"token":"abc.def","expires_in":300}
+0
+

@@ -1,0 +1,26 @@
+[package]
+name = "kiln-image-formats"
+description = "Read-only access to qcow2, VHD, VHDX and VMDK disk images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Writers of images, for tests.
+writer = []
+
+[dependencies]
+kiln-units.workspace = true
+miniz_oxide = { workspace = true, features = ["with-alloc"] }
+ruzstd.workspace = true
+thiserror.workspace = true
+zerocopy.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

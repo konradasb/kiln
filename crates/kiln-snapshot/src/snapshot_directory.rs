@@ -1,0 +1,193 @@
+//! The directory of a new snapshot.
+//!
+//! A VM process cannot open files. Its client therefore creates them, with the permissions of the
+//! client.
+
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+
+/// A failure to create or write a file of a snapshot.
+#[derive(Debug, Error)]
+#[error("cannot write {}: {source}", path.display())]
+pub struct FileError {
+    /// The path of the file.
+    pub path: PathBuf,
+    /// The I/O error.
+    pub source: io::Error,
+}
+
+/// A new directory with the files of a snapshot. Dropping the value removes the directory, unless
+/// it was [kept](Self::keep).
+#[derive(Debug)]
+pub struct SnapshotDirectory {
+    /// The path of the directory.
+    path: PathBuf,
+    /// The created files, with their names.
+    files: Vec<(String, File)>,
+    /// Whether the directory is complete, and must not be removed.
+    is_kept: bool,
+}
+
+impl SnapshotDirectory {
+    /// Creates the directory with files of these names. Only the current user has access, because
+    /// guest memory can contain secrets.
+    ///
+    /// The directory entries are durable when this function returns. The syncs take a few
+    /// milliseconds. They are done here, before the snapshot is requested, so that the guest is not
+    /// paused during them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory exists already, or cannot be created.
+    pub fn create(path: &Path, names: &[String]) -> Result<Self, FileError> {
+        let made = DirBuilder::new().mode(0o700).create(path);
+        made.map_err(of_file(path))?;
+        let mut directory = Self {
+            path: path.to_owned(),
+            files: Vec::new(),
+            is_kept: false,
+        };
+        for name in names {
+            let path = path.join(name);
+            let mut options = OpenOptions::new();
+            let file = options.write(true).create_new(true).mode(0o600).open(&path);
+            let file = file.map_err(of_file(&path))?;
+            directory.files.push((name.clone(), file));
+        }
+        let parent = match path.parent() {
+            Some(parent) if parent != Path::new("") => parent,
+            _ => Path::new("."),
+        };
+        for directory in [path, parent] {
+            let synced = File::open(directory).and_then(|directory| directory.sync_all());
+            synced.map_err(of_file(directory))?;
+        }
+        Ok(directory)
+    }
+
+    /// Returns the files, in the order of the names passed to [`Self::create`].
+    pub fn files(&self) -> impl Iterator<Item = &File> {
+        self.files.iter().map(|(_, file)| file)
+    }
+
+    /// Returns the file with this name, if there is one.
+    #[must_use]
+    pub fn file(&self, name: &str) -> Option<&File> {
+        let mut files = self.files.iter();
+        files.find_map(|(known, file)| (known == name).then_some(file))
+    }
+
+    /// Returns the path of a file in the directory.
+    #[must_use]
+    pub fn path_of(&self, name: &str) -> PathBuf {
+        self.path.join(name)
+    }
+
+    /// Writes one of the files with `write`, and syncs it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no file has this name, if `write` fails, or if the sync fails.
+    pub fn write<E: From<FileError>>(
+        &self,
+        name: &str,
+        write: impl FnOnce(&File) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let failed = of_file(&self.path_of(name));
+        let Some(file) = self.file(name) else {
+            return Err(failed(io::ErrorKind::NotFound.into()).into());
+        };
+        write(file)?;
+        Ok(file.sync_all().map_err(failed)?)
+    }
+
+    /// Keeps the directory. All files must be complete and durable.
+    pub fn keep(mut self) {
+        self.is_kept = true;
+    }
+}
+
+/// Adds a file to the directory of an existing snapshot. The file appears atomically, with its
+/// complete content.
+///
+/// # Errors
+///
+/// Fails if the file cannot be created or synced, or if `write` fails.
+pub fn add_file<T, E: From<FileError>>(
+    directory: &Path,
+    name: &str,
+    write: impl FnOnce(&File) -> Result<T, E>,
+) -> Result<T, E> {
+    let path = directory.join(name);
+    let unfinished = directory.join(format!("{name}.unfinished"));
+    let mut options = OpenOptions::new();
+    let options = options.write(true).create(true).truncate(true).mode(0o600);
+    let file = options.open(&unfinished).map_err(of_file(&unfinished))?;
+    let written = write(&file).and_then(|written| {
+        let synced = file.sync_all();
+        synced.map_err(of_file(&unfinished))?;
+        fs::rename(&unfinished, &path).map_err(of_file(&path))?;
+        Ok(written)
+    });
+    written.inspect_err(|_| {
+        // A failure is harmless, because the next attempt overwrites the file.
+        let _ = fs::remove_file(&unfinished);
+    })
+}
+
+impl Drop for SnapshotDirectory {
+    fn drop(&mut self) {
+        if self.is_kept {
+            return;
+        }
+        // Remove only files that were created here. Remaining files are harmless: without a valid
+        // state file, the directory is not a valid snapshot.
+        for (name, _) in &self.files {
+            let _ = fs::remove_file(self.path.join(name));
+        }
+        let _ = fs::remove_dir(&self.path);
+    }
+}
+
+/// Returns a function that converts an I/O error to the error for this path.
+fn of_file(path: &Path) -> impl FnOnce(io::Error) -> FileError + use<> {
+    let path = path.to_owned();
+    move |source| FileError { path, source }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::{env, process};
+
+    use super::*;
+    use crate::{MEMORY_FILE, STATE_FILE};
+
+    #[test]
+    fn only_a_complete_snapshot_is_kept() {
+        let names = [STATE_FILE, MEMORY_FILE].map(str::to_owned);
+        let path = env::temp_dir().join(format!("kiln-snapshot-directory-{}", process::id()));
+        drop(SnapshotDirectory::create(&path, &names).unwrap());
+        assert!(!path.exists());
+
+        let directory = SnapshotDirectory::create(&path, &names).unwrap();
+        for mut file in directory.files() {
+            file.write_all(b"x").unwrap();
+        }
+        directory.keep();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o700);
+        assert_eq!(mode(&path.join(MEMORY_FILE)), 0o600);
+
+        // A second snapshot with the same path does not change the directory.
+        let error = SnapshotDirectory::create(&path, &names).unwrap_err();
+        assert_eq!(error.source.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(path.join(STATE_FILE)).unwrap(), b"x");
+        fs::remove_dir_all(path).unwrap();
+    }
+}

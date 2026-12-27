@@ -1,0 +1,182 @@
+//! Open files of the guest whose content the device transfers itself.
+//!
+//! The file server passes these files. Without them, each request would need a round trip to the
+//! server.
+
+use std::collections::BTreeMap;
+use std::io::{self, ErrorKind};
+use std::os::fd::OwnedFd;
+
+use kiln_file_server::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
+use kiln_memory::GuestMemory;
+use kiln_units::ByteSize;
+use kiln_virtio::{Chain, QueueError};
+
+use crate::exchange::io_buffers;
+
+/// The maximum number of files per shared directory. The descriptors count towards the limit of
+/// the VM process.
+const MAX_FILES: usize = 64;
+
+/// The maximum size of a system call for a write.
+///
+/// If a file system supports large pages, Linux 6.12 touches all remaining source pages before it
+/// copies each page. The time for a write is then quadratic in its size.
+const WRITE_PIECE: ByteSize = ByteSize::from_kib(64);
+
+/// The files, by the number of their handle in the file server.
+#[derive(Debug, Default)]
+pub(crate) struct OpenFiles(BTreeMap<u64, GrantedFile>);
+
+/// A file with the permitted transfers.
+#[derive(Debug)]
+pub(crate) struct GrantedFile {
+    /// The file.
+    pub(crate) file: OwnedFd,
+    /// The permitted transfers.
+    pub(crate) grant: FileGrant,
+}
+
+/// The way to handle a request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Route {
+    /// The device has handled the request. The reply has this size.
+    Completed(u32),
+    /// The file server handles the request.
+    Server,
+    /// The file server handles the request, and passes the file with this handle.
+    ServerWithFile(u64),
+}
+
+impl OpenFiles {
+    /// Adds a file. If there are too many, the one that the guest opened first is closed.
+    pub(crate) fn add(&mut self, handle: u64, file: GrantedFile) {
+        self.0.insert(handle, file);
+        if self.0.len() > MAX_FILES {
+            self.0.pop_first();
+        }
+    }
+
+    /// Closes all files.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Handles a request if it transfers content of one of the files. Closes the files that the
+    /// request closes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a buffer is not in RAM.
+    pub(crate) fn handle(
+        &mut self,
+        memory: &GuestMemory,
+        chain: &Chain,
+    ) -> Result<Route, QueueError> {
+        let transfer = match file_use(memory, chain)? {
+            FileUse::Transfer(transfer) => transfer,
+            FileUse::Release(handle) => {
+                self.0.remove(&handle);
+                return Ok(Route::Server);
+            }
+            FileUse::ReleaseAll => {
+                self.clear();
+                return Ok(Route::Server);
+            }
+            FileUse::None => return Ok(Route::Server),
+        };
+        let Some(file) = self.0.get(&transfer.handle) else {
+            return Ok(Route::ServerWithFile(transfer.handle));
+        };
+        if !file.grant.includes(transfer.direction) || !has_room(&transfer, chain) {
+            return Ok(Route::Server);
+        }
+        let result = execute(&transfer, &file.file, memory, chain)?;
+        let reply = transfer.reply(&result);
+        let mut buffers = chain.writable();
+        for part in [reply.header(), reply.payload()] {
+            buffers.write(memory, part)?;
+        }
+        Ok(Route::Completed(reply.size()))
+    }
+}
+
+/// Returns the effect of a request on the open files.
+fn file_use(memory: &GuestMemory, chain: &Chain) -> Result<FileUse, QueueError> {
+    let mut start = [0; FileUse::EXAMINED_SIZE];
+    let mut request = chain.readable();
+    let size = request.size().min(ByteSize::from_usize(start.len()));
+    let (examined, _) = start.split_at_mut(size.as_usize());
+    request.take(size)?.read_bytes(memory, examined)?;
+    Ok(FileUse::of(&start))
+}
+
+/// Returns whether the buffers contain the complete request, and have room for the headers of its
+/// reply. Otherwise, the file server determines the error.
+fn has_room(transfer: &FileTransfer, chain: &Chain) -> bool {
+    let needed = match transfer.direction {
+        Direction::Read => ByteSize::ZERO,
+        Direction::Write => ByteSize::from_bytes(transfer.size.into()),
+    };
+    let headers = ByteSize::from_usize(FileUse::EXAMINED_SIZE);
+    let content = chain.readable().size().checked_sub(headers);
+    content.is_some_and(|content| content >= needed)
+        && chain.writable().size() >= ByteSize::from_usize(FileReply::MAX_HEADERS_SIZE)
+}
+
+/// Transfers the content. The outer error is a violation of the virtio protocol, and the inner one
+/// is the result of the system calls.
+fn execute(
+    transfer: &FileTransfer,
+    file: &OwnedFd,
+    memory: &GuestMemory,
+    chain: &Chain,
+) -> Result<io::Result<u32>, QueueError> {
+    let (mut content, headers) = match transfer.direction {
+        Direction::Read => (chain.writable(), FileReply::HEADER_SIZE),
+        Direction::Write => (chain.readable(), FileUse::EXAMINED_SIZE),
+    };
+    content.take(ByteSize::from_usize(headers))?;
+    let size = ByteSize::from_bytes(transfer.size.into()).min(content.size());
+    let mut content = content.take(size)?;
+    if transfer.direction == Direction::Read {
+        let mut buffers = io_buffers(memory, content, 0)?;
+        let result = retry(|| buffers.read_from_position(file, transfer.offset));
+        return Ok(result.and_then(count_of));
+    }
+    let mut written = 0_usize;
+    while content.size() > ByteSize::ZERO {
+        let piece = content.take(content.size().min(WRITE_PIECE))?;
+        let buffers = io_buffers(memory, piece, 0)?;
+        let position = transfer
+            .offset
+            .saturating_add(ByteSize::from_usize(written).as_u64());
+        match retry(|| buffers.write_to_position(file, position)) {
+            Ok(count) => {
+                written = written.saturating_add(count.as_usize());
+                if count < piece.size() {
+                    break;
+                }
+            }
+            Err(error) if written == 0 => return Ok(Err(error)),
+            // The guest repeats the rest, and then receives the error.
+            Err(_) => break,
+        }
+    }
+    Ok(count_of(ByteSize::from_usize(written)))
+}
+
+/// Repeats a system call as long as signals interrupt it.
+fn retry(mut call: impl FnMut() -> io::Result<ByteSize>) -> io::Result<ByteSize> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            result => return result,
+        }
+    }
+}
+
+/// Returns the number of transferred bytes as in a reply.
+fn count_of(size: ByteSize) -> io::Result<u32> {
+    u32::try_from(size.as_u64()).map_err(io::Error::other)
+}

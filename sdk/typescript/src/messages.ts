@@ -1,0 +1,151 @@
+/** The messages of the agent in a guest. `docs/guest-agent.md` in Kiln's repository defines them. */
+
+import type { Socket } from "node:net";
+
+import { messageOf } from "./connection.js";
+import {
+  AgentError,
+  GuestConnectionResetError,
+  GuestFileNotFoundError,
+  GuestPermissionError,
+  type KilnError,
+  PortClosedError,
+} from "./errors.js";
+
+/** The maximum size of the content of a message, in bytes. */
+export const MAX_CONTENT_SIZE = 64 << 10;
+
+const HEADER_SIZE = 5;
+
+/** The kinds of messages. */
+export const MessageKind = {
+  Request: 1,
+  Control: 2,
+  Entry: 3,
+  Input: 4,
+  Output: 5,
+  ErrorOutput: 6,
+  Ended: 7,
+  Refused: 8,
+  Connected: 9,
+} as const;
+
+/** A message of the guest. Its kind can be any number. */
+export interface Message {
+  kind: number;
+  content: Buffer;
+}
+
+/** A connection to the agent. */
+export class AgentConnection {
+  readonly #socket: Socket;
+  #error: Error | undefined;
+  #wake: () => void = () => {};
+
+  /** Takes over a connection to the port of the agent. */
+  constructor(socket: Socket) {
+    this.#socket = socket;
+    socket.on("error", (error) => {
+      this.#error = error;
+    });
+    // These stay for good. A new listener would be called at once for bytes that are too few.
+    for (const event of ["readable", "end", "close"]) {
+      socket.on(event, () => this.#wake());
+    }
+  }
+
+  /** Ends the connection. The agent then ends the command, if one runs. */
+  close(reason?: Error): void {
+    this.#socket.destroy(reason);
+  }
+
+  /** Sends a message, and waits while the connection is full. */
+  async send(kind: number, content: Uint8Array | object): Promise<void> {
+    const bytes =
+      content instanceof Uint8Array ? content : Buffer.from(JSON.stringify(content), "utf8");
+    if (bytes.length > MAX_CONTENT_SIZE) {
+      throw new RangeError(`a message with ${bytes.length} bytes is too large`);
+    }
+    const header = Buffer.alloc(HEADER_SIZE);
+    header.writeUInt8(kind, 0);
+    header.writeUInt32LE(bytes.length, 1);
+    await new Promise<void>((resolve, reject) => {
+      const message = Buffer.concat([header, bytes]);
+      this.#socket.write(message, (error) => (error ? reject(this.#ended(error)) : resolve()));
+    });
+  }
+
+  /** Receives the next message. */
+  async receive(): Promise<Message> {
+    const header = await this.#receiveExactly(HEADER_SIZE);
+    const size = header.readUInt32LE(1);
+    if (size > MAX_CONTENT_SIZE) {
+      throw new AgentError(`the message size of ${size} bytes exceeds the limit`);
+    }
+    const content = size === 0 ? Buffer.alloc(0) : await this.#receiveExactly(size);
+    return { kind: header.readUInt8(0), content };
+  }
+
+  async #receiveExactly(size: number): Promise<Buffer> {
+    while (true) {
+      const content: Buffer | null = this.#socket.read(size);
+      if (content?.length === size) {
+        return content;
+      }
+      // At its end the socket returns the rest, which is too short.
+      if (content !== null || this.#socket.readableEnded || this.#socket.destroyed) {
+        throw this.#ended(this.#error);
+      }
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve;
+      });
+    }
+  }
+
+  #ended(cause: Error | undefined): KilnError {
+    const reason = cause === undefined ? "" : `: ${messageOf(cause)}`;
+    return new AgentError(`the connection to the agent ended early${reason}`, { cause });
+  }
+}
+
+/** Reads the JSON object in a message. */
+export function readObject(content: Buffer): Record<string, unknown> {
+  let object: unknown;
+  try {
+    object = JSON.parse(content.toString("utf8"));
+  } catch (error) {
+    throw new AgentError(`invalid message from the guest agent: ${messageOf(error)}`, {
+      cause: error,
+    });
+  }
+  if (typeof object !== "object" || object === null || Array.isArray(object)) {
+    throw new AgentError("invalid message from the guest agent");
+  }
+  return object as Record<string, unknown>;
+}
+
+/** Returns the reason in a refusal, or undefined for any other message. */
+export function refusalReason({ kind, content }: Message): unknown {
+  return kind === MessageKind.Refused ? readObject(content).reason : undefined;
+}
+
+/** Returns the error for a message that ends the conversation. */
+export function refusal({ kind, content }: Message): KilnError {
+  if (kind !== MessageKind.Refused) {
+    return new AgentError(`unexpected message of kind ${kind} from the guest agent`);
+  }
+  const { reason, message } = readObject(content);
+  const text = `the guest agent refused the request: ${message}`;
+  switch (reason) {
+    case "not-found":
+      return new GuestFileNotFoundError(text);
+    case "not-permitted":
+      return new GuestPermissionError(text);
+    case "port-closed":
+      return new PortClosedError(text);
+    case "connection-reset":
+      return new GuestConnectionResetError(text);
+    default:
+      return new AgentError(text);
+  }
+}

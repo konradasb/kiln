@@ -1,0 +1,191 @@
+//! The block device.
+
+use std::fs;
+use std::sync::Arc;
+
+use arbitrary::{Arbitrary, Unstructured};
+use kiln_block::{Block, Disk, IoMethod, WhenNew};
+use kiln_event_loop::Worker;
+use kiln_image::ImageAccess;
+use kiln_rate_limit::RateLimits;
+use kiln_units::ByteSize;
+
+use crate::device_session::{self, Request, any_request};
+use crate::directory::Directory;
+
+/// The size of the disk image. Its last sector is incomplete.
+const SIZE: usize = 64 * 512 + 100;
+
+/// The number of complete sectors.
+const SECTOR_COUNT: u64 = 64;
+
+/// The value of every byte in the image.
+const CONTENT: u8 = 0xd5;
+
+/// A valid or almost valid request to a disk.
+#[derive(Arbitrary, Debug)]
+enum DiskRequest {
+    /// A read.
+    Read(Sectors),
+    /// A write.
+    Write(Sectors),
+    /// A discard or write-zeroes request.
+    Clear {
+        /// The sectors.
+        sectors: Sectors,
+        /// Whether the request is a write-zeroes request.
+        has_zeros: bool,
+        /// The flags. The only valid flag is 1.
+        flags: u8,
+    },
+    /// Any other request.
+    Other {
+        /// The request type.
+        kind: u8,
+        /// The size of the device-writable buffer.
+        room: u8,
+    },
+}
+
+/// A range of sectors. It can exceed the disk.
+#[derive(Arbitrary, Debug)]
+struct Sectors {
+    /// The position of the range.
+    place: Place,
+    /// The number of sectors.
+    count: u8,
+    /// The number of excess bytes, which makes the length invalid unless zero.
+    extra: Option<u8>,
+}
+
+/// The position of a range of sectors.
+#[derive(Arbitrary, Debug)]
+enum Place {
+    /// The range begins at this sector.
+    From(u8),
+    /// The range ends this many sectors after the end of the disk.
+    PastEnd(u8),
+    /// The range begins this many sectors before the maximum sector number.
+    BeforeOverflow(u8),
+}
+
+impl Sectors {
+    /// Returns the first sector and the length in bytes.
+    fn range(&self) -> (u64, u32) {
+        let count = self.count % 80;
+        let first = match self.place {
+            Place::From(first) => first.into(),
+            Place::PastEnd(distance) => {
+                let end = SECTOR_COUNT + u64::from(distance % 32);
+                end.saturating_sub(count.into())
+            }
+            Place::BeforeOverflow(distance) => u64::MAX - u64::from(distance),
+        };
+        let size = u32::from(count) * 512 + self.extra.map_or(0, u32::from);
+        (first, size)
+    }
+}
+
+/// Creates a request to a disk.
+fn disk_request(bytes: &mut Unstructured<'_>) -> arbitrary::Result<Request> {
+    if bytes.ratio(1, 8)? {
+        return any_request(bytes);
+    }
+    let (kind, sector, data_size, room) = match DiskRequest::arbitrary(bytes)? {
+        DiskRequest::Read(sectors) => {
+            let (first, size) = sectors.range();
+            (0, first, 0, size + 1)
+        }
+        DiskRequest::Write(sectors) => {
+            let (first, size) = sectors.range();
+            (1, first, size, 1)
+        }
+        DiskRequest::Clear {
+            sectors,
+            has_zeros,
+            flags,
+        } => {
+            let (first, size) = sectors.range();
+            let kind: u32 = if has_zeros { 13 } else { 11 };
+            let mut content = [kind.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat();
+            content.extend(first.to_le_bytes());
+            // The number of excess bytes makes the sector count exceed the maximum.
+            let count = (size / 512) | ((size % 512) << 18);
+            content.extend(count.to_le_bytes());
+            content.extend(u32::from(flags % 3).to_le_bytes());
+            return Ok(Request { content, room: 1 });
+        }
+        DiskRequest::Other { kind, room } => (kind, 0, 0, room.into()),
+    };
+    let mut content = Vec::new();
+    content.extend(u32::from(kind).to_le_bytes());
+    content.extend([0; 4]);
+    content.extend(sector.to_le_bytes());
+    content.resize(content.len() + usize::try_from(data_size).unwrap(), 0x11);
+    Ok(Request { content, room })
+}
+
+/// The writable file of a disk.
+#[derive(Arbitrary, Clone, Copy, Debug, Eq, PartialEq)]
+enum Writable {
+    /// None: the disk is read-only.
+    Nothing,
+    /// The image.
+    Disk,
+    /// The overlay.
+    Overlay,
+}
+
+/// Runs arbitrary driver actions on a disk. A read-only image or an image under an overlay never
+/// changes. The size of an image and the bytes after its last complete sector never change either.
+/// The overlay remains valid.
+pub fn block(data: &[u8]) {
+    let input = &mut Unstructured::new(data);
+    let Ok(writable) = Writable::arbitrary(input) else {
+        return;
+    };
+    let Ok((has_several_queues, method)) = <(bool, u8)>::arbitrary(input) else {
+        return;
+    };
+    let method = match method % 3 {
+        0 => IoMethod::IoUring,
+        1 => IoMethod::SynchronousWrites,
+        _ => IoMethod::Synchronous,
+    };
+    let directory = Directory::new();
+    let image = directory.path("disk");
+    fs::write(&image, vec![CONTENT; SIZE]).unwrap();
+    let access = match writable {
+        Writable::Disk => ImageAccess::ReadWrite,
+        Writable::Nothing | Writable::Overlay => ImageAccess::ReadOnly,
+    };
+    let overlay = directory.path("overlay");
+    // The disk is larger than its image.
+    let overlaid_size = ByteSize::from_bytes((SECTOR_COUNT + 16) * 512);
+    let open = |when_new| {
+        let disk = Disk::open(&image, access, "fuzz").unwrap();
+        match writable {
+            Writable::Overlay => {
+                let disk = disk.with_min_size(overlaid_size).unwrap();
+                disk.with_overlay(&overlay, &[], when_new).unwrap()
+            }
+            Writable::Nothing | Writable::Disk => disk,
+        }
+    };
+    let disk = open(WhenNew::Create);
+    let worker = Arc::new(Worker::stepped().unwrap());
+    // One worker serves all queues, so that the order of their operations is reproducible.
+    let queues = vec![Arc::clone(&worker); if has_several_queues { 3 } else { 1 }];
+    let device = Block::new(queues, disk, method, RateLimits::default()).unwrap();
+    device_session::run(device, &worker, &mut (), disk_request, input);
+
+    let content = fs::read(&image).unwrap();
+    assert_eq!(content.len(), SIZE);
+    let changed = match writable {
+        Writable::Disk => SIZE - 100,
+        Writable::Nothing | Writable::Overlay => 0,
+    };
+    let unchanged = &content[changed..];
+    assert!(unchanged.iter().all(|byte| *byte == CONTENT));
+    open(WhenNew::Refuse);
+}

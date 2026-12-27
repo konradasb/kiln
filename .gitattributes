@@ -1,0 +1,2 @@
+# What releases of Kiln wrote. Nothing may change in it, not even the ends of lines.
+/crates/kiln-vmm/tests/snapshots/*/** binary

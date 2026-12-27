@@ -1,0 +1,345 @@
+//! Tests with a server in the same thread and a worker without a thread.
+
+use std::fs::File;
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::{env, fs, process, thread};
+
+use kiln_disk_protocol::{Client, DiskServer, KilnMessage, Part, ServerMessage};
+use kiln_event_loop::Step;
+use rustix::fs::{MemfdFlags, memfd_create};
+use vmm_sys_util::eventfd::EFD_NONBLOCK;
+
+use super::*;
+
+const PIECE: u64 = 4096;
+const COUNT: u64 = 8;
+const LONG: Duration = Duration::from_secs(60);
+
+/// A server, its cache file, and an image whose connection a stepped worker maintains.
+struct Lab {
+    path: PathBuf,
+    server: DiskServer,
+    cache: File,
+    client: Client,
+    worker: Arc<Worker>,
+    image: ServedImage,
+    stops: Receiver<ServerError>,
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn pieces() -> Pieces {
+    Pieces::new(COUNT * PIECE, PIECE).unwrap()
+}
+
+fn cache_file(size: u64) -> File {
+    let file = File::from(memfd_create("cache", MemfdFlags::CLOEXEC).unwrap());
+    file.set_len(size).unwrap();
+    file
+}
+
+fn socket_path() -> PathBuf {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    let number = LAST.fetch_add(1, Ordering::Relaxed);
+    env::temp_dir().join(format!("kiln-served-image-{}-{number}", process::id()))
+}
+
+fn part(numbers: Range<u64>) -> Part {
+    pieces().part(&numbers)
+}
+
+fn event() -> Arc<EventFd> {
+    Arc::new(EventFd::new(EFD_NONBLOCK).unwrap())
+}
+
+impl Lab {
+    fn new(timeout: Duration, on_timeout: OnTimeout) -> Self {
+        let path = socket_path();
+        let server = DiskServer::listen(&path).unwrap();
+        let cache = cache_file(COUNT * PIECE);
+        let settings = ServerSettings {
+            socket: path.clone(),
+            image: "debian".to_owned(),
+            timeout,
+            on_timeout,
+        };
+        let connecting = thread::spawn(move || ServedImage::connect(settings).unwrap().0);
+        let mut client = server.accept().unwrap();
+        assert_eq!(client.greet(pieces(), &cache).unwrap(), "debian");
+        let image = connecting.join().unwrap();
+        let worker = Arc::new(Worker::stepped().unwrap());
+        let (sender, stops) = channel();
+        let stop_vm = Box::new(move |error| sender.send(error).unwrap());
+        image.start_stepped(Arc::clone(&worker), stop_vm).unwrap();
+        Self {
+            path,
+            server,
+            cache,
+            client,
+            worker,
+            image,
+            stops,
+        }
+    }
+
+    /// Runs the task until it has no more work.
+    fn run(&self) {
+        while self.worker.step(Duration::ZERO) == Step::Busy {}
+    }
+
+    /// Registers a read of these pieces, and runs the task.
+    fn want(&self, numbers: Range<u64>, event: &Arc<EventFd>) -> Arc<Want> {
+        let want = self.image.want(&pieces().positions(&numbers), event);
+        self.run();
+        want
+    }
+
+    fn say(&mut self, message: &ServerMessage) {
+        self.client.send(message, None).unwrap();
+        self.run();
+    }
+
+    fn unavailable(&mut self, numbers: Range<u64>) {
+        let Part { position, size } = part(numbers);
+        self.say(&ServerMessage::Unavailable {
+            position,
+            size,
+            message: "gone".to_owned(),
+        });
+    }
+
+    /// Returns the range that Kiln wants next.
+    fn wanted(&mut self) -> Part {
+        match self.client.receive().unwrap() {
+            Some(KilnMessage::Want(part)) => part,
+            other => unreachable!("{other:?}"),
+        }
+    }
+
+    /// Closes the connection of the server.
+    fn disconnect(&mut self) {
+        let unused = File::open("/dev/null").unwrap();
+        self.client = Client::from(OwnedFd::from(unused));
+    }
+
+    /// Accepts the next connection of the task, and offers this file.
+    fn accept_again(&mut self, cache: &File) {
+        thread::scope(|scope| {
+            let accepted = scope.spawn(|| self.server.accept().unwrap());
+            while !accepted.is_finished() {
+                self.worker.step(Duration::from_millis(10));
+            }
+            self.client = accepted.join().unwrap();
+        });
+        self.client.greet(pieces(), cache).unwrap();
+        self.run();
+    }
+}
+
+#[test]
+fn a_read_waits_until_its_pieces_are_ready() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    lab.say(&ServerMessage::Ready(part(0..2)));
+    assert!(lab.image.is_ready(&(0..2 * PIECE)));
+    assert!(!lab.image.is_ready(&(2 * PIECE - 512..2 * PIECE + 512)));
+    let event = event();
+    let want = lab.want(1..4, &event);
+    assert_eq!(lab.wanted(), part(2..4));
+    lab.say(&ServerMessage::Ready(part(2..3)));
+    assert_eq!(want.outcome(), None);
+    assert!(event.read().is_err());
+    lab.say(&ServerMessage::Ready(part(3..4)));
+    assert_eq!(want.outcome(), Some(Outcome::Ready));
+    assert_eq!(event.read().unwrap(), 1);
+}
+
+#[test]
+fn a_piece_is_requested_once_per_connection() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    let event = event();
+    let first = lab.want(0..2, &event);
+    let second = lab.want(1..3, &event);
+    let third = lab.want(0..1, &event);
+    let last = lab.want(7..8, &event);
+    let wanted = [lab.wanted(), lab.wanted(), lab.wanted()];
+    assert_eq!(wanted, [part(0..2), part(2..3), part(7..8)]);
+    lab.say(&ServerMessage::Ready(part(0..3)));
+    for want in [first, second, third] {
+        assert_eq!(want.outcome(), Some(Outcome::Ready));
+    }
+    assert_eq!(last.outcome(), None);
+}
+
+#[test]
+fn an_unavailable_piece_fails_only_the_reads_that_need_it() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    let event = event();
+    let (affected, other) = (lab.want(2..4, &event), lab.want(5..6, &event));
+    lab.unavailable(3..5);
+    assert_eq!(affected.outcome(), Some(Outcome::Failed));
+    assert_eq!(other.outcome(), None);
+    assert_eq!([lab.wanted(), lab.wanted()], [part(2..4), part(5..6)]);
+    // Another read requests the piece again. A ready piece stays ready.
+    let again = lab.want(3..4, &event);
+    assert_eq!(lab.wanted(), part(3..4));
+    lab.say(&ServerMessage::Ready(part(3..4)));
+    lab.unavailable(3..4);
+    assert_eq!(again.outcome(), Some(Outcome::Ready));
+    assert!(lab.image.is_ready(&(3 * PIECE..4 * PIECE)));
+}
+
+#[test]
+fn a_restarted_server_receives_the_open_requests_again() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    let event = event();
+    lab.say(&ServerMessage::Ready(part(0..1)));
+    let want = lab.want(4..6, &event);
+    assert_eq!(lab.wanted(), part(4..6));
+    let cache = lab.cache.try_clone().unwrap();
+    // The new server uses another file, so Kiln leaves it.
+    lab.disconnect();
+    lab.accept_again(&cache_file(COUNT * PIECE));
+    let answer = lab.client.receive().unwrap();
+    assert!(matches!(answer, Some(KilnMessage::Failed(_))), "{answer:?}");
+    lab.accept_again(&cache);
+    assert_eq!(lab.wanted(), part(4..6));
+    assert!(lab.image.is_ready(&(0..PIECE)));
+    lab.say(&ServerMessage::Ready(part(4..6)));
+    assert_eq!(want.outcome(), Some(Outcome::Ready));
+}
+
+#[test]
+fn a_violation_ends_the_connection_but_not_the_reads() {
+    let wrong = |position, size| ServerMessage::Ready(Part { position, size });
+    for message in [
+        wrong(1, PIECE),
+        wrong(0, COUNT * PIECE + PIECE),
+        wrong(0, 0),
+        ServerMessage::Welcome {
+            version: 1,
+            disk_bytes: COUNT * PIECE,
+            piece_bytes: PIECE,
+        },
+    ] {
+        let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+        let want = lab.want(0..1, &event());
+        assert_eq!(lab.wanted(), part(0..1));
+        lab.say(&message);
+        let answer = lab.client.receive().unwrap();
+        assert!(matches!(answer, Some(KilnMessage::Failed(_))), "{answer:?}");
+        assert!(lab.client.receive().unwrap().is_none());
+        let cache = lab.cache.try_clone().unwrap();
+        lab.accept_again(&cache);
+        assert_eq!(lab.wanted(), part(0..1));
+        assert_eq!(want.outcome(), None);
+    }
+}
+
+#[test]
+fn a_late_read_fails_or_stops_the_vm() {
+    const SHORT: Duration = Duration::from_millis(50);
+    let lab = Lab::new(SHORT, OnTimeout::FailRead);
+    let own = event();
+    let want = lab.want(0..1, &own);
+    assert_eq!(want.outcome(), None);
+    while want.outcome().is_none() {
+        lab.worker.step(Duration::from_millis(10));
+    }
+    assert_eq!(want.outcome(), Some(Outcome::Failed));
+    assert!(want.since.elapsed() >= SHORT);
+    assert!(lab.stops.try_recv().is_err());
+
+    let lab = Lab::new(SHORT, OnTimeout::StopVm);
+    let want = lab.want(6..8, &own);
+    let error = loop {
+        lab.worker.step(Duration::from_millis(10));
+        if let Ok(error) = lab.stops.try_recv() {
+            break error.to_string();
+        }
+    };
+    lab.worker.step(2 * SHORT);
+    assert!(lab.stops.try_recv().is_err());
+    assert_eq!(want.outcome(), None);
+    assert!(error.contains("8KiB at position 24576"), "{error}");
+}
+
+#[test]
+fn a_shared_image_has_the_ready_pieces_and_its_own_connection() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    lab.say(&ServerMessage::Ready(part(0..1)));
+    let child = lab.image.share();
+    lab.say(&ServerMessage::Ready(part(1..2)));
+    assert!(child.is_ready(&(0..PIECE)));
+    assert!(!child.is_ready(&(PIECE..2 * PIECE)));
+    let own = event();
+    // The read precedes the start of the connection.
+    let want = child.want(&(PIECE..2 * PIECE), &own);
+    lab.image = child;
+    let stop_vm = Box::new(|error| unreachable!("{error}"));
+    lab.image
+        .start_stepped(Arc::clone(&lab.worker), stop_vm)
+        .unwrap();
+    let cache = lab.cache.try_clone().unwrap();
+    lab.accept_again(&cache);
+    assert_eq!(lab.wanted(), part(1..2));
+    lab.say(&ServerMessage::Ready(part(1..2)));
+    assert_eq!(want.outcome(), Some(Outcome::Ready));
+}
+
+#[test]
+fn a_complete_image_needs_no_server() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    lab.say(&ServerMessage::Ready(part(0..COUNT)));
+    fs::remove_file(&lab.path).unwrap();
+    lab.disconnect();
+    assert_eq!(lab.worker.step(Duration::from_millis(250)), Step::Busy);
+    lab.run();
+    // There is no attempt to connect.
+    assert_eq!(lab.worker.step(Duration::from_millis(250)), Step::Idle);
+    assert!(lab.image.is_ready(&(0..COUNT * PIECE)));
+}
+
+#[test]
+fn an_unusable_offer_is_refused() {
+    let welcome = |version, disk_bytes, piece_bytes| ServerMessage::Welcome {
+        version,
+        disk_bytes,
+        piece_bytes,
+    };
+    let size = COUNT * PIECE;
+    let failed = kiln_disk_protocol::Failure {
+        message: "no such image".to_owned(),
+    };
+    for (message, file, reason) in [
+        (welcome(2, size, PIECE), true, "version"),
+        (welcome(1, size, PIECE), false, "without a file"),
+        (welcome(1, size, 1000), true, "power of two"),
+        (welcome(1, 2 * size, PIECE), true, "has a size of 32KiB"),
+        (ServerMessage::Ready(part(0..1)), false, "not `welcome`"),
+        (ServerMessage::Failed(failed), false, "no such image"),
+    ] {
+        let path = socket_path();
+        let server = DiskServer::listen(&path).unwrap();
+        let settings = ServerSettings {
+            socket: path.clone(),
+            image: String::new(),
+            timeout: LONG,
+            on_timeout: OnTimeout::FailRead,
+        };
+        let connecting = thread::spawn(move || ServedImage::connect(settings).unwrap_err());
+        let mut client = server.accept().unwrap();
+        client.receive().unwrap();
+        let cache = file.then(|| cache_file(size));
+        client.send(&message, cache.as_ref()).unwrap();
+        let error = connecting.join().unwrap().to_string();
+        assert!(error.contains(reason), "{error}");
+        fs::remove_file(path).unwrap();
+    }
+}

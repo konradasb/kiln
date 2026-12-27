@@ -1,0 +1,198 @@
+# kiln-confinement
+
+Seccomp filters and Landlock rules for each kind of thread.
+
+**Used by** `kiln-vmm`, `kiln-event-loop`, `kiln-file-server`, `kiln-trace-exporter`,
+`kiln-image-store`, `kiln-command-line` · **Linux only** · **No `unsafe`**
+
+## The problem
+
+The guest is untrusted, and the code that parses its requests can have bugs. A guest that exploits
+such a bug executes its own code in a thread of the VMM. The Linux kernel then offers this code more
+than 350 system calls: to open files, start programs, connect to other hosts, or exploit a bug in
+the kernel itself.
+
+A thread of a VMM needs few of them, and the kernel can deny the rest:
+
+| Thread | Task | Allowed system calls |
+|---|---|---:|
+| `Vcpu` | runs the guest and emulates device registers | 29 |
+| `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 31 |
+| `Pager` | loads the memory of a restored guest | 30 |
+| `Worker` | processes the queues of devices | 44 |
+| `Loader` | loads boot images, writes snapshots | 47 |
+| `Control` | handles events, serves the API | 44 |
+| `ForkingControl` | the same, for a VM that can fork | 87 |
+| `Gateway` | forwards remote API connections; no guest in the process | 34 |
+| `FileServer` | serves a shared directory in a separate process | 60 |
+| `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
+| `ImageConverter` | converts a container image to a disk; no guest in the process | 32 |
+| `ImageDownloader` | downloads a container image; no guest in the process | 49 |
+
+The numbers are for x86-64. On aarch64, Linux lacks some old system calls, such as `fork` and
+`unlink`, and KVM has other requests for the vCPU state. For `ioctl`, `mmap`, `socket` and some
+other system calls, only certain arguments are allowed.
+
+The protection costs little. Linux needs about 0.17 ms to install a filter (Intel Pentium J5040,
+Linux 6.12, with the function tracer), and the threads of a VM install theirs in parallel. A filter
+is a binary search for the number of the system call, which halves the time compared with a list
+([0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md)). An access to an I/O port
+that Kiln emulates took 3.37 µs instead of 3.12 µs without a filter (medians of 15 interleaved runs
+on the same processor, measured with such a list). Most device accesses, such as doorbells, are
+handled in the kernel and are not affected.
+
+## Background: seccomp and Landlock
+
+**seccomp.** A thread can install a filter, a small program that the kernel runs at the start of
+each system call. The filter sees the number of the system call and its arguments, and decides
+whether the call proceeds, fails, or kills the process. Nobody can remove a filter, and threads and
+programs started later inherit it.
+
+**The limit of a filter** is that it sees arguments as numbers. For `unlink("/a/b")`, it sees only
+the address of the path. The path itself can change after the check, so no filter can examine it.
+
+**Landlock** closes this gap. A thread gives up its access to files except in certain directories.
+The kernel checks this where it resolves the path. Newer versions of Landlock cover TCP ports and
+abstract Unix sockets too. Like seccomp, Landlock needs no privileges and cannot be undone.
+
+**Open files are not affected** by either mechanism. A confined thread can continue to use a disk
+image that was opened before.
+
+## How it works
+
+Kiln opens everything that a VM needs before the guest runs: disks, tap devices, sockets, KVM. Then
+each thread confines itself, before it processes any input from the guest:
+
+```mermaid
+sequenceDiagram
+    participant P as VM process
+    participant T as new thread
+    participant K as kernel
+    P->>P: open disks, tap devices and KVM
+    P->>P: Confinement::new(kind)
+    P->>T: start
+    T->>K: apply the Landlock rules
+    T->>K: install the seccomp filter
+    Note over T: from here on, the thread serves the guest
+    T->>K: openat("/etc/shadow")
+    K-->>P: SIGSYS kills the process
+```
+
+**No thread can do any of the following**, except for the special kinds below:
+
+- open a file, or start a program;
+- start a thread or a process;
+- map executable memory, or make memory executable;
+- use IP sockets;
+- create an `io_uring`. The kernel does not run the filter for requests in a ring. Kiln creates the
+  ring of a disk in advance and restricts it to reading, writing and flushing that disk.
+
+**A violation kills the whole process.** An error code instead would leave a compromised thread
+running, and would hide mistakes in the rules.
+
+**The Landlock rules deny every path.** The only exception is the control thread. It may remove
+files from the directories that contain the VM's sockets, and the runtime directory of the VM.
+
+**The rules cannot be disabled.** There is no option for it, so all tests run with the rules.
+
+**Seven special kinds** need more:
+
+- **`HotplugControl`.** The control thread of a VM with `lifecycle.hotplug` creates the devices that
+  a client adds. It may therefore start threads and create rings, and it has the permissions of a
+  worker, because a new worker inherits its filter. The requests of VFIO that configure a PCI
+  device of the host are allowed too, but apply only to files that a client has passed. The thread
+  can still open no file, not even through a ring, because Landlock applies there too.
+- **`ForkingControl`.** A forked process inherits the filter of the thread that called `fork`, and a
+  filter can only become narrower. This thread is therefore allowed everything that the threads of
+  the forked VM need, including the creation of threads and rings. The spec must request this with
+  `lifecycle.forkable`. This thread cannot open files either.
+- **`DeviceClient`.** The thread of a [vhost-user device](../kiln-vhost-user/README.md), a [shared
+  directory](../kiln-shared-directory/README.md) or a [disk server](../kiln-served-image/README.md)
+  is a worker that also passes or receives files over Unix sockets. All except the shared directory
+  reconnect if the other process restarts.
+- **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
+  shared directory, and it has no access to guest memory.
+- **`TraceExporter`.** This process receives spans from the VM process and connects to a collector
+  ([tracing](../../docs/tracing.md)). The filter allows only stream sockets, and Landlock only the
+  TCP port of the collector.
+- **`ImageConverter`.** This process decompresses the layers of an untrusted image in several
+  threads, so it may start threads.
+- **`ImageDownloader`.** This process connects to registries and storage services, whose addresses
+  and ports it learns only from their responses. It may therefore connect to any TCP port. The C
+  library resolves names with UDP sockets and two files. The filter allows opening files for reading
+  only, and Landlock allows only `/etc/hosts` and `/etc/resolv.conf`.
+
+**One C library.** `malloc`, `pthread_create` and other library functions issue system calls that
+differ between C libraries. The rules match musl, and the crate does not compile for any other.
+
+## How it fails
+
+- **A thread needs a system call that the rules omit,** because of a bug in the rules. The kernel
+  kills the VM process. `journalctl -k | grep type=1326` shows the number of the system call and the
+  name of the thread.
+- **The host lacks Landlock,** or supports only an older version. The VM runs with the seccomp
+  filter and the supported part of the rules. `kiln doctor` reports this.
+- **The host rejects the filter.** The VM is not created.
+
+## Compared with Firecracker and Cloud Hypervisor
+
+This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervisor 55.0 on x86-64.
+
+| | Kiln | Firecracker | Cloud Hypervisor |
+|---|---|---|---|
+| Filter for each kind of thread | yes | yes | yes |
+| System calls of a vCPU thread | 29 | 29 | 45 |
+| vCPU thread may open files | no | `open` | `open`, `openat` |
+| System calls of the main or API thread | 44; 64 with hotplug; 87 if the VM can fork | 60 | 106 |
+| That thread may open files | no | yes | yes |
+| Device threads may create an `io_uring` | no | yes | no |
+| Landlock | always | no | optional; paths are configured by the user |
+| Violation | the kernel kills the process | `SIGSYS` handler, then exit | `SIGSYS` handler, then exit |
+| Option to disable the filters | no | `--no-seccomp` | `--seccomp false` |
+
+**Why the others allow more.** Firecracker and Cloud Hypervisor open files in the VMM process, for
+example when a client adds a disk to a running VM. A client of Kiln opens such a file itself and
+passes the descriptor over the API socket. The numbers for system calls count names, and do not
+reflect the conditions on arguments that all three use.
+
+## Code map
+
+| File | Contents |
+|---|---|
+| `lib.rs` | `ThreadKind`, and `Confinement` with both mechanisms |
+| `system_calls.rs` | the seccomp rules of each kind of thread |
+| `system_calls/program.rs` | the filter program for a set of rules |
+| `system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
+| `system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
+| `paths.rs` | the Landlock rules |
+
+The threads apply the rules where they start: `kiln-vmm` for vCPUs, loader and pager,
+`kiln-event-loop` for workers, `kiln-command-line` for the control thread and the gateway,
+`kiln-file-server`, `kiln-trace-exporter` and `kiln-image-store`.
+
+**To change a rule,** add the system call to the list of one kind of thread, with a condition on its
+arguments where possible. The doc comment of each list states what the thread needs the calls for.
+
+## Tests
+
+```bash
+cargo test -p kiln-confinement    # on Linux, for the musl target
+```
+
+- `tests/violations.rs` runs each forbidden action in a separate process, for each kind of thread of
+  a VM, and expects `SIGSYS`. It also opens a file through an `io_uring`, and expects `EACCES`.
+- `tests/confined_vm.rs` creates, saves and runs a VM on aarch64 in confined threads.
+- `src/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
+  their decisions with the rules.
+- `src/paths/tests.rs` tests the Landlock rules without a filter.
+- All tests with guests run confined. After each run on the lab host, the kernel log shows whether
+  any thread violated its rules.
+
+## Design decisions
+
+- [0020](../../docs/decisions/0020-system-calls-of-each-thread.md): a filter for each kind of thread
+- [0037](../../docs/decisions/0037-what-threads-may-do-with-paths.md): Landlock
+- [0059](../../docs/decisions/0059-only-forkable-vms-may-fork.md): the rules of a VM that can fork
+- [0135](../../docs/decisions/0135-pci-hotplug.md): the rules of a VM with hotplug
+- [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
+  filters

@@ -1,0 +1,141 @@
+//! A copy of the guest memory while the guest is running.
+//!
+//! The guest changes its memory during the copy, so the file contains a mixture of old and new
+//! pages after a pass. The host logs the pages that are written after the start of the pass. The
+//! next pass copies these pages again. The last ones are copied while the machine is at rest.
+
+use std::ops::{ControlFlow, Range};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use kiln_memory::{FilePlace, GuestMemory, fill_small_gaps};
+use kiln_snapshot::{PageSet, SnapshotId};
+
+use super::job::{not_written, positions_of, size_of};
+use super::progress::ProgressCount;
+use super::{SnapshotError, SnapshotFile, SnapshotTarget};
+use crate::events::EventSender;
+use crate::migration::{MemorySender, ZeroPages};
+use crate::{MachineEvent, MigrationTarget};
+
+/// A pass over the memory, for a snapshot in files or a migration.
+#[derive(Debug)]
+pub(crate) struct MemoryPass {
+    /// The ID of the future snapshot.
+    pub(crate) id: SnapshotId,
+    /// The destination of the snapshot.
+    pub(crate) target: Arc<SnapshotTarget>,
+    /// The guest memory.
+    pub(crate) memory: GuestMemory,
+    /// The pages to copy.
+    pub(crate) pages: PassPages,
+    /// Cleared when the snapshot is cancelled.
+    pub(crate) is_wanted: Arc<AtomicBool>,
+}
+
+/// The pages of a pass.
+#[derive(Debug)]
+pub(crate) enum PassPages {
+    /// All pages with content. The file is empty.
+    All,
+    /// All changes since the parent of the snapshot. The file is empty.
+    Changed(PageSet),
+    /// The pages that were written after the start of the last pass. The target has their old
+    /// contents.
+    Again(PageSet),
+}
+
+impl MemoryPass {
+    /// Copies the pages. Returns their size in bytes.
+    pub(crate) fn write(&self, events: &EventSender) -> Result<u64, SnapshotError> {
+        let parts: Vec<Range<u64>> = match &self.pages {
+            PassPages::All => self.memory.parts_with_content(),
+            PassPages::Changed(pages) | PassPages::Again(pages) => {
+                pages.ranges().map(positions_of).collect()
+            }
+        };
+        let size = size_of(&parts);
+        let written = match (&*self.target, self.target.memory_file()) {
+            (_, Some(place)) => self.write_to_file(place, parts, size, events)?,
+            (SnapshotTarget::Migration(target), None) => self.send(target, parts, size, events)?,
+            // Streams have no passes, because the order of their parts is fixed.
+            (_, None) => ControlFlow::Break(()),
+        };
+        // A cancellation also causes an error of a connection, which is not the actual reason.
+        if written.is_break() || !self.is_wanted() {
+            return Err(SnapshotError::Interrupted);
+        }
+        Ok(size)
+    }
+
+    /// Copies the pages to a file with random access.
+    fn write_to_file(
+        &self,
+        place: FilePlace<'_>,
+        parts: Vec<Range<u64>>,
+        size: u64,
+        events: &EventSender,
+    ) -> Result<ControlFlow<()>, SnapshotError> {
+        Ok(if let PassPages::Again(_) = self.pages {
+            let is_wanted = |_| self.is_wanted();
+            self.memory
+                .overwrite_parts_of_file(place, parts, is_wanted)?
+        } else {
+            if let PassPages::Changed(_) = self.pages {
+                fill_small_gaps(place.file, &parts).map_err(not_written(SnapshotFile::Memory))?;
+            }
+            let may_continue = self.progress(size, events);
+            self.memory
+                .write_parts_to_file(place, parts, may_continue)?
+        })
+    }
+
+    /// Sends the pages to the destination of a migration. The first pass waits until the
+    /// destination has accepted the VM.
+    fn send(
+        &self,
+        target: &MigrationTarget,
+        parts: Vec<Range<u64>>,
+        size: u64,
+        events: &EventSender,
+    ) -> Result<ControlFlow<()>, SnapshotError> {
+        let mut transfer = target.transfer()?;
+        let Some(vm) = &mut transfer.vm else {
+            return Ok(ControlFlow::Break(()));
+        };
+        let zeros = match self.pages {
+            PassPages::Again(_) => ZeroPages::Named,
+            PassPages::All | PassPages::Changed(_) => ZeroPages::Omitted,
+        };
+        let started = Instant::now();
+        let may_continue = self.progress(size, events);
+        let sent = MemorySender::send(vm, &self.memory, parts, zeros, may_continue)?;
+        transfer.note_speed(size, started);
+        Ok(sent)
+    }
+
+    /// Returns a function to call before each piece of a pass, with the size of the piece. The
+    /// function reports the progress of the first pass, and returns whether to continue.
+    fn progress<'pass>(
+        &'pass self,
+        size: u64,
+        events: &'pass EventSender,
+    ) -> impl FnMut(u64) -> bool + use<'pass> {
+        let is_first = !matches!(self.pages, PassPages::Again(_));
+        let mut count = is_first.then(|| ProgressCount::new(self.id, 0, size, Instant::now()));
+        move |next| {
+            let count = count.as_mut();
+            if let Some(progress) = count.and_then(|count| count.begin_piece(next, Instant::now()))
+            {
+                events.send(MachineEvent::SnapshotProgress(progress));
+            }
+            self.is_wanted()
+        }
+    }
+
+    /// Returns whether the snapshot is neither cancelled nor invalid.
+    fn is_wanted(&self) -> bool {
+        self.is_wanted.load(Ordering::Acquire) && self.memory.check_content().is_ok()
+    }
+}

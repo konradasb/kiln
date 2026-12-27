@@ -1,0 +1,495 @@
+/* The main page, except for its drawings. */
+
+.main main > section {
+  padding: clamp(80px, 10.5vw, 152px) var(--gutter) 0;
+}
+
+.main h2 {
+  max-width: 15em;
+  margin: 0;
+  font-size: clamp(2.2rem, 5vw, 4.4rem);
+}
+
+.main h3 {
+  margin: 0 0 0.5em;
+  font-size: clamp(1.4rem, 2.1vw, 1.9rem);
+}
+
+.main p {
+  max-width: 64ch;
+}
+
+.main .lead {
+  margin: 0;
+  font-size: clamp(1.12rem, 1.4vw, 1.25rem);
+  line-height: 1.48;
+  text-wrap: balance;
+}
+
+.main .conditions {
+  max-width: 104ch;
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+}
+
+/* A statement on the left, and its explanation on the right. */
+.heading,
+.introduction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 430px);
+  gap: 24px 64px;
+  align-items: end;
+}
+
+.heading {
+  margin-bottom: clamp(36px, 4.4vw, 64px);
+}
+
+/* The first screen. */
+.main main > .hero {
+  padding: clamp(28px, 3vw, 44px) 0 0;
+}
+
+.introduction {
+  padding: 0 var(--gutter);
+  margin-bottom: clamp(32px, 2.9vw, 44px);
+}
+
+.hero h1 {
+  margin: 0 0 -0.08em;
+  font-size: clamp(3.3rem, 7.15vw, 8rem);
+  line-height: 0.95;
+  letter-spacing: -0.036em;
+  text-wrap: wrap;
+}
+
+/* The unit stays with its number. */
+.hero h1 span {
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 22px 0 14px;
+  font-weight: 600;
+}
+
+.action {
+  padding: 12px 22px;
+  background: var(--ink);
+  color: var(--paper);
+  text-decoration: none;
+}
+
+/* The buttons of a drawing. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.controls button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--ink);
+  background: none;
+  font-weight: 600;
+}
+
+.controls .start {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: var(--on-orange);
+}
+
+.controls button:active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* A touch screen would keep this state after the touch. */
+@media (hover: hover) {
+  .controls button:hover {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls {
+    display: none;
+  }
+}
+
+@media (width < 620px) {
+  .controls button {
+    padding: 0 13px;
+  }
+}
+
+.release {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.97rem;
+}
+
+/* The clones, and the conditions below them, are in the column of the introduction. */
+.hero figure {
+  --clone-column: 430px;
+
+  margin: 0;
+}
+
+@media (width < 900px) {
+  .hero figure {
+    --clone-column: 38vw;
+  }
+}
+
+.hero .controls {
+  position: relative;
+  padding: 22px var(--gutter) 0;
+}
+
+/* On a wide screen, there is space for the buttons directly below the band of the parent. */
+@media (width >= 1100px) {
+  .hero .controls {
+    width: fit-content;
+    margin-top: -56px;
+    padding: 0 0 12px var(--gutter);
+  }
+}
+
+.hero figcaption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--clone-column);
+  gap: 12px 64px;
+  padding: 28px var(--gutter) 0;
+}
+
+.hero figcaption p {
+  max-width: 58ch;
+  margin: 0;
+}
+
+/* The buttons are above the wall, so that a visitor who uses them sees all of it. */
+.thousand .heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 32px;
+  margin-bottom: 20px;
+}
+
+.thousand .lead {
+  grid-column: 1 / -1;
+  max-width: none;
+}
+
+@media (width < 620px) {
+  .thousand .heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .thousand .controls {
+    order: 1;
+    margin-top: 4px;
+  }
+
+  .thousand .pause {
+    order: 1;
+  }
+}
+
+/* This button only stops a movement, so it is not one of the main actions. */
+.controls .pause {
+  padding: 0 8px;
+  border-color: transparent;
+  color: var(--ink-soft);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 48px clamp(40px, 5vw, 80px);
+  margin: clamp(48px, 6vw, 88px) 0 28px;
+}
+
+/* The bars of both start at the same height, even if one text has more lines. */
+.pair > div {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+}
+
+/* The memory of the clones is on a dark band in both modes. */
+.main main > .clone-memory {
+  margin-top: clamp(80px, 10.5vw, 152px);
+  padding-top: clamp(56px, 7vw, 100px);
+  padding-bottom: clamp(56px, 7vw, 100px);
+  background: var(--night);
+  color: var(--night-ink);
+}
+
+.clone-memory :focus-visible {
+  outline-color: var(--night-ink);
+}
+
+.clone-memory code {
+  background: var(--night-line);
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px clamp(40px, 5vw, 80px);
+  align-items: center;
+}
+
+.key {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 40px;
+}
+
+.key p {
+  text-wrap: balance;
+  margin: 0;
+  color: var(--night-soft);
+}
+
+.key b {
+  display: block;
+  color: var(--night-ink);
+  font-size: clamp(1.7rem, 2.4vw, 2.3rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.clone-memory dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+  margin: 44px 0 0;
+}
+
+.clone-memory dt,
+.capabilities dt {
+  margin-bottom: 4px;
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.clone-memory dd,
+.capabilities dd {
+  margin: 0;
+  max-width: 44ch;
+  line-height: 1.5;
+}
+
+.clone-memory dd {
+  color: var(--night-soft);
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: 12px 48px;
+  max-width: none;
+  padding: 26px 0;
+  border-top: 1px solid var(--line);
+}
+
+.steps :is(p, .code, .languages) {
+  margin-bottom: 0;
+}
+
+.steps .code pre {
+  min-height: 100%;
+}
+
+/* The second orange band. Its text and lines have the colour of text on orange in both modes. */
+.main main > .open-source {
+  margin-top: clamp(80px, 10.5vw, 152px);
+  padding-top: clamp(56px, 7vw, 100px);
+  padding-bottom: clamp(56px, 7vw, 100px);
+  background: var(--orange);
+  color: var(--on-orange);
+}
+
+.open-source :focus-visible {
+  outline-color: var(--on-orange);
+}
+
+.open-source a:hover {
+  background: var(--on-orange);
+  color: #ffffff;
+}
+
+.repository-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 32px clamp(40px, 5vw, 80px);
+}
+
+.repository-parts dl {
+  margin: 0;
+}
+
+.repository-parts dl > div {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 2px 24px;
+  padding: 13px 0;
+  border-top: 1px solid var(--on-orange);
+}
+
+.repository-parts dt {
+  font: 0.92rem / 1.75 var(--mono);
+}
+
+.repository-parts dd {
+  margin: 0;
+}
+
+.repository-parts p {
+  margin: 20px 0 0;
+}
+
+.capabilities dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 40px;
+  margin: clamp(32px, 4vw, 56px) 0 40px;
+}
+
+.capabilities dd {
+  color: var(--ink-soft);
+}
+
+.questions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px 64px;
+}
+
+.questions details {
+  border-top: 1px solid var(--line);
+}
+
+.questions details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.questions summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.questions summary::-webkit-details-marker {
+  display: none;
+}
+
+.questions summary::after {
+  color: var(--ink-soft);
+  font: 400 1.5rem / 1 var(--mono);
+  content: "+";
+}
+
+.questions [open] > summary::after {
+  content: "−";
+}
+
+.questions summary:hover h3 {
+  text-decoration: underline 0.1em var(--orange);
+  text-underline-offset: 0.2em;
+}
+
+.questions h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.questions .answer {
+  max-width: 78ch;
+  padding-bottom: 14px;
+  /* The question is above the answer to which a link leads. */
+  scroll-margin-top: 80px;
+}
+
+.questions .answer p {
+  margin-bottom: 0.7em;
+}
+
+.questions .answer p:last-of-type {
+  display: inline-block;
+}
+
+.questions .permalink {
+  margin-left: 0.6em;
+  opacity: 1;
+}
+
+@media (width < 1100px) {
+  .scene {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clone-memory dl,
+  .capabilities dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width < 900px) {
+  .heading:not(.thousand *),
+  .introduction,
+  .questions,
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .steps > li,
+  .repository-parts,
+  .hero figcaption {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 620px) {
+  .main main > section:not(.hero, .clone-memory, .open-source) {
+    padding-top: 68px;
+  }
+
+  .repository-parts dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .key,
+  .clone-memory dl,
+  .capabilities dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}

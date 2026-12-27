@@ -1,0 +1,81 @@
+/* The passes of a live copy. The line of the guest and the pages that it writes are orange. */
+
+.copy-passes {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 24px;
+}
+
+.copy-passes.narrow {
+  display: none;
+}
+
+.copy-passes :is(path, rect) {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.copy-passes .running {
+  stroke: var(--orange);
+  stroke-width: 12;
+}
+
+.copy-passes .pages rect {
+  fill: light-dark(#d9dbd1, #4b4d43);
+}
+
+.copy-passes .written rect,
+.copy-passes .mark {
+  fill: var(--orange);
+}
+
+.copy-passes .write {
+  stroke: var(--orange);
+  stroke-width: 1.5;
+}
+
+.copy-passes .pause {
+  stroke-dasharray: 3 4;
+}
+
+.copy-passes text {
+  fill: var(--ink);
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 16px;
+  /* A line behind a label stops at it. */
+  /* Safari would paint the outline of each letter over the letter before it. */
+  letter-spacing: normal;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 8;
+}
+
+.copy-passes :is(.guest, .paused) {
+  font-weight: 600;
+}
+
+/* On a tablet, the drawing is about half as large as its coordinates. */
+@media (1000px <= width < 1240px) {
+  .copy-passes text {
+    font-size: 20px;
+  }
+}
+
+@media (700px <= width < 1000px) {
+  .copy-passes text {
+    font-size: 24px;
+  }
+}
+
+@media (width < 700px) {
+  .copy-passes.wide {
+    display: none;
+  }
+
+  .copy-passes.narrow {
+    display: block;
+    max-width: 440px;
+  }
+}

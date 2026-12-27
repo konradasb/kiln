@@ -1,0 +1,68 @@
+//! The hints to a server about the working set of the guest.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use kiln_memory_protocol::{KilnMessage, PIECE_SIZE, Part};
+
+/// The maximum number of ranges per hint, so that a hint fits into a message.
+const MAX_PARTS: usize = 1000;
+
+/// Returns the hints for these positions in a memory of this size. The ranges are complete pieces,
+/// because a server provides at least one piece at a time.
+pub(super) fn of(
+    positions: impl IntoIterator<Item = Range<u64>>,
+    memory_size: u64,
+) -> Vec<KilnMessage> {
+    let numbers = positions
+        .into_iter()
+        .flat_map(|part| part.start / PIECE_SIZE..part.end.div_ceil(PIECE_SIZE));
+    // Many of the positions are in the same piece.
+    let numbers: BTreeSet<_> = numbers.collect();
+    let starts = numbers
+        .into_iter()
+        .map(|number| number.saturating_mul(PIECE_SIZE));
+    let parts = starts.filter(|start| *start < memory_size);
+    let parts: Vec<_> = parts
+        .map(|position| Part {
+            position,
+            size: PIECE_SIZE.min(memory_size.saturating_sub(position)),
+        })
+        .collect();
+    let hints = parts.chunks(MAX_PARTS).map(|ranges| KilnMessage::Soon {
+        ranges: ranges.to_vec(),
+    });
+    hints.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_message_socket::MAX_MESSAGE_SIZE;
+
+    use super::*;
+
+    #[test]
+    fn hints_have_no_duplicates_and_end_with_the_memory() {
+        let size = 2 * PIECE_SIZE + 4096;
+        let hints = of([PIECE_SIZE..size, PIECE_SIZE - 1..PIECE_SIZE + 1], size);
+        let part = |position, size| Part { position, size };
+        let ranges = vec![
+            part(0, PIECE_SIZE),
+            part(PIECE_SIZE, PIECE_SIZE),
+            part(2 * PIECE_SIZE, 4096),
+        ];
+        assert_eq!(hints, [KilnMessage::Soon { ranges }]);
+        assert_eq!(of([], size), []);
+    }
+
+    #[test]
+    fn each_hint_fits_into_a_message() {
+        // The largest positions have the most digits.
+        let last = u64::MAX / PIECE_SIZE * PIECE_SIZE;
+        let hints = of(std::iter::once(last - 1500 * PIECE_SIZE..last), last);
+        assert_eq!(hints.len(), 2);
+        for hint in hints {
+            assert!(serde_json::to_vec(&hint).unwrap().len() < MAX_MESSAGE_SIZE);
+        }
+    }
+}

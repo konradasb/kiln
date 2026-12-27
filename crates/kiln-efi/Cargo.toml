@@ -1,0 +1,21 @@
+[package]
+name = "kiln-efi"
+description = "EFI system table through which an aarch64 guest finds ACPI tables without firmware"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-bus.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

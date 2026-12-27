@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs each fuzz target in `<directory>/programs` for this number of seconds, three at a time. Each
+# starts with the inputs in `<directory>/seeds`, if present. Inputs that reach new code are saved in
+# `<directory>/corpus` for the next run, and failing inputs in `<directory>/failures`.
+#
+# KILN_TEST_PROCESSORS overrides the CPUs.
+#
+# usage: run-fuzzers.sh <directory> <seconds>
+set -euo pipefail
+
+cd "$1"
+export SECONDS_EACH=$2
+rm -rf failures logs
+mkdir -p corpus failures logs seeds
+
+# Fuzzes one target. Its files are in memory, and are removed at the end.
+run_one() {
+  local name=$1 temporary options=()
+  temporary=$(mktemp -d /dev/shm/kiln-fuzz-XXXXXX)
+  trap 'rm -rf "$temporary"' RETURN
+  mkdir -p "corpus/$name" "failures/$name" "seeds/$name"
+  # libFuzzer starts with short inputs and increases their length slowly. This target is too slow to
+  # reach the length of several state changes.
+  if [[ $name == machine_state ]]; then
+    options=(-len_control=0 -max_len=64)
+  fi
+  if TMPDIR=$temporary taskset --cpu-list "$CPUS" "programs/$name" \
+    -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=1024 -print_final_stats=1 \
+    -artifact_prefix="failures/$name/" "${options[@]}" \
+    "corpus/$name" "seeds/$name" >"logs/$name.log" 2>&1; then
+    printf '%-10s ok      %s runs, %s\n' "$name" \
+      "$(awk '/number_of_executed_units/ { print $2 }' "logs/$name.log")" \
+      "$(grep -o 'cov: [0-9]*' "logs/$name.log" | tail -1)"
+  else
+    printf '%-10s FAILED\n%s\n' "$name" "$(grep -v '^#' "logs/$name.log" | tail -30)"
+    return 1
+  fi
+}
+export -f run_one
+# By default, CPU 0 is left to other programs.
+export CPUS=${KILN_TEST_PROCESSORS:-1-$(($(nproc) - 1))}
+
+# shellcheck disable=SC2016 # The inner shell expands the variable.
+find programs -type f -printf '%f\0' | sort --zero-terminated |
+  xargs --null --max-procs 3 --replace='{}' bash -c 'run_one "$1"' run_one '{}' || {
+  echo "failed: the inputs are in $PWD/failures" >&2
+  exit 1
+}

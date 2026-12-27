@@ -1,0 +1,328 @@
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from collections.abc import Callable
+
+from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
+
+import kiln
+
+FAKE_KILN = """
+import signal, socket, sys
+# An aborted test leaves no process behind for long.
+signal.alarm(60)
+if sys.argv[1] == "fail":
+    sys.exit("error: no KVM")
+if sys.argv[1] == "sleep":
+    import time; time.sleep(60)
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[-1])
+listener.listen()
+while not listener.accept()[0].recv(1):
+    pass
+sys.exit(3)
+"""
+
+
+def event(number: int, kind: str, **more: object) -> bytes:
+    document = {"id": number, "time": "2026-12-23T01:02:03Z", "type": kind, **more}
+    return b"data:" + json.dumps(document).encode() + b"\n\n"
+
+
+def always(answer: Answer) -> Callable[[Request], Answer]:
+    return lambda _: answer
+
+
+class ClientTest(FakeTest):
+    def test_requests_belong_to_a_trace(self) -> None:
+        span = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        client = self.kiln(always((200, vm_document())))
+        traced = client.with_trace_context(span)
+        for each in (traced, client, traced.with_trace_context(span + "\r\nX: y")):
+            each.pause("web")
+        sent = [request.headers.get("traceparent") for request in self.requests]
+        self.assertEqual(sent, [span, None, None])
+
+    def test_run_sends_the_spec_and_returns_the_vm(self) -> None:
+        client = self.kiln(lambda _: (201, vm_document()))
+        vm = client.run(
+            kiln.VmSpec(
+                boot=kiln.BootSpec(kernel="/vmlinux"),
+                memory=kiln.MemorySpec(size="128MiB"),
+                disks=[kiln.DiskSpec(path="/root.ext4", read_only=True)],
+                vsock=kiln.VsockSpec(socket="/v", host_ports={80: "/w"}),
+            )
+        )
+        self.assertEqual((vm.name, vm.state), ("web", kiln.VmState.RUNNING))
+        self.assertEqual(vm.spec.memory.size, "128MiB")
+        (request,) = self.requests
+        self.assertEqual(request.line, "POST /v1/vms")
+        self.assertEqual(request.headers["Content-Type"], "application/json")
+        spec = {
+            "boot": {"kernel": "/vmlinux"},
+            "memory": {"size": "128MiB"},
+            "disks": [{"path": "/root.ext4", "read_only": True}],
+            "vsock": {"socket": "/v", "host_ports": {"80": "/w"}},
+        }
+        self.assertEqual(request.body, {"spec": spec, "start": True})
+
+    def test_open_files_replace_paths(self) -> None:
+        received: list[list[int]] = []
+
+        def answer(request: Request) -> Answer:
+            received.append([os.fstat(file).st_ino for file in request.files])
+            return 201, vm_document()
+
+        client = self.kiln(answer)
+        with tempfile.TemporaryFile() as disk, tempfile.TemporaryFile() as kernel:
+            files = [disk.fileno(), kernel.fileno()]
+            files_as_paths = [f"/dev/fd/{file}" for file in files]
+            on_disk = files_as_paths[0]
+            client.create(
+                kiln.VmSpec(
+                    boot=kiln.BootSpec(kernel=f"/dev/fd/{kernel.fileno()}"),
+                    disks=[kiln.DiskSpec(path=on_disk, layers=["/dev/fd/x"])],
+                )
+            )
+            overrides = kiln.SpecOverrides(disks={"disk0": kiln.DiskOverrides(path=on_disk)})
+            client.restore("/snapshot", overrides=overrides)
+            client.restore(f"/dev/fd/{kernel.fileno()}")
+            client.restore("/snapshot", parents=[on_disk], memory_server=files_as_paths[1])
+            inodes = [os.fstat(file).st_ino for file in sorted(files)]
+            of_disk, of_kernel = (os.fstat(file).st_ino for file in files)
+            self.assertEqual(received, [inodes, [of_disk], [of_kernel], inodes])
+
+    def test_an_update_changes_a_running_vm(self) -> None:
+        status = {"size": "0B", "actual_size": "1GiB", "guest": {"free": "2MiB"}, "new": 1}
+        client = self.kiln(
+            lambda request: (200, vm_document() if request.line.startswith("PATCH") else status)
+        )
+        update = kiln.UpdateVm(
+            memory=kiln.MemoryUpdate(size="2GiB"),
+            balloon=kiln.BalloonOverrides(size="0B"),
+            disks={"disk0": kiln.DiskUpdate(size="20GiB")},
+        )
+        self.assertEqual(client.update("web", update).name, "web")
+        balloon = client.balloon("web")
+        self.assertEqual(balloon.actual_size, "1GiB")
+        assert balloon.guest is not None
+        self.assertEqual((balloon.guest.free, balloon.guest.total), ("2MiB", None))
+        first, second = self.requests
+        self.assertEqual(first.line, "PATCH /v1/vms/web")
+        sizes = {"memory": {"size": "2GiB"}, "balloon": {"size": "0B"}}
+        self.assertEqual(first.body, {**sizes, "disks": {"disk0": {"size": "20GiB"}}})
+        self.assertEqual(second.line, "GET /v1/vms/web/balloon")
+
+    def test_free_memory_is_reclaimed(self) -> None:
+        client = self.kiln(lambda _: (200, {"size": "412MiB", "new": 1}))
+        self.assertEqual(client.reclaim_memory("web"), "412MiB")
+        self.assertEqual(self.requests[0].line, "POST /v1/vms/web/balloon/reclaim")
+
+    def test_an_empty_allowlist_is_sent(self) -> None:
+        client = self.kiln(lambda _: (200, vm_document()))
+        client.update("web", kiln.UpdateVm(networks={"net0": kiln.NetworkUpdate(reach=[])}))
+        self.assertEqual(self.requests[0].body, {"networks": {"net0": {"reach": []}}})
+
+    def test_metrics_are_text(self) -> None:
+        client = self.kiln(lambda _: (200, b"kiln_vm_vcpus 2\n"))
+        self.assertEqual(client.metrics(), "kiln_vm_vcpus 2\n")
+        self.assertEqual(self.requests[0].line, "GET /v1/metrics")
+
+    def test_a_name_is_one_part_of_the_path(self) -> None:
+        client = self.kiln(lambda _: (404, NOT_FOUND))
+        with self.assertRaises(kiln.ProblemError) as raised:
+            client.stop("../a b?c")
+        self.assertEqual(raised.exception.code, kiln.ErrorCode.VM_NOT_FOUND)
+        self.assertEqual(raised.exception.problem.status, 404)
+        self.assertEqual(str(raised.exception), "There is no VM `web`. (Look.) [KILN-E0302]")
+        self.assertEqual(self.requests[0].line, "POST /v1/vms/..%2Fa%20b%3Fc/stop")
+
+    def test_errors_without_a_response_are_distinct(self) -> None:
+        with self.assertRaises(kiln.NotConnectedError):
+            kiln.Client(self.directory / "nothing").vms()
+        vm = vm_document()
+        for answer, error in (
+            (b"", kiln.ConnectionLostError),
+            (b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}", kiln.ConnectionLostError),
+            (b"nonsense\r\n\r\n", kiln.InvalidResponseError),
+            ((200, b"<html>"), kiln.InvalidResponseError),
+            ((200, b"[" * 100_000), kiln.InvalidResponseError),
+            ((200, b" " * ((16 << 20) + 1)), kiln.InvalidResponseError),
+            ((200, {**vm, "name": 5}), kiln.InvalidResponseError),
+            ((200, {**vm, "process": {"id": True}}), kiln.InvalidResponseError),
+            ((200, {"name": "web"}), kiln.InvalidResponseError),
+        ):
+            with self.subTest(str(answer)[:60]), self.assertRaises(error):
+                self.kiln(always(answer)).vm("web")
+
+    def test_slow_bytes_do_not_extend_the_timeout(self) -> None:
+        def drip(connection: socket.socket) -> None:
+            try:
+                for _ in range(500):
+                    connection.sendall(b"H")
+                    time.sleep(0.01)
+            except OSError:
+                pass
+
+        started = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            kiln.Client(self.serve(drip), timeout=0.1).vms()
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_events_end_with_the_connection(self) -> None:
+        lines = b": hello\n\nid: 5\n" + event(5, "new-kind")
+        lines += event(6, "snapshot-progress", snapshot="a1", written="1GiB", size="4GiB")
+        lines += event(7, "stopped", stop={"reason": "crashed"})
+        client = self.kiln(lambda _: (200, lines))
+        first, progress, second = client.events("web", after=4)
+        self.assertEqual(progress.type, kiln.EventType.SNAPSHOT_PROGRESS)
+        parts = (progress.snapshot, progress.written, progress.size)
+        self.assertEqual(parts, ("a1", "1GiB", "4GiB"))
+        self.assertEqual((first.id, first.type, first.time.year), (5, "new-kind", 2026))
+        self.assertEqual(second.type, kiln.EventType.STOPPED)
+        self.assertEqual(second.stop, kiln.Stop(reason=kiln.StopReason.CRASHED))
+        self.assertEqual(self.requests[0].headers["Last-Event-ID"], "4")
+
+    def test_wait_returns_how_the_vm_ended(self) -> None:
+        stop = {"reason": "powered-off"}
+
+        def respond(request: Request) -> Answer:
+            if request.line.endswith("/events"):
+                return 200, event(3, "stopped", stop=stop)
+            return 200, {**vm_document(), "state": "stopped", "stop": stop}
+
+        self.assertEqual(self.kiln(respond).wait("web").reason, kiln.StopReason.POWERED_OFF)
+
+    def test_the_console_carries_both_directions(self) -> None:
+        def serve(connection: socket.socket) -> None:
+            self.assertIn(b"Upgrade: kiln-console", connection.recv(4096))
+            connection.sendall(b"HTTP/1.1 101 X\r\nUpgrade: kiln-console\r\n\r\nlogin: ")
+            connection.sendall(connection.recv(5))
+
+        with kiln.Client(self.serve(serve)).console("web") as console:
+            console.sendall(b"root\n")
+            output = b""
+            while content := console.recv(100):
+                output += content
+        self.assertEqual(output, b"login: root\n")
+
+    def test_a_migration_connects_the_processes(self) -> None:
+        def respond(request: Request) -> Answer:
+            if request.files:
+                with socket.socket(fileno=os.dup(request.files[0])) as connection:
+                    connection.sendall(b"state")
+                    self.assertEqual(connection.recv(4, socket.MSG_WAITALL), b"done")
+            return 200, vm_document()
+
+        def receive(connection: socket.socket) -> None:
+            request = connection.recv(4096)
+            self.assertIn(b"POST /v1/migrations ", request)
+            self.assertIn(b"Upgrade: kiln-migration", request)
+            self.assertIn(b'"name":"web-2"', request)
+            connection.sendall(b"HTTP/1.1 101 X\r\nUpgrade: kiln-migration\r\n\r\n")
+            self.assertEqual(connection.recv(5, socket.MSG_WAITALL), b"state")
+            connection.sendall(b"done")
+
+        source = self.kiln(respond)
+        destination = kiln.Client(self.serve(receive), timeout=10)
+        overrides = kiln.SpecOverrides(name="web-2")
+        vm = source.migrate("web", destination, overrides=overrides, max_pause=0.05)
+        self.assertEqual(vm.name, "web")
+        self.assertEqual(self.requests[1].line, "POST /v1/vms/web/migrations")
+        self.assertEqual(self.requests[1].body, {"connection": {"fd": 0}, "max_pause_ms": 50})
+
+    def test_restore_sends_the_overrides(self) -> None:
+        client = self.kiln(lambda _: (201, vm_document()))
+        client.restore("/s")
+        saved: dict[str, object] = {"path": "/s", "clock": "catch-up"}
+        self.assertEqual(self.requests[0].body, {"snapshot": saved, "start": True})
+        client.restore(
+            "/s",
+            parents=["/p"],
+            load=kiln.MemoryLoad.EAGER,
+            memory_server="/m",
+            memory_timeout=3,
+            clock=kiln.SavedClock.CONTINUE,
+            paused=True,
+            overrides=kiln.SpecOverrides(
+                name="web-2",
+                memory=kiln.MemoryOverrides(track_changes=False),
+                disks={"disk0": kiln.DiskOverrides(overlay="/o", layers=[])},
+            ),
+        )
+        memory = {"source": "server", "load": "eager", "socket": "/m", "timeout_ms": 3000}
+        overrides = {
+            "name": "web-2",
+            "memory": {"track_changes": False},
+            "disks": {"disk0": {"overlay": "/o", "layers": []}},
+        }
+        saved = {"path": "/s", "parents": ["/p"], "memory": memory, "clock": "continue"}
+        self.assertEqual(self.requests[1].body, {"snapshot": {**saved, "overrides": overrides}})
+
+
+class LaunchTest(FakeTest):
+    def launch(self, kind: str, **options: object) -> kiln.Process:
+        command = [sys.executable, "-c", FAKE_KILN, kind]
+        return kiln.launch(self.directory / "api.sock", command=command, **options)  # type: ignore[arg-type]
+
+    def test_launch_returns_once_kiln_serves(self) -> None:
+        with self.launch("work") as process:
+            with self.assertRaisesRegex(kiln.LaunchError, "another process already listens"):
+                self.launch("work")
+            with self.assertRaises(kiln.ConnectionLostError):
+                process.vms()
+            self.assertEqual(process.process.wait(), 3)
+
+    def test_launch_reports_the_error(self) -> None:
+        with self.assertRaisesRegex(kiln.LaunchError, "ended with code 1: error: no KVM$"):
+            self.launch("fail")
+        with self.assertRaisesRegex(kiln.LaunchError, "in time$"):
+            self.launch("sleep", patience=0.1, stdout=subprocess.DEVNULL)
+
+
+class JailTest(unittest.TestCase):
+    def test_a_jail_is_converted_to_arguments(self) -> None:
+        jail = kiln.Jail(
+            root="/srv/web",
+            user=1000,
+            group=36,
+            socket="/api.sock",
+            network_namespace="/run/netns/web",
+            control_group="kiln/web",
+            control_group_limits={"memory.max": "1G", "pids.max": "64"},
+            open_files=512,
+            file_size="10GiB",
+        )
+        expected = (
+            "jail --root /srv/web --user 1000:36 --socket /api.sock "
+            "--network-namespace /run/netns/web --cgroup kiln/web "
+            "--cgroup-limit memory.max=1G --cgroup-limit pids.max=64 "
+            "--open-files 512 --file-size 10GiB"
+        )
+        self.assertEqual(" ".join(jail.arguments()), expected)
+        expected = "jail --root /srv/web --user 1000 --socket /run/api.sock"
+        self.assertEqual(" ".join(kiln.Jail(root="/srv/web", user=1000).arguments()), expected)
+
+    def test_a_path_in_a_jail_is_below_its_root(self) -> None:
+        jail = kiln.Jail(root="/srv/web", user=1000)
+        for path, expected in (
+            ("/run/api.sock", "/srv/web/run/api.sock"),
+            ("disk", "/srv/web/disk"),
+            ("/", "/srv/web"),
+            ("/../../etc/shadow", "/srv/web/etc/shadow"),
+        ):
+            self.assertEqual(str(jail.path(path)), expected)
+
+
+class SizeTest(unittest.TestCase):
+    def test_sizes_are_text(self) -> None:
+        for text, size in (("0B", 0), ("4KiB", 4096), ("1536 MiB", 1536 << 20), ("2TiB", 2 << 40)):
+            self.assertEqual(kiln.parse_size(text), size)
+        for text in ("", "MiB", "-1B", "1", "1MB", "1.5GiB", "1iB"):
+            with self.subTest(text), self.assertRaises(ValueError):
+                kiln.parse_size(text)

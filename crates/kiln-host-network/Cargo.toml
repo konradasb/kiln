@@ -1,0 +1,19 @@
+[package]
+name = "kiln-host-network"
+description = "Per-VM host networking: a network namespace, a TAP device and NAT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-tap.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["net", "thread"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

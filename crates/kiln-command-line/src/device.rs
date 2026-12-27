@@ -1,0 +1,119 @@
+//! `kiln device`: adds devices to a running VM, and removes them.
+
+#[cfg(target_os = "linux")]
+mod add;
+
+use std::io::Write;
+use std::time::Duration;
+
+use clap::{Args, Subcommand};
+use kiln_error_codes::ErrorCode;
+use kiln_sdk::Error as ClientError;
+
+use crate::Error;
+use crate::failure::Failure;
+use crate::named_vm::NamedVm;
+#[cfg(target_os = "linux")]
+use add::Add;
+
+/// The arguments of `kiln device`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Examples:
+  kiln run --detach --name web --set lifecycle.hotplug=true -f vm.toml
+  kiln device add web --disk data.img                       # disk1
+  kiln device add web --net tap1                            # net1
+  kiln device add web --host-device 0000:01:00.0            # host0
+  kiln device rm web disk1 net1 host0
+
+The spec of the VM must have `lifecycle.hotplug = true`.")]
+pub(crate) struct Devices {
+    /// The subcommand.
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// The subcommands of `kiln device`.
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Add disks, network cards and PCI devices of the host to a running VM.
+    #[cfg(target_os = "linux")]
+    Add(Add),
+    /// Remove disks, network cards and PCI devices of the host from a running VM.
+    #[command(name = "rm")]
+    Remove(Remove),
+}
+
+impl Devices {
+    /// Runs the subcommand.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(unused_variables, reason = "only `add` has an output")
+    )]
+    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        match &self.command {
+            #[cfg(target_os = "linux")]
+            Command::Add(add) => add.run(output),
+            Command::Remove(remove) => remove.run(),
+        }
+    }
+}
+
+/// The arguments of `kiln device rm`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Examples:
+  kiln device rm web disk1
+  kiln device rm web disk1 net1 --timeout 60
+
+Unmount the file systems of a disk in the guest first. The command requests the guest to release the
+devices, and waits until it has done so. After the time limit, the request stays in effect.")]
+struct Remove {
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    #[arg(value_name = "VM")]
+    name: String,
+    /// IDs of the devices. `kiln inspect` prints them.
+    #[arg(required = true, value_name = "ID")]
+    ids: Vec<String>,
+    /// Time limit for the guest, in seconds.
+    #[arg(long, value_name = "SECONDS", default_value = "10")]
+    timeout: u32,
+}
+
+impl Remove {
+    /// Requests the removal of all devices, and waits for the guest.
+    fn run(&self) -> Result<(), Error> {
+        let vm = NamedVm::find(&self.name)?;
+        let spec = vm.vm()?.spec;
+        for id in &self.ids {
+            vm.client().request_removal(id, &spec)?;
+        }
+        let timeout = Duration::from_secs(self.timeout.into());
+        let mut released = Ok(());
+        for id in &self.ids {
+            released = vm.client().wait_for_removal(id, timeout);
+            if released.is_err() {
+                break;
+            }
+        }
+        if let NamedVm::Background(vm) = &vm {
+            vm.record_devices()?;
+        }
+        released.map_err(|(id, error)| match error {
+            ClientError::TimedOut => not_released(vm.label(), &id, self.timeout).into(),
+            error => vm.client().failure(error).into(),
+        })
+    }
+}
+
+/// Returns the failure for a guest that keeps a device.
+fn not_released(vm: &str, id: &str, seconds: u32) -> Failure {
+    Failure {
+        code: ErrorCode::DeviceNotReleased,
+        detail: format!("the guest of `{vm}` has not released `{id}` within {seconds} s"),
+        fix: Some(
+            "check that the guest has booted and does not use the device, and repeat the command"
+                .to_owned(),
+        ),
+    }
+}

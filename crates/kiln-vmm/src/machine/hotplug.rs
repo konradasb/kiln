@@ -1,0 +1,325 @@
+//! Disks, network cards and PCI devices of the host that are added to a machine or removed from it.
+//!
+//! The machine creates a device before it pauses the guest, and connects it during the pause. It
+//! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk, and
+//! returns a PCI device to the host.
+
+use std::mem;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+
+use kiln_block::{Block, DiskWriter};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, VmSpec};
+use kiln_vfio_files::HostDeviceFiles;
+
+use super::board::{SlotDevice, SlotlessDevice};
+use super::disk_files::{DiskFiles, disk_in_files};
+use super::host_files::OpenNetwork;
+use super::virtio_devices::{DeviceAssembly, VirtioDevices};
+use super::{ChildNetwork, MachineError, Parts};
+
+/// A device that is not connected to the guest yet.
+#[must_use = "the guest does not have the device"]
+pub(crate) struct UnpluggedDevice {
+    /// The device and its host resources.
+    devices: VirtioDevices,
+    /// The spec of the machine with the device.
+    spec: VmSpec,
+    /// The position of the device in the order of the spec.
+    position: usize,
+}
+
+/// A PCI device of the host that is not connected to the guest yet.
+#[must_use = "the guest does not have the device"]
+pub(crate) struct UnpluggedHostDevice {
+    /// The device.
+    device: SlotlessDevice,
+    /// The spec of the machine with the device.
+    spec: VmSpec,
+}
+
+/// A device that the guest no longer has. [`Parts::finish_removal`] releases its resources.
+#[derive(Debug)]
+#[must_use = "the last writes of the guest may be missing in the overlay"]
+pub(crate) struct RemovedDevice {
+    /// The disk, if the device is one. It keeps the overlay open.
+    disk: Option<Arc<Block>>,
+    /// The device of the host, if the device is one.
+    host_device: Option<SlotlessDevice>,
+}
+
+/// A device that can be removed.
+#[derive(Clone, Copy, Debug)]
+enum RemovableDevice {
+    /// The disk with this index.
+    Disk(usize),
+    /// The network card with this index.
+    Network(usize),
+    /// The PCI device of the host with this index.
+    Host(usize),
+}
+
+impl Parts {
+    /// Creates a disk from open files. `spec` is the spec of the machine without the disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot provide the resources of the device.
+    pub(crate) fn create_disk(
+        &mut self,
+        mut spec: VmSpec,
+        disk: DiskSpec,
+        files: DiskFiles,
+    ) -> Result<UnpluggedDevice, MachineError> {
+        let position = spec.disks.len();
+        let files = disk_in_files(&disk, files)?;
+        let devices = self.create(|assembly| assembly.add_disk(&disk, files))?;
+        spec.disks.push(disk);
+        Ok(UnpluggedDevice {
+            devices,
+            spec,
+            position,
+        })
+    }
+
+    /// Creates a network card for an open network. `spec` is the spec of the machine without the
+    /// card.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot provide the resources of the device.
+    pub(crate) fn create_network(
+        &mut self,
+        mut spec: VmSpec,
+        mut card: NetworkSpec,
+        network: ChildNetwork,
+    ) -> Result<UnpluggedDevice, MachineError> {
+        let position = spec.disks.len().saturating_add(spec.networks.len());
+        let mut network: OpenNetwork = network.open(&mut card);
+        if spec.position_of_addressed_network().is_some() {
+            network.lease = None;
+        }
+        let devices = self.create(|assembly| assembly.add_network(&mut card, network))?;
+        spec.networks.push(card);
+        Ok(UnpluggedDevice {
+            devices,
+            spec,
+            position,
+        })
+    }
+
+    /// Takes control of a PCI device of the host, and gives it access to the guest memory. `spec` is
+    /// the spec of the machine without the device. The first device requires that all of the memory
+    /// is allocated, while the guest may run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the device cannot be passed through, if the host has too little memory, or if this
+    /// process may not lock as much.
+    pub(crate) fn take_host_device(
+        &self,
+        mut spec: VmSpec,
+        device: HostDeviceSpec,
+        files: HostDeviceFiles,
+    ) -> Result<UnpluggedHostDevice, MachineError> {
+        // The boot images can replace pages of the guest until they are loaded.
+        self.loader.wait_until_idle()?;
+        if spec.host_devices.is_empty() {
+            // Several threads are faster than the kernel. This also loads the missing pages of a
+            // restored guest. A confined thread cannot read the number of available CPUs.
+            let vcpu_count = usize::try_from(spec.cpu.count).ok();
+            let threads = vcpu_count.and_then(NonZeroUsize::new);
+            let threads = threads.unwrap_or(NonZeroUsize::MIN);
+            self.board.memory().allocate_all(threads)?;
+        }
+        let taken = self.board.take_host_device(files)?;
+        spec.host_devices.push(device);
+        Ok(UnpluggedHostDevice {
+            device: taken,
+            spec,
+        })
+    }
+
+    /// Connects a PCI device of the host to the guest. The vCPUs must be paused.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no free slot, or if the device cannot be passed through. The host has the
+    /// device again then.
+    pub(crate) fn plug_host_device(
+        &mut self,
+        new: UnpluggedHostDevice,
+    ) -> Result<(), MachineError> {
+        self.board.plug_host_device(new.device)?;
+        self.spec = new.spec;
+        Ok(())
+    }
+
+    /// Connects a new device to the guest. The vCPUs must be paused.
+    ///
+    /// # Errors
+    ///
+    /// Fails without any change if there is no free slot, or if the host cannot connect the
+    /// interrupts.
+    pub(crate) fn plug(&mut self, new: UnpluggedDevice) -> Result<(), MachineError> {
+        let UnpluggedDevice {
+            devices,
+            spec,
+            position,
+        } = new;
+        for new in devices.devices {
+            self.board.plug(position, new.device)?;
+        }
+        if !devices.io_devices.disks.is_empty() && !self.earlier_disk_changes.is_empty() {
+            // All data of a new disk counts as changed.
+            self.earlier_disk_changes.push(None);
+        }
+        self.io_devices.disks.extend(devices.io_devices.disks);
+        self.io_devices.networks.extend(devices.io_devices.networks);
+        self.host_rules.extend(devices.host_rules);
+        self.addresses.extend(devices.addresses);
+        self.spec = spec;
+        Ok(())
+    }
+
+    /// Requests the guest to release a disk.
+    pub(crate) fn request_disk_removal(&self, index: usize) -> Result<(), MachineError> {
+        self.board.request_removal(SlotDevice::Virtio(index))
+    }
+
+    /// Requests the guest to release a network card.
+    pub(crate) fn request_network_removal(&self, index: usize) -> Result<(), MachineError> {
+        let position = self.spec.disks.len().saturating_add(index);
+        self.board.request_removal(SlotDevice::Virtio(position))
+    }
+
+    /// Requests the guest to release a PCI device of the host.
+    pub(crate) fn request_host_device_removal(&self, index: usize) -> Result<(), MachineError> {
+        self.board.request_removal(SlotDevice::Host(index))
+    }
+
+    /// Returns the removable devices that the guest has ejected since the last call, in the order for
+    /// [`Self::unplug`].
+    pub(crate) fn take_ejected(&self) -> Vec<SlotDevice> {
+        let mut ejected = self.board.take_ejected();
+        ejected.retain(|device| self.removable_device(*device).is_some());
+        ejected
+    }
+
+    /// Removes devices, the last ones first. The vCPUs must be paused. A device that does not complete
+    /// its requests stays, as does one that is not removable.
+    pub(crate) fn unplug(&mut self, devices: Vec<SlotDevice>) -> Vec<RemovedDevice> {
+        let removed = devices.into_iter().filter_map(|device| {
+            let removable = self.removable_device(device)?;
+            let position = match device {
+                SlotDevice::Virtio(position) => position,
+                SlotDevice::Host(index) => {
+                    let host_device = self.board.unplug_host_device(index);
+                    let removed = self.forget(removable);
+                    return Some(RemovedDevice {
+                        host_device,
+                        ..removed
+                    });
+                }
+            };
+            if let Err(error) = self.board.unplug(position) {
+                log::warn!("a device that the guest has ejected stays: {error}");
+                return None;
+            }
+            Some(self.forget(removable))
+        });
+        removed.collect()
+    }
+
+    /// Completes the removal of devices. This method waits for the writes to their overlays and for
+    /// the host, but the guest can run in the meantime.
+    pub(crate) fn finish_removal(&self, mut removed: Vec<RemovedDevice>) {
+        for device in &mut removed {
+            if let Some(device) = device.host_device.take() {
+                self.board.release_host_device(device);
+            }
+        }
+        let disks = removed.iter().filter_map(|device| device.disk.as_ref());
+        let writers = disks.map(|disk| disk.disk_writer());
+        let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
+        if writers.is_empty() {
+            return;
+        }
+        self.loader.write_disks(writers);
+        if let Err(error) = self.loader.wait_until_idle() {
+            log::error!("the overlay of a removed disk lacks the last writes: {error}");
+        }
+    }
+
+    /// Removes the devices that the guest has ejected or was to release, before a reset. The next
+    /// guest does not detect them.
+    pub(super) fn remove_leaving(&mut self) {
+        let removed = self.unplug(self.board.leaving());
+        self.finish_removal(removed);
+    }
+
+    /// Creates devices with `add`.
+    fn create(
+        &mut self,
+        add: impl FnOnce(&mut DeviceAssembly<'_>) -> Result<(), MachineError>,
+    ) -> Result<VirtioDevices, MachineError> {
+        let mut assembly = DeviceAssembly::new(
+            &self.spec,
+            &self.board,
+            &self.sender,
+            mem::take(&mut self.workers),
+            mem::take(&mut self.io_devices.limiters),
+        );
+        let result = add(&mut assembly);
+        let mut devices = assembly.finish();
+        self.workers = mem::take(&mut devices.workers);
+        self.io_devices.limiters = mem::take(&mut devices.io_devices.limiters);
+        result.map(|()| devices)
+    }
+
+    /// Returns the kind and the index of a device, if it can be removed.
+    fn removable_device(&self, device: SlotDevice) -> Option<RemovableDevice> {
+        let position = match device {
+            SlotDevice::Virtio(position) => position,
+            SlotDevice::Host(index) => {
+                let exists = index < self.spec.host_devices.len();
+                return exists.then_some(RemovableDevice::Host(index));
+            }
+        };
+        match position.checked_sub(self.spec.disks.len()) {
+            None => Some(RemovableDevice::Disk(position)),
+            Some(index) => {
+                (index < self.spec.networks.len()).then_some(RemovableDevice::Network(index))
+            }
+        }
+    }
+
+    /// Removes a device from the spec, and releases its host resources. The files of a disk remain
+    /// open until the returned value is dropped.
+    fn forget(&mut self, device: RemovableDevice) -> RemovedDevice {
+        let mut disk = None;
+        match device {
+            RemovableDevice::Disk(index) => {
+                self.spec.disks.remove(index);
+                disk = Some(self.io_devices.disks.remove(index));
+                if index < self.earlier_disk_changes.len() {
+                    self.earlier_disk_changes.remove(index);
+                }
+            }
+            RemovableDevice::Network(index) => {
+                let card = self.spec.networks.remove(index);
+                drop(self.io_devices.networks.remove(index));
+                let id = card.id.unwrap_or_default();
+                self.host_rules.remove(&id);
+                self.addresses.remove(&id);
+            }
+            RemovableDevice::Host(index) => {
+                self.spec.host_devices.remove(index);
+            }
+        }
+        RemovedDevice {
+            disk,
+            host_device: None,
+        }
+    }
+}

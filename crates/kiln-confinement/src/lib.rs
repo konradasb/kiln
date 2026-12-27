@@ -1,0 +1,197 @@
+//! Seccomp filters and Landlock rules for each kind of thread.
+//!
+//! Two mechanisms of the kernel limit what a guest can do with a compromised thread:
+//!
+//! - **A seccomp filter** allows only the system calls that the thread needs. Any other call kills
+//!   the process with `SIGSYS`, and the kernel log records its number.
+//! - **Landlock rules** restrict access to paths, which a filter cannot see. A denied access fails
+//!   with `EACCES`.
+//!
+//! This crate contains the rules of all threads, so that they can be audited in one place. The
+//! rules cannot be disabled, so every test that starts a confined thread also tests its rules.
+//!
+//! The C library issues some of the system calls. The rules therefore match one C library, musl,
+//! which is linked into every Kiln binary.
+#![forbid(unsafe_code)]
+#![cfg(target_os = "linux")]
+
+// Fuzz targets are an exception, because libFuzzer requires glibc. They apply no filter.
+#[cfg(not(any(target_env = "musl", fuzzing)))]
+compile_error!(
+    "Kiln supports only musl, because its seccomp filters match the system calls of musl. \
+     Build it for x86_64-unknown-linux-musl or aarch64-unknown-linux-musl."
+);
+
+mod paths;
+mod system_calls;
+
+use std::io;
+use std::os::fd::BorrowedFd;
+use std::path::{Path, PathBuf};
+
+use landlock::{PathFdError, RulesetError};
+use seccompiler::BpfProgram;
+use thiserror::Error;
+
+pub use paths::{FileAccess, PathRulesSupport, Removal, path_rules_support};
+
+use paths::{Connections, PathRules};
+
+/// The kind of a thread, which determines its rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ThreadKind {
+    /// Runs a vCPU, and emulates device registers.
+    Vcpu,
+    /// Runs a vCPU of a VM that has PCI devices of the host, or can receive them while it runs. This
+    /// kind also accesses those registers of the devices that the guest cannot access directly.
+    PassthroughVcpu,
+    /// Processes the queues of devices.
+    Worker,
+    /// A worker for a device with a part in another process, such as a vhost-user back end or a disk
+    /// server. It passes files over a Unix socket, or receives them.
+    DeviceClient,
+    /// Loads boot images while the guest already runs, and writes snapshots.
+    Loader,
+    /// Loads the memory of a restored guest while the guest runs.
+    Pager,
+    /// Handles events of the VM, serves the API, and tears the VM down.
+    Control,
+    /// The control thread of a VM with hotplug. It also creates the threads and rings of new
+    /// devices, from files that a client has opened. A new thread inherits the filter of its
+    /// creator, so this kind has the permissions of a worker too.
+    HotplugControl,
+    /// The control thread of a forkable VM. All threads of a forked process inherit the filter of
+    /// the thread that called `fork`. This kind therefore has the permissions of every other thread
+    /// of a VM, including [`Self::HotplugControl`], and those for creating a VM. It can neither open files nor start
+    /// programs.
+    ForkingControl,
+    /// Forwards data between remote clients and a VM, in a process without a guest.
+    Gateway,
+    /// The only thread of a process that serves a shared directory. It opens, changes and removes
+    /// files. It can also fork, to serve the child of a forked VM.
+    FileServer,
+    /// The only thread of a process that sends trace spans to a collector, without a guest.
+    TraceExporter,
+    /// The threads of a process that converts a container image to a disk, without a guest. It
+    /// accesses only files that are already open.
+    ImageConverter,
+    /// The threads of a process that downloads a container image, without a guest. It resolves names of
+    /// hosts, connects to any TCP port, and writes to files that are already open. The filter allows it
+    /// to open files for reading, and the path rules decide which ones.
+    ImageDownloader,
+}
+
+/// Error of a thread that could not be confined.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum ConfinementError {
+    /// The system call rules are too long for the jumps of a filter program.
+    #[error("the system call rules are too long for a filter")]
+    TooLong,
+    /// The kernel rejected the filter.
+    #[error("the host does not support seccomp filters")]
+    Filter(#[from] seccompiler::Error),
+    /// The kernel rejected the Landlock rules.
+    #[error("the host rejected the Landlock rules")]
+    PathRules(#[from] RulesetError),
+    /// The directory of a rule could not be opened.
+    #[error("cannot open the directory {}: {source}", path.display())]
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// The cause.
+        source: PathFdError,
+    },
+    /// The process has reached its limit of open files.
+    #[error("the process has too many open files")]
+    Exhausted(#[source] io::Error),
+}
+
+impl From<ConfinementError> for io::Error {
+    fn from(error: ConfinementError) -> Self {
+        Self::other(error)
+    }
+}
+
+/// The seccomp filter and the Landlock rules of a thread.
+#[derive(Debug)]
+pub struct Confinement {
+    /// The BPF program that the kernel runs at each system call.
+    filter: BpfProgram,
+    /// The Landlock rules.
+    path_rules: PathRules,
+}
+
+impl Confinement {
+    /// Returns the rules for a kind of thread. They deny access to all paths.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the rules are invalid, or the process has too many open files.
+    pub fn new(kind: ThreadKind) -> Result<Self, ConfinementError> {
+        Ok(Self {
+            filter: system_calls::filter(kind)?,
+            path_rules: PathRules::new(match kind {
+                ThreadKind::ImageDownloader => Connections::AnyPort,
+                _ => Connections::None,
+            })?,
+        })
+    }
+
+    /// Allows the thread to remove entries from a directory and its subdirectories. The filter of
+    /// the thread must allow the system call too.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory cannot be opened.
+    pub fn allow_removal(
+        mut self,
+        removal: Removal,
+        directory: &Path,
+    ) -> Result<Self, ConfinementError> {
+        self.path_rules = self.path_rules.allow_removal(removal, directory)?;
+        Ok(self)
+    }
+
+    /// Allows the thread to access the files in a directory and its subdirectories. The filter of
+    /// the thread must allow the system calls too.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel rejects the rule.
+    pub fn allow_files(
+        mut self,
+        access: FileAccess,
+        directory: BorrowedFd<'_>,
+    ) -> Result<Self, ConfinementError> {
+        self.path_rules = self.path_rules.allow_files(access, directory)?;
+        Ok(self)
+    }
+
+    /// Allows the thread to connect to a TCP port of any host. The filter of the thread must allow the
+    /// system calls too.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel rejects the rule.
+    pub fn allow_connections(mut self, port: u16) -> Result<Self, ConfinementError> {
+        self.path_rules = self.path_rules.allow_connections(port)?;
+        Ok(self)
+    }
+
+    /// Confines the calling thread permanently. On a host without Landlock, only the filter
+    /// applies.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel rejects the filter or the rules.
+    pub fn apply(&self) -> Result<(), ConfinementError> {
+        // The filter denies the system calls of Landlock, so the rules are applied first.
+        self.path_rules.apply()?;
+        if cfg!(fuzzing) {
+            // Fuzz targets are linked with glibc, which issues other system calls.
+            return Ok(());
+        }
+        Ok(seccompiler::apply_filter(&self.filter)?)
+    }
+}

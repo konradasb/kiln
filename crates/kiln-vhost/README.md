@@ -1,0 +1,99 @@
+# kiln-vhost
+
+Interface to the vhost-net driver of the host kernel.
+
+**Used by** `kiln-net`, `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory` · **Linux only** ·
+**`unsafe`** in `requests.rs`, for ioctls
+
+## The problem
+
+A VMM normally moves each network frame between guest memory and a tap device itself. For every
+request of a client, one of its threads has to wake up, read the queue and issue system calls. The
+driver vhost-net does the same work within the host kernel. A TCP request and its response then take
+48.2 µs instead of 58.5 µs (medians of 5 boots with 1 vCPU on an Intel Pentium J5040, with the
+client on the host).
+
+## Background: vhost-net
+
+**A virtio queue** is a list of buffers in guest memory. The device takes *descriptor chains* from
+the *available ring*, and returns them in the *used ring*. The guest notifies the device of new
+chains, and the device interrupts the guest for returned ones.
+
+**vhost** is a kernel interface for the device side of such queues. A VMM opens `/dev/vhost-net`,
+and describes the guest memory and a queue pair with ioctls. A kernel thread then serves the queues
+directly. It runs in the address space of the VMM, whose memory contains that of the guest.
+
+**Event file descriptors** connect the parts. KVM signals one (*ioeventfd*) when the guest writes to
+the doorbell of a queue, and raises an interrupt when another one (*irqfd*) is signalled. Without
+vhost-net, Kiln waits for the first, and raises the interrupts with requests to KVM. With it, the
+kernel does both, and the VMM no longer takes part in the exchange:
+
+```mermaid
+flowchart LR
+    G[guest] -- doorbell --> K[KVM] -- ioeventfd --> V[vhost-net thread]
+    V <-- frames --> T[tap device]
+    V -- irqfd --> K -- interrupt --> G
+```
+
+## How it works
+
+| Function | Purpose |
+|---|---|
+| `VhostNet::open` | Opens the driver, starts its thread, and checks the virtio features |
+| `VhostNet::start` | Describes the memory and both queues, and attaches them to a queue of a tap device |
+| `VhostNet::stop` | Detaches the queues, and returns their positions |
+
+**The positions** are the whole state of a queue pair. vhost-net returns every chain that it has
+taken before it stops, so another implementation of the device can continue at the same position.
+`kiln-net` uses this to alternate between the kernel and its own back end
+([`kernel_service.rs`](../kiln-net/src/kernel_service.rs)).
+
+**Features.** The driver learns only the features that change the format of the queues: mergeable
+receive buffers, indirect descriptors, event indexes and version 1. The offloads are a matter of the
+tap device.
+
+**Validation.** The kernel validates the descriptors of the guest against the memory table, and
+signals an error event if one is invalid. This crate validates the addresses of the queues.
+
+## How it fails
+
+- **The host has no vhost-net, or denies access** (KILN-E0420). The VM does not start.
+- **The guest breaks the protocol.** The kernel signals the error event. `kiln-net` then stops the
+  kernel, and sets `DEVICE_NEEDS_RESET`.
+- **The kernel refuses the queues**, for example because the queue of the tap device is detached.
+  `kiln-net` logs a warning, and serves the pair itself.
+- **The process forks.** The connection belongs to the address space of the parent, so the kernel
+  refuses requests of the child. The child must also close the file, which would keep the memory of
+  the parent allocated.
+
+The driver has two limits that the caller must handle: it does not report which pages it writes, and
+it cannot check whether memory is present. [Decision
+0132](../../docs/decisions/0132-vhost-net-as-an-option.md) describes the solution.
+
+## Compared with Firecracker and Cloud Hypervisor
+
+Neither Firecracker 1.19.0 nor Cloud Hypervisor 55.0 supports vhost-net. Firecracker declined a
+request for it (#3707). Cloud Hypervisor supports vhost-user, with which a separate process serves
+the queues.
+
+## Code map
+
+| File | Contents |
+|---|---|
+| `lib.rs` | `VhostNet`: starts and stops the service of a queue pair |
+| `requests.rs` | the ioctls and their structures |
+
+## Tests
+
+The driver needs root and a tap device, so all tests run on the lab host (`cargo xtask test`):
+
+- `crates/kiln-net/tests/vhost_service.rs`: changes between Kiln and the kernel, a pause, and an
+  invalid descriptor;
+- `crates/kiln-vmm/tests/linux_guests/vhost_network.rs`: a Linux guest with two queue pairs, its
+  snapshots and restores;
+- `forked_networks.rs` in the same directory, and `crates/kiln/tests/jail/main.rs`.
+
+## Design decisions
+
+- [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net as an option
+- [0131](../../docs/decisions/0131-several-queue-pairs-for-networks.md): several queue pairs

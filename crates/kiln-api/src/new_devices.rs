@@ -1,0 +1,260 @@
+//! Requests to add a disk, a network card or a PCI device of the host to a running VM.
+//!
+//! The confined process of the VM cannot open files, so the client sends the open files of the
+//! device with the request. The documents are generic over the type of a file, like those of a fork.
+
+use std::net::Ipv4Addr;
+use std::os::fd::OwnedFd;
+use std::path::PathBuf;
+
+use kiln_error_codes::ErrorCode;
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::{PassedFile, PassedFiles, Problem};
+
+/// A request to add a disk to a running VM.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddDisk")]
+pub struct AddDisk<F = PassedFile> {
+    /// The disk. All paths must be absolute, and `layers` must be empty. The `id` is the one in the
+    /// path of the request.
+    pub disk: DiskSpec,
+    /// The image or block device, open for reading. If the guest writes to the disk itself, the
+    /// file is also open for writing.
+    pub image: F,
+    /// The overlay, if the disk has an `overlay` or a `temporary_overlay`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<OverlayFiles<F>>,
+}
+
+/// The open files of an overlay. An empty file is a new overlay.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "OverlayFiles")]
+pub struct OverlayFiles<F = PassedFile> {
+    /// The overlay file, open for reading and writing.
+    pub writable: F,
+    /// The same file, opened separately and read-only.
+    pub readable: F,
+}
+
+/// A request to replace the lowest layers of a disk with one merged layer.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "UseMergedLayer")]
+pub struct UseMergedLayer<F = PassedFile> {
+    /// The number of layers in the file. They are the first ones in the `layers` of the disk.
+    #[schemars(range(min = 1))]
+    pub count: usize,
+    /// The absolute path of the merged layer, for the spec of the VM.
+    pub path: PathBuf,
+    /// The merged layer, open for reading only.
+    pub layer: F,
+}
+
+/// A request to add a network card to a running VM.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddNetwork")]
+pub struct AddNetwork<F = PassedFile> {
+    /// The network card. `vhost` must be `false`. The `id` is the one in the path of the request.
+    pub network: NetworkSpec,
+    /// An open tap device with a 12-byte header before each frame. If the backend is `user`, this is
+    /// a stream socket connected to passt, where the length of each frame precedes it as a 32-bit
+    /// big-endian number.
+    pub device: F,
+    /// The files of the other queues of the tap device, if the card has several `queues`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_queues: Vec<F>,
+    /// The MTU of the network in bytes.
+    pub mtu: u16,
+    /// A file that the VM keeps open for as long as it has the card, if the backend is `automatic`:
+    /// the netlink socket that owns the host's packet filter rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<F>,
+    /// The address at which the host reaches the guest, if the backend is `automatic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<Ipv4Addr>,
+}
+
+/// A request to add a PCI device of the host to a running VM.
+///
+/// VFIO has two interfaces. With the newer one, `device` is the file of the device in
+/// `/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of the
+/// IOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddHostDevice")]
+pub struct AddHostDevice<F = PassedFile> {
+    /// The device. The `id` is the one in the path of the request.
+    pub host_device: HostDeviceSpec,
+    /// The file of the device or of its IOMMU group, open for reading and writing.
+    pub device: F,
+    /// The file for the memory that the device can access, open for reading and writing.
+    pub memory: F,
+    /// The number of the IOMMU group, with the older interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+}
+
+impl<F> AddDisk<F> {
+    /// Converts every file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        mut convert: impl FnMut(F, &str) -> Result<G, E>,
+    ) -> Result<AddDisk<G>, E> {
+        let image = convert(self.image, "/image/fd")?;
+        let overlay = self.overlay.map(|overlay| {
+            Ok(OverlayFiles {
+                writable: convert(overlay.writable, "/overlay/writable/fd")?,
+                readable: convert(overlay.readable, "/overlay/readable/fd")?,
+            })
+        });
+        Ok(AddDisk {
+            disk: self.disk,
+            image,
+            overlay: overlay.transpose()?,
+        })
+    }
+}
+
+impl AddDisk {
+    /// Checks the spec, sets the ID of the disk, and replaces the positions by the files that
+    /// arrived with the request.
+    pub(crate) fn files(
+        mut self,
+        id: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddDisk<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.disk.id, id, "/disk/id")?;
+        let checked = self.disk.require_absolute_paths();
+        checked.map_err(|error| Box::new(Problem::of_spec(&error, "/disk")))?;
+        if self.disk.has_overlay() != self.overlay.is_some() {
+            let detail = "`overlay` is required if and only if the disk has an overlay";
+            return Err(problem_at("/overlay", detail));
+        }
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+impl UseMergedLayer {
+    /// Replaces the position by the file that arrived with the request.
+    pub(crate) fn files(
+        self,
+        passed: Vec<OwnedFd>,
+    ) -> Result<UseMergedLayer<OwnedFd>, Box<Problem>> {
+        Ok(UseMergedLayer {
+            count: self.count,
+            path: self.path,
+            layer: PassedFiles::new(passed).take(self.layer, "/layer/fd")?,
+        })
+    }
+}
+
+impl<F> AddNetwork<F> {
+    /// Converts every file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        mut convert: impl FnMut(F, &str) -> Result<G, E>,
+    ) -> Result<AddNetwork<G>, E> {
+        let device = convert(self.device, "/device/fd")?;
+        let queues = self.other_queues.into_iter().enumerate();
+        let queues =
+            queues.map(|(position, queue)| convert(queue, &format!("/other_queues/{position}/fd")));
+        let other_queues = queues.collect::<Result<_, _>>()?;
+        let rules = self.rules.map(|rules| convert(rules, "/rules/fd"));
+        Ok(AddNetwork {
+            network: self.network,
+            device,
+            other_queues,
+            mtu: self.mtu,
+            rules: rules.transpose()?,
+            address: self.address,
+        })
+    }
+}
+
+impl AddNetwork {
+    /// Sets the ID of the card, and replaces the positions by the files that arrived with the
+    /// request.
+    pub(crate) fn files(
+        mut self,
+        id: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddNetwork<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.network.id, id, "/network/id")?;
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+impl<F> AddHostDevice<F> {
+    /// Converts every file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        mut convert: impl FnMut(F, &str) -> Result<G, E>,
+    ) -> Result<AddHostDevice<G>, E> {
+        Ok(AddHostDevice {
+            host_device: self.host_device,
+            device: convert(self.device, "/device/fd")?,
+            memory: convert(self.memory, "/memory/fd")?,
+            group: self.group,
+        })
+    }
+}
+
+impl AddHostDevice {
+    /// Sets the ID of the device, and replaces the positions by the files that arrived with the
+    /// request.
+    pub(crate) fn files(
+        mut self,
+        id: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddHostDevice<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.host_device.id, id, "/host_device/id")?;
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+/// Sets the ID of a device to the one in the path of the request. `pointer` is the position of the
+/// field.
+fn set_id(field: &mut Option<String>, id: &str, pointer: &str) -> Result<(), Box<Problem>> {
+    match field {
+        Some(other) if other != id => {
+            let detail = format!("the path of the request has the ID `{id}`, not `{other}`");
+            Err(problem_at(pointer, &detail))
+        }
+        _ => {
+            *field = Some(id.to_owned());
+            Ok(())
+        }
+    }
+}
+
+/// Returns the problem of a value at `pointer` in the request.
+fn problem_at(pointer: &str, detail: &str) -> Box<Problem> {
+    Box::new(Problem {
+        pointer: Some(pointer.to_owned()),
+        ..Problem::new(ErrorCode::InvalidValue, detail)
+    })
+}

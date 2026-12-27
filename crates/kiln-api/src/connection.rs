@@ -1,0 +1,303 @@
+//! A client connection.
+
+use std::io::{self, ErrorKind, Write};
+use std::mem;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+
+use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+use crate::event_stream::{CONTENT_TYPE, EventStream};
+use crate::http::{self, CONTINUE, MAX_REQUEST_SIZE, Parsed, Persistence, Request, Response};
+use crate::routes::{AwaitedSnapshot, Outcome, SnapshotResponse};
+use crate::upgraded_connection::Line;
+use crate::{Problem, VmService, request_span};
+
+/// The number of bytes to read at once.
+const READ_SIZE: usize = 16 << 10;
+
+/// A non-blocking connection. It has one request at a time: the next request is read after the
+/// client has received the response. Files belong to the request whose bytes they arrived with.
+#[derive(Debug)]
+pub(crate) struct Connection {
+    /// The socket.
+    pub(crate) stream: UnixStream,
+    /// The received bytes that have not been processed yet.
+    incoming: Vec<u8>,
+    /// The files that arrived with these bytes.
+    files: Vec<OwnedFd>,
+    /// The bytes that have not been sent yet.
+    outgoing: Vec<u8>,
+    /// What happens to the connection after they are sent.
+    persistence: Persistence,
+    /// Whether the client has received `100 Continue` for the current request.
+    was_told_to_continue: bool,
+    /// The event stream, if the client has requested one. The connection then accepts no other
+    /// request.
+    events: Option<EventStream>,
+    /// The snapshot that the client waits for, if it has requested one. The next request is read
+    /// after the snapshot is complete.
+    awaited_snapshot: Option<AwaitedSnapshot>,
+}
+
+/// Whether a connection remains open.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Liveness {
+    /// The connection waits for the client.
+    Open,
+    /// The connection has ended.
+    Over,
+}
+
+/// The function that executes a request.
+pub(crate) type Answer<'service> = dyn FnMut(&Request, Line<'_>) -> Outcome + 'service;
+
+/// The next step on a connection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Next {
+    /// Send a response.
+    Answer,
+    /// Receive more of the request.
+    Request,
+    /// Drop the connection, which another owner now uses.
+    Nothing,
+}
+
+impl Connection {
+    /// Returns a connection for the socket of a client.
+    pub(crate) fn new(stream: UnixStream) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            incoming: Vec::new(),
+            files: Vec::new(),
+            outgoing: Vec::new(),
+            persistence: Persistence::KeepAlive,
+            was_told_to_continue: false,
+            events: None,
+            awaited_snapshot: None,
+        })
+    }
+
+    /// Returns the events to poll for.
+    pub(crate) fn awaited(&self) -> PollFlags {
+        if self.has_output() {
+            PollFlags::OUT
+        } else if self.awaited_snapshot.is_some() {
+            PollFlags::HUP
+        } else {
+            PollFlags::IN
+        }
+    }
+
+    /// Returns whether there are bytes to send.
+    fn has_output(&self) -> bool {
+        !self.outgoing.is_empty()
+    }
+
+    /// Returns whether a response is outstanding. Event streams do not count, because their clients
+    /// may never read.
+    pub(crate) fn has_answer(&self) -> bool {
+        self.awaited_snapshot.is_some() || self.has_output() && self.events.is_none()
+    }
+
+    /// Makes as much progress as possible without blocking. `answer` executes the requests.
+    pub(crate) fn advance(&mut self, answer: &mut Answer<'_>) -> Liveness {
+        // A disconnected client is not an error of the server.
+        self.try_advance(answer).unwrap_or(Liveness::Over)
+    }
+
+    /// Like [`Self::advance`], but fails if the client has disconnected.
+    fn try_advance(&mut self, answer: &mut Answer<'_>) -> io::Result<Liveness> {
+        loop {
+            send(&mut self.stream, &mut self.outgoing)?;
+            if self.has_output() || self.awaited_snapshot.is_some() {
+                return Ok(Liveness::Open);
+            }
+            if self.events.is_some() {
+                return self.look_after_follower();
+            }
+            if self.persistence == Persistence::Close {
+                return Ok(Liveness::Over);
+            }
+            match self.answer_next(answer) {
+                Next::Answer => continue,
+                Next::Request => {}
+                // The connection has another owner.
+                Next::Nothing => return Ok(Liveness::Over),
+            }
+            match self.receive() {
+                Ok(0) => return Ok(Liveness::Over),
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(Liveness::Open),
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Sends the response to a snapshot request if the snapshot is complete, and cancels the
+    /// snapshot if the client has disconnected.
+    pub(crate) fn answer_about_snapshot(&mut self, service: &mut dyn VmService) -> Liveness {
+        let Some(mut awaited) = self.awaited_snapshot.take() else {
+            return Liveness::Open;
+        };
+        let vm = &awaited.vm;
+        if let Some(result) = service.take_snapshot(vm) {
+            if awaited.response == SnapshotResponse::Stream {
+                // The status was sent before the snapshot. The client detects a failure by the
+                // missing end of the stream.
+                if let Err(problem) = result {
+                    request_span::end_interrupted(awaited.span, &problem);
+                    log::warn!("a snapshot stream is incomplete: {}", problem.detail);
+                }
+                return Liveness::Over;
+            }
+            let response = match result {
+                Ok(_) if awaited.response == SnapshotResponse::Vm => {
+                    let vms = service.vms();
+                    let migrated = vms.iter().find(|migrated| migrated.name == *vm);
+                    migrated.map_or_else(
+                        || Response::problem(&Problem::no_vm(vm)),
+                        |migrated| Response::json(200, migrated),
+                    )
+                }
+                Ok(snapshot) => Response::json(201, &snapshot),
+                Err(problem) => Response::problem(&problem),
+            };
+            self.outgoing = response.to_bytes(self.persistence);
+            request_span::end(awaited.span, &response);
+            return Liveness::Open;
+        }
+        if self.has_left() {
+            service.cancel_snapshot(vm);
+            awaited.span.fail();
+            return Liveness::Over;
+        }
+        self.awaited_snapshot = Some(awaited);
+        Liveness::Open
+    }
+
+    /// Returns whether the client waits for a snapshot.
+    pub(crate) fn awaits_snapshot(&self) -> bool {
+        self.awaited_snapshot.is_some()
+    }
+
+    /// Returns whether the client has closed the connection. A client that has only shut down its
+    /// sending side still waits for the response.
+    fn has_left(&self) -> bool {
+        let mut files = [PollFd::new(&self.stream, PollFlags::HUP)];
+        // An error is only possible with invalid arguments.
+        poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
+    }
+
+    /// Sends new events, if the client has requested an event stream.
+    pub(crate) fn send_events(&mut self, service: &dyn VmService) -> Liveness {
+        self.try_send_events(service).unwrap_or(Liveness::Over)
+    }
+
+    /// Like [`Self::send_events`], but fails if the client has disconnected.
+    fn try_send_events(&mut self, service: &dyn VmService) -> io::Result<Liveness> {
+        let Some(events) = &mut self.events else {
+            return Ok(Liveness::Open);
+        };
+        let Ok(log) = service.events(&events.vm) else {
+            return Ok(Liveness::Over);
+        };
+        while self.outgoing.is_empty() {
+            let Some(bytes) = events.take(log) else {
+                return Ok(if log.is_closed() {
+                    Liveness::Over
+                } else {
+                    Liveness::Open
+                });
+            };
+            self.outgoing = bytes;
+            send(&mut self.stream, &mut self.outgoing)?;
+        }
+        Ok(Liveness::Open)
+    }
+
+    /// Detects whether the client of an event stream has disconnected. Received bytes are
+    /// discarded.
+    fn look_after_follower(&mut self) -> io::Result<Liveness> {
+        self.incoming.clear();
+        match self.receive() {
+            Ok(0) => Ok(Liveness::Over),
+            Ok(_) => Ok(Liveness::Open),
+            Err(error) if is_temporary(&error) => Ok(Liveness::Open),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Executes the next request if it is complete, and returns the next step.
+    fn answer_next(&mut self, answer: &mut Answer<'_>) -> Next {
+        match http::parse(&self.incoming) {
+            Ok(Parsed::Request { request, length }) => {
+                self.incoming.drain(..length);
+                self.was_told_to_continue = false;
+                self.persistence = request.persistence;
+                let line = Line {
+                    stream: &self.stream,
+                    received: &self.incoming,
+                    files: mem::take(&mut self.files),
+                };
+                match answer(&request, line) {
+                    Outcome::Answered(response) => {
+                        self.outgoing = response.to_bytes(self.persistence);
+                    }
+                    Outcome::HandedOver => return Next::Nothing,
+                    Outcome::AwaitingSnapshot(awaited) => self.awaited_snapshot = Some(awaited),
+                    Outcome::Following(events) => {
+                        self.events = Some(events);
+                        self.outgoing = Response::beginning_of(CONTENT_TYPE);
+                    }
+                }
+            }
+            Ok(Parsed::AwaitsContinue) if !self.was_told_to_continue => {
+                self.was_told_to_continue = true;
+                self.outgoing = CONTINUE.to_vec();
+            }
+            Ok(Parsed::AwaitsContinue | Parsed::Beginning) => return Next::Request,
+            // The start of the next request is unknown.
+            Err(problem) => {
+                self.persistence = Persistence::Close;
+                self.outgoing = Response::problem(&problem).to_bytes(self.persistence);
+            }
+        }
+        Next::Answer
+    }
+
+    /// Receives some bytes, and returns their number.
+    fn receive(&mut self) -> io::Result<usize> {
+        // The parser has already refused larger requests.
+        debug_assert!(self.incoming.len() <= MAX_REQUEST_SIZE);
+        let mut bytes = [0; READ_SIZE];
+        let count = receive_with_files(&self.stream, &mut bytes, &mut self.files)?;
+        if self.files.len() > MAX_PASSED_FILES {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        self.incoming
+            .extend_from_slice(bytes.get(..count).unwrap_or_default());
+        Ok(count)
+    }
+}
+
+/// Sends as much of `outgoing` as the socket accepts.
+fn send(stream: &mut UnixStream, outgoing: &mut Vec<u8>) -> io::Result<()> {
+    while !outgoing.is_empty() {
+        match stream.write(outgoing) {
+            Ok(count) => drop(outgoing.drain(..count)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Returns whether the operation can be repeated later.
+fn is_temporary(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
+}

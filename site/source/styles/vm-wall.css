@@ -1,0 +1,147 @@
+/* A wall of dots, one display for each VMM. One dot is one VM. */
+
+.thousand {
+  container-type: inline-size;
+}
+
+/* All of the section is visible at once on a laptop: the displays take the height that the rest
+   leaves, and at most that of their figure in a third of the width. */
+.wall {
+  --height: clamp(220px, 100svh - 426px, 100cqi / 3 * var(--rows) / var(--columns));
+
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wall figure {
+  margin: 0;
+}
+
+.wall :is(svg, canvas):not(figcaption *) {
+  display: block;
+  width: 100%;
+  height: var(--height);
+}
+
+/* A pair of columns more or less, so that the edge cuts no dot. */
+.wall [role="img"] > svg {
+  width: round(down, 100%, 2 * var(--height) / var(--rows));
+  margin: auto;
+}
+
+.wall [role="img"] circle {
+  fill: var(--line);
+}
+
+.wall [role="img"] path {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-linecap: round;
+  stroke-width: 0.8;
+}
+
+.wall .kiln [role="img"] path {
+  stroke: var(--orange);
+}
+
+/* The colours of the dots: that of the VMs, and as an outline that is not visible, the other one. */
+.wall [role="img"] canvas {
+  display: none;
+  outline: 0 solid var(--line);
+  color: var(--ink-soft);
+}
+
+.wall .kiln canvas {
+  color: var(--orange);
+}
+
+@media screen {
+  .wall.live [role="img"] > svg {
+    display: none;
+  }
+
+  .wall.live canvas {
+    display: block;
+  }
+}
+
+.wall figcaption {
+  display: grid;
+  justify-items: center;
+  margin-top: 14px;
+  padding: 0 8px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.wall .name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The same height for all. The line of the cloud is wide, and needs less of it. */
+.wall .name :is(svg, img) {
+  width: auto;
+  height: 20px;
+}
+
+.wall .name img[src*="cloud"] {
+  height: 14px;
+}
+
+.wall b {
+  font-size: clamp(1.9rem, 3.4vw, 3rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+.wall small {
+  font-size: 0.5em;
+  letter-spacing: -0.02em;
+}
+
+/* A line can break only between the time and the memory. */
+.wall span > span {
+  white-space: nowrap;
+}
+
+.main .wall ~ .conditions {
+  max-width: none;
+  margin: 30px 0 0;
+  font-size: 0.88rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.wall output {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone, one display is large enough to be readable. */
+@media (width < 620px) {
+  .wall {
+    --height: calc(100cqi / 2 * var(--rows) / var(--columns));
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 28px;
+  }
+
+  .wall .kiln {
+    --height: calc(100cqi * var(--rows) / var(--columns));
+
+    grid-column: 1 / -1;
+  }
+
+  .wall figcaption {
+    padding: 0;
+  }
+
+  .wall .name img[src*="cloud"] {
+    height: 12px;
+  }
+}

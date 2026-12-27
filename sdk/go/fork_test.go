@@ -1,0 +1,111 @@
+package kiln
+
+import (
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// forkable returns a fake Kiln process with a VM that has an overlay in a
+// directory. The process answers a fork with this response.
+func forkable(
+	t *testing.T, directory string, status int, answer string,
+) (*Client, func() []fakeRequest) {
+	disks := `[{"id":"disk0","path":"/root","overlay":"` + filepath.Join(directory, "web.o.1") +
+		`"},{"id":"disk1","path":"/data","temporary_overlay":"` + directory + `"}]`
+	os.WriteFile(filepath.Join(directory, "web.o.1"), nil, 0o600)
+	return fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") {
+			return 200, vmDocument(disks)
+		}
+		return status, strings.ReplaceAll(answer, "THE_VM", vmDocument(disks))
+	})
+}
+
+func TestAForkGetsSocketsAndOverlays(t *testing.T) {
+	directory := scratch(t)
+	client, requests := forkable(t, directory, 201, `{"vm":THE_VM,"children":[
+		{"name":"a","process":{"id":8}},
+		{"name":"b","problem":{"code":"KILN-E0104","detail":"No.","status":503}}]}`)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	device, err := os.Create(in("tap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer device.Close()
+	forks, err := client.Fork(t.Context(), "web", []Child{
+		{Name: "a", Socket: in("a.sock"), VsockSocket: in("a.vsock"), Stdout: device,
+			Networks: map[string]ChildNetwork{"net0": {Device: device, OtherQueues: []*os.File{device}, MTU: 1500}}},
+		{Name: "b", Socket: in("b.sock"), VsockSocket: in("b.vsock"), CID: 9,
+			Disks: map[string]NewOverlay{"disk0": {Path: in("b.o")}}},
+	}, Paused())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forks.VM.Name != "web" || forks.Children[0].Process.ID != 8 || forks.Children[0].Err != nil {
+		t.Errorf("got %+v", forks)
+	}
+	if !errors.Is(forks.Children[1].Err, ErrHostExhausted) {
+		t.Error(forks.Children[1].Err)
+	}
+	// The VM kept its overlay, and child b does not exist.
+	if names := directoryNames(t, directory); names != "a.sock a.vsock tap web.o.1 web.o.3" {
+		t.Error(names)
+	}
+	if conn, err := net.Dial("unix", in("a.sock")); err != nil {
+		t.Error(err)
+	} else {
+		conn.Close()
+	}
+
+	request := requests()[1]
+	if len(request.files) != 19 {
+		t.Errorf("got %d files", len(request.files))
+	}
+	expectJSON(t, strings.ReplaceAll(request.body, directory, "D"), `{
+		"disks":{
+			"disk0":{"overlay":"D/web.o.2","writable":{"fd":0},"readable":{"fd":1}},
+			"disk1":{"temporary_overlay":"D","writable":{"fd":2},"readable":{"fd":3}}},
+		"children":[
+			{"name":"a","stdout":{"fd":4},"listener":{"fd":5},
+				"vsock":{"listener":{"fd":6},"socket":"D/a.vsock"},
+				"networks":{"net0":{"device":{"fd":7},"other_queues":[{"fd":8}],"mtu":1500}},
+				"disks":{
+					"disk0":{"overlay":"D/web.o.3","writable":{"fd":9},"readable":{"fd":10}},
+					"disk1":{"temporary_overlay":"D","writable":{"fd":11},"readable":{"fd":12}}}},
+			{"name":"b","listener":{"fd":13},
+				"vsock":{"listener":{"fd":14},"socket":"D/b.vsock","cid":9},
+				"disks":{
+					"disk0":{"overlay":"D/b.o","writable":{"fd":15},"readable":{"fd":16}},
+					"disk1":{"temporary_overlay":"D","writable":{"fd":17},"readable":{"fd":18}}}}]}`)
+	if _, err := request.files[10].Write([]byte("x")); err == nil {
+		t.Error("a layer is writable")
+	}
+	// Both descriptors refer to the same file.
+	io.WriteString(request.files[11], "x")
+	if content, _ := io.ReadAll(request.files[12]); string(content) != "x" {
+		t.Errorf("got %q", content)
+	}
+}
+
+func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
+	directory := scratch(t)
+	in := func(name string) string { return filepath.Join(directory, name) }
+	client, _ := forkable(t, directory, 404, notFound)
+	child := Child{Name: "a", Socket: in("a.sock"), VsockSocket: in("a.vsock")}
+	if _, err := client.Fork(t.Context(), "web", []Child{child}); !errors.Is(err, ErrVMNotFound) {
+		t.Error(err)
+	}
+	taken := Child{Name: "b", Socket: in("web.o.1")}
+	_, err := client.Fork(t.Context(), "web", []Child{child, taken})
+	if !errors.Is(err, os.ErrExist) {
+		t.Error(err)
+	}
+	if names := directoryNames(t, directory); names != "web.o.1" {
+		t.Error(names)
+	}
+}

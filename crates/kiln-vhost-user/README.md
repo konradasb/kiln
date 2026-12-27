@@ -1,0 +1,152 @@
+# kiln-vhost-user
+
+vhost-user front end, for devices in other processes.
+
+**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory`, `kiln-event-loop`,
+`kiln-unix-socket`, `kiln-confinement` · **Linux only** · **`unsafe`** in `event_descriptor.rs`, to
+borrow the descriptor of an event
+
+## The problem
+
+Storage stacks and virtual switches such as SPDK and Open vSwitch run in their own processes. A VMM
+that wants to use them would have to copy every request between the guest and a socket. With
+vhost-user, the other process serves the queues of the guest directly, and the VMM takes no part in
+a request.
+
+The interface has a cost. With `qemu-storage-daemon` as the other process, a guest reads 24,600
+blocks of 4 KiB per second from a file in the page cache, at queue depth 1. Kiln's own disk reads
+44,100 to 44,900 (3 runs of 2 s on an Intel Pentium J5040). vhost-user is therefore for devices that
+Kiln does not have, not for disk images.
+
+## Background: vhost-user
+
+**A virtio queue** is a list of buffers in guest memory. The device takes *descriptor chains* from
+the *available ring*, and returns them in the *used ring*.
+
+**The front end** is the VMM. It shows the device to the guest: its PCI registers, its features and
+its configuration space. **The back end** is the process that implements the device. The two
+exchange messages over a Unix socket. Such a message can carry open files.
+
+**Three kinds of files** make the back end independent of the VMM:
+
+- *The guest memory* is a file in memory (*memfd*), which the back end maps too.
+- *An event for notifications.* KVM signals it when the guest writes to the doorbell of a queue
+  (*ioeventfd*).
+- *An event for interrupts.* The back end signals it, and KVM interrupts the guest (*irqfd*).
+
+```mermaid
+flowchart LR
+    G[guest] -- doorbell --> K[KVM] -- ioeventfd --> B[back end]
+    B -- irqfd --> K -- interrupt --> G
+    G <-- shared memory --> B
+    V[Kiln] <-. messages: start, stop, configuration .-> B
+```
+
+## How it works
+
+`VhostUser` is a virtio device like any other of Kiln. When the driver starts the device, its worker
+passes the queues to the back end:
+
+```mermaid
+sequenceDiagram
+    participant K as Kiln
+    participant B as back end
+    Note over K,B: VhostUser::connect, before the VM starts
+    K->>B: GET_FEATURES, GET_PROTOCOL_FEATURES, GET_QUEUE_NUM
+    K->>B: GET_CONFIG
+    Note over K,B: the driver has started the device
+    K->>B: SET_FEATURES, SET_MEM_TABLE (memfd)
+    K->>B: SET_INFLIGHT_FD (record of the requests in flight)
+    K->>B: for each queue: size, position, addresses, both events
+    K->>B: SET_VRING_ENABLE
+    Note over B: serves the queues
+    Note over K,B: pause, reset or stop
+    K->>B: GET_VRING_BASE
+    B->>K: position of the queue, after the last request
+```
+
+**The state of a queue is its position**, the index of the next chain to take. A back end completes
+all requests before it reports the position. Another back end can continue there, in this VM or in a
+restored one.
+
+**The addresses in the messages are not those of Kiln.** The protocol identifies a queue by
+addresses in the process of the front end. They are only looked up in the memory table, which the
+front end sends too. Kiln sends the guest address plus 2^44, so the back end learns nothing about
+Kiln's address space.
+
+**Features.** The guest is offered what the back end supports, except for features that need the
+front end, such as writes to the configuration space. Kiln itself provides the configuration space
+of a network card, because most back ends for networks have none.
+
+**Reconnection.** The worker watches the socket. After the end of the connection, it connects every
+100 ms, and repeats all messages above. What the old back end had done is known as follows:
+
+| Situation | Continues at |
+|---|---|
+| All requests were returned | the index of the used ring |
+| The device is a network card, which returns chains in order | the index of the used ring |
+| Both back ends support the record of requests in flight | the record. The new back end repeats the requests in it |
+| None of these | nowhere: the device sets `DEVICE_NEEDS_RESET`, because a request could be lost or executed twice |
+
+**Each device has a thread of its own.** An exchange of messages can take until the back end has
+completed all requests, and must not delay other devices.
+
+## How it fails
+
+- **No back end listens, or it lacks a feature** (KILN-E0421). The VM is not created.
+- **The back end exits or hangs.** The requests of the guest wait for a new one. A message has a
+  time limit of 10 s, after which the connection counts as lost.
+- **The back end violates the protocol.** Kiln closes the connection, logs the violation, and
+  connects again. The maximum size of a message is 1 KiB, and a back end that sends requests without
+  a pause cannot occupy the thread.
+- **The new back end lacks a feature that the guest uses.** Kiln waits for another one.
+- **The driver resets the device, or the VM stops, without a back end.** The requests in flight are
+  dropped. A pause of the VM waits instead, because its guest expects a reply.
+- **The back end writes to the wrong guest memory.** Kiln cannot detect this.
+
+## Compared with Firecracker and Cloud Hypervisor
+
+| | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
+|---|---|---|---|
+| Devices | 9 types | disks | disks, network cards, file systems, and others by their ID |
+| Reconnection | yes | no | yes |
+| Record of requests in flight | yes | no | yes |
+| Device reset by the guest | yes | no | yes |
+| Snapshots | disks, network cards, entropy | no | yes; the back end saves its state itself |
+| Back end learns addresses of the VMM | no | yes | yes |
+| Hotplug | no | yes | yes |
+| Live migration with a dirty log | no | no | yes |
+
+## Code map
+
+| File | Contents |
+|---|---|
+| `device.rs` | `VhostUser`: the virtio device, and the checks of a new back end |
+| `session.rs` | the task that starts, stops and replaces the back end |
+| `back_end.rs` | the sequences of messages for the handshake, the start and the stop |
+| `connection.rs` | sockets, time limits and results |
+| `message.rs` | the layout of each message |
+| `memory_table.rs` | the guest memory as the protocol describes it |
+| `kinds.rs` | what differs between the device types |
+| `event_descriptor.rs` | borrows the descriptor of an event |
+| `error.rs` | `BackEndError` |
+| `test_back_end.rs`, `test_back_end/` | a back end for tests, with the feature `back-end` |
+
+## Tests
+
+- `src/tests.rs` and `src/tests/` run the device against a back end in another thread. It holds
+  requests, exits, changes its registers, and violates the protocol.
+- `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
+  passt.
+- The fuzz target `vhost_user` connects the device to a back end with arbitrary replies.
+
+```bash
+cargo xtask test
+cargo xtask fuzz vhost_user
+```
+
+## Design decisions
+
+- [0139](../../docs/decisions/0139-vhost-user-devices.md): vhost-user devices
+- [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net, the same division of work
+  with the host kernel

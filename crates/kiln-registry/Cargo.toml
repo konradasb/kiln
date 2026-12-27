@@ -1,0 +1,33 @@
+[package]
+name = "kiln-registry"
+description = "Client for registries of container images, over HTTPS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A registry in the test process, and access to the parsers for the fuzz target.
+verification = ["kiln-oci-image/verification", "kiln-tls/test-authority"]
+
+[dependencies]
+httparse.workspace = true
+kiln-error-codes.workspace = true
+kiln-oci-image.workspace = true
+kiln-tls.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+kiln-oci-image = { workspace = true, features = ["verification"] }
+kiln-tls = { workspace = true, features = ["test-authority"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

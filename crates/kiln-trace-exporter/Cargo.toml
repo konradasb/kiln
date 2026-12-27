@@ -1,0 +1,30 @@
+[package]
+name = "kiln-trace-exporter"
+description = "OTLP exporter for the trace spans of a VM, in a confined process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+httparse.workspace = true
+kiln-trace.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "net"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-confinement.workspace = true
+kiln-fork.workspace = true
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["fs", "process", "stdio", "thread"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,327 @@
+//! The client of a VM process.
+//!
+//! It is identical for background VMs and for VMs on another host. Operations beyond the API, such
+//! as the start of a new process, are in `background`.
+
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, WorkingSet};
+use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
+use kiln_error_codes::ErrorCode;
+#[cfg(target_os = "linux")]
+use kiln_sdk::MigrationOptions;
+use kiln_sdk::{Client, Error as ClientError, Events, GuestAgent, SnapshotOptions};
+use kiln_spec::VmSpec;
+use kiln_units::ByteSize;
+
+use crate::failure::Failure;
+
+/// The time limit for a request without disk I/O.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The client of one VM.
+#[derive(Debug)]
+pub(crate) struct VmClient {
+    /// The client, without a time limit.
+    client: Client,
+    /// The name of the VM in requests.
+    name: String,
+    /// The name or URL of the VM for messages.
+    label: String,
+}
+
+impl VmClient {
+    /// Returns a client of the VM with this name.
+    pub(crate) fn new(client: Client, name: String, label: String) -> Self {
+        Self {
+            client,
+            name,
+            label,
+        }
+    }
+
+    /// Returns the name or URL of the VM for messages.
+    pub(crate) fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// Returns a client whose requests end once `cancellation` is readable.
+    pub(crate) fn cancelled_by(&self, cancellation: OwnedFd) -> Self {
+        Self {
+            client: self.client.clone().with_cancellation(cancellation),
+            name: self.name.clone(),
+            label: self.label.clone(),
+        }
+    }
+
+    /// Returns the client for requests that complete quickly.
+    pub(crate) fn quick(&self) -> Client {
+        self.client.clone().with_timeout(TIMEOUT)
+    }
+
+    /// Returns the current state of the VM. The error is that of the client, which shows whether
+    /// the process has ended.
+    pub(crate) fn vm(&self, timeout: Duration) -> Result<Vm, ClientError> {
+        // Commands read the state repeatedly while they wait, which is not worth a span.
+        let client = self.client.clone().with_trace_context("");
+        let client = client.with_timeout(timeout);
+        ask(|| client.vm(&self.name))
+    }
+
+    /// Returns the current state of the VM.
+    pub(crate) fn describe(&self) -> Result<Vm, Failure> {
+        self.vm(TIMEOUT).map_err(|error| self.failure(error))
+    }
+
+    /// Starts the VM.
+    pub(crate) fn start(&self) -> Result<(), Failure> {
+        self.request(Client::start).map(drop)
+    }
+
+    /// Requests a shutdown of the guest. Succeeds if the VM process has ended.
+    pub(crate) fn shut_down(&self) -> Result<(), Failure> {
+        unless_gone(ask(|| self.quick().shut_down(&self.name)))
+    }
+
+    /// Kills the VM. Succeeds if the VM process has ended.
+    pub(crate) fn stop(&self) -> Result<(), Failure> {
+        unless_gone(ask(|| self.quick().stop(&self.name)))
+    }
+
+    /// Kills the VM and ends its process. Succeeds if the process has ended.
+    pub(crate) fn delete(&self) -> Result<(), Failure> {
+        unless_gone(ask(|| self.quick().delete(&self.name)))
+    }
+
+    /// Pauses the VM.
+    pub(crate) fn pause(&self) -> Result<(), Failure> {
+        self.request(Client::pause).map(drop)
+    }
+
+    /// Resumes the VM.
+    pub(crate) fn resume(&self) -> Result<(), Failure> {
+        self.request(Client::resume).map(drop)
+    }
+
+    /// Changes the VM.
+    pub(crate) fn update(&self, update: &UpdateVm) -> Result<(), Failure> {
+        self.request(|client, name| client.update(name, update))
+            .map(drop)
+    }
+
+    /// Requests the guest to release a device in the spec of the VM. An unknown ID is reported by
+    /// the VM.
+    pub(crate) fn request_removal(&self, id: &str, spec: &VmSpec) -> Result<(), Failure> {
+        let is_it = |other: &Option<String>| other.as_deref() == Some(id);
+        let removed = self.request(|client, name| {
+            if spec.networks.iter().any(|card| is_it(&card.id)) {
+                client.remove_network(name, id)
+            } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
+                client.remove_host_device(name, id)
+            } else {
+                client.remove_disk(name, id)
+            }
+        });
+        removed.map(drop)
+    }
+
+    /// Waits until the guest has released a device. The error contains the ID.
+    pub(crate) fn wait_for_removal(
+        &self,
+        id: &str,
+        timeout: Duration,
+    ) -> Result<(), (String, ClientError)> {
+        let released = self.quick().wait_for_removal(&self.name, id, timeout);
+        released.map_err(|error| (id.to_owned(), error))
+    }
+
+    /// Reclaims the free memory of the guest, and returns its size.
+    pub(crate) fn reclaim_memory(&self) -> Result<ByteSize, Failure> {
+        self.request(Client::reclaim_memory)
+    }
+
+    /// Returns the state of the balloon.
+    pub(crate) fn balloon(&self) -> Result<BalloonStatus, Failure> {
+        self.request(Client::balloon)
+    }
+
+    /// Returns the metrics of the VM in the Prometheus text format.
+    pub(crate) fn metrics(&self) -> Result<String, Failure> {
+        self.request(|client, _| client.metrics())
+    }
+
+    /// Returns all past events of the VM, followed by new ones.
+    pub(crate) fn events(&self) -> Result<Events, Failure> {
+        self.request(|client, name| client.events(name, None))
+    }
+
+    /// Connects to the console of the VM.
+    pub(crate) fn console(&self) -> Result<UnixStream, Failure> {
+        self.request(Client::console)
+    }
+
+    /// Attaches a debugger to the VM.
+    pub(crate) fn debugger(&self) -> Result<UnixStream, Failure> {
+        self.request(Client::debugger)
+    }
+
+    /// Returns the client of the guest agent, which uses the API.
+    pub(crate) fn agent(&self) -> GuestAgent {
+        self.client.guest_agent(&self.name)
+    }
+
+    /// Saves the VM to a new directory.
+    pub(crate) fn save(
+        &self,
+        directory: &Path,
+        options: &SnapshotOptions,
+    ) -> Result<Snapshot, Failure> {
+        // A failed first attempt leaves no files, so a retry is safe.
+        let result = ask(|| self.client.create_snapshot(&self.name, directory, options));
+        result.map_err(|error| self.failure(error))
+    }
+
+    /// Writes a snapshot of the VM to an open file, as a stream.
+    pub(crate) fn save_to_stream(
+        &self,
+        output: impl AsFd,
+        options: &SnapshotOptions,
+    ) -> Result<Snapshot, Failure> {
+        // A retry is not possible, because the output may already contain a part of the stream.
+        let result = self.client.stream_snapshot(&self.name, output, options);
+        result.map_err(|error| self.failure(error))
+    }
+
+    /// Writes a crash dump of the VM to a new file.
+    pub(crate) fn dump(&self, path: &Path) -> Result<Dump, Failure> {
+        // A failed first attempt leaves no file, so a retry is safe.
+        let result = ask(|| self.client.create_dump(&self.name, path));
+        result.map_err(|error| self.failure(error))
+    }
+
+    /// Writes a crash dump of the VM to an open file, as a stream.
+    pub(crate) fn dump_to_stream(&self, output: impl AsFd) -> Result<Dump, Failure> {
+        // A retry is not possible, because the output may already contain a part of the dump.
+        let result = self.client.stream_dump(&self.name, output);
+        result.map_err(|error| self.failure(error))
+    }
+
+    /// Sends a request that completes quickly.
+    fn request<T>(
+        &self,
+        request: impl Fn(&Client, &str) -> Result<T, ClientError>,
+    ) -> Result<T, Failure> {
+        let client = self.quick();
+        ask(|| request(&client, &self.name)).map_err(|error| self.failure(error))
+    }
+
+    /// Returns the failure of a request that requires the VM process.
+    pub(crate) fn failure(&self, error: ClientError) -> Failure {
+        if !is_gone(&error) {
+            return error.into();
+        }
+        let label = &self.label;
+        Failure {
+            code: ErrorCode::ProcessGone,
+            detail: format!("the process of `{label}` has ended"),
+            fix: Some(format!("start the VM again with `kiln start {label}`")),
+        }
+    }
+}
+
+/// Requests with files of this host, for its own VMs.
+#[cfg(target_os = "linux")]
+impl VmClient {
+    /// Returns the client without a time limit, for requests whose duration depends on the size of the guest memory.
+    pub(crate) fn patient(&self) -> &Client {
+        &self.client
+    }
+
+    /// Adds a disk with open files. The error is that of the client, which shows whether the VM can
+    /// have the disk.
+    pub(crate) fn add_disk(&self, disk: AddDisk<OwnedFd>) -> Result<Vm, ClientError> {
+        self.quick().add_disk_with_files(&self.name, disk)
+    }
+
+    /// Replaces the lowest layers of a disk with a merged layer. The error is that of the client,
+    /// which shows whether the VM can use the file.
+    pub(crate) fn use_merged_layer(
+        &self,
+        id: &str,
+        count: usize,
+        path: &Path,
+    ) -> Result<Vm, ClientError> {
+        ask(|| self.quick().use_merged_layer(&self.name, id, count, path))
+    }
+
+    /// Adds a network card with open files.
+    pub(crate) fn add_network(&self, network: AddNetwork<OwnedFd>) -> Result<Vm, ClientError> {
+        self.quick().add_network_with_files(&self.name, network)
+    }
+
+    /// Adds a PCI device of the host with open files. There is no time limit, because the kernel
+    /// pins the whole memory of the guest first.
+    pub(crate) fn add_host_device(
+        &self,
+        device: AddHostDevice<OwnedFd>,
+    ) -> Result<Vm, ClientError> {
+        self.client.add_host_device_with_files(&self.name, device)
+    }
+
+    /// Migrates the VM to the process of another client.
+    pub(crate) fn migrate(
+        &self,
+        destination: &Client,
+        options: &MigrationOptions,
+    ) -> Result<Vm, Failure> {
+        // A second attempt could not know whether the first one has moved the VM.
+        let result = self.client.migrate(&self.name, destination, options);
+        result.map_err(|error| match &error {
+            // The process at the destination is absent, not that of the VM.
+            ClientError::NotConnected { socket, .. }
+                if Some(socket.as_path()) == destination.socket() =>
+            {
+                error.into()
+            }
+            _ => self.failure(error),
+        })
+    }
+
+    /// Records the working set of the VM in the snapshot from which it was restored.
+    pub(crate) fn record_working_set(&self, directory: &Path) -> Result<WorkingSet, Failure> {
+        self.request(|client, name| client.record_working_set(name, directory))
+    }
+}
+
+/// Sends a request, and repeats it once if the connection breaks. This occurs if the process is
+/// just ending, and the second attempt then reports its absence. All requests are idempotent.
+fn ask<T>(request: impl Fn() -> Result<T, ClientError>) -> Result<T, ClientError> {
+    match request() {
+        Err(ClientError::Interrupted(_)) => request(),
+        result => result,
+    }
+}
+
+/// Converts the absence of the process to success, for a request with nothing left to do.
+fn unless_gone<T>(result: Result<T, ClientError>) -> Result<(), Failure> {
+    match result {
+        Err(error) if is_gone(&error) => Ok(()),
+        result => Ok(result.map(drop)?),
+    }
+}
+
+/// Returns whether no process serves the socket of a VM on this host.
+pub(crate) fn is_gone(error: &ClientError) -> bool {
+    let ClientError::NotConnected { source, .. } = error else {
+        return false;
+    };
+    matches!(
+        source.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    )
+}

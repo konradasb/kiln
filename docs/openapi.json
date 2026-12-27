@@ -1,0 +1,5161 @@
+{
+  "components": {
+    "schemas": {
+      "AddDisk": {
+        "additionalProperties": false,
+        "description": "A request to add a disk to a running VM.",
+        "properties": {
+          "disk": {
+            "$ref": "#/components/schemas/DiskSpec",
+            "description": "The disk. All paths must be absolute, and `layers` must be empty. The `id` is the one in the\npath of the request."
+          },
+          "image": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The image or block device, open for reading. If the guest writes to the disk itself, the\nfile is also open for writing."
+          },
+          "overlay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverlayFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The overlay, if the disk has an `overlay` or a `temporary_overlay`."
+          }
+        },
+        "required": [
+          "disk",
+          "image"
+        ],
+        "type": "object"
+      },
+      "AddHostDevice": {
+        "additionalProperties": false,
+        "description": "A request to add a PCI device of the host to a running VM.\n\nVFIO has two interfaces. With the newer one, `device` is the file of the device in\n`/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of the\nIOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.",
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The file of the device or of its IOMMU group, open for reading and writing."
+          },
+          "group": {
+            "description": "The number of the IOMMU group, with the older interface.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "host_device": {
+            "$ref": "#/components/schemas/HostDeviceSpec",
+            "description": "The device. The `id` is the one in the path of the request."
+          },
+          "memory": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The file for the memory that the device can access, open for reading and writing."
+          }
+        },
+        "required": [
+          "host_device",
+          "device",
+          "memory"
+        ],
+        "type": "object"
+      },
+      "AddNetwork": {
+        "additionalProperties": false,
+        "description": "A request to add a network card to a running VM.",
+        "properties": {
+          "address": {
+            "description": "The address at which the host reaches the guest, if the backend is `automatic`.",
+            "format": "ipv4",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "An open tap device with a 12-byte header before each frame. If the backend is `user`, this is\na stream socket connected to passt, where the length of each frame precedes it as a 32-bit\nbig-endian number."
+          },
+          "mtu": {
+            "description": "The MTU of the network in bytes.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "network": {
+            "$ref": "#/components/schemas/NetworkSpec",
+            "description": "The network card. `vhost` must be `false`. The `id` is the one in the path of the request."
+          },
+          "other_queues": {
+            "description": "The files of the other queues of the tap device, if the card has several `queues`.",
+            "items": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A file that the VM keeps open for as long as it has the card, if the backend is `automatic`:\nthe netlink socket that owns the host's packet filter rules."
+          }
+        },
+        "required": [
+          "network",
+          "device",
+          "mtu"
+        ],
+        "type": "object"
+      },
+      "BalloonOverrides": {
+        "additionalProperties": false,
+        "description": "Changed settings of the balloon.",
+        "properties": {
+          "size": {
+            "description": "The new target size of the balloon.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BalloonSpec": {
+        "additionalProperties": false,
+        "description": "The memory balloon of a VM. The host reclaims the memory that the guest puts into the balloon or\nreports as free.",
+        "properties": {
+          "deflate_on_oom": {
+            "default": true,
+            "description": "Whether the guest takes memory back from the balloon before its kernel kills a process for\nlack of memory.",
+            "type": "boolean"
+          },
+          "free_page_reporting": {
+            "default": true,
+            "description": "Whether the guest continuously reports free memory to the host. The guest can use that\nmemory again at any time.",
+            "type": "boolean"
+          },
+          "size": {
+            "default": "0B",
+            "description": "The target size of the balloon, a multiple of 4KiB. The guest cannot use this memory, except\nthrough `deflate_on_oom`. The size can be changed while the VM runs.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BalloonStatus": {
+        "description": "The state of a VM's balloon.",
+        "properties": {
+          "actual_size": {
+            "description": "The size that the guest has reported.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "guest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestMemoryUse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The guest's memory statistics. Absent if the guest is not running or has not answered in\ntime."
+          },
+          "size": {
+            "description": "The target size, as in the spec.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "size",
+          "actual_size"
+        ],
+        "type": "object"
+      },
+      "BootOverrides": {
+        "additionalProperties": false,
+        "description": "Changed paths of the boot images, which are used when the VM starts again.",
+        "properties": {
+          "firmware": {
+            "description": "The path of the UEFI firmware.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "initramfs": {
+            "description": "The path of the initramfs.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kernel": {
+            "description": "The path of the kernel.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CpuArchitecture": {
+        "description": "A processor architecture.",
+        "oneOf": [
+          {
+            "const": "x86-64",
+            "description": "The 64-bit architecture of Intel and AMD.",
+            "type": "string"
+          },
+          {
+            "const": "aarch64",
+            "description": "The 64-bit architecture of Arm.",
+            "type": "string"
+          }
+        ]
+      },
+      "CpuLevel": {
+        "description": "A microarchitecture level of x86-64.",
+        "oneOf": [
+          {
+            "const": "x86-64-v2",
+            "description": "SSE4.2 and POPCNT: processors since about 2009.",
+            "type": "string"
+          },
+          {
+            "const": "x86-64-v3",
+            "description": "AVX2, BMI and FMA: Intel since Haswell, AMD since Zen.",
+            "type": "string"
+          },
+          {
+            "const": "x86-64-v4",
+            "description": "AVX-512: Intel servers since Skylake, AMD since Zen 4.",
+            "type": "string"
+          }
+        ]
+      },
+      "CpuProfile": {
+        "additionalProperties": false,
+        "description": "The CPU that the guest sees, so that the guest can move between hosts with different processors.\nWith `level` or `features`, the guest gets exactly these features. Without either, it gets the\nfeatures of the host.",
+        "properties": {
+          "address_bits": {
+            "description": "The width of physical addresses in bits. The default is that of the host.",
+            "format": "uint32",
+            "maximum": 52,
+            "minimum": 36,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "architecture": {
+            "$ref": "#/components/schemas/CpuArchitecture",
+            "description": "The architecture of the hosts. The default is x86-64."
+          },
+          "features": {
+            "description": "Additional features, by their names in Linux, such as `aes`. The host must support all of\nthem.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuLevel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The microarchitecture level of x86-64, together with the mitigations that the host offers."
+          },
+          "midr": {
+            "description": "The required model of the host's processor, for aarch64: the value of `MIDR_EL1` in\nhexadecimal notation, such as `0x413fd0c1`. The default is any model.",
+            "pattern": "^0x[0-9a-fA-F]{1,16}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuSignature"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The processor model that the guest sees, for x86-64. The default is that of the host.\nKernels choose mitigations by the model."
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuVendor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The required vendor of the host's processor, for x86-64. The default is any vendor."
+          },
+          "without": {
+            "description": "Features to hide from the guest, together with all features that depend on them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CpuSignature": {
+        "additionalProperties": false,
+        "description": "A processor model, in the numbers that `lscpu` shows.",
+        "properties": {
+          "family": {
+            "description": "The family.",
+            "format": "uint32",
+            "maximum": 270,
+            "minimum": 6,
+            "type": "integer"
+          },
+          "model": {
+            "description": "The model within the family.",
+            "format": "uint32",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stepping": {
+            "description": "The revision of the model.",
+            "format": "uint32",
+            "maximum": 15,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "model",
+          "stepping"
+        ],
+        "type": "object"
+      },
+      "CpuSpec": {
+        "additionalProperties": false,
+        "description": "The vCPUs of a VM.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "description": "The number of vCPUs. With a `max`, the number can be changed while the VM runs.",
+            "format": "uint32",
+            "maximum": 255,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "hyper_v": {
+            "default": false,
+            "description": "Whether the guest has the Hyper-V interface of KVM. Windows requires it for an efficient\nclock, and for not failing when the VM was paused. Linux guests do not need it. Only for\nx86-64.",
+            "type": "boolean"
+          },
+          "max": {
+            "description": "The maximum number of vCPUs while the VM runs. By default, the number is fixed. Each\npossible vCPU needs a thread and some memory of the host, even if the guest cannot use it.",
+            "format": "uint32",
+            "maximum": 255,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nested_virtualization": {
+            "default": false,
+            "description": "Whether the guest can run VMs itself. This exposes more of the host's kernel to the guest.\nOnly for x86-64.",
+            "type": "boolean"
+          },
+          "performance_counters": {
+            "default": false,
+            "description": "Whether the guest can use hardware performance counters. They make some boots slower.",
+            "type": "boolean"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The CPU features of the guest, for guests that move between hosts with different processors.\nThe default is all features of the host."
+          }
+        },
+        "type": "object"
+      },
+      "CpuUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to the vCPUs of a VM.",
+        "properties": {
+          "count": {
+            "description": "The new number of vCPUs, from 1 up to `max` in the spec. The guest can use additional vCPUs\nat once, and releases vCPUs asynchronously.",
+            "format": "uint32",
+            "maximum": 255,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CpuVendor": {
+        "description": "A processor vendor.",
+        "oneOf": [
+          {
+            "const": "intel",
+            "description": "Intel, and vendors whose processors use the same feature flags.",
+            "type": "string"
+          },
+          {
+            "const": "amd",
+            "description": "AMD, and Hygon, whose processors are based on AMD's.",
+            "type": "string"
+          }
+        ]
+      },
+      "CreateDump": {
+        "additionalProperties": false,
+        "description": "A request to write a crash dump: an ELF core file with the memory of the guest and the registers\nof its vCPUs, for debuggers such as `crash` and `drgn`.",
+        "oneOf": [
+          {
+            "required": [
+              "file"
+            ]
+          },
+          {
+            "required": [
+              "stream"
+            ]
+          }
+        ],
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An empty regular file for the dump. The guest runs while most of its memory is copied."
+          },
+          "stream": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamedDump"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Writes the dump sequentially. The VM is paused until all of it is written."
+          }
+        },
+        "type": "object"
+      },
+      "CreateForks": {
+        "additionalProperties": false,
+        "description": "A request to fork a VM. All children continue from the same instant of the parent, with its\nmemory and disk contents.",
+        "properties": {
+          "children": {
+            "description": "The children. Each is a VM in a process of its own.",
+            "items": {
+              "$ref": "#/components/schemas/NewChild"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewOverlay"
+            },
+            "description": "New overlays for the parent, keyed by disk ID: one for each disk with an overlay. The writes\nso far become a read-only layer that all of the VMs share. If the guest has written nothing\nsince the last fork, the parent keeps its overlay and does not use the new one.",
+            "type": "object"
+          },
+          "start": {
+            "default": false,
+            "description": "Whether the children run at once. Otherwise they are paused. The parent resumes in either\ncase if it was running.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "type": "object"
+      },
+      "CreateSnapshot": {
+        "additionalProperties": false,
+        "description": "A request to create a snapshot, either as the files of a directory or as a stream. The client\nopens the files and sends them with the request.",
+        "oneOf": [
+          {
+            "required": [
+              "state",
+              "memory"
+            ]
+          },
+          {
+            "required": [
+              "stream"
+            ]
+          }
+        ],
+        "properties": {
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "description": "The disks to include, keyed by disk ID, each with an empty file that becomes `disk-ID` in\nthe snapshot directory. A disk with an `overlay` can be included, and one with a\n`temporary_overlay` must be.",
+            "type": "object"
+          },
+          "incremental": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Incremental"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Makes the snapshot incremental. Without this, the snapshot is full."
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The empty file that becomes `memory` in the snapshot directory."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The empty file that becomes `state` in the snapshot directory."
+          },
+          "stream": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamedSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Writes the snapshot as a stream. No other field can be set together with this one."
+          }
+        },
+        "type": "object"
+      },
+      "CreateVm": {
+        "additionalProperties": false,
+        "description": "A request to create a VM, either from a spec or from a snapshot.",
+        "oneOf": [
+          {
+            "required": [
+              "spec"
+            ]
+          },
+          {
+            "required": [
+              "snapshot"
+            ]
+          }
+        ],
+        "properties": {
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewNetwork"
+            },
+            "description": "Networks that the client has created, for example with `kiln network create`, keyed by the ID\nof the network card. The cards must have the backend `automatic`. A process without the\nprivileges for such a network, as in a jail, needs one for each of these cards. In this\nrequest, `{\"fd\": N}` has the same meaning as the path `/dev/fd/N`: the numbers are names, and\nthe client sends the open files in ascending order of the numbers.",
+            "type": "object"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedVm"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The snapshot to restore the VM from."
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VmSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The spec of a new VM. All paths in it are absolute."
+          },
+          "start": {
+            "default": false,
+            "description": "Whether to start a new VM, or resume a restored one, at once.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "DiskFormat": {
+        "description": "The image format of a disk.",
+        "oneOf": [
+          {
+            "const": "raw",
+            "description": "The content of the disk, byte for byte.",
+            "type": "string"
+          },
+          {
+            "const": "qcow2",
+            "description": "The format of QEMU, in version 2 or 3.",
+            "type": "string"
+          },
+          {
+            "const": "vhd",
+            "description": "The format of Virtual PC, older versions of Hyper-V, and Azure.",
+            "type": "string"
+          },
+          {
+            "const": "vhdx",
+            "description": "The format of Hyper-V.",
+            "type": "string"
+          },
+          {
+            "const": "vmdk",
+            "description": "The format of `VMware`.",
+            "type": "string"
+          }
+        ]
+      },
+      "DiskOverrides": {
+        "additionalProperties": false,
+        "description": "The changed host side of a disk.",
+        "properties": {
+          "layers": {
+            "description": "All layers below the overlay that are not part of a snapshot.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "overlay": {
+            "description": "The path of the overlay. If the snapshot contains the disk, this is a new overlay.\nOtherwise, the file must be the overlay of the saved VM, or a copy, with the contents from\nthe time of the snapshot.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The path of the image or block device, or of the socket of the disk server. The size and the\ncontents of the disk must be the same as at the time of the snapshot.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit of the disk. An empty limit removes it."
+          },
+          "rate_limit_group": {
+            "description": "The name of the entry of `rate_limits` that the disk shares with other devices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "referenced_files": {
+            "description": "All further files of an image that is not `raw`, such as backing files.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "temporary_overlay": {
+            "description": "The directory for a new temporary overlay. The snapshot must contain the disk.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DiskServerSpec": {
+        "additionalProperties": false,
+        "description": "An image that a disk server fetches on demand.",
+        "properties": {
+          "image": {
+            "description": "The name of the image. Only the server interprets it.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "on_timeout": {
+            "$ref": "#/components/schemas/OnDiskTimeout",
+            "default": "fail",
+            "description": "The action if a read exceeds the timeout."
+          },
+          "timeout_ms": {
+            "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the connection at the start of the VM. The default is 60000.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
+      "DiskSpec": {
+        "additionalProperties": false,
+        "description": "A disk.",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/DiskFormat",
+            "default": "raw",
+            "description": "The image format. Kiln never guesses the format from the contents. The guest cannot write to\nan image that is not `raw`, so the disk requires an overlay or `read_only`."
+          },
+          "id": {
+            "description": "The ID of the disk. The default is `disk0` for the first disk.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "layers": {
+            "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "overlay": {
+            "description": "The path of a file that receives all writes of the guest, while the disk remains unmodified.\nVMs with separate overlays can share a disk. A missing or empty file is a new overlay.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The path of the image or block device. With `server`, the path of the Unix socket of the\ndisk server.",
+            "type": "string"
+          },
+          "queues": {
+            "description": "The number of queues for requests. With several queues, the vCPUs of the guest send requests\nin parallel, and the threads of `io.workers` serve them. Linux uses at most one for each\nvCPU. All queues share the rate limits.",
+            "format": "uint32",
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit of the disk. A flush counts as one operation without bytes."
+          },
+          "rate_limit_group": {
+            "description": "The name of the entry of `rate_limits` that the disk shares with other devices. That limit\napplies in addition to `rate_limit`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_only": {
+            "default": false,
+            "description": "Whether the disk is read-only for the guest.",
+            "type": "boolean"
+          },
+          "referenced_files": {
+            "description": "All further files of an image that is not `raw`, such as the backing files of a `qcow2`\nimage. Kiln opens no file that only the image names. A name in the image selects the file in\nthis list with the same file name, in any directory.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiskServerSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The settings of a disk server, a program that fetches the image on demand while the guest\nruns. The guest cannot write to the image, so the disk requires an overlay or `read_only`."
+          },
+          "size": {
+            "description": "The minimum size of a disk with an overlay, which can be larger than its image. The part\nbeyond the end of the image initially contains zeros. The default is the size of the image.\nIf the overlay already has a larger disk, for example after a resize, that size applies.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "temporary_overlay": {
+            "description": "The directory for an unnamed overlay that is discarded with the VM, in place of `overlay`.\nFlushes are free, because the data does not outlive the VM.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "DiskUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to a disk.",
+        "properties": {
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new rate limit. An empty limit removes it."
+          },
+          "size": {
+            "description": "The new size, a multiple of 512 bytes. A disk with an overlay can only grow. Without an\noverlay, a smaller file is grown, if the guest can write to it. Any other file or block\ndevice must already have this size.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Dump": {
+        "description": "A completed crash dump.",
+        "properties": {
+          "kernel": {
+            "description": "The release of the guest's Linux kernel, such as `6.12.63`. Without this, the memory has no\ndescription of a Linux kernel (`VMCOREINFO`), and debuggers may not recognise the dump.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Event": {
+        "description": "An event in the life of a VM.",
+        "oneOf": [
+          {
+            "description": "The VM was created.",
+            "properties": {
+              "type": {
+                "const": "created",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The VM started.",
+            "properties": {
+              "type": {
+                "const": "started",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The VM was paused.",
+            "properties": {
+              "type": {
+                "const": "paused",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The VM resumed.",
+            "properties": {
+              "type": {
+                "const": "resumed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "All memory of the restored VM is present. The VM no longer needs the memory server or the\nmemory files of the snapshots.",
+            "properties": {
+              "type": {
+                "const": "memory-restored",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has reached the requested memory size. This event is sent once for each request,\nexcept for one that was superseded by a later request.",
+            "properties": {
+              "size": {
+                "description": "The memory size.",
+                "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                "type": "string"
+              },
+              "type": {
+                "const": "memory-resized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "size"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has the requested number of vCPUs. This event is sent once for each request, except\nfor one that was superseded by a later request.",
+            "properties": {
+              "count": {
+                "description": "The number of vCPUs.",
+                "format": "uint32",
+                "maximum": 255,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "const": "vcpus-resized",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A part of a snapshot was written. This event is sent at most twenty times for each snapshot,\nand never for one that completes within 100 ms.",
+            "properties": {
+              "size": {
+                "description": "The total amount of memory and disk data. It grows once, because the disks are not\nincluded before all memory is copied. The files can be smaller, because zeros are stored\nas holes.",
+                "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                "type": "string"
+              },
+              "snapshot": {
+                "description": "The ID of the snapshot.",
+                "type": "string"
+              },
+              "type": {
+                "const": "snapshot-progress",
+                "type": "string"
+              },
+              "written": {
+                "description": "The amount of memory and disk data that has been processed. The host may still have to\nwrite some of it to storage.",
+                "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "snapshot",
+              "written",
+              "size"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A disk was added to the running VM.",
+            "properties": {
+              "disk": {
+                "description": "The ID of the disk.",
+                "type": "string"
+              },
+              "type": {
+                "const": "disk-added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "disk"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a disk, and the VM no longer has it.",
+            "properties": {
+              "disk": {
+                "description": "The ID of the disk.",
+                "type": "string"
+              },
+              "type": {
+                "const": "disk-removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "disk"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A network card was added to the running VM.",
+            "properties": {
+              "network": {
+                "description": "The ID of the network card.",
+                "type": "string"
+              },
+              "type": {
+                "const": "network-added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "network"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a network card, and the VM no longer has it.",
+            "properties": {
+              "network": {
+                "description": "The ID of the network card.",
+                "type": "string"
+              },
+              "type": {
+                "const": "network-removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "network"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A PCI device of the host was added to the running VM.",
+            "properties": {
+              "host_device": {
+                "description": "The ID of the device.",
+                "type": "string"
+              },
+              "type": {
+                "const": "host-device-added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "host_device"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a PCI device of the host, and the host can use it again.",
+            "properties": {
+              "host_device": {
+                "description": "The ID of the device.",
+                "type": "string"
+              },
+              "type": {
+                "const": "host-device-removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "host_device"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest was asked to shut down.",
+            "properties": {
+              "type": {
+                "const": "shutdown-requested",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest kernel panicked. The VM continues to run, unless `lifecycle.on_panic` is `stop`.",
+            "properties": {
+              "type": {
+                "const": "panicked",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest rebooted, and the VM continues to run.",
+            "properties": {
+              "type": {
+                "const": "rebooted",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The VM stopped.",
+            "properties": {
+              "stop": {
+                "$ref": "#/components/schemas/Stop",
+                "description": "The reason."
+              },
+              "type": {
+                "const": "stopped",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "stop"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Earlier events, up to this one, are no longer available.",
+            "properties": {
+              "type": {
+                "const": "missed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ],
+        "properties": {
+          "id": {
+            "description": "The number of the event. Numbers increase, also across processes of the same VM.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "time": {
+            "description": "The time of the event, in UTC, in the format of RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time"
+        ],
+        "type": "object"
+      },
+      "ForkedChild": {
+        "description": "The result of creating one child.",
+        "properties": {
+          "name": {
+            "description": "The name of the child.",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason why the host refused to create the process, if it did."
+          },
+          "process": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HostProcess"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The process of the child. The VM may not be ready yet. The API of the child responds as soon\nas it is."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Forks": {
+        "description": "The result of forking a VM.",
+        "properties": {
+          "children": {
+            "description": "The children, in the order of the request.",
+            "items": {
+              "$ref": "#/components/schemas/ForkedChild"
+            },
+            "type": "array"
+          },
+          "vm": {
+            "$ref": "#/components/schemas/Vm",
+            "description": "The current state of the parent. Its disks have new overlays if the guest had written\nanything."
+          }
+        },
+        "required": [
+          "vm",
+          "children"
+        ],
+        "type": "object"
+      },
+      "GuestMemoryUse": {
+        "description": "Memory statistics reported by the guest. The guest is not trusted, and may omit any of them.",
+        "properties": {
+          "available": {
+            "description": "Memory that programs can still obtain without swapping.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "file_caches": {
+            "description": "Memory that caches file contents and can be reclaimed.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "free": {
+            "description": "Unused memory.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "major_faults": {
+            "description": "The number of page faults since boot that waited for a disk.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "minor_faults": {
+            "description": "The number of all other page faults since boot.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "out_of_memory_kills": {
+            "description": "The number of processes that the guest kernel has killed for lack of memory since boot.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "swapped_in": {
+            "description": "The amount of data read from swap space since boot.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "swapped_out": {
+            "description": "The amount of data written to swap space since boot.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "total": {
+            "description": "The memory usable by the guest, without what its kernel reserves at boot. Linux includes the\nballoon only if `deflate_on_oom` is set.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "HostDeviceSpec": {
+        "additionalProperties": false,
+        "description": "A PCI device of the host that the guest uses with its own driver, such as an NVMe disk, a\nnetwork card or a virtual function of one. The device must be bound to `vfio-pci`, and belongs\nto the VM as long as the VM exists.",
+        "properties": {
+          "address": {
+            "description": "The PCI address on the host, such as `0000:01:00.0`. `lspci -D` lists the addresses.",
+            "pattern": "^([0-9A-Fa-f]{4,8}:)?[0-9A-Fa-f]{2}:[01][0-9A-Fa-f]\\.[0-7]$",
+            "type": "string"
+          },
+          "id": {
+            "description": "The ID of the device. The default is `host0` for the first device.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "HostProcess": {
+        "description": "A process on the host.",
+        "properties": {
+          "id": {
+            "description": "The process ID.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "HugePages": {
+        "description": "The pages of the host that contain guest memory.",
+        "oneOf": [
+          {
+            "const": "transparent",
+            "description": "Huge pages of 2 MiB if the host has free ones, and otherwise pages of 4 KiB.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "Pages of 4 KiB. An idle guest needs less memory of the host, but every guest is slower.",
+            "type": "string"
+          },
+          {
+            "const": "reserved-2MiB",
+            "description": "Pages of 2 MiB that the administrator has reserved (`vm.nr_hugepages`). The host sets all\nmemory of the VM aside until the VM is removed.",
+            "type": "string"
+          },
+          {
+            "const": "reserved-1GiB",
+            "description": "Like `reserved-2MiB`, with pages of 1 GiB.",
+            "type": "string"
+          }
+        ]
+      },
+      "Incremental": {
+        "additionalProperties": false,
+        "description": "The parent of an incremental snapshot. The snapshot contains only the changes since the parent,\nin memory and on the disks that are in both. The VM needs `memory.track_changes`.",
+        "properties": {
+          "changed_pages": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The empty file that becomes `changed-pages` in the snapshot directory."
+          },
+          "parent": {
+            "description": "The `id` of the VM's last snapshot or, if there is none since the restore, of the snapshot\nthat the VM was restored from.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "changed_pages"
+        ],
+        "type": "object"
+      },
+      "IoOverrides": {
+        "additionalProperties": false,
+        "description": "Changed settings of the I/O threads.",
+        "properties": {
+          "workers": {
+            "description": "The number of threads that serve device queues.",
+            "format": "uint32",
+            "maximum": 64,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "IoSpec": {
+        "additionalProperties": false,
+        "description": "Settings of the I/O threads.",
+        "properties": {
+          "workers": {
+            "default": 1,
+            "description": "The number of threads that serve device queues.",
+            "format": "uint32",
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LifecycleOverrides": {
+        "additionalProperties": false,
+        "description": "Changed reactions to lifecycle events of a VM.",
+        "properties": {
+          "forkable": {
+            "description": "Whether the VM can be forked while it runs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "on_panic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnPanic"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reaction to a panic of the guest kernel."
+          },
+          "on_reboot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnReboot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reaction to a reboot of the guest."
+          },
+          "on_stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the process does after the VM has stopped. The default is `stay`, regardless of the\nsaved VM."
+          },
+          "panic_dump": {
+            "description": "The file for a crash dump when the guest kernel panics.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shutdown_timeout_ms": {
+            "description": "Time limit for a graceful shutdown, in milliseconds.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "LifecycleSpec": {
+        "additionalProperties": false,
+        "description": "Reactions to lifecycle events of a VM.",
+        "properties": {
+          "forkable": {
+            "default": false,
+            "description": "Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more\nsystem calls, which a compromised process could also use.",
+            "type": "boolean"
+          },
+          "hotplug": {
+            "default": false,
+            "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then has\n31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+            "type": "boolean"
+          },
+          "on_panic": {
+            "$ref": "#/components/schemas/OnPanic",
+            "default": "continue",
+            "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for\nthe pvpanic device."
+          },
+          "on_reboot": {
+            "$ref": "#/components/schemas/OnReboot",
+            "default": "stop",
+            "description": "The reaction to a reboot of the guest."
+          },
+          "on_stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnStop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the process does after the VM has stopped. The default is `exit` for `kiln run` and\n`stay` otherwise."
+          },
+          "panic_dump": {
+            "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as\n`crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic,\nand always contains the dump of the last one. The dump contains all secrets in the memory of\nthe guest.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shutdown_timeout_ms": {
+            "default": 10000,
+            "description": "Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM\nreceives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "MemoryLoad": {
+        "description": "When the memory of a snapshot is read.",
+        "oneOf": [
+          {
+            "const": "lazy",
+            "description": "Each page is read when the guest first accesses it, so the guest runs at once. The snapshot\nmust not change while the VM exists.",
+            "type": "string"
+          },
+          {
+            "const": "eager",
+            "description": "All memory is read before the guest runs. The snapshot can then be removed.",
+            "type": "string"
+          }
+        ]
+      },
+      "MemoryOverrides": {
+        "additionalProperties": false,
+        "description": "Changed settings of guest memory.",
+        "properties": {
+          "huge_pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HugePages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pages of the host that contain the memory."
+          },
+          "prefault": {
+            "description": "Whether the host allocates all memory before the guest runs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "track_changes": {
+            "description": "Whether to track changes to memory from now on, so that snapshots can be incremental to the\none that the VM is restored from.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MemorySource": {
+        "description": "Where the memory of a snapshot is read from.",
+        "oneOf": [
+          {
+            "const": "file",
+            "description": "The file `memory` in the directories of the snapshot and its parents.",
+            "type": "string"
+          },
+          {
+            "const": "server",
+            "description": "A program that implements the memory server protocol. The snapshot directory then needs only\nthe file `state`.",
+            "type": "string"
+          }
+        ]
+      },
+      "MemorySpec": {
+        "additionalProperties": false,
+        "description": "The memory of a VM.",
+        "properties": {
+          "huge_pages": {
+            "$ref": "#/components/schemas/HugePages",
+            "description": "The pages of the host that contain the memory."
+          },
+          "max": {
+            "description": "The maximum size while the VM runs. By default, the size is fixed. The difference from\n`size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger\none, such as 8MiB for 4GiB. The guest needs a virtio-mem driver.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "prefault": {
+            "description": "Whether the host allocates all memory before the guest starts. By default, it allocates each\npage at the first use. A restore then reads all memory before the guest runs.",
+            "type": "boolean"
+          },
+          "size": {
+            "default": "512MiB",
+            "description": "The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM\nruns, but not to less than the size at boot.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "track_changes": {
+            "default": false,
+            "description": "Whether to track changes to memory from the first snapshot or restore on, so that later\nsnapshots can be incremental. Tracking makes the guest slower.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "MemoryState": {
+        "description": "Whether all memory of the guest is present.",
+        "oneOf": [
+          {
+            "const": "resident",
+            "description": "All memory is present, and the VM does not depend on a snapshot.",
+            "type": "string"
+          },
+          {
+            "const": "mapped",
+            "description": "All memory is present, but pages that the guest has not written to are mapped from the\nsnapshot files, which must not change.",
+            "type": "string"
+          },
+          {
+            "const": "restoring",
+            "description": "Some memory has not been loaded yet from the snapshot files or the memory server.",
+            "type": "string"
+          }
+        ]
+      },
+      "MemoryUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to the memory of a VM.",
+        "properties": {
+          "size": {
+            "description": "The new target size, from the size at boot up to `max` in the spec. The change is\nasynchronous, and the guest keeps memory that it cannot free.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MigrateVm": {
+        "additionalProperties": false,
+        "description": "A request to migrate a VM. The client connects to the destination first, with the request\n`receiveVm`, and sends the open connection with this request.",
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The connection to the destination: a stream socket."
+          },
+          "max_pause_ms": {
+            "description": "The maximum pause of the guest for the transfer of the memory that remains at the end, in\nmilliseconds. Kiln estimates the pause from the speed of the transfer until then. If it\nwould be longer, the migration fails and the guest continues to run. The default is 300.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "type": "object"
+      },
+      "NetworkBackend": {
+        "description": "The host side of a network card.",
+        "oneOf": [
+          {
+            "const": "tap",
+            "description": "An existing tap device.",
+            "type": "string"
+          },
+          {
+            "const": "automatic",
+            "description": "A network that Kiln creates, and removes with the VM. The guest can reach whatever the host\ncan, but no other VM in such a network. Only the host can reach the guest.",
+            "type": "string"
+          },
+          {
+            "const": "user",
+            "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest.",
+            "type": "string"
+          }
+        ]
+      },
+      "NetworkOverrides": {
+        "additionalProperties": false,
+        "description": "The changed host side of a network card.",
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetworkBackend"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of network. The default is `tap` if only `tap` is given, and `user` if only `socket`\nis given."
+          },
+          "ports": {
+            "description": "The published ports of a `user` network, replacing all previous ones.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rate_limit_group": {
+            "description": "The name of the entry of `rate_limits` that the card shares with other devices.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reach": {
+            "description": "The destinations that the guest may reach.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "receive_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for frames to the guest. An empty limit removes it."
+          },
+          "send_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for frames from the guest. An empty limit removes it."
+          },
+          "socket": {
+            "description": "The Unix socket of a running `passt`, for the backend `user`. It replaces the published\nports. With `backend = \"user\"` and without a socket, Kiln starts `passt`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tap": {
+            "description": "The name of the tap device. Its MTU must be the same as before.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vhost": {
+            "description": "Whether the host kernel serves the queues, with vhost-net. A new `backend` other than `tap`\ndisables it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NetworkSpec": {
+        "additionalProperties": false,
+        "description": "A network card.",
+        "properties": {
+          "backend": {
+            "$ref": "#/components/schemas/NetworkBackend",
+            "default": "tap",
+            "description": "The host side of the card."
+          },
+          "id": {
+            "description": "The ID of the card. The default is `net0` for the first card.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mac": {
+            "description": "The MAC address of the card. The default is a generated address.",
+            "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+            "type": "string"
+          },
+          "ports": {
+            "description": "The ports of the host that forward to the guest, if the backend is `user`. `8080:80`\nforwards port 8080 of the host's loopback address to port 80 of the guest. `0.0.0.0:8080:80`\naccepts connections on every IPv4 address of the host, and `udp:5353:53` forwards UDP. Not\navailable together with `socket`, because the program at the socket publishes the ports.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "queues": {
+            "description": "The number of queue pairs, each with a queue for either direction. With several pairs, the\nvCPUs of the guest send and receive in parallel, and the threads of `io.workers` serve them.\nLinux uses at most one for each vCPU. Not available for the backend `user`, and a device of\nthe backend `tap` must have the flag `multi_queue`. All pairs share the rate limits.",
+            "format": "uint32",
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rate_limit_group": {
+            "description": "The name of the entry of `rate_limits` that the card shares with other devices, for both\ndirections together. That limit applies in addition to those of the card.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reach": {
+            "description": "The destinations that the guest may reach. Not available for the backend `tap`. An empty\nlist allows none, and without a list the guest can reach everything. `internet` allows all\naddresses outside private networks, `dns` the name server that Kiln gives to the guest,\nwhich `internet` includes. `github.com` and `*.github.com` allow the public addresses of a\ndomain name and of its subdomains, and looking them up. Any other entry is an address or a\nnetwork, such as `10.0.0.0/8`. A protocol and ports can restrict an entry, as in\n`tcp:10.0.0.5:5432`. The guest can always answer the host. The list can be changed while the\nVM runs.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "receive_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for frames to the guest. The host drops frames if too many are waiting."
+          },
+          "send_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for frames from the guest. Frames over the limit wait in the guest's queue."
+          },
+          "socket": {
+            "description": "The Unix socket of a running `passt` or of another program with the same protocol, if the\nbackend is `user`. Kiln connects to it once for each start of the VM. The default is a new\n`passt` process, which Kiln starts.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tap": {
+            "description": "The name of the tap device, if the backend is `tap`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vhost": {
+            "default": false,
+            "description": "Whether the host kernel serves the queues, with vhost-net. Round trips then take less time,\nand the guest sends faster over TCP, but transfers fewer small packets per second.\nRequires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for\nthe card, `metadata` or `memory.max`.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "NetworkUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to a network card.",
+        "properties": {
+          "reach": {
+            "description": "The new list of destinations that the guest may reach, if Kiln created the network. The list\nalso applies to existing connections. `[\"everything\"]` removes the restriction.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "receive_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new rate limit for frames to the guest. An empty limit removes it."
+          },
+          "send_rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new rate limit for frames from the guest. An empty limit removes it."
+          }
+        },
+        "type": "object"
+      },
+      "NewChild": {
+        "additionalProperties": false,
+        "description": "The name and the resources of a child.",
+        "properties": {
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewOverlay"
+            },
+            "description": "The overlays of the child, keyed by disk ID: one for each disk of the parent with an\noverlay.",
+            "type": "object"
+          },
+          "keep": {
+            "description": "How much of the newest output to keep, if the standard output is a file. Older output is\nreplaced by a hole. Without this, the file keeps all output.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "listener": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The listening Unix socket on which the child serves its API. A client can connect at once,\nand receives a response when the child is ready. The creator of the socket has to remove it."
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "The metadata document of the child. The default is that of the parent.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name of the child.",
+            "type": "string"
+          },
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NewNetwork"
+            },
+            "description": "The networks of the child, keyed by the ID of the network card: one for each card of the\nparent.",
+            "type": "object"
+          },
+          "stderr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The standard error of the child's process, which receives Kiln's log. The default is that of\nthe parent."
+          },
+          "stdin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The standard input of the child's process. The default is that of the parent."
+          },
+          "stdout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The standard output of the child's process, which receives the console output of the guest\nif the parent has a console. The default is that of the parent."
+          },
+          "vsock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewVsock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vsock device of the child, if the parent has one."
+          }
+        },
+        "required": [
+          "name",
+          "listener"
+        ],
+        "type": "object"
+      },
+      "NewNetwork": {
+        "additionalProperties": false,
+        "description": "The network of a child's network card. The guest keeps its addresses, so this must be a\ndifferent network from that of the parent.",
+        "properties": {
+          "address": {
+            "description": "The address at which the host reaches the guest.",
+            "format": "ipv4",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "An open tap device with a 12-byte header before each frame. If the backend of the parent's\ncard is `user` and `tap` is absent, this is a stream socket connected to passt, where the\nlength of each frame precedes it as a 32-bit big-endian number."
+          },
+          "mtu": {
+            "description": "The MTU of the network in bytes, which must be that of the parent's network.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "other_queues": {
+            "description": "The files of the other queues of the tap device, if the parent's card has several `queues`.",
+            "items": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "type": "array"
+          },
+          "ports": {
+            "description": "The ports of the host that passt forwards to the guest.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A file that the child keeps open for as long as it has the network, such as the netlink\nsocket that owns the host's packet filter rules."
+          },
+          "tap": {
+            "description": "The name of the tap device, if the VM can open the device again when it restarts. Without\nthis, the network is treated like one that Kiln created, and uses the same addresses.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device",
+          "mtu"
+        ],
+        "type": "object"
+      },
+      "NewOverlay": {
+        "additionalProperties": false,
+        "description": "A new overlay, which receives all further writes of the guest. Either `overlay` or\n`temporary_overlay` is set, as in the spec of a disk.",
+        "oneOf": [
+          {
+            "required": [
+              "overlay"
+            ]
+          },
+          {
+            "required": [
+              "temporary_overlay"
+            ]
+          }
+        ],
+        "properties": {
+          "overlay": {
+            "description": "The absolute path of the overlay.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "readable": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The same file, opened separately and read-only."
+          },
+          "temporary_overlay": {
+            "description": "The absolute path of the directory on whose file system the unnamed overlay is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "writable": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The empty overlay file, open for reading and writing."
+          }
+        },
+        "required": [
+          "writable",
+          "readable"
+        ],
+        "type": "object"
+      },
+      "NewVsock": {
+        "additionalProperties": false,
+        "description": "The vsock device of a child.",
+        "properties": {
+          "cid": {
+            "description": "The CID of the guest. The default is a random one.",
+            "format": "uint32",
+            "maximum": 4294967294,
+            "minimum": 3,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "listener": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The listening Unix socket for connections to the guest."
+          },
+          "socket": {
+            "description": "The absolute path of this socket. The creator of the socket has to remove it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listener",
+          "socket"
+        ],
+        "type": "object"
+      },
+      "OnDiskTimeout": {
+        "description": "The action if a read exceeds the timeout of a disk server.",
+        "oneOf": [
+          {
+            "const": "fail",
+            "description": "The read fails with an I/O error. Many file systems become read-only in this case.",
+            "type": "string"
+          },
+          {
+            "const": "stop",
+            "description": "The VM stops. The guest never sees an error.",
+            "type": "string"
+          }
+        ]
+      },
+      "OnPanic": {
+        "description": "The reaction to a panic of the guest kernel.",
+        "oneOf": [
+          {
+            "const": "continue",
+            "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of a\nhalted guest keeps running.",
+            "type": "string"
+          },
+          {
+            "const": "stop",
+            "description": "The VM stops at once.",
+            "type": "string"
+          }
+        ]
+      },
+      "OnReboot": {
+        "description": "The reaction to a reboot of the guest.",
+        "oneOf": [
+          {
+            "const": "stop",
+            "description": "The VM stops. By default, a kernel panic also causes a reboot.",
+            "type": "string"
+          },
+          {
+            "const": "restart",
+            "description": "The VM continues to run, and the guest boots again.",
+            "type": "string"
+          }
+        ]
+      },
+      "OnStop": {
+        "description": "What the process of a VM does after the VM has stopped, for any reason.",
+        "oneOf": [
+          {
+            "const": "exit",
+            "description": "The process exits. Its exit code and last message give the reason.",
+            "type": "string"
+          },
+          {
+            "const": "stay",
+            "description": "The process continues to serve the API, which gives the reason, until the VM is deleted.",
+            "type": "string"
+          }
+        ]
+      },
+      "OverlayFiles": {
+        "additionalProperties": false,
+        "description": "The open files of an overlay. An empty file is a new overlay.",
+        "properties": {
+          "readable": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The same file, opened separately and read-only."
+          },
+          "writable": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The overlay file, open for reading and writing."
+          }
+        },
+        "required": [
+          "writable",
+          "readable"
+        ],
+        "type": "object"
+      },
+      "PassedFile": {
+        "additionalProperties": false,
+        "description": "A file sent with the request, by `SCM_RIGHTS` on the Unix socket.",
+        "properties": {
+          "fd": {
+            "description": "The index of the file among those sent, starting at 0.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fd"
+        ],
+        "type": "object"
+      },
+      "PmemOverrides": {
+        "additionalProperties": false,
+        "description": "The changed host side of a pmem device.",
+        "properties": {
+          "path": {
+            "description": "The path of the image or block device. Its size and contents must be the same as at the time\nof the snapshot.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for syncs of the image. An empty limit removes it."
+          }
+        },
+        "type": "object"
+      },
+      "PmemSpec": {
+        "additionalProperties": false,
+        "description": "An image file or block device that the guest accesses as persistent memory, without a copy in\nits own page cache if it mounts the file system with `dax`.",
+        "properties": {
+          "id": {
+            "description": "The ID of the device. The default is `pmem0` for the first device.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The path of the raw image or block device. If it is writable, its size must be a multiple of\n2 MiB.",
+            "type": "string"
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit for syncs of the image: only `operations` and `operations_burst`. Reads and\nwrites cannot be limited, because the guest accesses the memory directly."
+          },
+          "read_only": {
+            "default": false,
+            "description": "Whether the guest can only read. Any number of VMs can then use the same image, and share\nits pages in the memory of the host. A writable image belongs to one VM.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "description": "The cause of an error, and how to fix it.",
+        "properties": {
+          "code": {
+            "description": "The error code, such as `KILN-E0201`. A code never changes its meaning.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What failed, and why.",
+            "type": "string"
+          },
+          "fix": {
+            "description": "How to fix this instance of the error, if there is more to say than in the documentation of\nthe code.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pointer": {
+            "description": "The invalid field of the request, as a JSON Pointer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short description of the code.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The URL of the documentation of the code.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "RateLimitSpec": {
+        "additionalProperties": false,
+        "description": "A rate limit for a device or a group of devices. Requests over the limit wait.",
+        "properties": {
+          "bandwidth": {
+            "description": "The number of bytes per second. The default is unlimited.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "bandwidth_burst": {
+            "description": "The number of bytes allowed at once after a period below the limit. The default is the\namount for 100 ms.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "operations": {
+            "description": "The number of disk requests or network frames per second, of any size. The default is\nunlimited.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "operations_burst": {
+            "description": "The number of operations allowed at once after a period below the limit. The default is the\namount for 100 ms.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ReceiveVm": {
+        "additionalProperties": false,
+        "description": "A request to receive a VM from another process.",
+        "properties": {
+          "overrides": {
+            "$ref": "#/components/schemas/SpecOverrides",
+            "default": {},
+            "description": "Changes of the host resources in the spec of the VM, such as the paths of its sockets."
+          }
+        },
+        "type": "object"
+      },
+      "ReclaimedMemory": {
+        "description": "The result of reclaiming the free memory of a guest.",
+        "properties": {
+          "size": {
+            "description": "The amount of host memory that was freed. It excludes free memory that the guest has never\nused. For a restored VM, it can include pages of the snapshot in the host's page cache,\nwhich remain there.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "size"
+        ],
+        "type": "object"
+      },
+      "RecordWorkingSet": {
+        "additionalProperties": false,
+        "description": "A request to record the working set of a restored VM.",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The empty file that becomes `working-set` in the directory of the snapshot."
+          },
+          "snapshot": {
+            "description": "The `id` of the snapshot that the VM was restored from, which must not have had a working\nset then.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "file"
+        ],
+        "type": "object"
+      },
+      "SavedClock": {
+        "description": "The clocks of a guest after a restore.",
+        "oneOf": [
+          {
+            "const": "catch-up",
+            "description": "The time since the snapshot has passed, as if the guest had been paused. The wall clock is\ncorrect, and due timers expire at once. On aarch64, at most 10 seconds pass, and the wall\nclock is behind by the rest.",
+            "type": "string"
+          },
+          {
+            "const": "continue",
+            "description": "No time has passed. Timers have the same time left as before, and the wall clock is behind\nuntil something in the guest sets it.",
+            "type": "string"
+          }
+        ]
+      },
+      "SavedMemory": {
+        "additionalProperties": false,
+        "description": "How to load the memory of a snapshot.",
+        "properties": {
+          "load": {
+            "$ref": "#/components/schemas/MemoryLoad",
+            "default": "lazy",
+            "description": "When the memory is read."
+          },
+          "socket": {
+            "description": "The absolute path of the Unix socket of the memory server, if `source` is `server`.\n`/dev/fd/N` is an open connection to the server that the client sends with the request.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/MemorySource",
+            "default": "file",
+            "description": "Where the memory is read from."
+          },
+          "timeout_ms": {
+            "description": "How long the guest waits for a response of the memory server, in milliseconds, before the VM\nends. The default is 60000.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SavedVm": {
+        "additionalProperties": false,
+        "description": "The snapshot to restore a VM from.",
+        "properties": {
+          "clock": {
+            "$ref": "#/components/schemas/SavedClock",
+            "description": "The clocks of the guest when it first runs."
+          },
+          "memory": {
+            "$ref": "#/components/schemas/SavedMemory",
+            "description": "How to load the memory."
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/SpecOverrides",
+            "description": "Host resources that differ from those of the saved VM. All paths are absolute."
+          },
+          "parents": {
+            "description": "The absolute paths of the snapshots that an incremental snapshot builds on, up to a full\none, in any order. `/dev/fd/N` is an open directory that the client sends with the request.\nAdditional snapshots in the list are ignored.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "The absolute path of the snapshot directory. It can also be the path of a regular file or a\nnamed pipe with a snapshot stream. `/dev/fd/N` is an open directory or stream that the\nclient sends with the request. A stream is read to its end before the VM exists, so\n`memory.load` has no effect.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "SerialOutput": {
+        "description": "The destination of a serial port's output.",
+        "oneOf": [
+          {
+            "const": "terminal",
+            "description": "The standard output of Kiln. Its standard input is the input of the serial port.",
+            "type": "string"
+          },
+          {
+            "const": "file",
+            "description": "A file.",
+            "type": "string"
+          },
+          {
+            "const": "fifo",
+            "description": "A FIFO, which is created if it does not exist. The guest never waits for a reader: the\noldest unread output is dropped.",
+            "type": "string"
+          },
+          {
+            "const": "none",
+            "description": "No destination.",
+            "type": "string"
+          }
+        ]
+      },
+      "SerialOverrides": {
+        "additionalProperties": false,
+        "description": "The changed destination of a serial port's output. An `output` replaces all settings of the\nsaved VM.",
+        "properties": {
+          "keep": {
+            "description": "How much of the newest output a file keeps.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerialOutput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The destination of the guest's output."
+          },
+          "path": {
+            "description": "The path of the file or FIFO.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit of the guest's output."
+          }
+        },
+        "type": "object"
+      },
+      "SerialSpec": {
+        "additionalProperties": false,
+        "description": "The serial port of a VM.",
+        "properties": {
+          "keep": {
+            "description": "How much of the newest output a file keeps. The default is all output, except for the log of\na background VM, which keeps 4 MiB.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/SerialOutput",
+            "default": "terminal",
+            "description": "The destination of the guest's output."
+          },
+          "path": {
+            "description": "The path of the file or FIFO, if `output` is `file` or `fifo`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rate limit of the guest's output, of which only `bandwidth` applies. The guest never\nwaits: the oldest output over the limit is dropped."
+          }
+        },
+        "type": "object"
+      },
+      "SerialUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to the serial port.",
+        "properties": {
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new rate limit of the guest's output. An empty limit removes it."
+          }
+        },
+        "type": "object"
+      },
+      "ShareOverrides": {
+        "additionalProperties": false,
+        "description": "The host side of a shared directory.",
+        "properties": {
+          "path": {
+            "description": "The directory on the host. The guest expects the files that it has open to exist here under\nthe same names.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ShareSpec": {
+        "additionalProperties": false,
+        "description": "A host directory that the guest can mount over virtio-fs.",
+        "properties": {
+          "extended_attributes": {
+            "default": false,
+            "description": "Whether the guest can use extended attributes, for example for file capabilities or an\noverlay file system. The guest then sends more requests, which makes writes to many small\nfiles slower.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The directory on the host. Forks and restored VMs share the same directory, not a copy.",
+            "type": "string"
+          },
+          "read_only": {
+            "default": false,
+            "description": "Whether the guest can only read the files.",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The name by which the guest mounts the directory, as in `mount -t virtiofs share0 /mnt`: at\nmost 36 letters, digits, `-`, `_` and `.`. The default is `share0` for the first share.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "Snapshot": {
+        "description": "A completed snapshot.",
+        "properties": {
+          "architecture": {
+            "description": "The architecture of the guest.",
+            "type": "string"
+          },
+          "created": {
+            "description": "The time of creation, in UTC, in the format of RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "disks": {
+            "description": "The IDs of the disks in the snapshot.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "The unique ID of the snapshot.",
+            "type": "string"
+          },
+          "kiln": {
+            "description": "The version of Kiln that wrote the snapshot.",
+            "type": "string"
+          },
+          "memory_size": {
+            "description": "The memory size of the guest. For a VM with a `memory.max`, this is the maximum, and the\nunused part takes no disk space.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "parent": {
+            "description": "The ID of the parent, if the snapshot is incremental.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kiln",
+          "architecture",
+          "created",
+          "memory_size"
+        ],
+        "type": "object"
+      },
+      "SnapshotFormats": {
+        "description": "The supported versions of the snapshot format.",
+        "properties": {
+          "reads": {
+            "description": "The versions that this Kiln reads.",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "writes": {
+            "description": "The version that this Kiln writes.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "writes",
+          "reads"
+        ],
+        "type": "object"
+      },
+      "SpecOverrides": {
+        "additionalProperties": false,
+        "description": "Host resources that differ from those of the saved VM. The fields are those of the spec whose\nchange is invisible to the guest. Devices are keyed by ID.",
+        "properties": {
+          "balloon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalloonOverrides"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The balloon."
+          },
+          "boot": {
+            "$ref": "#/components/schemas/BootOverrides",
+            "description": "The boot images for when the VM starts again."
+          },
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiskOverrides"
+            },
+            "description": "The disks, keyed by ID.",
+            "type": "object"
+          },
+          "io": {
+            "$ref": "#/components/schemas/IoOverrides",
+            "description": "The I/O threads."
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/LifecycleOverrides",
+            "description": "The reactions to lifecycle events of the VM."
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryOverrides",
+            "description": "The settings of guest memory."
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "The metadata document, replacing that of the saved VM.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name of the VM.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NetworkOverrides"
+            },
+            "description": "The network cards, keyed by ID.",
+            "type": "object"
+          },
+          "pmem": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PmemOverrides"
+            },
+            "description": "The pmem devices, keyed by ID.",
+            "type": "object"
+          },
+          "rate_limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RateLimitSpec"
+            },
+            "description": "Shared rate limits, keyed by name. They are added to those of the saved VM, or replace the\nones with the same name. An empty limit limits nothing.",
+            "type": "object"
+          },
+          "serial": {
+            "$ref": "#/components/schemas/SerialOverrides",
+            "description": "The serial port."
+          },
+          "shares": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ShareOverrides"
+            },
+            "description": "The shared host directories, keyed by tag.",
+            "type": "object"
+          },
+          "vhost_user": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VhostUserOverrides"
+            },
+            "description": "The vhost-user devices, keyed by ID.",
+            "type": "object"
+          },
+          "vsock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VsockOverrides"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vsock device."
+          }
+        },
+        "type": "object"
+      },
+      "Stop": {
+        "description": "How a VM stopped.",
+        "properties": {
+          "exit_code": {
+            "description": "The exit code of the program, if the VM was started from a container image and its program\nhas ended. For a program that a signal terminated, it is 128 plus the number of the signal.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The error, if there was one."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/StopReason",
+            "description": "The reason."
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "StopReason": {
+        "description": "Why a VM stopped.",
+        "oneOf": [
+          {
+            "const": "powered-off",
+            "description": "The guest powered off.",
+            "type": "string"
+          },
+          {
+            "const": "rebooted",
+            "description": "The guest rebooted.",
+            "type": "string"
+          },
+          {
+            "const": "crashed",
+            "description": "The guest crashed.",
+            "type": "string"
+          },
+          {
+            "const": "killed",
+            "description": "A client or a signal killed the VM.",
+            "type": "string"
+          },
+          {
+            "const": "failed",
+            "description": "Kiln or the host failed.",
+            "type": "string"
+          },
+          {
+            "const": "migrated",
+            "description": "The VM was migrated to another process, which continues to run it.",
+            "type": "string"
+          }
+        ]
+      },
+      "StreamedDump": {
+        "additionalProperties": false,
+        "description": "A crash dump that is written to a pipe or a socket, or sent as the response.",
+        "properties": {
+          "fd": {
+            "description": "The position of the open file among those sent with the request. The first is 0. It is a\npipe, a stream socket or a regular file. Without this, the response is the dump, which also\nworks over a network. An interrupted dump is shorter than the segments in its header.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StreamedSnapshot": {
+        "additionalProperties": false,
+        "description": "A snapshot that is written to one open file, or sent as the response. The VM is paused until the\nfile or the client has accepted all of the snapshot.",
+        "properties": {
+          "disks": {
+            "description": "The IDs of the disks in the snapshot. A disk with an `overlay` can be included, and one with\na `temporary_overlay` must be.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "fd": {
+            "description": "The position of the open file among those sent with the request. The first is 0. It is a\npipe, a stream socket or a regular file. Without this, the response is the stream, which\nalso works over a network. It is complete only if it has the `end` record of the format.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "parent": {
+            "description": "The `id` of the parent, if the snapshot is incremental. The conditions are those for\n`incremental.parent`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateVm": {
+        "additionalProperties": false,
+        "description": "Changes to a running VM. The fields are those of the spec, which has the new values from then\non. Absent fields remain unchanged.",
+        "properties": {
+          "balloon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalloonOverrides"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The balloon."
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vCPUs."
+          },
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiskUpdate"
+            },
+            "description": "The disks, keyed by ID.",
+            "type": "object"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory."
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "The new metadata document, which replaces the previous one. The spec must have had\n`metadata` when the VM was created, which can have been empty.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "networks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NetworkUpdate"
+            },
+            "description": "The network cards, keyed by ID.",
+            "type": "object"
+          },
+          "rate_limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RateLimitSpec"
+            },
+            "description": "The shared rate limits, keyed by name.",
+            "type": "object"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerialUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The serial port."
+          }
+        },
+        "type": "object"
+      },
+      "UseMergedLayer": {
+        "additionalProperties": false,
+        "description": "A request to replace the lowest layers of a disk with one merged layer.",
+        "properties": {
+          "count": {
+            "description": "The number of layers in the file. They are the first ones in the `layers` of the disk.",
+            "format": "uint",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The merged layer, open for reading only."
+          },
+          "path": {
+            "description": "The absolute path of the merged layer, for the spec of the VM.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "path",
+          "layer"
+        ],
+        "type": "object"
+      },
+      "Version": {
+        "description": "The version and the capabilities of a Kiln process.",
+        "properties": {
+          "api": {
+            "description": "The version of the API. The major number is that in the paths, and the minor number\nincreases with each addition.",
+            "type": "string"
+          },
+          "features": {
+            "description": "The features that VMs can use on this host. Empty if the host cannot run VMs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "memory_protocol": {
+            "default": [],
+            "description": "The supported versions of the memory server protocol.",
+            "items": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "snapshot_format": {
+            "$ref": "#/components/schemas/SnapshotFormats",
+            "description": "The supported versions of the snapshot format."
+          },
+          "version": {
+            "description": "The version of Kiln.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "api",
+          "features",
+          "snapshot_format"
+        ],
+        "type": "object"
+      },
+      "VhostUserOverrides": {
+        "additionalProperties": false,
+        "description": "The host side of a vhost-user device.",
+        "properties": {
+          "socket": {
+            "description": "The path of the Unix socket on which the back end listens. The back end must provide the\nsame device as at the time of the snapshot.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "VhostUserSpec": {
+        "additionalProperties": false,
+        "description": "A virtio device that another process implements, the back end. Kiln connects to it over the\nvhost-user protocol. The back end has access to the whole memory of the guest.",
+        "properties": {
+          "id": {
+            "description": "The ID of the device. The default is `vhost0` for the first device.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mac": {
+            "description": "The MAC address of a device of the type `network`. The default is a generated address.",
+            "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+            "type": "string"
+          },
+          "queue_size": {
+            "description": "The maximum number of descriptors in each queue: a power of two from 16 to 1024.",
+            "format": "uint32",
+            "maximum": 1024,
+            "minimum": 16,
+            "type": "integer"
+          },
+          "queues": {
+            "description": "The number of queues, including those that are not for requests. The default is the minimum\nfor the type. Only `block`, `file-system` and `scsi` support more.",
+            "format": "uint32",
+            "maximum": 64,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "socket": {
+            "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created, and can be restarted while the VM runs.",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/VhostUserType",
+            "description": "The device type."
+          }
+        },
+        "required": [
+          "type",
+          "socket"
+        ],
+        "type": "object"
+      },
+      "VhostUserType": {
+        "description": "The type of a virtio device that another process implements.",
+        "oneOf": [
+          {
+            "const": "block",
+            "description": "A disk, such as one of SPDK or `qemu-storage-daemon`.",
+            "type": "string"
+          },
+          {
+            "const": "network",
+            "description": "A network card, such as one of `passt`, DPDK or Open vSwitch.",
+            "type": "string"
+          },
+          {
+            "const": "file-system",
+            "description": "A file system, such as one of `virtiofsd`.",
+            "type": "string"
+          },
+          {
+            "const": "scsi",
+            "description": "A SCSI host bus adapter.",
+            "type": "string"
+          },
+          {
+            "const": "entropy",
+            "description": "An entropy source.",
+            "type": "string"
+          },
+          {
+            "const": "console",
+            "description": "A console.",
+            "type": "string"
+          },
+          {
+            "const": "sound",
+            "description": "A sound card.",
+            "type": "string"
+          },
+          {
+            "const": "i2c",
+            "description": "An I2C adapter.",
+            "type": "string"
+          },
+          {
+            "const": "gpio",
+            "description": "A GPIO controller.",
+            "type": "string"
+          }
+        ]
+      },
+      "Vm": {
+        "description": "A VM.",
+        "properties": {
+          "addresses": {
+            "additionalProperties": {
+              "format": "ipv4",
+              "type": "string"
+            },
+            "description": "The addresses at which the host reaches the guest, keyed by the ID of the network card. Only\nnetworks created by Kiln have one. The guest itself has a different address.",
+            "type": "object"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VmCpu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vCPUs of the guest. Absent if the VM is stopped."
+          },
+          "disks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VmDisk"
+            },
+            "description": "The disks, keyed by ID.",
+            "type": "object"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VmMemory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory of the guest. Absent if the VM is stopped."
+          },
+          "name": {
+            "description": "The name of the VM.",
+            "type": "string"
+          },
+          "panicked": {
+            "default": false,
+            "description": "Whether the guest kernel has panicked since its boot. A panicked guest can still run, for\nexample to save a crash dump, or stay halted. False if the VM is stopped, because `stop` then\ncontains the cause.",
+            "type": "boolean"
+          },
+          "process": {
+            "$ref": "#/components/schemas/HostProcess",
+            "description": "The process that runs the VM."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/VmSpec",
+            "description": "The spec, with all defaults filled in."
+          },
+          "state": {
+            "$ref": "#/components/schemas/VmState",
+            "description": "The state of the VM."
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the VM stopped. Present only if it is stopped."
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "process",
+          "spec"
+        ],
+        "type": "object"
+      },
+      "VmCpu": {
+        "description": "The current state of a guest's vCPUs.",
+        "properties": {
+          "count": {
+            "description": "The number of vCPUs that the guest may use. It exceeds that in the spec until the guest has\nreleased the other vCPUs.",
+            "format": "uint32",
+            "maximum": 255,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "VmDisk": {
+        "description": "The current state of a disk.",
+        "properties": {
+          "size": {
+            "description": "The current size of the disk.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "size"
+        ],
+        "type": "object"
+      },
+      "VmList": {
+        "description": "The VMs of a Kiln process.",
+        "properties": {
+          "vms": {
+            "description": "The VMs.",
+            "items": {
+              "$ref": "#/components/schemas/Vm"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "vms"
+        ],
+        "type": "object"
+      },
+      "VmMemory": {
+        "description": "The current state of a guest's memory.",
+        "properties": {
+          "missing": {
+            "description": "The amount of memory that has not been loaded yet, if any.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "size": {
+            "description": "The current memory size. It differs from that in the spec until the guest has completed a\nresize.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MemoryState",
+            "description": "Whether all memory is present, and what the VM depends on."
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "VmSpec": {
+        "additionalProperties": false,
+        "description": "The description of a virtual machine.",
+        "properties": {
+          "balloon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalloonSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The balloon, through which the guest returns memory to the host. Without it, the guest\nreturns none."
+          },
+          "boot": {
+            "additionalProperties": false,
+            "default": {},
+            "description": "The boot images and the kernel command line.",
+            "properties": {
+              "arguments": {
+                "description": "The kernel command line. By default, Kiln generates it from the devices of the VM.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "extra_arguments": {
+                "description": "Arguments that are appended to the kernel command line.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "firmware": {
+                "description": "UEFI firmware to start instead of a kernel: `CLOUDHV.fd` of EDK2, or\n`rust-hypervisor-firmware`. It starts the boot loader of the first bootable disk, which\nselects the kernel and its arguments. Only for x86-64.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "initramfs": {
+                "description": "The initial RAM filesystem.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kernel": {
+                "description": "The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the\nformat `Image`, which can be compressed. Required without `firmware`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "cpu": {
+            "$ref": "#/components/schemas/CpuSpec",
+            "default": {
+              "count": 1,
+              "hyper_v": false,
+              "nested_virtualization": false,
+              "performance_counters": false
+            },
+            "description": "The vCPUs."
+          },
+          "disks": {
+            "default": [],
+            "description": "The disks. The first is `/dev/vda` in Linux.",
+            "items": {
+              "$ref": "#/components/schemas/DiskSpec"
+            },
+            "type": "array"
+          },
+          "host_devices": {
+            "description": "The PCI devices of the host that the guest uses with its own drivers.",
+            "items": {
+              "$ref": "#/components/schemas/HostDeviceSpec"
+            },
+            "type": "array"
+          },
+          "io": {
+            "$ref": "#/components/schemas/IoSpec",
+            "default": {
+              "workers": 1
+            },
+            "description": "The I/O threads."
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/LifecycleSpec",
+            "default": {
+              "forkable": false,
+              "hotplug": false,
+              "on_panic": "continue",
+              "on_reboot": "stop",
+              "shutdown_timeout_ms": 10000
+            },
+            "description": "The reactions to lifecycle events of the VM."
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemorySpec",
+            "default": {
+              "size": "512MiB",
+              "track_changes": false
+            },
+            "description": "The memory."
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "The document that the guest can read over HTTP at 169.254.169.254: any JSON object of at\nmost 64 KiB. It can be empty, and be set while the VM runs. Without this, Kiln serves\nnothing at that address.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name of the VM: at most 63 letters, digits, `-`, `_` and `.`. The default is a generated\nname.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "networks": {
+            "default": [],
+            "description": "The network cards.",
+            "items": {
+              "$ref": "#/components/schemas/NetworkSpec"
+            },
+            "type": "array"
+          },
+          "pmem": {
+            "description": "The images that the guest accesses as persistent memory, over virtio-pmem.",
+            "items": {
+              "$ref": "#/components/schemas/PmemSpec"
+            },
+            "type": "array"
+          },
+          "rate_limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RateLimitSpec"
+            },
+            "description": "Shared rate limits, keyed by the name that devices give in `rate_limit_group`.",
+            "type": "object"
+          },
+          "serial": {
+            "$ref": "#/components/schemas/SerialSpec",
+            "default": {
+              "output": "terminal"
+            },
+            "description": "The serial port, which is the console."
+          },
+          "shares": {
+            "description": "The shared host directories, which the guest mounts over virtio-fs.",
+            "items": {
+              "$ref": "#/components/schemas/ShareSpec"
+            },
+            "type": "array"
+          },
+          "vhost_user": {
+            "description": "The virtio devices that other processes implement, over the vhost-user protocol.",
+            "items": {
+              "$ref": "#/components/schemas/VhostUserSpec"
+            },
+            "type": "array"
+          },
+          "vsock": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VsockSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vsock device, for connections between the guest and programs on the host."
+          }
+        },
+        "type": "object"
+      },
+      "VmState": {
+        "description": "The state of a VM.",
+        "oneOf": [
+          {
+            "const": "created",
+            "description": "The VM has not run yet.",
+            "type": "string"
+          },
+          {
+            "const": "running",
+            "description": "The VM is running.",
+            "type": "string"
+          },
+          {
+            "const": "paused",
+            "description": "The VM is paused and can be resumed.",
+            "type": "string"
+          },
+          {
+            "const": "stopped",
+            "description": "The VM has stopped.",
+            "type": "string"
+          }
+        ]
+      },
+      "VsockOverrides": {
+        "additionalProperties": false,
+        "description": "The changed host side of the vsock device.",
+        "properties": {
+          "cid": {
+            "description": "The CID of the guest. The guest is notified of the change.",
+            "format": "uint32",
+            "maximum": 4294967294,
+            "minimum": 3,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "host_ports": {
+            "additionalProperties": false,
+            "description": "The host sockets that the guest can connect to, keyed by port, replacing all previous ones.",
+            "patternProperties": {
+              "^\\d+$": {
+                "type": "string"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "socket": {
+            "description": "The path of the Unix socket for connections to the guest.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "VsockSpec": {
+        "additionalProperties": false,
+        "description": "A vsock device, for connections between the guest and programs on the host.",
+        "properties": {
+          "cid": {
+            "default": 3,
+            "description": "The CID of the guest.",
+            "format": "uint32",
+            "maximum": 4294967294,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "host_ports": {
+            "additionalProperties": false,
+            "description": "The host sockets that the guest can connect to, keyed by port.",
+            "patternProperties": {
+              "^\\d+$": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "socket": {
+            "description": "The path of the Unix socket for connections to the guest, which Kiln creates.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkingSet": {
+        "description": "The memory that a VM has used since it was restored.",
+        "properties": {
+          "read_size": {
+            "description": "The amount of memory that was only read.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "The `id` of the snapshot that the VM was restored from.",
+            "type": "string"
+          },
+          "written_size": {
+            "description": "The amount of memory that was written.",
+            "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "read_size",
+          "written_size"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Runs a virtual machine. See docs/INTERFACE.md for the rules that hold everywhere.",
+    "license": {
+      "identifier": "Apache-2.0",
+      "name": "Apache-2.0"
+    },
+    "title": "Kiln",
+    "version": "1.3"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/metrics": {
+      "get": {
+        "description": "Returns metrics in the Prometheus text format, labelled with the name of the VM, or nothing if there is no VM. `docs/metrics.md` describes each metric. If the VM has a balloon, Kiln asks the running guest for its memory statistics, and waits at most 100 ms for them.",
+        "operationId": "getMetrics",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The metrics"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Get metrics"
+      }
+    },
+    "/v1/migrations": {
+      "post": {
+        "description": "Prepares a process without a VM for the arrival of one. The request must have the headers `Connection: Upgrade` and `Upgrade: kiln-migration`. After the response, the connection carries the VM. The client then sends the open connection to the source, in the request `migrateVm`. Until the VM has arrived, this process answers no other requests. If the migration fails, the source reports the reason. This process then still has no VM, or it exits if the failure was in the last step.",
+        "operationId": "receiveVm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveVm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "101": {
+            "description": "The connection uses the migration protocol"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Receive a VM from another process"
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "description": "Returns the description of the API of this process.",
+        "operationId": "getOpenApi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The document"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Get the OpenAPI document"
+      }
+    },
+    "/v1/version": {
+      "get": {
+        "description": "Clients should check for the features that they need instead of comparing versions, because the same version can support less on another host.",
+        "operationId": "getVersion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Version"
+                }
+              }
+            },
+            "description": "The version"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Get the version and features"
+      }
+    },
+    "/v1/vms": {
+      "get": {
+        "description": "Returns the VM of this process, if there is one. A process has at most one VM.",
+        "operationId": "listVms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VmList"
+                }
+              }
+            },
+            "description": "The VMs"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "List VMs"
+      },
+      "post": {
+        "description": "Creates a VM from a complete spec or from a snapshot, and starts it if `start` is true. A VM restored from a snapshot is paused until it is started. The request is idempotent: if the VM exists and the request is the same, the response is the existing VM.",
+        "operationId": "createVm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The existing VM"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The new VM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Create a VM"
+      }
+    },
+    "/v1/vms/{vm}": {
+      "delete": {
+        "description": "Kills the VM if it is running, and removes it. The process then exits.",
+        "operationId": "deleteVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The VM has been removed"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Delete a VM"
+      },
+      "get": {
+        "description": "Returns the state of the VM, and its spec with all defaults filled in.",
+        "operationId": "getVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Get a VM"
+      },
+      "patch": {
+        "description": "Changes the fields in the request and leaves all others as they are. The VM's spec has the new values from then on, also in snapshots and after a restart. Disk sizes are not in the spec, because a disk is as large as its file or block device. Disks are resized last, one after the other. If one fails, all changes before it remain. The request is idempotent.",
+        "operationId": "updateVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Change a running VM"
+      }
+    },
+    "/v1/vms/{vm}/balloon": {
+      "get": {
+        "description": "Returns how much memory the guest has given up to the balloon. Kiln asks a running guest for its memory statistics, and waits at most 100 ms for them.",
+        "operationId": "getBalloon",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalloonStatus"
+                }
+              }
+            },
+            "description": "The balloon"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Get the balloon of a VM"
+      }
+    },
+    "/v1/vms/{vm}/balloon/reclaim": {
+      "post": {
+        "description": "The guest reports all of its free memory, and the host discards it, so that a subsequent snapshot, fork or idle VM needs less. The guest is paused while the host discards memory, and receives new memory on demand. The VM must be running and have a balloon. Nothing is reclaimed if the guest's driver does not support free page hinting. The guest has one second to report its memory.",
+        "operationId": "reclaimMemory",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReclaimedMemory"
+                }
+              }
+            },
+            "description": "The amount of reclaimed memory"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Reclaim the free memory of a guest"
+      }
+    },
+    "/v1/vms/{vm}/console": {
+      "get": {
+        "description": "The request must have the headers `Connection: Upgrade` and `Upgrade: kiln-console`. After the response, the connection carries the guest's output from then on, and input for the guest, both as raw bytes. The connection closes when the VM stops.",
+        "operationId": "attachConsole",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The connection carries the console"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Attach to the console of a VM"
+      }
+    },
+    "/v1/vms/{vm}/debugger": {
+      "get": {
+        "description": "The request must have the headers `Connection: Upgrade` and `Upgrade: kiln-debugger`. After the response, the connection carries the remote protocol of GDB. The VM is paused until the debugger continues it. While the debugger is attached, the VM cannot be started, resumed, saved, forked or migrated by other requests. The guest continues when the debugger detaches or closes the connection. The connection closes when the VM stops.",
+        "operationId": "attachDebugger",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The connection carries the remote protocol of GDB"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Attach a debugger to the guest kernel"
+      }
+    },
+    "/v1/vms/{vm}/disks/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the disk, and does not wait for the guest, which may take its time. The event `disk-removed` reports the end, after which the spec no longer contains the disk. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removeDisk",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a disk from a running VM"
+      },
+      "put": {
+        "description": "The guest detects the disk without a rescan. The client opens the files of the disk and sends them with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` in its spec, which contains the disk from then on. The request is idempotent: if the VM already has the same disk, the response is the VM.",
+        "operationId": "addDisk",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDisk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a disk to a running VM"
+      }
+    },
+    "/v1/vms/{vm}/disks/{id}/merged-layer": {
+      "put": {
+        "description": "Each fork can add a layer to a disk, and a disk has at most 16. The client merges the lowest layers into a new file, which `kiln disk merge` also does, and sends the open file with the request, so this is not possible over a network. The content of the disk stays the same. The VM must be running or paused, and needs `lifecycle.forkable` in its spec, which contains the merged layer from then on. The guest is paused during the replacement. Children and snapshots of the VM may still use the original layers. The request is idempotent: if the merged layer is already the lowest one, the response is the VM.",
+        "operationId": "useMergedLayer",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseMergedLayer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Replace the lowest layers of a disk with a merged layer"
+      }
+    },
+    "/v1/vms/{vm}/dumps": {
+      "post": {
+        "description": "Writes the memory and the registers of the guest as an ELF core file, for debuggers such as `crash` and `drgn`. The VM must be running or paused. The guest runs while its memory is copied to a file, except for a short pause. For a stream, the VM is paused until all of it is written. The client opens the file and sends it with the request. A client on a network cannot send a file, but a `stream` without `fd` makes the response the dump. If the client disconnects early, the VM resumes at once, and the written data is unusable. A dump contains all secrets in the memory of the guest.",
+        "operationId": "createDump",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDump"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-coredump": {}
+            },
+            "description": "The dump, if the request has a `stream` without `fd`. It ends with the connection"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dump"
+                }
+              }
+            },
+            "description": "The dump"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Write a crash dump"
+      }
+    },
+    "/v1/vms/{vm}/events": {
+      "get": {
+        "description": "Returns all events since the VM was created, and then each new event as it happens, as Server-Sent Events. The data of an event is a JSON document. Clients must ignore values of `type` that they do not know. A client that sends `Last-Event-ID` receives only later events. The response ends when the VM is deleted.",
+        "operationId": "followVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The number of the last event that the client has",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "contentMediaType": "application/json",
+                  "contentSchema": {
+                    "$ref": "#/components/schemas/Event"
+                  },
+                  "description": "The data of each event is this document.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The events"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Follow the events of a VM"
+      }
+    },
+    "/v1/vms/{vm}/forks": {
+      "post": {
+        "description": "Creates children that continue from the current instant, with the memory and disks of the VM, each in a process of its own. The VM is paused for a few milliseconds. The client creates the resources of the children and sends the open files with the request, so this is not possible over a network. The VM needs `lifecycle.forkable` in its spec. If the host refuses to create a child, its entry has a `problem`, and the other children are created.",
+        "operationId": "forkVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateForks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forks"
+                }
+              }
+            },
+            "description": "The VM and its children"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Fork a VM"
+      }
+    },
+    "/v1/vms/{vm}/host-devices/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the device, and does not wait for the guest, which may take its time. The event `host-device-removed` reports the end, after which the spec no longer contains the device, and the host can use it again. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removeHostDevice",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a PCI device of the host from a running VM"
+      },
+      "put": {
+        "description": "The guest detects the device without a rescan. The client opens the VFIO files of the device and sends them with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` in its spec, which contains the device from then on. The first such device pins the whole memory of the guest, and the response arrives afterwards. The request is idempotent: if the VM already has the same device, the response is the VM.",
+        "operationId": "addHostDevice",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddHostDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a PCI device of the host to a running VM"
+      }
+    },
+    "/v1/vms/{vm}/migrations": {
+      "post": {
+        "description": "Moves the VM to another Kiln process, usually on another host. The guest runs while its memory is copied, except for a short pause at the end, and then continues at the destination. The client makes the connection with the request `receiveVm` at the destination, and sends it with this request. Disks must be on storage that both hosts share, except those with a `temporary_overlay`, whose contents are copied. The response follows when the VM belongs to the destination. This VM is then `stopped` with the reason `migrated`. If the migration fails or the client disconnects early, the guest continues to run here.",
+        "operationId": "migrateVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrateVm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The stopped VM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Migrate a VM to another process"
+      }
+    },
+    "/v1/vms/{vm}/networks/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the network card, and does not wait for the guest, which may take its time. The event `network-removed` reports the end, after which the spec no longer contains the card. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removeNetwork",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a network card from a running VM"
+      },
+      "put": {
+        "description": "The guest detects the card without a rescan, but has to configure its address itself. The client creates the network and sends the open files with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` in its spec, which contains the card from then on. The request is idempotent: if the VM already has the same card, the response is the VM.",
+        "operationId": "addNetwork",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddNetwork"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a network card to a running VM"
+      }
+    },
+    "/v1/vms/{vm}/pause": {
+      "post": {
+        "description": "Pauses a running VM after its devices have completed the requests in flight. Succeeds if the VM is already paused.",
+        "operationId": "pauseVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM in its new state"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Pause a VM"
+      }
+    },
+    "/v1/vms/{vm}/resume": {
+      "post": {
+        "description": "Resumes a paused VM. Succeeds if the VM is already running.",
+        "operationId": "resumeVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM in its new state"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Resume a VM"
+      }
+    },
+    "/v1/vms/{vm}/shutdown": {
+      "post": {
+        "description": "Presses the power button of the VM, and does not wait for the guest, which may take its time or ignore the request. The VM must be running or stopped.",
+        "operationId": "shutDownVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM in its new state"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Request a guest shutdown"
+      }
+    },
+    "/v1/vms/{vm}/snapshots": {
+      "post": {
+        "description": "Saves the VM. The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of the moment of that pause. The response follows when the snapshot is on disk. For a stream, the VM is paused until all of it is written. The client opens the files, or one file for a stream, and sends them with the request. A client on a network cannot send files, but a `stream` without `fd` makes the response the stream. If the client disconnects early, the VM resumes at once, and the written data is unusable.",
+        "operationId": "createSnapshot",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSnapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.kiln.snapshot-stream": {}
+            },
+            "description": "The snapshot as a stream, if the request has a `stream` without `fd`. It ends with the connection, and is complete only if it has the `end` record of the format"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "The snapshot"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Create a snapshot"
+      }
+    },
+    "/v1/vms/{vm}/start": {
+      "post": {
+        "description": "Starts a VM that was created or has stopped. Succeeds if the VM is already running.",
+        "operationId": "startVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM in its new state"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Start a VM"
+      }
+    },
+    "/v1/vms/{vm}/stop": {
+      "post": {
+        "description": "Kills the VM without notifying the guest. The VM still exists afterwards, in the state `stopped`.",
+        "operationId": "stopVm",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM in its new state"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Stop a VM immediately"
+      }
+    },
+    "/v1/vms/{vm}/vsock": {
+      "get": {
+        "description": "The request must have the headers `Connection: Upgrade` and `Upgrade: kiln-vsock`. After the response, the connection is equivalent to one to the vsock socket of the VM. The client sends `connect PORT` and a line feed. The reply is the line `connected`, or `refused` with a reason. After `connected`, the connection carries the data of the client and of the program in the guest. The reply is delayed until the vsock driver of the guest is active.",
+        "operationId": "connectToGuest",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The connection uses the protocol of the vsock socket"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Connect to a program in the guest"
+      }
+    },
+    "/v1/vms/{vm}/working-set": {
+      "post": {
+        "description": "Writes the list of memory that the guest has used since the restore. If the file is stored as `working-set` in the directory of the snapshot, later restores have this memory ready when the guest resumes. Send this request once the guest has performed the task that later VMs are restored for. The VM keeps running. The client opens the file and sends it with the request, so this is not possible over a network.",
+        "operationId": "recordWorkingSet",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordWorkingSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkingSet"
+                }
+              }
+            },
+            "description": "The contents of the file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Record the working set of a restored VM"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "kiln-confinement"
+description = "Seccomp filters and Landlock rules for each kind of thread"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+libc.workspace = true
+log.workspace = true
+seccompiler.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+io-uring.workspace = true
+proptest.workspace = true
+rustix.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dev-dependencies]
+kiln-hypervisor.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+
+[lints]
+workspace = true

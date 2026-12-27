@@ -1,0 +1,180 @@
+/* The header and the footer of every page, and the page for missing addresses. */
+
+.site-header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  height: var(--header-height);
+  padding: 0 var(--gutter);
+  background: var(--paper);
+}
+
+.document .site-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.logo {
+  flex: none;
+  display: block;
+}
+
+.logo:hover {
+  background: none;
+  color: inherit;
+}
+
+.logo svg {
+  display: block;
+  /* Half of the grid, so that all edges are on whole pixels. */
+  height: 28px;
+  width: auto;
+}
+
+.site-header nav {
+  display: flex;
+  gap: 18px;
+}
+
+.site-header nav a {
+  padding: 4px 6px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.tools {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.tools button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+}
+
+.tools button:hover {
+  background: var(--orange);
+  color: var(--on-orange);
+}
+
+.tools svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+}
+
+.tools .half {
+  fill: currentcolor;
+}
+
+.open-search kbd {
+  padding: 0 7px;
+  border: 1px solid var(--field-line);
+  font-size: 0.8em;
+}
+
+/* A link to GitHub in the navigation or as a button, with its mark. */
+.github {
+  white-space: nowrap;
+}
+
+.github-mark {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.45em;
+  vertical-align: -0.16em;
+}
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 48px;
+  margin-top: 112px;
+  padding: 26px var(--gutter);
+  border-top: 1px solid var(--line);
+  font-size: 0.94rem;
+}
+
+:is(.site-footer, .closing .heading) nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  font-weight: 500;
+}
+
+.site-footer p {
+  color: var(--ink-soft);
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+@media (width < 860px) {
+  .open-search span,
+  .open-search kbd {
+    display: none;
+  }
+}
+
+@media (width < 620px) {
+  :root {
+    --header-height: 100px;
+  }
+
+  html {
+    scroll-padding-top: 20px;
+  }
+
+  .site-header {
+    position: static;
+    flex-wrap: wrap;
+    gap: 0;
+    align-content: center;
+  }
+
+  .site-header nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 0.97rem;
+  }
+
+  .site-header nav a {
+    padding: 8px 0;
+  }
+
+  /* The scripts add the buttons, and the lines below do not move. */
+  .tools {
+    min-height: 44px;
+    margin-right: -11px;
+  }
+
+  .tools button {
+    height: 44px;
+  }
+}
+
+.message main {
+  padding: 7vh 0 0;
+}
+
+.message main > :is(h1, p) {
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+}
+
+.message h1 {
+  margin-bottom: 0.4em;
+  font-size: clamp(2.8rem, 8vw, 6.5rem);
+}

@@ -1,0 +1,209 @@
+/* The bars of the comparison, and the choice of the host. */
+
+.hosts {
+  min-width: 0;
+  margin: 0 0 2em;
+  padding: 0;
+  border: 0;
+}
+
+.hosts legend {
+  float: left;
+  padding: 9px 18px 9px 0;
+  color: var(--ink-soft);
+}
+
+.hosts > input {
+  position: absolute;
+  opacity: 0;
+}
+
+.hosts > label {
+  display: inline-block;
+  padding: 9px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hosts > label:hover {
+  background: var(--slab);
+  color: var(--ink);
+}
+
+.hosts > input:checked + label {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.hosts > input:focus-visible + label {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.host-results {
+  display: none;
+  clear: both;
+  padding-top: 26px;
+}
+
+.hosts:has(#host-intel:checked) .intel,
+.hosts:has(#host-amd:checked) .amd,
+.hosts:has(#host-arm:checked) .arm {
+  display: block;
+}
+
+.comparison,
+.comparison ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comparison > li {
+  display: grid;
+  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr) 260px;
+  gap: 8px 48px;
+  align-items: center;
+  max-width: none;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.operation strong {
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.operation > span:last-child {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.97rem;
+  line-height: 1.35;
+}
+
+.bars li {
+  display: flex;
+  align-items: center;
+  max-width: none;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.bars li {
+  container-type: inline-size;
+}
+
+/* The label of the longest bar has to fit beside it. */
+.bars :is(i, span) {
+  --length: max(2px, (100cqi - 186px) * var(--share));
+}
+
+.bars i {
+  flex: none;
+  width: var(--length);
+  height: 13px;
+  margin-right: 10px;
+  background: var(--other);
+  transform: scaleX(var(--progress, 1));
+  transform-origin: left;
+}
+
+.bars .kiln i {
+  background: var(--orange);
+}
+
+/* The label stays beside the end of its bar while the bar grows. */
+.bars span {
+  color: var(--ink-soft);
+  transform: translateX(calc((var(--progress, 1) - 1) * var(--length)));
+  white-space: nowrap;
+}
+
+.bars .kiln span,
+.bars b {
+  color: var(--ink);
+}
+
+.bars b {
+  display: inline-block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison .claim {
+  margin: 0;
+  color: var(--ink-soft);
+  line-height: 1.3;
+}
+
+@media screen {
+  .comparison .claim {
+    transition: opacity 0.25s;
+  }
+
+  .comparison .undecided .claim {
+    opacity: 0;
+  }
+}
+
+.comparison .claim b {
+  display: block;
+  color: var(--ink);
+  font-size: 2.1rem;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.1;
+}
+
+.comparison + .not-ahead {
+  margin: 64px 0 14px;
+  font-size: 1.3rem;
+}
+
+@media (width < 1240px) {
+  .comparison > li {
+    grid-template-columns: 220px minmax(0, 1fr) 210px;
+    gap: 8px 32px;
+  }
+}
+
+@media (width < 900px) {
+  .comparison > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 20px;
+  }
+
+  .comparison .bars {
+    grid-area: 2 / 1 / auto / span 2;
+  }
+
+  .comparison .claim {
+    text-align: right;
+    font-size: 0.94rem;
+  }
+
+  .comparison .claim b {
+    font-size: 1.6rem;
+  }
+}
+
+@media (width < 620px) {
+  .comparison .claim {
+    max-width: 150px;
+  }
+}
+
+@media print {
+  .bars :is(i, span) {
+    transform: none;
+  }
+}
+
+/* The three processors fit into one line without the word before them. */
+@media (width < 440px) {
+  .hosts legend {
+    float: none;
+    padding: 0 0 8px;
+  }
+}

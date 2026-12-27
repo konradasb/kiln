@@ -1,0 +1,61 @@
+name: Bug
+description: Kiln, an SDK or the documentation behaves incorrectly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If a guest or an API client can do more than the
+        [threat model](https://github.com/konradasb/kiln/blob/main/docs/threat-model.md) allows, do
+        not open an issue. [Report it
+        privately](https://github.com/konradasb/kiln/security/advisories/new).
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: Behaviour
+      description: What happened, and what did you expect? Include the complete error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: >-
+        The commands, or the VM spec and the API requests. Remove secrets, for example from metadata
+        and environment variables.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Version and host
+      description: The output of `kiln version` and `kiln doctor` on the host.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: architecture
+    attributes:
+      label: Host processor
+      options: [Intel, AMD, "Arm (aarch64)", Not applicable]
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Host environment
+      description: The distribution, and whether the host is itself a VM (nested virtualization).
+      placeholder: Debian 13, bare metal
+  - type: textarea
+    id: guest
+    attributes:
+      label: Guest
+      description: The guest kernel version and distribution, if the bug depends on the guest.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        The log of Kiln with `--log debug`, and the console of the guest if it did not boot.
+      render: text

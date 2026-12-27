@@ -1,0 +1,12 @@
+#!/bin/sh
+# Prepares the guest. The kernel has mounted /dev, and set up the network if there is one.
+mount -t proc none /proc
+mount -t sysfs none /sys
+mount -t tmpfs none /run
+mkdir -p /dev/pts /dev/shm
+mount -t devpts none /dev/pts
+mount -t tmpfs none /dev/shm
+mount -o remount,rw /
+hostname -F /etc/hostname
+ip link set lo up
+cat /etc/motd

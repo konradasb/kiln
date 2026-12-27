@@ -1,0 +1,253 @@
+package kiln
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// resources contains the files that a VM and its children need for a fork. The
+// process of a VM cannot open files, so this program creates and sends them.
+type resources struct {
+	// passed contains the files that are sent with the request.
+	passed passedFiles
+	// opened contains the files to close.
+	opened []*os.File
+	// paths contains the paths that were created.
+	paths []string
+	// unused contains the created paths that turned out to be unnecessary.
+	unused []string
+}
+
+// closeFiles closes all opened files. Processes that received a file keep it
+// open.
+func (r *resources) closeFiles() {
+	for _, file := range r.opened {
+		file.Close()
+	}
+	r.opened = nil
+}
+
+// remove removes everything that was created.
+func (r *resources) remove() error {
+	return r.removePaths(r.paths)
+}
+
+// removePaths removes files.
+func (r *resources) removePaths(paths []string) error {
+	var err error
+	for _, path := range paths {
+		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
+			err = errors.Join(err, removed)
+		}
+	}
+	return err
+}
+
+// endChildren kills the existing children after a fork without a response.
+func (r *resources) endChildren(ctx context.Context, children []Child) {
+	ctx, cancel := afterwards(ctx)
+	defer cancel()
+	// Once this program has closed its copy of a child's socket, only the child
+	// itself can answer there. The request waits while the child is being created.
+	r.closeFiles()
+	for _, child := range children {
+		_ = NewClient(child.Socket).Delete(ctx, child.Name)
+	}
+}
+
+// afterwards returns a context for the cleanup, which is valid even if the
+// original context has ended.
+func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
+	const patience = 5 * time.Second
+	return context.WithTimeout(context.WithoutCancel(ctx), patience)
+}
+
+// removeUnused removes the files of a failed fork. The VM itself may
+// nevertheless write to its new overlays.
+func (r *resources) removeUnused(ctx context.Context, c *Client, name string) error {
+	ctx, cancel := afterwards(ctx)
+	defer cancel()
+	vm, err := c.VM(ctx, name)
+	used := make(map[string]bool)
+	if err == nil {
+		for _, disk := range vm.Spec.Disks {
+			used[disk.Overlay] = true
+		}
+	}
+	var unused []string
+	for _, path := range r.paths {
+		// If the overlay in use is unknown, the file may contain data and is kept.
+		status, statErr := os.Stat(path)
+		isEmpty := statErr == nil && (!status.Mode().IsRegular() || status.Size() == 0)
+		if !used[path] && (err == nil || isEmpty) {
+			unused = append(unused, path)
+		}
+	}
+	return r.removePaths(unused)
+}
+
+// child creates the resources of a child.
+func (r *resources) child(parent Spec, child Child) (newChild, error) {
+	sent := newChild{
+		Name:   child.Name,
+		Keep:   child.KeepOutput,
+		Stdin:  r.passed.addOptional(child.Stdin),
+		Stdout: r.passed.addOptional(child.Stdout),
+		Stderr: r.passed.addOptional(child.Stderr),
+
+		Metadata: child.Metadata,
+	}
+	listener, err := r.listen(child.Socket)
+	if err != nil {
+		return sent, err
+	}
+	sent.Listener = listener
+	if child.VsockSocket != "" {
+		listener, err := r.listen(child.VsockSocket)
+		if err != nil {
+			return sent, err
+		}
+		sent.Vsock = &newVsock{Listener: listener, Socket: child.VsockSocket, CID: child.CID}
+	}
+	for id, network := range child.Networks {
+		if sent.Networks == nil {
+			sent.Networks = make(map[string]newNetwork)
+		}
+		if sent.Networks[id], err = r.network(parent, id, network); err != nil {
+			return sent, fmt.Errorf("network card %s: %w", id, err)
+		}
+	}
+	sent.Disks, err = r.overlays(parent.Disks, child.Disks)
+	return sent, err
+}
+
+// listen creates a listening socket that only this user can connect to.
+func (r *resources) listen(path string) (passedFile, error) {
+	// The socket is created under a temporary name, because it exists before its
+	// permissions are set.
+	unfinished := path + "." + strconv.Itoa(os.Getpid())
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: unfinished, Net: "unix"})
+	if err != nil {
+		return passedFile{}, err
+	}
+	defer listener.Close()
+	listener.SetUnlinkOnClose(false)
+	defer os.Remove(unfinished)
+	if err := os.Chmod(unfinished, 0o600); err != nil {
+		return passedFile{}, err
+	}
+	// Unlike a rename, a link does not replace an existing file.
+	if err := os.Link(unfinished, path); err != nil {
+		return passedFile{}, err
+	}
+	r.paths = append(r.paths, path)
+	file, err := listener.File()
+	if err != nil {
+		return passedFile{}, err
+	}
+	r.opened = append(r.opened, file)
+	return r.passed.add(file), nil
+}
+
+// network opens the backend of the network card with this ID.
+func (r *resources) network(parent Spec, id string, network ChildNetwork) (newNetwork, error) {
+	if network.Device == nil {
+		queues := 1
+		for _, card := range parent.Networks {
+			if card.ID == id {
+				queues = max(queues, card.Queues)
+			}
+		}
+		files, mtu, err := openTap(network.Tap, queues)
+		if err != nil {
+			return newNetwork{}, err
+		}
+		r.opened = append(r.opened, files...)
+		network.Device, network.OtherQueues, network.MTU = files[0], files[1:], mtu
+	}
+	return r.passed.addNetwork(network, 0), nil
+}
+
+// overlays creates a new overlay for each disk that has one, as specified by
+// the caller or of the same kind as before.
+func (r *resources) overlays(
+	disks []Disk, chosen map[string]NewOverlay,
+) (map[string]sentOverlay, error) {
+	sent := make(map[string]sentOverlay)
+	for _, disk := range disks {
+		if !disk.hasOverlay() {
+			continue
+		}
+		overlay, isChosen := chosen[disk.ID]
+		if !isChosen {
+			overlay = NewOverlay{TemporaryDirectory: disk.TemporaryOverlay}
+		}
+		var err error
+		if overlay == (NewOverlay{}) {
+			sent[disk.ID], err = r.overlayBeside(disk.Overlay)
+		} else {
+			sent[disk.ID], err = r.overlay(overlay)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("disk %s: %w", disk.ID, err)
+		}
+	}
+	return sent, nil
+}
+
+// overlayBeside creates a file next to an overlay, with the next unused number.
+func (r *resources) overlayBeside(path string) (sentOverlay, error) {
+	// An earlier fork may have added a number.
+	extension := filepath.Ext(path)
+	if _, err := strconv.ParseUint(strings.TrimPrefix(extension, "."), 10, 32); err == nil {
+		path = strings.TrimSuffix(path, extension)
+	}
+	for number := 1; ; number++ {
+		sent, err := r.overlay(NewOverlay{Path: fmt.Sprintf("%s.%d", path, number)})
+		if !errors.Is(err, fs.ErrExist) {
+			return sent, err
+		}
+	}
+}
+
+// overlay creates an overlay and opens it twice. A process that later uses it
+// as a layer must not be able to modify it.
+func (r *resources) overlay(overlay NewOverlay) (sentOverlay, error) {
+	var writable *os.File
+	var err error
+	if overlay.TemporaryDirectory != "" {
+		// The name has a unique number and is removed immediately.
+		writable, err = os.CreateTemp(overlay.TemporaryDirectory, ".kiln-overlay-*")
+	} else {
+		writable, err = os.OpenFile(overlay.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	}
+	if err != nil {
+		return sentOverlay{}, err
+	}
+	r.opened = append(r.opened, writable)
+	r.paths = append(r.paths, writable.Name())
+	readable, err := os.Open(writable.Name())
+	if err != nil {
+		return sentOverlay{}, err
+	}
+	r.opened = append(r.opened, readable)
+	if overlay.TemporaryDirectory != "" {
+		if err := os.Remove(writable.Name()); err != nil {
+			return sentOverlay{}, err
+		}
+	}
+	return sentOverlay{
+		Overlay:          overlay.Path,
+		TemporaryOverlay: overlay.TemporaryDirectory,
+		Writable:         r.passed.add(writable),
+		Readable:         r.passed.add(readable),
+	}, nil
+}

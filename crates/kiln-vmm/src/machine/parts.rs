@@ -1,0 +1,191 @@
+//! The parts of a machine except the vCPUs, and the operations on them that do not depend on the
+//! state of the vCPUs.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs::File;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kiln_block::{ChangesSince, DiskWriter};
+use kiln_host_network::HostRules;
+use kiln_hypervisor::Kvm;
+use kiln_rate_limit::RateLimit;
+use kiln_spec::VmSpec;
+
+use super::architecture::{GuestProcessors, StoppedClocks};
+use super::board::Board;
+use super::connected_console::ConnectedConsole;
+use super::loader::Loader;
+use super::memory_changes::MemoryChanges;
+use super::pager::Pager;
+use super::workers::Workers;
+use super::working_set::{EarlyUse, ReadAhead};
+use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
+use crate::PausedVcpus;
+use crate::console::{AttachError, ConsoleClient};
+use crate::events::{EventSender, MachineEvents};
+
+/// The parts of a machine except the vCPUs. They do not depend on the state of the vCPUs.
+pub(crate) struct Parts {
+    /// The spec, including all generated values.
+    pub(super) spec: VmSpec,
+    /// The processors, as the guest knows them.
+    pub(super) processors: GuestProcessors,
+    /// The saved clocks of a restored guest, until it runs.
+    pub(super) stopped_clocks: Option<StoppedClocks>,
+    /// The start of the current pause, if the guest has run.
+    pub(super) paused_at: Option<Instant>,
+    /// The receiver of machine events.
+    pub(super) events: MachineEvents,
+    /// The sender of machine events, for new devices.
+    pub(super) sender: EventSender,
+    /// The board, with the devices and their connections to the guest.
+    pub(super) board: Board,
+    /// The devices for the guest's I/O.
+    pub(super) io_devices: IoDevices,
+    /// The devices for the guest's memory.
+    pub(super) memory_devices: MemoryDevices,
+    /// The workers for new devices.
+    pub(super) workers: Workers,
+    /// The hypervisor, for forks of this machine.
+    pub(super) kvm: Arc<Kvm>,
+    /// The loader of the boot files.
+    pub(super) loader: Loader,
+    /// The firewall rules on the host for automatic networks, by the ID of the network card.
+    pub(super) host_rules: BTreeMap<String, HostRules>,
+    /// The addresses at which the host reaches the guest, by the ID of the network card.
+    pub(super) addresses: BTreeMap<String, Ipv4Addr>,
+    /// The console, if there is one.
+    pub(super) console: Option<ConnectedConsole>,
+    /// The file for the crash dump after a panic of the guest, if there is one.
+    pub(super) panic_dump: Option<File>,
+    /// The tracking of changed memory pages since a snapshot, if enabled.
+    pub(super) changes: Option<MemoryChanges>,
+    /// The changed blocks of each disk before a failed snapshot. They are added to the later
+    /// changes when the devices are next at rest. This list is empty in all other cases.
+    pub(super) earlier_disk_changes: Vec<Option<ChangesSince>>,
+    /// The pager, if the guest was restored and some of its memory may be missing. It is dropped
+    /// last, because the devices may still access missing pages.
+    pub(super) pager: Option<Pager>,
+    /// The pages to read before their first access, until the guest runs.
+    pub(super) read_ahead: Option<Arc<ReadAhead>>,
+    /// The working set of the guest, if known.
+    pub(super) early_use: EarlyUse,
+    /// The vCPUs that a debugger keeps stopped, by index.
+    pub(super) held_vcpus: Vec<usize>,
+}
+
+impl Parts {
+    /// Replaces the spec for snapshots and forks. The caller has already changed the devices.
+    pub(crate) fn set_spec(&mut self, spec: VmSpec) {
+        self.spec = spec;
+    }
+
+    /// Returns the spec, including all generated values.
+    pub(crate) fn spec(&self) -> &VmSpec {
+        &self.spec
+    }
+
+    /// Returns the addresses at which the host reaches the guest, by the ID of the network card.
+    pub(crate) fn addresses(&self) -> &BTreeMap<String, Ipv4Addr> {
+        &self.addresses
+    }
+
+    /// Returns the devices for the guest's I/O.
+    pub(crate) fn io_devices(&self) -> &IoDevices {
+        &self.io_devices
+    }
+
+    /// Returns the devices for the guest's memory.
+    pub(crate) fn memory_devices(&self) -> &MemoryDevices {
+        &self.memory_devices
+    }
+
+    /// Returns the working set of the guest, if known.
+    pub(crate) fn early_use(&self) -> &EarlyUse {
+        &self.early_use
+    }
+
+    /// Changes the rate limit of the console, if there is one.
+    pub(crate) fn change_console_limit(&self, limit: RateLimit) {
+        if let Some(console) = &self.console {
+            console.change_limit(limit);
+        }
+    }
+
+    /// Attaches a client to the console, if there is one.
+    pub(super) fn attach_console(&self, client: ConsoleClient) -> Result<(), AttachError> {
+        let console = self.console.as_ref().ok_or(AttachError::NoConsole)?;
+        console.attach(client)
+    }
+
+    /// Returns the length of the current pause.
+    pub(super) fn pause_length(&self) -> Duration {
+        let since = self.paused_at.as_ref();
+        since.map_or(Duration::ZERO, Instant::elapsed)
+    }
+
+    /// Notifies the pager that no vCPU is running.
+    pub(super) fn report_halt(&self) {
+        if let Some(pager) = &self.pager {
+            pager.guest_has_halted();
+        }
+    }
+
+    /// Resets the devices after their outstanding requests, and removes those that the guest was to
+    /// release. The guest must be paused and must not
+    /// continue. Nothing accesses the guest memory afterwards, so missing pages are no longer
+    /// necessary.
+    pub(super) fn reset(&mut self) -> Result<(), MachineError> {
+        self.remove_leaving();
+        self.board.reset()?;
+        self.memory_devices.reset()?;
+        self.pager = None;
+        self.stopped_clocks = None;
+        self.read_ahead = None;
+        self.early_use = EarlyUse::Unknown("the guest has rebooted since the restore");
+        // The next guest boots with empty memory, so nothing is missing.
+        self.board.memory().declare_whole();
+        Ok(())
+    }
+
+    /// Writes all data of the guest to the overlays, including data that the guest has not flushed.
+    /// The devices must be at rest. This method waits for the completion.
+    pub(super) fn write_disks(&self) -> Result<(), MachineError> {
+        let writers = self.io_devices.disks.iter().map(|disk| disk.disk_writer());
+        let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
+        if writers.is_empty() {
+            return Ok(());
+        }
+        self.loader.write_disks(writers);
+        self.loader.wait_until_idle()
+    }
+
+    /// Loads the boot files again, and sets the vCPUs to the entry point.
+    pub(super) fn boot(self, vcpus: PausedVcpus) -> Result<PausedMachine, MachineError> {
+        // The number may have changed since the reset of the board.
+        if let Some(controller) = self.board.processor_controller() {
+            controller.reset();
+        }
+        self.loader.load_again(self.spec.cpu.count);
+        let entry = self.loader.wait()?;
+        let vcpus = vcpus.reset(move |first| entry.apply(first))?;
+        Ok(PausedMachine { vcpus, parts: self })
+    }
+}
+
+/// The vCPUs have already been dropped at this point.
+impl Drop for Parts {
+    fn drop(&mut self) {
+        self.report_halt();
+    }
+}
+
+impl fmt::Debug for Parts {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut parts = formatter.debug_struct("Parts");
+        parts.field("spec", &self.spec).finish_non_exhaustive()
+    }
+}

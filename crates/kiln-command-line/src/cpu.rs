@@ -1,0 +1,163 @@
+//! `kiln cpu`: CPU profiles, which allow guests to move between hosts with different processors.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Subcommand};
+#[cfg(target_os = "linux")]
+use kiln_cpu_profile::CpuLevel;
+use kiln_cpu_profile::CpuProfile;
+use kiln_error_codes::ErrorCode;
+use kiln_spec::UnknownFields;
+
+use crate::Error;
+use crate::failure::Failure;
+use crate::spec_file;
+
+/// The arguments of `kiln cpu`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Example:
+  kiln cpu common one.json two.json >fleet.json
+
+A guest detects CPU features only at boot, so it can later move only to hosts that have all of these
+features. A CPU profile limits a guest to the features that a group of hosts has in common:
+
+  1. Run `kiln cpu profile` on each host.
+  2. Combine the files with `kiln cpu common`.
+  3. Create VMs with the result: `kiln run --cpu-profile fleet.json`.")]
+pub(crate) struct Cpu {
+    /// The subcommand.
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// The subcommands of `kiln cpu`.
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Print the profile of this host: all features that its guests can have.
+    #[cfg(target_os = "linux")]
+    #[command(after_help = "Example:\n  kiln cpu profile >host.json")]
+    Profile,
+    /// Print the common profile of several hosts.
+    Common(Common),
+    /// Check whether this host supports a profile.
+    #[cfg(target_os = "linux")]
+    #[command(after_help = "\
+Examples:
+  kiln cpu check fleet.json
+  kiln cpu check x86-64-v3")]
+    Check {
+        /// Profile file, or a level of x86-64: x86-64-v2, x86-64-v3 or x86-64-v4.
+        #[arg(value_name = "FILE|LEVEL")]
+        profile: String,
+    },
+}
+
+/// The profiles of several hosts.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Example:
+  kiln cpu common one.json two.json >fleet.json
+
+- The profile contains only features that all hosts have.
+- The profile reports a vulnerability to the guest if any of the hosts has it.
+- The guest sees the processor model of the host with the most vulnerabilities, because a guest
+  kernel also selects its mitigations by model.
+
+The hosts must have processors of the same vendor. Aarch64 hosts must have the same processor
+model.")]
+struct Common {
+    /// Output files of `kiln cpu profile`, one for each host.
+    #[arg(required = true, value_name = "FILE")]
+    profiles: Vec<PathBuf>,
+}
+
+impl Cpu {
+    /// Runs the subcommand, and prints its result.
+    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        match &self.command {
+            #[cfg(target_os = "linux")]
+            Command::Profile => {
+                let (profile, unnamed) = host_processor()?.profile();
+                if !unnamed.is_empty() {
+                    log::warn!(
+                        "the profile leaves out CPU features that this version of Kiln does not \
+                         know: {unnamed}"
+                    );
+                }
+                print(output, &profile)?;
+            }
+            Command::Common(common) => print(output, &common.profile()?)?,
+            #[cfg(target_os = "linux")]
+            Command::Check { profile } => {
+                let limited = host_processor()?.limited_to(&named(profile)?);
+                limited.map_err(|error| Failure::from(kiln_vmm::MachineError::from(error)))?;
+                writeln!(
+                    output,
+                    "this host can run guests with CPU profile {profile}"
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Common {
+    /// Returns the common profile.
+    fn profile(&self) -> Result<CpuProfile, Failure> {
+        let profiles: Result<Vec<_>, _> = self.profiles.iter().map(|file| read(file)).collect();
+        CpuProfile::common(&profiles?).map_err(|error| Failure {
+            code: ErrorCode::InvalidValue,
+            detail: error.to_string(),
+            fix: Some("use the output of `kiln cpu profile` on each host".to_owned()),
+        })
+    }
+}
+
+/// Returns the profile for an argument: a level or a file.
+#[cfg(target_os = "linux")]
+pub(crate) fn named(name: &str) -> Result<CpuProfile, Failure> {
+    let level = CpuLevel::of_name(name);
+    if level.is_some() {
+        return Ok(CpuProfile {
+            level,
+            ..CpuProfile::default()
+        });
+    }
+    read(Path::new(name)).map_err(|failure| Failure {
+        fix: (failure.code == ErrorCode::SpecNotRead)
+            .then(|| "specify a file, or `x86-64-v2`, `x86-64-v3` or `x86-64-v4`".to_owned()),
+        ..failure
+    })
+}
+
+/// Reads a profile from a file.
+fn read(file: &Path) -> Result<CpuProfile, Failure> {
+    let failure = |code, reason: &dyn std::fmt::Display| Failure {
+        code,
+        detail: format!("CPU profile {}: {reason}", file.display()),
+        fix: None,
+    };
+    let text =
+        spec_file::read_text(file).map_err(|error| failure(ErrorCode::SpecNotRead, &error))?;
+    let profile: CpuProfile = kiln_spec::read_json(text.as_bytes(), UnknownFields::Refuse)
+        .map_err(|error| failure(error.code(), &error))?;
+    let checked = profile.check();
+    checked.map_err(|error| failure(ErrorCode::InvalidValue, &error))?;
+    Ok(profile)
+}
+
+/// Returns the features that this host supports for guests.
+#[cfg(target_os = "linux")]
+fn host_processor() -> Result<kiln_cpu::HostProcessor, Failure> {
+    let processor =
+        kiln_hypervisor::Kvm::open().and_then(|kvm| kiln_cpu::HostProcessor::read(&kvm));
+    processor.map_err(|error| kiln_vmm::MachineError::from(error).into())
+}
+
+/// Prints a profile in the format of a spec.
+fn print(output: &mut dyn Write, profile: &CpuProfile) -> io::Result<()> {
+    serde_json::to_writer_pretty(&mut *output, profile)?;
+    writeln!(output)
+}

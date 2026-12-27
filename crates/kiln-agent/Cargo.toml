@@ -1,0 +1,19 @@
+[package]
+name = "kiln-agent"
+description = "Guest agent for command execution, file copies and connections to servers, and init process of guests from container images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-agent-protocol.workspace = true
+kiln-file-copy.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "mount", "net", "process", "pty", "stdio", "system", "termios", "thread", "time"] }
+thiserror.workspace = true
+vsock.workspace = true
+
+[lints]
+workspace = true

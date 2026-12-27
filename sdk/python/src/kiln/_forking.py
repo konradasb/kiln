@@ -1,0 +1,253 @@
+"""Creates the files for a fork, and removes unused ones.
+
+The process of a VM cannot open files, so this program creates and sends them.
+"""
+
+import contextlib
+import os
+import re
+import socket
+import stat
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from itertools import count
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from . import _models as models
+from ._tap import open_tap
+from .errors import InvalidResponseError, KilnError, ProblemError
+from .forks import Child, ChildNetwork, ForkedChild, Forks, Overlay
+
+if TYPE_CHECKING:
+    from .client import Client
+
+_PATIENCE = 5
+
+
+class Forking:
+    """The files for a fork. Files that turn out to be unnecessary are removed."""
+
+    answer = models.Forks
+    """The type of the response."""
+
+    def __init__(
+        self,
+        parent: str,
+        vm: models.Vm,
+        children: Sequence[Child],
+        overlays: Mapping[str, Overlay],
+        new_client: "Callable[[str, float | None], Client]",
+        *,
+        paused: bool,
+    ) -> None:
+        self._parent = parent
+        self._vm = vm
+        self._children = children
+        self._new_client = new_client
+        self._opened: list[int] = []
+        self._made: list[str] = []
+        self.files: list[int] = []
+        """The files that are sent with the request."""
+        try:
+            self.request = models.CreateForks(
+                disks=self._overlays(overlays),
+                children=[self._child(child) for child in children],
+                start=not paused,
+            )
+            """The request."""
+        except BaseException:
+            self._close()
+            _remove(self._made)
+            raise
+
+    def finish(self, answer: models.Forks) -> Forks:
+        """Removes unused files, and returns the VM and its children."""
+        if len(answer.children) != len(self._children):
+            raise InvalidResponseError(
+                f"the response has {len(answer.children)} children instead of {len(self._children)}"
+            )
+        result = Forks(vm=answer.vm, children=[])
+        # If the guest had written no data, the VM keeps its overlay.
+        used = {disk.overlay for disk in answer.vm.spec.disks}
+        unused = [disk.overlay for disk in self.request.disks.values() if disk.overlay not in used]
+        for child, sent, forked in zip(
+            self._children, self.request.children, answer.children, strict=True
+        ):
+            client = self._new_client(os.fspath(child.socket), None)
+            error = ProblemError(forked.problem) if forked.problem else None
+            result.children.append(ForkedChild(forked.name, client, forked.process, error))
+            if forked.process is None:
+                unused.append(os.fspath(child.socket))
+                unused.append(sent.vsock.socket if sent.vsock else None)
+                unused += [disk.overlay for disk in sent.disks.values()]
+        # A file that cannot be removed does no harm.
+        with contextlib.suppress(OSError):
+            _remove([path for path in unused if path])
+        return result
+
+    def __enter__(self) -> "Forking":
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
+        self._close()
+        if kind is None:
+            return
+        if not issubclass(kind, ProblemError):
+            self._end_children()
+        self._remove_unused()
+
+    def _close(self) -> None:
+        for file in self._opened:
+            os.close(file)
+        self._opened.clear()
+
+    def _end_children(self) -> None:
+        """Kills the existing children after a fork without a response.
+
+        This program has closed its copies of their sockets, so only the children themselves can
+        answer there. The request waits while a child is being created.
+        """
+        for child in self._children:
+            with contextlib.suppress(KilnError, TimeoutError):
+                self._new_client(os.fspath(child.socket), _PATIENCE).delete(child.name)
+
+    def _remove_unused(self) -> None:
+        """Removes the files of a failed fork.
+
+        The VM itself may nevertheless write to its new overlays.
+        """
+        used: set[str | None] = set()
+        # If the overlay in use is unknown, the file may contain data and is kept.
+        is_known = False
+        with contextlib.suppress(KilnError, TimeoutError):
+            vm = self._new_client(self._parent, _PATIENCE).vm(self._vm.name)
+            used = {disk.overlay for disk in vm.spec.disks}
+            is_known = True
+        _remove([p for p in self._made if p not in used and (is_known or not _has_content(p))])
+
+    def _pass(self, file: int) -> models.PassedFile:
+        self.files.append(file)
+        return models.PassedFile(fd=len(self.files) - 1)
+
+    def _pass_optional(self, file: int | None) -> models.PassedFile | None:
+        return None if file is None else self._pass(file)
+
+    def _child(self, child: Child) -> models.NewChild:
+        vsock = None
+        if child.vsock is not None:
+            path = os.path.abspath(child.vsock)
+            vsock = models.NewVsock(listener=self._listen(path), socket=path, cid=child.cid)
+        return models.NewChild(
+            name=child.name,
+            listener=self._listen(os.fspath(child.socket)),
+            stdin=self._pass_optional(child.stdin),
+            stdout=self._pass_optional(child.stdout),
+            stderr=self._pass_optional(child.stderr),
+            keep=child.keep_output,
+            vsock=vsock,
+            networks={
+                name: self._network(name, network) for name, network in child.networks.items()
+            },
+            disks=self._overlays(child.disks),
+            metadata=None if child.metadata is None else dict(child.metadata),
+        )
+
+    def _listen(self, path: str) -> models.PassedFile:
+        """Creates a listening socket that only this user can connect to."""
+        # The socket is created under a temporary name, because it exists before its permissions are
+        # set.
+        unfinished = f"{path}.{os.getpid()}"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(unfinished)
+            try:
+                Path(unfinished).chmod(0o600)
+                listener.listen()
+                # Unlike a rename, a link does not replace an existing file.
+                os.link(unfinished, path)
+                self._made.append(path)
+            finally:
+                Path(unfinished).unlink()
+            self._opened.append(os.dup(listener.fileno()))
+        return self._pass(self._opened[-1])
+
+    def _network(self, card: str, network: ChildNetwork) -> models.NewNetwork:
+        device, others, mtu = network.device, list(network.other_queues), network.mtu
+        if device is None:
+            queues = [spec.queues or 1 for spec in self._vm.spec.networks if spec.id == card]
+            opened, mtu = open_tap(network.tap or "", next(iter(queues), 1))
+            self._opened.extend(opened)
+            device, *others = opened
+        return models.NewNetwork(
+            device=self._pass(device),
+            other_queues=[self._pass(queue) for queue in others],
+            mtu=mtu or 0,
+            tap=network.tap,
+            address=network.address,
+            rules=self._pass_optional(network.rules),
+            ports=list(network.ports),
+        )
+
+    def _overlays(self, chosen: Mapping[str, Overlay]) -> dict[str, models.NewOverlay]:
+        """Creates a new overlay for each disk with an overlay, as specified or of the same kind."""
+        overlays = {}
+        for disk in self._vm.spec.disks:
+            if disk.id is None or not (disk.overlay or disk.temporary_overlay):
+                continue
+            if disk.id in chosen:
+                overlays[disk.id] = self._overlay(chosen[disk.id])
+            elif disk.temporary_overlay:
+                overlays[disk.id] = self._overlay(
+                    Overlay(temporary_directory=disk.temporary_overlay)
+                )
+            else:
+                overlays[disk.id] = self._overlay_beside(disk.overlay or "")
+        return overlays
+
+    def _overlay_beside(self, path: str) -> models.NewOverlay:
+        """Creates a file next to an overlay, with the next unused number."""
+        # An earlier fork may have added a number.
+        path = re.sub(r"\.\d+$", "", path)
+        for number in count(1):
+            with contextlib.suppress(FileExistsError):
+                return self._overlay(Overlay(path=f"{path}.{number}"))
+        raise AssertionError("the numbers are infinite")
+
+    def _overlay(self, overlay: Overlay) -> models.NewOverlay:
+        """Creates an overlay and opens it twice.
+
+        A process that later uses it as a layer must not be able to modify it.
+        """
+        if overlay.temporary_directory is not None:
+            directory = os.path.abspath(overlay.temporary_directory)
+            # The name is unique and is removed immediately.
+            writable, path = tempfile.mkstemp(prefix=".kiln-overlay-", dir=directory)
+            self._opened.append(writable)
+            try:
+                self._opened.append(os.open(path, os.O_RDONLY))
+            finally:
+                Path(path).unlink()
+            place = {"temporary_overlay": directory}
+        else:
+            path = os.path.abspath(overlay.path or "")
+            writable = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            self._opened.append(writable)
+            self._made.append(path)
+            self._opened.append(os.open(path, os.O_RDONLY))
+            place = {"overlay": path}
+        return models.NewOverlay(
+            writable=self._pass(writable), readable=self._pass(self._opened[-1]), **place
+        )
+
+
+def _has_content(path: str) -> bool:
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(status.st_mode) and status.st_size > 0
+
+
+def _remove(paths: Sequence[str]) -> None:
+    for path in paths:
+        Path(path).unlink(missing_ok=True)

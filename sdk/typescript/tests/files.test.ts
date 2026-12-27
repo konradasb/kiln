@@ -1,0 +1,386 @@
+import assert from "node:assert/strict";
+import { mkdir, open, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, type TestContext, test } from "node:test";
+
+import {
+  type Child,
+  type Client,
+  ConnectionLostError,
+  InvalidResponseError,
+  ProblemError,
+  type VmSpec,
+} from "../src/index.js";
+import { findVfioFiles } from "../src/vfio.js";
+import { type Answer, fakeKiln, NOT_FOUND, newDirectory, vmDocument } from "./fakes.js";
+
+const SNAPSHOT = {
+  id: "s2",
+  kiln: "1.0.0",
+  architecture: "x86_64",
+  created: "2026-12-23T01:02:03Z",
+  memory_size: "128MiB",
+};
+
+async function names(directory: string): Promise<string[]> {
+  return (await readdir(directory)).sort();
+}
+
+describe("snapshots", () => {
+  const disks = [
+    { id: "a", path: "/a", overlay: "/a.o" },
+    { id: "b", path: "/b" },
+    { id: "c", path: "/c", temporary_overlay: "/tmp" },
+  ];
+
+  test("the client creates the files of a snapshot", async (t) => {
+    const { client, requests } = await fakeKiln(t, ({ line }) =>
+      line.startsWith("GET") ? [200, vmDocument(disks)] : [201, SNAPSHOT],
+    );
+    const directory = join(await newDirectory(t), "snapshot");
+    const options = { changesSince: "s1", withDisks: true };
+    assert.equal((await client.snapshot("web", directory, options)).id, "s2");
+    const expected = ["changed-pages", "disk-a", "disk-c", "memory", "state"];
+    assert.deepEqual(await names(directory), expected);
+    assert.equal(await readFile(join(directory, "disk-c"), "utf8"), "file 4");
+    assert.equal((await stat(directory)).mode & 0o777, 0o700);
+    assert.deepEqual(requests[1]?.body, {
+      state: { fd: 0 },
+      memory: { fd: 1 },
+      incremental: { parent: "s1", changed_pages: { fd: 2 } },
+      disks: { a: { fd: 3 }, c: { fd: 4 } },
+    });
+  });
+
+  test("a snapshot can be a stream", async (t) => {
+    const { client, requests } = await fakeKiln(t, ({ line }) =>
+      line.startsWith("GET") ? [200, vmDocument(disks)] : [200, "content"],
+    );
+    const stream = await client.streamSnapshot("web", { changesSince: "s1" });
+    assert.equal((await stream.toArray()).join(""), "content");
+    assert.deepEqual(requests[1]?.body, { stream: { parent: "s1", disks: ["c"] } });
+  });
+
+  test("a stream that ends early is an error", async (t) => {
+    const { client } = await fakeKiln(t, ({ line }) =>
+      line.startsWith("GET")
+        ? [200, vmDocument()]
+        : "HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+    );
+    const stream = await client.streamSnapshot("web");
+    await assert.rejects(stream.toArray());
+  });
+
+  test("a failed snapshot leaves no files", async (t) => {
+    const directory = await newDirectory(t);
+    const astray = [{ id: "a/../../b", path: "/a", temporary_overlay: "/tmp" }];
+    for (const [disks, expected] of [
+      [[], ProblemError],
+      [astray, InvalidResponseError],
+    ] as const) {
+      const { client } = await fakeKiln(t, ({ line }) =>
+        line.startsWith("GET") ? [200, vmDocument([...disks])] : [404, NOT_FOUND],
+      );
+      await assert.rejects(client.snapshot("web", join(directory, "snapshot")), expected);
+      assert.deepEqual(await names(directory), []);
+    }
+  });
+
+  test("a cancelled snapshot leaves no files", async (t) => {
+    const directory = await newDirectory(t);
+    const controller = new AbortController();
+    const reason = new Error("enough");
+    const { client } = await fakeKiln(t, ({ line }) => {
+      if (line.startsWith("GET")) {
+        return [200, vmDocument([])];
+      }
+      controller.abort(reason);
+      return [404, NOT_FOUND];
+    });
+    const { signal } = controller;
+    await assert.rejects(client.snapshot("web", join(directory, "snapshot"), { signal }), reason);
+    assert.deepEqual(await names(directory), []);
+  });
+
+  test("a dump is a new private file", async (t) => {
+    const answers: Answer[] = [
+      [201, { kernel: "6.18.53" }],
+      [404, NOT_FOUND],
+    ];
+    const { client, requests } = await fakeKiln(t, () => answers.shift() ?? [404, NOT_FOUND]);
+    const directory = await newDirectory(t);
+    const path = join(directory, "web.core");
+    assert.equal((await client.createDump("web", path)).kernel, "6.18.53");
+    assert.deepEqual(requests[0]?.body, { file: { fd: 0 } });
+    assert.equal(await readFile(path, "utf8"), "file 0");
+    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    await assert.rejects(client.createDump("web", path), { code: "EEXIST" });
+    await assert.rejects(client.createDump("web", join(directory, "other")), ProblemError);
+    assert.deepEqual(await names(directory), ["web.core"]);
+  });
+
+  test("a working set is added to its snapshot", async (t) => {
+    const directory = await newDirectory(t);
+    const answers: Answer[] = [
+      [200, { snapshot: "s1", read_size: "4KiB", written_size: "8KiB" }],
+      [404, NOT_FOUND],
+    ];
+    const { client, requests } = await fakeKiln(t, () => answers.shift() ?? "");
+    const state = join(directory, "state");
+    await writeFile(state, '{"kiln_snapshot":1,"id":"s1"}\n{}\n');
+    assert.equal((await client.recordWorkingSet("web", directory)).written_size, "8KiB");
+    assert.deepEqual(requests[0]?.body, { snapshot: "s1", file: { fd: 0 } });
+    await assert.rejects(client.recordWorkingSet("web", directory), ProblemError);
+    assert.deepEqual(await names(directory), ["state", "working-set"]);
+    for (const content of ["{}\n", "", "\u0000"]) {
+      await writeFile(state, content);
+      const expected = /is not the state of a snapshot/;
+      await assert.rejects(client.recordWorkingSet("web", directory), expected);
+    }
+  });
+});
+
+describe("devices", () => {
+  test("a disk is added with its files", async (t) => {
+    const directory = await newDirectory(t);
+    const path = (name: string) => join(directory, name);
+    await writeFile(path("image"), "image");
+    const { client, requests } = await fakeKiln(t, () => [
+      201,
+      vmDocument([{ id: "disk0", path: "/root" }]),
+    ]);
+    const disk = { path: path("image"), overlay: path("overlay") };
+    await client.addDisk("web", disk);
+    assert.equal(requests[1]?.line, "PUT /v1/vms/web/disks/disk1");
+    assert.deepEqual(requests[1]?.body, {
+      disk: { id: "disk1", ...disk },
+      image: { fd: 0 },
+      overlay: { writable: { fd: 1 }, readable: { fd: 2 } },
+    });
+    // The fake process writes into each file that it can write to.
+    assert.equal(await readFile(path("overlay"), "utf8"), "file 1");
+    assert.equal(await readFile(path("image"), "utf8"), "image");
+    // The next VM continues with the earlier overlay.
+    await client.addDisk("web", { id: "data", ...disk });
+    assert.deepEqual(await names(directory), ["image", "overlay"]);
+  });
+
+  test("a merged layer is sent as a file", async (t) => {
+    const merged = join(await newDirectory(t), "merged");
+    await writeFile(merged, "layer");
+    const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
+    await client.useMergedLayer("web", "data", 3, merged);
+    assert.equal(requests[0]?.line, "PUT /v1/vms/web/disks/data/merged-layer");
+    assert.deepEqual(requests[0]?.body, { count: 3, path: merged, layer: { fd: 0 } });
+    // The fake process writes into each file that it can write to.
+    assert.equal(await readFile(merged, "utf8"), "layer");
+  });
+
+  test("a refused disk leaves no overlay", async (t) => {
+    const directory = await newDirectory(t);
+    const image = join(directory, "image");
+    await writeFile(image, "");
+    const { client } = await fakeKiln(t, () => [404, NOT_FOUND]);
+    const disk = { id: "data", path: image, overlay: join(directory, "overlay") };
+    await assert.rejects(client.addDisk("web", disk), ProblemError);
+    await assert.rejects(client.addDisk("web", { id: "data", path: directory }), TypeError);
+    const served = { id: "data", path: "/run/disks.sock", server: { image: "debian" } };
+    await assert.rejects(client.addDisk("web", served), /a disk with a server/);
+    const divided = { id: "data", path: image, referenced_files: ["base.img"] };
+    await assert.rejects(client.addDisk("web", divided), /a disk with referenced files/);
+    assert.deepEqual(await names(directory), ["image"]);
+  });
+
+  test("an open network is added", async (t) => {
+    const device = await open(join(await newDirectory(t), "tap"), "w");
+    t.after(() => device.close());
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const backend = { device: device.fd, otherQueues: [device.fd], mtu: 9000 };
+    await client.addNetwork("web", { id: "lan", queues: 2 }, { backend });
+    assert.equal(requests[0]?.line, "PUT /v1/vms/web/networks/lan");
+    assert.deepEqual(requests[0]?.body, {
+      network: { id: "lan", queues: 2 },
+      device: { fd: 0 },
+      other_queues: [{ fd: 1 }],
+      mtu: 9000,
+    });
+    await assert.rejects(client.addNetwork("web", { id: "lan" }), TypeError);
+    const card = { id: "lan", backend: "automatic" } as const;
+    await client.addNetwork("web", card);
+    assert.deepEqual(requests[1]?.body, {
+      network: card,
+      device: { fd: 0 },
+      rules: { fd: 1 },
+      mtu: 1500,
+      address: "10.1.2.3",
+    });
+  });
+
+  test("the files of a PCI device of the host are found", async (t) => {
+    const root = await newDirectory(t);
+    const device = join(root, "sys/bus/pci/devices/0000:01:00.0");
+    await assert.rejects(findVfioFiles("01:00.0", root), /has no PCI device/);
+    await mkdir(device, { recursive: true });
+    await assert.rejects(findVfioFiles("01:00.0", root), /is not bound/);
+    await symlink("../vfio-pci", join(device, "driver"));
+    await assert.rejects(findVfioFiles("01:00.0", root), /has no IOMMU group/);
+    await symlink("../groups/7", join(device, "iommu_group"));
+    await mkdir(join(device, "vfio-dev/vfio3"), { recursive: true });
+    const files = join(root, "dev/vfio");
+    assert.deepEqual(await findVfioFiles("0000:01:00.0", root), {
+      device: join(files, "7"),
+      memory: join(files, "vfio"),
+      group: 7,
+    });
+    await mkdir(join(files, "devices/vfio3"), { recursive: true });
+    await mkdir(join(root, "dev/iommu"));
+    assert.deepEqual(await findVfioFiles("01:00.0", root), {
+      device: join(files, "devices/vfio3"),
+      memory: join(root, "dev/iommu"),
+    });
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const absent = { id: "nic", address: "ffff:ff:1f.7" };
+    await assert.rejects(client.addHostDevice("web", absent), /has no PCI device/);
+    assert.equal(requests.length, 0);
+  });
+
+  test("a new VM and a restored VM get new networks", async (t) => {
+    const kernel = await open(join(await newDirectory(t), "kernel"), "w");
+    t.after(() => kernel.close());
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const spec: VmSpec = {
+      boot: { kernel: `/dev/fd/${kernel.fd}` },
+      networks: [{ id: "lan", backend: "automatic" }],
+    };
+    const networks = { lan: { create: true } } as const;
+    await client.run(spec, { networks });
+    const network = { mtu: 1500, address: "10.1.2.3", other_queues: [] };
+    // The numbers are in the same order as the files.
+    const files = { device: { fd: kernel.fd + 1 }, rules: { fd: kernel.fd + 2 } };
+    assert.deepEqual(requests[0]?.body, {
+      spec,
+      start: true,
+      networks: { lan: { ...network, ...files } },
+    });
+    await client.restore("/snapshot", { networks });
+    const restored = requests[1]?.body as { networks: unknown };
+    const first = { device: { fd: 0 }, rules: { fd: 1 } };
+    assert.deepEqual(restored.networks, { lan: { ...network, ...first } });
+  });
+
+  test("a removal waits for the guest", async (t) => {
+    let count = 0;
+    const { client, requests } = await fakeKiln(t, () => {
+      count += 1;
+      return [200, vmDocument(count < 3 ? [{ id: "data", path: "/data" }] : [])];
+    });
+    await client.removeDisk("web", "data");
+    const lines = requests.map(({ line }) => line);
+    const get = "GET /v1/vms/web";
+    assert.deepEqual(lines, ["DELETE /v1/vms/web/disks/data", get, get]);
+    count = Number.NEGATIVE_INFINITY;
+    const signal = AbortSignal.timeout(50);
+    await assert.rejects(client.removeDisk("web", "data", { signal }));
+  });
+});
+
+describe("forks", () => {
+  /** Returns a client whose VM has a persistent and a temporary overlay in a directory. */
+  async function forkable(t: TestContext, answer: (vm: object) => Answer) {
+    const directory = await newDirectory(t);
+    await writeFile(join(directory, "web.o.1"), "");
+    const vm = vmDocument([
+      { id: "disk0", path: "/root", overlay: join(directory, "web.o.1") },
+      { id: "disk1", path: "/data", temporary_overlay: directory },
+    ]);
+    const kiln = await fakeKiln(t, ({ line }) =>
+      line.startsWith("GET") ? [200, vm] : line.startsWith("DELETE") ? "" : answer(vm),
+    );
+    return { ...kiln, directory, path: (name: string) => join(directory, name) };
+  }
+
+  test("children get sockets and overlays", async (t) => {
+    const children = [
+      { name: "a", process: { id: 8 } },
+      { name: "b", problem: { ...NOT_FOUND, code: "KILN-E0104" } },
+    ];
+    const { client, requests, directory, path } = await forkable(t, (vm) => [
+      201,
+      { vm, children },
+    ]);
+    const device = await open(path("tap"), "w+");
+    t.after(() => device.close());
+    const forks = await client.fork(
+      "web",
+      [
+        {
+          name: "a",
+          socket: path("a.s"),
+          vsock: path("a.v"),
+          stdout: device.fd,
+          networks: { net0: { device: device.fd, otherQueues: [device.fd], mtu: 1500 } },
+        },
+        {
+          name: "b",
+          socket: path("b.s"),
+          vsock: path("b.v"),
+          cid: 9,
+          disks: { disk0: { path: path("b.o") } },
+        },
+      ],
+      { paused: true },
+    );
+    const [first, second] = forks.children;
+    assert.deepEqual([first?.process, first?.error], [{ id: 8 }, undefined]);
+    assert.equal(first?.client.socket, path("a.s"));
+    assert.equal(second?.error?.code, "KILN-E0104");
+    // The VM kept its overlay, and child b does not exist.
+    assert.deepEqual(await names(directory), ["a.s", "a.v", "tap", "web.o.1", "web.o.3"]);
+
+    const body = requests[1]?.body;
+    assert.equal(body.start, false);
+    const [a, b] = body.children;
+    assert.equal(body.disks.disk0.overlay, path("web.o.2"));
+    assert.equal(body.disks.disk1.temporary_overlay, directory);
+    assert.equal(a.disks.disk0.overlay, path("web.o.3"));
+    assert.equal(a.networks.net0.mtu, 1500);
+    assert.deepEqual(a.networks.net0.other_queues, [{ fd: a.networks.net0.device.fd + 1 }]);
+    assert.deepEqual([b.vsock.socket, b.vsock.cid], [path("b.v"), 9]);
+    assert.equal(b.disks.disk0.overlay, path("b.o"));
+    // Only one of the two descriptors can be written to.
+    const { writable, readable } = a.disks.disk0;
+    assert.equal(await readFile(path("web.o.3"), "utf8"), `file ${writable.fd}`);
+    assert.notEqual(writable.fd, readable.fd);
+  });
+
+  test("a failed fork leaves no files", async (t) => {
+    const attempts: [Answer, typeof ProblemError | typeof ConnectionLostError][] = [
+      [[404, NOT_FOUND], ProblemError],
+      ["", ConnectionLostError],
+    ];
+    for (const [answer, expected] of attempts) {
+      const { client, directory, path } = await forkable(t, () => answer);
+      const child: Child = { name: "a", socket: path("a.s"), vsock: path("a.v") };
+      await assert.rejects(client.fork("web", [child]), expected);
+      // The VM keeps the overlay that it reports.
+      assert.deepEqual(await names(directory), ["web.o.1"]);
+    }
+  });
+
+  test("an existing socket is not replaced", async (t) => {
+    const { client, directory, path } = await forkable(t, () => "");
+    const fork = (client: Client, ...sockets: string[]) =>
+      client.fork(
+        "web",
+        sockets.map((name) => ({ name, socket: path(name) })),
+      );
+    await assert.rejects(fork(client, "a.s", "web.o.1"), /web\.o\.1 already exists/);
+    assert.deepEqual(await names(directory), ["web.o.1"]);
+    await assert.rejects(
+      client.fork("web", [{ name: "a", socket: path("a.s"), networks: { n: { tap: "../x" } } }]),
+      TypeError,
+    );
+    await mkdir(path("rest"));
+    assert.deepEqual(await names(directory), ["rest", "web.o.1"]);
+  });
+});

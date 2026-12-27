@@ -1,0 +1,353 @@
+//! A queue of a disk, with its requests in flight.
+
+use std::io;
+use std::mem;
+use std::sync::Arc;
+use std::time::Instant;
+
+use kiln_event_loop::Progress;
+use kiln_overlay::{Step, StepOutcome};
+use kiln_rate_limit::RateLimits;
+use kiln_served_image::Outcome;
+use kiln_units::ByteSize;
+use kiln_virtio::{ActiveQueue, AdaptivePolling, Coalescing, Hold, QueueError};
+
+use super::{BaseReads, QueueSources};
+use crate::activity::DiskCounters;
+use crate::disk::Disk;
+use crate::fetching::Fetching;
+use crate::formatted_reads::Redirected;
+use crate::kernel_queues::DiskFile;
+use crate::overlaid::{Next, Overlaid};
+use crate::request::{Advance, Answer, Demand, Located, Request, Status};
+use crate::ring::{Operation, Ring, Submission};
+
+/// The maximum number of new requests in one turn, so that other tasks of the worker are not
+/// delayed.
+const REQUESTS_AT_ONCE: usize = 64;
+
+/// A queue with its requests in flight.
+pub(super) struct ServedQueue {
+    /// The queue.
+    pub(super) active: ActiveQueue,
+    /// The requests to the kernel.
+    pub(super) ring: Ring<Work>,
+    /// The I/O statistics.
+    pub(super) counters: Arc<DiskCounters>,
+    /// The overlay, if the disk has one.
+    pub(super) overlaid: Option<Overlaid>,
+    /// The processing of reads from the base, unless the base is a raw file.
+    pub(super) base_reads: Option<BaseReads>,
+    /// Decides whether the task polls the queue.
+    pub(super) polling: AdaptivePolling,
+    /// Decides whether the task holds completed requests, to save interrupts.
+    pub(super) coalescing: Coalescing,
+    /// The number of bytes that the task itself can still write to buffers in this turn.
+    pub(super) bytes_left: ByteSize,
+    /// The requests that continue in the next turn, because of this limit.
+    pub(super) postponed: Vec<Request>,
+    /// The event sources of the task.
+    pub(super) _sources: QueueSources,
+}
+
+/// Work in flight.
+pub(super) enum Work {
+    /// A request of the driver.
+    Request(Request),
+    /// A step of an overlay commit.
+    Step(Step),
+}
+
+impl Submission for Work {
+    fn operation(&self) -> Result<Operation<'_>, QueueError> {
+        match self {
+            Self::Request(request) => request.operation(),
+            Self::Step(Step::Sync) => Ok(Operation::Flush {
+                file: DiskFile::Overlay,
+            }),
+            Self::Step(Step::WritePage { position, page }) => Ok(Operation::WritePage {
+                file: DiskFile::Overlay,
+                position: *position,
+                page,
+            }),
+        }
+    }
+}
+
+impl ServedQueue {
+    /// Takes requests from the queue and submits them to the kernel, within the rate limits. The
+    /// others stay in the queue.
+    pub(super) fn begin_requests(
+        &mut self,
+        disk: &Disk,
+        is_write_through: bool,
+        limits: &RateLimits,
+    ) -> Result<Progress, QueueError> {
+        for number in 0..REQUESTS_AT_ONCE {
+            if let Some(time) = limits.paused_until() {
+                return Ok(Progress::Paused(time));
+            }
+            let Some(chain) = self.active.queue.pop()? else {
+                return Ok(Progress::Waiting);
+            };
+            if number == 0 {
+                self.polling.record_requests(Instant::now());
+            }
+            let memory = self.active.queue.memory();
+            match Demand::new(memory, chain, disk, is_write_through)? {
+                Demand::Submit(request) => {
+                    limits.spend(request.charged_size());
+                    self.submit(request)?;
+                }
+                Demand::Answer(answer) => {
+                    limits.spend(ByteSize::ZERO);
+                    self.answer(answer)?;
+                }
+            }
+        }
+        Ok(Progress::More)
+    }
+
+    /// Completes the requests that the kernel has processed.
+    pub(super) fn answer_completed(&mut self, disk: &Disk) -> Result<(), QueueError> {
+        while let Some((work, result)) = self.ring.take_completed() {
+            let mut request = match work {
+                Work::Request(request) => request,
+                Work::Step(step) => {
+                    self.end_step(step, &result, disk)?;
+                    continue;
+                }
+            };
+            let status = match result.map(|count| request.end_part(count)) {
+                Ok(Advance::Complete) => {
+                    self.finish(request)?;
+                    continue;
+                }
+                Ok(Advance::Partial) => {
+                    self.submit(request)?;
+                    continue;
+                }
+                Ok(Advance::Nothing) => {
+                    log::warn!(
+                        "a request to disk {} failed: another process has truncated its file",
+                        disk.id()
+                    );
+                    Status::Failed
+                }
+                Err(error) if is_temporary(&error) => {
+                    self.submit(request)?;
+                    continue;
+                }
+                Err(error) => {
+                    let status = request.status_of(&error);
+                    if status == Status::Failed {
+                        log::warn!("a request to disk {} failed: {error}", disk.id());
+                    }
+                    status
+                }
+            };
+            if let Some(overlaid) = &mut self.overlaid {
+                overlaid.note_failure(&request);
+            }
+            self.answer(request.into_answer(status))?;
+        }
+        Ok(())
+    }
+
+    /// Publishes the completed requests, unless the task holds them for a moment to save interrupts.
+    pub(super) fn publish(&mut self, may_hold: bool, now: Instant) -> Result<Hold, QueueError> {
+        let count = self.active.queue.unpublished_count();
+        if may_hold {
+            let hold = self.coalescing.hold(count, now);
+            if hold != Hold::Publish {
+                return Ok(hold);
+            }
+        }
+        self.coalescing.end_batch();
+        self.active.publish()?;
+        Ok(Hold::Publish)
+    }
+
+    /// Continues the requests that exceeded the limit of the last turn.
+    pub(super) fn submit_postponed(&mut self) -> Result<(), QueueError> {
+        let mut postponed = mem::take(&mut self.postponed).into_iter();
+        postponed.try_for_each(|request| self.submit(request))
+    }
+
+    /// Submits held writes whose sectors a snapshot has copied.
+    pub(super) fn submit_held(&mut self) -> Result<(), QueueError> {
+        let held = self.overlaid.as_mut().map(Overlaid::take_held);
+        let mut held = held.unwrap_or_default().into_iter();
+        held.try_for_each(|request| self.submit(request))
+    }
+
+    /// Continues the reads whose pieces a disk server has provided, or cannot provide.
+    pub(super) fn submit_fetched(&mut self) -> Result<(), QueueError> {
+        let fetching = self.base_reads.as_mut().and_then(BaseReads::fetching_mut);
+        let ended = fetching.map(Fetching::take_ended);
+        for (request, outcome) in ended.unwrap_or_default() {
+            match outcome {
+                Outcome::Ready => self.submit(request)?,
+                Outcome::Failed => self.answer(request.into_answer(Status::Failed))?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Submits a request to the kernel. A flush waits until the overlay is durable, and a snapshot
+    /// can hold a write. A read can wait for a disk server.
+    fn submit(&mut self, mut request: Request) -> Result<(), QueueError> {
+        if let Some(overlaid) = &mut self.overlaid
+            && request.is_flush()
+        {
+            let answerable = overlaid.wait(request);
+            return answerable.map_or(Ok(()), |request| {
+                self.answer(request.into_answer(Status::Done))
+            });
+        }
+        if let Some(overlaid) = &mut self.overlaid {
+            match overlaid.admit(request) {
+                Some(admitted) => request = admitted,
+                None => return Ok(()),
+            }
+        }
+        let Some(request) = self.locate(request)? else {
+            return Ok(());
+        };
+        match self.ring.push(Work::Request(request))? {
+            // The ring has a slot for every entry of the queue, so the cause is lost data.
+            Err(Work::Request(request)) => self.answer(request.into_answer(Status::Failed)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Determines the location of the next part of a request. Returns the request if the kernel has to
+    /// process this part. Otherwise, the request is complete or waits.
+    fn locate(&mut self, mut request: Request) -> Result<Option<Request>, QueueError> {
+        let (memory, bytes_left) = (self.active.queue.memory(), &mut self.bytes_left);
+        let located = loop {
+            let located = match &self.overlaid {
+                Some(overlaid) => overlaid.locate(&mut request, memory, bytes_left),
+                None => request.locate(None, memory, bytes_left),
+            }?;
+            if located != Located::InFile {
+                break located;
+            }
+            match &mut self.base_reads {
+                None => return Ok(Some(request)),
+                Some(BaseReads::Served(fetching)) => return Ok(fetching.admit(request)),
+                Some(BaseReads::Formatted(reads)) => {
+                    match reads.redirect(&mut request, memory, bytes_left)? {
+                        Redirected::To(Located::InFile) => return Ok(Some(request)),
+                        Redirected::To(located) => break located,
+                        Redirected::Advanced => {}
+                        Redirected::Failed => {
+                            self.answer(request.into_answer(Status::Failed))?;
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        };
+        match located {
+            Located::Postponed => self.postponed.push(request),
+            Located::InFile | Located::Complete => self.finish(request)?,
+        }
+        Ok(None)
+    }
+
+    /// Completes a request, unless it must wait until the overlay is durable.
+    fn finish(&mut self, request: Request) -> Result<(), QueueError> {
+        let request = match &mut self.overlaid {
+            Some(overlaid) => overlaid.finish(request),
+            None => Some(request),
+        };
+        request.map_or(Ok(()), |request| {
+            self.answer(request.into_answer(Status::Done))
+        })
+    }
+
+    /// Submits the possible steps of a commit, if a request waits for it.
+    pub(super) fn proceed_with_commit(&mut self) -> Result<(), QueueError> {
+        while let Some(overlaid) = &mut self.overlaid {
+            match overlaid.next() {
+                Next::Step(step) => self.submit_step(step)?,
+                Next::Answer(requests, status) => self.answer_all(requests, status)?,
+                Next::Nothing => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// Submits a step to the kernel.
+    fn submit_step(&mut self, step: Step) -> Result<(), QueueError> {
+        if self.ring.push(Work::Step(step))?.is_ok() {
+            return Ok(());
+        }
+        // The ring reserves slots for all concurrent steps of a commit.
+        self.record_outcome(StepOutcome::Failed);
+        Ok(())
+    }
+
+    /// Records the outcome of a step.
+    fn end_step(
+        &mut self,
+        step: Step,
+        result: &io::Result<u32>,
+        disk: &Disk,
+    ) -> Result<(), QueueError> {
+        if let Err(error) = result {
+            if is_temporary(error) {
+                return self.submit_step(step);
+            }
+            log::warn!("cannot write the overlay of disk {}: {error}", disk.id());
+        }
+        self.record_outcome(outcome_of(&step, result));
+        Ok(())
+    }
+
+    /// Records the outcome of a step of a commit.
+    fn record_outcome(&mut self, outcome: StepOutcome) {
+        if let Some(overlaid) = &mut self.overlaid {
+            overlaid.end_step(outcome);
+        }
+    }
+
+    /// Returns the chains of completed requests to the driver.
+    fn answer_all(&mut self, requests: Vec<Request>, status: Status) -> Result<(), QueueError> {
+        let mut requests = requests.into_iter();
+        requests.try_for_each(|request| self.answer(request.into_answer(status)))
+    }
+
+    /// Returns a chain to the driver.
+    fn answer(&mut self, answer: Answer) -> Result<(), QueueError> {
+        self.counters.record(answer.operation, answer.status);
+        let (chain, written) = answer.write_status(self.active.queue.memory())?;
+        self.active.queue.complete(chain, written)
+    }
+}
+
+/// Returns the outcome of a completed step.
+pub(super) fn outcome_of(step: &Step, result: &io::Result<u32>) -> StepOutcome {
+    let is_done = match (step, result) {
+        (Step::Sync, Ok(_)) => true,
+        // A short write occurs only if the storage is full.
+        (Step::WritePage { page, .. }, Ok(count)) => {
+            usize::try_from(*count) == Ok(size_of_val(&**page))
+        }
+        (_, Err(_)) => false,
+    };
+    if is_done {
+        StepOutcome::Done
+    } else {
+        StepOutcome::Failed
+    }
+}
+
+/// Returns whether a retry of the request may succeed.
+fn is_temporary(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    )
+}

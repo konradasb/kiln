@@ -1,0 +1,14 @@
+{
+  "prepare": "python3 -m compileall -q .",
+  "jobs": [
+    {
+      "name": "unit-tests",
+      "script": "python3 -m unittest --verbose",
+      "time_limit": "1m"
+    },
+    {
+      "name": "package",
+      "script": "mkdir output; python3 -m zipapp greeting --output output/greeting.pyz; python3 output/greeting.pyz"
+    }
+  ]
+}

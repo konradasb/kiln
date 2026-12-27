@@ -1,0 +1,33 @@
+[package]
+name = "kiln-served-image"
+description = "Disk images that a disk server fetches on demand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# An image whose connection the caller advances step by step, for deterministic tests.
+stepped = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-confinement.workspace = true
+kiln-disk-protocol.workspace = true
+kiln-event-loop.workspace = true
+kiln-image.workspace = true
+kiln-message-socket.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "fs"] }
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-event-loop = { workspace = true, features = ["stepped"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

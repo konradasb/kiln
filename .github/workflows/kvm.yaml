@@ -1,0 +1,264 @@
+# Runs the tests that boot guests on the KVM-capable runners of GitHub. A workflow cannot select the
+# processor of a runner, and about half are from AMD, so several runners run the same tests. The job
+# summary shows the processor of each.
+#
+# A maintainer runs it for a pull request by adding the label `kvm-tests`. Such a run has no secrets
+# and a read-only token. After new commits, the label must be removed and added again.
+#
+# This workflow covers processors that differ from that of the lab host. It runs on request, and
+# each night after a day with commits, because CI minutes are limited. It also runs for releases:
+# release.yaml publishes the files that are built and tested here. It has no benchmarks, because the
+# runners are shared virtual machines.
+name: KVM
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+# The group includes the calling workflow, so that a nightly run cannot cancel a release, and the
+# label, so that another label cannot cancel the tests of a pull request.
+concurrency:
+  group: kvm-${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+env:
+  # The runner has no `llvm-ar`. The archiver of GNU accepts files of any architecture.
+  AR_x86_64_unknown_linux_musl: ar
+  AR_aarch64_unknown_linux_musl: ar
+
+jobs:
+  changes:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'kvm-tests'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      count: ${{ steps.commits.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: tree:0
+      - name: Count the commits of the last day
+        id: commits
+        run: echo "count=$(git rev-list --count --since='25 hours ago' HEAD)" >>"$GITHUB_OUTPUT"
+
+  build:
+    needs: changes
+    if: github.event_name != 'schedule' || needs.changes.outputs.count != '0'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      # Debug information is not used, and makes the files ten times as large.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      # A release is built only from its source, without caches of other runs.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
+      # A build takes many minutes, and the kernel rarely changes.
+      - name: Cache the guest kernels
+        id: kernel
+        if: github.ref_type != 'tag'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .lab/guest/vmlinux-x86_64
+            .lab/guest/bzImage-x86_64
+            .lab/guest/config-x86_64
+            .lab/guest/Image-aarch64
+            .lab/guest/config-aarch64
+          key: guest-kernels-${{ hashFiles('guest/kernel/**') }}
+      # `cargo xtask guest` builds a kernel that is older than its sources, and
+      # a checkout gives all sources the current time.
+      - name: Update the times of the cached kernels
+        if: steps.kernel.outputs.cache-hit == 'true'
+        run: touch .lab/guest/*
+      - name: Build the guest
+        run: cargo xtask guest
+      - name: Build the tests
+        run: cargo xtask build --tests
+      - name: Package the tests
+        run: |
+          tar --create --sparse --zstd --file kvm-tests.tar.zst \
+            --directory "$PWD/.lab/tests/x86_64" tests programs \
+            --directory "$PWD/.lab" guest/vmlinux-x86_64 \
+            guest/bzImage-x86_64 guest/rootfs-x86_64.ext4 guest/layer-x86_64.tar
+          ls -lh kvm-tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kvm-tests
+          path: kvm-tests.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - uses: ./.github/actions/install-uv
+      - name: Install the compiler and linker for macOS
+        run: |
+          uv venv --quiet "$RUNNER_TEMP/zig"
+          uv pip sync --quiet --require-hashes --python "$RUNNER_TEMP/zig/bin/python" \
+            release/zig-requirements.txt
+          echo "$RUNNER_TEMP/zig/bin" >>"$GITHUB_PATH"
+      - name: Package the release
+        run: cargo xtask release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: .lab/release
+          compression-level: 0
+          retention-days: 1
+
+  guides:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: files
+      # `kiln doctor` recommends group membership, which requires a new login.
+      - name: Grant access to KVM
+        run: sudo chmod a+rw /dev/kvm /dev/userfaultfd
+      - name: Follow the quick start
+        run: bash lab/follow-guide.sh README.md files
+      - name: Follow the cookbook
+        run: |
+          sudo apt-get install --quiet --yes passt
+          sudo bash lab/follow-guide.sh docs/cookbook.md files
+
+  packages:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: files
+      - name: Install the packages on several distributions
+        run: bash release/try-packages.sh files
+
+  test:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Print the processor
+        run: |
+          mkdir processor
+          sed -n 's/^vendor_id.*: //p' /proc/cpuinfo | head -1 >processor/vendor
+          processor=$(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)
+          echo "$processor, $(nproc) CPUs, Linux $(uname -r)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kvm-tests
+      - name: Install passt
+        run: sudo apt-get install --quiet --yes passt
+      - name: Run all tests
+        run: |
+          # The tests run as several users, which cannot access the home directory.
+          sudo mkdir /var/lib/kiln-lab
+          sudo tar --extract --zstd --no-same-owner --file kvm-tests.tar.zst \
+            --directory /var/lib/kiln-lab
+          # The guests run under nested virtualization, which is slower.
+          sudo env KILN_TEST_SECONDS=500 \
+            KILN_TEST_PROCESSORS="0-$(($(nproc) - 1))" bash lab/run-tests.sh
+      - name: Print the CPU profile
+        run: |
+          sudo chmod a+rw /dev/kvm
+          /var/lib/kiln-lab/programs/kiln cpu profile >processor/profile.json
+      - name: Print the audit log of refused system calls
+        if: failure()
+        run: sudo dmesg | grep -a 'type=1326\|kvm' | tail -40
+      - name: Upload the processor details
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: processor-${{ matrix.machine }}
+          path: processor
+          retention-days: 1
+
+  processors:
+    needs: test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: processor-*
+          path: processors
+      # A release requires both vendors. A nightly run does not.
+      - name: Check that both vendors were tested
+        run: |
+          for vendor in GenuineIntel AuthenticAMD; do
+            if ! grep --recursive --quiet "$vendor" processors; then
+              echo "::warning::no machine had a processor by $vendor"
+              missing=1
+            fi
+          done
+          [[ -z ${missing:-} || $GITHUB_REF != refs/tags/* ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: files
+      - name: Save a guest with the common profile of the machines
+        run: |
+          set -o pipefail
+          sudo chmod a+rw /dev/kvm /dev/userfaultfd
+          bash lab/move-guest.sh save files processors guest.tar.zst | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guest
+          path: guest.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  # GitHub assigns the processors, so some machines have the same one, and some must refuse the guest.
+  move:
+    needs: processors
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{release,guest}"
+          path: files
+      - name: Restore the guest of the other machine
+        run: |
+          set -o pipefail
+          sudo chmod a+rw /dev/kvm /dev/userfaultfd
+          bash lab/move-guest.sh restore files/release files/guest/guest.tar.zst |
+            tee -a "$GITHUB_STEP_SUMMARY"

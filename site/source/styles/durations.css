@@ -1,0 +1,67 @@
+/* Durations as bars from zero, with the value at the end of each bar. */
+
+.durations {
+  /* The place of the names, and of the value after the longest bar. */
+  --names: 176px;
+  --value: 96px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.durations li {
+  display: grid;
+  grid-template-columns: var(--names) calc((100% - var(--names) - var(--value)) * var(--share)) auto;
+  align-items: center;
+  max-width: none;
+  margin: 0 0 8px;
+}
+
+.durations i {
+  height: 38px;
+  background: var(--other);
+}
+
+.durations .kiln i {
+  background: var(--orange);
+}
+
+.durations b {
+  padding-left: 12px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.durations li:not(.kiln) :is(span, b) {
+  color: var(--ink-soft);
+}
+
+.durations .kiln span {
+  font-weight: 600;
+}
+
+.pair .durations {
+  --names: 150px;
+}
+
+.pair .durations i {
+  height: 30px;
+}
+
+@media (width < 620px) {
+  .durations li {
+    grid-template-columns: calc((100% - var(--value)) * var(--share)) auto;
+    margin-bottom: 14px;
+  }
+
+  .durations span {
+    grid-column: 1 / -1;
+  }
+
+  .durations i,
+  .pair .durations i {
+    height: 26px;
+  }
+}

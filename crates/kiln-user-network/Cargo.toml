@@ -1,0 +1,18 @@
+[package]
+name = "kiln-user-network"
+description = "Userspace networking with passt, without host privileges"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-net.workspace = true
+kiln-spec.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

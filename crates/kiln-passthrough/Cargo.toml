@@ -1,0 +1,32 @@
+[package]
+name = "kiln-passthrough"
+description = "Passthrough of PCI devices of the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-bus.workspace = true
+kiln-error-codes.workspace = true
+kiln-hypervisor.workspace = true
+kiln-interrupts.workspace = true
+kiln-memory.workspace = true
+kiln-pci.workspace = true
+kiln-units.workspace = true
+kiln-vfio-files.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-interrupts = { workspace = true, features = ["recording"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

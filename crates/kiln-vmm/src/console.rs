@@ -1,0 +1,360 @@
+//! The console: the host side of the guest's serial port.
+//!
+//! The console has a separate worker thread, because reads and writes of a terminal, a pipe or a
+//! file can block. Neither the guest nor any device waits for this thread: output is buffered in
+//! the meantime, up to a limit.
+//!
+//! API clients can also attach to the console.
+
+mod clients;
+mod output;
+mod pending_output;
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kiln_devices::{OutputBuffer, Serial, SerialPeer};
+use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_rate_limit::RateLimits;
+use kiln_units::ByteSize;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
+
+use crate::MachineEvent;
+use crate::events::EventSender;
+pub use clients::{AttachError, ConsoleClient};
+use clients::{Clients, Entrance};
+pub use output::ConsoleOutput;
+use output::OutputWriter;
+
+/// The capacity of the output buffer between the guest and the console thread, in bytes.
+const OUTPUT_CAPACITY: usize = 1 << 20;
+
+/// The maximum size of the input that waits for the guest, in bytes.
+const INPUT_CAPACITY: usize = 4096;
+
+/// The maximum size of one read of input, in bytes.
+const READ_SIZE: usize = 256;
+
+/// The maximum number of reads of input before the next check for output.
+const READS_AT_ONCE: usize = 16;
+
+/// The time limit for clients, a FIFO and a terminal to receive the last output.
+const LAST_OUTPUT_DEADLINE: Duration = Duration::from_millis(500);
+
+/// The guest has printed output or has space for input, or a client has arrived.
+const GUEST: Token = Token(0);
+
+/// The input file may be readable.
+const INPUT: Token = Token(1);
+
+/// The connection of a client is ready.
+const CLIENTS: Token = Token(2);
+
+/// The output FIFO or terminal has space again.
+const OUTPUT: Token = Token(3);
+
+/// The files of a console. Reads and writes of these files may block.
+#[derive(Debug)]
+pub struct ConsoleFiles {
+    /// The source of the guest's input, if any.
+    pub input: Option<File>,
+    /// The destination of the guest's output.
+    pub output: ConsoleOutput,
+    /// The input byte that requests the end of the VM, if any. The guest does not receive this
+    /// byte.
+    pub end_key: Option<u8>,
+}
+
+impl ConsoleFiles {
+    /// Returns the file descriptors.
+    pub(crate) fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        let input = self.input.iter().map(AsFd::as_fd);
+        input.chain([self.output.as_fd()])
+    }
+
+    /// Returns a duplicate that refers to the same open files.
+    pub(crate) fn try_clone(&self) -> io::Result<Self> {
+        Ok(Self {
+            input: self.input.as_ref().map(File::try_clone).transpose()?,
+            output: self.output.try_clone()?,
+            end_key: self.end_key,
+        })
+    }
+}
+
+/// The state that the console task shares with the serial port and with the thread that attaches
+/// clients.
+#[derive(Debug)]
+pub(crate) struct GuestSide {
+    /// The output of the guest.
+    output: OutputBuffer,
+    /// The clients that wait for admission.
+    entrance: Entrance,
+    /// Wakes up the task.
+    event: Arc<EventFd>,
+}
+
+impl GuestSide {
+    /// Returns a state without output.
+    pub(crate) fn new() -> io::Result<Self> {
+        Ok(Self {
+            output: OutputBuffer::new(OUTPUT_CAPACITY),
+            entrance: Entrance::default(),
+            event: Arc::new(EventFd::new(EFD_NONBLOCK)?),
+        })
+    }
+
+    /// Attaches a client to the console.
+    pub(crate) fn attach(&self, client: ConsoleClient) -> Result<(), AttachError> {
+        self.entrance.arrive(client)?;
+        self.wake();
+        Ok(())
+    }
+
+    /// Wakes up the task.
+    fn wake(&self) {
+        // This write fails only if the counter overflows, and the task is awake in that case.
+        let _ = self.event.write(1);
+    }
+}
+
+/// The peer of a serial port with a console.
+#[derive(Debug)]
+pub(crate) struct ConsolePeer(pub(crate) Arc<GuestSide>);
+
+impl SerialPeer for ConsolePeer {
+    fn take(&self, byte: u8) {
+        if self.0.output.push(byte) {
+            self.0.wake();
+        }
+    }
+
+    fn has_room(&self) {
+        self.0.wake();
+    }
+}
+
+/// The peer of a serial port without a console.
+#[derive(Debug)]
+pub(crate) struct NoPeer;
+
+impl SerialPeer for NoPeer {
+    fn take(&self, _byte: u8) {}
+
+    fn has_room(&self) {}
+}
+
+/// The task that transfers bytes between a serial port, files and clients.
+pub(crate) struct ConsoleTask {
+    /// The serial port.
+    serial: Arc<Serial>,
+    /// The state shared with the serial port.
+    guest: Arc<GuestSide>,
+    /// The registration of the wake-up event.
+    _wakeups: Source<Arc<EventFd>>,
+    /// The input file, until its end.
+    input: Option<InputFile>,
+    /// Input for which the guest had no space.
+    waiting: Vec<u8>,
+    /// The output file, until a write fails.
+    output: Option<OutputWriter>,
+    /// The rate limits for output. Excess output stays in the buffer, which drops the oldest bytes.
+    limits: RateLimits,
+    /// The attached clients.
+    clients: Clients,
+    /// The input byte that requests the end of the VM.
+    end_key: Option<u8>,
+    /// The receiver of that request.
+    events: EventSender,
+}
+
+/// An input file.
+enum InputFile {
+    /// A file that the event loop can monitor.
+    Announced(Source<File>),
+    /// A file that is always readable, such as a regular file or `/dev/null`.
+    AlwaysReady(File),
+}
+
+impl InputFile {
+    /// Returns an input file, monitored by the event loop if possible.
+    fn new(file: File, sources: &Sources) -> io::Result<Self> {
+        let handle = file.try_clone()?;
+        match sources.add(file, INPUT) {
+            Ok(source) => Ok(Self::Announced(source)),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                Ok(Self::AlwaysReady(handle))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Returns the file.
+    fn file(&self) -> &File {
+        match self {
+            Self::Announced(source) => source,
+            Self::AlwaysReady(file) => file,
+        }
+    }
+
+    /// Reads the available input without blocking. Returns `None` if there is none yet, and an
+    /// empty vector at the end of the file.
+    fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        // The open file description is shared with other processes, such as the user's shell.
+        // `O_NONBLOCK` would affect these processes too.
+        let mut files = [PollFd::new(self.file(), PollFlags::IN)];
+        if poll(&mut files, Some(&Timespec::default()))? == 0 {
+            return Ok(None);
+        }
+        let mut bytes = vec![0; READ_SIZE];
+        let count = self.file().read(&mut bytes)?;
+        bytes.truncate(count);
+        Ok(Some(bytes))
+    }
+}
+
+impl ConsoleTask {
+    /// Returns the task for a serial port whose peer is a [`ConsolePeer`] with the state `guest`.
+    pub(crate) fn new(
+        serial: Arc<Serial>,
+        guest: Arc<GuestSide>,
+        files: ConsoleFiles,
+        limits: RateLimits,
+        events: EventSender,
+        sources: &Sources,
+    ) -> io::Result<Self> {
+        let input = files.input.map(|file| InputFile::new(file, sources));
+        Ok(Self {
+            serial,
+            _wakeups: sources.add(Arc::clone(&guest.event), GUEST)?,
+            guest,
+            input: input.transpose()?,
+            waiting: Vec::new(),
+            output: Some(OutputWriter::new(files.output, sources, OUTPUT)?),
+            limits,
+            clients: Clients::new(sources.clone(), CLIENTS),
+            end_key: files.end_key,
+            events,
+        })
+    }
+
+    /// Writes the output of the guest, unless a rate limit applies.
+    fn write_limited_output(&mut self) -> Progress {
+        if let Some(time) = self.limits.paused_until() {
+            return Progress::Paused(time);
+        }
+        let size = self.write_output();
+        self.limits.spend(size);
+        Progress::Waiting
+    }
+
+    /// Writes the output of the guest, and returns its size. This may block.
+    fn write_output(&mut self) -> ByteSize {
+        let taken = self.guest.output.take();
+        let size = ByteSize::from_bytes(u64::try_from(taken.bytes.len()).unwrap_or(u64::MAX));
+        // Clients come first, because they never block this thread.
+        let entrance = &self.guest.entrance;
+        self.clients.print(taken.lost, &taken.bytes, entrance);
+        let Some(output) = &mut self.output else {
+            return size;
+        };
+        if let Err(error) = output.print(taken.lost, &taken.bytes) {
+            log::warn!("cannot write the console output, which is dropped from now on: {error}");
+            self.output = None;
+        }
+        size
+    }
+
+    /// Passes input to the guest. Returns whether there was any input, because there may be more in
+    /// that case.
+    fn move_input(&mut self) -> bool {
+        self.give_waiting();
+        let is_from_file = self.read_file();
+        let entrance = &self.guest.entrance;
+        let clients = &mut self.clients;
+        let is_from_client = clients.read(&mut self.waiting, INPUT_CAPACITY, entrance);
+        self.give_waiting();
+        is_from_file || is_from_client
+    }
+
+    /// Reads input from the file. Returns whether there was any.
+    fn read_file(&mut self) -> bool {
+        let room = INPUT_CAPACITY.saturating_sub(self.waiting.len());
+        let is_full = room < READ_SIZE;
+        // With an end key, the file must be read even if the guest does not read its input, and
+        // excess input is dropped. Without an end key, excess input stays in the file.
+        if is_full && self.end_key.is_none() {
+            return false;
+        }
+        let Some(input) = &self.input else {
+            return false;
+        };
+        let mut bytes = match input.read() {
+            Ok(Some(bytes)) if !bytes.is_empty() => bytes,
+            Ok(None) => return false,
+            // An error is also the end, for example for a closed terminal.
+            Ok(Some(_)) | Err(_) => {
+                self.input = None;
+                return false;
+            }
+        };
+        if let Some(position) = bytes.iter().position(|byte| Some(*byte) == self.end_key) {
+            bytes.truncate(position);
+            self.events.send(MachineEvent::EndKey);
+        }
+        self.waiting.extend(bytes.iter().take(room));
+        true
+    }
+
+    /// Passes as much waiting input to the guest as the serial port accepts.
+    fn give_waiting(&mut self) {
+        let count = self.serial.receive(&self.waiting);
+        self.waiting.drain(..count);
+    }
+}
+
+impl Task for ConsoleTask {
+    type Output = ();
+
+    fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        self.clients.admit(&self.guest.entrance);
+        let output = self.write_limited_output();
+        let has_more = (0..READS_AT_ONCE).all(|_| self.move_input());
+        Progress::with(has_more).and(output)
+    }
+
+    fn finish(mut self) {
+        // The last lines are the most important ones, so the rate limits do not apply to them.
+        self.clients.admit(&self.guest.entrance);
+        self.write_output();
+        let deadline = Instant::now() + LAST_OUTPUT_DEADLINE;
+        self.clients.finish(deadline, &self.guest.entrance);
+        if let Some(output) = self.output {
+            output.finish(deadline);
+        }
+    }
+}
+
+impl AsFd for InputFile {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file().as_fd()
+    }
+}
+
+impl AsRawFd for InputFile {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file().as_raw_fd()
+    }
+}
+
+/// Returns the note that replaces dropped output.
+fn loss_note(lost: u64) -> String {
+    format!("\r\n[kiln: {lost} bytes of output were dropped]\r\n")
+}
+
+#[cfg(test)]
+mod tests;

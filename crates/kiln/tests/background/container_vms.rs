@@ -1,0 +1,150 @@
+//! Tests of background VMs from container images.
+
+use std::fs::{self, File};
+
+use serde_json::json;
+
+use crate::images::{IMAGE, import, vms_with_files};
+use crate::kill;
+use crate::user::User;
+
+/// A program that keeps a file up to date, and saves another one when it is stopped with the signal
+/// of the image.
+const SERVICE: &str = "cat /saved; trap 'echo SAVED >/saved; exit 4' INT; echo READY; \
+    while true; do busybox usleep 10000; done";
+
+/// Returns a user with an image whose program is [`SERVICE`].
+fn user_with_service() -> User {
+    let user = User::new();
+    let settings = json!({
+        "Cmd": ["sh", "-c", SERVICE],
+        "Env": ["GREETING=hello"],
+        "StopSignal": "SIGINT",
+    });
+    import(&user, &settings);
+    user
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_background_vm_reports_the_exit_code_of_its_program() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let script = "echo output; echo error >&2; exit 3";
+    let how = ["run", "--detach", "--name=job", IMAGE, "sh", "-c", script];
+    assert_eq!(user.kiln(&how), "job\n");
+    let vm = user.wait_for_state("job", "stopped");
+    assert_eq!(vm["stop"]["reason"], "powered-off");
+    assert_eq!(vm["stop"]["exit_code"], 3);
+    assert!(user.kiln(&["ps"]).contains("stopped (exit code 3)"));
+    // The console contains nothing else.
+    assert_eq!(user.kiln(&["logs", "job"]), "output\nerror\n");
+    user.kiln(&["rm", "job"]);
+
+    user.kiln(&["run", "--detach", "--name=job", IMAGE, "absent"]);
+    let vm = user.wait_for_state("job", "stopped");
+    assert_eq!(vm["stop"]["exit_code"], 127);
+    assert!(user.kiln(&["logs", "job"]).contains("absent"));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_stopped_vm_keeps_its_files() {
+    let user = user_with_service();
+    user.kiln(&["create", "--name=db", IMAGE]);
+    user.kiln(&["start", "db"]);
+    user.wait_for_output("db", "READY\n");
+    user.kiln(&["stop", "db"]);
+    let vm = user.inspect("db");
+    assert_eq!(vm["stop"]["reason"], "powered-off");
+    assert_eq!(vm["stop"]["exit_code"], 4);
+    user.kiln(&["start", "db"]);
+    user.wait_for_output("db", "SAVED\nREADY\n");
+    user.kiln(&["stop", "db"]);
+
+    // The restart of a host ends the process and empties the runtime directory. The data remains.
+    kill(&user.inspect("db")["process"]["id"]);
+    let overlay = File::open(user.directory.join("images/vms/db/root.overlay")).unwrap();
+    // The process holds a lock until its end. The drop of the file releases that of this test.
+    overlay.lock().unwrap();
+    drop(overlay);
+    fs::remove_dir_all(user.directory.join("kiln/db")).unwrap();
+    let again = ["run", "--detach", "--name=db", IMAGE];
+    user.expect_failure(&again, 5, "kiln rm db");
+    user.kiln(&["rm", "db"]);
+    assert_eq!(vms_with_files(&user), 0);
+    user.kiln(&again);
+    user.wait_for_output("db", "READY\n");
+    assert!(!user.kiln(&["logs", "db"]).contains("SAVED"));
+    user.kiln(&["rm", "--force", "db"]);
+    user.expect_no_vms();
+    assert_eq!(vms_with_files(&user), 0);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn commands_forks_and_snapshots_work_with_images() {
+    let user = user_with_service();
+    let how = [
+        "run",
+        "--detach",
+        "--name=web",
+        "--set=lifecycle.forkable=true",
+    ];
+    user.kiln(&[&how[..], &[IMAGE]].concat());
+    user.wait_for_output("web", "READY\n");
+    let script = |vm: &str, script: &str| user.kiln(&["exec", vm, "--", "sh", "-c", script]);
+    // A command has the environment of the program.
+    let greeting = script("web", "echo $GREETING; echo web >/name");
+    assert_eq!(greeting, "hello\n");
+
+    // A snapshot after the fork would need the files of the VM, because the fork makes the overlay a
+    // layer.
+    let snapshot = user.directory.join("snapshot");
+    let snapshot = snapshot.to_str().unwrap();
+    user.kiln(&["snapshot", "create", "web", "--with-disks", snapshot]);
+    user.kiln(&["fork", "web"]);
+    assert_eq!(
+        script("web-1", "cat /name; echo child >/name; cat /name"),
+        "web\nchild\n"
+    );
+    assert_eq!(script("web", "cat /name"), "web\n");
+
+    user.kiln(&["stop", "web"]);
+    user.kiln(&["rm", "web"]);
+    // The disk of the child has the overlay of its parent as a layer.
+    let again = ["run", "--detach", "--name=web", IMAGE];
+    user.expect_failure(&again, 5, "KILN-E0305");
+    user.expect_failure(&["rm", "web"], 1, "`web-1`");
+    user.kiln(&["stop", "web-1"]);
+    assert_eq!(user.inspect("web-1")["stop"]["exit_code"], 4);
+    user.kiln(&["start", "web-1"]);
+    user.wait_for_output("web-1", "SAVED\nREADY\n");
+    user.kiln(&["rm", "--force", "web-1"]);
+    assert_eq!(vms_with_files(&user), 0);
+
+    let overlay = user.directory.join("restored.overlay");
+    let overlay = format!("--disk=root=overlay={}", overlay.display());
+    user.kiln(&["snapshot", "restore", &overlay, snapshot]);
+    assert_eq!(script("web", "cat /name"), "web\n");
+    user.kiln(&["stop", "web"]);
+    assert_eq!(user.inspect("web")["stop"]["exit_code"], 4);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_api_can_create_a_vm_from_the_spec_of_an_image() {
+    let user = user_with_service();
+    let initramfs = user.directory.join("web.cpio");
+    let write = format!("--write-initramfs={}", initramfs.display());
+    let spec = user.kiln(&["image", "spec", &write, "--name=web", IMAGE]);
+    let file = user.directory.join("web.json");
+    fs::write(&file, spec).unwrap();
+    user.kiln(&["run", "--detach", "--file", file.to_str().unwrap()]);
+    user.wait_for_output("web", "READY\n");
+    user.kiln(&["stop", "web"]);
+    assert_eq!(user.inspect("web")["stop"]["exit_code"], 4);
+    user.kiln(&["rm", "web"]);
+    // The file belongs to the user.
+    assert!(initramfs.exists());
+}

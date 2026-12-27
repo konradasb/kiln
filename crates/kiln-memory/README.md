@@ -1,0 +1,211 @@
+# kiln-memory
+
+Guest RAM: allocation, layout and bounds-checked access.
+
+**Used by** all devices, the loader, and the snapshot and paging code · **Works on** Linux, x86-64
+and aarch64 · **Confines all `unsafe` code for guest memory**
+
+## The problem
+
+The RAM of a guest is ordinary memory of the VMM process. The VMM has to solve two problems with it.
+
+**Speed.** Fresh memory has no pages. At the first access to a page, the vCPU stops while the host
+allocates and zeroes the page. The kind of memory determines how often this happens. The following
+numbers are medians of 24 boots of the same guest on an Intel Pentium J5040:
+
+| Guest memory | Cold boot |
+|---|---:|
+| Private memory with 2 MiB pages | 112.4 ms |
+| Private memory with 4 KiB pages | 163.6 ms |
+| Shared memory in a file (memfd) | 168.0 ms |
+
+**Safety.** The guest can write any address and any length into the queues of its devices, and it
+can change the memory at any time. A VMM that trusts such an address reads its own secrets into a
+guest's disk, or overwrites its own data.
+
+This crate is the only code in Kiln that accesses guest memory. All other crates use its checked
+interface and need no `unsafe` code.
+
+## Background: how a guest gets its memory
+
+The VMM reserves a range of its own address space with `mmap`, and tells KVM at which guest address
+this range appears. There is one block of memory with two views:
+
+```text
+guest addresses                         addresses in the Kiln process
+┌──────────────────┐ 0                  ┌──────────────────┐
+│ RAM, up to 3 GiB │ ─────────────────▶ │ first mapping    │
+├──────────────────┤                    └──────────────────┘
+│ devices          │ no RAM here
+├──────────────────┤ 4 GiB              ┌──────────────────┐
+│ the rest of RAM  │ ─────────────────▶ │ second mapping   │
+├──────────────────┤                    └──────────────────┘
+│ hotplug range    │ ─────────────────▶ third mapping, plugged in blocks
+└──────────────────┘
+```
+
+The gap below 4 GiB exists because older devices only support 32-bit addresses. On aarch64, all RAM
+is above the devices.
+
+Three features of Linux are important here:
+
+- **Huge pages.** A page normally has 4 KiB. Linux can use pages of 2 MiB instead, with one
+  allocation in place of 512. The processor also has to search shorter page tables. This only works
+  if the memory is aligned to 2 MiB both in the guest and in the process.
+- **Private file mappings.** A file can appear as memory. A page is read from the file at the first
+  access, and copied at the first write. The file does not change.
+- **`userfaultfd`.** A program can register a memory range, and is notified when another thread
+  accesses a missing page. The thread waits until the program provides the page.
+
+## How it works
+
+**Allocation.** `GuestMemory::new` creates one mapping for each range of RAM. By default, the memory
+is private and aligned to 2 MiB, with huge pages. The mappings are excluded from core dumps. The
+owner of a VM can also select pages of 4 KiB, or huge pages that the administrator has reserved.
+
+`GuestMemory::allocate_all` allocates all pages before the guest starts, with several threads. With
+three threads, the allocation of 1 GiB took 50 ms, compared with 121 ms with one thread (VM on an
+Apple M4). On an Intel Pentium J5040, it took 189 ms, compared with 207 ms, probably because its
+memory bandwidth is the limit.
+
+**Checked access.** Every access takes a guest address and a size. If any byte is outside RAM, the
+access returns an error and has no effect.
+
+```rust
+let header: RequestHeader = memory.read(address)?;   // a copy
+memory.write(address, &status)?;
+```
+
+The crate never returns a reference to guest memory. Another vCPU could change the value between the
+check and the use, which is a common source of security bugs in VMMs. `read` returns a copy, so the
+checked value is the used value.
+
+**Bulk data.** The contents of disks and network packets are not copied through Kiln. `IoBuffers`
+validates the addresses of a request and builds the list for a system call. The kernel then
+transfers the data directly between the file and the guest memory.
+
+**Content that arrives later.** A guest from a snapshot can start before its memory is loaded. The
+memory comes from one of two sources:
+
+- *A mapped snapshot file.* The kernel reads each page at its first access. All guests from the same
+  snapshot share the pages that they only read.
+- *`WithheldMemory`*, based on `userfaultfd`. The crate `kiln-paging` provides the pages, for
+  example from a server.
+
+**Records of changes.** An incremental snapshot contains only the pages that changed. KVM records
+the writes of the guest, and this crate records the writes of Kiln's devices.
+
+**The memory as a file.** Snapshots, streams and restores use a single file format: all ranges
+consecutively, with holes for zeros. To find the pages that the guest has never used, Kiln asks the
+kernel for the page table of the process. This takes 20 µs for a guest with 512 MiB. Reading the
+memory would take 45 ms.
+
+**Attached files.** A guest can access a file as memory (virtio-pmem). `GuestMemory::attach_files`
+maps the files behind RAM and the hotplug range, at the next multiple of 1 GiB. An attached file is
+not RAM: it is not in a snapshot, and Kiln never frees its pages. Devices can still read and write
+it, because a program of the guest can use a mapped file as the buffer of a disk request. The
+virtqueues themselves must be in RAM.
+
+**Hotplug.** The addresses for additional memory are reserved from the start, in blocks. An access
+to an unplugged block fails like any other address outside RAM.
+
+## How it fails
+
+**An invalid address from the guest** is an error of the device request. The device reports the
+error to the guest, and the VM continues.
+
+**A snapshot file that is truncated while it is mapped** is the most difficult case. The kernel
+sends the signal `SIGBUS` to the thread that accesses a missing page, which normally kills the
+process. Kiln handles it in these steps:
+
+```mermaid
+sequenceDiagram
+    participant device as Device thread
+    participant handler as Signal handler
+    participant control as Control thread
+    device->>handler: access to a lost page (SIGBUS)
+    handler->>handler: record the loss
+    handler->>handler: map a page of zeros
+    handler->>control: signal
+    handler-->>device: continue
+    device->>device: check the record before any output
+    control->>control: stop the VM (KILN-E0505)
+```
+
+The device could now read zeros instead of the real data. It therefore checks for a loss after it
+has read the memory and before it writes anything to a disk or a network. Wrong data never leaves
+the VM. An attached file is handled in the same way.
+
+**A host without memory** cannot be handled here. The kernel kills a process if no memory is left,
+as for any other VMM.
+
+## Compared with Firecracker and Cloud Hypervisor
+
+Both use the crate [`vm-memory`](https://github.com/rust-vmm/vm-memory) of the rust-vmm project. It
+also performs checked volatile accesses.
+
+| | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
+|---|---|---|---|
+| Guest memory code | this crate | `vm-memory` 0.18 | `vm-memory` 0.18 |
+| Transparent huge pages | by default | optional | by default |
+| Reserved huge pages | reserved at the start | not reserved, so a shortage can end a running VM | reserved at the start |
+| Allocation before the start | optional | no | optional |
+| Private file mapping for a restore | yes | yes | yes |
+| I/O between a device and a file in guest memory | yes | no | no |
+| Truncated snapshot file | the VM stops with an error code | the handler for `SIGBUS` ends the process with exit code 149 | no handler for `SIGBUS` |
+| Reference to guest memory in the interface | no | volatile slices | volatile slices |
+
+## Code map
+
+| File | Contents |
+|---|---|
+| `guest_memory.rs` | `GuestMemory`: all RAM of a guest |
+| `guest_memory/content.rs` | whether the content is present, missing or lost |
+| `guest_memory/whole_file.rs`, `whole_file/streaming.rs`, `whole_file/page_runs.rs` | the memory as a file or a stream, without its pages of zeros |
+| `guest_memory/plugging.rs`, `plugged_blocks.rs` | hotplug |
+| `guest_memory/attached_files.rs` | files that the guest accesses as memory |
+| `guest_memory/huge_pages.rs`, `mapping/huge_pages.rs` | the repair of huge pages that a fork has split |
+| `guest_memory/residency.rs` | the amount of memory that the host has provided, and its allocation in advance |
+| `layout.rs` | the addresses of RAM on each architecture |
+| `backing.rs` | private memory with a choice of pages, a memfd with small or reserved pages, or an existing file |
+| `mapping/allocation.rs` | the pages of private memory |
+| `mapping/instruction_cache.rs` | instruction caches of aarch64 after a write of a debugger |
+| `mapping.rs`, `mapping/` | `mmap`, copies, file mappings and the signal handler |
+| `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
+| `written_pages.rs` | the record of Kiln's writes |
+| `page_use.rs`, `present_pages.rs` | queries of the page table |
+| `fault_file.rs`, `withheld_memory.rs` | `userfaultfd` |
+| `write_back.rs` | the early write of a small file to the disk |
+| `joined_parts.rs` | fewer disk requests for a file with many small parts |
+| `joint_sync.rs` | the sync of two files with one flush |
+
+## Tests
+
+```bash
+cargo test -p kiln-memory     # on Linux
+cargo xtask test          # also the tests that require privileges
+```
+
+- A property test compares random accesses with the same accesses to an array.
+- Tests truncate a mapped file, and check that the loss is reported and the process survives.
+- The copy functions have a test that runs under Miri, which detects undefined behaviour.
+- The fuzz targets of the devices cover access with invalid addresses.
+
+## Decisions
+
+- [0028](../../docs/decisions/0028-private-guest-memory.md): private memory with huge pages
+- [0052](../../docs/decisions/0052-restored-memory-comes-when-it-is-wanted.md) and
+  [0069](../../docs/decisions/0069-a-snapshot-is-mapped-as-memory.md): lazy restore
+- [0084](../../docs/decisions/0084-memory-that-grows.md): memory hotplug
+- [0090](../../docs/decisions/0090-pages-that-were-only-read.md): pages that were only read
+- [0107](../../docs/decisions/0107-live-memory-copy-for-snapshots.md): live memory copy
+- [0164](../../docs/decisions/0164-concurrent-syncs-of-a-snapshot.md): concurrent syncs of a
+  snapshot
+- [0173](../../docs/decisions/0173-incremental-snapshots-on-cloud-volumes.md): incremental snapshots
+  on cloud volumes
+- [0138](../../docs/decisions/0138-huge-pages-and-prefaulting.md): reserved huge pages and
+  prefaulting
+- [0170](../../docs/decisions/0170-huge-pages-for-loaded-memory-on-aarch64.md): huge pages for
+  loaded memory on aarch64
+- [0172](../../docs/decisions/0172-repair-of-huge-pages-after-a-fork.md): repair of huge pages after
+  a fork

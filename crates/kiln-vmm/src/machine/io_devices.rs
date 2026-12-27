@@ -1,0 +1,75 @@
+//! The devices for the guest's I/O.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use kiln_block::Block;
+use kiln_net::Network;
+use kiln_packet_filter::{PacketFilter, ResolvedAddress};
+use kiln_pmem::Pmem;
+use kiln_shared_directory::SharedDirectory;
+use kiln_vsock::Vsock;
+
+use super::rate_limits::SharedLimiters;
+
+/// The I/O devices, for access from the host side.
+#[derive(Debug, Default)]
+pub(crate) struct IoDevices {
+    /// The disks, in the order of the spec.
+    pub(crate) disks: Vec<Arc<Block>>,
+    /// The network cards, in the order of the spec.
+    pub(crate) networks: Vec<Arc<Network>>,
+    /// The shared directories, in the order of the spec.
+    pub(crate) shares: Vec<Arc<SharedDirectory>>,
+    /// The vsock device.
+    pub(crate) vsock: Option<Arc<Vsock>>,
+    /// The pmem devices, in the order of the spec.
+    pub(crate) pmem: Vec<Arc<Pmem>>,
+    /// The rate limiters of the groups.
+    pub(crate) limiters: SharedLimiters,
+}
+
+impl IoDevices {
+    /// Returns the addresses that each network card may reach because of the names that the guest
+    /// has looked up. The list is empty if there are none.
+    pub(super) fn resolved(&self) -> Vec<Vec<ResolvedAddress>> {
+        let filters = self.networks.iter().map(|network| network.filter());
+        let resolved = filters.map(|filter| filter.map_or_default(PacketFilter::resolved));
+        let resolved: Vec<_> = resolved.collect();
+        if resolved.iter().all(Vec::is_empty) {
+            return Vec::new();
+        }
+        resolved
+    }
+
+    /// Restores the addresses of [`Self::resolved`].
+    pub(super) fn restore_resolved(&self, resolved: Vec<Vec<ResolvedAddress>>) {
+        for (network, addresses) in self.networks.iter().zip(resolved) {
+            if let Some(filter) = network.filter() {
+                filter.restore(addresses, Instant::now());
+            }
+        }
+    }
+
+    /// Has Kiln serve all network cards itself, so that every write to guest memory is recorded.
+    pub(super) fn suspend_vhost(&self) {
+        self.networks.iter().for_each(|card| card.suspend_vhost());
+    }
+
+    /// Lets the host kernel serve the network cards with vhost-net again.
+    pub(super) fn resume_vhost(&self) {
+        self.networks.iter().for_each(|card| card.resume_vhost());
+    }
+
+    /// Announces the MAC addresses of the guest on the networks of the host.
+    pub(crate) fn announce_networks(&self) {
+        self.networks.iter().for_each(|card| card.announce());
+    }
+
+    /// Discounts a pause of the VM for the addresses that the guest may reach.
+    pub(super) fn end_pause(&self) {
+        for filter in self.networks.iter().filter_map(|network| network.filter()) {
+            filter.end_pause(Instant::now());
+        }
+    }
+}

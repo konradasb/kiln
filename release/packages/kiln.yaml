@@ -1,0 +1,38 @@
+# The package `kiln`, for hosts. packages.sh sets the variables.
+name: kiln
+arch: ${ARCHITECTURE}
+version: ${VERSION}
+release: "1"
+section: admin
+maintainer: The Kiln authors
+homepage: https://github.com/konradasb/kiln
+license: Apache-2.0 AND GPL-2.0-only
+description: |-
+  Virtual machine monitor for KVM
+  Kiln runs microVMs from the command line or through an API, without a daemon.
+  It starts VMs from container images. It can snapshot and restore a running VM,
+  and fork it into clones that resume from the same instant.
+# It provides networks for VMs that run without root privileges.
+recommends: [passt]
+rpm:
+  group: System Environment/Base
+  buildhost: localhost
+contents:
+  - { src: "${PARTS}/kiln", dst: /usr/bin/kiln, file_info: { mode: 0755 } }
+  # The kernel and the agent for VMs from container images. The package kiln-agent is for other guests.
+  - { dst: /usr/lib/kiln, type: dir }
+  - { src: "${PARTS}/kiln-agent", dst: /usr/lib/kiln/kiln-agent, file_info: { mode: 0755 } }
+  - { src: "${PARTS}/vmlinux", dst: /usr/lib/kiln/vmlinux, file_info: { mode: 0644 } }
+  - { dst: /usr/share/doc/kiln, type: dir, packager: rpm }
+  - { src: "${PARTS}/config", dst: /usr/share/doc/kiln/kernel-config }
+  - { src: "${WORK}/kernel-copyright", dst: /usr/share/doc/kiln/kernel-copyright }
+  - { src: "${HERE}/packages/10-kiln.rules", dst: /usr/lib/udev/rules.d/10-kiln.rules }
+  - { src: "${WORK}/man/", dst: /usr/share/man/man1/, type: tree }
+  - { src: "${WORK}/completions/bash", dst: /usr/share/bash-completion/completions/kiln }
+  - { src: "${WORK}/completions/fish", dst: /usr/share/fish/vendor_completions.d/kiln.fish }
+  - { src: "${WORK}/completions/zsh", dst: /usr/share/zsh/vendor-completions/_kiln, packager: deb }
+  - { src: "${WORK}/completions/zsh", dst: /usr/share/zsh/site-functions/_kiln, packager: rpm }
+  - { src: "${WORK}/copyright", dst: /usr/share/doc/kiln/copyright, packager: deb }
+  - { dst: /usr/share/licenses/kiln, type: dir, packager: rpm }
+  - { src: "${LICENCES}/LICENSE", dst: /usr/share/licenses/kiln/LICENSE, type: license, packager: rpm }
+  - { src: "${LICENCES}/NOTICE", dst: /usr/share/licenses/kiln/NOTICE, type: license, packager: rpm }

@@ -1,0 +1,345 @@
+//! Tests of both sides over a pair of sockets.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::ops::Range;
+use std::os::unix::net::UnixStream;
+use std::thread;
+
+use proptest::collection::vec;
+use proptest::prelude::*;
+
+use super::*;
+
+/// The size of the memory in these tests.
+const MEMORY_BYTES: usize = 1 << 20;
+
+/// The size of a page.
+const PAGE: usize = 4096;
+
+/// The contents of a VM.
+#[derive(Debug, PartialEq)]
+struct Contents {
+    memory: Vec<u8>,
+    disks: BTreeMap<String, Vec<u8>>,
+    current: String,
+}
+
+impl Default for Contents {
+    fn default() -> Self {
+        Self {
+            memory: vec![0; MEMORY_BYTES],
+            disks: BTreeMap::new(),
+            current: String::new(),
+        }
+    }
+}
+
+impl Contents {
+    /// Returns a part of the memory.
+    fn part(&mut self, part: &Range<u64>) -> Result<&mut [u8], MigrationError> {
+        let [start, end] = [part.start, part.end].map(|number| usize::try_from(number).unwrap());
+        self.memory.get_mut(start..end).ok_or(OUTSIDE)
+    }
+}
+
+impl<R: Read> MigrationSink<R> for Contents {
+    type Error = MigrationError;
+
+    fn read_memory(
+        &mut self,
+        parts: &[Range<u64>],
+        start: &[u8],
+        connection: &mut R,
+    ) -> Result<(), MigrationError> {
+        let mut content = start.chain(connection);
+        for part in parts {
+            content.read_exact(self.part(part)?)?;
+        }
+        Ok(())
+    }
+
+    fn clear_memory(&mut self, part: Range<u64>) -> Result<(), MigrationError> {
+        self.part(&part)?.fill(0);
+        Ok(())
+    }
+
+    fn begin_disk(&mut self, id: &str, bytes: u64) -> Result<(), MigrationError> {
+        id.clone_into(&mut self.current);
+        let contents = vec![0; usize::try_from(bytes).unwrap()];
+        self.disks.insert(id.to_owned(), contents);
+        Ok(())
+    }
+
+    fn write_disk(&mut self, position: u64, data: &[u8]) -> Result<(), MigrationError> {
+        let start = usize::try_from(position).unwrap();
+        let disk = self.disks.get_mut(&self.current).unwrap();
+        disk[start..start + data.len()].copy_from_slice(data);
+        Ok(())
+    }
+}
+
+/// The error of the sink for positions outside the memory.
+const OUTSIDE: MigrationError = MigrationError::Damaged("outside the memory");
+
+type Source = DepartingVm<UnixStream, UnixStream>;
+type Destination = ArrivingVm<UnixStream, UnixStream>;
+
+/// Returns two connected sockets, each as a reader and a writer.
+fn connection() -> [(UnixStream, UnixStream); 2] {
+    let (one, other) = UnixStream::pair().unwrap();
+    [one, other].map(|socket| (socket.try_clone().unwrap(), socket))
+}
+
+/// Runs both sides at the same time.
+fn migrate<S: Send, D>(
+    source: impl FnOnce(Result<Source, MigrationError>) -> S + Send,
+    destination: impl FnOnce(Destination, Vec<u8>) -> D,
+) -> (S, D) {
+    let [(replies, messages), (incoming, outgoing)] = connection();
+    thread::scope(|scope| {
+        let source = scope.spawn(|| source(DepartingVm::offer(replies, messages, b"outline")));
+        let (vm, outline) = ArrivingVm::receive(incoming, outgoing).unwrap();
+        let destination = destination(vm, outline);
+        (source.join().unwrap(), destination)
+    })
+}
+
+/// Returns the positions of these pages.
+fn positions(pages: &Range<usize>) -> Range<u64> {
+    let [start, end] = [pages.start, pages.end].map(|page| u64::try_from(page * PAGE).unwrap());
+    start..end
+}
+
+/// Sends these pages of a memory.
+fn send_pages<R: Read, W: Write>(
+    vm: &mut DepartingVm<R, W>,
+    memory: &[u8],
+    pages: &[Range<usize>],
+) {
+    let parts: Vec<_> = pages.iter().map(positions).collect();
+    let content = pages
+        .iter()
+        .map(|part| &memory[part.start * PAGE..part.end * PAGE]);
+    let content: Vec<&[u8]> = content.collect();
+    vm.send_memory(&parts, |connection| connection.write_all(&content.concat()))
+        .unwrap();
+}
+
+fn refusal() -> Refusal {
+    Refusal {
+        code: "KILN-E0301".to_owned(),
+        detail: "the disk is missing".to_owned(),
+    }
+}
+
+/// Sends a VM without memory, and returns the result of the handover.
+fn hand_over(vm: Result<Source, MigrationError>) -> Handover {
+    let mut vm = vm.unwrap();
+    vm.send_state(b"state").unwrap();
+    vm.finish().unwrap().hand_over(GuestState::Running)
+}
+
+#[test]
+fn a_vm_arrives_with_its_latest_contents() {
+    let mut memory = vec![0; MEMORY_BYTES];
+    memory[PAGE..3 * PAGE].fill(1);
+    let first = memory.clone();
+    // The guest clears one page and writes another one after the first pass.
+    memory[PAGE..2 * PAGE].fill(0);
+    memory[9 * PAGE] = 7;
+    let disk = [&[0; PAGE][..], &[5; 100]].concat();
+    let (outcome, (state, contents)) = migrate(
+        |vm| {
+            let mut vm = vm.unwrap();
+            send_pages(&mut vm, &first, &[0..4, 7..256]);
+            send_pages(&mut vm, &memory, &[9..10, 2..3]);
+            vm.send_zeros(&[positions(&(1..2))]).unwrap();
+            vm.send_state(b"state").unwrap();
+            vm.begin_disk("root", 2 * 4096).unwrap();
+            vm.send_disk_data(0, &disk).unwrap();
+            vm.begin_disk("empty", 0).unwrap();
+            vm.finish().unwrap().hand_over(GuestState::Running)
+        },
+        |mut vm, outline| {
+            assert_eq!(outline, b"outline");
+            vm.accept().unwrap();
+            let mut contents = Contents::default();
+            let state = vm.read_contents(&mut contents).unwrap();
+            vm.confirm().unwrap().take_over().unwrap();
+            (state, contents)
+        },
+    );
+    assert!(matches!(outcome, Handover::Completed), "{outcome:?}");
+    assert_eq!(state, b"state");
+    assert!(contents.memory == memory);
+    let mut expected = disk;
+    expected.resize(2 * PAGE, 0);
+    assert!(contents.disks["root"] == expected);
+    assert_eq!(contents.disks["empty"].len(), 0);
+}
+
+#[test]
+fn a_destination_can_refuse_a_vm_before_its_memory() {
+    let (error, ()) = migrate(Result::unwrap_err, |vm, _| vm.refuse(refusal()));
+    assert!(matches!(&error, MigrationError::Refused(reason) if *reason == refusal()));
+    assert_eq!(error.code(), ErrorCode::MigrationRefused);
+}
+
+#[test]
+fn a_source_learns_why_the_destination_gave_up() {
+    let (error, ()) = migrate(
+        |vm| {
+            let mut vm = vm.unwrap();
+            let data = vec![1; MEMORY_BYTES];
+            loop {
+                let part = positions(&(0..256));
+                let sent = vm.send_memory(&[part], |connection| connection.write_all(&data));
+                if let Err(error) = sent {
+                    return error;
+                }
+            }
+        },
+        |mut vm, _| {
+            vm.accept().unwrap();
+            vm.refuse(refusal());
+        },
+    );
+    // The host may discard the reply together with the data that the destination has not read.
+    assert!(
+        matches!(
+            error,
+            MigrationError::Refused(_) | MigrationError::Connection(_)
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_vm_can_return_to_its_source_after_the_release() {
+    let (outcome, ()) = migrate(hand_over, |mut vm, _| {
+        vm.accept().unwrap();
+        vm.read_contents(&mut Contents::default()).unwrap();
+        vm.confirm().unwrap().refuse(refusal());
+    });
+    assert!(matches!(outcome, Handover::Refused(reason) if reason == refusal()));
+}
+
+#[test]
+fn a_connection_lost_after_the_release_leaves_the_outcome_unknown() {
+    let (outcome, ()) = migrate(hand_over, |mut vm, _| {
+        vm.accept().unwrap();
+        vm.read_contents(&mut Contents::default()).unwrap();
+        drop(vm.confirm().unwrap());
+    });
+    assert!(matches!(outcome, Handover::Unknown(_)), "{outcome:?}");
+}
+
+#[test]
+fn a_vm_is_not_taken_without_a_release() {
+    let ((), result) = migrate(
+        |vm| {
+            let mut vm = vm.unwrap();
+            vm.send_state(b"state").unwrap();
+            drop(vm.finish().unwrap());
+        },
+        |mut vm, _| {
+            vm.accept().unwrap();
+            vm.read_contents(&mut Contents::default()).unwrap();
+            vm.confirm().map(drop)
+        },
+    );
+    result.unwrap_err();
+}
+
+/// Passes these bytes to a destination, which accepts every outline.
+fn receive(bytes: &[u8]) -> Result<Contents, MigrationError> {
+    let (mut vm, _) = ArrivingVm::receive(bytes, Vec::new())?;
+    vm.accept()?;
+    let mut contents = Contents::default();
+    vm.read_contents(&mut contents)?;
+    Ok(contents)
+}
+
+/// Returns the messages of a small VM, up to the end of its contents.
+fn messages() -> Vec<u8> {
+    /// Replies like a destination that accepts everything.
+    const REPLIES: &[u8] = b"{\"accepted\":{}}\n{\"received\":{}}\n";
+    let mut bytes = Vec::new();
+    let mut vm = DepartingVm::offer(REPLIES, &mut bytes, b"{}").unwrap();
+    send_pages(&mut vm, &[3; 4 * PAGE], &[0..2, 3..4]);
+    vm.send_zeros(&[positions(&(0..1))]).unwrap();
+    vm.send_state(b"state").unwrap();
+    vm.begin_disk("root", 100).unwrap();
+    vm.send_disk_data(0, &[1; 100]).unwrap();
+    drop(vm.finish().unwrap());
+    bytes
+}
+
+#[test]
+fn messages_out_of_order_are_refused() {
+    let start = "{\"kiln_migration\":1}\n{\"outline\":{\"bytes\":0}}\n";
+    for (rest, problem) in [
+        ("{\"end\":{}}\n", "state is missing"),
+        ("{\"disk\":{\"id\":\"a\",\"bytes\":0}}\n", "unexpected"),
+        ("{\"data\":{\"position\":0,\"bytes\":0}}\n", "out of place"),
+        ("{\"released\":{\"guest\":\"paused\"}}\n", "unexpected"),
+        ("{\"outline\":{\"bytes\":0}}\n", "unexpected"),
+        (
+            "{\"state\":{\"bytes\":0}}\n{\"zeros\":{\"parts\":[]}}\n",
+            "unexpected",
+        ),
+        (
+            "{\"state\":{\"bytes\":18446744073709551615}}\n",
+            "unexpected",
+        ),
+        (
+            "{\"pages\":{\"parts\":[[18446744073709551615,1]]}}\n",
+            "part of the memory is invalid",
+        ),
+        ("{\"pages\":{\"parts\":[[0,0],[1048576,1]]}}\n", "outside"),
+        ("{\"zeros\":{\"parts\":[[1048576,1]]}}\n", "outside"),
+        ("", "before its last record"),
+    ] {
+        let error = receive(format!("{start}{rest}").as_bytes()).unwrap_err();
+        assert!(error.to_string().contains(problem), "{rest}: {error}");
+    }
+}
+
+#[test]
+fn a_message_with_the_most_parts_fits_into_a_line() {
+    let parts = vec![1 << 60..(1 << 60) + (1 << 20); MAX_MEMORY_PARTS];
+    let mut bytes = Vec::new();
+    let mut vm = DepartingVm::offer(&b"{\"accepted\":{}}\n"[..], &mut bytes, b"{}").unwrap();
+    vm.send_zeros(&parts).unwrap();
+    drop(vm);
+    let error = receive(&bytes).unwrap_err().to_string();
+    assert!(error.contains("outside"), "{error}");
+    let many = vec!["[0,0]"; MAX_MEMORY_PARTS + 1].join(",");
+    let start = "{\"kiln_migration\":1}\n{\"outline\":{\"bytes\":0}}\n";
+    let error = receive(format!("{start}{{\"zeros\":{{\"parts\":[{many}]}}}}\n").as_bytes());
+    assert!(error.unwrap_err().to_string().contains("invalid"));
+}
+
+#[test]
+fn a_later_protocol_and_other_input_are_told_apart() {
+    let error = receive(b"{\"kiln_migration\":2,\"new\":{}}\n").unwrap_err();
+    assert!(matches!(error, MigrationError::TooNew(2)), "{error}");
+    let error = receive(b"GET / HTTP/1.1\r\n").unwrap_err();
+    assert!(matches!(error, MigrationError::NotAMigration(_)), "{error}");
+}
+
+proptest! {
+    #[test]
+    fn an_early_end_never_goes_unnoticed(length: prop::sample::Index) {
+        let bytes = messages();
+        prop_assert!(receive(&bytes).is_ok());
+        prop_assert!(receive(&bytes[..length.index(bytes.len())]).is_err());
+    }
+
+    #[test]
+    fn arbitrary_input_causes_no_panic(bytes in vec(any::<u8>(), 0..200)) {
+        let _ = receive(&bytes);
+        let _ = receive(&[&b"{\"kiln_migration\":1}\n"[..], &bytes].concat());
+    }
+}

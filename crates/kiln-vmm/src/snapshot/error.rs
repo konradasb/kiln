@@ -1,0 +1,326 @@
+//! The errors of snapshots and restores.
+
+use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use kiln_error_codes::ErrorCode;
+use kiln_memory::MemoryError;
+use kiln_migration::MigrationError;
+use kiln_snapshot::{ReadError, SnapshotId, StreamError, WriteError};
+use thiserror::Error;
+
+use super::SnapshotFile;
+use crate::{MachineError, VmState};
+
+/// An error of a snapshot. The VM is unchanged.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum SnapshotError {
+    /// The guest is not running or paused.
+    #[error("the VM is {state}, so a snapshot is not possible")]
+    NothingToSave {
+        /// The state of the VM.
+        state: VmState,
+    },
+    /// The snapshot must contain this disk, because the data in its temporary overlay is not
+    /// available elsewhere.
+    #[error("the snapshot must contain the disk `{disk}`, which has a temporary overlay")]
+    NoFileForDisk {
+        /// The ID of the disk.
+        disk: String,
+    },
+    /// The snapshot cannot contain this disk.
+    #[error("the snapshot cannot contain the disk `{disk}`: {problem}")]
+    WrongDisk {
+        /// The ID of the disk.
+        disk: String,
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The back end of a vhost-user device has state that the snapshot would lack.
+    #[error("the state of the vhost-user device `{device}` is known only to its back end")]
+    StateInBackEnd {
+        /// The ID of the device.
+        device: String,
+    },
+    /// The state of a PCI device of the host cannot be read.
+    #[error("the state of the host device `{device}` cannot be saved")]
+    StateInHostDevice {
+        /// The ID of the device.
+        device: String,
+    },
+    /// A snapshot of the VM is in progress.
+    #[error("a snapshot of the VM is in progress")]
+    InProgress,
+    /// A debugger is attached to the VM, and controls when the guest runs.
+    #[error("a debugger is attached to the VM")]
+    DebuggerAttached,
+    /// An incremental snapshot is not possible, because the VM does not track changes.
+    #[error("the VM does not track changes of its memory")]
+    NotTracked,
+    /// An incremental snapshot with this parent is not possible.
+    #[error("the changes since the snapshot {parent} are unknown: {}", known_since(*.last))]
+    ChangesUnknown {
+        /// The requested parent.
+        parent: SnapshotId,
+        /// The only possible parent, if there is one.
+        last: Option<SnapshotId>,
+    },
+    /// The snapshot cannot be written to this file.
+    #[error("cannot write the {file}: the file {problem}")]
+    WrongFile {
+        /// The file.
+        file: SnapshotFile,
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The state cannot be written.
+    #[error("cannot write the state: {0}")]
+    State(#[from] WriteError),
+    /// The memory cannot be written.
+    #[error(transparent)]
+    Memory(#[from] MemoryError),
+    /// A file cannot be written or synchronized.
+    #[error("cannot write the {file}: {source}")]
+    NotWritten {
+        /// The file.
+        file: SnapshotFile,
+        /// The reason.
+        source: io::Error,
+    },
+    /// The persistent overlay of a disk does not contain all writes of the guest.
+    #[error("cannot write the overlay of a disk: {source}")]
+    DiskNotWritten {
+        /// The reason.
+        source: io::Error,
+    },
+    /// The state of the machine cannot be read.
+    #[error(transparent)]
+    Machine(#[from] MachineError),
+    /// The migration has failed. The guest continues on this host.
+    #[error("the migration failed: {0}")]
+    Migration(#[from] MigrationError),
+    /// A device of the VM does not support migration.
+    #[error("the VM cannot be migrated: {problem}")]
+    NotMigratable {
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The guest writes memory too fast for a migration with a short pause.
+    #[error(
+        "the guest writes memory so fast that the migration would pause it for about {} ms, and \
+         the limit is {} ms", expected.as_millis(), limit.as_millis()
+    )]
+    PauseTooLong {
+        /// The probable duration of the pause.
+        expected: Duration,
+        /// The maximum duration.
+        limit: Duration,
+    },
+    /// The connection ended during the handover, so the guest may run on the destination.
+    #[error(
+        "the connection ended during the handover, so the VM may run on the destination: {source}"
+    )]
+    OutcomeUnknown {
+        /// The reason.
+        source: MigrationError,
+    },
+    /// The snapshot was cancelled, or the VM has stopped.
+    #[error("the VM stopped before the snapshot was complete")]
+    Interrupted,
+}
+
+impl SnapshotError {
+    /// Returns the error code.
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::NothingToSave { .. } => ErrorCode::StateNotAllowed,
+            Self::NoFileForDisk { .. } | Self::WrongDisk { .. } => ErrorCode::DiskNotSaveable,
+            Self::StateInBackEnd { .. } | Self::StateInHostDevice { .. } => {
+                ErrorCode::HiddenByBackEnd
+            }
+            Self::InProgress => ErrorCode::SnapshotInProgress,
+            Self::DebuggerAttached => ErrorCode::DebuggerAttached,
+            Self::NotTracked | Self::ChangesUnknown { .. } => ErrorCode::ChangesUnknown,
+            Self::WrongFile { .. }
+            | Self::State(_)
+            | Self::Memory(_)
+            | Self::NotWritten { .. }
+            | Self::DiskNotWritten { .. } => ErrorCode::SnapshotNotWritten,
+            Self::Machine(error) => error.code(),
+            Self::Migration(error) => error.code(),
+            Self::NotMigratable { .. } => ErrorCode::MigrationNotSupported,
+            Self::PauseTooLong { .. } => ErrorCode::MigrationPauseTooLong,
+            Self::OutcomeUnknown { .. } => ErrorCode::MigrationOutcomeUnknown,
+            Self::Interrupted => ErrorCode::SnapshotInterrupted,
+        }
+    }
+
+    /// Returns a remedy, if the message does not contain one.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        let fix = match self {
+            Self::NoFileForDisk { .. } => {
+                "send a file for the disk; the SDKs and `kiln snapshot create` do this"
+            }
+            Self::NotTracked => "set `memory.track_changes` to true in the spec, or at a restore",
+            Self::ChangesUnknown { last: None, .. } => "create a full snapshot first",
+            Self::ChangesUnknown { .. } => {
+                "create a full snapshot, or use that snapshot as the parent"
+            }
+            Self::PauseTooLong { .. } => "allow a longer pause, or reduce the load in the guest",
+            Self::OutcomeUnknown { .. } => {
+                "check the VM on the destination; if it does not run there, resume it here"
+            }
+            _ => return None,
+        };
+        Some(fix.to_owned())
+    }
+}
+
+/// Describes from which snapshot on the changes are known.
+fn known_since(last: Option<SnapshotId>) -> String {
+    match last {
+        Some(last) => format!("only the changes since {last} are known"),
+        None => "the VM has no snapshot yet".to_owned(),
+    }
+}
+
+/// An error of a restore.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum RestoreError {
+    /// A file of the snapshot cannot be opened.
+    #[error("cannot open {}: {source}", path.display())]
+    Open {
+        /// The path of the file.
+        path: PathBuf,
+        /// The reason.
+        source: io::Error,
+    },
+    /// The state cannot be read.
+    #[error("cannot read {}: {source}", path.display())]
+    State {
+        /// The path of the file.
+        path: PathBuf,
+        /// The reason.
+        source: ReadError,
+    },
+    /// The memory file has an incorrect size.
+    #[error(
+        "{} has a size of {actual} bytes, but the guest memory has {expected} bytes",
+        path.display()
+    )]
+    WrongLength {
+        /// The path of the file.
+        path: PathBuf,
+        /// The actual size in bytes.
+        actual: u64,
+        /// The expected size in bytes.
+        expected: u64,
+    },
+    /// The snapshot is from a host with another CPU architecture.
+    #[error("the snapshot requires a host with the architecture {architecture}")]
+    OtherArchitecture {
+        /// The architecture of the guest.
+        architecture: String,
+    },
+    /// The parent of an incremental snapshot is missing.
+    #[error("{} is incremental to the snapshot {parent}, which was not specified", path.display())]
+    NoParent {
+        /// The path of the snapshot.
+        path: PathBuf,
+        /// The ID of the parent.
+        parent: SnapshotId,
+    },
+    /// A file of the snapshot does not match the others.
+    #[error("{}: {problem}", path.display())]
+    Unsuitable {
+        /// The path of the file.
+        path: PathBuf,
+        /// The problem.
+        problem: &'static str,
+    },
+    /// The files of a disk in a passed directory cannot become layers of a persistent overlay,
+    /// which needs them again after the stop of the VM.
+    #[error(
+        "the disk `{id}` has a persistent overlay, so its snapshot directory needs a path in place \
+         of a file descriptor"
+    )]
+    LayerNotPermanent {
+        /// The ID of the disk.
+        id: String,
+    },
+    /// The snapshot stream cannot be read.
+    #[error(transparent)]
+    Stream(#[from] StreamError),
+    /// The stream is a valid snapshot, but a VM cannot be restored from it directly.
+    #[error("the snapshot cannot be restored from a stream: {problem}")]
+    StreamNotRestorable {
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The contents of a disk in a stream cannot be stored.
+    #[error("cannot store {disk}: {source}")]
+    DiskNotStored {
+        /// The file name of the disk.
+        disk: String,
+        /// The reason.
+        source: io::Error,
+    },
+    /// The migration of the VM to this process has failed.
+    #[error(transparent)]
+    Migration(#[from] MigrationError),
+    /// The memory cannot be read.
+    #[error(transparent)]
+    Memory(#[from] MemoryError),
+    /// This host cannot restore the machine.
+    #[error(transparent)]
+    Machine(#[from] MachineError),
+}
+
+impl RestoreError {
+    /// Returns the error code.
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Open { .. } | Self::Memory(MemoryError::File { .. }) => {
+                ErrorCode::SnapshotNotRead
+            }
+            Self::Memory(MemoryError::NotSupplied { .. }) => ErrorCode::MemoryNotServed,
+            Self::State { source, .. } => source.code(),
+            Self::Stream(error) => error.code(),
+            Self::Migration(error) => error.code(),
+            Self::StreamNotRestorable { .. } => ErrorCode::StreamNotRestorable,
+            Self::WrongLength { .. } | Self::Unsuitable { .. } => ErrorCode::SnapshotDamaged,
+            Self::NoParent { .. } => ErrorCode::SnapshotParentMissing,
+            Self::OtherArchitecture { .. } => ErrorCode::StateNotRestorable,
+            Self::LayerNotPermanent { .. } => ErrorCode::InvalidValue,
+            Self::Memory(_) | Self::DiskNotStored { .. } => ErrorCode::HostExhausted,
+            Self::Machine(error) => error.code(),
+        }
+    }
+
+    /// Returns a remedy, if the message does not contain one.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        match self {
+            Self::Machine(error) => error.fix(),
+            Self::Memory(error) => error.fix(),
+            Self::NoParent { .. } => {
+                Some("specify the directories of all ancestors, up to the full snapshot".to_owned())
+            }
+            Self::LayerNotPermanent { id } => Some(format!(
+                "use the path of the directory, or replace the overlay of `{id}` with a \
+                 `temporary_overlay`"
+            )),
+            Self::StreamNotRestorable { .. } => Some(
+                "store the stream with `kiln snapshot receive`, and restore the directory"
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    }
+}

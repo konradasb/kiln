@@ -1,0 +1,28 @@
+[package]
+name = "kiln-disk-protocol"
+description = "Protocol between a VM and a disk server, for disk images on demand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A server, for tests.
+server = ["dep:kiln-message-socket"]
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-message-socket = { workspace = true, features = ["listener"], optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+

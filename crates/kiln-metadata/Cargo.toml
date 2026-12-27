@@ -1,0 +1,20 @@
+[package]
+name = "kiln-metadata"
+description = "Instance metadata service for the guest, at 169.254.169.254"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+httparse.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,216 @@
+//! Tests of `kiln exec` and `kiln cp` with the guest agent.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::{Command, Stdio};
+
+use nix::sched::{CloneFlags, unshare};
+
+use crate::kill;
+use crate::user::{User, wait};
+
+/// A guest script that only runs the agent.
+const AGENT: &str = "busybox mount -t devtmpfs none /dev; busybox mkdir /dev/pts; \
+    busybox mount -t devpts none /dev/pts; busybox mount -t proc none /proc; \
+    busybox mount -t tmpfs none /tmp; echo READY; exec kiln-agent";
+
+/// Returns a user with a VM that runs the guest agent.
+fn user_with_agent() -> User {
+    let user = User::new();
+    let how = ["run", "--detach", "--vsock=cid=5"];
+    user.run_script(&how, "web", AGENT);
+    user
+}
+
+/// Runs a script in the guest, and returns its output.
+fn script(user: &User, script: &str) -> String {
+    user.kiln(&["exec", "web", "--", "sh", "-c", script])
+}
+
+/// Runs a command with this input, and returns its output.
+fn with_input(mut command: Command, input: &[u8]) -> Vec<u8> {
+    let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut to_child = child.stdin.take().unwrap();
+    let input = input.to_vec();
+    let writer = std::thread::spawn(move || to_child.write_all(&input).unwrap());
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    assert!(output.status.success());
+    output.stdout
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_forked_child_gets_a_new_host_name_and_new_addresses() {
+    // This thread and its child processes have a private network namespace as their host.
+    unshare(CloneFlags::CLONE_NEWNET).unwrap();
+    let user = User::new();
+    let how = [
+        "run",
+        "--detach",
+        "--vsock=cid=5",
+        "--net=backend=automatic",
+        "--set=lifecycle.forkable=true",
+    ];
+    let greet = "busybox nc -lk -p 7000 -e busybox hostname &";
+    user.run_script(&how, "web", &format!("{greet} {AGENT}"));
+    let identity = "hostname; ip link show eth0; ip -4 addr show eth0";
+    let before = script(&user, &format!("hostname web; {identity}"));
+
+    user.kiln(&["fork", "web"]);
+    let change = "hostname web-1; ip link set eth0 address 02:00:00:00:00:09; \
+        ip addr add 10.9.9.9/24 dev eth0;";
+    let change = format!("{change} {identity}");
+    let child = user.kiln(&["exec", "web-1", "--", "sh", "-c", &change]);
+    for new in ["web-1\n", " 02:00:00:00:00:09 ", " 10.9.9.9/24 "] {
+        assert!(child.contains(new) && !before.contains(new), "{child}");
+    }
+    assert_eq!(script(&user, identity), before);
+
+    // The host can also reach the child at its new address.
+    let address = user.inspect("web-1")["addresses"]["net0"].take();
+    let address = address.as_str().unwrap();
+    let mut greeting = String::new();
+    wait("a greeting", || {
+        let stream = TcpStream::connect((address, 7000));
+        stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
+    });
+    assert_eq!(greeting, "web-1\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn exec_preserves_streams_and_exit_codes() {
+    let user = user_with_agent();
+    // The guest is still booting.
+    assert_eq!(user.kiln(&["exec", "web", "--", "echo", "a  b"]), "a  b\n");
+
+    let both = [
+        "exec",
+        "web",
+        "--",
+        "sh",
+        "-c",
+        "echo out; echo err >&2; exit 3",
+    ];
+    let outcome = user.try_kiln(&both);
+    assert_eq!(outcome.code, Some(3));
+    assert_eq!((&*outcome.output, &*outcome.error), ("out\n", "err\n"));
+    let killed = user.try_kiln(&["exec", "web", "--", "sh", "-c", "kill -9 $$"]);
+    assert_eq!(killed.code, Some(137));
+
+    user.expect_failure(&["exec", "web", "--", "nothing"], 125, "KILN-E0905");
+    user.expect_failure(&["exec", "web", "--", "/etc"], 125, "KILN-E0905");
+    user.expect_failure(
+        &["exec", "-u", "who", "web", "--", "id"],
+        125,
+        "the user `who` does not exist",
+    );
+    let elsewhere = ["exec", "-e", "A=b", "-d", "/tmp", "web", "--", "sh", "-c"];
+    let elsewhere = [&elsewhere[..], &["echo $A $PWD $HOME $USER"]].concat();
+    assert_eq!(user.kiln(&elsewhere), "b /tmp / root\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn input_and_output_are_streamed_concurrently() {
+    let user = user_with_agent();
+    let input: Vec<u8> = (0..=250).cycle().take(5_000_000).collect();
+    let output = with_input(user.command(&["exec", "web", "--", "cat"]), &input);
+    assert!(output == input, "{} bytes came back", output.len());
+    // The command does not read all of its input.
+    let output = with_input(
+        user.command(&["exec", "web", "--", "head", "-c", "3"]),
+        b"abcdef",
+    );
+    assert_eq!(output, b"abc");
+    // Remaining background processes do not delay the end of the command.
+    assert_eq!(script(&user, "sleep 1000 & echo done"), "done\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn exec_supports_a_terminal() {
+    let user = user_with_agent();
+    let shell = ["exec", "--terminal=always", "web", "--", "sh"];
+    let input = b"busybox tty; busybox stty size; echo $((6 * 7))\nexit 4\n";
+    let mut command = user.command(&shell);
+    let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    child.stdin.as_mut().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(4), "{text}");
+    for expected in ["/dev/pts/0\r\n", "24 80\r\n", "42\r\n"] {
+        assert!(text.contains(expected), "{expected:?}: {text:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_command_ends_with_its_client() {
+    let user = user_with_agent();
+    let sleeping = || script(&user, "ps | grep -c '[s]leep 777' || true");
+    let mut child = user.command(&["exec", "web", "--", "sleep", "777"]);
+    let mut child = child.spawn().unwrap();
+    wait("it sleeps", || sleeping() == "1\n");
+    kill(&child.id().into());
+    child.wait().unwrap();
+    wait("the command has ended", || sleeping() == "0\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn files_are_copied_in_both_directions() {
+    let user = user_with_agent();
+    let at = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let content: Vec<u8> = (0..=250).cycle().take(3_000_000).collect();
+    fs::create_dir_all(at("site/pages")).unwrap();
+    fs::write(at("site/pages/large"), &content).unwrap();
+    fs::write(at("site/run"), "echo it runs\n").unwrap();
+    fs::set_permissions(at("site/run"), fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("pages/large", at("site/link")).unwrap();
+
+    user.kiln(&["cp", &at("site"), "web:/tmp"]);
+    assert_eq!(script(&user, "/bin/sh /tmp/site/run"), "it runs\n");
+    let size = script(&user, "wc -c < /tmp/site/link; ls -l /tmp/site/run");
+    assert!(size.starts_with("3000000\n-rwxr-xr-x"), "{size}");
+
+    user.kiln(&["cp", "web:/tmp/site", &at("back")]);
+    assert_eq!(fs::read(at("back/pages/large")).unwrap(), content);
+    assert_eq!(fs::read(at("back/link")).unwrap(), content);
+    user.kiln(&["cp", "web:/tmp/site/run", &at("back/pages")]);
+    assert_eq!(fs::read(at("back/pages/run")).unwrap(), b"echo it runs\n");
+
+    user.expect_failure(&["cp", "web:/nothing", &at("x")], 1, "KILN-E0905");
+    script(&user, "head -c 3145728 /dev/zero > /tmp/large");
+    let limited = ["cp", "--max-size=2MiB", "web:/tmp/large", &at("large")];
+    user.expect_failure(&limited, 1, "KILN-E0910");
+    assert!(fs::metadata(at("large")).unwrap().len() <= 2 << 20);
+    user.kiln(&["cp", "--max-size=3MiB", "web:/tmp/large", &at("large")]);
+    user.expect_failure(&["cp", &at("nothing"), "web:/tmp"], 1, "KILN-E0906");
+    user.expect_failure(
+        &["cp", &at("site"), "web:/sbin"],
+        1,
+        "Read-only file system",
+    );
+    File::open(at("x")).unwrap_err();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_missing_agent_is_reported() {
+    let user = User::new();
+    let how = ["run", "--detach", "--vsock=cid=5"];
+    user.run_script(&how, "web", "sleep 1000");
+    let command = ["exec", "--wait=1", "web", "--", "true"];
+    user.expect_failure(&command, 125, "KILN-E0904");
+    user.kiln(&["pause", "web"]);
+    user.expect_failure(&command, 125, "kiln resume web");
+    user.run_script(&["run", "--detach"], "alone", "sleep 1000");
+    user.expect_failure(&["exec", "alone", "--", "true"], 125, "--vsock");
+    user.expect_failure(&["exec", "nobody", "--", "true"], 125, "KILN-E03");
+}

@@ -1,0 +1,293 @@
+//! Requests to add devices to a running VM and to remove them.
+
+use std::fs::{self, File};
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::{self, Path};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, PassedFile, UseMergedLayer, Vm, VmState};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, VmSpec};
+use serde::Serialize;
+
+use super::{Client, path_of, path_step, read, to_json};
+use crate::Error;
+use crate::device_files::{OpenDisk, open_disk, open_host_device, open_network};
+
+/// The interval between two checks whether the guest has released a device.
+const INTERVAL: Duration = Duration::from_millis(5);
+
+impl Client {
+    /// Adds a disk to a running VM, and returns the VM. The guest detects the disk without a
+    /// rescan. The VM needs `lifecycle.hotplug` in its spec.
+    ///
+    /// This method opens the image, and creates the overlay if it does not exist. Without an ID,
+    /// the disk gets the first free one, such as `disk1`.
+    ///
+    /// ```no_run
+    /// use kiln_sdk::Client;
+    /// use kiln_sdk::spec::DiskSpec;
+    ///
+    /// let client = Client::new("/run/web.sock");
+    /// let disk = DiskSpec {
+    ///     id: Some("data".to_owned()),
+    ///     ..DiskSpec::new("/var/lib/data.img")
+    /// };
+    /// client.add_disk("web", disk)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// disk cannot be used. The VM is unchanged then.
+    pub fn add_disk(&self, name: &str, mut disk: DiskSpec) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        if disk.id.is_none() {
+            disk.id = Some(free_id(&self.vm(name)?.spec, "disk"));
+        }
+        let OpenDisk {
+            request,
+            new_overlay,
+        } = open_disk(disk)?;
+        let added = self.add_disk_with_files(name, request);
+        // After any other error, the VM may use the overlay.
+        if let (Err(Error::Problem(_)), Some(path)) = (&added, new_overlay)
+            && let Err(error) = fs::remove_file(&path)
+        {
+            log::warn!("cannot remove {}: {error}", path.display());
+        }
+        added
+    }
+
+    /// Adds a disk whose files the caller has opened, for example with
+    /// [`crate::device_files::open_disk`]. The disk must have an ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// disk cannot be used. The VM is unchanged then.
+    pub fn add_disk_with_files(&self, name: &str, request: AddDisk<OwnedFd>) -> Result<Vm, Error> {
+        let id = request.disk.id.clone();
+        let mut files = Vec::new();
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
+        self.add(name, "disks", id, &request, &files)
+    }
+
+    /// Replaces the lowest `count` layers of a disk with the merged layer in the file `merged`, and
+    /// returns the VM. The content of the disk stays the same. The VM needs `lifecycle.forkable` in
+    /// its spec, and the guest is paused during the replacement.
+    ///
+    /// `kiln disk merge` creates such a file from the lowest layers in the spec, also while the VM
+    /// is running. Its option `--vm` performs both steps.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be opened, if the VM does not exist, is on another host or is not
+    /// forkable, or if the file does not contain exactly these layers. The VM is unchanged then.
+    pub fn use_merged_layer(
+        &self,
+        name: &str,
+        id: &str,
+        count: usize,
+        merged: &Path,
+    ) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        let open = |source| Error::Overlay {
+            path: merged.to_owned(),
+            source,
+        };
+        let path = path::absolute(merged).map_err(open)?;
+        let layer = File::open(merged).map_err(open)?;
+        let request = UseMergedLayer {
+            count,
+            path,
+            layer: PassedFile { fd: 0 },
+        };
+        let target = format!("{}/merged-layer", device_path(name, "disks", id));
+        let response =
+            self.send_with_files("PUT", &target, &to_json(&request)?, &[layer.as_fd()])?;
+        read(&response.body)
+    }
+
+    /// Adds a network card on an existing tap device to a running VM, and returns the VM. The guest
+    /// detects the card without a rescan, and has to configure its address itself. The VM needs
+    /// `lifecycle.hotplug` in its spec.
+    ///
+    /// Without an ID, the card gets the first free one, such as `net1`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// card has no tap device or cannot be used. The VM is unchanged then.
+    pub fn add_network(&self, name: &str, mut network: NetworkSpec) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        if network.id.is_none() {
+            network.id = Some(free_id(&self.vm(name)?.spec, "net"));
+        }
+        self.add_network_with_files(name, open_network(network)?)
+    }
+
+    /// Adds a network card on a network that the caller has opened. The card must have an ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// card cannot be used. The VM is unchanged then.
+    pub fn add_network_with_files(
+        &self,
+        name: &str,
+        request: AddNetwork<OwnedFd>,
+    ) -> Result<Vm, Error> {
+        let id = request.network.id.clone();
+        let mut files = Vec::new();
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
+        self.add(name, "networks", id, &request, &files)
+    }
+
+    /// Adds a PCI device of the host to a running VM, and returns the VM. The guest detects the device
+    /// without a rescan. The device must be bound to `vfio-pci`, and the VM needs `lifecycle.hotplug`
+    /// in its spec.
+    ///
+    /// The first such device pins the whole memory of the guest, so the response takes longer for a
+    /// larger VM. Without an ID, the device gets the first free one, such as `host0`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// device cannot be passed through. The VM is unchanged then.
+    pub fn add_host_device(&self, name: &str, mut device: HostDeviceSpec) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        if device.id.is_none() {
+            device.id = Some(free_id(&self.vm(name)?.spec, "host"));
+        }
+        self.add_host_device_with_files(name, open_host_device(device)?)
+    }
+
+    /// Adds a PCI device of the host whose files the caller has opened, for example with
+    /// [`crate::device_files::open_host_device`]. The device must have an ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// device cannot be passed through. The VM is unchanged then.
+    pub fn add_host_device_with_files(
+        &self,
+        name: &str,
+        request: AddHostDevice<OwnedFd>,
+    ) -> Result<Vm, Error> {
+        let id = request.host_device.id.clone();
+        let mut files = Vec::new();
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
+        self.add(name, "host-devices", id, &request, &files)
+    }
+
+    /// Requests the guest to release a disk, and returns the VM. The guest may take its time:
+    /// [`wait_for_removal`](Self::wait_for_removal) waits for it. A repeated request notifies the
+    /// guest again.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such disk.
+    pub fn remove_disk(&self, name: &str, id: &str) -> Result<Vm, Error> {
+        self.request("DELETE", &device_path(name, "disks", id), &[])
+    }
+
+    /// Requests the guest to release a network card, like [`remove_disk`](Self::remove_disk).
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such card.
+    pub fn remove_network(&self, name: &str, id: &str) -> Result<Vm, Error> {
+        self.request("DELETE", &device_path(name, "networks", id), &[])
+    }
+
+    /// Requests the guest to release a PCI device of the host, like
+    /// [`remove_disk`](Self::remove_disk). The host can use the device again after the removal.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
+    pub fn remove_host_device(&self, name: &str, id: &str) -> Result<Vm, Error> {
+        self.request("DELETE", &device_path(name, "host-devices", id), &[])
+    }
+
+    /// Waits until a VM has no removable device with this ID, at most for `timeout`. A
+    /// stopped VM releases all devices.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::TimedOut`] if the guest does not release the device in time. The request
+    /// for the removal stays in effect.
+    pub fn wait_for_removal(&self, name: &str, id: &str, timeout: Duration) -> Result<(), Error> {
+        let started = Instant::now();
+        loop {
+            let vm = self.vm(name)?;
+            if vm.state == VmState::Stopped || !ids(&vm.spec).any(|known| known == id) {
+                return Ok(());
+            }
+            if started.elapsed() >= timeout {
+                return Err(Error::TimedOut);
+            }
+            thread::sleep(INTERVAL);
+        }
+    }
+
+    /// Sends the request to add a device.
+    fn add(
+        &self,
+        name: &str,
+        kind: &str,
+        id: Option<String>,
+        request: &impl Serialize,
+        files: &[OwnedFd],
+    ) -> Result<Vm, Error> {
+        let id = id.ok_or_else(|| Error::InvalidRequest("the device has no `id`".to_owned()))?;
+        let path = device_path(name, kind, &id);
+        let files: Vec<_> = files.iter().map(AsFd::as_fd).collect();
+        let response = self.send_with_files("PUT", &path, &to_json(request)?, &files)?;
+        read(&response.body)
+    }
+}
+
+/// Appends a file to those of a request, and returns its position.
+fn position(file: OwnedFd, files: &mut Vec<OwnedFd>) -> PassedFile {
+    files.push(file);
+    PassedFile {
+        fd: files.len().saturating_sub(1),
+    }
+}
+
+/// Returns the path of a device in the API.
+fn device_path(name: &str, kind: &str, id: &str) -> String {
+    format!("{}/{kind}/{}", path_of(name), path_step(id))
+}
+
+/// Returns the IDs of all devices that can be removed.
+fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
+    let disks = spec.disks.iter().filter_map(|disk| disk.id.as_deref());
+    let networks = spec.networks.iter().filter_map(|card| card.id.as_deref());
+    let hosts = spec
+        .host_devices
+        .iter()
+        .filter_map(|device| device.id.as_deref());
+    disks.chain(networks).chain(hosts)
+}
+
+/// Returns the first ID with this prefix and a number that no device has.
+fn free_id(spec: &VmSpec, prefix: &str) -> String {
+    let mut candidates = (0_u32..).map(|number| format!("{prefix}{number}"));
+    let free = candidates.find(|candidate| !ids(spec).any(|id| id == candidate));
+    free.unwrap_or_default()
+}

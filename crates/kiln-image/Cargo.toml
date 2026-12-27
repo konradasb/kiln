@@ -1,0 +1,18 @@
+[package]
+name = "kiln-image"
+description = "Locked image files and block devices for the disks and pmem devices of a VM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-units.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

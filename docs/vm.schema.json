@@ -1,0 +1,1189 @@
+{
+  "$defs": {
+    "BalloonSpec": {
+      "additionalProperties": false,
+      "description": "The memory balloon of a VM. The host reclaims the memory that the guest puts into the balloon or\nreports as free.",
+      "properties": {
+        "deflate_on_oom": {
+          "default": true,
+          "description": "Whether the guest takes memory back from the balloon before its kernel kills a process for\nlack of memory.",
+          "type": "boolean"
+        },
+        "free_page_reporting": {
+          "default": true,
+          "description": "Whether the guest continuously reports free memory to the host. The guest can use that\nmemory again at any time.",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "0B",
+          "description": "The target size of the balloon, a multiple of 4KiB. The guest cannot use this memory, except\nthrough `deflate_on_oom`. The size can be changed while the VM runs.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CpuArchitecture": {
+      "description": "A processor architecture.",
+      "oneOf": [
+        {
+          "const": "x86-64",
+          "description": "The 64-bit architecture of Intel and AMD.",
+          "type": "string"
+        },
+        {
+          "const": "aarch64",
+          "description": "The 64-bit architecture of Arm.",
+          "type": "string"
+        }
+      ]
+    },
+    "CpuLevel": {
+      "description": "A microarchitecture level of x86-64.",
+      "oneOf": [
+        {
+          "const": "x86-64-v2",
+          "description": "SSE4.2 and POPCNT: processors since about 2009.",
+          "type": "string"
+        },
+        {
+          "const": "x86-64-v3",
+          "description": "AVX2, BMI and FMA: Intel since Haswell, AMD since Zen.",
+          "type": "string"
+        },
+        {
+          "const": "x86-64-v4",
+          "description": "AVX-512: Intel servers since Skylake, AMD since Zen 4.",
+          "type": "string"
+        }
+      ]
+    },
+    "CpuProfile": {
+      "additionalProperties": false,
+      "description": "The CPU that the guest sees, so that the guest can move between hosts with different processors.\nWith `level` or `features`, the guest gets exactly these features. Without either, it gets the\nfeatures of the host.",
+      "properties": {
+        "address_bits": {
+          "description": "The width of physical addresses in bits. The default is that of the host.",
+          "format": "uint32",
+          "maximum": 52,
+          "minimum": 36,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "architecture": {
+          "$ref": "#/$defs/CpuArchitecture",
+          "description": "The architecture of the hosts. The default is x86-64."
+        },
+        "features": {
+          "description": "Additional features, by their names in Linux, such as `aes`. The host must support all of\nthem.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The microarchitecture level of x86-64, together with the mitigations that the host offers."
+        },
+        "midr": {
+          "description": "The required model of the host's processor, for aarch64: the value of `MIDR_EL1` in\nhexadecimal notation, such as `0x413fd0c1`. The default is any model.",
+          "pattern": "^0x[0-9a-fA-F]{1,16}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signature": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuSignature"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The processor model that the guest sees, for x86-64. The default is that of the host.\nKernels choose mitigations by the model."
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuVendor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The required vendor of the host's processor, for x86-64. The default is any vendor."
+        },
+        "without": {
+          "description": "Features to hide from the guest, together with all features that depend on them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CpuSignature": {
+      "additionalProperties": false,
+      "description": "A processor model, in the numbers that `lscpu` shows.",
+      "properties": {
+        "family": {
+          "description": "The family.",
+          "format": "uint32",
+          "maximum": 270,
+          "minimum": 6,
+          "type": "integer"
+        },
+        "model": {
+          "description": "The model within the family.",
+          "format": "uint32",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stepping": {
+          "description": "The revision of the model.",
+          "format": "uint32",
+          "maximum": 15,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "model",
+        "stepping"
+      ],
+      "type": "object"
+    },
+    "CpuSpec": {
+      "additionalProperties": false,
+      "description": "The vCPUs of a VM.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "description": "The number of vCPUs. With a `max`, the number can be changed while the VM runs.",
+          "format": "uint32",
+          "maximum": 255,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "hyper_v": {
+          "default": false,
+          "description": "Whether the guest has the Hyper-V interface of KVM. Windows requires it for an efficient\nclock, and for not failing when the VM was paused. Linux guests do not need it. Only for\nx86-64.",
+          "type": "boolean"
+        },
+        "max": {
+          "description": "The maximum number of vCPUs while the VM runs. By default, the number is fixed. Each\npossible vCPU needs a thread and some memory of the host, even if the guest cannot use it.",
+          "format": "uint32",
+          "maximum": 255,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "nested_virtualization": {
+          "default": false,
+          "description": "Whether the guest can run VMs itself. This exposes more of the host's kernel to the guest.\nOnly for x86-64.",
+          "type": "boolean"
+        },
+        "performance_counters": {
+          "default": false,
+          "description": "Whether the guest can use hardware performance counters. They make some boots slower.",
+          "type": "boolean"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CpuProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The CPU features of the guest, for guests that move between hosts with different processors.\nThe default is all features of the host."
+        }
+      },
+      "type": "object"
+    },
+    "CpuVendor": {
+      "description": "A processor vendor.",
+      "oneOf": [
+        {
+          "const": "intel",
+          "description": "Intel, and vendors whose processors use the same feature flags.",
+          "type": "string"
+        },
+        {
+          "const": "amd",
+          "description": "AMD, and Hygon, whose processors are based on AMD's.",
+          "type": "string"
+        }
+      ]
+    },
+    "DiskFormat": {
+      "description": "The image format of a disk.",
+      "oneOf": [
+        {
+          "const": "raw",
+          "description": "The content of the disk, byte for byte.",
+          "type": "string"
+        },
+        {
+          "const": "qcow2",
+          "description": "The format of QEMU, in version 2 or 3.",
+          "type": "string"
+        },
+        {
+          "const": "vhd",
+          "description": "The format of Virtual PC, older versions of Hyper-V, and Azure.",
+          "type": "string"
+        },
+        {
+          "const": "vhdx",
+          "description": "The format of Hyper-V.",
+          "type": "string"
+        },
+        {
+          "const": "vmdk",
+          "description": "The format of `VMware`.",
+          "type": "string"
+        }
+      ]
+    },
+    "DiskServerSpec": {
+      "additionalProperties": false,
+      "description": "An image that a disk server fetches on demand.",
+      "properties": {
+        "image": {
+          "description": "The name of the image. Only the server interprets it.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "on_timeout": {
+          "$ref": "#/$defs/OnDiskTimeout",
+          "default": "fail",
+          "description": "The action if a read exceeds the timeout."
+        },
+        "timeout_ms": {
+          "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the connection at the start of the VM. The default is 60000.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "type": "object"
+    },
+    "DiskSpec": {
+      "additionalProperties": false,
+      "description": "A disk.",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/DiskFormat",
+          "default": "raw",
+          "description": "The image format. Kiln never guesses the format from the contents. The guest cannot write to\nan image that is not `raw`, so the disk requires an overlay or `read_only`."
+        },
+        "id": {
+          "description": "The ID of the disk. The default is `disk0` for the first disk.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layers": {
+          "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "overlay": {
+          "description": "The path of a file that receives all writes of the guest, while the disk remains unmodified.\nVMs with separate overlays can share a disk. A missing or empty file is a new overlay.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The path of the image or block device. With `server`, the path of the Unix socket of the\ndisk server.",
+          "type": "string"
+        },
+        "queues": {
+          "description": "The number of queues for requests. With several queues, the vCPUs of the guest send requests\nin parallel, and the threads of `io.workers` serve them. Linux uses at most one for each\nvCPU. All queues share the rate limits.",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rate limit of the disk. A flush counts as one operation without bytes."
+        },
+        "rate_limit_group": {
+          "description": "The name of the entry of `rate_limits` that the disk shares with other devices. That limit\napplies in addition to `rate_limit`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read_only": {
+          "default": false,
+          "description": "Whether the disk is read-only for the guest.",
+          "type": "boolean"
+        },
+        "referenced_files": {
+          "description": "All further files of an image that is not `raw`, such as the backing files of a `qcow2`\nimage. Kiln opens no file that only the image names. A name in the image selects the file in\nthis list with the same file name, in any directory.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "server": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskServerSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The settings of a disk server, a program that fetches the image on demand while the guest\nruns. The guest cannot write to the image, so the disk requires an overlay or `read_only`."
+        },
+        "size": {
+          "description": "The minimum size of a disk with an overlay, which can be larger than its image. The part\nbeyond the end of the image initially contains zeros. The default is the size of the image.\nIf the overlay already has a larger disk, for example after a resize, that size applies.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "temporary_overlay": {
+          "description": "The directory for an unnamed overlay that is discarded with the VM, in place of `overlay`.\nFlushes are free, because the data does not outlive the VM.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "HostDeviceSpec": {
+      "additionalProperties": false,
+      "description": "A PCI device of the host that the guest uses with its own driver, such as an NVMe disk, a\nnetwork card or a virtual function of one. The device must be bound to `vfio-pci`, and belongs\nto the VM as long as the VM exists.",
+      "properties": {
+        "address": {
+          "description": "The PCI address on the host, such as `0000:01:00.0`. `lspci -D` lists the addresses.",
+          "pattern": "^([0-9A-Fa-f]{4,8}:)?[0-9A-Fa-f]{2}:[01][0-9A-Fa-f]\\.[0-7]$",
+          "type": "string"
+        },
+        "id": {
+          "description": "The ID of the device. The default is `host0` for the first device.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "type": "object"
+    },
+    "HugePages": {
+      "description": "The pages of the host that contain guest memory.",
+      "oneOf": [
+        {
+          "const": "transparent",
+          "description": "Huge pages of 2 MiB if the host has free ones, and otherwise pages of 4 KiB.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Pages of 4 KiB. An idle guest needs less memory of the host, but every guest is slower.",
+          "type": "string"
+        },
+        {
+          "const": "reserved-2MiB",
+          "description": "Pages of 2 MiB that the administrator has reserved (`vm.nr_hugepages`). The host sets all\nmemory of the VM aside until the VM is removed.",
+          "type": "string"
+        },
+        {
+          "const": "reserved-1GiB",
+          "description": "Like `reserved-2MiB`, with pages of 1 GiB.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoSpec": {
+      "additionalProperties": false,
+      "description": "Settings of the I/O threads.",
+      "properties": {
+        "workers": {
+          "default": 1,
+          "description": "The number of threads that serve device queues.",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "LifecycleSpec": {
+      "additionalProperties": false,
+      "description": "Reactions to lifecycle events of a VM.",
+      "properties": {
+        "forkable": {
+          "default": false,
+          "description": "Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more\nsystem calls, which a compromised process could also use.",
+          "type": "boolean"
+        },
+        "hotplug": {
+          "default": false,
+          "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then has\n31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+          "type": "boolean"
+        },
+        "on_panic": {
+          "$ref": "#/$defs/OnPanic",
+          "default": "continue",
+          "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for\nthe pvpanic device."
+        },
+        "on_reboot": {
+          "$ref": "#/$defs/OnReboot",
+          "default": "stop",
+          "description": "The reaction to a reboot of the guest."
+        },
+        "on_stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the process does after the VM has stopped. The default is `exit` for `kiln run` and\n`stay` otherwise."
+        },
+        "panic_dump": {
+          "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as\n`crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic,\nand always contains the dump of the last one. The dump contains all secrets in the memory of\nthe guest.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shutdown_timeout_ms": {
+          "default": 10000,
+          "description": "Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM\nreceives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "MemorySpec": {
+      "additionalProperties": false,
+      "description": "The memory of a VM.",
+      "properties": {
+        "huge_pages": {
+          "$ref": "#/$defs/HugePages",
+          "description": "The pages of the host that contain the memory."
+        },
+        "max": {
+          "description": "The maximum size while the VM runs. By default, the size is fixed. The difference from\n`size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger\none, such as 8MiB for 4GiB. The guest needs a virtio-mem driver.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "prefault": {
+          "description": "Whether the host allocates all memory before the guest starts. By default, it allocates each\npage at the first use. A restore then reads all memory before the guest runs.",
+          "type": "boolean"
+        },
+        "size": {
+          "default": "512MiB",
+          "description": "The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM\nruns, but not to less than the size at boot.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "track_changes": {
+          "default": false,
+          "description": "Whether to track changes to memory from the first snapshot or restore on, so that later\nsnapshots can be incremental. Tracking makes the guest slower.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "NetworkBackend": {
+      "description": "The host side of a network card.",
+      "oneOf": [
+        {
+          "const": "tap",
+          "description": "An existing tap device.",
+          "type": "string"
+        },
+        {
+          "const": "automatic",
+          "description": "A network that Kiln creates, and removes with the VM. The guest can reach whatever the host\ncan, but no other VM in such a network. Only the host can reach the guest.",
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest.",
+          "type": "string"
+        }
+      ]
+    },
+    "NetworkSpec": {
+      "additionalProperties": false,
+      "description": "A network card.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/NetworkBackend",
+          "default": "tap",
+          "description": "The host side of the card."
+        },
+        "id": {
+          "description": "The ID of the card. The default is `net0` for the first card.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mac": {
+          "description": "The MAC address of the card. The default is a generated address.",
+          "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+          "type": "string"
+        },
+        "ports": {
+          "description": "The ports of the host that forward to the guest, if the backend is `user`. `8080:80`\nforwards port 8080 of the host's loopback address to port 80 of the guest. `0.0.0.0:8080:80`\naccepts connections on every IPv4 address of the host, and `udp:5353:53` forwards UDP. Not\navailable together with `socket`, because the program at the socket publishes the ports.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "queues": {
+          "description": "The number of queue pairs, each with a queue for either direction. With several pairs, the\nvCPUs of the guest send and receive in parallel, and the threads of `io.workers` serve them.\nLinux uses at most one for each vCPU. Not available for the backend `user`, and a device of\nthe backend `tap` must have the flag `multi_queue`. All pairs share the rate limits.",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rate_limit_group": {
+          "description": "The name of the entry of `rate_limits` that the card shares with other devices, for both\ndirections together. That limit applies in addition to those of the card.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reach": {
+          "description": "The destinations that the guest may reach. Not available for the backend `tap`. An empty\nlist allows none, and without a list the guest can reach everything. `internet` allows all\naddresses outside private networks, `dns` the name server that Kiln gives to the guest,\nwhich `internet` includes. `github.com` and `*.github.com` allow the public addresses of a\ndomain name and of its subdomains, and looking them up. Any other entry is an address or a\nnetwork, such as `10.0.0.0/8`. A protocol and ports can restrict an entry, as in\n`tcp:10.0.0.5:5432`. The guest can always answer the host. The list can be changed while the\nVM runs.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "receive_rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rate limit for frames to the guest. The host drops frames if too many are waiting."
+        },
+        "send_rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rate limit for frames from the guest. Frames over the limit wait in the guest's queue."
+        },
+        "socket": {
+          "description": "The Unix socket of a running `passt` or of another program with the same protocol, if the\nbackend is `user`. Kiln connects to it once for each start of the VM. The default is a new\n`passt` process, which Kiln starts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tap": {
+          "description": "The name of the tap device, if the backend is `tap`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vhost": {
+          "default": false,
+          "description": "Whether the host kernel serves the queues, with vhost-net. Round trips then take less time,\nand the guest sends faster over TCP, but transfers fewer small packets per second.\nRequires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for\nthe card, `metadata` or `memory.max`.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "OnDiskTimeout": {
+      "description": "The action if a read exceeds the timeout of a disk server.",
+      "oneOf": [
+        {
+          "const": "fail",
+          "description": "The read fails with an I/O error. Many file systems become read-only in this case.",
+          "type": "string"
+        },
+        {
+          "const": "stop",
+          "description": "The VM stops. The guest never sees an error.",
+          "type": "string"
+        }
+      ]
+    },
+    "OnPanic": {
+      "description": "The reaction to a panic of the guest kernel.",
+      "oneOf": [
+        {
+          "const": "continue",
+          "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of a\nhalted guest keeps running.",
+          "type": "string"
+        },
+        {
+          "const": "stop",
+          "description": "The VM stops at once.",
+          "type": "string"
+        }
+      ]
+    },
+    "OnReboot": {
+      "description": "The reaction to a reboot of the guest.",
+      "oneOf": [
+        {
+          "const": "stop",
+          "description": "The VM stops. By default, a kernel panic also causes a reboot.",
+          "type": "string"
+        },
+        {
+          "const": "restart",
+          "description": "The VM continues to run, and the guest boots again.",
+          "type": "string"
+        }
+      ]
+    },
+    "OnStop": {
+      "description": "What the process of a VM does after the VM has stopped, for any reason.",
+      "oneOf": [
+        {
+          "const": "exit",
+          "description": "The process exits. Its exit code and last message give the reason.",
+          "type": "string"
+        },
+        {
+          "const": "stay",
+          "description": "The process continues to serve the API, which gives the reason, until the VM is deleted.",
+          "type": "string"
+        }
+      ]
+    },
+    "PmemSpec": {
+      "additionalProperties": false,
+      "description": "An image file or block device that the guest accesses as persistent memory, without a copy in\nits own page cache if it mounts the file system with `dax`.",
+      "properties": {
+        "id": {
+          "description": "The ID of the device. The default is `pmem0` for the first device.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The path of the raw image or block device. If it is writable, its size must be a multiple of\n2 MiB.",
+          "type": "string"
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rate limit for syncs of the image: only `operations` and `operations_burst`. Reads and\nwrites cannot be limited, because the guest accesses the memory directly."
+        },
+        "read_only": {
+          "default": false,
+          "description": "Whether the guest can only read. Any number of VMs can then use the same image, and share\nits pages in the memory of the host. A writable image belongs to one VM.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "RateLimitSpec": {
+      "additionalProperties": false,
+      "description": "A rate limit for a device or a group of devices. Requests over the limit wait.",
+      "properties": {
+        "bandwidth": {
+          "description": "The number of bytes per second. The default is unlimited.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "bandwidth_burst": {
+          "description": "The number of bytes allowed at once after a period below the limit. The default is the\namount for 100 ms.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "operations": {
+          "description": "The number of disk requests or network frames per second, of any size. The default is\nunlimited.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "operations_burst": {
+          "description": "The number of operations allowed at once after a period below the limit. The default is the\namount for 100 ms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SerialOutput": {
+      "description": "The destination of a serial port's output.",
+      "oneOf": [
+        {
+          "const": "terminal",
+          "description": "The standard output of Kiln. Its standard input is the input of the serial port.",
+          "type": "string"
+        },
+        {
+          "const": "file",
+          "description": "A file.",
+          "type": "string"
+        },
+        {
+          "const": "fifo",
+          "description": "A FIFO, which is created if it does not exist. The guest never waits for a reader: the\noldest unread output is dropped.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No destination.",
+          "type": "string"
+        }
+      ]
+    },
+    "SerialSpec": {
+      "additionalProperties": false,
+      "description": "The serial port of a VM.",
+      "properties": {
+        "keep": {
+          "description": "How much of the newest output a file keeps. The default is all output, except for the log of\na background VM, which keeps 4 MiB.",
+          "pattern": "^[0-9]+ ?([KMGT]i)?B$",
+          "type": "string"
+        },
+        "output": {
+          "$ref": "#/$defs/SerialOutput",
+          "default": "terminal",
+          "description": "The destination of the guest's output."
+        },
+        "path": {
+          "description": "The path of the file or FIFO, if `output` is `file` or `fifo`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rate_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RateLimitSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rate limit of the guest's output, of which only `bandwidth` applies. The guest never\nwaits: the oldest output over the limit is dropped."
+        }
+      },
+      "type": "object"
+    },
+    "ShareSpec": {
+      "additionalProperties": false,
+      "description": "A host directory that the guest can mount over virtio-fs.",
+      "properties": {
+        "extended_attributes": {
+          "default": false,
+          "description": "Whether the guest can use extended attributes, for example for file capabilities or an\noverlay file system. The guest then sends more requests, which makes writes to many small\nfiles slower.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "The directory on the host. Forks and restored VMs share the same directory, not a copy.",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "description": "Whether the guest can only read the files.",
+          "type": "boolean"
+        },
+        "tag": {
+          "description": "The name by which the guest mounts the directory, as in `mount -t virtiofs share0 /mnt`: at\nmost 36 letters, digits, `-`, `_` and `.`. The default is `share0` for the first share.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "VhostUserSpec": {
+      "additionalProperties": false,
+      "description": "A virtio device that another process implements, the back end. Kiln connects to it over the\nvhost-user protocol. The back end has access to the whole memory of the guest.",
+      "properties": {
+        "id": {
+          "description": "The ID of the device. The default is `vhost0` for the first device.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mac": {
+          "description": "The MAC address of a device of the type `network`. The default is a generated address.",
+          "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+          "type": "string"
+        },
+        "queue_size": {
+          "description": "The maximum number of descriptors in each queue: a power of two from 16 to 1024.",
+          "format": "uint32",
+          "maximum": 1024,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "queues": {
+          "description": "The number of queues, including those that are not for requests. The default is the minimum\nfor the type. Only `block`, `file-system` and `scsi` support more.",
+          "format": "uint32",
+          "maximum": 64,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "socket": {
+          "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created, and can be restarted while the VM runs.",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/VhostUserType",
+          "description": "The device type."
+        }
+      },
+      "required": [
+        "type",
+        "socket"
+      ],
+      "type": "object"
+    },
+    "VhostUserType": {
+      "description": "The type of a virtio device that another process implements.",
+      "oneOf": [
+        {
+          "const": "block",
+          "description": "A disk, such as one of SPDK or `qemu-storage-daemon`.",
+          "type": "string"
+        },
+        {
+          "const": "network",
+          "description": "A network card, such as one of `passt`, DPDK or Open vSwitch.",
+          "type": "string"
+        },
+        {
+          "const": "file-system",
+          "description": "A file system, such as one of `virtiofsd`.",
+          "type": "string"
+        },
+        {
+          "const": "scsi",
+          "description": "A SCSI host bus adapter.",
+          "type": "string"
+        },
+        {
+          "const": "entropy",
+          "description": "An entropy source.",
+          "type": "string"
+        },
+        {
+          "const": "console",
+          "description": "A console.",
+          "type": "string"
+        },
+        {
+          "const": "sound",
+          "description": "A sound card.",
+          "type": "string"
+        },
+        {
+          "const": "i2c",
+          "description": "An I2C adapter.",
+          "type": "string"
+        },
+        {
+          "const": "gpio",
+          "description": "A GPIO controller.",
+          "type": "string"
+        }
+      ]
+    },
+    "VsockSpec": {
+      "additionalProperties": false,
+      "description": "A vsock device, for connections between the guest and programs on the host.",
+      "properties": {
+        "cid": {
+          "default": 3,
+          "description": "The CID of the guest.",
+          "format": "uint32",
+          "maximum": 4294967294,
+          "minimum": 3,
+          "type": "integer"
+        },
+        "host_ports": {
+          "additionalProperties": false,
+          "description": "The host sockets that the guest can connect to, keyed by port.",
+          "patternProperties": {
+            "^\\d+$": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "socket": {
+          "description": "The path of the Unix socket for connections to the guest, which Kiln creates.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The description of a virtual machine.",
+  "properties": {
+    "balloon": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BalloonSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The balloon, through which the guest returns memory to the host. Without it, the guest\nreturns none."
+    },
+    "boot": {
+      "additionalProperties": false,
+      "default": {},
+      "description": "The boot images and the kernel command line.",
+      "properties": {
+        "arguments": {
+          "description": "The kernel command line. By default, Kiln generates it from the devices of the VM.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extra_arguments": {
+          "description": "Arguments that are appended to the kernel command line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firmware": {
+          "description": "UEFI firmware to start instead of a kernel: `CLOUDHV.fd` of EDK2, or\n`rust-hypervisor-firmware`. It starts the boot loader of the first bootable disk, which\nselects the kernel and its arguments. Only for x86-64.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "initramfs": {
+          "description": "The initial RAM filesystem.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kernel": {
+          "description": "The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the\nformat `Image`, which can be compressed. Required without `firmware`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "cpu": {
+      "$ref": "#/$defs/CpuSpec",
+      "default": {
+        "count": 1,
+        "hyper_v": false,
+        "nested_virtualization": false,
+        "performance_counters": false
+      },
+      "description": "The vCPUs."
+    },
+    "disks": {
+      "default": [],
+      "description": "The disks. The first is `/dev/vda` in Linux.",
+      "items": {
+        "$ref": "#/$defs/DiskSpec"
+      },
+      "type": "array"
+    },
+    "host_devices": {
+      "description": "The PCI devices of the host that the guest uses with its own drivers.",
+      "items": {
+        "$ref": "#/$defs/HostDeviceSpec"
+      },
+      "type": "array"
+    },
+    "io": {
+      "$ref": "#/$defs/IoSpec",
+      "default": {
+        "workers": 1
+      },
+      "description": "The I/O threads."
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/LifecycleSpec",
+      "default": {
+        "forkable": false,
+        "hotplug": false,
+        "on_panic": "continue",
+        "on_reboot": "stop",
+        "shutdown_timeout_ms": 10000
+      },
+      "description": "The reactions to lifecycle events of the VM."
+    },
+    "memory": {
+      "$ref": "#/$defs/MemorySpec",
+      "default": {
+        "size": "512MiB",
+        "track_changes": false
+      },
+      "description": "The memory."
+    },
+    "metadata": {
+      "additionalProperties": true,
+      "description": "The document that the guest can read over HTTP at 169.254.169.254: any JSON object of at\nmost 64 KiB. It can be empty, and be set while the VM runs. Without this, Kiln serves\nnothing at that address.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "The name of the VM: at most 63 letters, digits, `-`, `_` and `.`. The default is a generated\nname.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "networks": {
+      "default": [],
+      "description": "The network cards.",
+      "items": {
+        "$ref": "#/$defs/NetworkSpec"
+      },
+      "type": "array"
+    },
+    "pmem": {
+      "description": "The images that the guest accesses as persistent memory, over virtio-pmem.",
+      "items": {
+        "$ref": "#/$defs/PmemSpec"
+      },
+      "type": "array"
+    },
+    "rate_limits": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RateLimitSpec"
+      },
+      "description": "Shared rate limits, keyed by the name that devices give in `rate_limit_group`.",
+      "type": "object"
+    },
+    "serial": {
+      "$ref": "#/$defs/SerialSpec",
+      "default": {
+        "output": "terminal"
+      },
+      "description": "The serial port, which is the console."
+    },
+    "shares": {
+      "description": "The shared host directories, which the guest mounts over virtio-fs.",
+      "items": {
+        "$ref": "#/$defs/ShareSpec"
+      },
+      "type": "array"
+    },
+    "vhost_user": {
+      "description": "The virtio devices that other processes implement, over the vhost-user protocol.",
+      "items": {
+        "$ref": "#/$defs/VhostUserSpec"
+      },
+      "type": "array"
+    },
+    "vsock": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VsockSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The vsock device, for connections between the guest and programs on the host."
+    }
+  },
+  "title": "VmSpec",
+  "type": "object"
+}

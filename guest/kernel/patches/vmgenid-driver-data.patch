@@ -1,0 +1,42 @@
+Safe order of the initialisation in the vmgenid driver
+
+This is commit 9f8139c6145c ("virt: vmgenid: set driver_data before registering
+notification handlers") for Linux 6.18. An interrupt between the registration of
+the handler and the assignment of driver_data crashes the kernel.
+
+--- a/drivers/virt/vmgenid.c
++++ b/drivers/virt/vmgenid.c
+@@ -82,6 +82,8 @@
+ 	}
+ 	setup_vmgenid_state(state, virt_addr);
+ 
++	dev->driver_data = state;
++
+ 	status = acpi_install_notify_handler(device->handle, ACPI_DEVICE_NOTIFY,
+ 					     vmgenid_acpi_handler, dev);
+ 	if (ACPI_FAILURE(status)) {
+@@ -89,7 +91,6 @@
+ 		goto out;
+ 	}
+ 
+-	dev->driver_data = state;
+ out:
+ 	ACPI_FREE(parsed.pointer);
+ 	return ret;
+@@ -119,6 +120,8 @@
+ 
+ 	setup_vmgenid_state(state, virt_addr);
+ 
++	pdev->dev.driver_data = state;
++
+ 	ret = platform_get_irq(pdev, 0);
+ 	if (ret < 0)
+ 		return ret;
+@@ -128,7 +131,6 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	pdev->dev.driver_data = state;
+ 	return 0;
+ }
+ 

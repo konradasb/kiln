@@ -1,0 +1,287 @@
+//! The error codes and the fixes for machine errors. They are defined here, because the libraries
+//! do not depend on the user interface.
+
+use std::io::ErrorKind;
+
+use kiln_block::{ConversionError, DiskError, OverlayError, ServerError};
+use kiln_boot::BootError;
+use kiln_error_codes::ErrorCode;
+use kiln_hypervisor::HypervisorError;
+use kiln_identity::IdentityError;
+use kiln_image::ImageError;
+use kiln_interrupts::InterruptError;
+use kiln_memory::MemoryError;
+use kiln_user_network::UserNetworkError;
+use kiln_vhost_user::BackEndError;
+use kiln_virtio::TransportError;
+
+use super::MachineError;
+use super::pmem_files::PmemError;
+use crate::VcpuThreadError;
+
+impl MachineError {
+    /// Returns the error code.
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Spec(error) => error.code(),
+            Self::Hypervisor(HypervisorError::CounterFrequency { .. })
+            | Self::WrongState { .. }
+            | Self::DiskChanged { .. }
+            | Self::NetworkChanged { .. }
+            | Self::BackEndChanged { .. }
+            | Self::PmemChanged { .. }
+            | Self::Transport(TransportError::WrongState)
+            | Self::Interrupts(InterruptError::WrongState)
+            | Self::Vcpus(VcpuThreadError::Restore { .. }) => ErrorCode::StateNotRestorable,
+            Self::Hypervisor(error) | Self::Identity(IdentityError::Hypervisor(error)) => {
+                of_hypervisor(error)
+            }
+            Self::UnfitProcessor(_) => ErrorCode::StateNotRestorable,
+            Self::CpuProfile(_) => ErrorCode::CpuProfileNotMet,
+            #[cfg(target_arch = "x86_64")]
+            Self::NoNestedVirtualization => ErrorCode::NestedVirtualizationNotOffered,
+            #[cfg(target_arch = "aarch64")]
+            Self::NotOnAarch64 { .. } => ErrorCode::InvalidValue,
+            #[cfg(target_arch = "aarch64")]
+            Self::InterruptController(_) => ErrorCode::StateNotRestorable,
+            Self::OpenBootFile { .. } | Self::BootFilesGone => ErrorCode::KernelNotRead,
+            Self::Memory(MemoryError::Lost { cause }) if is_of_server(cause) => {
+                ErrorCode::MemoryNotServed
+            }
+            Self::Memory(MemoryError::Lost { cause }) if is_of_image(cause) => ErrorCode::ImageLost,
+            Self::Memory(MemoryError::Lost { .. }) => ErrorCode::SnapshotNotRead,
+            Self::Boot(error) => of_boot(error),
+            Self::Acpi(_) => ErrorCode::GuestMemoryTooSmall,
+            #[cfg(target_arch = "aarch64")]
+            Self::Efi(_) => ErrorCode::GuestMemoryTooSmall,
+            Self::Disk { source, .. } | Self::Overlay { source, .. } => of_disk(source),
+            Self::Network { source, .. } => source.code(),
+            Self::Vhost { .. } => ErrorCode::VhostNotOffered,
+            Self::HostDevice(error) => error.code(),
+            Self::BackEnd { .. } => ErrorCode::BackEndNotUsable,
+            Self::Pmem { source, .. } => match source {
+                PmemError::Image(error) => of_image(error),
+                PmemError::PartialUnit { .. } => ErrorCode::ImageSizeNotSupported,
+                PmemError::Map(_) => ErrorCode::HostExhausted,
+            },
+            Self::HostNetwork { .. } => ErrorCode::NetworkNotMade,
+            Self::UserNetwork { .. } => ErrorCode::UserNetworkNotMade,
+            Self::Share { .. } => ErrorCode::ShareNotServed,
+            Self::Vsock(_) | Self::VsockDescriptor { .. } => ErrorCode::VsockSocketNotMade,
+            Self::OpenConsole { .. } => ErrorCode::ConsoleNotOpened,
+            Self::OpenPanicDump { .. } => ErrorCode::PanicDumpNotOpened,
+            Self::OwnerUnknown => ErrorCode::MigrationOutcomeUnknown,
+            Self::Memory(_)
+            | Self::Identity(IdentityError::Memory(_))
+            | Self::Exhausted { .. }
+            | Self::Vcpus(VcpuThreadError::Start { .. }) => ErrorCode::HostExhausted,
+            Self::TooManyDevices { .. } | Self::GuestCid(_) => ErrorCode::InvalidValue,
+            Self::Vcpus(
+                VcpuThreadError::Interrupt { source, .. }
+                | VcpuThreadError::Reset { source, .. }
+                | VcpuThreadError::Withhold { source, .. }
+                | VcpuThreadError::Save { source, .. }
+                | VcpuThreadError::Debug { source, .. },
+            )
+            | Self::VcpuFailed { source, .. } => of_hypervisor(source),
+            Self::GuestShutDown { .. } => ErrorCode::GuestShutDown,
+            Self::GuestPanicked => ErrorCode::GuestPanicked,
+            Self::NotHotpluggable => ErrorCode::NotHotpluggable,
+            Self::DeviceStuck { .. } => ErrorCode::DeviceStuck,
+            Self::Vcpus(_)
+            | Self::Transport(_)
+            | Self::Identity(_)
+            | Self::Interrupts(_)
+            | Self::Bus(_)
+            | Self::Pci(_) => ErrorCode::Internal,
+        }
+    }
+
+    /// Returns the fix, if the text of the error does not contain it.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        match self {
+            Self::Spec(error) => error.fix(),
+            Self::DiskChanged { .. } | Self::PmemChanged { .. } => Some(
+                "use the image in its state at the time of the snapshot, because the guest depends \
+                 on its contents"
+                    .to_owned(),
+            ),
+            Self::Disk {
+                source: DiskError::Server(ServerError::Connect { .. }),
+                ..
+            } => Some("start the disk server before the VM".to_owned()),
+            Self::Disk {
+                source: DiskError::Server(_),
+                ..
+            } => Some("check the log of the disk server".to_owned()),
+            Self::Overlay {
+                source: DiskError::Overlay(OverlayError::Frozen),
+                ..
+            } => Some(
+                "add the file to the `layers` of the disk, and specify a new `overlay`".to_owned(),
+            ),
+            Self::Overlay {
+                source: DiskError::Overlay(OverlayError::TooManyLayers),
+                ..
+            } => Some(
+                "merge the layers with `kiln disk merge --vm NAME --output FILE`, which also works \
+                 while the VM is running"
+                    .to_owned(),
+            ),
+            Self::Overlay {
+                source: DiskError::OverlayNotNew,
+                ..
+            } => Some(
+                "specify another `overlay` or a `temporary_overlay` for the disk in `overrides`"
+                    .to_owned(),
+            ),
+            Self::Hypervisor(HypervisorError::CounterFrequency { .. }) => Some(
+                "restore the VM on a host with the same counter frequency, or on an x86-64 host with \
+                 TSC scaling"
+                    .to_owned(),
+            ),
+            Self::UnfitProcessor(_) => Some(
+                "restore the VM on a host with the same CPU model and kernel, or create new VMs with \
+                 a CPU profile that all hosts support (`kiln cpu --help`)"
+                    .to_owned(),
+            ),
+            Self::CpuProfile(_) => Some(
+                "`kiln cpu profile` prints the profile of this host, and `kiln cpu common` creates \
+                 a profile for several hosts"
+                    .to_owned(),
+            ),
+            Self::UserNetwork {
+                source: UserNetworkError::NotInstalled,
+                ..
+            } => Some("install the package `passt` of the distribution".to_owned()),
+            Self::NetworkChanged { .. } => {
+                Some("set the same MTU for the tap device with `ip link set mtu`".to_owned())
+            }
+            Self::BackEndChanged { .. } => Some(
+                "start the back end with the same device and the same options as for the saved VM"
+                    .to_owned(),
+            ),
+            Self::HostDevice(error) => error.fix(),
+            Self::BackEnd {
+                source: BackEndError::Connect(_),
+                ..
+            } => Some("start the back end before the VM".to_owned()),
+            Self::Memory(MemoryError::Lost { cause }) if is_of_server(cause) => Some(
+                "check the log of the memory server, and restore the VM again".to_owned(),
+            ),
+            Self::Pmem {
+                path,
+                source: PmemError::PartialUnit { .. },
+                ..
+            } => Some(format!(
+                "extend the image with `truncate --size %2M {}`, or set `read_only`",
+                path.display()
+            )),
+            Self::Memory(MemoryError::Lost { cause }) if is_of_image(cause) => {
+                Some("do not truncate an image while a VM uses it".to_owned())
+            }
+            Self::Memory(MemoryError::Lost { .. }) => Some(
+                "do not change the files of a snapshot while a VM uses them, or restore the VM \
+                 with `--load eager`"
+                    .to_owned(),
+            ),
+            Self::Memory(error) => error.fix(),
+            _ => None,
+        }
+    }
+}
+
+/// Returns whether the memory was lost because of a memory server.
+fn is_of_server(cause: &MemoryError) -> bool {
+    matches!(cause, MemoryError::NotSupplied { .. })
+}
+
+/// Returns whether the lost memory was the image of a pmem device.
+fn is_of_image(cause: &MemoryError) -> bool {
+    matches!(cause, MemoryError::AttachedFileLost)
+}
+
+/// Returns the code of a hypervisor error.
+fn of_hypervisor(error: &HypervisorError) -> ErrorCode {
+    match error {
+        HypervisorError::Open { source } if source.kind() == ErrorKind::PermissionDenied => {
+            ErrorCode::KvmNotAllowed
+        }
+        HypervisorError::Open { .. } => ErrorCode::NoKvm,
+        HypervisorError::MissingCapability { .. } => ErrorCode::KvmTooOld,
+        HypervisorError::PageSize { .. } => ErrorCode::HostPageSize,
+        HypervisorError::Refused { .. } | HypervisorError::MemoryFault { .. } => {
+            ErrorCode::HostExhausted
+        }
+        HypervisorError::EntryRefused { .. } | HypervisorError::NotEmulated { .. } => {
+            ErrorCode::GuestStuck
+        }
+        _ => ErrorCode::Internal,
+    }
+}
+
+/// Returns the code of a boot error.
+fn of_boot(error: &BootError) -> ErrorCode {
+    match error {
+        BootError::ReadKernel { .. } | BootError::ReadInitramfs { .. } | BootError::Load { .. } => {
+            ErrorCode::KernelNotRead
+        }
+        BootError::UnknownFormat
+        | BootError::UnknownFirmwareFormat
+        | BootError::InvalidKernel { .. }
+        | BootError::UnsupportedKernel { .. }
+        | BootError::UnsupportedCompression { .. } => ErrorCode::KernelNotSupported,
+        BootError::ArgumentsTooLong { .. } | BootError::ZeroInArguments => {
+            ErrorCode::InvalidKernelArguments
+        }
+        BootError::InitramfsTooLarge { .. } | BootError::Memory { .. } => {
+            ErrorCode::GuestMemoryTooSmall
+        }
+        _ => ErrorCode::Internal,
+    }
+}
+
+/// Returns the code of an image error.
+fn of_image(error: &ImageError) -> ErrorCode {
+    match error {
+        ImageError::WrongFileType => ErrorCode::NotADisk,
+        ImageError::InUse => ErrorCode::DiskInUse,
+        ImageError::Empty => ErrorCode::DiskEmpty,
+        _ => ErrorCode::DiskNotOpened,
+    }
+}
+
+/// Returns the code of a disk error.
+pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
+    match error {
+        DiskError::Image(error) => of_image(error),
+        DiskError::Overlay(OverlayError::Access(_)) => ErrorCode::DiskNotOpened,
+        DiskError::Layer { source, .. } => of_disk(source),
+        DiskError::Server(_) => ErrorCode::DiskNotServed,
+        DiskError::Format(_) | DiskError::Conversion(ConversionError::Block(_)) => {
+            ErrorCode::ImageNotUsable
+        }
+        DiskError::ReferencedFile { source, .. } => of_image(source),
+        DiskError::ServerThread(_) => ErrorCode::HostExhausted,
+        DiskError::Overlay(OverlayError::Freezing) => ErrorCode::DiskInUse,
+        DiskError::Overlay(OverlayError::Shrinking | OverlayError::NoRoom { .. }) => {
+            ErrorCode::DiskSizeNotPossible
+        }
+        DiskError::OverlayNotAFile
+        | DiskError::OverlayNotNew
+        | DiskError::NotANewOverlay
+        | DiskError::NotAPassedOverlay
+        | DiskError::NotAPassedLayer
+        | DiskError::Overlay(_) => ErrorCode::OverlayNotUsable,
+        DiskError::NotShareable => ErrorCode::DeviceNotForkable,
+        DiskError::KeptOnTemporary | DiskError::MergedLayerCount { .. } => ErrorCode::InvalidValue,
+        DiskError::IoUring(_) => ErrorCode::NoIoUring,
+        DiskError::NotWholeSectors(_)
+        | DiskError::LargerImage { .. }
+        | DiskError::OtherSize { .. }
+        | DiskError::Grow(_) => ErrorCode::DiskSizeNotPossible,
+        _ => ErrorCode::DiskNotOpened,
+    }
+}

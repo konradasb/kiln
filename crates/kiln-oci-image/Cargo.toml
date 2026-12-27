@@ -1,0 +1,33 @@
+[package]
+name = "kiln-oci-image"
+description = "Conversion of OCI container images to ext4 filesystems"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A checker for disks and a writer of archives, for tests.
+verification = []
+
+[dependencies]
+crc32fast.workspace = true
+kiln-units.workspace = true
+miniz_oxide = { workspace = true, features = ["with-alloc"] }
+ruzstd = { workspace = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

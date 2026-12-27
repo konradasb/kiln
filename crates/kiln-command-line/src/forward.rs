@@ -1,0 +1,191 @@
+//! `kiln forward`: TCP ports of this host that lead to servers in a guest.
+
+mod forwarded_client;
+
+use std::io::{ErrorKind, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use clap::Args;
+use kiln_error_codes::ErrorCode;
+use kiln_sdk::{AgentError, GuestAgent};
+use rustix::event::{PollFd, PollFlags};
+
+use crate::Error;
+use crate::diagnostics::tell;
+use crate::failure::{Failure, host_failure};
+use crate::named_vm::NamedVm;
+use crate::signals::{EndSignals, wait};
+
+/// The interval between two checks whether the VM has stopped.
+const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The maximum number of simultaneous connections. The guest agent has the same limit.
+const MAX_CONNECTIONS: usize = 256;
+
+/// The arguments of `kiln forward`.
+#[derive(Debug, Args)]
+#[command(after_help = "\
+Examples:
+  kiln forward web 8080                        # localhost:8080 leads to port 8080 of the guest
+  kiln forward web 8080:80 5432                # several ports
+  kiln forward web 0:80                        # a free port of the host
+  kiln forward https://10.0.0.2:7443 8080:80   # a remote VM, exposed by `kiln expose`
+
+The command prints each address, and runs until the VM stops or Ctrl-C. It listens only on 127.0.0.1.
+
+The guest needs no network card. It must run `kiln-agent`, and the VM needs a vsock device
+(`--vsock cid=3`). The servers can listen on the loopback address of the guest, whose interface `lo`
+must be up.")]
+pub(crate) struct Forward {
+    /// Time to wait for the guest agent, and in each connection for the server, in seconds.
+    #[arg(long, value_name = "SECONDS", default_value_t = 10)]
+    wait: u32,
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    #[arg(value_name = "VM")]
+    name: String,
+    /// Port of this host and port of the guest. The default for the host is the same port.
+    #[arg(value_name = "[HOST_PORT:]GUEST_PORT", required = true, value_parser = parse_ports)]
+    ports: Vec<ForwardedPort>,
+}
+
+/// A port of this host, and the port of the guest to which it leads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ForwardedPort {
+    /// The port of this host, or 0 for a free one.
+    host: u16,
+    /// The port of the guest.
+    guest: u16,
+}
+
+/// Parses `8080` or `8080:80`.
+fn parse_ports(text: &str) -> Result<ForwardedPort, String> {
+    let parse = |port: &str| port.parse::<u16>().ok();
+    let ports = match text.split_once(':') {
+        Some((host, guest)) => parse(host).zip(parse(guest)),
+        None => parse(text).map(|port| (port, port)),
+    };
+    match ports {
+        Some((host, guest)) if guest != 0 => Ok(ForwardedPort { host, guest }),
+        _ => Err("expected `PORT` or `HOST_PORT:GUEST_PORT`, such as `8080:80`".to_owned()),
+    }
+}
+
+impl Forward {
+    /// Forwards connections until the VM stops or a signal arrives.
+    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+        let vm = NamedVm::find(&self.name)?;
+        let agent = vm.agent(Duration::from_secs(self.wait.into()))?;
+        // Port 0 is never open, so this only finds out whether the agent supports connections.
+        match agent.connect(0) {
+            Ok(_) | Err(AgentError::PortClosed { .. }) => {}
+            Err(error) => return Err(Failure::from(error).into()),
+        }
+        let signals =
+            EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
+        let listeners: Result<Vec<_>, _> = self.ports.iter().copied().map(listen).collect();
+        let listeners = listeners?;
+        for (listener, port) in &listeners {
+            writeln!(output, "{} -> {}", listener.local_addr()?, port.guest)?;
+        }
+        output.flush()?;
+        let mut forwarder = Forwarder {
+            agent,
+            connections: Vec::new(),
+        };
+        while signals.next().is_none() {
+            let sources = listeners.iter().map(|(listener, _)| listener);
+            let mut files: Vec<_> = sources
+                .map(|file| PollFd::new(file, PollFlags::IN))
+                .collect();
+            files.push(PollFd::new(&signals, PollFlags::IN));
+            if !wait(&mut files, Some(CHECK_INTERVAL))? && vm.has_stopped() {
+                tell(format_args!("`{}` has stopped", vm.label()));
+                break;
+            }
+            for (listener, port) in &listeners {
+                forwarder.accept(listener, port.guest)?;
+            }
+        }
+        // The end of this process resets the remaining connections.
+        Ok(())
+    }
+}
+
+/// Listens on a port of the loopback address.
+fn listen(port: ForwardedPort) -> Result<(TcpListener, ForwardedPort), Failure> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port.host));
+    let listener = listener.and_then(|listener| {
+        // A client can leave before `accept`, which must not block then.
+        listener.set_nonblocking(true)?;
+        Ok(listener)
+    });
+    let listener = listener.map_err(|error| Failure {
+        code: ErrorCode::AddressNotUsable,
+        detail: format!("cannot listen on port {} of this host: {error}", port.host),
+        fix: Some(format!("choose another port, such as `0:{}`", port.guest)),
+    })?;
+    Ok((listener, port))
+}
+
+/// Connects the clients of this host to the guest.
+struct Forwarder {
+    /// The guest agent.
+    agent: GuestAgent,
+    /// The threads of the connections.
+    connections: Vec<JoinHandle<()>>,
+}
+
+impl Forwarder {
+    /// Accepts all waiting clients of a listener.
+    fn accept(&mut self, listener: &TcpListener, port: u16) -> Result<(), Failure> {
+        loop {
+            match listener.accept() {
+                Ok((client, _)) => self.start(client, port),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(error)
+                    if [ErrorKind::Interrupted, ErrorKind::ConnectionAborted]
+                        .contains(&error.kind()) => {}
+                Err(error) => return Err(host_failure("to accept a connection", &error)),
+            }
+        }
+    }
+
+    /// Starts the thread of a client. Without a thread, the client is disconnected.
+    fn start(&mut self, client: TcpStream, port: u16) {
+        self.connections.retain(|thread| !thread.is_finished());
+        if self.connections.len() >= MAX_CONNECTIONS {
+            log::warn!("a client was disconnected: there are {MAX_CONNECTIONS} connections");
+            return;
+        }
+        let agent = self.agent.clone();
+        let thread = thread::Builder::new().name("kiln-forward".to_owned());
+        let thread = thread.spawn(move || {
+            if let Err(error) = forwarded_client::serve(&client, &agent, port) {
+                let failure = Failure::from(error);
+                log::warn!("port {port} of the guest: {}", failure.detail);
+            }
+        });
+        match thread {
+            Ok(thread) => self.connections.push(thread),
+            Err(error) => log::warn!("a client was disconnected: cannot start a thread: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_port_of_the_guest_is_required() {
+        let ports = |host, guest| Ok(ForwardedPort { host, guest });
+        assert_eq!(parse_ports("8080"), ports(8080, 8080));
+        assert_eq!(parse_ports("8080:80"), ports(8080, 80));
+        assert_eq!(parse_ports("0:80"), ports(0, 80));
+        for wrong in ["", "0", "80:0", "80:", ":80", "65536", "1:2:3", "http"] {
+            parse_ports(wrong).unwrap_err();
+        }
+    }
+}

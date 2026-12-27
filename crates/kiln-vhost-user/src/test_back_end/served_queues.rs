@@ -1,0 +1,315 @@
+//! The guest memory and the queues of the back end.
+//!
+//! The record of the requests in flight has one byte for each entry of the available ring, which is
+//! 1 while the request is in flight.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Write;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::FileExt;
+use std::sync::atomic::Ordering;
+
+use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_units::{ByteSize, GuestAddress};
+use kiln_virtio::{Chain, Queue, QueueLayout, QueueState, features};
+use rustix::event::{PollFd, PollFlags};
+use rustix::fs::{MemfdFlags, memfd_create};
+use zerocopy::FromBytes;
+
+use super::{Controls, SECTOR, Service};
+use crate::message::{QueueAddresses, QueueNumber, RecordLayout, Region, RegionCount};
+
+/// The maximum size of a queue, which determines its place in the record.
+const MAX_QUEUE_SIZE: u64 = 1024;
+
+/// The guest memory and the queues.
+pub(super) struct ServedQueues<'a> {
+    /// The controls.
+    controls: &'a Controls,
+    /// The features that the driver has accepted.
+    pub(super) features: u64,
+    /// The guest memory.
+    memory: Option<GuestMemory>,
+    /// The regions of the memory.
+    regions: Vec<Region>,
+    /// The record of the requests in flight.
+    pub(super) record: Option<File>,
+    /// The descriptions of the queues.
+    settings: BTreeMap<u32, Settings>,
+    /// The running queues.
+    running: BTreeMap<u32, RunningQueue>,
+}
+
+/// The description of a queue.
+#[derive(Debug, Default)]
+struct Settings {
+    /// The size.
+    size: u16,
+    /// The addresses.
+    addresses: [GuestAddress; 3],
+    /// The position of the next chain.
+    position: u16,
+    /// Interrupts the guest.
+    interrupt: Option<File>,
+}
+
+/// A running queue.
+struct RunningQueue {
+    /// The queue.
+    queue: Queue,
+    /// The position of the next chain to take.
+    position: u16,
+    /// The requests in flight, with their positions.
+    held: Vec<(u16, Chain)>,
+    /// The event for new chains.
+    notifications: File,
+}
+
+/// Creates an empty record.
+pub(super) fn new_record(wanted: RecordLayout) -> (RecordLayout, File) {
+    let file = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
+    let size = u64::from(wanted.queue_count) * MAX_QUEUE_SIZE;
+    file.set_len(size).unwrap();
+    (RecordLayout { size, ..wanted }, file)
+}
+
+/// Returns the index of a queue in a message with a file.
+fn index_in(payload: &[u8]) -> u32 {
+    let number = u64::read_from_bytes(payload).unwrap();
+    u32::try_from(number).unwrap()
+}
+
+impl<'a> ServedQueues<'a> {
+    /// Returns a value without queues.
+    pub(super) fn new(controls: &'a Controls) -> Self {
+        Self {
+            controls,
+            features: 0,
+            memory: None,
+            regions: Vec::new(),
+            record: None,
+            settings: BTreeMap::new(),
+            running: BTreeMap::new(),
+        }
+    }
+
+    /// Returns the events of all running queues.
+    pub(super) fn events(&self) -> impl Iterator<Item = PollFd<'_>> {
+        let events = self.running.values().map(|queue| &queue.notifications);
+        events.map(|event| PollFd::new(event, PollFlags::IN))
+    }
+
+    /// Maps the guest memory.
+    pub(super) fn set_memory(&mut self, payload: &[u8], mut files: Vec<OwnedFd>) {
+        let (count, regions) = RegionCount::read_from_prefix(payload).unwrap();
+        self.regions = regions
+            .chunks(size_of::<Region>())
+            .map(|region| Region::read_from_bytes(region).unwrap())
+            .collect();
+        assert_eq!(usize::try_from(count.count).unwrap(), self.regions.len());
+        assert_eq!(files.len(), self.regions.len());
+        let ranges = self.regions.iter().map(|region| RamRange {
+            start: GuestAddress::new(region.guest_address),
+            size: ByteSize::from_bytes(region.size),
+        });
+        let layout: Vec<_> = ranges.collect();
+        let backing = Backing::File(files.pop().unwrap().into());
+        self.memory = Some(GuestMemory::new(&layout, backing).unwrap());
+    }
+
+    /// Sets the size of a queue.
+    pub(super) fn set_size(&mut self, size: QueueNumber) {
+        let settings = self.settings.entry(size.index).or_default();
+        settings.size = size.number.try_into().unwrap();
+    }
+
+    /// Sets the position of a queue.
+    pub(super) fn set_position(&mut self, position: QueueNumber) {
+        let settings = self.settings.entry(position.index).or_default();
+        settings.position = position.number.try_into().unwrap();
+    }
+
+    /// Sets the addresses of a queue.
+    pub(super) fn set_addresses(&mut self, queue: QueueAddresses) {
+        let guest_address = |address: u64| {
+            let mut regions = self.regions.iter();
+            let found = regions.find_map(|region| {
+                let offset = address.checked_sub(region.front_end_address)?;
+                (offset < region.size).then_some(region.guest_address + offset)
+            });
+            GuestAddress::new(found.unwrap())
+        };
+        let addresses = [queue.descriptors, queue.available, queue.used].map(guest_address);
+        self.settings.entry(queue.index).or_default().addresses = addresses;
+    }
+
+    /// Sets the event that interrupts the guest.
+    pub(super) fn set_interrupt(&mut self, payload: &[u8], event: OwnedFd) {
+        let settings = self.settings.entry(index_in(payload)).or_default();
+        settings.interrupt = Some(event.into());
+    }
+
+    /// Starts a queue. The requests in the record are executed first.
+    pub(super) fn start(&mut self, payload: &[u8], notifications: OwnedFd) {
+        let index = index_in(payload);
+        let settings = &self.settings[&index];
+        let [descriptors, available, used] = settings.addresses;
+        let state = QueueState {
+            layout: QueueLayout {
+                size: settings.size,
+                descriptors,
+                available,
+                used,
+            },
+            uses_event_index: self.features & features::EVENT_INDEX != 0,
+            position: settings.position,
+        };
+        let queue = |state: &QueueState| Queue::new(self.memory.clone().unwrap(), state).unwrap();
+        let mut running = RunningQueue {
+            queue: queue(&state),
+            position: state.position,
+            held: Vec::new(),
+            notifications: notifications.into(),
+        };
+        let marks = self.marks(index, settings.size);
+        let count: u16 = marks.iter().map(|mark| u16::from(*mark)).sum();
+        running.position = state.position.wrapping_add(count);
+        for distance in (1..=settings.size).rev() {
+            let position = running.position.wrapping_sub(distance);
+            if marks[usize::from(position % settings.size)] == 1 {
+                let mut old = queue(&QueueState { position, ..state });
+                running.held.push((position, old.pop().unwrap().unwrap()));
+            }
+        }
+        self.complete(index, &mut running, 0);
+        running.queue.continue_at(running.position);
+        self.running.insert(index, running);
+    }
+
+    /// Returns the part of the record for a queue.
+    fn marks(&self, index: u32, size: u16) -> Vec<u8> {
+        let mut marks = vec![0; size.into()];
+        if let Some(record) = &self.record {
+            let start = u64::from(index) * MAX_QUEUE_SIZE;
+            record.read_exact_at(&mut marks, start).unwrap();
+        }
+        marks
+    }
+
+    /// Records whether a request is in flight.
+    fn mark(&self, index: u32, position: u16, size: u16, is_held: bool) {
+        if let Some(record) = &self.record {
+            let entry = u64::from(position % size);
+            let place = u64::from(index) * MAX_QUEUE_SIZE + entry;
+            record.write_all_at(&[is_held.into()], place).unwrap();
+        }
+    }
+
+    /// Stops a queue after the completion of all requests in flight, and returns its position.
+    pub(super) fn stop(&mut self, index: u32) -> u16 {
+        let mut queue = self.running.remove(&index).unwrap();
+        self.complete(index, &mut queue, 0);
+        queue.position
+    }
+
+    /// Takes new requests, and completes them unless they have to stay in flight.
+    pub(super) fn serve(&mut self) {
+        let mut running = std::mem::take(&mut self.running);
+        for (index, queue) in &mut running {
+            if matches!(self.controls.service, Service::Network) && *index == 0 {
+                // The receive queue only provides buffers.
+                continue;
+            }
+            // A read resets the event, and fails if there was none.
+            let _ = std::io::Read::read(&mut &queue.notifications, &mut [0; 8]);
+            loop {
+                while let Some(chain) = queue.queue.pop().unwrap() {
+                    self.mark(*index, queue.position, queue.queue.size(), true);
+                    queue.held.push((queue.position, chain));
+                    queue.position = queue.position.wrapping_add(1);
+                }
+                if !queue.queue.resume_notifications().unwrap() {
+                    break;
+                }
+            }
+            if !self.controls.holds_requests.load(Ordering::SeqCst) {
+                self.complete(*index, queue, 0);
+            } else if self.controls.returns_newest.swap(false, Ordering::SeqCst) {
+                let others = queue.held.len() - 1;
+                self.complete(*index, queue, others);
+            }
+        }
+        let held = running.values().map(|queue| queue.held.len()).sum();
+        self.controls.held_count.store(held, Ordering::SeqCst);
+        self.running = running;
+    }
+
+    /// Completes the newest requests in flight, except for the first `count`.
+    fn complete(&self, index: u32, queue: &mut RunningQueue, count: usize) {
+        while queue.held.len() > count {
+            let (position, chain) = queue.held.pop().unwrap();
+            let written = self.execute(&chain);
+            queue.queue.complete(chain, written).unwrap();
+            self.mark(index, position, queue.queue.size(), false);
+            let completed = &self.controls.completed_count;
+            completed.fetch_add(1, Ordering::SeqCst);
+        }
+        let interrupt = self.settings[&index].interrupt.as_ref();
+        if queue.queue.publish().unwrap() {
+            interrupt.unwrap().write_all(&1_u64.to_ne_bytes()).unwrap();
+        }
+    }
+
+    /// Executes a request, and returns the number of written bytes.
+    fn execute(&self, chain: &Chain) -> u32 {
+        let memory = self.memory.as_ref().unwrap();
+        match &self.controls.service {
+            Service::Disk(content) => execute_on_disk(memory, chain, &mut content.lock().unwrap()),
+            Service::Entropy(byte) => {
+                let mut buffers = chain.writable();
+                let size = buffers.size().as_usize();
+                for _ in 0..size {
+                    buffers.write(memory, byte).unwrap();
+                }
+                size.try_into().unwrap()
+            }
+            Service::Network => 0,
+        }
+    }
+}
+
+/// Executes a request of a disk driver, and returns the number of written bytes.
+fn execute_on_disk(memory: &GuestMemory, chain: &Chain, content: &mut [u8]) -> u32 {
+    /// `VIRTIO_BLK_T_IN`.
+    const READ: u32 = 0;
+    /// `VIRTIO_BLK_T_OUT`.
+    const WRITE: u32 = 1;
+    let (mut from_guest, mut to_guest) = (chain.readable(), chain.writable());
+    let kind: u32 = from_guest.read(memory).unwrap();
+    let _priority: u32 = from_guest.read(memory).unwrap();
+    let sector: u64 = from_guest.read(memory).unwrap();
+    let start = usize::try_from(sector).unwrap() * SECTOR;
+    // The last byte is the status, and zero stands for a success.
+    let size = to_guest.size().as_usize() - 1;
+    match kind {
+        READ => {
+            for byte in &content[start..start + size] {
+                to_guest.write(memory, byte).unwrap();
+            }
+        }
+        WRITE => {
+            let size = from_guest.size().as_usize();
+            let target = &mut content[start..start + size];
+            from_guest.read_bytes(memory, target).unwrap();
+        }
+        _ => {
+            let mut skipped = to_guest.take(ByteSize::from_usize(size)).unwrap();
+            for _ in 0..size {
+                skipped.write(memory, &0_u8).unwrap();
+            }
+        }
+    }
+    to_guest.write(memory, &0_u8).unwrap();
+    u32::try_from(size + 1).unwrap()
+}

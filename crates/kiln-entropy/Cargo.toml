@@ -1,0 +1,22 @@
+[package]
+name = "kiln-entropy"
+description = "virtio-rng device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-event-loop.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+kiln-virtio.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+
+[dev-dependencies]
+kiln-virtio = { workspace = true, features = ["driver"] }
+
+[lints]
+workspace = true

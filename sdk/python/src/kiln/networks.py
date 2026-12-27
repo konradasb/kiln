@@ -1,0 +1,111 @@
+"""New networks, such as those for the children of a fork."""
+
+import array
+import json
+import os
+import socket
+import subprocess
+from collections.abc import Sequence
+
+from ._documents import from_plain, to_json
+from ._models import NetworkSpec, NewNetwork, PassedFile
+from .errors import InvalidResponseError, NetworkError
+from .forks import ChildNetwork
+
+_MAX_FILES = 253
+_PIECE_SIZE = 16 << 10
+
+
+def create_networks(
+    card: NetworkSpec, count: int = 1, *, command: Sequence[str] = ("kiln",)
+) -> list[ChildNetwork]:
+    """Creates networks for a network card with the backend ``automatic`` or ``user``.
+
+    The children of a fork need them, for example::
+
+        card = client.vm("web").spec.networks[0]
+        networks = kiln.create_networks(card, 2)
+        children = [
+            kiln.Child(f"web-{index}", f"/run/web-{index}.sock", networks={card.id: network})
+            for index, network in enumerate(networks)
+        ]
+        client.fork("web", children)
+        for network in networks:
+            network.close()
+
+    This runs the ``kiln`` program, which needs the same privileges as for a VM with this network. A
+    network exists until all of its files are closed. A VM has its own copies of them, so close the
+    networks after the fork.
+
+    A ``user`` network publishes the ``ports`` of the card. The parent of a fork still uses its
+    ports, so remove or change them for a child, and create one network at a time.
+
+    Args:
+        card: The network card.
+        count: The number of networks.
+        command: The program, and arguments that precede those of this function.
+
+    Raises:
+        NetworkError: The networks cannot be created.
+
+    """
+    document = to_json(card).decode()
+    arguments = [*command, "network", "create", "--count", str(count), document]
+    near, far = socket.socketpair()
+    with near:
+        try:
+            process = subprocess.Popen(
+                arguments, stdin=subprocess.DEVNULL, stdout=far.fileno(), stderr=subprocess.PIPE
+            )
+        except OSError as error:
+            raise NetworkError(f"cannot start {arguments[0]}: {error}") from error
+        finally:
+            # The program has a copy. Without this, the read would not end.
+            far.close()
+        with process:
+            data, files = _receive(near)
+            _, messages = process.communicate()
+    try:
+        if process.returncode != 0:
+            raise NetworkError(messages.decode(errors="replace").strip())
+        try:
+            networks = [from_plain(NewNetwork, network) for network in json.loads(data)]
+            return [_with_files(network, files) for network in networks]
+        except (ValueError, IndexError) as error:
+            raise InvalidResponseError(f"the networks are invalid: {error}") from error
+    except BaseException:
+        for file in files:
+            os.close(file)
+        raise
+
+
+def _with_files(network: NewNetwork, files: Sequence[int]) -> ChildNetwork:
+    def file(passed: PassedFile) -> int:
+        return files[passed.fd]
+
+    return ChildNetwork(
+        device=file(network.device),
+        other_queues=[file(queue) for queue in network.other_queues or ()],
+        mtu=network.mtu,
+        address=network.address,
+        rules=None if network.rules is None else file(network.rules),
+        ports=network.ports or (),
+    )
+
+
+def _receive(connection: socket.socket) -> tuple[bytes, list[int]]:
+    """Reads until the end of the connection. Returns the data and the attached files."""
+    data, files = b"", array.array("i")
+    room = socket.CMSG_SPACE(_MAX_FILES * files.itemsize)
+    flags = getattr(socket, "MSG_CMSG_CLOEXEC", 0)
+    while True:
+        piece, messages, _, _ = connection.recvmsg(_PIECE_SIZE, room, flags)
+        for level, kind, content in messages:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                files.frombytes(content[: len(content) - len(content) % files.itemsize])
+        if not piece:
+            # Only Linux supports MSG_CMSG_CLOEXEC.
+            for file in files:
+                os.set_inheritable(file, False)
+            return data, files.tolist()
+        data += piece

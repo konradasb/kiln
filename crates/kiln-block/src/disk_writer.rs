@@ -1,0 +1,76 @@
+//! Makes the content of a disk complete and durable on the host, for a snapshot that copies its
+//! files and for a restart after a power failure.
+//!
+//! A guest knows of writes that it has not flushed, and a restored guest assumes that they
+//! succeeded. These writes must therefore be durable, or the disk is older than the memory of the
+//! guest.
+//!
+//! The descriptors are separate from those that serve the guest: see [`Image::synced_file`].
+
+use std::fs::File;
+use std::io;
+use std::sync::Arc;
+
+use kiln_image::Image;
+
+use crate::overlay_file::OverlayFile;
+use crate::settling::Settlement;
+
+/// Writes the state that only the device knows to the files of a disk, and makes the content
+/// durable.
+#[derive(Clone, Debug)]
+pub struct DiskWriter(pub(crate) WrittenTo);
+
+/// The destination of a guest's writes.
+#[derive(Clone, Debug)]
+pub(crate) enum WrittenTo {
+    /// None, or a file that is deleted with the VM.
+    Nothing,
+    /// The disk itself, through [`Image::synced_file`].
+    Disk(Arc<File>),
+    /// An overlay.
+    Overlay(Arc<OverlayFile>),
+}
+
+impl DiskWriter {
+    /// Returns the writer for an image that contains the writes of the guest directly.
+    #[must_use]
+    pub fn of_image(image: &Image) -> Self {
+        let file = image.synced_file().map(Arc::clone);
+        Self(file.map_or(WrittenTo::Nothing, WrittenTo::Disk))
+    }
+
+    /// Returns whether the files lack data that the guest has written. The device must be at rest.
+    #[must_use]
+    pub fn has_changes(&self) -> bool {
+        // Other processes see every write to the disk itself immediately.
+        let WrittenTo::Overlay(overlay) = &self.0 else {
+            return false;
+        };
+        let is_below_durable = overlay
+            .below()
+            .is_none_or(|below| below.settlement() == Settlement::Durable);
+        !is_below_durable || overlay.is_behind()
+    }
+
+    /// Writes the state and waits until all content is durable. The device must be at rest while
+    /// `is_wanted` returns true. Afterwards the device may continue, and this method stops early.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot write.
+    pub fn write(&self, is_wanted: impl Fn() -> bool) -> io::Result<()> {
+        let overlay = match &self.0 {
+            WrittenTo::Nothing => return Ok(()),
+            WrittenTo::Disk(file) => return file.sync_data(),
+            WrittenTo::Overlay(overlay) => overlay,
+        };
+        // This wait is the longest part, and must not delay a device that is to continue.
+        if let Some(below) = overlay.below()
+            && !below.wait(&is_wanted)?
+        {
+            return Ok(());
+        }
+        overlay.write_known(is_wanted)
+    }
+}

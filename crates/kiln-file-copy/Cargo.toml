@@ -1,0 +1,21 @@
+[package]
+name = "kiln-file-copy"
+description = "File and directory copies between host and guest, with an untrusted sender"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-agent-protocol.workspace = true
+kiln-units.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

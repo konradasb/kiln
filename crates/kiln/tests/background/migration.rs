@@ -1,0 +1,204 @@
+//! `kiln migrate` between two processes, whose threads are confined.
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+
+use kiln_lab_files::lab_kernel;
+use kiln_sdk::spec::VmSpec;
+use kiln_sdk::{Client, CreateVm, VmState};
+use kiln_tls::TestAuthority;
+
+use crate::user::{AGENT, User, wait};
+
+/// A process that is killed on drop.
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts a process without a VM. Returns its socket too.
+fn serve(user: &User, name: &str) -> (Process, PathBuf) {
+    let socket = user.directory.join(name);
+    let mut command = user.command(&["serve", "--socket"]);
+    let process = Process(command.arg(&socket).spawn().unwrap());
+    wait("the socket", || socket.exists());
+    (process, socket)
+}
+
+/// Exposes the process at this socket. Returns the URL too.
+fn expose(user: &User, authority: &TestAuthority, socket: &Path) -> (Process, String) {
+    let host = authority.write_host_credentials(&user.directory);
+    let mut command = user.command(&["expose", "--listen", "127.0.0.1:0", "--socket"]);
+    command.arg(socket);
+    command.arg("--certificate").arg(host.certificate);
+    command.arg("--key").arg(host.key);
+    command.arg("--client-authority").arg(host.client_authority);
+    let mut process = Process(command.stdout(Stdio::piped()).spawn().unwrap());
+    let mut address = String::new();
+    let output = process.0.stdout.take().unwrap();
+    BufReader::new(output).read_line(&mut address).unwrap();
+    (process, format!("https://{}", address.trim()))
+}
+
+/// Starts a VM with the guest agent, and writes a file in its memory.
+fn start(user: &User) {
+    let socket = user.directory.join("first.vsock");
+    let vsock = format!("--vsock={}", socket.display());
+    let script = format!("busybox mount -t tmpfs none /tmp; {AGENT}");
+    user.run_script(&["run", "--detach", &vsock], "web", &script);
+    let write = "echo kept >/tmp/file";
+    user.kiln(&["exec", "--wait=60", "web", "--", "sh", "-c", write]);
+}
+
+/// Checks that the guest runs at the destination with its memory.
+fn check_arrival(user: &User, socket: &Path) {
+    user.expect_no_vms();
+    let client = Client::new(socket);
+    assert_eq!(client.vm("web").unwrap().state, VmState::Running);
+    let agent = client.guest_agent("web");
+    let copy = user.directory.join("copy");
+    agent.copy_out("/tmp/file", &copy).unwrap();
+    assert_eq!(fs::read(copy).unwrap(), b"kept\n");
+    client.pause("web").unwrap();
+    client.resume("web").unwrap();
+    client.delete("web").unwrap();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_moves_to_another_process() {
+    let user = User::new();
+    start(&user);
+    // The socket of the source still exists, so the destination cannot create its own.
+    let (_failed, socket) = serve(&user, "refused");
+    let to = socket.to_str().unwrap();
+    user.expect_failure(&["migrate", "web", to], 1, "KILN-E0520");
+    assert_eq!(user.inspect("web")["state"], "running");
+
+    let (mut destination, socket) = serve(&user, "second");
+    let vsock = format!("--vsock={}", user.directory.join("second.vsock").display());
+    let to = socket.to_str().unwrap();
+    assert_eq!(user.kiln(&["migrate", &vsock, "web", to]), "web\n");
+    check_arrival(&user, &socket);
+    assert!(destination.0.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_moves_through_a_gateway() {
+    let user = User::new();
+    start(&user);
+    let (_destination, socket) = serve(&user, "second");
+    let authority = TestAuthority::default();
+    let (_gateway, url) = expose(&user, &authority, &socket);
+    let client = authority.write_client_credentials(&user.directory);
+    fs::rename(client.host_authority, user.directory.join("authority.pem")).unwrap();
+
+    let vsock = format!("--vsock={}", user.directory.join("second.vsock").display());
+    let mut migrate = user.command(&["migrate", &vsock, "web", &url]);
+    let migrate = migrate.env("KILN_CREDENTIALS", &user.directory);
+    let outcome = migrate.output().unwrap();
+    assert!(outcome.status.success(), "{outcome:?}");
+    // The VM can be reached through the same gateway.
+    let mut inspect = user.command(&["inspect", &url]);
+    let inspect = inspect.env("KILN_CREDENTIALS", &user.directory).output();
+    assert!(inspect.unwrap().status.success());
+    check_arrival(&user, &socket);
+}
+
+/// Starts a background process that waits for a VM. Returns its socket.
+fn wait_for_vm(user: &User, name: &str) -> PathBuf {
+    let name_flag = format!("--name={name}");
+    let printed = user.kiln(&["serve", "--detach", &name_flag]);
+    assert_eq!(printed, format!("{name}\n"));
+    user.directory.join("kiln").join(name).join("api.sock")
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_arrives_as_a_background_vm() {
+    let user = User::new();
+    // The console log and the vsock socket are in the directory of the VM.
+    let script = format!("busybox mount -t tmpfs none /tmp; {AGENT}");
+    user.run_script(&["run", "--detach", "--vsock=cid=3"], "web", &script);
+    let write = "echo kept >/tmp/file";
+    user.kiln(&["exec", "--wait=60", "web", "--", "sh", "-c", write]);
+    let socket = wait_for_vm(&user, "moved");
+    assert_eq!(user.list().len(), 1);
+    user.expect_failure(&["inspect", "moved"], 4, "KILN-E0302");
+
+    // The reserved name does not change.
+    user.expect_failure(
+        &["migrate", "--name=other", "web", "moved"],
+        1,
+        "KILN-E0520",
+    );
+    assert_eq!(user.kiln(&["migrate", "web", "moved"]), "moved\n");
+    assert_eq!(user.list(), [("moved".to_owned(), "running".to_owned())]);
+    let read = "cat /tmp/file; echo printed >/dev/console";
+    assert_eq!(
+        user.kiln(&["exec", "moved", "--", "sh", "-c", read]),
+        "kept\n"
+    );
+    wait("the console log", || {
+        user.kiln(&["logs", "moved"]).contains("printed")
+    });
+
+    // The recorded spec is complete.
+    let stopped = user.try_kiln(&["stop", "--timeout=0", "moved"]);
+    assert_eq!(stopped.code, Some(0), "{stopped:?}");
+    user.kiln(&["start", "moved"]);
+    user.kiln(&["exec", "--wait=60", "moved", "--", "true"]);
+    user.kiln(&["rm", "--force", "moved"]);
+    user.expect_no_vms();
+    assert!(!socket.parent().unwrap().exists());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn an_unsuitable_destination_is_named() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", "busybox sleep 1000");
+    user.expect_failure(&["migrate", "web", "missing"], 4, "KILN-E0302");
+    user.expect_failure(&["migrate", "web", "web"], 5, "KILN-E0303");
+    let absent = user.try_kiln(&["migrate", "web", "./absent.sock"]);
+    assert!(absent.error.contains("./absent.sock"), "{absent:?}");
+    assert_eq!(user.inspect("web")["state"], "running");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_client_creates_a_background_vm() {
+    let user = User::new();
+    let socket = wait_for_vm(&user, "web");
+    user.expect_failure(&["serve", "--detach", "--name=web"], 5, "KILN-E0305");
+    let mut spec = VmSpec::default();
+    spec.boot.kernel = Some(lab_kernel());
+    spec.name = Some("other".to_owned());
+    let client = Client::new(&socket);
+    let refused = client.create(&CreateVm::new(spec.clone())).unwrap_err();
+    assert!(refused.to_string().contains("with the name `web`"));
+    spec.name = None;
+    client.create(&CreateVm::new(spec)).unwrap();
+    assert_eq!(user.list(), [("web".to_owned(), "created".to_owned())]);
+    user.kiln(&["rm", "web"]);
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_waiting_process_is_removed() {
+    let user = User::new();
+    let socket = wait_for_vm(&user, "web");
+    let table = user.kiln(&["ps"]);
+    assert!(table.contains("waiting"), "{table}");
+    user.kiln(&["rm", "web"]);
+    assert!(!socket.parent().unwrap().exists());
+    assert_eq!(user.kiln(&["ps"]).lines().count(), 1);
+}

@@ -1,0 +1,28 @@
+# The package `kiln-agent`, for guests. packages.sh sets the variables.
+name: kiln-agent
+arch: ${ARCHITECTURE}
+version: ${VERSION}
+release: "1"
+section: admin
+maintainer: The Kiln authors
+homepage: https://github.com/konradasb/kiln
+license: Apache-2.0
+description: |-
+  Guest agent of the Kiln virtual machine monitor
+  Install this package in the image of a guest. The host can then run commands in
+  the guest and copy files, with kiln exec and kiln cp, over vsock.
+rpm:
+  group: System Environment/Daemons
+  buildhost: localhost
+contents:
+  - { src: "${PARTS}/kiln-agent", dst: /usr/sbin/kiln-agent, file_info: { mode: 0755 } }
+  - { src: "${HERE}/packages/kiln-agent.service", dst: /usr/lib/systemd/system/kiln-agent.service }
+  # The link enables the unit without a script, so the package can be installed while an image is
+  # built, when systemd does not run.
+  - src: ../kiln-agent.service
+    dst: /usr/lib/systemd/system/multi-user.target.wants/kiln-agent.service
+    type: symlink
+  - { src: "${WORK}/copyright", dst: /usr/share/doc/kiln-agent/copyright, packager: deb }
+  - { dst: /usr/share/licenses/kiln-agent, type: dir, packager: rpm }
+  - { src: "${LICENCES}/LICENSE", dst: /usr/share/licenses/kiln-agent/LICENSE, type: license, packager: rpm }
+  - { src: "${LICENCES}/NOTICE", dst: /usr/share/licenses/kiln-agent/NOTICE, type: license, packager: rpm }

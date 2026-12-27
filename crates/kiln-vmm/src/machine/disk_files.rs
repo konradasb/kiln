@@ -1,0 +1,244 @@
+//! Opens the files of a disk: its image, its overlay and its layers. The image can also come from a
+//! disk server. The files of a disk that is added to a running VM are already open.
+
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::{self, ErrorKind};
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+
+use kiln_block::{
+    Disk, DiskError, ImageFormat, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
+    PassedOverlay, ServerSettings, WhenNew,
+};
+use kiln_image::{Image, ImageAccess, ImageError, WhenInUse};
+use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout};
+
+use super::MachineError;
+use super::host_files::DiskOrigin;
+use super::passed_files::{PassedFiles, Use};
+use super::virtio_devices::{error_of_disk, error_of_overlay};
+
+/// The open files of a disk that is added to a running VM. The confined process of the VM cannot
+/// open files.
+#[derive(Debug)]
+pub struct DiskFiles {
+    /// The image or block device. The file is open for writing only if the guest writes to the disk
+    /// itself.
+    pub image: OwnedFd,
+    /// The overlay, if the spec of the disk has one.
+    pub overlay: Option<OverlayFiles>,
+}
+
+/// The open file of an overlay, which is created if it does not exist.
+#[derive(Debug)]
+pub struct OverlayFiles {
+    /// The file, open for reading and writing.
+    pub writable: OwnedFd,
+    /// The same file, opened separately and read-only.
+    pub readable: OwnedFd,
+}
+
+/// Returns the disk in these files. The function does not wait for files that are in use, because
+/// a confined thread may not sleep.
+pub(super) fn disk_in_files(spec: &DiskSpec, files: DiskFiles) -> Result<Disk, MachineError> {
+    let id = spec.id.as_deref().unwrap_or_default();
+    let access = access_to_image(spec);
+    let image = Image::from_file(files.image.into(), access, WhenInUse::Refuse);
+    let disk = image.map_err(DiskError::from);
+    let disk = disk.and_then(|image| match format_of(spec) {
+        None => Ok(Disk::from_image(image, id)?),
+        Some(format) => Disk::from_formatted_image(image, format, &[], id),
+    });
+    let disk = disk.and_then(|disk| match spec.size {
+        Some(size) => disk.with_min_size(size),
+        None => Ok(disk),
+    });
+    let disk = disk.map_err(|source| error_of_disk(spec, source))?;
+    let location = match (&spec.overlay, &spec.temporary_overlay) {
+        (Some(path), _) => OverlayLocation::File(path.clone()),
+        (None, Some(directory)) => OverlayLocation::Temporary(directory.clone()),
+        (None, None) => return Ok(disk),
+    };
+    let overlay = files.overlay.ok_or(DiskError::NotAPassedOverlay);
+    let overlay = overlay.and_then(|OverlayFiles { writable, readable }| {
+        PassedOverlay::from_files(location, File::from(writable), File::from(readable))
+    });
+    let disk = overlay.and_then(|overlay| disk.with_passed_overlay(overlay));
+    disk.map_err(|source| error_of_overlay(spec, source))
+}
+
+/// Returns the access of the guest to the image or block device itself.
+fn access_to_image(spec: &DiskSpec) -> ImageAccess {
+    if spec.read_only || spec.has_overlay() {
+        ImageAccess::ReadOnly
+    } else {
+        ImageAccess::ReadWrite
+    }
+}
+
+/// Returns the format of the image, unless it is raw.
+fn format_of(spec: &DiskSpec) -> Option<ImageFormat> {
+    match spec.format {
+        DiskFormat::Raw => None,
+        DiskFormat::Qcow2 => Some(ImageFormat::Qcow2),
+        DiskFormat::Vhd => Some(ImageFormat::Vhd),
+        DiskFormat::Vhdx => Some(ImageFormat::Vhdx),
+        DiskFormat::Vmdk => Some(ImageFormat::Vmdk),
+    }
+}
+
+/// Opens a disk, with its overlay if there is one. `origin` is the source of the disk's contents,
+/// `memory` determines whether changes are tracked, and `passed` contains files that are already
+/// open.
+pub(super) fn open_disk(
+    spec: &DiskSpec,
+    origin: &DiskOrigin,
+    memory: &MemorySpec,
+    passed: &PassedFiles,
+) -> Result<Disk, MachineError> {
+    let disk = match (&spec.server, format_of(spec)) {
+        (Some(server), _) => {
+            let id = spec.id.as_deref().unwrap_or_default();
+            Disk::from_server(settings_of(spec, server), id)
+        }
+        (None, None) => open_content(spec, passed).map_err(DiskError::from),
+        (None, Some(format)) => open_formatted(spec, format, passed),
+    };
+    let disk = disk.map_err(|source| error_of_disk(spec, source))?;
+    if !spec.has_overlay() {
+        return Ok(disk);
+    }
+    let saved = match origin {
+        DiskOrigin::New => None,
+        DiskOrigin::Saved(disks) => disks.files_of(spec),
+    };
+    let disk = match spec.size {
+        Some(size) => disk.with_min_size(size),
+        None => Ok(disk),
+    };
+    let disk = disk.map_err(|source| error_of_disk(spec, source))?;
+    let disk = with_overlay(disk, spec, origin, saved, passed);
+    let disk = disk.map_err(|source| error_of_overlay(spec, source))?;
+    if saved.is_some() && memory.track_changes {
+        disk.count_changes_since_restore();
+    }
+    Ok(disk)
+}
+
+/// Returns the settings for the connection of a disk to its server.
+fn settings_of(disk: &DiskSpec, server: &DiskServerSpec) -> ServerSettings {
+    ServerSettings {
+        socket: disk.path.clone(),
+        image: server.image.clone(),
+        timeout: server.timeout(),
+        on_timeout: match server.on_timeout {
+            OnDiskTimeout::Fail => OnTimeout::FailRead,
+            OnDiskTimeout::Stop => OnTimeout::StopVm,
+        },
+    }
+}
+
+/// Opens the image file or the block device of a disk.
+fn open_content(spec: &DiskSpec, passed: &PassedFiles) -> Result<Disk, ImageError> {
+    let id = spec.id.as_deref().unwrap_or_default();
+    let access = access_to_image(spec);
+    open_or_adopt(
+        &spec.path,
+        access,
+        passed,
+        |path| Disk::open(path, access, id),
+        |file| Disk::from_file(file, access, id, WhenInUse::Wait),
+    )
+}
+
+/// Logs a warning if a raw image starts like an image in another format.
+pub(super) fn warn_about_format(disk: &Disk) {
+    if let Some(format) = disk.format_suggested_by_content() {
+        log::warn!(
+            "disk {} starts like a {format} image, but its `format` is `raw`, so the guest sees \
+             the file as it is",
+            disk.id()
+        );
+    }
+}
+
+/// Opens an image that is not raw, and the files that it refers to.
+fn open_formatted(
+    spec: &DiskSpec,
+    format: ImageFormat,
+    passed: &PassedFiles,
+) -> Result<Disk, DiskError> {
+    let access = ImageAccess::ReadOnly;
+    let image = open_or_adopt(
+        &spec.path,
+        access,
+        passed,
+        |path| Image::open(path, access),
+        |file| Image::from_file(file, access, WhenInUse::Wait),
+    )?;
+    let id = spec.id.as_deref().unwrap_or_default();
+    Disk::from_formatted_image(image, format, &spec.referenced_files, id)
+}
+
+/// Opens an image with `open`. If this process cannot open it, but has received a descriptor of it,
+/// returns the result of `adopt` for this descriptor.
+pub(super) fn open_or_adopt<T>(
+    path: &Path,
+    access: ImageAccess,
+    passed: &PassedFiles,
+    open: impl FnOnce(&Path) -> Result<T, ImageError>,
+    adopt: impl FnOnce(File) -> Result<T, ImageError>,
+) -> Result<T, ImageError> {
+    let purpose = match access {
+        ImageAccess::ReadOnly => Use::Read,
+        ImageAccess::ReadWrite => Use::Write,
+    };
+    let openable = passed.reopenable(path, purpose);
+    match open(&openable.map_err(ImageError::Open)?) {
+        // This process may lack the permission to open the file, or `/proc`, for example in a jail.
+        Err(ImageError::Open(error)) if is_out_of_reach(&error) => {
+            let file = passed.duplicate(path).map_err(ImageError::Open)?;
+            adopt(file.ok_or(ImageError::Open(error))?.into())
+        }
+        result => result,
+    }
+}
+
+/// Returns whether the failure to open a file does not rule out the use of its passed descriptor.
+fn is_out_of_reach(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::NotFound
+    )
+}
+
+/// Adds the overlay and the layers of the spec to a disk. `saved` contains the files of this disk
+/// in a snapshot, if any.
+fn with_overlay(
+    disk: Disk,
+    spec: &DiskSpec,
+    origin: &DiskOrigin,
+    saved: Option<&[PathBuf]>,
+    passed: &PassedFiles,
+) -> Result<Disk, DiskError> {
+    let reopenable = |path, purpose| passed.reopenable(path, purpose).map_err(ImageError::Open);
+    let layers = spec.layers.iter();
+    let layers = layers.map(|path| reopenable(path, Use::Read).map(Cow::into_owned));
+    let layers: Vec<PathBuf> = layers.collect::<Result<_, _>>()?;
+    if let Some(path) = &spec.overlay {
+        let path = reopenable(path, Use::Write)?;
+        return match (origin, saved) {
+            (_, Some(_)) => disk.with_unwritten_overlay(&path, &layers),
+            (DiskOrigin::New, None) => disk.with_overlay(&path, &layers, WhenNew::Create),
+            (DiskOrigin::Saved(_), None) => disk.with_overlay(&path, &layers, WhenNew::Refuse),
+        };
+    }
+    if matches!(origin, DiskOrigin::Saved(_)) && saved.is_none() {
+        // A manipulated snapshot can lack the files of the disk.
+        return Err(OverlayError::Empty.into());
+    }
+    let directory = spec.temporary_overlay.as_deref().unwrap_or(Path::new("/"));
+    let overlay = NewOverlay::create_temporary(&reopenable(directory, Use::Read)?)?;
+    disk.with_new_overlay(overlay, &layers, saved.unwrap_or_default())
+}

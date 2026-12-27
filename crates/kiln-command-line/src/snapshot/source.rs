@@ -1,0 +1,137 @@
+//! The source of a snapshot: a directory or a stream.
+//!
+//! The process of the new VM reads the stream. This process needs the name of the VM first, which
+//! is also in the stream, and a pipe can be read only once. It therefore reads the start of the
+//! stream, and then forwards the whole stream through a new pipe. A stream in a file needs no pipe,
+//! because the other process can read the start again.
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write, pipe};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use kiln_spec::{VmSpec, descriptor_in};
+use kiln_vmm::SavedVm;
+
+use super::restore::absolute;
+use super::stream_file::{enlarge_pipe, open_stream};
+use crate::failure::{Failure, host_failure};
+use crate::inherited_files::duplicates;
+
+/// The source of a snapshot.
+#[derive(Debug)]
+pub(crate) enum SnapshotSource {
+    /// A directory, as an absolute path.
+    Directory(PathBuf),
+    /// A stream.
+    Stream(StreamRelay),
+}
+
+/// A stream whose start has already been read.
+#[derive(Debug)]
+pub(crate) struct StreamRelay {
+    /// The stream.
+    input: File,
+    /// The bytes that have been read.
+    beginning: Vec<u8>,
+}
+
+/// The path of a snapshot for the VM process.
+#[derive(Debug)]
+pub(crate) struct SourcePath {
+    /// The path, or `/dev/fd/N` for a stream.
+    pub(crate) path: PathBuf,
+    /// The stream, which must stay open until the VM exists.
+    _stream: Option<OwnedFd>,
+}
+
+impl SourcePath {
+    /// Returns the path that refers to a stream.
+    fn of_open_file(stream: OwnedFd) -> Self {
+        Self {
+            path: format!("/dev/fd/{}", stream.as_raw_fd()).into(),
+            _stream: Some(stream),
+        }
+    }
+}
+
+impl SnapshotSource {
+    /// Opens a directory, a stream in a file or a named pipe, or standard input.
+    pub(super) fn open(path: &Path) -> Result<Self, Failure> {
+        if path.is_dir() {
+            return Ok(Self::Directory(absolute(path)?));
+        }
+        Ok(Self::Stream(StreamRelay {
+            input: open_stream(path)?,
+            beginning: Vec::new(),
+        }))
+    }
+
+    /// Returns the spec of the VM in the snapshot.
+    pub(crate) fn spec(&mut self) -> Result<VmSpec, Failure> {
+        Ok(match self {
+            Self::Directory(path) => {
+                let descriptor = descriptor_in(&*path).into_iter().collect();
+                let passed = duplicates(&descriptor)?.into_iter().collect();
+                SavedVm::open_passed(path, &passed)?.spec().clone()
+            }
+            Self::Stream(relay) => SavedVm::spec_in_stream(relay)?,
+        })
+    }
+
+    /// Returns the path of a snapshot directory, or `None` for a stream.
+    pub(crate) fn directory(&self) -> Option<&PathBuf> {
+        match self {
+            Self::Directory(path) => Some(path),
+            Self::Stream(_) => None,
+        }
+    }
+
+    /// Makes the snapshot available to another process.
+    pub(crate) fn into_path(self) -> Result<SourcePath, Failure> {
+        match self {
+            Self::Directory(path) => Ok(SourcePath {
+                path,
+                _stream: None,
+            }),
+            Self::Stream(relay) => relay
+                .start()
+                .map_err(|error| host_failure("to create a pipe", &error)),
+        }
+    }
+}
+
+impl Read for StreamRelay {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.input.read(buffer)?;
+        self.beginning.extend(buffer.iter().take(count));
+        Ok(count)
+    }
+}
+
+impl StreamRelay {
+    /// Makes the stream available from its start. A file can be read again, so only other streams
+    /// are forwarded.
+    fn start(mut self) -> io::Result<SourcePath> {
+        let read = i64::try_from(self.beginning.len()).unwrap_or(i64::MAX);
+        if self
+            .input
+            .seek(SeekFrom::Current(read.saturating_neg()))
+            .is_ok()
+        {
+            return Ok(SourcePath::of_open_file(self.input.into()));
+        }
+        let (reader, writer) = pipe()?;
+        enlarge_pipe(&writer);
+        thread::Builder::new().spawn(move || {
+            // The kernel copies between the files, without a buffer in this process.
+            let mut writer = File::from(OwnedFd::from(writer));
+            let sent = writer.write_all(&self.beginning);
+            // After a failure here, the reader either has all the data that it needs, or detects
+            // the incomplete stream.
+            let _ = sent.and_then(|()| io::copy(&mut self.input, &mut writer));
+        })?;
+        Ok(SourcePath::of_open_file(reader.into()))
+    }
+}

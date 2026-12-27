@@ -1,0 +1,129 @@
+package kiln
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"time"
+)
+
+// migrationProtocol is the protocol of a migration after the upgrade.
+const migrationProtocol = "kiln-migration"
+
+// receiveVM is a request to receive a VM from another process.
+type receiveVM struct {
+	Overrides Overrides `json:"overrides,omitzero"`
+}
+
+// migrateVM is a request to migrate a VM.
+type migrateVM struct {
+	Connection passedFile `json:"connection"`
+	MaxPauseMS int64      `json:"max_pause_ms,omitempty"`
+}
+
+// migration contains the options of [Client.Migrate].
+type migration struct {
+	overrides Overrides
+	maxPause  time.Duration
+}
+
+// MigrationOption is an option of [Client.Migrate].
+type MigrationOption interface {
+	applyToMigration(*migration)
+}
+
+// maxPauseOption is the type of [WithMaxPause].
+type maxPauseOption time.Duration
+
+func (o maxPauseOption) applyToMigration(migration *migration) {
+	migration.maxPause = max(time.Duration(o), time.Millisecond)
+}
+
+// WithMaxPause specifies the maximum pause of the guest for the memory that
+// remains at the end of a migration. If Kiln expects a longer pause, the
+// migration fails. The default is 300 ms.
+func WithMaxPause(pause time.Duration) MigrationOption {
+	return maxPauseOption(pause)
+}
+
+// Migrate migrates a VM to the process of another client, which must have no VM
+// yet, and returns the stopped VM. The guest runs while its memory is copied,
+// except for a short pause at the end. On success, the VM runs at the
+// destination, and this process has a stopped VM with the reason
+// [StopMigrated].
+//
+// The destination can be on another host, but the VM must be on this one. All
+// disks without a temporary overlay must be on storage that both hosts share.
+// [WithOverrides] specifies the settings that differ at the destination, such
+// as the paths of sockets. For a destination on another host, all data passes
+// through this program, which must exist until the end.
+//
+// The end of the context cancels the migration. After an error, the guest
+// continues to run at the source, except if the error is
+// [ErrMigrationOutcomeUnknown].
+func (c *Client) Migrate(
+	ctx context.Context, name string, destination *Client, options ...MigrationOption,
+) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	var chosen migration
+	for _, option := range options {
+		option.applyToMigration(&chosen)
+	}
+	// This reports a wrong name before the destination waits for a VM.
+	if _, err := c.VM(ctx, name); err != nil {
+		return nil, err
+	}
+	socket, err := destination.receive(ctx, chosen.overrides)
+	if err != nil {
+		return nil, err
+	}
+	defer socket.Close()
+	var files passedFiles
+	body := migrateVM{
+		Connection: files.add(socket), MaxPauseMS: chosen.maxPause.Milliseconds(),
+	}
+	return do[VM](ctx, c, request{
+		method: http.MethodPost, path: vmPath(name, "migrations"), body: body, files: files,
+	})
+}
+
+// receive prepares the process for the arrival of a VM. It returns the
+// connection for it, which is always a Unix socket.
+func (c *Client) receive(ctx context.Context, overrides Overrides) (*os.File, error) {
+	conn, err := c.upgrade(ctx, request{
+		method: http.MethodPost, path: "/v1/migrations", body: receiveVM{Overrides: overrides},
+	}, migrationProtocol)
+	if err != nil {
+		return nil, err
+	}
+	if upgraded, isUpgraded := conn.(*upgradedConn); isUpgraded {
+		if local, isLocal := upgraded.Conn.(*fileConn); isLocal {
+			defer conn.Close()
+			return local.File()
+		}
+	}
+	return relayConn(conn)
+}
+
+// relayConn returns a Unix socket that stands for a TLS connection, which cannot
+// be passed to another process. Each of the two ends with the other.
+func relayConn(conn net.Conn) (*os.File, error) {
+	near, far, err := socketPair()
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	copyAll := func(to io.WriteCloser, from io.ReadCloser) {
+		defer to.Close()
+		defer from.Close()
+		// An error of one side ends the other.
+		_, _ = io.Copy(to, from)
+	}
+	go copyAll(near, conn)
+	go copyAll(conn, near)
+	return far, nil
+}

@@ -1,0 +1,11 @@
+Kiln
+Copyright 2026 the Kiln authors
+
+Licensed under the Apache License, Version 2.0.
+
+The files guest/kernel/base-x86_64.config and guest/kernel/base-aarch64.config
+are Linux kernel configurations from the Cloud Hypervisor project's kernel
+(https://github.com/cloud-hypervisor/linux), licensed under GPL-2.0. They
+configure the guest kernel used in tests and benchmarks, which is also part of
+releases, as the file vmlinux. The licence of this kernel is GPL-2.0. No part of
+it is in Kiln's binaries.

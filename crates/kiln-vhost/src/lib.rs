@@ -1,0 +1,201 @@
+//! Interface to the vhost-net driver of the host kernel.
+//!
+//! The driver serves a queue pair of a virtio-net device in a kernel thread. Frames then move
+//! between guest memory and a tap device without a system call for each frame, and notifications and
+//! interrupts pass between KVM and the driver without a thread of Kiln.
+//!
+//! The driver reads and writes guest memory by itself. Kiln therefore does not learn which pages it
+//! has written, and cannot check that memory is present before the driver reads it. A pair can be
+//! passed to the driver and taken back at any time, so the caller takes it back when either matters.
+#![cfg(target_os = "linux")]
+#![deny(unsafe_code)]
+#![warn(clippy::arithmetic_side_effects)]
+
+mod requests;
+
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+
+use kiln_memory::GuestMemory;
+use kiln_virtio::{Queue, features};
+use requests::{MemoryRegion, MemoryTable, RingAddresses, RingFile, RingState};
+use thiserror::Error;
+use vmm_sys_util::eventfd::EventFd;
+
+/// The device file of the driver.
+const VHOST_NET: &str = "/dev/vhost-net";
+
+/// `VIRTIO_NET_F_MRG_RXBUF`: a received frame can span several descriptor chains.
+const MERGEABLE_BUFFERS: u64 = 1 << 15;
+
+/// The features that change how the driver serves the queues. The tap device handles all others.
+const FEATURES_OF_QUEUES: u64 = MERGEABLE_BUFFERS
+    | features::INDIRECT_DESCRIPTORS
+    | features::EVENT_INDEX
+    | features::VERSION_1;
+
+/// The descriptor that stands for no file.
+const NO_FILE: RawFd = -1;
+
+/// The host cannot provide vhost-net.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum VhostError {
+    /// The device file cannot be opened.
+    #[error("cannot open {VHOST_NET}: {0}")]
+    Open(#[source] io::Error),
+    /// The driver refused to start its thread.
+    #[error("vhost-net cannot start its thread: {0}")]
+    Thread(#[source] io::Error),
+    /// The driver lacks features that the device offers.
+    #[error("vhost-net lacks the virtio features {missing:#x}")]
+    Features {
+        /// The missing features.
+        missing: u64,
+    },
+}
+
+/// The number of the receive queue in the driver.
+const RECEIVE: u32 = 0;
+
+/// The number of the transmit queue in the driver.
+const TRANSMIT: u32 = 1;
+
+/// A queue for the driver, with its events.
+#[derive(Clone, Copy, Debug)]
+pub struct ServedQueue<'a> {
+    /// The queue, at rest.
+    pub queue: &'a Queue,
+    /// Signalled when the guest has added chains.
+    pub notifications: &'a EventFd,
+    /// Interrupts the guest.
+    pub interrupt: Option<&'a EventFd>,
+}
+
+/// The positions of a queue pair, at which another implementation of the device can continue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PairPositions {
+    /// The position of the receive queue.
+    pub receive: u16,
+    /// The position of the transmit queue.
+    pub transmit: u16,
+}
+
+/// A queue pair in the driver. The driver has a kernel thread for it, which belongs to this process.
+#[derive(Debug)]
+pub struct VhostNet {
+    /// The open device file.
+    file: File,
+}
+
+impl VhostNet {
+    /// Opens the driver, and starts its thread, which inherits the CPU affinity of the caller.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host has no vhost-net, or refuses access to it.
+    pub fn open() -> Result<Self, VhostError> {
+        let file = OpenOptions::new().read(true).write(true).open(VHOST_NET);
+        let file = file.map_err(VhostError::Open)?;
+        requests::set_owner(&file).map_err(VhostError::Thread)?;
+        let offered = requests::features(&file).map_err(VhostError::Thread)?;
+        let missing = FEATURES_OF_QUEUES & !offered;
+        if missing != 0 {
+            return Err(VhostError::Features { missing });
+        }
+        Ok(Self { file })
+    }
+
+    /// Starts to serve a queue pair with a queue of a tap device, which must take part in the
+    /// distribution of frames. `features` are those that the guest accepted. `errors` is signalled
+    /// when the guest violates the virtio protocol.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a queue is not at rest, or if the kernel refuses a request. The driver then does not
+    /// serve the pair.
+    pub fn start(
+        &self,
+        features: u64,
+        receive: ServedQueue<'_>,
+        transmit: ServedQueue<'_>,
+        tap: BorrowedFd<'_>,
+        errors: &EventFd,
+    ) -> io::Result<()> {
+        requests::set_features(&self.file, features & FEATURES_OF_QUEUES)?;
+        requests::set_memory(&self.file, &table_of(receive.queue.memory()))?;
+        self.set_up(RECEIVE, receive, errors)?;
+        self.set_up(TRANSMIT, transmit, errors)?;
+        self.attach(RECEIVE, tap.as_raw_fd())?;
+        if let Err(error) = self.attach(TRANSMIT, tap.as_raw_fd()) {
+            self.attach(RECEIVE, NO_FILE)?;
+            return Err(error);
+        }
+        // The queues may contain chains without a pending notification.
+        receive.notifications.write(1)?;
+        transmit.notifications.write(1)
+    }
+
+    /// Describes a queue to the driver, which does not serve it yet.
+    fn set_up(&self, index: u32, served: ServedQueue<'_>, errors: &EventFd) -> io::Result<()> {
+        let state = served.queue.state();
+        let state = state.ok_or(io::ErrorKind::ResourceBusy)?;
+        let number = |value: u16| RingState {
+            index,
+            number: value.into(),
+        };
+        requests::set_size(&self.file, number(state.layout.size))?;
+        requests::set_position(&self.file, number(state.position))?;
+        let parts = state.layout.host_ranges(served.queue.memory());
+        let parts = parts.map_err(io::Error::other)?;
+        let [descriptors, available, used] = parts.map(|part| part.as_ptr().expose_provenance());
+        let addresses = RingAddresses::new(index, descriptors, available, used);
+        requests::set_addresses(&self.file, &addresses)?;
+        let file = |file: Option<&EventFd>| RingFile {
+            index,
+            file: file.map_or(NO_FILE, AsRawFd::as_raw_fd),
+        };
+        requests::set_error_event(&self.file, file(Some(errors)))?;
+        requests::set_interrupt(&self.file, file(served.interrupt))?;
+        requests::set_notifications(&self.file, file(Some(served.notifications)))
+    }
+
+    /// Attaches a queue to a file, which starts its service, or detaches it.
+    fn attach(&self, index: u32, file: RawFd) -> io::Result<()> {
+        requests::set_backend(&self.file, RingFile { index, file })
+    }
+
+    /// Stops serving the queue pair, and returns its positions. This waits until the kernel thread
+    /// has finished its current batch, so that all chains that it took are back in the used ring.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses a request. The positions are then unknown.
+    pub fn stop(&self) -> io::Result<PairPositions> {
+        self.attach(RECEIVE, NO_FILE)?;
+        self.attach(TRANSMIT, NO_FILE)?;
+        let position = |index| {
+            let position = requests::position(&self.file, index)?;
+            u16::try_from(position).map_err(io::Error::other)
+        };
+        Ok(PairPositions {
+            receive: position(RECEIVE)?,
+            transmit: position(TRANSMIT)?,
+        })
+    }
+}
+
+/// Returns the guest memory in the format of the driver. A program of the guest can send data from
+/// an attached file without a copy, so these files are included.
+fn table_of(memory: &GuestMemory) -> Box<MemoryTable> {
+    let regions = memory
+        .regions_with_files()
+        .map(|(range, host)| MemoryRegion {
+            guest_address: range.start.as_u64(),
+            size: range.size.as_u64(),
+            host_address: requests::to_u64(host.as_ptr().expose_provenance()),
+            padding: 0,
+        });
+    MemoryTable::new(regions)
+}

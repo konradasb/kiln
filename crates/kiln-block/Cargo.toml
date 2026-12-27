@@ -1,0 +1,39 @@
+[package]
+name = "kiln-block"
+description = "virtio-blk device for disk images and overlays"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-event-loop.workspace = true
+kiln-image.workspace = true
+kiln-image-formats.workspace = true
+kiln-memory.workspace = true
+kiln-metrics.workspace = true
+kiln-overlay.workspace = true
+kiln-rate-limit.workspace = true
+kiln-served-image.workspace = true
+kiln-units.workspace = true
+kiln-virtio.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "fs"] }
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring.workspace = true
+
+[dev-dependencies]
+kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-image-formats = { workspace = true, features = ["writer"] }
+kiln-virtio = { workspace = true, features = ["driver"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

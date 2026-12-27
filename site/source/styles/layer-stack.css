@@ -1,0 +1,312 @@
+/*
+ * The layers of a family of forks, and the key of the drawing. A layer and its entry in the key
+ * mark each other while one of them has the pointer or the focus.
+ */
+
+.layers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  gap: 32px clamp(32px, 5vw, 80px);
+  align-items: center;
+}
+
+.layer-stack {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.layer-stack.narrow {
+  display: none;
+}
+
+.layer-stack path {
+  stroke: #0d0c08;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.layer-stack text {
+  fill: var(--on-orange);
+  font:
+    600 var(--text) "Instrument Sans",
+    sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.layer-stack text:is(.name, .program) {
+  font-size: calc(var(--text) * 0.9);
+}
+
+.layer-stack text.frame {
+  fill: var(--ink);
+}
+
+.layer-stack .part {
+  transition: opacity 0.15s;
+}
+
+/* The faces of each layer. The light comes from above. */
+.layer-stack .part path {
+  fill: var(--top);
+}
+
+.layer-stack .part .front {
+  fill: var(--front, var(--top));
+}
+
+.layer-stack .part .end {
+  fill: var(--end, var(--top));
+}
+
+.layer-stack .guest {
+  --top: #ffffff;
+  --end: #eeefe9;
+}
+
+/* The faces with text have the exact orange, on which ink has a sufficient contrast. */
+.layer-stack .process,
+.layer-stack .memory .own {
+  --top: #e97a47;
+  --front: var(--orange);
+  --end: var(--orange);
+}
+
+.layer-stack .memory {
+  --top: light-dark(#f4f4f0, #d6d8cd);
+  --front: light-dark(#e6e7e0, #c4c6ba);
+  --end: light-dark(#d4d6cc, #afb1a4);
+}
+
+.layer-stack .kernel {
+  --top: light-dark(#c4c6bb, #9a9c90);
+  --front: light-dark(#b4b6aa, #8f9185);
+  --end: light-dark(#a0a297, #7a7c70);
+}
+
+.layer-stack .processor {
+  --top: light-dark(#3b3d33, #35372f);
+  --front: light-dark(#22241b, #2a2c25);
+  --end: light-dark(#15160f, #1d1e19);
+}
+
+.layer-stack .processor text {
+  fill: #f3f3ee;
+}
+
+.layer-stack .part .tile {
+  fill: #ffffff;
+  stroke-width: 1;
+}
+
+.layer-stack .part :is(.pages, .filter) {
+  fill: none;
+}
+
+.layer-stack .pages {
+  stroke-width: 0.6;
+  opacity: 0.5;
+}
+
+.layer-stack .processor path {
+  stroke: light-dark(#15160f, #7b7d72);
+}
+
+.layer-stack .part.jail path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-dasharray: 7 5;
+}
+
+.layer-stack .filter {
+  stroke: #0d0c08;
+  stroke-width: 4;
+}
+
+/* The key. */
+.layers ol {
+  margin: 0;
+  padding: 0;
+  counter-reset: layer;
+  list-style: none;
+}
+
+.layers li {
+  max-width: none;
+  padding: 12px 0 12px 14px;
+  border-left: 5px solid transparent;
+  line-height: 1.45;
+}
+
+.layers h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 2px;
+  font-size: 1.12rem;
+}
+
+/* A sample of the layer, as it looks in the drawing. */
+.layers h3::before {
+  box-sizing: border-box;
+  width: 26px;
+  height: 14px;
+  border: 1.5px solid var(--ink);
+  background: var(--sample, none);
+  content: "";
+}
+
+.layers li.guest {
+  --sample: #ffffff;
+}
+
+.layers li.process {
+  --sample: var(--orange);
+}
+
+.layers li.filters h3::before {
+  border: 4px solid #0d0c08;
+  outline: 1px solid var(--field-line);
+  background: #ffffff;
+}
+
+.layers li.jail h3::before {
+  border: 2px dashed var(--ink);
+}
+
+.layers li.memory {
+  --sample: linear-gradient(90deg, light-dark(#f4f4f0, #d6d8cd) 65%, var(--orange) 65%);
+}
+
+.layers li.kernel {
+  --sample: light-dark(#b4b6aa, #8f9185);
+}
+
+.layers li.processor {
+  --sample: light-dark(#22241b, #2a2c25);
+}
+
+.layers li p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.97rem;
+}
+
+/* The layer or the entry with the pointer or the focus. */
+.layers:has(li.guest:is(:hover, :focus-within)) .part:not(.guest),
+.layers:has(li.process:is(:hover, :focus-within)) .part:not(.process),
+.layers:has(li.filters:is(:hover, :focus-within)) .part:not(.filters, .process),
+.layers:has(li.jail:is(:hover, :focus-within)) .part:not(.jail),
+.layers:has(li.memory:is(:hover, :focus-within)) .part:not(.memory),
+.layers:has(li.kernel:is(:hover, :focus-within)) .part:not(.kernel),
+.layers:has(li.processor:is(:hover, :focus-within)) .part:not(.processor) {
+  opacity: 0.16;
+}
+
+.layers:has(.part.guest:hover) li.guest,
+.layers:has(.part.process:hover) li.process,
+.layers:has(.part.filters:hover) li.filters,
+.layers:has(.part.jail:hover) li.jail,
+.layers:has(.part.memory:hover) li.memory,
+.layers:has(.part.kernel:hover) li.kernel,
+.layers:has(.part.processor:hover) li.processor,
+.layers li:is(:hover, :focus-within) {
+  border-color: var(--orange);
+  background: var(--slab);
+}
+
+/* The layers come apart while the drawing scrolls into the window. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .layer-stack {
+      view-timeline: --stack block;
+    }
+
+    .layer-stack text:is(.name, .program) {
+      font-size: calc(var(--text) * 0.9);
+    }
+
+    .layer-stack text.frame {
+      fill: var(--ink);
+    }
+
+    .layer-stack .part {
+      animation: come-apart linear both;
+      animation-timeline: --stack;
+      animation-range: entry 45% cover 48%;
+    }
+
+    .layer-stack .kernel {
+      --closed: 30px;
+    }
+
+    .layer-stack .memory {
+      --closed: 118px;
+    }
+
+    .layer-stack :is(.process, .filters, .jail) {
+      --closed: 196px;
+    }
+
+    .layer-stack .guest {
+      --closed: 226px;
+    }
+
+    .layer-stack.narrow .kernel {
+      --closed: 22px;
+    }
+
+    .layer-stack.narrow .memory {
+      --closed: 76px;
+    }
+
+    .layer-stack.narrow :is(.process, .filters, .jail) {
+      --closed: 126px;
+    }
+
+    .layer-stack.narrow .guest {
+      --closed: 148px;
+    }
+  }
+}
+
+@keyframes come-apart {
+  from {
+    transform: translateY(var(--closed, 0));
+  }
+}
+
+@media (width < 1100px) {
+  .layers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layers ol {
+    columns: 2;
+    column-gap: 40px;
+  }
+
+  .layers li {
+    padding-left: 0;
+    border-left: 0;
+    break-inside: avoid;
+  }
+}
+
+@media (width < 700px) {
+  .layer-stack.wide {
+    display: none;
+  }
+
+  .layer-stack.narrow {
+    display: block;
+    max-width: 460px;
+    margin: 0 auto;
+  }
+
+  .layers ol {
+    columns: 1;
+  }
+}

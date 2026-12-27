@@ -1,0 +1,131 @@
+package kiln
+
+import (
+	"bytes"
+	"context"
+	"debug/elf"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+)
+
+// Dump describes a crash dump.
+type Dump struct {
+	// Kernel is the release of the Linux kernel in the guest, such as "6.18.53".
+	// Debuggers need exactly this kernel with its debug information. It is empty
+	// if the memory of the guest does not contain the description of a kernel,
+	// for example before the guest has booted.
+	Kernel string `json:"kernel,omitempty"`
+}
+
+// createDump is the request for a crash dump, in either a file or a stream.
+type createDump struct {
+	File   *passedFile   `json:"file,omitempty"`
+	Stream *streamedDump `json:"stream,omitempty"`
+}
+
+// streamedDump is the output of a crash dump. Without a position, it is the
+// response.
+type streamedDump struct {
+	Position *int `json:"fd,omitempty"`
+}
+
+// CreateDump writes a crash dump of a VM to a new file: an ELF core file with the
+// memory of the guest and the registers of its vCPUs. Debuggers such as crash and
+// drgn can read it. The guest continues to run while its memory is copied, except
+// for a short pause.
+//
+// The file is always on the host of this program. A VM on another host is paused
+// until all data has arrived. If CreateDump fails or the context ends, no file
+// remains. The dump contains all secrets in the memory of the guest, so only this
+// user can read it.
+func (c *Client) CreateDump(ctx context.Context, name, path string) (dump *Dump, err error) {
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: cannot make a crash dump: %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, file.Close())
+		if err != nil {
+			dump = nil
+			err = errors.Join(err, os.Remove(path))
+		}
+	}()
+	if c.remote != nil {
+		return c.receiveDump(ctx, name, file)
+	}
+	var passed passedFiles
+	position := passed.add(file)
+	return do[Dump](ctx, c, request{
+		method: http.MethodPost, path: vmPath(name, "dumps"),
+		body: createDump{File: &position}, files: passed,
+	})
+}
+
+// receiveDump requests a dump as the response, and stores it.
+func (c *Client) receiveDump(ctx context.Context, name string, file *os.File) (*Dump, error) {
+	response, err := c.send(ctx, request{
+		method: http.MethodPost, path: vmPath(name, "dumps"),
+		body: createDump{Stream: &streamedDump{}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	size, err := io.Copy(file, response.Body)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		return nil, fmt.Errorf("kiln: cannot receive the crash dump: %w", err)
+	}
+	dump, err := readDump(file, size)
+	if err != nil {
+		return nil, fmt.Errorf("%w: incomplete crash dump: %w", ErrInvalidResponse, err)
+	}
+	if err := file.Sync(); err != nil {
+		return nil, fmt.Errorf("kiln: cannot make a crash dump: %w", err)
+	}
+	return dump, nil
+}
+
+// readDump verifies that a stored dump has this size. An interrupted connection
+// looks like the end of the dump, but the start of the dump contains its size.
+func readDump(file io.ReaderAt, size int64) (*Dump, error) {
+	const maxNotesSize = 16 << 20
+	core, err := elf.NewFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var end uint64
+	dump := &Dump{}
+	for _, segment := range core.Progs {
+		end = max(end, segment.Off+segment.Filesz)
+		if segment.Type == elf.PT_NOTE && segment.Filesz <= maxNotesSize {
+			notes, err := io.ReadAll(segment.Open())
+			if err != nil {
+				return nil, err
+			}
+			dump.Kernel = kernelRelease(notes)
+		}
+	}
+	if end != uint64(size) {
+		return nil, fmt.Errorf("%d of %d bytes", size, end)
+	}
+	return dump, nil
+}
+
+// kernelRelease returns the release in the description of a kernel. The guest
+// controls it.
+func kernelRelease(notes []byte) string {
+	const maxSize = 64
+	_, rest, _ := bytes.Cut(notes, []byte("OSRELEASE="))
+	release, _, isComplete := bytes.Cut(rest, []byte("\n"))
+	isUnprintable := func(character rune) bool { return character <= ' ' || character > '~' }
+	if !isComplete || len(release) > maxSize || bytes.ContainsFunc(release, isUnprintable) {
+		return ""
+	}
+	return string(release)
+}

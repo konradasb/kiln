@@ -1,0 +1,10 @@
+# Keeps udev and systemd from running programs for the interfaces of Kiln's networks.
+#
+# Kiln creates one interface on the host, kilnN, for each network of a VM, and
+# configures it itself. Without this rule, udev starts systemd-sysctl for each of
+# them, and ifupdown-hotplug on Debian. These compete for the CPU with the VMs that
+# are starting. The interfaces still get the settings in net.ipv4.conf.default.
+#
+# The assignment to RUN is final, so later rules cannot add a program. It must name
+# something: net_id is a function of udev itself, and has no effect here.
+SUBSYSTEM=="net", KERNEL=="kiln[0-9]*", ENV{SYSTEMD_READY}="0", RUN{builtin}:="net_id"

@@ -1,0 +1,164 @@
+"""Commands in a guest."""
+
+import contextlib
+import threading
+from typing import Any, NamedTuple, Protocol
+
+from ._connection import Connection
+from ._messages import MAX_CONTENT_SIZE, Kind, fail, read_document, receive, send, send_document
+from .errors import AgentError, OutputTooLargeError
+
+
+class Source(Protocol):
+    """A file-like object for the input."""
+
+    def read(self, size: int, /) -> bytes:
+        """Returns some bytes, or none at the end."""
+
+
+class Sink(Protocol):
+    """A file-like object for the output."""
+
+    def write(self, content: bytes, /) -> Any:
+        """Writes all of the bytes."""
+
+
+class TerminalSize(NamedTuple):
+    """The size of a terminal in characters."""
+
+    rows: int
+    """The number of lines."""
+
+    columns: int
+    """The number of characters in a line."""
+
+
+class Command:
+    """A command that :meth:`kiln.Agent.start` has started.
+
+    A ``with`` statement kills the command at its end if it is still running.
+    """
+
+    def __init__(
+        self,
+        connection: Connection,
+        request: dict[str, Any],
+        stdin: Source | None,
+        stdout: Sink | None,
+        stderr: Sink | None,
+        max_output: int | None,
+    ) -> None:
+        self._connection = connection
+        self._sinks = {Kind.OUTPUT: stdout, Kind.ERROR_OUTPUT: stderr}
+        self._max_output = max_output
+        self._sending = threading.Lock()
+        self._code: int | None = None
+        self._error: BaseException | None = None
+        self._ended = threading.Event()
+        try:
+            send_document(connection, Kind.REQUEST, request)
+        except OSError as error:
+            connection.close()
+            raise AgentError(f"the connection to the agent ended early: {error}") from error
+        except BaseException:
+            connection.close()
+            raise
+        # The input may never end, so this thread is not joined.
+        threading.Thread(target=self._send_input, args=[stdin], daemon=True).start()
+        threading.Thread(target=self._receive, daemon=True).start()
+
+    def __enter__(self) -> "Command":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Kills the command and all of its processes if it is still running."""
+        # The agent kills the command when the connection is closed.
+        self._connection.close()
+        self._ended.wait()
+
+    @property
+    def returncode(self) -> int | None:
+        """The exit code, or the negative number of the signal that killed the command.
+
+        It is None while the command is running.
+        """
+        return self._code
+
+    def wait(self, timeout: float | None = None) -> int:
+        """Waits until the command has ended and all of its output is written.
+
+        Returns the exit code, or the negative number of the signal that killed the command. After
+        the timeout, in seconds, it raises a :class:`TimeoutError`, and the command continues to
+        run.
+        """
+        if not self._ended.wait(timeout):
+            raise TimeoutError("the command is still running")
+        if self._code is None:
+            raise self._error or AgentError("the command was killed")
+        return self._code
+
+    def send_signal(self, signal: int) -> None:
+        """Sends a signal to the command, by its number in Linux. It has no effect after the end."""
+        self._control({"signal": int(signal)})
+
+    def resize(self, size: TerminalSize) -> None:
+        """Changes the size of the terminal."""
+        self._control({"resize": size._asdict()})
+
+    def _control(self, control: dict[str, Any]) -> None:
+        # If this fails, the command has ended, and the receiving thread reports the result.
+        with contextlib.suppress(OSError), self._sending:
+            send_document(self._connection, Kind.CONTROL, control)
+
+    def _send_input(self, stdin: Source | None) -> None:
+        # Reading from a closed file raises a ValueError.
+        with contextlib.suppress(OSError, ValueError):
+            while stdin is not None and (content := stdin.read(MAX_CONTENT_SIZE)):
+                with self._sending:
+                    send(self._connection, Kind.INPUT, content)
+        with contextlib.suppress(OSError), self._sending:
+            send(self._connection, Kind.INPUT, b"")
+
+    def _receive(self) -> None:
+        try:
+            self._code = self._pass_output()
+        except BaseException as error:
+            self._error = error
+        finally:
+            self._connection.close()
+            self._ended.set()
+
+    def _pass_output(self) -> int:
+        """Writes the output until the command has ended, and returns the exit code."""
+        size = 0
+        while True:
+            kind, content = receive(self._connection)
+            if kind == Kind.ENDED:
+                return _code(read_document(content))
+            if kind not in (Kind.OUTPUT, Kind.ERROR_OUTPUT):
+                fail(kind, content)
+            sink = self._sinks[Kind(kind)]
+            if sink is None:
+                continue
+            permitted = content
+            if self._max_output is not None:
+                permitted = content[: self._max_output - size]
+            sink.write(permitted)
+            size += len(permitted)
+            if len(permitted) < len(content):
+                raise OutputTooLargeError(
+                    f"the command wrote more than the maximum of {self._max_output} bytes"
+                )
+
+
+def _code(ending: dict[str, Any]) -> int:
+    match ending:
+        case {"exited": int(code)}:
+            return code
+        case {"signalled": int(signal)}:
+            return -signal
+        case _:
+            raise AgentError("the guest agent sent an invalid result of the command")

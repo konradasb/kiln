@@ -1,0 +1,42 @@
+{
+  "name": "kiln-vmm",
+  "version": "1.0.0",
+  "description": "Client for Kiln virtual machines: start, snapshot, restore and fork them",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/konradasb/kiln.git",
+    "directory": "sdk/typescript"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --project tsconfig.package.json",
+    "generate": "tsc && node build/generate.js",
+    "lint": "biome ci --error-on-warnings .",
+    "prepack": "npm run build",
+    "reference": "node reference/write.js",
+    "test": "tsc && node --test --test-timeout=60000 --test-reporter=spec 'build/tests/*.test.js'"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

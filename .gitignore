@@ -1,0 +1,26 @@
+/target/
+/.lab/
+.DS_Store
+__pycache__/
+
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# The private lab host of a developer
+/lab/host.json
+
+# Private instructions, notes and tools for the work of the maintainer
+/CLAUDE.local.md
+/docs/MISSION.md
+/docs/lab/
+/docs/private/
+/STATUS.md
+/.beads*
+/.dolt/
+/.agents/
+/.claude/
+/.codex/
+/.cursor/

@@ -1,0 +1,23 @@
+[package]
+name = "kiln-device-tree"
+description = "Flattened device tree that describes the virtual hardware to an aarch64 guest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-bus.workspace = true
+kiln-cpu-caches.workspace = true
+kiln-efi.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "kiln-vfio-files"
+description = "VFIO files of PCI devices of the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-error-codes.workspace = true
+kiln-units.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

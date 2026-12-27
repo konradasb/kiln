@@ -1,0 +1,12 @@
+[Unit]
+Description=Kiln guest agent
+Documentation=https://github.com/konradasb/kiln/blob/main/docs/guest-agent.md
+# The agent executes commands of the host as root, so it never starts outside a VM.
+ConditionVirtualization=vm
+
+[Service]
+ExecStart=/usr/sbin/kiln-agent
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

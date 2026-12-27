@@ -1,0 +1,22 @@
+[package]
+name = "kiln-acpi"
+description = "ACPI tables that describe the virtual hardware to the guest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-bus.workspace = true
+kiln-cpu-caches.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,279 @@
+# kiln-block
+
+virtio-blk device for disk images and overlays.
+
+**Runs in** the VM process, on a worker thread · **`unsafe`** in `ring.rs` and `memory_files.rs`,
+for the addresses that the kernel receives
+
+## The problem
+
+A guest reads and writes its disk through the VMM, which must meet four requirements at once:
+
+- **Isolation.** The guest controls every request. No request may reach another file, or memory
+  outside the guest.
+- **Durability.** If a flush of the guest succeeds, its data must survive a power failure of the
+  host.
+- **Concurrency.** One worker thread serves all devices of a VM, so it must never wait for the
+  storage.
+- **Copies of a running disk.** Snapshots and forks need a consistent disk, while the guest should
+  pause for milliseconds.
+
+The current throughput is:
+
+| Guest I/O, medians of 30 runs | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
+|---|---:|---:|---:|
+| 4 KiB random read, queue depth 1 | **127,451 IOPS** | 74,031 IOPS | 55,325 IOPS |
+| 4 KiB random write, queue depth 1 | **120,627 IOPS** | 70,017 IOPS | 53,706 IOPS |
+| 4 KiB random read, queue depth 32 | **461,472 IOPS** | 302,593 IOPS | 178,447 IOPS |
+| 4 KiB random write, queue depth 32 | **417,658 IOPS** | 277,729 IOPS | 184,145 IOPS |
+
+(Kiln 1.0.0-dev, AWS `m7i.metal-24xl` with an Intel Xeon Platinum 8488C, 1 vCPU, one queue, `fio` with
+direct I/O in the guest, disk images on a tmpfs: [results](../../docs/benchmarks/aws-intel.md).) Such
+a disk measures the cost of the VMM, not the speed of a drive.
+
+## Background: disk I/O on Linux
+
+**Page cache.** A normal write only copies the data into memory of the host kernel, which writes it
+to the storage later. A *sync* (`fdatasync`) waits until the data is durable.
+
+**virtio-blk.** The guest driver places a request in a shared queue. A request is a chain of
+buffers:
+
+```text
+┌──────────────────────┬───────────────────────────┬────────┐
+│ header, 16 bytes     │ data                      │ status │
+│ operation and sector │ a multiple of 512 bytes   │ 1 byte │
+└──────────────────────┴───────────────────────────┴────────┘
+  driver → device        either direction            device → driver
+```
+
+The operations are read, write, flush and the query of the serial number.
+[`kiln-virtio`](../kiln-virtio/README.md) explains queues and chains.
+
+**io_uring** is a Linux interface for asynchronous I/O. A process writes requests to a ring in
+shared memory, and reads the completions from a second ring. A single thread can thereby have many
+requests in flight.
+
+io_uring has a drawback for sandboxes: a seccomp filter examines system calls, but not the requests
+in a ring. Without further measures, a compromised thread could open files through a ring although
+its filter forbids `openat`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    driver["guest driver"] -->|virtqueue| task["block task,<br>on a worker thread"]
+    task -->|io_uring| kernel["host kernel"]
+    kernel --> files["base, overlay,<br>layers"]
+    kernel <-->|data, without a copy in Kiln| memory["guest memory"]
+```
+
+1. The task takes a chain from the queue and validates it: the operation, the range of sectors and
+   every buffer.
+2. It submits the request to the kernel, with the addresses of the guest's buffers. The kernel
+   transfers the data directly between the file and guest memory.
+3. At the completion, the task writes the status, and returns the chain to the driver.
+
+**Large requests.** The memory of a guest program is usually scattered over physical memory, so a
+large request needs a buffer for each 4 KiB page. `VIRTIO_BLK_F_SEG_MAX` tells the driver that a
+request can have 254 buffers, which is also the maximum of Linux. Without this feature, Linux sends
+a request for each buffer:
+
+| 512 KiB from 128 scattered pages, queue depth 8 | Requests | Read | Write |
+|---|---:|---:|---:|
+| With `VIRTIO_BLK_F_SEG_MAX` | 1 | 4,427 MiB/s | 2,246 MiB/s |
+| Without | 128 | 1,684 MiB/s | 1,492 MiB/s |
+
+(Medians of 10 interleaved runs, Intel Pentium J5040, 1 vCPU, `fio` with direct I/O, disk image on a
+tmpfs.) Firecracker 1.19.0 does not offer the feature.
+
+Requests complete in any order. In one turn, the task accepts up to 64 requests before it yields to
+other devices.
+
+**Restricted rings.** Each disk has its own ring. It is created before the seccomp filters are
+installed, and only for the files of this disk. The kernel then refuses every other file, and every
+operation except reads, writes and syncs.
+
+**Files in memory.** A tmpfs does not support non-blocking requests, so io_uring passes each of them
+to a kernel thread. The switch to this thread takes longer than the copy of a small request. For a
+file on a tmpfs, the task therefore calls `preadv` and `pwritev` itself, for at most 1 MiB in one
+turn. The task shares reads of more than 64 KiB with the kernel thread: up to two of them are in
+io_uring, and the task executes the others at the same time.
+
+**Small writes.** Many file systems, such as ext4, also need a kernel thread for each buffered write
+in io_uring. The task therefore executes writes of up to 32 KiB itself, which copies them to the
+page cache of the host. Such a write can wait for the storage, for example if the host has too many
+modified pages. The disk therefore has a worker thread that no other device uses. After a write of
+more than 5 ms, the kernel receives all writes for ten times as long, so that reads continue.
+
+**Hosts without io_uring.** Some hosts forbid io_uring, for example in containers. The task then
+executes every request itself, and waits for the storage. Each queue therefore has its own thread.
+Small requests to the page cache are as fast as with io_uring. Requests to the storage are slower at
+high queue depth, because the task executes one at a time.
+
+**Polling.** After a request, the task polls the queue for up to 50 µs while the driver sends its
+requests in quick succession. The driver then needs no notification, and the task does not sleep.
+[`kiln-virtio`](../kiln-virtio/README.md) describes the conditions.
+
+**Interrupts.** The task publishes up to 15 completed requests with one interrupt, if the driver has
+that many in flight. [`kiln-virtio`](../kiln-virtio/README.md) describes how it finds the number.
+
+**Flushes.** A flush becomes an `fdatasync`. If the driver does not support flushes, it assumes that
+every completed write is durable. Kiln then makes each write durable before its completion.
+
+**Overlays.** With an overlay, the base never changes. A read may alternate between the overlay, the
+frozen layers and the base. A write goes to the overlay, and is entered in the overlay's map after
+its completion. The disk can be larger than the base. Kiln then answers a read beyond the end of the
+base itself, with zeros: at most 4 MiB in one turn, so that a guest cannot delay its other devices.
+[`kiln-overlay`](../kiln-overlay/README.md) describes the format.
+
+**Images in other formats.** The base can be a qcow2, VHD, VHDX or VMDK image, whose sectors are at arbitrary positions
+in one or more files. [`kiln-image-formats`](../kiln-image-formats/README.md) reads the tables of the
+image at the start. Before each read of the base, the task looks up the position in memory, and
+submits the same request as for a raw image. The task itself decompresses compressed clusters, at
+most 4 MiB in one turn, so such a disk has its own worker thread. Raw disks skip all of this.
+
+**Discard and write-zeroes.** A guest reports sectors without useful content, and Kiln punches a
+hole in the file, which frees the storage. On an overlay, the hole of a write-zeroes request hides
+the base. A discard affects only sectors that the overlay contains, so it never makes the overlay
+larger.
+
+**Several queues.** A disk can have a queue for each vCPU. Each queue has its own task and ring, and
+the tasks can share a worker thread or use several. They share the files, the rate limits and the
+map of the overlay. A flush must cover the completed writes of all queues, so one task commits the
+overlay for the waiting flushes of every queue, and then wakes the other tasks.
+
+**Forks.** A fork freezes the overlay into a layer, and the parent and the child each receive a new
+overlay:
+
+```mermaid
+sequenceDiagram
+    participant P as Parent VM
+    participant C as Child VM
+    participant S as Settler process
+    Note over P: paused
+    P->>P: freeze the overlay
+    P->>C: fork, with the layer and a new overlay
+    P->>S: fork
+    Note over P,C: both run, reads and writes complete
+    P->>P: a flush waits
+    S->>S: sync the layer
+    S-->>P: the layer is durable
+    S-->>C: the layer is durable
+    Note over P: the flush completes
+```
+
+The sync can take a long time on a slow disk, so a separate process does it. Only flushes wait for
+it.
+
+A disk can have 16 layers. A client can merge the lowest ones into a new file while the guest runs.
+The device then replaces them with this file during a pause, after a check of its content ID.
+
+**Disk servers.** A program of the user can fetch the base on demand. The task then checks before
+each read of the base whether its pieces have arrived. It sets a read of missing pieces aside, and
+continues with other requests. Writes go to the overlay, and never wait for the server. A pause of
+the VM waits for these reads. [`kiln-served-image`](../kiln-served-image/README.md) maintains the
+connection.
+
+**Snapshots.** The guest is paused while Kiln records which sectors to copy. It continues during the
+copy itself. If a write would replace a sector that is not copied yet, the device holds the write,
+and the copy continues with exactly this sector. A step of the copy is 1 MiB, so the write waits for
+a few steps at most. Reads never wait.
+
+**Locks.** Two VMs that write to the same image destroy its file system. The crate
+[`kiln-image`](../kiln-image/README.md) therefore locks every file: exclusively for a writer, and
+shared for readers. For a disk that is added to a running VM, Kiln tries a lock only once, because
+the thread also serves the clients of the VM.
+
+**Resizing.** Kiln can extend a raw image while the guest runs, and notifies the driver of the new
+capacity. Kiln never truncates an image, because an incorrect unit in a request would destroy data.
+
+## How it fails
+
+| Event | Result |
+|---|---|
+| Invalid request, for example beyond the end of the disk | I/O error for this request, which the metrics count separately from errors of the host |
+| Chain without a status byte | The device is broken until the driver resets it, and other devices continue |
+| Discard that the storage does not support | "Unsupported" for this request, and nothing changes |
+| I/O error of the host | I/O error in the guest, and a warning in the log |
+| Server of a network block device disconnects | I/O errors in the guest, and the VM continues to run |
+| Another process truncates the image | I/O error for requests beyond the new end |
+| Failed sync of an overlay | All later flushes fail, because data may be lost |
+| End of the settler process before its sync | Flushes of the parent and the children fail |
+| Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
+| Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
+| Disk in use by another VM | The VM is not created |
+| Host without `io_uring` | The disk uses synchronous system calls |
+
+Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
+through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
+flush must report.
+
+## Comparison
+
+| | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
+|---|---|---|---|
+| I/O interface | io_uring, and synchronous for small writes and for small requests to a tmpfs; else synchronous, with a thread for each queue | synchronous (default), or io_uring in developer preview | io_uring, else AIO, else synchronous |
+| Flush support | always | off by default (`Unsafe`), optional (`Writeback`) | yes |
+| Image formats | raw; qcow2, VHD, VHDX and VMDK as read-only bases; overlays | raw | raw, qcow2, VHD, VHDX, VMDK |
+| Copy-on-write over a shared base | overlay with a sector bitmap | no | qcow2 with a backing file |
+| Image from a program on demand | disk server | no; vhost-user back end | no; vhost-user back end |
+| Lock on the image | file lock, and an exclusive claim of block devices | no | file lock |
+| Disk contents in a snapshot | yes, full or incremental | no | no |
+| Online resize | yes, also with an overlay | yes, by the path of a changed file | yes, except qcow2 with a backing file |
+| Several queues | yes, on any number of threads | yes, a thread for each queue | yes, a thread for each queue |
+| Discard | for each writable disk | optional, only with synchronous I/O | optional |
+| Write-zeroes | for each writable disk | no | yes |
+
+## Map
+
+| File | Contents |
+|---|---|
+| `lib.rs` | The device: configuration, features, fork, snapshot and resize |
+| `task.rs`, `task/served_queue.rs` | The task that serves a queue, and the queue with its requests in flight |
+| `fetching.rs` | Reads that wait for a disk server |
+| `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
+| `converting.rs` | Conversion of such an image to a raw one |
+| `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
+| `ring.rs`, `kernel_queues.rs` | Requests in flight, and the restricted rings |
+| `io_method.rs` | The choice between io_uring and synchronous system calls |
+| `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
+| `slow_writes.rs` | The reaction to writes that wait for the storage |
+| `system_calls.rs` | Requests that the task executes itself |
+| `disk.rs`, `storage.rs` | The files of a disk, and a disk with its rings |
+| `layer_files.rs` | The files of frozen layers |
+| `overlaid.rs`, `overlay_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
+| `settling.rs` | Durability of a layer after a fork |
+| `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
+| `disk_writer.rs` | Durability of a disk before a snapshot |
+| `merging.rs` | Merge of several layers into one |
+| `activity.rs` | I/O statistics |
+
+**Tests.** `cargo test -p kiln-block` runs the device with a simulated driver. A property test
+compares a disk with an array in memory, for arbitrary requests and buffers. The tests require Linux
+with io_uring. Tests with real guests are in `crates/kiln-vmm/tests/linux_guests`. The fuzz target
+`block` sends arbitrary requests to a disk.
+
+**Decisions.** [0014](../../docs/decisions/0014-raw-disks.md) raw disks,
+[0062](../../docs/decisions/0062-overlays-for-disks.md) overlays,
+[0063](../../docs/decisions/0063-disks-that-fork-with-their-vm.md) and
+[0064](../../docs/decisions/0064-a-fork-does-not-wait-for-the-storage.md) forks,
+[0065](../../docs/decisions/0065-overlays-that-go-away-with-their-vm.md) temporary overlays,
+[0166](../../docs/decisions/0166-merged-layers-for-a-running-vm.md) merged layers,
+[0066](../../docs/decisions/0066-disks-in-snapshots.md) and
+[0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md) snapshots,
+[0085](../../docs/decisions/0085-disks-that-change-their-size.md) and
+[0120](../../docs/decisions/0120-disks-larger-than-their-image.md) resizing,
+[0123](../../docs/decisions/0123-synchronous-disk-io-on-tmpfs-and-queue-polling.md) files in memory
+and polling,
+[0124](../../docs/decisions/0124-adaptive-interrupt-coalescing-for-disks.md) interrupt coalescing,
+[0125](../../docs/decisions/0125-large-disk-reads-shared-with-the-kernel.md) shared large reads,
+[0126](../../docs/decisions/0126-discard-and-write-zeroes.md) discard and write-zeroes,
+[0127](../../docs/decisions/0127-several-queues-for-disks.md) several queues,
+[0128](../../docs/decisions/0128-disk-io-without-io_uring.md) hosts without io_uring,
+[0129](../../docs/decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md) options of
+io_uring, and the page cache,
+[0130](../../docs/decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md) small writes,
+[0146](../../docs/decisions/0146-disk-batches-on-a-shared-cpu.md) batches on a shared CPU,
+[0158](../../docs/decisions/0158-disk-server-protocol.md) disk servers,
+[0196](../../docs/decisions/0196-foreign-image-formats.md) other image formats.

@@ -1,0 +1,217 @@
+//! Lookup of guest users in `/etc/passwd` and `/etc/group`.
+//!
+//! The C library also supports other sources, such as LDAP, through dynamically loaded modules. A
+//! static program cannot load these modules.
+
+use std::{fs, io};
+
+use kiln_agent_protocol::Reason;
+
+use crate::service::ServiceError;
+
+/// The user database.
+const USERS: &str = "/etc/passwd";
+
+/// The group database.
+const GROUPS: &str = "/etc/group";
+
+/// The user that runs a command.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Account {
+    /// The user name.
+    pub(crate) name: String,
+    /// The user ID.
+    pub(crate) user: u32,
+    /// The primary group ID.
+    pub(crate) group: u32,
+    /// The IDs of all groups of the user, including the primary group.
+    pub(crate) groups: Vec<u32>,
+    /// The home directory.
+    pub(crate) home: String,
+}
+
+impl Account {
+    /// Looks up a user by name.
+    pub(crate) fn named(name: &str) -> Result<Self, ServiceError> {
+        Self::find(name, &Databases::read()?)
+    }
+
+    /// Looks up a user in the format of an image: `USER` or `USER:GROUP`, each as a name or a
+    /// number. An empty user is root. A number needs no entry in the databases.
+    pub(crate) fn of_image(text: &str) -> Result<Self, ServiceError> {
+        Self::find_of_image(text, &Databases::read()?)
+    }
+
+    /// Implements [`Account::of_image`] for these databases.
+    fn find_of_image(text: &str, databases: &Databases) -> Result<Self, ServiceError> {
+        let (user, group) = text.split_once(':').unwrap_or((text, ""));
+        let user = if user.is_empty() { "root" } else { user };
+        let mut account = match (Self::find(user, databases), user.parse()) {
+            (Err(_), Ok(number)) => databases
+                .user(|entry| entry.user == number)
+                .unwrap_or(Self {
+                    user: number,
+                    name: number.to_string(),
+                    ..Self::root()
+                }),
+            (result, _) => result?,
+        };
+        if !group.is_empty() {
+            let number = databases.group(group).or_else(|| group.parse().ok());
+            account.group = number.ok_or_else(|| absent("group", group))?;
+            // As in Docker, an explicit group replaces the memberships of the user.
+            account.groups = vec![account.group];
+        }
+        Ok(account)
+    }
+
+    /// Looks up a user by name in these databases.
+    fn find(name: &str, databases: &Databases) -> Result<Self, ServiceError> {
+        let found = databases.user(|entry| entry.name == name);
+        found
+            .or_else(|| (name == "root").then(Self::root))
+            .ok_or_else(|| absent("user", name))
+    }
+
+    /// Returns the user root, for images without a user database.
+    fn root() -> Self {
+        Self {
+            name: "root".to_owned(),
+            user: 0,
+            group: 0,
+            groups: vec![0],
+            home: "/".to_owned(),
+        }
+    }
+}
+
+/// Returns the error for a user or a group that does not exist.
+fn absent(what: &str, name: &str) -> ServiceError {
+    let message = format!("the {what} `{name}` does not exist in the guest");
+    ServiceError::new(Reason::NotFound, message)
+}
+
+/// The contents of both databases.
+#[derive(Debug, Default)]
+struct Databases {
+    /// The content of [`USERS`].
+    users: String,
+    /// The content of [`GROUPS`].
+    groups: String,
+}
+
+impl Databases {
+    /// Reads the databases.
+    fn read() -> Result<Self, ServiceError> {
+        let read = |path| match fs::read_to_string(path) {
+            // The files are optional in an image. The user root exists in any case.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            result => {
+                result.map_err(|error| ServiceError::refused("read the user database", &error))
+            }
+        };
+        Ok(Self {
+            users: read(USERS)?,
+            groups: read(GROUPS)?,
+        })
+    }
+
+    /// Returns the first user that meets a condition. Invalid lines are ignored.
+    fn user(&self, is_wanted: impl Fn(&Account) -> bool) -> Option<Account> {
+        let mut users = self.users.lines().filter_map(user_of_line);
+        let mut account = users.find(is_wanted)?;
+        for line in self.groups.lines() {
+            let mut fields = line.split(':').skip(2);
+            let (Some(id), Some(members)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            let is_member = members.split(',').any(|member| member == account.name);
+            if let (true, Ok(id)) = (is_member, id.parse())
+                && !account.groups.contains(&id)
+            {
+                account.groups.push(id);
+            }
+        }
+        Some(account)
+    }
+
+    /// Returns the ID of the group with this name.
+    fn group(&self, name: &str) -> Option<u32> {
+        let mut lines = self.groups.lines().map(|line| line.split(':'));
+        let mut fields =
+            lines.find_map(|mut fields| (fields.next() == Some(name)).then_some(fields))?;
+        fields.nth(1)?.parse().ok()
+    }
+}
+
+/// Returns the user of a line with the fields name, password, user ID, group ID, comment, home
+/// directory and shell. Only the primary group is known.
+fn user_of_line(line: &str) -> Option<Account> {
+    let mut fields = line.split(':');
+    let name = fields.next().filter(|name| !name.is_empty())?;
+    let user = fields.nth(1)?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    let home = fields.nth(1).filter(|home| !home.is_empty());
+    Some(Account {
+        name: name.to_owned(),
+        user,
+        group,
+        groups: vec![group],
+        home: home.unwrap_or("/").to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOME_USERS: &str = "root:x:0:0:root:/root:/bin/sh\n\
+        web:x:1000:100:Web,,,:/home/web:/bin/sh\nnobody:x:65534:65534:::\nbroken:x:one\n";
+    const SOME_GROUPS: &str = "root:x:0:root\nusers:x:100:\nwheel:x:10:root,web\nold:x:11:webb\n";
+
+    fn databases() -> Databases {
+        Databases {
+            users: SOME_USERS.to_owned(),
+            groups: SOME_GROUPS.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_user_is_found_with_all_groups() {
+        let web = Account::find("web", &databases()).unwrap();
+        assert_eq!((web.user, web.group), (1000, 100));
+        assert_eq!(web.groups, [100, 10]);
+        assert_eq!(web.home, "/home/web");
+        let nobody = Account::find("nobody", &databases()).unwrap();
+        assert_eq!(nobody.home, "/");
+    }
+
+    #[test]
+    fn invalid_lines_are_ignored() {
+        for name in ["", "we", "broken", "x"] {
+            Account::find(name, &databases()).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn an_image_can_use_names_and_numbers() {
+        let ids = |text| {
+            let account = Account::find_of_image(text, &databases()).unwrap();
+            (account.user, account.groups, account.home)
+        };
+        let home = |path: &str| path.to_owned();
+        assert_eq!(ids(""), (0, vec![0, 10], home("/root")));
+        assert_eq!(ids("web"), (1000, vec![100, 10], home("/home/web")));
+        assert_eq!(ids("1000"), (1000, vec![100, 10], home("/home/web")));
+        assert_eq!(ids("web:wheel"), (1000, vec![10], home("/home/web")));
+        assert_eq!(ids("web:77"), (1000, vec![77], home("/home/web")));
+        assert_eq!(ids("5000"), (5000, vec![0], home("/")));
+        assert_eq!(ids("5000:users"), (5000, vec![100], home("/")));
+        for text in ["other", "web:other", "-1", "4294967296"] {
+            Account::find_of_image(text, &databases()).unwrap_err();
+        }
+        // An image without users has only root.
+        let empty = Account::find_of_image("root", &Databases::default()).unwrap();
+        assert_eq!(empty, Account::root());
+    }
+}

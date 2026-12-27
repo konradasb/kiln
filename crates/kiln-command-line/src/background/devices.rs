@@ -1,0 +1,132 @@
+//! Devices that are added to a background VM or removed from it.
+//!
+//! The recorded spec, from which a stopped VM starts again, follows these changes. The guest can
+//! also release a device by itself, so the devices that the process no longer reports are removed
+//! from the recorded spec before each use. The process is untrusted, but it can only take devices
+//! away in this manner, and never add one.
+
+use std::collections::BTreeSet;
+use std::fs;
+
+use kiln_api::Vm;
+use kiln_sdk::Error as ClientError;
+use kiln_sdk::device_files::{OpenDisk, open_disk, open_host_device, with_files};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, VmSpec};
+
+use super::BackgroundVm;
+use super::open_networks::{create_network, open_tap, open_user_network};
+use crate::failure::Failure;
+
+impl BackgroundVm {
+    /// Adds a disk with an ID.
+    pub(crate) fn add_disk(&self, disk: DiskSpec) -> Result<(), Failure> {
+        let mut recorded = self.recorded()?;
+        let OpenDisk {
+            request,
+            new_overlay,
+        } = open_disk(disk)?;
+        let disk = request.disk.clone();
+        let added = self.client.add_disk(request);
+        if let (Err(ClientError::Problem(_)), Some(path)) = (&added, new_overlay)
+            && let Err(error) = fs::remove_file(&path)
+        {
+            log::warn!("cannot remove {}: {error}", path.display());
+        }
+        added.map_err(|error| self.client.failure(error))?;
+        recorded.spec.disks.retain(|other| other.id != disk.id);
+        recorded.spec.disks.push(disk);
+        self.directory.write_vm(&recorded)
+    }
+
+    /// Adds a network card with an ID, and creates its network.
+    pub(crate) fn add_network(&self, card: NetworkSpec) -> Result<(), Failure> {
+        let mut recorded = self.recorded()?;
+        let id = card.id.as_deref().unwrap_or_default();
+        let files = match (card.backend, &card.tap) {
+            (NetworkBackend::User, _) => open_user_network(id, &card)?,
+            (NetworkBackend::Tap, Some(tap)) => open_tap(id, tap, card.queues)?,
+            _ => create_network(id, &card)?,
+        };
+        let added = self.client.add_network(with_files(card.clone(), files));
+        added.map_err(|error| self.client.failure(error))?;
+        let networks = &mut recorded.spec.networks;
+        networks.retain(|other| other.id != card.id);
+        networks.push(card);
+        self.directory.write_vm(&recorded)
+    }
+
+    /// Adds a PCI device of the host with an ID.
+    pub(crate) fn add_host_device(&self, device: HostDeviceSpec) -> Result<(), Failure> {
+        let mut recorded = self.recorded()?;
+        let added = self
+            .client
+            .add_host_device(open_host_device(device.clone())?);
+        added.map_err(|error| self.client.failure(error))?;
+        let devices = &mut recorded.spec.host_devices;
+        devices.retain(|other| other.id != device.id);
+        devices.push(device);
+        self.directory.write_vm(&recorded)
+    }
+
+    /// Returns the recorded VM, without the devices that the guest has released since.
+    pub(super) fn recorded(&self) -> Result<Vm, Failure> {
+        let mut recorded = self.directory.read_vm()?;
+        if recorded.spec.lifecycle.hotplug
+            && let Ok(now) = self.client.vm(super::PATIENCE)
+        {
+            remove_released(&mut recorded.spec, &now.spec);
+        }
+        Ok(recorded)
+    }
+
+    /// Records the current devices of the VM.
+    pub(crate) fn record_devices(&self) -> Result<(), Failure> {
+        self.directory.write_vm(&self.recorded()?)
+    }
+}
+
+/// Removes the devices from a recorded spec that the VM no longer has.
+fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
+    let disks: BTreeSet<_> = now.disks.iter().map(|disk| &disk.id).collect();
+    recorded.disks.retain(|disk| disks.contains(&disk.id));
+    let networks: BTreeSet<_> = now.networks.iter().map(|card| &card.id).collect();
+    recorded.networks.retain(|card| networks.contains(&card.id));
+    let hosts: BTreeSet<_> = now.host_devices.iter().map(|device| &device.id).collect();
+    recorded
+        .host_devices
+        .retain(|device| hosts.contains(&device.id));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns a spec with disks with these IDs, and a network card and a PCI device for each.
+    fn spec(ids: &[&str]) -> VmSpec {
+        let disk = |id: &&str| DiskSpec {
+            id: Some((*id).to_owned()),
+            ..DiskSpec::new("/image")
+        };
+        let card = |id: &&str| NetworkSpec {
+            id: Some(format!("{id}-net")),
+            ..NetworkSpec::default()
+        };
+        let device = |id: &&str| HostDeviceSpec {
+            id: Some(format!("{id}-host")),
+            address: "0000:01:00.0".parse().unwrap(),
+        };
+        VmSpec {
+            host_devices: ids.iter().map(device).collect(),
+            disks: ids.iter().map(disk).collect(),
+            networks: ids.iter().map(card).collect(),
+            ..VmSpec::default()
+        }
+    }
+
+    #[test]
+    fn a_process_can_only_take_devices_away() {
+        let mut recorded = spec(&["a", "b", "c"]);
+        remove_released(&mut recorded, &spec(&["c", "a", "new"]));
+        assert_eq!(recorded, spec(&["a", "c"]));
+    }
+}

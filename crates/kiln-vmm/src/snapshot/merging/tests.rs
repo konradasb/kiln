@@ -1,0 +1,165 @@
+//! Tests with synthetic chains, in which all bytes of a page are equal, and the state describes no
+//! real machine. The tests in `tests/linux_guests` restore guests from merged snapshots.
+
+use std::fs;
+use std::os::unix::fs::{FileExt, MetadataExt};
+
+use serde_json::json;
+
+use super::*;
+
+/// The number of pages of the guest.
+const PAGES: usize = 5;
+
+/// A directory with snapshots, which is removed on drop.
+struct Snapshots(PathBuf);
+
+impl Snapshots {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kiln-merge-{name}-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// Creates a snapshot with this number and these pages. `None` is an unchanged page of an
+    /// incremental snapshot.
+    fn save(&self, number: u8, parent: Option<u8>, pages: [Option<u8>; PAGES]) -> PathBuf {
+        let path = self.path(&number.to_string());
+        fs::create_dir(&path).unwrap();
+        let memory = File::create(path.join(MEMORY_FILE)).unwrap();
+        let memory_bytes = PAGE_SIZE * u64::try_from(PAGES).unwrap();
+        memory.set_len(memory_bytes).unwrap();
+        let mut changed = PageSet::new(memory_bytes / PAGE_SIZE);
+        for (page, value) in (0..).zip(pages) {
+            // A page of zeros can be a hole in any snapshot.
+            if let Some(value) = value.filter(|value| *value != 0) {
+                memory
+                    .write_all_at(&[value; 4096], page * PAGE_SIZE)
+                    .unwrap();
+            }
+            if value.is_some() {
+                changed.insert(page);
+            }
+        }
+        let changed = changed.to_bytes();
+        if parent.is_some() {
+            fs::write(path.join(CHANGED_PAGES_FILE), &changed).unwrap();
+        }
+        let description = Description {
+            id: id(number),
+            parent: parent.map(id),
+            kiln: "1.0.0".to_owned(),
+            architecture: "none".to_owned(),
+            created: format!("on day {number}"),
+            memory_bytes,
+            page_bytes: PAGE_SIZE,
+            changed_pages_crc32: parent.map(|_| Checksum::of(&changed)),
+            disks: Vec::new(),
+        };
+        let mut state = File::create(path.join(STATE_FILE)).unwrap();
+        write_state(&mut state, &description, &json!({ "number": number })).unwrap();
+        path
+    }
+}
+
+impl Drop for Snapshots {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn id(number: u8) -> SnapshotId {
+    SnapshotId::from_random([number; 16])
+}
+
+/// Returns the byte value of each page of a snapshot.
+fn pages(snapshot: &Path) -> Vec<u8> {
+    let memory = fs::read(snapshot.join(MEMORY_FILE)).unwrap();
+    let pages = memory.chunks(4096).map(|page| {
+        assert!(page.iter().all(|byte| *byte == page[0]));
+        page[0]
+    });
+    pages.collect()
+}
+
+fn read(snapshot: &Path) -> (Description, Value) {
+    read_state(File::open(snapshot.join(STATE_FILE)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_merged_snapshot_contains_the_newest_version_of_each_page() {
+    let snapshots = Snapshots::new("pages");
+    let full = snapshots.save(1, None, [1, 1, 1, 1, 0].map(Some));
+    let first = snapshots.save(2, Some(1), [None, Some(2), Some(2), Some(0), None]);
+    let second = snapshots.save(3, Some(2), [None, None, Some(3), None, None]);
+    fs::write(second.join(WORKING_SET_FILE), "a hint").unwrap();
+
+    let all = snapshots.path("all");
+    let merged =
+        merge_snapshots(&second, &[first.clone(), full.clone()], None, &all, || true).unwrap();
+    assert_eq!(pages(&all), [1, 2, 3, 0, 0]);
+    // The page of zeros is a hole.
+    let blocks = fs::metadata(all.join(MEMORY_FILE)).unwrap().blocks();
+    assert!(blocks * 512 <= 3 * PAGE_SIZE, "{blocks}");
+    assert!(!all.join(CHANGED_PAGES_FILE).exists());
+    assert_eq!(fs::read(all.join(WORKING_SET_FILE)).unwrap(), b"a hint");
+    let (newest, state) = read(&second);
+    let expected = Description {
+        parent: None,
+        changed_pages_crc32: None,
+        kiln: env!("CARGO_PKG_VERSION").to_owned(),
+        ..newest
+    };
+    assert_eq!(read(&all), (expected.clone(), state));
+    assert_eq!(merged, expected);
+
+    // A merge of the incremental snapshots contains only the changes.
+    let changes = snapshots.path("changes");
+    merge_snapshots(&second, &[first], Some(id(1)), &changes, || true).unwrap();
+    assert_eq!(pages(&changes), [0, 2, 3, 0, 0]);
+    let map = fs::read(changes.join(CHANGED_PAGES_FILE)).unwrap();
+    assert_eq!(map, [0b0_1110]);
+    let (description, _) = read(&changes);
+    assert_eq!((description.id, description.parent), (id(3), Some(id(1))));
+    assert_eq!(description.changed_pages_crc32, Some(Checksum::of(&map)));
+
+    // A merged snapshot can be merged again.
+    let again = snapshots.path("again");
+    merge_snapshots(&changes, &[full], None, &again, || true).unwrap();
+    assert_eq!(pages(&again), pages(&all));
+}
+
+#[test]
+fn a_failed_merge_leaves_no_files() {
+    let snapshots = Snapshots::new("wrong");
+    let full = snapshots.save(1, None, [Some(1); PAGES]);
+    let first = snapshots.save(2, Some(1), [Some(2), None, None, None, None]);
+    let second = snapshots.save(3, Some(2), [Some(3), None, None, None, None]);
+    let all = [full.clone(), first.clone()];
+    let merged = snapshots.path("merged");
+    for (parents, since, code) in [
+        (&all[..1], None, ErrorCode::SnapshotParentMissing),
+        (&[], Some(1), ErrorCode::SnapshotParentMissing),
+        (&all, Some(3), ErrorCode::ChangesUnknown),
+        (&all, Some(9), ErrorCode::ChangesUnknown),
+    ] {
+        let error = merge_snapshots(&second, parents, since.map(id), &merged, || true).unwrap_err();
+        assert_eq!(error.code(), code, "{error}");
+        assert!(!merged.exists());
+    }
+
+    // An existing directory is not changed.
+    let error = merge_snapshots(&second, &all, None, &full, || true).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotWritten, "{error}");
+    assert_eq!(pages(&full), [1; PAGES]);
+
+    // A damaged file is detected before the first write.
+    fs::write(first.join(CHANGED_PAGES_FILE), [0b1_1111]).unwrap();
+    let error = merge_snapshots(&second, &all, None, &merged, || true).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotDamaged, "{error}");
+    assert!(!merged.exists());
+}

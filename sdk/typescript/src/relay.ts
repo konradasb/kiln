@@ -1,0 +1,185 @@
+/**
+ * Connections that carry open files.
+ *
+ * Node.js cannot send file descriptors over a Unix socket. The command `kiln relay` can: this starts
+ * it with the open files, and it sends them with the first bytes of the request. That takes a few
+ * milliseconds more than a direct connection.
+ */
+
+import { spawn } from "node:child_process";
+import type { Socket } from "node:net";
+import { Duplex, type Readable, Writable } from "node:stream";
+
+import { onAbort } from "./connection.js";
+import { ErrorCode, type NetworkSpec, type NewNetwork } from "./documents.js";
+import { KilnError, NotConnectedError } from "./errors.js";
+
+/** The number of files that fit into one request. */
+const MAX_PASSED_FILES = 253;
+
+/** The first descriptor after the standard ones. */
+const FIRST_DESCRIPTOR = 3;
+
+const MAX_MESSAGE_SIZE = 4 << 10;
+
+/** An open file that goes with a request. */
+export type PassedFile =
+  /** An open file of this process. */
+  | { descriptor: number }
+  /** A connected Unix socket of this process, from which the process has read nothing yet. */
+  | { socket: Socket }
+  /** The path of a new listening Unix socket, which the relay creates. */
+  | { listen: string }
+  /** A tap device, which the relay opens. It has a descriptor for each queue. */
+  | { tap: string; queues: number }
+  /**
+   * A network card for which the relay creates a network. It has a descriptor for the device, for
+   * each other queue and, unless it is a `user` network, for the owner of the packet rules.
+   */
+  | { network: NetworkSpec; onCreated: (network: NewNetwork) => void };
+
+/** Returns the number of descriptors that these files have in a request. */
+export function descriptorCount(files: readonly PassedFile[]): number {
+  return files.reduce((count, file) => {
+    if ("network" in file) {
+      return count + (file.network.backend === "user" ? 1 : (file.network.queues ?? 1) + 1);
+    }
+    return count + ("tap" in file ? file.queues : 1);
+  }, 0);
+}
+
+/** A running relay. */
+export interface Relay {
+  /** The connection. */
+  stream: Duplex;
+  /** Ends the relay. Returns why it failed, if it did so by itself. */
+  end(): Promise<KilnError | undefined>;
+}
+
+/** Starts a relay to a socket, and waits until it has created all networks. */
+export async function openRelay(
+  socket: string,
+  command: readonly string[],
+  files: readonly PassedFile[],
+  signal?: AbortSignal,
+): Promise<Relay> {
+  const count = descriptorCount(files);
+  if (count > MAX_PASSED_FILES) {
+    throw new RangeError(`the request has ${count} files, and at most ${MAX_PASSED_FILES} fit`);
+  }
+  const descriptors: (number | Socket)[] = [];
+  const passed = files.flatMap((file) => {
+    if ("descriptor" in file || "socket" in file) {
+      descriptors.push("socket" in file ? file.socket : file.descriptor);
+      return ["--pass", `/dev/fd/${FIRST_DESCRIPTOR + descriptors.length - 1}`];
+    }
+    if ("listen" in file) {
+      return ["--pass", `listen=${file.listen}`];
+    }
+    if ("network" in file) {
+      return ["--pass", `network=${JSON.stringify(file.network)}`];
+    }
+    const queues = file.queues > 1 ? `,queues=${file.queues}` : "";
+    return ["--pass", `tap=${file.tap}${queues}`];
+  });
+  const [program = "kiln", ...leading] = command;
+  const child = spawn(program, [...leading, "relay", "--socket", socket, ...passed], {
+    stdio: ["pipe", "pipe", "pipe", ...descriptors],
+  });
+  let startError: Error | undefined;
+  const ended = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+    child.once("error", (error) => {
+      startError = error;
+      resolve();
+    });
+  });
+  let message = "";
+  child.stderr?.setEncoding("utf8").on("data", (text: string) => {
+    message = (message + text).slice(0, MAX_MESSAGE_SIZE);
+  });
+  const end = async () => {
+    // This changes nothing if the relay has ended by itself.
+    child.kill("SIGKILL");
+    await ended;
+    if (startError !== undefined) {
+      return new KilnError(`cannot start ${program}: ${startError.message}`, {
+        cause: startError,
+      });
+    }
+    return child.exitCode ? relayError(message) : undefined;
+  };
+  // The types do not say so, but the standard streams are pipes.
+  const output = child.stdout as Readable;
+  const cards = files.flatMap((file) => ("network" in file ? file : []));
+  if (cards.length > 0) {
+    const stopWatching = onAbort(signal, () => child.kill("SIGKILL"));
+    const line = await readLine(output);
+    stopWatching();
+    if (line === undefined) {
+      // The relay ends by itself, and its messages contain the reason.
+      await ended;
+      const failure = await end();
+      signal?.throwIfAborted();
+      throw failure ?? new KilnError("the networks were not created");
+    }
+    const networks: NewNetwork[] = JSON.parse(line);
+    for (const [index, { onCreated }] of cards.entries()) {
+      onCreated(networks[index] as NewNetwork);
+    }
+  }
+  const stream = Duplex.from({
+    readable: output,
+    writable: ignoringFailures(child.stdin as Writable),
+  });
+  // Whoever uses the stream has a listener too. This one is for the time after that.
+  stream.on("error", () => {});
+  return { stream, end };
+}
+
+/** Reads the first line of a stream. Returns nothing if the stream ends before that. */
+async function readLine(input: Readable): Promise<string | undefined> {
+  const pieces: Buffer[] = [];
+  for await (const piece of input.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    const end = piece.indexOf("\n");
+    if (end >= 0) {
+      pieces.push(piece.subarray(0, end));
+      input.unshift(piece.subarray(end + 1));
+      return Buffer.concat(pieces).toString();
+    }
+    pieces.push(piece);
+  }
+  return undefined;
+}
+
+/**
+ * Returns a stream that writes to the input of a relay, and ignores failures.
+ *
+ * A relay ends after the response, possibly before the last write of the request. Such a write fails
+ * and would discard the response. If there is no response, the output of the relay ends early, and
+ * its exit code tells why.
+ */
+function ignoringFailures(input: Writable): Writable {
+  input.on("error", () => {});
+  return new Writable({
+    write(chunk, _encoding, done) {
+      input.write(chunk, () => done());
+    },
+    final(done) {
+      input.end(() => done());
+    },
+    destroy(error, done) {
+      input.destroy();
+      done(error);
+    },
+  });
+}
+
+/** Returns the error for what the relay printed. */
+function relayError(message: string): KilnError {
+  const detail = /^error: (.*)$/m.exec(message)?.[1] ?? message.trim();
+  if (message.includes(ErrorCode.ProcessNotAnswering)) {
+    return new NotConnectedError(detail);
+  }
+  return new KilnError(detail);
+}

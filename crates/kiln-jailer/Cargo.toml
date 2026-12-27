@@ -1,0 +1,20 @@
+[package]
+name = "kiln-jailer"
+description = "Jail for a VM process: namespaces, control group, root directory and user"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-error-codes.workspace = true
+kiln-units.workspace = true
+libc.workspace = true
+nix = { workspace = true, features = ["fs", "process", "sched"] }
+rustix = { workspace = true, features = ["fs", "mount", "process", "thread"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

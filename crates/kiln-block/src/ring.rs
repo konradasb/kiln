@@ -1,0 +1,484 @@
+//! Asynchronous requests to the host's kernel.
+//!
+//! The kernel receives addresses in guest memory or of a page of an overlay's map. A [`Ring`] keeps
+//! the memory mapping, the page and the request alive for as long as the kernel may use them.
+//!
+//! The worker executes requests to files in memory itself, within a limit for each turn. It shares
+//! large reads with the kernel, so that two threads copy at the same time. [`IoMethod`] determines
+//! whether the worker also executes requests to other files.
+//!
+//! [`IoMethod`]: crate::IoMethod
+
+use std::collections::VecDeque;
+use std::io;
+use std::mem;
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
+use std::time::Instant;
+
+use io_uring::types::FsyncFlags;
+use io_uring::{IoUring, opcode, squeue};
+use kiln_memory::{GuestMemory, IoBuffers, MemoryError};
+use kiln_overlay::MapPage;
+use kiln_units::ByteSize;
+use kiln_virtio::{Buffers, QueueError};
+use zerocopy::IntoBytes;
+
+use crate::kernel_queues::DiskFile;
+use crate::memory_files::Executor;
+use crate::slow_writes::SlowWrites;
+use crate::storage::Storage;
+use crate::system_calls::{execute, step_of};
+
+/// The maximum number of bytes that the worker copies itself in one turn. It takes less than a
+/// millisecond, so that other tasks of the worker are not delayed.
+const COPIED_AT_ONCE: ByteSize = ByteSize::from_mib(1);
+
+/// The maximum number of shared reads in the kernel. The kernel executes them one after another in
+/// one thread. The second read keeps this thread busy when the first completes.
+const SHARED_IN_KERNEL: usize = 2;
+
+/// An operation for the kernel.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Operation<'request> {
+    /// Reads from a file.
+    Read {
+        /// The file.
+        file: DiskFile,
+        /// The position in the file.
+        position: u64,
+        /// The destination.
+        buffers: Buffers<'request>,
+    },
+    /// Writes to a file.
+    Write {
+        /// The file.
+        file: DiskFile,
+        /// The position in the file.
+        position: u64,
+        /// The source.
+        buffers: Buffers<'request>,
+        /// Whether the data must be durable at completion.
+        is_durable: bool,
+    },
+    /// Writes a page of an overlay's map.
+    WritePage {
+        /// The overlay.
+        file: DiskFile,
+        /// The position in the file.
+        position: u64,
+        /// The page. Shared ownership prevents changes while the kernel uses it.
+        page: &'request Arc<MapPage>,
+    },
+    /// Replaces a range of a file with zeros.
+    Clear {
+        /// The file.
+        file: DiskFile,
+        /// The position in the file.
+        position: u64,
+        /// The size of the range.
+        size: ByteSize,
+        /// The effect on the storage.
+        clearing: Clearing,
+    },
+    /// Syncs a file.
+    Flush {
+        /// The file.
+        file: DiskFile,
+    },
+}
+
+/// The effect of [`Operation::Clear`] on the storage of the range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Clearing {
+    /// The range becomes a hole.
+    Deallocate,
+    /// The range keeps its storage.
+    Keep,
+}
+
+impl Clearing {
+    /// Returns the mode of `fallocate`.
+    pub(crate) fn mode(self) -> i32 {
+        let mode = match self {
+            Self::Deallocate => libc::FALLOC_FL_PUNCH_HOLE,
+            Self::Keep => libc::FALLOC_FL_ZERO_RANGE,
+        };
+        mode | libc::FALLOC_FL_KEEP_SIZE
+    }
+}
+
+/// Work that a ring can submit.
+pub(crate) trait Submission {
+    /// Returns the operation for the kernel.
+    fn operation(&self) -> Result<Operation<'_>, QueueError>;
+}
+
+impl Operation<'_> {
+    /// Returns the file of the operation.
+    pub(crate) fn file(&self) -> DiskFile {
+        match self {
+            Self::Read { file, .. }
+            | Self::Write { file, .. }
+            | Self::WritePage { file, .. }
+            | Self::Clear { file, .. }
+            | Self::Flush { file } => *file,
+        }
+    }
+}
+
+/// The requests of a disk to the kernel.
+pub(crate) struct Ring<Request> {
+    /// The disk.
+    storage: Arc<Storage>,
+    /// The queues shared with the kernel, unless the worker executes all requests.
+    queues: Option<IoUring>,
+    /// The requests that the worker executes itself.
+    own: VecDeque<OwnRequest>,
+    /// The large reads that neither the kernel nor the worker has begun.
+    shared: VecDeque<SlotEntry>,
+    /// The number of shared reads in the kernel.
+    shared_in_kernel: usize,
+    /// The number of bytes that the worker can still copy in this turn.
+    copies_left: ByteSize,
+    /// Decides whether the worker executes small writes.
+    slow_writes: SlowWrites,
+    /// The requests in flight.
+    requests: Requests<Request>,
+}
+
+/// An entry for the kernel. Only [`Ring::push`] creates entries, from the buffers in the slot.
+struct SlotEntry {
+    /// The slot of the request.
+    index: usize,
+    /// The entry.
+    entry: squeue::Entry,
+}
+
+/// A request that the worker executes.
+enum OwnRequest {
+    /// The worker always executes the request in this slot.
+    Always(usize),
+    /// The kernel can execute this write too.
+    WhileFast(SlotEntry),
+}
+
+/// The requests that the kernel may be processing.
+struct Requests<Request> {
+    /// The slots. The kernel receives the index of a slot as user data.
+    slots: Vec<Slot<Request>>,
+    /// The indices of the free slots.
+    free: Vec<usize>,
+}
+
+/// A slot for a request.
+struct Slot<Request> {
+    /// The request, while it is in flight.
+    request: Option<Request>,
+    /// The buffers of the request. They keep the memory mapped, and do not change while a request
+    /// is in flight.
+    buffers: IoBuffers,
+    /// The page of a map that is being written.
+    page: Option<Arc<MapPage>>,
+    /// Whether the kernel writes to the buffers.
+    is_read: bool,
+    /// Whether the request is a shared read in the kernel.
+    is_shared: bool,
+}
+
+impl<Request: Submission> Ring<Request> {
+    /// Returns a ring for the requests to a disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the previous driver of the disk still has requests in flight.
+    pub(crate) fn new(storage: Arc<Storage>, memory: &GuestMemory) -> io::Result<Self> {
+        let queues = storage.spare_queues.take()?;
+        let size = storage.queue_size;
+        let slots = (0..size).map(|_| Slot {
+            request: None,
+            buffers: IoBuffers::new(memory.clone()),
+            page: None,
+            is_read: false,
+            is_shared: false,
+        });
+        let requests = Requests {
+            slots: slots.collect(),
+            free: (0..usize::from(size)).collect(),
+        };
+        Ok(Self {
+            storage,
+            queues,
+            own: VecDeque::new(),
+            shared: VecDeque::new(),
+            shared_in_kernel: 0,
+            copies_left: COPIED_AT_ONCE,
+            slow_writes: SlowWrites::default(),
+            requests,
+        })
+    }
+
+    /// Returns the queues, once no request is in flight.
+    pub(crate) fn into_queues(self) -> Option<IoUring> {
+        self.queues
+    }
+
+    /// Returns a descriptor that becomes readable when the kernel completes a request, if it
+    /// receives any.
+    pub(crate) fn completions(&self) -> io::Result<Option<OwnedFd>> {
+        let descriptor = self.queues.as_ref().map(|queues| {
+            // SAFETY: the descriptor belongs to `self.queues`, which stays open while `self` is
+            // borrowed.
+            unsafe { BorrowedFd::borrow_raw(queues.as_raw_fd()) }.try_clone_to_owned()
+        });
+        descriptor.transpose()
+    }
+
+    /// Returns whether no request is in flight.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.requests.free.len() == self.requests.slots.len()
+    }
+
+    /// Returns whether requests remain for the next turn: the kernel has not accepted them yet, or
+    /// the worker has reached its limit.
+    pub(crate) fn has_unsubmitted(&mut self) -> bool {
+        !self.own.is_empty() || !self.shared.is_empty() || self.has_new_entries()
+    }
+
+    /// Returns whether the kernel has not accepted all entries yet.
+    fn has_new_entries(&mut self) -> bool {
+        let queues = self.queues.as_mut();
+        queues.is_some_and(|queues| !queues.submission().is_empty())
+    }
+
+    /// Begins a turn of the worker, with a new limit for its own copies.
+    pub(crate) fn begin_turn(&mut self) {
+        self.copies_left = COPIED_AT_ONCE;
+    }
+
+    /// Adds a request. The kernel receives it with the next [`Ring::submit`].
+    ///
+    /// Returns the request if all slots are in use, or if a part of the data to write was lost.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a buffer is not in RAM.
+    pub(crate) fn push(&mut self, request: Request) -> Result<Result<(), Request>, QueueError> {
+        let Requests { slots, free } = &mut self.requests;
+        let Some((index, slot)) = free
+            .last()
+            .and_then(|index| Some((*index, slots.get_mut(*index)?)))
+        else {
+            return Ok(Err(request));
+        };
+        let mut operation = request.operation()?;
+        let executor = match self.storage.executor_of(&operation) {
+            Executor::WorkerWhileFast if self.slow_writes.are_expected() => Executor::Kernel,
+            executor => executor,
+        };
+        if executor == Executor::Worker {
+            operation = step_of(operation)?;
+        }
+        let is_read = matches!(operation, Operation::Read { .. });
+        slot.page = match operation {
+            Operation::WritePage { page, .. } => Some(Arc::clone(page)),
+            _ => None,
+        };
+        let entry = entry(&operation, &mut slot.buffers)?;
+        // An index always fits.
+        let entry = entry.user_data(u64::try_from(index).unwrap_or(u64::MAX));
+        // The kernel would write zeros in place of the lost data.
+        if matches!(operation, Operation::Write { .. })
+            && let Err(error) = slot.buffers.wait_for_content()
+        {
+            log::debug!("a write to a disk was not submitted: {error}");
+            return Ok(Err(request));
+        }
+        let entry = SlotEntry { index, entry };
+        match executor {
+            Executor::Worker => self.own.push_back(OwnRequest::Always(index)),
+            Executor::WorkerWhileFast => self.own.push_back(OwnRequest::WhileFast(entry)),
+            Executor::Either => self.shared.push_back(entry),
+            Executor::Kernel => {
+                if !pass_to_kernel(self.queues.as_mut(), &entry) {
+                    return Ok(Err(request));
+                }
+            }
+        }
+        slot.is_read = is_read;
+        slot.request = Some(request);
+        free.pop();
+        self.share_with_kernel();
+        Ok(Ok(()))
+    }
+
+    /// Passes shared reads to the kernel, up to its limit. It receives them with the next
+    /// [`Ring::submit`].
+    fn share_with_kernel(&mut self) {
+        while self.shared_in_kernel < SHARED_IN_KERNEL
+            && let Some(read) = self.shared.front()
+            && let Some(slot) = self.requests.slots.get_mut(read.index)
+            && pass_to_kernel(self.queues.as_mut(), read)
+        {
+            slot.is_shared = true;
+            self.shared_in_kernel = self.shared_in_kernel.saturating_add(1);
+            self.shared.pop_front();
+        }
+    }
+
+    /// Submits all new requests to the kernel. If the kernel cannot accept them now,
+    /// [`Ring::has_unsubmitted`] returns true.
+    pub(crate) fn submit(&mut self) {
+        if self.has_new_entries()
+            && let Some(Err(error)) = self.queues.as_ref().map(IoUring::submit)
+        {
+            // The kernel has a temporary lack of memory, or a signal interrupted the call.
+            log::debug!("the kernel does not accept requests: {error}");
+        }
+    }
+
+    /// Takes a completed request with the number of bytes read or written. If the kernel has
+    /// completed none, the worker executes one of its own.
+    pub(crate) fn take_completed(&mut self) -> Option<(Request, io::Result<u32>)> {
+        let (index, result) = self.completed_by_kernel().or_else(|| self.execute_own())?;
+        let slot = self.requests.slots.get_mut(index)?;
+        let request = slot.request.take()?;
+        slot.page = None;
+        self.requests.free.push(index);
+        if let Ok(count) = result
+            && slot.is_read
+        {
+            slot.buffers
+                .mark_written(ByteSize::from_bytes(count.into()));
+        }
+        Some((request, result))
+    }
+
+    /// Returns the slot and the result of a request that the kernel has completed.
+    fn completed_by_kernel(&mut self) -> Option<(usize, io::Result<u32>)> {
+        let completion = self.queues.as_mut()?.completion().next()?;
+        let index = usize::try_from(completion.user_data()).ok()?;
+        let slot = self.requests.slots.get_mut(index)?;
+        if mem::take(&mut slot.is_shared) {
+            self.shared_in_kernel = self.shared_in_kernel.saturating_sub(1);
+            self.share_with_kernel();
+        }
+        // A negative result is an error number.
+        let result = u32::try_from(completion.result()).map_err(|_| {
+            let number = completion.result().saturating_neg();
+            io::Error::from_raw_os_error(number)
+        });
+        Some((index, result))
+    }
+
+    /// Executes a request in the worker, unless it has reached its limit. Returns the slot and the
+    /// result.
+    fn execute_own(&mut self) -> Option<(usize, io::Result<u32>)> {
+        if self.copies_left == ByteSize::ZERO {
+            return None;
+        }
+        let (index, may_wait) = match self.own.pop_front() {
+            Some(OwnRequest::Always(index)) => (index, false),
+            Some(OwnRequest::WhileFast(entry)) => (entry.index, true),
+            None => (self.shared.pop_front()?.index, false),
+        };
+        // The kernel executes its share at the same time.
+        self.submit();
+        let slot = self.requests.slots.get(index)?;
+        let operation = slot.request.as_ref()?.operation().ok()?;
+        let file = self.storage.file(operation.file())?;
+        let started = may_wait.then(Instant::now);
+        let result = execute(file, &operation, &slot.buffers);
+        let left = self.copies_left.checked_sub(slot.buffers.size());
+        self.copies_left = left.unwrap_or(ByteSize::ZERO);
+        if let Some(started) = started
+            && self.slow_writes.record(started, Instant::now())
+        {
+            self.pass_writes_to_kernel();
+        }
+        Some((index, result))
+    }
+
+    /// Passes all writes to the kernel that the worker has not begun.
+    fn pass_writes_to_kernel(&mut self) {
+        let queues = &mut self.queues;
+        self.own.retain(|request| match request {
+            OwnRequest::Always(_) => true,
+            OwnRequest::WhileFast(entry) => !pass_to_kernel(queues.as_mut(), entry),
+        });
+    }
+}
+
+impl<Request> Drop for Requests<Request> {
+    fn drop(&mut self) {
+        // A device stops only when no request is in flight. If one is, the kernel may still use
+        // this memory, so it is leaked.
+        if self.free.len() < self.slots.len() {
+            log::error!("a disk was closed with requests in flight, and their memory is leaked");
+            mem::forget(mem::take(&mut self.slots));
+        }
+    }
+}
+
+/// Adds an entry to the submission queue. Returns false if there is no space, or no queue.
+fn pass_to_kernel(queues: Option<&mut IoUring>, entry: &SlotEntry) -> bool {
+    // SAFETY: the entry contains the address of the vectors in the buffers of its slot, which
+    // contain addresses in guest memory, or the address of the page in the slot. All of them stay
+    // valid until the completion: the buffers and the page of a slot with a request never change, a
+    // shared page is immutable, and `Requests` keeps them if it is dropped with a request in
+    // flight. The guest expects changes of a device-writable buffer, and no reference to its memory
+    // exists.
+    queues.is_some_and(|queues| unsafe { queues.submission().push(&entry.entry) }.is_ok())
+}
+
+/// Returns the submission queue entry of an operation. It contains the address of the page, or the
+/// address of the vectors of `list`, which are filled with the buffers of the operation.
+fn entry(operation: &Operation<'_>, list: &mut IoBuffers) -> Result<squeue::Entry, MemoryError> {
+    list.clear();
+    if let Operation::Read { buffers, .. } | Operation::Write { buffers, .. } = operation {
+        for part in buffers.parts() {
+            list.push(part.address, part.size)?;
+        }
+    }
+    let vectors = list.vectors();
+    let count = u32::try_from(vectors.len()).unwrap_or(u32::MAX);
+    Ok(match operation {
+        Operation::Read { file, position, .. } => {
+            let read = opcode::Readv::new(file.registered(), vectors.as_ptr(), count);
+            read.offset(*position).build()
+        }
+        Operation::Write {
+            file,
+            position,
+            is_durable,
+            ..
+        } => {
+            let flags = if *is_durable { libc::RWF_DSYNC } else { 0 };
+            let write = opcode::Writev::new(file.registered(), vectors.as_ptr(), count);
+            write.offset(*position).rw_flags(flags).build()
+        }
+        Operation::WritePage {
+            file,
+            position,
+            page,
+        } => {
+            let bytes = page.as_bytes();
+            let size = u32::try_from(bytes.len()).unwrap_or(0);
+            let write = opcode::Write::new(file.registered(), bytes.as_ptr(), size);
+            write.offset(*position).build()
+        }
+        Operation::Clear {
+            file,
+            position,
+            size,
+            clearing,
+        } => {
+            let clear = opcode::Fallocate::new(file.registered(), size.as_u64());
+            clear.offset(*position).mode(clearing.mode()).build()
+        }
+        Operation::Flush { file } => {
+            let flush = opcode::Fsync::new(file.registered());
+            flush.flags(FsyncFlags::DATASYNC).build()
+        }
+    })
+}

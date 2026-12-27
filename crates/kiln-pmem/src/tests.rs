@@ -1,0 +1,130 @@
+//! Tests of the device with a simulated driver.
+
+use std::num::NonZeroU64;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+use std::{env, fs, process};
+
+use kiln_image::ImageAccess;
+use kiln_rate_limit::Rate;
+use kiln_units::{ByteSize, GuestAddress};
+use kiln_virtio::DeviceUnderTest;
+
+use super::*;
+
+const DATA: u64 = DeviceUnderTest::<Pmem>::DATA;
+
+/// Almost as many requests as the queue has space for, with two descriptors each.
+const MANY: usize = 60;
+
+/// The address of the response to the request with this number.
+fn answer_at(number: u64) -> u64 {
+    DATA + 0x1000 + number * 8
+}
+
+/// The addresses that the device reports.
+const RANGE: RamRange = RamRange {
+    start: GuestAddress::new(0x1_4000_0000),
+    size: ByteSize::from_mib(2),
+};
+
+/// Starts a device for a file that is removed immediately.
+fn start(access: ImageAccess, limit: RateLimit) -> DeviceUnderTest<Pmem> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("kiln-pmem-test-{}-{number}", process::id());
+    let path: PathBuf = env::temp_dir().join(name);
+    fs::write(&path, [1; 512]).unwrap();
+    let image = Image::open(&path, access).unwrap();
+    fs::remove_file(&path).unwrap();
+    let worker = Arc::new(Worker::start("test").unwrap());
+    DeviceUnderTest::start(Pmem::new(worker, image, RANGE, limit), 0)
+}
+
+/// Sends requests of these types, and returns the status of each response.
+fn ask(guest: &mut DeviceUnderTest<Pmem>, kinds: &[u32]) -> Vec<u32> {
+    for (number, kind) in (0..).zip(kinds) {
+        guest.write(answer_at(number), &[0xff; 4]);
+        guest.write(DATA + number * 8, &kind.to_le_bytes());
+        guest.ask(0, &[(DATA + number * 8, 4)], &[(answer_at(number), 4)]);
+    }
+    let answers = guest.answers(0, kinds.len());
+    assert!(answers.iter().all(|(_, written)| *written == 4));
+    let status = |(number, _)| {
+        let bytes = guest.read(answer_at(number), 4);
+        u32::from_le_bytes(bytes.try_into().unwrap())
+    };
+    (0..).zip(kinds).map(status).collect()
+}
+
+#[test]
+fn the_registers_contain_the_address_and_the_size() {
+    let guest = start(ImageAccess::ReadOnly, RateLimit::default());
+    let mut registers = [0xff; 20];
+    guest.device.read_configuration(0, &mut registers);
+    assert_eq!(registers[..8], RANGE.start.as_u64().to_le_bytes());
+    assert_eq!(registers[8..16], RANGE.size.as_u64().to_le_bytes());
+    assert_eq!(registers[16..], [0xff; 4]);
+}
+
+#[test]
+fn flushes_succeed_and_unknown_requests_fail() {
+    for access in [ImageAccess::ReadOnly, ImageAccess::ReadWrite] {
+        let mut guest = start(access, RateLimit::default());
+        assert_eq!(ask(&mut guest, &[0]), [0]);
+        assert_eq!(ask(&mut guest, &[0, 1, 0, u32::MAX]), [0, 1, 0, 1]);
+        assert_eq!(ask(&mut guest, &[0; MANY]), [0; MANY]);
+    }
+}
+
+#[test]
+fn a_rate_limit_counts_syncs_and_not_requests() {
+    let limit = RateLimit {
+        bandwidth: None,
+        operations: Some(Rate {
+            per_second: NonZeroU64::new(10).unwrap(),
+            burst: Some(1),
+        }),
+    };
+    let mut guest = start(ImageAccess::ReadWrite, limit);
+    let started = Instant::now();
+    for _ in 0..4 {
+        assert_eq!(ask(&mut guest, &[0]), [0]);
+    }
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    // The device pauses, and all these requests wait for the same sync.
+    let started = Instant::now();
+    assert_eq!(ask(&mut guest, &[0; MANY]), [0; MANY]);
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_driver_that_breaks_the_rules_is_not_served_any_more() {
+    /// Buffers of a chain, each as an address and a size.
+    type Buffers = &'static [(u64, u64)];
+    const END: u64 = DeviceUnderTest::<Pmem>::RAM.as_u64();
+    let chains: [(Buffers, Buffers); 4] = [
+        (&[(DATA, 4)], &[]),
+        (&[(DATA, 3)], &[(DATA, 4)]),
+        (&[(DATA, 4)], &[(DATA, 3)]),
+        (&[(END - 2, 4)], &[(DATA, 4)]),
+    ];
+    for (readable, writable) in chains {
+        let mut guest = start(ImageAccess::ReadWrite, RateLimit::default());
+        guest.ask(0, readable, writable);
+        guest.wait_until_broken();
+        guest.ask(0, &[(DATA, 4)], &[(DATA + 8, 4)]);
+        drop(guest.stop());
+        assert_eq!(guest.drivers[0].take_used().unwrap(), []);
+    }
+}
+
+#[test]
+fn a_session_continues_after_a_pause() {
+    let mut guest = start(ImageAccess::ReadWrite, RateLimit::default());
+    assert_eq!(ask(&mut guest, &[0]), [0]);
+    let queues = guest.stop();
+    guest.resume(queues);
+    assert_eq!(ask(&mut guest, &[0, 0]), [0, 0]);
+}

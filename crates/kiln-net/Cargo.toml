@@ -1,0 +1,40 @@
+[package]
+name = "kiln-net"
+description = "virtio-net device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A datagram socket in place of a tap device, for tests without a network.
+socket = ["kiln-tap/socket"]
+
+[dependencies]
+kiln-dhcp.workspace = true
+kiln-event-loop.workspace = true
+kiln-memory.workspace = true
+kiln-metadata.workspace = true
+kiln-metrics.workspace = true
+kiln-packet-filter.workspace = true
+kiln-rate-limit.workspace = true
+kiln-tap.workspace = true
+kiln-units.workspace = true
+kiln-vhost.workspace = true
+kiln-virtio.workspace = true
+libc.workspace = true
+log.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[dev-dependencies]
+kiln-tap = { workspace = true, features = ["socket"] }
+kiln-virtio = { workspace = true, features = ["driver"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

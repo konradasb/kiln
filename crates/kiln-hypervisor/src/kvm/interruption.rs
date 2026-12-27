@@ -1,0 +1,118 @@
+//! Interruption of a vCPU that runs in another thread.
+//!
+//! Only a signal causes a thread to leave the guest. A signal that arrives immediately before the
+//! thread enters the guest would normally be handled too early, and the guest would continue to
+//! run. The signal is therefore blocked in the thread, and KVM unblocks it only while the guest
+//! runs. An early signal remains pending, and causes an immediate exit. No signal handler is
+//! necessary. See decision 0011.
+#![expect(unsafe_code, reason = "signals for threads have no safe interface")]
+
+use std::io;
+use std::mem::MaybeUninit;
+use std::os::fd::AsRawFd;
+use std::os::unix::thread::JoinHandleExt;
+use std::ptr;
+use std::thread::JoinHandle;
+
+use kvm_ioctls::VcpuFd;
+use libc::{c_int, sigset_t, timespec};
+
+use crate::HypervisorError;
+
+/// The request `KVM_SET_SIGNAL_MASK`, which `kvm-ioctls` does not support.
+const KVM_SET_SIGNAL_MASK: libc::Ioctl = 0x4004_ae8b;
+
+/// The structure `kvm_signal_mask` of KVM, with a signal set in the size of the kernel.
+#[repr(C, packed)]
+struct SignalMask {
+    /// The size of the signal set in bytes.
+    length: u32,
+    /// The signals that are blocked while the guest runs. Signal 1 is the lowest bit.
+    blocked: u64,
+}
+
+/// Stops the vCPU that `thread` runs. If the thread is not in the guest, the next run of the vCPU
+/// stops immediately.
+///
+/// The thread must have called [`Vcpu::attach_to_thread`](crate::Vcpu::attach_to_thread). In other
+/// threads, this signal terminates the process.
+///
+/// # Errors
+///
+/// Fails if the signal cannot be sent. The function has no effect if the thread has ended.
+pub fn interrupt_vcpu<T>(thread: &JoinHandle<T>) -> Result<(), HypervisorError> {
+    #[expect(
+        clippy::as_conversions,
+        reason = "with musl, the type is a pointer in one crate and an integer in the other"
+    )]
+    let thread = thread.as_pthread_t() as libc::pthread_t;
+    // SAFETY: the thread ID remains valid until the thread is joined or detached. Both consume the
+    // handle, which is borrowed here.
+    let error = unsafe { libc::pthread_kill(thread, signal()) };
+    match error {
+        0 | libc::ESRCH => Ok(()),
+        error => Err(refused(
+            "interrupt a vCPU",
+            io::Error::from_raw_os_error(error),
+        )),
+    }
+}
+
+/// Blocks the signal in this thread, except while the vCPU runs the guest.
+pub(super) fn allow(vcpu: &VcpuFd) -> Result<(), HypervisorError> {
+    let set = signal_set();
+    // SAFETY: the set is initialised, and the previous set is not requested.
+    let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, ptr::null_mut()) };
+    if error != 0 {
+        let error = io::Error::from_raw_os_error(error);
+        return Err(refused("block a signal", error));
+    }
+    // All other signals remain blocked, so other threads handle the signals for the process.
+    let own = 1_u64 << signal().abs_diff(1);
+    let mask = SignalMask {
+        length: 8,
+        blocked: !own,
+    };
+    // SAFETY: KVM reads the length, and then this number of bytes. `mask` contains all of them.
+    let result = unsafe { libc::ioctl(vcpu.as_raw_fd(), KVM_SET_SIGNAL_MASK, &raw const mask) };
+    if result != 0 {
+        return Err(refused("set a signal mask", io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+/// Removes the pending signal. Otherwise, the signal would stop the vCPU again. Has no effect if no
+/// signal is pending.
+pub(super) fn acknowledge() {
+    let set = signal_set();
+    let no_wait = timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: both pointers refer to initialised values that outlive the call, and no information
+    // about the signal is requested. The only possible error is that no signal is pending, which is
+    // not a failure.
+    unsafe { libc::sigtimedwait(&raw const set, ptr::null_mut(), &raw const no_wait) };
+}
+
+/// Returns the signal: the first real-time signal that is available for applications.
+fn signal() -> c_int {
+    libc::SIGRTMIN()
+}
+
+/// Returns a signal set that contains only this signal.
+fn signal_set() -> sigset_t {
+    let mut set = MaybeUninit::uninit();
+    // SAFETY: the first call initialises the set. The second call cannot fail, because the signal
+    // is valid.
+    unsafe {
+        libc::sigemptyset(set.as_mut_ptr());
+        libc::sigaddset(set.as_mut_ptr(), signal());
+        set.assume_init()
+    }
+}
+
+/// Creates the error for a rejected request.
+fn refused(action: &'static str, source: io::Error) -> HypervisorError {
+    HypervisorError::Refused { action, source }
+}

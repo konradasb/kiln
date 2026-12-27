@@ -1,0 +1,6 @@
+vmlinux is the Linux kernel for VMs from container images (kiln run IMAGE). Its licence is
+GPL-2.0, whose text is in the file COPYING. Kiln itself has another licence.
+
+The complete source is in the file kiln-kernel-source.tar of the same release, at
+https://github.com/konradasb/kiln/releases: the source from https://cdn.kernel.org, the patches and
+the build scripts. The file config is the configuration, and its third line contains the version.

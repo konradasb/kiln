@@ -1,0 +1,13 @@
+{
+  "extends": "../../sdk/typescript/tsconfig.json",
+  "compilerOptions": {
+    // Node.js runs the sources, so the compiler only checks them.
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "rootDir": "../..",
+    "lib": ["es2024", "esnext.disposable"],
+    // The checks use the tools and the sources of the SDK in this repository.
+    "typeRoots": ["../../sdk/typescript/node_modules/@types"]
+  },
+  "include": ["source", "tests", "labtests"]
+}

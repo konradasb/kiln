@@ -1,0 +1,179 @@
+//! Container images from untrusted registries and archives.
+
+use std::fs::File;
+
+use arbitrary::Arbitrary;
+use kiln_oci_image::verification::{
+    ArchiveWriter, Header, MemoryDisk, MemoryImage, check_disk, docker_archive,
+};
+use kiln_oci_image::{Digest, DiskSettings, ImageArchive, Selection, write_disk};
+use kiln_units::ByteSize;
+use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::io::write;
+
+/// The names in paths. There are few, so that the files of the layers often meet.
+const NAMES: [&str; 8] = ["a", "b", "c", "..", ".wh.a", ".wh.b", ".wh..wh..opq", "."];
+
+/// The maximum size of a disk.
+const MAX_DISK_SIZE: ByteSize = ByteSize::from_mib(256);
+
+/// An image.
+#[derive(Arbitrary, Debug)]
+struct Input<'data> {
+    /// The layers.
+    layers: Vec<Layer<'data>>,
+    /// The modifications of an archive with the image, or nothing for an image without an archive.
+    archive: Option<Vec<Change<'data>>>,
+}
+
+/// The file with a layer.
+#[derive(Arbitrary, Debug)]
+enum Layer<'data> {
+    /// An archive with modifications.
+    Files(Vec<Member<'data>>, Vec<Change<'data>>),
+    /// Arbitrary bytes, which can look like compressed data.
+    Bytes(&'data [u8]),
+}
+
+/// A file in a layer.
+#[derive(Arbitrary, Debug)]
+struct Member<'data> {
+    /// The type in the archive. The most important types have the numbers 0 to 7.
+    kind: u8,
+    /// The path, with three bits for each name.
+    path: (u8, [u8; 2]),
+    /// The path of the target of a link.
+    target: (u8, [u8; 2]),
+    /// The permissions.
+    permissions: u16,
+    /// The owner.
+    user: u32,
+    /// The time of the last modification.
+    modified: (i32, u16),
+    /// The value of an extended attribute.
+    attribute: Option<(u8, &'data [u8])>,
+    /// The number of repetitions of the content.
+    repetitions: u8,
+    /// The content.
+    content: &'data [u8],
+    /// The gaps between the parts of a sparse file.
+    gaps: Option<Vec<u32>>,
+}
+
+/// A modification of an archive.
+#[derive(Arbitrary, Debug)]
+struct Change<'data> {
+    /// The position.
+    position: u32,
+    /// The new bytes.
+    bytes: &'data [u8],
+}
+
+/// Returns a path of up to four names.
+fn path((count, choices): (u8, [u8; 2])) -> String {
+    let choices = u16::from_le_bytes(choices);
+    let names = (0..=count % 4).map(|index| NAMES[usize::from(choices >> (3 * index) & 7)]);
+    names.collect::<Vec<_>>().join("/")
+}
+
+/// Overwrites parts of an archive.
+fn modify(archive: &mut [u8], changes: &[Change<'_>]) {
+    for change in changes {
+        let position = usize::try_from(change.position).unwrap() % archive.len();
+        let bytes = archive[position..].iter_mut().zip(change.bytes);
+        for (byte, new) in bytes {
+            *byte = *new;
+        }
+    }
+}
+
+impl Member<'_> {
+    /// Adds the file to an archive.
+    fn write(&self, writer: &mut ArchiveWriter) {
+        let path = path(self.path);
+        let target = self::path(self.target);
+        let names = [
+            "user.a",
+            "security.capability",
+            "system.posix_acl_access",
+            "other",
+        ];
+        let attribute = self
+            .attribute
+            .map(|(name, value)| (names[usize::from(name % 4)], value));
+        let header = Header {
+            path: path.as_bytes(),
+            kind: b'0' + self.kind % 8,
+            target: target.as_bytes(),
+            permissions: self.permissions & 0o7777,
+            user: self.user,
+            group: self.user.rotate_left(16),
+            modified: (self.modified.0.into(), self.modified.1.into()),
+            // Larger major numbers are refused.
+            device: (self.user & 0x1fff, self.modified.1.into()),
+            attributes: attribute.as_slice(),
+        };
+        if let Some(gaps) = &self.gaps {
+            let mut segments = Vec::new();
+            let mut end = 0;
+            for gap in gaps {
+                let start = end + u64::from(*gap);
+                segments.push((start, self.content));
+                end = start + u64::try_from(self.content.len()).unwrap();
+            }
+            writer.add_sparse(&header, end, &segments);
+        } else {
+            writer.add(&header, &self.content.repeat(self.repetitions.into()));
+        }
+    }
+}
+
+impl Layer<'_> {
+    /// Returns the file with the layer.
+    fn file(&self) -> Vec<u8> {
+        match self {
+            Self::Bytes(bytes) => bytes.to_vec(),
+            Self::Files(members, changes) => {
+                let mut writer = ArchiveWriter::default();
+                for member in members {
+                    member.write(&mut writer);
+                }
+                let mut archive = writer.finish();
+                modify(&mut archive, changes);
+                archive
+            }
+        }
+    }
+}
+
+/// Converts an image to a disk. The disk of an accepted image is a correct filesystem.
+pub fn oci_image(data: &[u8]) {
+    let Some(input) = super::input::<Input<'_>>(data) else {
+        return;
+    };
+    let layers: Vec<_> = input.layers.iter().map(Layer::file).collect();
+    let Some(changes) = input.archive else {
+        let _ = MemoryImage::new(&layers).convert_and_check(MAX_DISK_SIZE);
+        return;
+    };
+    let digests: Vec<_> = layers.iter().map(|layer| Digest::of(layer)).collect();
+    let mut archive = docker_archive("name", &layers, &digests);
+    modify(&mut archive, &changes);
+    let file = memfd_create("archive", MemfdFlags::CLOEXEC).unwrap();
+    assert_eq!(write(&file, &archive).unwrap(), archive.len());
+    let Ok(archive) = ImageArchive::read(File::from(file)) else {
+        return;
+    };
+    let Ok(image) = archive.image(&Selection::default()) else {
+        return;
+    };
+    let disk = MemoryDisk::default();
+    let settings = DiskSettings {
+        free_space: ByteSize::from_bytes(0),
+        max_size: MAX_DISK_SIZE,
+    };
+    let layers = image.open_layers(&archive);
+    if layers.is_ok_and(|layers| write_disk(&image, layers, &disk, settings).is_ok()) {
+        let _ = check_disk(&disk);
+    }
+}

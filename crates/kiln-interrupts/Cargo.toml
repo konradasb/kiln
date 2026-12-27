@@ -1,0 +1,29 @@
+[package]
+name = "kiln-interrupts"
+description = "Interrupt delivery: messages, MSI routes and a userspace I/O APIC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# An interrupt controller for tests that records interrupts instead of raising them.
+recording = []
+
+[dependencies]
+kiln-hypervisor.workspace = true
+log.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+kiln-bus.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

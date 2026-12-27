@@ -1,0 +1,74 @@
+//! Tests of files that the caller opens for `kiln`, because Kiln has no access to them.
+
+use std::fs::{self, File};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::process::Command;
+
+use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+
+use crate::user::{User, wait};
+
+/// Returns a command of an unprivileged user with file descriptors that root has opened in a shell.
+fn command_with(user: &User, redirections: &str, arguments: &str) -> Command {
+    let group = fs::metadata("/dev/kvm").unwrap().gid();
+    let program = kiln_program();
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!(
+        "exec setpriv --reuid=65534 --regid={group} --clear-groups {} {arguments} {redirections}",
+        program.display()
+    ));
+    command.env("XDG_RUNTIME_DIR", &user.directory);
+    command
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn an_unprivileged_user_runs_a_vm_with_passed_files() {
+    let user = User::unprivileged();
+    // The directory of the user is removed after the test, even if the test fails.
+    let disk = user.directory.join("disk-of-root");
+    File::create(&disk).unwrap().set_len(1 << 20).unwrap();
+    fs::set_permissions(&disk, fs::Permissions::from_mode(0o600)).unwrap();
+    let root = lab_root_disk();
+    let files = format!("5<>{} 7<{}", disk.display(), root.display());
+    let run = format!(
+        "run --detach --name=web --memory=128MiB --kernel={} \
+         --disk=read_only=true,path=/dev/fd/7 --disk=path=/dev/fd/5 \
+         --extra-arguments='init=/bin/sh -- -c \"echo written | busybox dd of=/dev/vdb \
+         bs=512 conv=sync,fsync; echo DONE; busybox sleep 1000\"'",
+        lab_kernel().display()
+    );
+    // Without the files, the start fails and leaves no runtime files.
+    let output = command_with(&user, "7</dev/null", &run).output().unwrap();
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("KILN-E0416"), "{error}");
+    assert_eq!(user.list(), []);
+
+    let status = command_with(&user, &files, &run).status().unwrap();
+    assert!(status.success());
+    user.wait_for_output("web", "DONE");
+    wait("the disk is written", || {
+        fs::read(&disk).unwrap().starts_with(b"written")
+    });
+
+    // A new process requires the files again. Without them, the state of the VM does not change.
+    user.kiln(&["stop", "--force", "web"]);
+    user.expect_failure(&["start", "web"], 1, "file descriptor 5 was not passed");
+    let status = command_with(&user, &files, "start web").status().unwrap();
+    assert!(status.success());
+    user.wait_for_state("web", "running");
+    user.kiln(&["rm", "--force", "web"]);
+
+    // A foreground VM uses the inherited descriptors directly, without a client that passes them.
+    let run = format!(
+        "run --memory=128MiB --kernel={} --disk=read_only=true,path=/dev/fd/7 \
+         --disk=path=/dev/fd/5 --extra-arguments='init=/bin/sh -- -c \"busybox head -c 7 /dev/vdb; \
+         busybox stty sane\"'",
+        lab_kernel().display()
+    );
+    let output = command_with(&user, &format!("{files} </dev/null"), &run)
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout);
+    assert!(printed.contains("written"), "{output:?}");
+}

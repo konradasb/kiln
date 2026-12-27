@@ -1,0 +1,136 @@
+"""Opens the files of devices that are added to a running VM.
+
+The process of a VM cannot open files, so this program opens and sends them.
+"""
+
+import dataclasses
+import errno
+import os
+import stat
+import tempfile
+from itertools import count
+from pathlib import Path
+
+from . import _models as models
+from ._tap import open_tap
+from ._vfio import find_vfio_files
+from .forks import ChildNetwork
+
+
+class NewDevice:
+    """The files of a new device. They are closed at the end of the ``with`` block."""
+
+    def __init__(self) -> None:
+        self.files: list[int] = []
+        """The files that are sent with the request."""
+        self.new_overlay: Path | None = None
+        """The overlay, if this object has created it."""
+        self._opened: list[int] = []
+
+    def __enter__(self) -> "NewDevice":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        for file in self._opened:
+            os.close(file)
+        self._opened.clear()
+
+    def disk(self, disk: models.DiskSpec) -> models.AddDisk:
+        """Opens the files of a disk, and creates its overlay if it does not exist."""
+        if disk.server is not None:
+            raise ValueError("a disk with a server cannot be added to a running VM")
+        if disk.referenced_files:
+            raise ValueError(
+                "a disk with referenced files cannot be added to a running VM; "
+                "convert its image with `kiln disk convert`"
+            )
+        places = {
+            name: os.path.abspath(path)
+            for name in ("path", "overlay", "temporary_overlay")
+            if (path := getattr(disk, name)) is not None
+        }
+        disk = dataclasses.replace(disk, **places)
+        has_overlay = disk.overlay is not None or disk.temporary_overlay is not None
+        image = self._open(disk.path, _flags_of_image(disk.path, disk.read_only or has_overlay))
+        return models.AddDisk(disk=disk, image=image, overlay=self._overlay(disk))
+
+    def network(self, card: models.NetworkSpec, backend: ChildNetwork | None) -> models.AddNetwork:
+        """Opens the tap device of a network card, unless the backend has an open device."""
+        if backend is None:
+            if card.tap is None:
+                raise ValueError("the network card requires a tap device or an open device")
+            backend = ChildNetwork(tap=card.tap)
+        device, others, mtu = backend.device, list(backend.other_queues), backend.mtu
+        if device is None:
+            opened, mtu = open_tap(backend.tap or "", card.queues or 1)
+            self._opened.extend(opened)
+            device, *others = opened
+        return models.AddNetwork(
+            network=card,
+            device=self._pass(device),
+            other_queues=[self._pass(queue) for queue in others],
+            mtu=mtu or 0,
+            rules=None if backend.rules is None else self._pass(backend.rules),
+            address=backend.address,
+        )
+
+    def host_device(self, device: models.HostDeviceSpec) -> models.AddHostDevice:
+        """Opens the files of a PCI device of the host."""
+        files = find_vfio_files(device.address)
+        return models.AddHostDevice(
+            host_device=device,
+            device=self._open(str(files.device), os.O_RDWR),
+            memory=self._open(str(files.memory), os.O_RDWR),
+            group=files.group,
+        )
+
+    def _overlay(self, disk: models.DiskSpec) -> models.OverlayFiles | None:
+        """Opens an overlay twice. The second file is read-only, for a later fork."""
+        if disk.temporary_overlay is not None:
+            writable, path = tempfile.mkstemp(prefix=".kiln-overlay-", dir=disk.temporary_overlay)
+            self._opened.append(writable)
+            new = self._pass(writable)
+            try:
+                return models.OverlayFiles(writable=new, readable=self._open(path, os.O_RDONLY))
+            finally:
+                Path(path).unlink()
+        if disk.overlay is None:
+            return None
+        try:
+            new = self._open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL)
+            self.new_overlay = Path(disk.overlay)
+        except FileExistsError:
+            new = self._open(disk.overlay, os.O_RDWR)
+        return models.OverlayFiles(writable=new, readable=self._open(disk.overlay, os.O_RDONLY))
+
+    def _open(self, path: str, flags: int) -> models.PassedFile:
+        self._opened.append(os.open(path, flags, 0o600))
+        return self._pass(self._opened[-1])
+
+    def _pass(self, file: int) -> models.PassedFile:
+        self.files.append(file)
+        return models.PassedFile(fd=len(self.files) - 1)
+
+
+def has_device(vm: models.Vm, device: str) -> bool:
+    """Returns whether a removable device has this ID."""
+    disks = (disk.id for disk in vm.spec.disks)
+    networks = (network.id for network in vm.spec.networks)
+    hosts = (host.id for host in vm.spec.host_devices)
+    return device in (*disks, *networks, *hosts)
+
+
+def free_id(vm: models.Vm, prefix: str) -> str:
+    """Returns the first ID with this prefix that no device of the VM has."""
+    return next(name for n in count() if not has_device(vm, name := f"{prefix}{n}"))
+
+
+def _flags_of_image(path: str, is_read_only: bool | None) -> int:
+    # The open of a FIFO could block forever.
+    mode = Path(path).stat().st_mode
+    if not stat.S_ISREG(mode) and not stat.S_ISBLK(mode):
+        raise OSError(errno.EINVAL, "neither a regular file nor a block device", path)
+    if is_read_only:
+        return os.O_RDONLY
+    # The exclusive open fails if the host has mounted the device.
+    return os.O_RDWR | (os.O_EXCL if stat.S_ISBLK(mode) else 0)

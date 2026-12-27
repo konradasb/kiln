@@ -1,0 +1,216 @@
+# xtask
+
+Development tasks of Kiln: checks, builds, tests and benchmarks.
+
+**Runs on** the development machine and in CI · **Not part of a release** · **No `unsafe`**
+
+## The problem
+
+The development of Kiln involves more than a compiler. The code is edited on a Mac, but requires
+Linux with KVM. The tests need a guest kernel and a root file system. The benchmarks need fixed
+releases of Firecracker and Cloud Hypervisor. The SDKs for Go, Python and TypeScript have their own
+tools.
+
+`xtask` provides one command for each of these tasks, with the same behaviour on macOS, on Linux and
+in CI. All 29 checks run in parallel (28 on Linux), and take 1 to 5 minutes.
+
+The name follows a convention of the Rust community: `cargo xtask` is an alias for running this
+program, so developers need no additional tool.
+
+## Tasks
+
+| Command | Purpose |
+|---|---|
+| `cargo xtask doctor` | the tools for development: versions, and how to install the missing ones |
+| `cargo xtask sdk-reference` | the reference of the SDKs, and the code of their guide, in `docs/sdk` |
+| `cargo xtask command-reference` | the reference of all commands, `docs/commands.md` |
+| `cargo xtask check` | all checks of CI: format, lints, tests, documentation, dependencies and SDKs |
+| `cargo xtask build` | static release binary of `kiln`; with `--tests`, all tests as binaries for another machine |
+| `cargo xtask guest` | guest kernel and root file system, built in containers |
+| `cargo xtask release` | all files of a release |
+| `cargo xtask releases` | downloads of Firecracker and Cloud Hypervisor |
+| `cargo xtask readme` | the generated parts of the main README and of the benchmark documentation |
+| `cargo xtask test` | all tests, including those that need KVM |
+| `cargo xtask fuzz` | the fuzz targets |
+| `cargo xtask guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
+| `cargo xtask distributions` | [Linux distributions with their own kernel](../../docs/guest-distributions.md): boot, and the features that depend on the guest |
+| `cargo xtask bench` | benchmarks, and the comparison with the published results |
+| `cargo xtask regressions` | the comparison of a file of results with the published ones |
+| `cargo xtask host …` | `sync` and `check` for the permanent lab host, `list` and `stop` for the AWS hosts |
+
+`test`, `fuzz`, `guides`, `distributions` and `bench` run in an *environment*, which the option
+`--on` selects:
+
+| Environment | Machine | Tasks |
+|---|---|---|
+| `lab` | the permanent lab host in `lab/host.json` | all |
+| `mac` | an aarch64 Linux VM on an Apple silicon Mac | all except `bench` |
+| `aws-intel`, `aws-amd`, `aws-arm` | a bare-metal AWS host, which exists only for the task | all |
+| `local` | this Linux machine; the tests require KVM and root | all except `bench` |
+
+The default is `lab` if `lab/host.json` exists, otherwise `local` on Linux and `mac` on a Mac. Git
+ignores this file, because it contains the address of a private machine.
+[`lab/host.example.json`](../../lab/host.example.json) is an example.
+
+All generated files are in `.lab/` and `target/`, which Git ignores.
+
+## How it works
+
+**Environments.** A task describes a *job*: its files, a script or a benchmark, and the directories
+with its results. The environment copies the files, runs the job by its own rules, and copies the
+results to `.lab/results/<environment>/`, even after a failure. A new environment therefore changes
+no task.
+
+**The lab host.** A lab host is a machine with KVM. `xtask` compiles everything on the development
+machine, copies the binaries with `rsync`, and runs them over SSH. The host requires no Rust
+toolchain:
+
+```mermaid
+flowchart LR
+    subgraph mac["development machine"]
+        source["source code"] -->|cross-compile| binaries["static binaries"]
+        results["logs and results"]
+    end
+    subgraph lab["lab host (Linux, KVM)"]
+        directory["/var/lib/kiln-lab"] --> run["run tests or<br>benchmarks"]
+    end
+    binaries -->|rsync| directory
+    run -->|rsync| results
+```
+
+A lab host can also have another purpose, which the field `shared` describes. Tests and fuzzing then
+run at the lowest priority and with a memory limit, and `xtask` checks the listed services before
+and after each job. Benchmarks run at normal priority, but do not use CPU 0.
+
+**This machine.** `cargo xtask test --on local` runs the tests on a Linux machine with KVM. It uses
+`sudo` to create `/var/lib/kiln-lab`, which other users can read, and to run the test script. The
+developer owns the directory, and the build has no privileges.
+
+**The Mac as a lab host.** The tests for aarch64 run on the development machine itself. A Mac with
+an M3 or later supports nested virtualization, so a Linux VM on it has a working `/dev/kvm`.
+[`lab/mac/`](../../lab/mac) contains a launcher for Apple's Virtualization.framework,
+and a Dockerfile for the disk with Debian 13. `cargo xtask test --on mac` proceeds as follows:
+
+1. Build the launcher and the disk, if their sources have changed.
+2. Cross-compile the tests, and put them in a directory that the VM shares.
+3. Start the VM with a temporary copy of the disk. Its init process runs the script of the
+   job, `lab/run-tests.sh`, copies the logs to the shared directory, and turns the VM off.
+
+The VM has no network, exists only in the launcher's process, and changes no settings of the Mac. An
+exit to KVM takes about 33 µs there, so guests are slow, and the VM is not suitable for benchmarks.
+A run of all tests takes about 8 minutes on an M4. The arguments after `--` select tests: `cargo
+xtask test --on mac -- vsock` takes less than a minute. A second run, also from another worktree,
+waits for the end of the first, because two such VMs overload a Mac.
+
+**AWS hosts.** A task builds all programs first. It then starts a spot instance from a launch
+template of [`lab/aws`](../../lab/aws/README.md), in the cheapest zone with free capacity, and
+installs the packages for the tests. Another process of `xtask`, the *guard*, terminates the host
+when the task ends:
+
+```text
+ xtask bench --on aws-arm ──── SSH ────► AWS host
+        │                                   ▲
+        │ pipe                              │ terminate-instances
+        ▼                                   │
+ xtask host guard ──────── aws ec2 ─────────┘
+```
+
+The guard waits for the end of the pipe, which the kernel closes even after Ctrl-C or SIGKILL. A
+host also powers off after 4 hours, in case the development machine fails.
+
+**Checks.** `cargo xtask check` starts all checks at the same time. Each check that compiles code
+has its own target directory, because Cargo locks this directory during a build. The report contains
+the output of failed checks only.
+
+**External programs.** The benchmarks and the SDK tests use programs from the internet. Their
+versions and SHA-256 checksums are part of the source code. A file with a different checksum is
+deleted and causes an error.
+
+**Earlier releases.** The tests of upgrades run the programs and agents of the two minor releases
+before the current version. `earlier_releases.rs` lists them with their checksums, and is empty
+until 1.0.0 is published. The tests check that `kiln` manages the VMs of these releases, restores
+their snapshots and works with their agents
+([rules](../../docs/versions-and-support.md#stored-data-and-mixed-versions)). An architecture
+without an earlier release has none of these tests.
+
+**Generated documentation.** `cargo xtask readme` generates these parts from `docs/FEATURES.md` and
+the raw data in `docs/benchmarks/`:
+
+- the feature tables and the benchmark chart of the main README;
+- the comparison of the hosts in `docs/BENCHMARKS.md`;
+- the page with all results of each AWS host, for example `docs/benchmarks/aws-intel.md`.
+
+A result appears in bold only if its 95% confidence interval does not overlap the intervals of the
+other VMMs. A test fails if a file is out of date. To publish new results, copy `results.json` to
+`docs/benchmarks/`, and name the file in `src/readme/published_results.rs`.
+
+**Performance regressions.** `cargo xtask bench` compares the new results with the published ones of
+the same processor, and fails if Kiln has become slower. A metric is a regression if both conditions
+are met:
+
+- The 95% interval is worse than the published one, without an overlap.
+- This is also true after a correction for the host. Firecracker and Cloud Hypervisor are the same
+  programs in both series, so a change of their results is a property of the host. Each of them
+  gives one correction, and the metric must be worse after both.
+
+## How it fails
+
+- **A program fails:** the error contains the complete command line and the exit status.
+- **A tool is not installed:** the error contains the name of the program that could not be started.
+- **A test fails:** the logs are copied to `.lab/results/<environment>/test-logs/` first.
+- **An environment cannot run a task:** the error contains the reason, for example that the VM on
+  the Mac is too slow for benchmarks.
+- **A metric is worse than the published one:** the task fails after it has copied the results. The
+  error lists the values of these metrics.
+- **AWS has no spot capacity, or interrupts the instance:** the task fails. There is no fallback to
+  an on-demand instance, which costs two to three times as much.
+- **The guard cannot terminate a host:** it tries for ten minutes, and then prints an error.
+  `cargo xtask host list` shows the hosts, and `cargo xtask host stop` terminates them.
+- **A service of the lab host is not healthy:** the task fails, even if all tests passed.
+
+## Code map
+
+| File | Contents |
+|---|---|
+| `main.rs` | the command line |
+| `check.rs` | the list of checks |
+| `build.rs`, `architecture.rs`, `process.rs` | release builds, architectures, and execution of programs |
+| `guest.rs` | the guest kernel and root file system |
+| `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
+| `kvm_tests.rs`, `sdk_tests.rs`, `example_tests.rs` | the tests, with those of the SDKs and of the example applications |
+| `guides.rs` | the commands of the quick start, the cookbook and the comparison with other VMMs |
+| `fuzz.rs` | the fuzz targets |
+| `bench.rs`, `regressions.rs` | benchmarks, and the comparison with the published results |
+| `releases.rs`, `earlier_releases.rs`, `pinned_download.rs` | downloads of other VMMs and of earlier releases of Kiln |
+| `release_files.rs`, `node_package.rs` | the files of a release, and the tools of the TypeScript SDK |
+| `readme.rs`, `readme/` | the generated parts of the main README and of the benchmark documentation |
+
+The scripts in [`lab/`](../../lab) run in the environments. The benchmark harness is
+[`kiln-bench`](../kiln-bench).
+
+## Tests
+
+```bash
+cargo test -p xtask
+```
+
+In addition to unit tests, this crate contains the tests for the repository itself:
+
+- `documentation_links.rs`: all links between documents lead to an existing file and heading.
+- `first_release.rs`: no text mentions a version of Kiln before 1.0.0.
+- `fixed_upstream_bugs.rs`: the tests that `docs/research/fixed-upstream-bugs.md` mentions exist.
+- `monitoring/`: the Grafana dashboard and the alert rules in `docs/monitoring` use only metrics and
+  labels that Kiln exports.
+- `sdk_licences.rs`: each SDK contains the licence.
+
+## Decisions
+
+- [0159](../../docs/decisions/0159-test-environments.md): test environments, and the option `--on`
+- [0001](../../docs/decisions/0001-build-on-the-mac-run-on-the-lab-host.md): cross-compilation on
+  the Mac, execution on the lab host
+- [0006](../../docs/decisions/0006-how-benchmarks-compare-vmms.md): benchmark methodology
+- [0025](../../docs/decisions/0025-fuzzing.md): fuzzing
+- [0073](../../docs/decisions/0073-tests-on-other-processors.md): guest tests on GitHub-hosted
+  runners
+- [0077](../../docs/decisions/0077-what-a-release-consists-of.md): release contents and the quick
+  start

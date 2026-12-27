@@ -1,0 +1,99 @@
+//! The creation of the VM from a spec or a snapshot.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io;
+use std::os::fd::AsFd;
+
+use kiln_api::{NewNetwork, Problem};
+use kiln_spec::{OnStop, SerialOutput, VmSpec};
+use kiln_units::ByteSize;
+use kiln_vmm::{ConsoleFiles, ConsoleOutput, Groundwork, PassedFiles, Provisions, SavedVm, Vm};
+
+use super::passed_networks::passed_networks;
+use super::reserved_directory::fit_overrides;
+use crate::failure::{Failure, host_failure};
+use crate::runtime_directory::Claim;
+
+/// Returns a console that writes to standard output and has no input, because the process is
+/// usually in the background. If standard output is a file, `keep` is the size of the newest output
+/// to keep.
+fn standard_output(keep: Option<ByteSize>) -> io::Result<ConsoleFiles> {
+    let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    Ok(ConsoleFiles {
+        input: None,
+        output: ConsoleOutput::file(output, keep)?,
+        end_key: None,
+    })
+}
+
+/// Returns the console files of a VM whose spec selects the terminal.
+pub(super) fn terminal(spec: &VmSpec) -> Result<Option<ConsoleFiles>, Failure> {
+    match spec.serial.output {
+        SerialOutput::Terminal => {
+            let files = standard_output(spec.serial.keep);
+            files
+                .map(Some)
+                .map_err(|error| host_failure("to duplicate a file descriptor", &error))
+        }
+        SerialOutput::File | SerialOutput::Fifo | SerialOutput::None => Ok(None),
+    }
+}
+
+/// Creates a VM. Its devices and vCPUs follow after the response. `networks` contains the networks
+/// that the client has created, and refers to `files`.
+pub(super) fn new_vm(
+    mut spec: VmSpec,
+    groundwork: Option<Groundwork>,
+    files: PassedFiles,
+    networks: BTreeMap<String, NewNetwork>,
+) -> Result<Vm, Box<Problem>> {
+    spec.name_devices();
+    let networks = passed_networks(networks, &spec, &files)?;
+    let on_stop = &mut spec.lifecycle.on_stop;
+    on_stop.get_or_insert(OnStop::Stay);
+    let terminal = terminal(&spec)?;
+    Ok(Vm::plan(
+        spec,
+        Provisions {
+            terminal,
+            groundwork,
+            files,
+            networks,
+        },
+    )
+    .map_err(Failure::from)?)
+}
+
+/// Creates a paused VM from a snapshot. `networks` is like that of [`new_vm`].
+pub(super) fn restored_vm(
+    request: &kiln_api::SavedVm,
+    reserved: Option<&Claim>,
+    groundwork: Option<Groundwork>,
+    files: PassedFiles,
+    networks: BTreeMap<String, NewNetwork>,
+) -> Result<Vm, Box<Problem>> {
+    let mut overrides = request.overrides.clone();
+    // The saved value applied to the process of the saved VM. The clients of this process need the
+    // VM to stay after its stop, to learn the reason.
+    overrides.lifecycle.on_stop.get_or_insert(OnStop::Stay);
+    let saved = SavedVm::open_passed(&request.path, &files).map_err(Failure::from)?;
+    let mut saved = saved.with_parents(request.parents.clone());
+    fit_overrides(reserved, saved.spec(), &mut overrides)?;
+    let overridden = saved.override_spec(&overrides);
+    overridden.map_err(|error| Problem::of_spec(&error, "/snapshot/overrides"))?;
+    let networks = passed_networks(networks, saved.spec(), &files)?;
+    let terminal = terminal(saved.spec())?;
+    Ok(saved
+        .restore(
+            &request.memory,
+            request.clock,
+            Provisions {
+                terminal,
+                groundwork,
+                files,
+                networks,
+            },
+        )
+        .map_err(Failure::from)?)
+}

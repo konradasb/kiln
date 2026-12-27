@@ -1,0 +1,27 @@
+[package]
+name = "kiln-paging"
+description = "Lazy restore of guest memory from snapshot files or a memory server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-memory.workspace = true
+kiln-memory-protocol.workspace = true
+kiln-message-socket.workspace = true
+kiln-snapshot.workspace = true
+kiln-units.workspace = true
+rustix = { workspace = true, features = ["event", "net"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-memory-protocol = { workspace = true, features = ["server"] }
+proptest.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+
+[lints]
+workspace = true

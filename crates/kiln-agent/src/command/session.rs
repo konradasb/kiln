@@ -1,0 +1,412 @@
+//! A running command, with the transfer of its input and output.
+//!
+//! A single thread waits for all events. While the command does not read its input, the agent reads
+//! no further messages from the host. It therefore never buffers more than one message.
+
+use std::fs::File;
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
+use std::time::Duration;
+
+use kiln_agent_protocol::{
+    Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError, Reason,
+};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process, kill_process_group, pidfd_open};
+
+use crate::command::launcher::Launch;
+use crate::command::streams::{Streams, resize};
+use crate::init::power_button;
+use crate::service::ServiceError;
+
+/// The end-of-input character of a terminal (Ctrl-D).
+const END_OF_INPUT: u8 = 4;
+
+/// The time between `SIGTERM` and `SIGKILL` after the host has disconnected.
+const GRACE: Duration = Duration::from_secs(5);
+
+/// The maximum number of output messages after a command has exited. Its background processes may
+/// otherwise write output indefinitely.
+const MAX_LAST_MESSAGES: usize = 32;
+
+/// The role of a command in the guest.
+#[derive(Debug)]
+pub(crate) enum Role {
+    /// A client has requested the command. Signals are for all of its processes.
+    Requested,
+    /// The command is the program of the image. As in a container, only its first process receives
+    /// signals, and forwards them if necessary.
+    Main {
+        /// The signal that requests its end.
+        stop_signal: Signal,
+        /// The devices that can have a power button.
+        input_devices: Vec<File>,
+    },
+}
+
+/// The side that receives the output of a command.
+#[derive(Debug)]
+pub(crate) enum Peer<'a> {
+    /// The host, which also sends input and signals over this connection.
+    Host(&'a File),
+    /// The serial console, for output only.
+    Console(&'a File),
+}
+
+/// A running command.
+#[derive(Debug)]
+pub(crate) struct Session {
+    /// The role.
+    role: Role,
+    /// The process.
+    child: Child,
+    /// The ID of the process, which is also the ID of its session and process group.
+    id: Pid,
+    /// The pidfd, which becomes readable when the process exits.
+    process: OwnedFd,
+    /// The input and output streams.
+    streams: Streams,
+    /// Input that the command has not read yet.
+    waiting: Vec<u8>,
+    /// The state of the input.
+    input: InputState,
+}
+
+/// The state of the input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum InputState {
+    /// The host may send more.
+    Open,
+    /// The host has sent the end of the input. Buffered input may remain.
+    Ending,
+}
+
+/// An event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Event {
+    /// The host has sent a message.
+    Message,
+    /// The host has closed the connection.
+    HostGone,
+    /// The command can receive input.
+    Input,
+    /// Standard output is available.
+    Output,
+    /// Standard error is available.
+    ErrorOutput,
+    /// The input device with this index has events.
+    Device(usize),
+    /// The command has exited.
+    Ended,
+}
+
+impl Session {
+    /// Starts a command.
+    pub(crate) fn start(launch: &Launch<'_>, role: Role) -> Result<Self, ServiceError> {
+        let start = || {
+            let mut process = launch.process();
+            let streams = Streams::new(&mut process, launch.command.terminal)?;
+            let child = process.spawn()?;
+            // Dropping `process` closes the ends of the pipes that belong to the command.
+            Ok((child, streams))
+        };
+        let refused = |error: io::Error| ServiceError::refused("start a process", &error);
+        let (mut child, streams) = start().map_err(refused)?;
+        let id = Pid::from_child(&child);
+        let process = pidfd_open(id, PidfdFlags::empty()).map_err(|error| {
+            let _ = child.kill().and_then(|()| child.wait());
+            refused(error.into())
+        })?;
+        Ok(Self {
+            role,
+            child,
+            id,
+            process,
+            streams,
+            waiting: Vec::new(),
+            input: InputState::Open,
+        })
+    }
+
+    /// Transfers input and output until the command exits. If the host disconnects, the command is
+    /// terminated.
+    pub(crate) fn serve(mut self, connection: &File) -> Result<Ending, ServiceError> {
+        let result = self.exchange(&Peer::Host(connection));
+        if result.is_err() {
+            self.end();
+        }
+        result
+    }
+
+    /// Discards the pending input, and closes the standard input of the command.
+    pub(crate) fn end_input(&mut self) {
+        self.waiting.clear();
+        self.streams.input = None;
+    }
+
+    /// Transfers input and output until the command exits. After an error, the command continues.
+    pub(crate) fn exchange(&mut self, peer: &Peer<'_>) -> Result<Ending, ServiceError> {
+        loop {
+            let events = self
+                .wait(peer)
+                .map_err(|error| ServiceError::refused("wait for the command", &error))?;
+            for event in events {
+                match event {
+                    Event::HostGone => {
+                        let gone = io::Error::from(ErrorKind::ConnectionAborted);
+                        return Err(ProtocolError::Interrupted(gone).into());
+                    }
+                    Event::Message => {
+                        if let Peer::Host(connection) = peer {
+                            self.receive(connection)?;
+                        }
+                    }
+                    Event::Input => self.feed(),
+                    Event::Output => {
+                        forward(&mut self.streams.output, FromGuest::Output, peer)?;
+                    }
+                    Event::ErrorOutput => {
+                        let stream = &mut self.streams.error_output;
+                        forward(stream, FromGuest::ErrorOutput, peer)?;
+                    }
+                    Event::Device(index) => self.read_device(index),
+                    Event::Ended => return self.conclude(peer),
+                }
+            }
+        }
+    }
+
+    /// Waits for events.
+    fn wait(&self, peer: &Peer<'_>) -> io::Result<Vec<Event>> {
+        // A closed connection is detected even while no messages are read.
+        let mut awaited = PollFlags::RDHUP;
+        if self.waiting.is_empty() {
+            awaited |= PollFlags::IN;
+        }
+        let input = self.streams.input.as_ref();
+        let input = input.filter(|_| !self.waiting.is_empty());
+        let output = self.streams.output.as_ref();
+        let error_output = self.streams.error_output.as_ref();
+        let mut sources = Vec::new();
+        if let Peer::Host(connection) = peer {
+            sources.push((Event::Message, PollFd::new(*connection, awaited)));
+        }
+        sources.extend(output.map(|file| (Event::Output, PollFd::new(file, PollFlags::IN))));
+        sources.extend(
+            error_output.map(|file| (Event::ErrorOutput, PollFd::new(file, PollFlags::IN))),
+        );
+        sources.extend(input.map(|file| (Event::Input, PollFd::new(file, PollFlags::OUT))));
+        if let Role::Main { input_devices, .. } = &self.role {
+            let devices = input_devices.iter().enumerate();
+            sources.extend(
+                devices.map(|(index, device)| {
+                    (Event::Device(index), PollFd::new(device, PollFlags::IN))
+                }),
+            );
+        }
+        // The exit is the last event, so that earlier output is processed first.
+        sources.push((Event::Ended, PollFd::new(&self.process, PollFlags::IN)));
+        let (events, mut files): (Vec<_>, Vec<_>) = sources.into_iter().unzip();
+        match poll(&mut files, None) {
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+        let gone = PollFlags::RDHUP | PollFlags::HUP | PollFlags::ERR;
+        let ready = events.into_iter().zip(files).filter_map(|(event, file)| {
+            let what = file.revents();
+            if event == Event::Message && what.intersects(gone) {
+                Some(Event::HostGone)
+            } else {
+                (!what.is_empty()).then_some(event)
+            }
+        });
+        Ok(ready.collect())
+    }
+
+    /// Processes the next message from the host.
+    fn receive(&mut self, mut connection: &File) -> Result<(), ServiceError> {
+        match FromHost::read(&mut connection)? {
+            Some(FromHost::Input(bytes)) if bytes.is_empty() => {
+                self.input = InputState::Ending;
+                if self.streams.terminal.is_some() {
+                    self.waiting = vec![END_OF_INPUT];
+                }
+                self.feed();
+            }
+            Some(FromHost::Input(bytes)) => {
+                self.waiting = bytes;
+                self.feed();
+            }
+            Some(FromHost::Control(Control::Signal(number))) => self.signal(number)?,
+            Some(FromHost::Control(Control::Resize(size))) => {
+                if let Some(terminal) = &self.streams.terminal {
+                    let resized = resize(terminal, size);
+                    resized
+                        .map_err(|error| ServiceError::refused("resize the terminal", &error))?;
+                }
+            }
+            Some(_) => {
+                let message = "unexpected message for a running command";
+                return Err(ServiceError::new(Reason::InvalidRequest, message));
+            }
+            // The next call of `wait` reports the closed connection.
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// Writes buffered input to the command, as far as possible without blocking.
+    fn feed(&mut self) {
+        while let (Some(file), false) = (&mut self.streams.input, self.waiting.is_empty()) {
+            match file.write(&self.waiting) {
+                Ok(count) => drop(self.waiting.drain(..count)),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                // The command has closed its input. Many commands do not read all of it.
+                Err(_) => self.streams.input = None,
+            }
+        }
+        self.waiting.clear();
+        if self.input == InputState::Ending {
+            self.streams.input = None;
+        }
+    }
+
+    /// Reads the events of an input device, and requests the end of the command if the power button
+    /// was pressed.
+    fn read_device(&mut self, index: usize) {
+        let Role::Main {
+            stop_signal,
+            input_devices,
+        } = &mut self.role
+        else {
+            return;
+        };
+        match input_devices.get(index).map(power_button::is_pressed) {
+            Some(Some(true)) => {
+                let stop_signal = *stop_signal;
+                self.kill(stop_signal);
+            }
+            Some(Some(false)) | None => {}
+            // The other devices keep their order until the next wait.
+            Some(None) => drop(input_devices.remove(index)),
+        }
+    }
+
+    /// Sends a signal by number to the command.
+    fn signal(&self, number: u8) -> Result<(), ServiceError> {
+        let signal = Signal::from_named_raw(number.into()).ok_or_else(|| {
+            ServiceError::new(Reason::InvalidRequest, format!("invalid signal {number}"))
+        })?;
+        self.kill(signal);
+        Ok(())
+    }
+
+    /// Sends a signal to the command: to its first process or to all processes, depending on its
+    /// role.
+    fn kill(&self, signal: Signal) {
+        let is_main = matches!(self.role, Role::Main { .. });
+        // The process ID is still valid, because the agent has not waited for the process. The
+        // process group does not exist yet if the launcher has not created its session.
+        if is_main || kill_process_group(self.id, signal).is_err() {
+            let _ = kill_process(self.id, signal);
+        }
+    }
+
+    /// Transfers the remaining output, and returns the result of the command.
+    fn conclude(&mut self, peer: &Peer<'_>) -> Result<Ending, ServiceError> {
+        for _ in 0..MAX_LAST_MESSAGES {
+            let streams = &mut self.streams;
+            let output = forward(&mut streams.output, FromGuest::Output, peer)?;
+            let stream = &mut streams.error_output;
+            let error_output = forward(stream, FromGuest::ErrorOutput, peer)?;
+            if (output, error_output) == (Forwarded::Nothing, Forwarded::Nothing) {
+                break;
+            }
+        }
+        let status = self.child.wait();
+        let status =
+            status.map_err(|error| ServiceError::refused("wait for the command", &error))?;
+        Ok(ending_of(status))
+    }
+
+    /// Terminates the command.
+    fn end(&mut self) {
+        self.kill(Signal::TERM);
+        let mut files = [PollFd::new(&self.process, PollFlags::IN)];
+        let grace = Timespec::try_from(GRACE).ok();
+        if !matches!(poll(&mut files, grace.as_ref()), Ok(1)) {
+            self.kill(Signal::KILL);
+        }
+        if let Err(error) = self.child.wait() {
+            eprintln!("kiln-agent: cannot wait for a command: {error}");
+        }
+    }
+}
+
+/// The result of [`forward`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Forwarded {
+    /// Output was sent.
+    Some,
+    /// No output is available.
+    Nothing,
+}
+
+/// Sends the available output of a stream to the other side, up to the maximum message size. Closes
+/// the stream at its end.
+fn forward(
+    stream: &mut Option<File>,
+    message: impl FnOnce(Vec<u8>) -> FromGuest,
+    peer: &Peer<'_>,
+) -> Result<Forwarded, ServiceError> {
+    let Some(file) = stream else {
+        return Ok(Forwarded::Nothing);
+    };
+    let mut bytes = vec![0; MAX_CONTENT_SIZE];
+    match file.read(&mut bytes) {
+        Ok(count) if count > 0 => {
+            bytes.truncate(count);
+            match peer {
+                Peer::Host(connection) => message(bytes).write(&mut &**connection)?,
+                Peer::Console(console) => {
+                    // The command continues without a console too.
+                    let _ = (&**console).write_all(&bytes);
+                }
+            }
+            Ok(Forwarded::Some)
+        }
+        Err(error) if [ErrorKind::WouldBlock, ErrorKind::Interrupted].contains(&error.kind()) => {
+            Ok(Forwarded::Nothing)
+        }
+        // A terminal reports an error after all processes have closed it.
+        Ok(_) | Err(_) => {
+            *stream = None;
+            Ok(Forwarded::Nothing)
+        }
+    }
+}
+
+/// Converts an exit status to the message for the host.
+fn ending_of(status: ExitStatus) -> Ending {
+    let number = |number: i32| u8::try_from(number).unwrap_or(u8::MAX);
+    match status.signal() {
+        Some(signal) => Ending::Signalled(number(signal)),
+        None => Ending::Exited(status.code().map_or(u8::MAX, number)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_host_learns_how_a_command_ended() {
+        assert_eq!(ending_of(ExitStatus::from_raw(0)), Ending::Exited(0));
+        assert_eq!(ending_of(ExitStatus::from_raw(3 << 8)), Ending::Exited(3));
+        assert_eq!(ending_of(ExitStatus::from_raw(9)), Ending::Signalled(9));
+    }
+}

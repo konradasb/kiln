@@ -1,0 +1,8 @@
+A small Linux to try Kiln with. It is not meant for production.
+
+vmlinux      Linux, built with the file config, whose third line contains the version. The complete
+             source is in the file kiln-kernel-source.tar of the same release, at
+             https://github.com/konradasb/kiln/releases. GPL-2.0, whose text is in the file COPYING.
+rootfs.ext4  Alpine Linux with Python and kiln-agent. The file packages has the versions, and
+             https://git.alpinelinux.org/aports the source of each. packages also names their
+             licences.

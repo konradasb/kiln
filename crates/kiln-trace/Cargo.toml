@@ -1,0 +1,25 @@
+[package]
+name = "kiln-trace"
+description = "Trace spans for the operations of a VM, in the data model of OpenTelemetry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Access to the recorded spans of this process, for tests.
+test-recorder = []
+
+[dependencies]
+log.workspace = true
+rustix = { workspace = true, features = ["net", "rand"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
