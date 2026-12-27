@@ -9,7 +9,6 @@ import {
   SMALLEST_PART,
 } from "../source/browser/dancer.ts";
 import { danceAt, FLEET, openingFrame, TICK_MS, VmDisplay } from "../source/browser/vm-display.ts";
-import { startTimes } from "../source/figures/fork-bands.ts";
 import { runningAtFirstFinish } from "../source/figures/vm-wall.ts";
 
 /** The steps of the tests through the dance, in beats. */
@@ -97,15 +96,4 @@ test("A display never starts more VMs than its rate allows", () => {
 
 test("The dance ends as it begins", () => {
   assert.deepEqual(drawDancer(BEATS), drawDancer(0));
-});
-
-test("The first and the last clone appear at their measured times", () => {
-  const times = startTimes({ before: "", after: "", first: 3.2, last: 23.3 }, 10);
-  assert.equal(times.length, 10);
-  assert.equal(times[0], 3.2);
-  assert.ok(Math.abs((times[9] ?? 0) - 23.3) < 1e-9);
-  assert.deepEqual(
-    times,
-    times.toSorted((a, b) => a - b),
-  );
 });

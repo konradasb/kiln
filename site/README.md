@@ -125,7 +125,7 @@ lies on what:
 
 | Drawing | Form | Rule |
 |---|---|---|
-| [fork](source/figures/fork-bands.ts) | one band that splits into ten | the length of a band is the time, to scale |
+| [host](source/figures/vm-host.ts) | a wall of screens, one for each VM | the area of a screen is the memory of the VM. Its program is an example |
 | [layers](source/figures/layer-stack.ts) | an exploded view | a layer in stripes exists once for each VM, and a layer in one piece is shared |
 | [live copy](source/figures/copy-passes.ts) | rows of pages that become shorter | a write during a pass is a page of the next pass |
 | [memory](source/figures/clone-sheets.ts) | a block, and a sheet above it for each clone | the heights are MiB, to scale |
@@ -135,8 +135,8 @@ lies on what:
   stands at the end of the bar. The numbers come from the published results.
 - What is not measured says so: the number of pages in the live copy is an example, and the clones
   between the first and the last one are evenly spaced.
-- The fork plays once, 60 times slower than the measurement. The layers come apart while the reader
-  scrolls. Both stand still if the reader prefers reduced motion.
+- The programs of the host run only while the wall is visible, and a button pauses them. The layers
+  come apart while the reader scrolls. Both stand still if the reader prefers reduced motion.
 - The drawing of the layers states facts of `docs/ARCHITECTURE.md` and `docs/threat-model.md`, and
   the one of the live copy those of decision 0107. Change them together. A drawing whose labels would
   be too small on a phone has a second version.
@@ -147,7 +147,7 @@ lies on what:
   name next to them.
 - A drawing with a key marks the part to which an entry of the key belongs, for the pointer and for the
   keyboard. A drawing with its labels on it does not react.
-- Two bands are orange: the fork at the top, and the source code.
+- Two parts are orange: the host at the top, and the source code.
 - Text on orange is ink, because white has a contrast of only 3.9:1 there. Orange is no colour for
   text either. The windows on the orange field are white in both modes.
 - Corners are square, and there are no shadows. Size and space give the order of a page. A line only

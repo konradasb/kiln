@@ -7,38 +7,8 @@ import { HOSTS, readHostResults } from "../source/benchmarks/results.ts";
 import { drawCloneSheets } from "../source/figures/clone-sheets.ts";
 import { passes } from "../source/figures/copy-passes.ts";
 import { drawDurations } from "../source/figures/durations.ts";
-import { drawForkBands, edges, WIDE } from "../source/figures/fork-bands.ts";
 import { drawLayerStack, LAYERS } from "../source/figures/layer-stack.ts";
 import { wordmarkDots } from "../source/figures/vm-wordmark.ts";
-
-test("The bands of the clones together are the band of the parent", () => {
-  const bands = edges(10);
-  assert.equal(bands.length, 10);
-  for (const [index, { from, to }] of bands.entries()) {
-    const next = bands[index + 1];
-    if (next === undefined) continue;
-    assert.equal(next.from - from, WIDE.band);
-    assert.equal(next.to - to, WIDE.pitch);
-  }
-  // The split is symmetric.
-  const [first, last] = [bands[0], bands.at(-1)];
-  assert.equal((first?.from ?? 0) + (last?.from ?? 0), (first?.to ?? 0) + (last?.to ?? 0));
-});
-
-test("A fork names every clone as the command does, and gives it a command of its own", () => {
-  const { text } = drawForkBands("agent", 10, {
-    before: "One",
-    after: "Ten",
-    first: 3.2,
-    last: 23.3,
-  });
-  const clones = [...text.matchAll(/<b>(agent-\d+)<\/b><code>([^<]+)</g)];
-  assert.deepEqual(
-    clones.map(([, name]) => name),
-    Array.from({ length: 10 }, (_, index) => `agent-${index + 1}`),
-  );
-  assert.equal(new Set(clones.map(([, , command]) => command)).size, 10);
-});
 
 test("Each pass of a copy has the pages that were written during the pass before it", () => {
   const copy = { pages: 10, writes: [[1, 4, 7], [2]] };

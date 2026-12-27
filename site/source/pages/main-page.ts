@@ -24,11 +24,11 @@ export function renderMainPage(): Page {
   const versionOfKiln = headlineHost.versions.split(",")[0] ?? "";
   return {
     path: "",
-    title: "Kiln: live forks of microVMs, on Linux and KVM",
+    title: "Kiln: microVMs in milliseconds, on Linux and KVM",
     description:
       "An open-source virtual machine monitor for Linux and KVM, written in Rust. It boots, restores and forks microVMs in milliseconds.",
     kind: "main",
-    scripts: ["fork", "thousand", "comparison", "wordmark"],
+    scripts: ["host", "thousand", "comparison", "wordmark"],
     content: html`<main id="content">
 ${renderHero(headlineHost, versionOfKiln)}
 ${renderLayers(headlineHost)}

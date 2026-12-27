@@ -8,7 +8,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drawLogo, ORANGE } from "./brand/logo.ts";
-import { drawForkBands } from "./figures/fork-bands.ts";
+import { Picture, seeded } from "./browser/guest-picture.ts";
+import { HOST_VMS, type HostVm, WALL_COLUMNS } from "./browser/host-vms.ts";
 import { html, Markup } from "./html.ts";
 import { SITE_DIRECTORY } from "./repository.ts";
 
@@ -47,6 +48,36 @@ function draw(name: string, width: number, height: number, body: string, backgro
   rmSync(directory, { recursive: true, force: true });
 }
 
+/** The size of the preview in pixels. */
+const [WIDTH, HEIGHT] = [1200, 630];
+
+/** The distance between two screens of the wall, the size of a dot, and the size of a unit. */
+const [GAP, CELL] = [4, 4];
+const UNIT = (WIDTH + GAP) / WALL_COLUMNS;
+
+/** The moment of the programs that the preview shows, in seconds. */
+const MOMENT = 2.8;
+
+/** Draws the screen of a VM at this moment. */
+function drawScreen({ name, program, place }: HostVm, index: number): Markup {
+  const [column, row, across, down] = place;
+  const [left, top] = [(column - 1) * UNIT, (row - 1) * UNIT];
+  const [width, height] = [across * UNIT - GAP, down * UNIT - GAP];
+  const picture = new Picture(Math.floor(width / CELL), Math.floor(height / CELL));
+  const draw = program(picture, seeded(index + 1));
+  for (let time = 0; time < MOMENT; time += 1 / 30) draw(time);
+  const dots = [...picture.levels].map((level, dot) => {
+    const side = Math.sqrt(level) * CELL * 0.94;
+    const x = left + (dot % picture.columns) * CELL + (CELL - side) / 2;
+    const y = top + Math.floor(dot / picture.columns) * CELL + (CELL - side) / 2;
+    return side < 0.8
+      ? ""
+      : `M${x.toFixed(2)} ${y.toFixed(2)}h${side.toFixed(2)}v${side.toFixed(2)}h-${side.toFixed(2)}z`;
+  });
+  const baseline = top + height - 7;
+  return html`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="${ORANGE}"/><path d="${dots.join("")}" fill="#0d0c08"/><rect x="${left}" y="${baseline - 14}" width="${name.length * 8 + 13}" height="21" fill="${ORANGE}"/><text class="label" x="${left + 6}" y="${baseline}">${name}</text>`;
+}
+
 function previewBody(): string {
   return html`<style>
 @font-face { font-family: Instrument; src: url("file://${new Markup(FONT)}"); font-weight: 400 700; }
@@ -56,18 +87,14 @@ body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #f
 .logo svg { height: 56px; width: auto; }
 p { margin: 0; }
 .tagline { position: absolute; right: 60px; top: 41px; font-size: 25px; }
-h1 { position: absolute; z-index: 1; left: 58px; top: 268px; margin: 0; font-size: 78px; font-weight: 600; line-height: .96; letter-spacing: -.04em; }
-.fork-bands { position: absolute; inset: 140px 0 auto; display: grid; grid-template-columns: 470px 1fr 440px; align-items: center; }
-.before, .after, .history > *, .narrow { display: none; }
-.history { height: 320px; background: ${ORANGE}; }
-.wide { width: 101%; height: 464px; fill: ${ORANGE}; }
-ol { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
-li { display: grid; grid-template-columns: 90px 1fr; align-items: center; height: 32px; background: ${ORANGE}; color: #0d0c08; font-size: 19px; }
-code { font-family: Commit; font-size: 18px; }
+h1 { position: absolute; left: 57px; top: 108px; margin: 0; font-size: 91px; font-weight: 600; line-height: 1; letter-spacing: -.04em; white-space: nowrap; }
+.wall { position: absolute; left: 0; top: 238px; }
+.label { font: 700 13px Commit; }
 </style>
 <div class="logo">${drawLogo("currentColor")}</div><p class="tagline">Open-source virtual machine monitor for Linux and KVM</p>
-<h1>Fork a<br>running VM</h1>${drawForkBands("vm", 10, { before: "", after: "", first: 0, last: 0 })}`
+<h1>MicroVMs in milliseconds</h1>
+<svg class="wall" width="${WIDTH}" height="${WALL_COLUMNS * UNIT}">${HOST_VMS.map(drawScreen)}</svg>`
     .text;
 }
 
-draw("preview.png", 1200, 630, previewBody());
+draw("preview.png", WIDTH, HEIGHT, previewBody());

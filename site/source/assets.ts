@@ -18,7 +18,7 @@ const STYLES = [
   "document",
   "diagrams",
   "main",
-  "fork-bands",
+  "vm-host",
   "layer-stack",
   "durations",
   "copy-passes",

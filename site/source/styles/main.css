@@ -63,8 +63,36 @@
   text-wrap: wrap;
 }
 
-/* The unit stays with its number. */
-.hero h1 span {
+/* The three times that prove the title. */
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px clamp(20px, 2.6vw, 40px);
+  margin: clamp(20px, 2vw, 28px) 0 0;
+  font-size: clamp(1.15rem, 1.75vw, 1.6rem);
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+@media (width < 620px) {
+  .times {
+    column-gap: 14px;
+    font-size: min(1.1rem, 4.2vw);
+  }
+}
+
+.times > div {
+  display: flex;
+  gap: 0.35em;
+}
+
+.times dt {
+  color: var(--ink-soft);
+}
+
+.times dd {
+  margin: 0;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -138,36 +166,22 @@
   font-size: 0.97rem;
 }
 
-/* The clones, and the conditions below them, are in the column of the introduction. */
+/* The conditions are in the column of the introduction. */
 .hero figure {
-  --clone-column: 430px;
+  --side-column: 430px;
 
   margin: 0;
 }
 
 @media (width < 900px) {
   .hero figure {
-    --clone-column: 38vw;
-  }
-}
-
-.hero .controls {
-  position: relative;
-  padding: 22px var(--gutter) 0;
-}
-
-/* On a wide screen, there is space for the buttons directly below the band of the parent. */
-@media (width >= 1100px) {
-  .hero .controls {
-    width: fit-content;
-    margin-top: -56px;
-    padding: 0 0 12px var(--gutter);
+    --side-column: 38vw;
   }
 }
 
 .hero figcaption {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--clone-column);
+  grid-template-columns: minmax(0, 1fr) var(--side-column);
   gap: 12px 64px;
   padding: 28px var(--gutter) 0;
 }

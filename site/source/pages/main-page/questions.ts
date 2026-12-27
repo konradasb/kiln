@@ -135,10 +135,10 @@ export function renderQuestions(results: HostResults): Markup {
   for (const { evidence } of all)
     for (const [document, statement] of evidence) check(document, statement);
   return html`<section class="questions" aria-labelledby="questions">
-<h2 id="questions">Before you try it</h2>
+<h2 id="questions">Frequently asked questions</h2>
 <div>${all.map(
-    ({ id, question, answer }, index) =>
-      html`<details${index === 0 && html` open`}><summary><h3>${question}</h3></summary><div class="answer" id="${id}">${answer}<a class="permalink" href="#${id}" aria-label="Link to this answer">#</a></div></details>`,
+    ({ id, question, answer }) =>
+      html`<details open><summary><h3>${question}</h3></summary><div class="answer" id="${id}">${answer}<a class="permalink" href="#${id}" aria-label="Link to this answer">#</a></div></details>`,
   )}</div>
 </section>`;
 }
