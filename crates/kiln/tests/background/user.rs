@@ -211,6 +211,24 @@ impl User {
         wait(text, || self.kiln(&["logs", name]).contains(text));
     }
 
+    /// Prints the state of a VM, its use of the CPUs, and the end of its log, which show why a test
+    /// failed.
+    fn describe(&self, name: &str) {
+        const LINES: usize = 25;
+        let vm = self.try_kiln(&["inspect", name]).output;
+        let vm: Value = serde_json::from_str(&vm).unwrap_or_default();
+        eprintln!("{name}: {}, stop: {}", vm["state"], vm["stop"]);
+        let metrics = self.try_kiln(&["metrics", name]).output;
+        for line in metrics.lines().filter(|line| line.starts_with("kiln_vcpu")) {
+            eprintln!("  {line}");
+        }
+        let log = self.try_kiln(&["logs", name]).output;
+        let lines: Vec<_> = log.lines().collect();
+        for line in &lines[lines.len().saturating_sub(LINES)..] {
+            eprintln!("  {line}");
+        }
+    }
+
     /// Checks that no VM of this user exists.
     pub(crate) fn expect_no_vms(&self) {
         assert_eq!(self.list(), []);
@@ -234,7 +252,11 @@ impl Drop for User {
         let list = self.try_kiln(&["ps", "--output=json"]).output;
         let list: Value = serde_json::from_str(&list).unwrap_or_default();
         for vm in list["vms"].as_array().into_iter().flatten() {
-            self.try_kiln(&["rm", "--force", vm["name"].as_str().unwrap_or_default()]);
+            let name = vm["name"].as_str().unwrap_or_default();
+            if thread::panicking() {
+                self.describe(name);
+            }
+            self.try_kiln(&["rm", "--force", name]);
         }
         let _ = fs::remove_dir_all(&self.directory);
     }

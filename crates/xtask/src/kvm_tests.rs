@@ -6,6 +6,7 @@
 
 use std::error::Error;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -33,30 +34,16 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
     let architecture = environment.architecture()?;
     let files = build(architecture)?;
     guest::ensure_current(architecture)?;
-    let programs = files.join("programs");
+    let built = |name| Files::Directory {
+        from: files.join(name),
+        to: name,
+    };
     environment.run(&[Job {
         files: vec![
-            Files::Directory {
-                from: files.join("tests"),
-                to: "tests",
-            },
-            Files::Directory {
-                from: programs.clone(),
-                to: "programs",
-            },
-            // The tests of the benchmark harness start each VMM.
-            Files::Directory {
-                from: releases::fetch(architecture)?,
-                to: "vmms",
-            },
-            Files::Single {
-                from: vec![programs.join("kiln")],
-                to: "vmms",
-            },
-            Files::Directory {
-                from: firmware::fetch(architecture)?,
-                to: "firmware",
-            },
+            built("tests"),
+            built("programs"),
+            built("vmms"),
+            built("firmware"),
             Files::Single {
                 from: guest::files(architecture.guest_files()),
                 to: "guest",
@@ -68,8 +55,9 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
     }])
 }
 
-/// Builds the tests and the programs that they run. The returned directory has the subdirectories
-/// `tests` and `programs`, which can be copied to any machine with KVM.
+/// Builds the tests, and gathers the programs and the firmware that they run. The returned directory
+/// has the subdirectories `tests`, `programs`, `vmms` and `firmware`, which can be copied to any
+/// machine with KVM.
 pub(crate) fn build(architecture: Architecture) -> Result<PathBuf, Box<dyn Error>> {
     let directory = process::workspace_root()
         .join(DIRECTORY)
@@ -84,7 +72,19 @@ pub(crate) fn build(architecture: Architecture) -> Result<PathBuf, Box<dyn Error
     sdk_tests::build(architecture, &tests, &programs)?;
     earlier_releases::install(architecture, &programs.join("earlier-releases"))?;
     example_tests::build(architecture, &tests)?;
+    // The tests of the benchmark harness start each VMM.
+    let mut vmms = files_in(&releases::fetch(architecture)?)?;
+    vmms.push(programs.join("kiln"));
+    gather(&vmms, &directory.join("vmms"))?;
+    let firmware = files_in(&firmware::fetch(architecture)?)?;
+    gather(&firmware, &directory.join("firmware"))?;
     Ok(directory)
+}
+
+/// Returns the paths of the entries of a directory.
+fn files_in(directory: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = fs::read_dir(directory)?;
+    entries.map(|entry| Ok(entry?.path())).collect()
 }
 
 /// Compiles all tests except the tests of this package, which apply to the development machine.
@@ -124,7 +124,7 @@ fn executables(messages: &str, is_wanted: impl Fn(&Value) -> bool) -> Vec<PathBu
         .collect()
 }
 
-/// Copies the binaries into a directory, and removes all other files from it.
+/// Copies files into a directory, and removes all other files from it.
 pub(crate) fn gather(binaries: &[PathBuf], directory: &Path) -> Result<(), Box<dyn Error>> {
     if directory.exists() {
         fs::remove_dir_all(directory)?;

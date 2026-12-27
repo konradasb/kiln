@@ -92,7 +92,7 @@ jobs:
       - name: Package the tests
         run: |
           tar --create --sparse --zstd --file kvm-tests.tar.zst \
-            --directory "$PWD/.lab/tests/x86_64" tests programs \
+            --directory "$PWD/.lab/tests/x86_64" tests programs vmms firmware \
             --directory "$PWD/.lab" guest/vmlinux-x86_64 \
             guest/bzImage-x86_64 guest/rootfs-x86_64.ext4 guest/layer-x86_64.tar
           ls -lh kvm-tests.tar.zst
