@@ -24,7 +24,7 @@ fn a_frame_is_sent_whatever_buffers_it_is_in() {
     far.set_nonblocking(true).unwrap();
     let (mut guest, active) = TestQueue::new(16);
     let mut transmitter = Transmitter::new(active, None, None, Arc::default());
-    guest.write(DATA, b"header of 12frame");
+    guest.write(DATA, b"\0\0ader of 12frame");
     guest.add(&[(DATA, 5), (DATA + 5, 12)], &[]);
     guest.add(&[(DATA, 14)], &[]);
     let progress = transmitter.serve(
@@ -37,10 +37,41 @@ fn a_frame_is_sent_whatever_buffers_it_is_in() {
     assert_eq!(guest.used(), [(0, 0), (2, 0)]);
     let mut frame = [0; 64];
     assert_eq!(far.recv(&mut frame).unwrap(), 17);
-    assert_eq!(&frame[..17], b"header of 12frame");
+    assert_eq!(&frame[..17], b"\0\0ader of 12frame");
     assert_eq!(far.recv(&mut frame).unwrap(), 14);
     let sent = &transmitter.counters.sent;
     assert_eq!((sent.frames.total().count, sent.lost.total()), (2, 0));
+}
+
+#[test]
+fn a_frame_with_an_invalid_offload_request_is_lost() {
+    let (near, far) = UnixDatagram::pair().unwrap();
+    far.set_nonblocking(true).unwrap();
+    let (mut guest, active) = TestQueue::new(16);
+    let mut transmitter = Transmitter::new(active, None, None, Arc::default());
+    let mut frame = [0; 72];
+    // The checksum of a TCP segment in a frame of 60 bytes.
+    frame[0] = 1;
+    frame[6..10].copy_from_slice(&[34, 0, 16, 0]);
+    guest.write(DATA, &frame);
+    frame[8..10].copy_from_slice(&[25, 0]);
+    guest.write(DATA + 100, &frame);
+    guest.add(&[(DATA, 72)], &[]);
+    guest.add(&[(DATA + 100, 72)], &[]);
+    let progress = transmitter.serve(
+        &mut LinkAccess::Packets(near.as_fd()),
+        &RateLimits::default(),
+        None,
+        &mut idle_polling(),
+    );
+    assert_eq!(progress.unwrap(), Progress::Waiting);
+    assert_eq!(guest.used().len(), 2);
+    let mut received = [0; 128];
+    assert_eq!(far.recv(&mut received).unwrap(), 72);
+    assert_eq!(received[8], 16);
+    assert!(far.recv(&mut received).is_err());
+    let sent = &transmitter.counters.sent;
+    assert_eq!((sent.frames.total().count, sent.lost.total()), (1, 1));
 }
 
 #[test]

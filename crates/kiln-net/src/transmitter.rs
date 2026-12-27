@@ -17,6 +17,9 @@ use kiln_virtio::{ActiveQueue, AdaptivePolling, Buffers, QueueError};
 use crate::activity::NetworkCounters;
 use crate::link::LinkAccess;
 use crate::size_on_network;
+use offload_request::HEADER_SIZE;
+
+mod offload_request;
 
 /// The number of frames in one pass, after which other tasks get their turn.
 const FRAMES_AT_ONCE: usize = 64;
@@ -74,8 +77,8 @@ impl Transmitter {
     /// Sends a bounded number of frames, as far as the rate limits allow. Further frames stay in
     /// the queue, so the guest slows down.
     ///
-    /// A frame is dropped if the link does not accept it or if the filter rejects it. The virtio
-    /// header is not validated here, because the host kernel validates it.
+    /// A frame is dropped if its virtio header is invalid, if the link does not accept it, or if the
+    /// filter rejects it.
     ///
     /// If the queue is empty, `polling` decides whether to look at it again at once. The driver
     /// sends no notifications meanwhile.
@@ -124,11 +127,18 @@ impl Transmitter {
                     *answer = Some(response);
                     return Ok(0);
                 }
+                // The guest can change its memory after the inspection. The inspected bytes are
+                // therefore copied, and the copy is sent.
+                let is_inspected = rules.is_some() || metadata.is_some() || link.is_stream();
+                let inspected = if is_inspected { HEAD_SIZE } else { HEADER_SIZE };
                 start.clear();
-                if rules.is_some() || metadata.is_some() || link.is_stream() {
-                    // The guest can change its memory after the inspection. The inspected bytes are
-                    // therefore copied, and the copy is sent.
-                    start.extend_to(HEAD_SIZE, &mut readable, memory)?;
+                start.extend_to(inspected, &mut readable, memory)?;
+                let header = start.bytes().first_chunk();
+                if !header.is_some_and(|header| offload_request::is_valid(header, size.as_usize()))
+                {
+                    log::debug!("a frame of the guest has an invalid virtio header");
+                    counters.lost.increment();
+                    return Ok(0);
                 }
                 if let Some(service) = metadata
                     && start

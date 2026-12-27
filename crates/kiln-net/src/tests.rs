@@ -57,12 +57,13 @@ fn each_pair_uses_its_own_queue_of_the_link() {
         assert_eq!(guest.drivers.len(), 2 * PAIRS + 1);
         for (pair, far) in far.iter().enumerate() {
             let number = u8::try_from(pair).unwrap();
-            guest.write(DATA, &[number; 20]);
+            let sent = [[0; 12].as_slice(), &[number; 8]].concat();
+            guest.write(DATA, &sent);
             guest.ask(2 * pair + 1, &[(DATA, 20)], &[]);
             guest.answers(2 * pair + 1, 1);
             let mut frame = [0; 64];
             assert_eq!(far.recv(&mut frame).unwrap(), 20);
-            assert_eq!(frame[..20], [number; 20]);
+            assert_eq!(frame[..20], sent);
 
             guest.ask(2 * pair, &[], &[(DATA + 0x1000, 0x1000)]);
             far.send(&[number; 30]).unwrap();

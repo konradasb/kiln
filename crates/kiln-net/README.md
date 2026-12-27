@@ -213,6 +213,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | `link.rs` | `Link`: a tap device ([`kiln-tap`](../kiln-tap)) or a stream, behind one interface |
 | `frame_stream.rs` | frames on a stream socket, with partial reads and writes |
 | `offloads.rs` | the mapping from virtio features to tap flags |
+| `transmitter/offload_request.rs` | the validation of the virtio header of each frame from the guest |
 | `announcement.rs` | the RARP frames after a migration |
 | `task.rs` | the task of a worker, which serves a queue pair |
 | `kernel_service.rs` | the change between the task and vhost-net |

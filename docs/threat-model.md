@@ -228,6 +228,9 @@ to the user that the VM runs as.**
   `socket`, these restrictions depend on the options of the passt process that you start.
 - **A tap device** that you name is yours to protect. Kiln forwards the guest's traffic to it
   unmodified.
+- **Offload requests** of the guest are validated before a frame reaches the host kernel. Kiln drops
+  a frame whose checksum position is outside the frame, or whose segmentation is impossible. With
+  `vhost = true`, only the kernel validates them.
 - **`vhost = true`** lets the host kernel read the queues of the guest itself. A guest that exploits
   a defect in vhost-net gains the rights of the kernel, and not only those of the confined Kiln
   process. For untrusted guests, leave it at `false`, the default.
