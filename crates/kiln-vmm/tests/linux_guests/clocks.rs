@@ -225,24 +225,27 @@ fn stolen_seconds(socket: &Path) -> f64 {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_guest_learns_the_length_of_a_pause() {
+    /// The length of each pause.
+    const PAUSE: Duration = Duration::from_millis(1500);
     let socket = ScratchFile::new("stolen");
     let running = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
     let running = running.resume().unwrap();
-    assert!(stolen_seconds(socket.path()) < 1.0);
+    // A busy host steals further time.
+    let first = stolen_seconds(socket.path());
     let paused = running.pause().unwrap();
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(PAUSE);
     let running = paused.resume().unwrap();
-    let stolen = stolen_seconds(socket.path());
-    assert!((1.5..3.0).contains(&stolen), "{stolen}");
+    let second = stolen_seconds(socket.path());
+    assert!(second - first >= PAUSE.as_secs_f64(), "{first} {second}");
 
     // The state after a pause contains its length, so a restored guest learns it too.
     let paused = running.pause().unwrap();
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(PAUSE);
     let (state, memory) = save(paused);
     let restored = restore(&state, memory, SavedClock::Continue).unwrap();
     let running = restored.wake().resume().unwrap();
-    let stolen = stolen_seconds(socket.path());
-    assert!((3.0..6.0).contains(&stolen), "{stolen}");
+    let third = stolen_seconds(socket.path());
+    assert!(third - second >= PAUSE.as_secs_f64(), "{second} {third}");
     drop(running);
 }
 

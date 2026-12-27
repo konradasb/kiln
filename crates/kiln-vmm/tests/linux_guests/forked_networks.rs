@@ -41,7 +41,8 @@ fn talking_spec() -> VmSpec {
          busybox usleep 20000; done) & \
          {ANSWER}"
     );
-    spec.boot.extra_arguments = Some(format!("init=/bin/sh -- -c \"{script}\""));
+    // A warning of the kernel could interrupt a line of the script.
+    spec.boot.extra_arguments = Some(format!("quiet init=/bin/sh -- -c \"{script}\""));
     spec
 }
 
