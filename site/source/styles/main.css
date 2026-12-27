@@ -105,6 +105,12 @@
   font-weight: 600;
 }
 
+.action.slack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
 .action {
   padding: 12px 22px;
   background: var(--ink);

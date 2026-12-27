@@ -524,14 +524,17 @@ The [documentation](docs/README.md) has these parts:
 
 ## Community
 
-Join the [Kiln Slack](https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w) for questions, ideas and news about releases. Report bugs and request
-features in the [issues](https://github.com/konradasb/kiln/issues).
+Join the [Kiln Slack](https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w) for quick questions and news about releases. Ideas and longer
+questions belong in the [discussions](https://github.com/konradasb/kiln/discussions), bugs and feature requests
+in the [issues](https://github.com/konradasb/kiln/issues). [SUPPORT.md](SUPPORT.md) lists what to report where, and
+[GOVERNANCE.md](GOVERNANCE.md) defines who decides.
 
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the development environment, the tests and the rules for
 pull requests. The [architecture](docs/ARCHITECTURE.md) and the [design decisions](docs/decisions)
-record why each part is built the way it is. Report vulnerabilities [privately](SECURITY.md).
+record why each part is built the way it is. [Good first
+issues](https://github.com/konradasb/kiln/labels/good%20first%20issue) are small tasks for newcomers. Report vulnerabilities [privately](SECURITY.md).
 
 ## Star history
 

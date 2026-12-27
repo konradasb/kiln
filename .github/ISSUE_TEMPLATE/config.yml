@@ -3,6 +3,9 @@ contact_links:
   - name: Question
     url: https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w
     about: Ask the community on Slack.
+  - name: Idea or longer question
+    url: https://github.com/konradasb/kiln/discussions
+    about: Start a discussion. Others find the answer later.
   - name: Vulnerability
     url: https://github.com/konradasb/kiln/security/advisories/new
     about: Report a vulnerability privately. Do not open a public issue.

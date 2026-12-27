@@ -2,7 +2,11 @@
 
 Bug reports, fixes, documentation and measurements are welcome.
 
-- **A question or an idea:** ask on [Slack][slack].
+- **A question or an idea:** ask on [Slack][slack] or in the
+  [discussions](https://github.com/konradasb/kiln/discussions).
+- **A first contribution:** choose a [good first
+  issue](https://github.com/konradasb/kiln/labels/good%20first%20issue), and comment that you work
+  on it.
 - **A bug:** open an issue with the [bug form](https://github.com/konradasb/kiln/issues/new/choose).
 - **A vulnerability:** follow the [security policy](SECURITY.md), and do not open an issue.
 - **A small fix:** open a pull request directly.
@@ -10,7 +14,8 @@ Bug reports, fixes, documentation and measurements are welcome.
   easier to change before the code exists. [FEATURES.md](docs/FEATURES.md) lists the existing,
   planned and deferred features.
 
-Participants follow the [code of conduct](CODE_OF_CONDUCT.md).
+Participants follow the [code of conduct](CODE_OF_CONDUCT.md). [GOVERNANCE.md](GOVERNANCE.md)
+defines who decides, and how a contributor becomes a maintainer.
 
 [slack]: https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w
 
