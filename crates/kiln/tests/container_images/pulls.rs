@@ -117,6 +117,7 @@ fn podman_provides_the_password() {
 }
 
 #[test]
+#[ignore = "needs a lab host"]
 fn a_credential_helper_provides_the_password() {
     let image = image("one");
     let registry = TestRegistry::start(move |request| match request.header("authorization") {
