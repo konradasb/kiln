@@ -169,15 +169,21 @@ fn install_handler() -> io::Result<()> {
     error.map_or(Ok(()), |error| Err(io::Error::from_raw_os_error(error)))
 }
 
-/// Handles an access to a lost page. All other signals have the same effect as without this
-/// handler.
+/// Handles an access to a lost page. All other faults have the same effect as without this handler.
+/// A signal that a process sent has no effect.
 ///
-/// No call in this function changes `errno` of the interrupted code: rustix performs system calls
-/// without the C library.
+/// No successful call in this function changes `errno` of the interrupted code: rustix performs
+/// system calls without the C library. The C library can only fail to restore the previous action,
+/// and the process then ends at the next fault.
 extern "C" fn on_lost_page(_signal: c_int, info: *mut siginfo_t, _context: *mut c_void) {
-    // SAFETY: the kernel passes a valid `siginfo_t`, which contains an address for this signal. If
-    // a process sent the signal, the address is arbitrary, and is only compared.
-    let address = unsafe { (*info).si_addr() }.addr();
+    // SAFETY: the kernel passes a valid `siginfo_t`.
+    let info = unsafe { &*info };
+    // The sender chooses the address, so it must not lead to a new mapping.
+    if info.si_code <= 0 {
+        return;
+    }
+    // SAFETY: the information on a fault contains its address.
+    let address = unsafe { info.si_addr() }.addr();
     let entry = ENTRIES.iter().find(|entry| entry.has(address));
     if !entry.is_some_and(|entry| replace_lost_page(entry, address)) {
         // The access is repeated as soon as this function returns, and the previous action then
@@ -235,5 +241,23 @@ mod tests {
         assert!(!watch.has_seen_loss());
         drop(watch);
         assert!(!has(0x1000));
+    }
+    #[test]
+    fn a_sent_signal_neither_marks_a_loss_nor_removes_the_handler() {
+        let watch = Watch::new(0x5000..0x6000).unwrap();
+        let handler = || {
+            // SAFETY: a zeroed `sigaction` is valid, and the call only reads the current action.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                libc::sigaction(libc::SIGBUS, ptr::null(), &raw mut action);
+                action.sa_sigaction
+            }
+        };
+        let installed = handler();
+        assert_ne!(installed, libc::SIG_DFL);
+        // SAFETY: the handler ignores a signal that is not a fault.
+        assert_eq!(unsafe { libc::raise(libc::SIGBUS) }, 0);
+        assert_eq!(handler(), installed);
+        assert!(!watch.has_seen_loss());
     }
 }

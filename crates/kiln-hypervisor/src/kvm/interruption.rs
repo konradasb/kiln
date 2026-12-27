@@ -102,9 +102,9 @@ fn signal() -> c_int {
 
 /// Returns a signal set that contains only this signal.
 fn signal_set() -> sigset_t {
-    let mut set = MaybeUninit::uninit();
-    // SAFETY: the first call initialises the set. The second call cannot fail, because the signal
-    // is valid.
+    // musl initialises only the part of the set that the kernel uses.
+    let mut set = MaybeUninit::zeroed();
+    // SAFETY: a zeroed set is initialised. The calls cannot fail, because the signal is valid.
     unsafe {
         libc::sigemptyset(set.as_mut_ptr());
         libc::sigaddset(set.as_mut_ptr(), signal());

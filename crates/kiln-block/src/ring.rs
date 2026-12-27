@@ -218,9 +218,11 @@ impl<Request: Submission> Ring<Request> {
         })
     }
 
-    /// Returns the queues, once no request is in flight.
+    /// Returns the queues, or `None` if a request is in flight. The next driver would otherwise
+    /// reuse buffers that the kernel still accesses.
     pub(crate) fn into_queues(self) -> Option<IoUring> {
-        self.queues
+        let is_idle = self.is_idle();
+        self.queues.filter(|_| is_idle)
     }
 
     /// Returns a descriptor that becomes readable when the kernel completes a request, if it

@@ -16,6 +16,7 @@ mod requests;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+use std::sync::{Mutex, PoisonError};
 
 use kiln_memory::GuestMemory;
 use kiln_virtio::{Queue, features};
@@ -87,6 +88,9 @@ pub struct PairPositions {
 pub struct VhostNet {
     /// The open device file.
     file: File,
+    /// The memory that the driver accesses. It must outlive the file, so it is declared after it:
+    /// the kernel thread ends when the file is closed.
+    memory: Mutex<Option<GuestMemory>>,
 }
 
 impl VhostNet {
@@ -104,7 +108,10 @@ impl VhostNet {
         if missing != 0 {
             return Err(VhostError::Features { missing });
         }
-        Ok(Self { file })
+        Ok(Self {
+            file,
+            memory: Mutex::new(None),
+        })
     }
 
     /// Starts to serve a queue pair with a queue of a tap device, which must take part in the
@@ -124,7 +131,10 @@ impl VhostNet {
         errors: &EventFd,
     ) -> io::Result<()> {
         requests::set_features(&self.file, features & FEATURES_OF_QUEUES)?;
-        requests::set_memory(&self.file, &table_of(receive.queue.memory()))?;
+        let memory = receive.queue.memory();
+        requests::set_memory(&self.file, &table_of(memory))?;
+        // A single assignment leaves the value valid even after a panic.
+        *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some(memory.clone());
         self.set_up(RECEIVE, receive, errors)?;
         self.set_up(TRANSMIT, transmit, errors)?;
         self.attach(RECEIVE, tap.as_raw_fd())?;
@@ -173,8 +183,9 @@ impl VhostNet {
     ///
     /// Fails if the kernel refuses a request. The positions are then unknown.
     pub fn stop(&self) -> io::Result<PairPositions> {
-        self.attach(RECEIVE, NO_FILE)?;
-        self.attach(TRANSMIT, NO_FILE)?;
+        // Neither queue stays attached because of an error of the other one.
+        let outcomes = [RECEIVE, TRANSMIT].map(|index| self.attach(index, NO_FILE));
+        outcomes.into_iter().collect::<io::Result<()>>()?;
         let position = |index| {
             let position = requests::position(&self.file, index)?;
             u16::try_from(position).map_err(io::Error::other)

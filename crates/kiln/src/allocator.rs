@@ -14,6 +14,8 @@ static ALLOCATOR: ReportingAllocator<GlobalDlmalloc> = ReportingAllocator(Global
 /// Prepares the allocator for forks of this process, which `kiln fork` makes. A child has only the
 /// forking thread, and would otherwise deadlock on a lock that another thread held.
 pub(crate) fn prepare_for_forks() {
-    // SAFETY: `main` makes this call once, before the process has another thread.
+    // SAFETY: `main` makes this call once, before the process has another thread. The documentation
+    // of `dlmalloc` also excludes earlier allocations, which the Rust runtime may make. They have
+    // no effect: the function only registers handlers for forks, which take the lock.
     unsafe { dlmalloc::enable_alloc_after_fork() };
 }

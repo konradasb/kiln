@@ -169,8 +169,8 @@ pub(crate) fn set_features(file: &File, features: u64) -> io::Result<()> {
 /// Sets the memory of the guest.
 pub(crate) fn set_memory(file: &File, table: &MemoryTable) -> io::Result<()> {
     // SAFETY: The kernel reads the header and `count` regions, all of which are in the table. The
-    // kernel accesses the regions like a system call of this process, so an address that is no
-    // longer mapped causes an error of the queue.
+    // kernel accesses the regions like a system call of this process. `VhostNet` keeps them mapped
+    // until the file is closed.
     check(unsafe { ioctl_with_ref(file, SET_MEMORY, table) })
 }
 
@@ -198,7 +198,8 @@ pub(crate) fn position(file: &File, index: u32) -> io::Result<u32> {
 /// Sets the addresses of the parts of a queue.
 pub(crate) fn set_addresses(file: &File, addresses: &RingAddresses) -> io::Result<()> {
     // SAFETY: The kernel reads a `struct vhost_vring_addr`, for which the reference is valid. The
-    // kernel accesses the queue like a system call of this process.
+    // kernel accesses the queue like a system call of this process. The queue is in the guest
+    // memory, which `VhostNet` keeps mapped until the file is closed.
     check(unsafe { ioctl_with_ref(file, SET_ADDRESSES, addresses) })
 }
 
