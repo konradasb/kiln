@@ -29,6 +29,16 @@ export interface NavigationGroup {
   pages: readonly DocumentPage[];
 }
 
+/** A post of the blog. */
+export interface Post extends DocumentPage {
+  /** One or two sentences for the list of the posts and for previews. */
+  summary: string;
+  /** The day of the publication, as `2026-12-31`. */
+  date: string;
+  /** The drawing below the title. */
+  drawing?: "fork";
+}
+
 /** The path of the index of the documentation. */
 export const DOCUMENTATION_PATH = "docs/";
 
@@ -37,6 +47,12 @@ export const DECISIONS_PATH = "docs/decisions/";
 
 /** The path of the list of releases. */
 export const RELEASES_PATH = "docs/releases/";
+
+/** The path of the blog. */
+export const BLOG_PATH = "blog/";
+
+/** The path of the feed with the posts. */
+export const FEED_PATH = "blog/feed.xml";
 
 /** The path of the reference of API requests, which comes from the OpenAPI document. */
 export const API_REFERENCE_PATH = "docs/api-reference/";
@@ -181,6 +197,19 @@ export function isMarkdown(page: DocumentPage): boolean {
 function releaseNotes(name: string, label: string, title: string): DocumentPage {
   return { source: `docs/releases/${name}.md`, path: `${RELEASES_PATH}${name}/`, label, title };
 }
+
+/** The posts of the blog, the newest first. */
+export const POSTS: readonly Post[] = [
+  {
+    source: "docs/blog/fork-of-a-running-vm.md",
+    path: "blog/fork-of-a-running-vm/",
+    label: "fork() of a running VM",
+    summary:
+      "KVM refuses the VM, the guest loses its extended page tables, and the second fork is 20 times slower. A trace of a fork, with two C programs to try.",
+    date: "2026-12-27",
+    drawing: "fork",
+  },
+];
 
 function document(file: string, path: string, label: string): DocumentPage {
   return { source: `docs/${file}`, path: path === "" ? "docs/" : `docs/${path}/`, label };

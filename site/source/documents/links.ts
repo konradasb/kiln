@@ -6,11 +6,13 @@ import { relativeAddress } from "../addresses.ts";
 import { anchorsBySection } from "../markdown/sections.ts";
 import { githubUrl, kindOf, readRepositoryFile } from "../repository.ts";
 import {
+  BLOG_PATH,
   DECISIONS,
   DECISIONS_PATH,
   type DocumentPage,
   INDEX,
   PAGES,
+  POSTS,
   RAW_FILES,
   RELEASE_NOTES,
   RELEASES_PATH,
@@ -30,7 +32,7 @@ export type LinkTarget =
  * repository is not here, because most of it is not a part of the documentation.
  */
 const PAGES_BY_SOURCE: ReadonlyMap<string, DocumentPage> = new Map(
-  [...PAGES, ...DECISIONS, ...RELEASE_NOTES]
+  [...PAGES, ...DECISIONS, ...RELEASE_NOTES, ...POSTS]
     .filter(({ source }) => source !== "README.md")
     .reverse()
     .map((page) => [page.source, page]),
@@ -39,6 +41,7 @@ const PAGES_BY_SOURCE: ReadonlyMap<string, DocumentPage> = new Map(
 /** The addresses of files and directories that are not the source of a page. */
 const OTHER_ADDRESSES: ReadonlyMap<string, string> = new Map([
   ...RAW_FILES,
+  ["docs/blog", BLOG_PATH],
   ["docs/decisions", DECISIONS_PATH],
   ["docs/releases", RELEASES_PATH],
 ]);

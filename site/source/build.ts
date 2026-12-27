@@ -4,21 +4,25 @@ import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createIndex } from "pagefind";
 import { copy, write, writeAssets } from "./assets.ts";
+import { HOSTS, readHostResults } from "./benchmarks/results.ts";
 import {
   API_REFERENCE_PATH,
   DECISIONS,
   DECISIONS_PATH,
   type DocumentPage,
+  FEED_PATH,
   isMarkdown,
   PAGES,
+  POSTS,
   RAW_FILES,
   RELEASE_NOTES,
   RELEASES_PATH,
   SPEC_FIELDS_PATH,
 } from "./documents/catalogue.ts";
 import { type RenderedDocument, renderDocument } from "./markdown/render.ts";
+import { renderBlog, renderFeed, renderPost } from "./pages/blog.ts";
 import { renderDocumentPage } from "./pages/document-page.ts";
-import { type Page, renderPage } from "./pages/layout.ts";
+import { type Page, renderPage, SITE_URL } from "./pages/layout.ts";
 import { renderMainPage } from "./pages/main-page.ts";
 import { renderNotFound } from "./pages/not-found.ts";
 import {
@@ -36,7 +40,7 @@ export function buildPages(): number {
   const assets = writeAssets();
   for (const [source, path] of RAW_FILES) copy(join(REPOSITORY_DIRECTORY, source), path);
 
-  const pages = [renderMainPage(), ...renderDocumentation()];
+  const pages = [renderMainPage(), ...renderDocumentation(), ...writeBlog()];
   for (const page of pages) write(`${page.path}index.html`, renderPage(page, assets));
   write("404.html", renderNotFoundPage(assets));
   // GitHub Pages would otherwise process the files with Jekyll.
@@ -56,6 +60,19 @@ export async function buildSearchIndex(): Promise<void> {
   for (const file of readdirSync(directory)) {
     if (/(?:-ui|-highlight)\.(?:js|css)$/.test(file)) rmSync(join(directory, file));
   }
+}
+
+/** Writes the feed, if the address of the site is known, and returns the pages of the blog. */
+function writeBlog(): Page[] {
+  const posts = POSTS.map((post) => ({
+    post,
+    document: renderDocument(readRepositoryFile(post.source), post),
+  }));
+  const [host] = HOSTS;
+  if (host === undefined) throw new Error("There are no benchmark results");
+  const results = readHostResults(host);
+  if (SITE_URL !== undefined) write(FEED_PATH, renderFeed(posts, SITE_URL));
+  return [renderBlog(posts), ...posts.map((post) => renderPost(post, results))];
 }
 
 function renderDocumentation(): Page[] {

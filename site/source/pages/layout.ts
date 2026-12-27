@@ -3,7 +3,12 @@
 import { relativeAddress } from "../addresses.ts";
 import { drawGithubMark } from "../brand/github-mark.ts";
 import { drawLogo } from "../brand/logo.ts";
-import { DECISIONS_PATH, DOCUMENTATION_PATH } from "../documents/catalogue.ts";
+import {
+  BLOG_PATH,
+  DECISIONS_PATH,
+  DOCUMENTATION_PATH,
+  FEED_PATH,
+} from "../documents/catalogue.ts";
 import { html, Markup } from "../html.ts";
 import { keepTogether } from "../line-breaks.ts";
 import { REPOSITORY_URL } from "../repository.ts";
@@ -21,7 +26,7 @@ export interface Page {
   title: string;
   description: string;
   /** The kind of page, as a class for the style sheet. */
-  kind: "main" | "document" | "message";
+  kind: "main" | "document" | "blog" | "message";
   /** The scripts of `browser/` in addition to those of every page. */
   scripts?: readonly string[];
   content: Markup;
@@ -30,7 +35,7 @@ export interface Page {
 }
 
 /** The address of the published site, for previews and search engines, which need absolute links. */
-const SITE_URL = process.env["KILN_SITE_URL"]?.replace(/\/*$/, "/");
+export const SITE_URL = process.env["KILN_SITE_URL"]?.replace(/\/*$/, "/");
 
 /** The scripts of every page. */
 const COMMON_SCRIPTS = ["theme", "search", "code"];
@@ -59,9 +64,10 @@ export function renderPage(page: Page, assets: AssetPaths): string {
 <meta property="og:description" content="${page.description}">
 <meta property="og:type" content="website">
 <meta property="og:image" content="${SITE_URL ?? link("")}assets/preview.png">
-<meta property="og:image:alt" content="One band, a running virtual machine, splits into ten, its clones">
+<meta property="og:image:alt" content="MicroVMs in milliseconds: a wall of screens, each with the program of another VM">
 <meta name="twitter:card" content="summary_large_image">
 ${SITE_URL !== undefined && page.kind !== "message" && html`<link rel="canonical" href="${SITE_URL}${page.path}">`}
+${SITE_URL !== undefined && html`<link rel="alternate" type="application/atom+xml" title="Kiln" href="${link(FEED_PATH)}">`}
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111210">
 <link rel="icon" href="${link("assets/icon.svg")}" type="image/svg+xml">
@@ -88,7 +94,7 @@ ${renderSearch()}
 function renderHeader(link: (target: string) => string): Markup {
   return html`<header class="site-header">
 <a class="logo" href="${link("")}" aria-label="Kiln">${drawLogo("currentColor")}</a>
-<nav aria-label="Site"><a href="${link(DOCUMENTATION_PATH)}">Docs</a><a href="${link("docs/benchmarks/")}">Benchmarks</a><a href="${link(DECISIONS_PATH)}">Decisions</a><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a></nav>
+<nav aria-label="Site"><a href="${link(DOCUMENTATION_PATH)}">Docs</a><a href="${link("docs/benchmarks/")}">Benchmarks</a><a href="${link(DECISIONS_PATH)}">Decisions</a><a href="${link(BLOG_PATH)}">Blog</a><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a></nav>
 <div class="tools"><button type="button" class="open-search" aria-label="Search" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4.5 4.5"/></svg><span>Search</span><kbd aria-hidden="true">/</kbd></button><button type="button" class="theme" aria-label="Switch between light and dark mode" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path class="half" d="M8 1.5a6.5 6.5 0 0 1 0 13Z"/></svg></button></div>
 </header>`;
 }
@@ -102,5 +108,5 @@ function renderSearch(): Markup {
 }
 
 function renderFooter(link: (target: string) => string): Markup {
-  return html`<footer class="site-footer"><nav aria-label="Footer"><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a><a href="${link(DOCUMENTATION_PATH)}">Documentation</a><a href="${REPOSITORY_URL}/releases">Releases</a><a href="${REPOSITORY_URL}/blob/main/SECURITY.md">Report a vulnerability</a></nav><p><a href="${REPOSITORY_URL}/blob/main/LICENSE">Apache License 2.0</a>. No cookies, and no requests to other hosts.</p></footer>`;
+  return html`<footer class="site-footer"><nav aria-label="Footer"><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a><a href="${link(DOCUMENTATION_PATH)}">Documentation</a><a href="${link(BLOG_PATH)}">Blog</a><a href="${REPOSITORY_URL}/releases">Releases</a><a href="${REPOSITORY_URL}/blob/main/SECURITY.md">Report a vulnerability</a></nav><p><a href="${REPOSITORY_URL}/blob/main/LICENSE">Apache License 2.0</a>. No cookies, and no requests to other hosts.</p></footer>`;
 }

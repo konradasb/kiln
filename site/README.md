@@ -41,6 +41,7 @@ A document becomes a page only if a list names it. A test fails for a new file i
 |---|---|
 | a guide or a reference | `NAVIGATION` in [`catalogue.ts`](source/documents/catalogue.ts), and the index in [`docs/README.md`](../docs/README.md), which must have the same groups and pages |
 | a decision record | `PUBLISHED_DECISIONS` in [`inclusion.ts`](source/documents/inclusion.ts) |
+| a post of the blog | a file in [`docs/blog`](../docs/blog), and `POSTS` in `catalogue.ts` with its date and a summary |
 | the notes of a release | `RELEASE_NOTES` in `catalogue.ts`, and `LATEST_RELEASE` in [`repository.ts`](source/repository.ts) |
 
 A page about a feature starts with a working example. These sections follow, as far as the page needs
@@ -78,8 +79,8 @@ The workflow [`website.yaml`](../.github/workflows/website.yaml) publishes the s
 after each change on `main`. It starts to work when Pages is enabled in the settings of the
 repository, with GitHub Actions as the source.
 
-The address is necessary for the canonical links, for the preview image, and for the links of
-`404.html`, which a server returns at any depth.
+The address is necessary for the canonical links, for the preview image, for the feed of the
+blog, and for the links of `404.html`, which a server returns at any depth.
 
 ## The logo
 
@@ -127,6 +128,7 @@ lies on what:
 |---|---|---|
 | [host](source/figures/vm-host.ts) | a wall of screens, one for each VM | the area of a screen is the memory of the VM. Its program is an example |
 | [layers](source/figures/layer-stack.ts) | an exploded view | a layer in stripes exists once for each VM, and a layer in one piece is shared |
+| [fork](source/figures/fork-bands.ts), in the first post of the blog | one band that splits into ten | the length of the animation is the time, 60 times slower |
 | [live copy](source/figures/copy-passes.ts) | rows of pages that become shorter | a write during a pass is a page of the next pass |
 | [memory](source/figures/clone-sheets.ts) | a block, and a sheet above it for each clone | the heights are MiB, to scale |
 | [1,000 VMs](source/figures/vm-wall.ts) | a wall of dots on which the VMs form dancers | one dot is a VM, and each VMM starts them at its measured rate |

@@ -26,6 +26,8 @@ const STYLES = [
   "vm-wall",
   "closing",
   "comparison",
+  "blog",
+  "fork-bands",
 ];
 
 /** The fonts, by their names in the site. All have the SIL Open Font License. */

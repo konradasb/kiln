@@ -3,7 +3,7 @@
 
 import type { HostResults } from "../../benchmarks/results.ts";
 import { drawGithubMark } from "../../brand/github-mark.ts";
-import { type DocumentPage, INDEX, NAVIGATION } from "../../documents/catalogue.ts";
+import { BLOG_PATH, type DocumentPage, INDEX, NAVIGATION } from "../../documents/catalogue.ts";
 import { drawVmWordmark } from "../../figures/vm-wordmark.ts";
 import { html, type Markup } from "../../html.ts";
 import { REPOSITORY_URL } from "../../repository.ts";
@@ -20,7 +20,7 @@ export function renderClosing(results: HostResults): Markup {
   });
   return html`<footer class="closing">
 <div class="heading"><h2 id="documentation">Documentation</h2>
-<nav aria-label="Project"><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a><a href="${REPOSITORY_URL}/releases">Releases</a><a href="${REPOSITORY_URL}/blob/main/SECURITY.md">Report a vulnerability</a><a href="${REPOSITORY_URL}/blob/main/LICENSE">Apache License 2.0</a></nav></div>
+<nav aria-label="Project"><a class="github" href="${REPOSITORY_URL}">${drawGithubMark()}GitHub</a><a href="${BLOG_PATH}">Blog</a><a href="${REPOSITORY_URL}/releases">Releases</a><a href="${REPOSITORY_URL}/blob/main/SECURITY.md">Report a vulnerability</a><a href="${REPOSITORY_URL}/blob/main/LICENSE">Apache License 2.0</a></nav></div>
 <nav class="directory" aria-labelledby="documentation">${groups}</nav>
 ${drawVmWordmark(results)}
 </footer>`;

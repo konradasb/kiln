@@ -152,6 +152,7 @@ button {
 /* The colours of these parts are their meaning, so a contrast theme does not replace them. */
 @media (forced-colors: active) {
   .host .vm,
+  .fork-bands :is(.history, li, svg),
   .bars i,
   .durations i,
   .layers h3::before,
@@ -199,6 +200,7 @@ button {
   tr,
   svg,
   .host,
+  .fork-bands,
   .main .heading,
   .layers li,
   .key,
@@ -259,7 +261,8 @@ button {
   }
 
   /* The drawings show their last state. */
-  svg * {
+  svg *,
+  .fork-bands * {
     /* biome-ignore lint/complexity/noImportantStyles: No rule of a drawing may start its animation. */
     animation: none !important;
   }

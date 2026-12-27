@@ -178,3 +178,10 @@
   margin-bottom: 0.4em;
   font-size: clamp(2.8rem, 8vw, 6.5rem);
 }
+
+/* The mark does not fit beside five links. */
+@media (width < 400px) {
+  .site-header .github-mark {
+    display: none;
+  }
+}
