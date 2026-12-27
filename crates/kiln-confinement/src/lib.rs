@@ -48,7 +48,7 @@ pub enum ThreadKind {
     /// Processes the queues of devices.
     Worker,
     /// A worker for a device with a part in another process, such as a vhost-user back end or a disk
-    /// server. It passes files over a Unix socket, or receives them.
+    /// server. It passes files over a connected Unix socket, or receives them.
     DeviceClient,
     /// Loads boot images while the guest already runs, and writes snapshots.
     Loader,
@@ -113,6 +113,15 @@ impl From<ConfinementError> for io::Error {
     }
 }
 
+/// Whether a thread can connect to Unix sockets of the host.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HostSockets {
+    /// The filter allows neither `socket` nor `connect`, unless the kind of thread needs them.
+    Denied,
+    /// The thread can connect to every socket that the user of the process can access.
+    Allowed,
+}
+
 /// The seccomp filter and the Landlock rules of a thread.
 #[derive(Debug)]
 pub struct Confinement {
@@ -129,8 +138,24 @@ impl Confinement {
     ///
     /// Fails if the rules are invalid, or the process has too many open files.
     pub fn new(kind: ThreadKind) -> Result<Self, ConfinementError> {
+        Self::with(kind, HostSockets::Denied)
+    }
+
+    /// Like [`Self::new`], but the thread can also connect to Unix sockets of the host, such as
+    /// those of `vsock.host_ports`. The rules cannot restrict the paths of these sockets, so only
+    /// threads that have a socket to connect to may have this permission.
+    ///
+    /// # Errors
+    ///
+    /// Fails under the same conditions as [`Self::new`].
+    pub fn with_host_sockets(kind: ThreadKind) -> Result<Self, ConfinementError> {
+        Self::with(kind, HostSockets::Allowed)
+    }
+
+    /// Returns the rules for a kind of thread with or without connections to sockets of the host.
+    fn with(kind: ThreadKind, host_sockets: HostSockets) -> Result<Self, ConfinementError> {
         Ok(Self {
-            filter: system_calls::filter(kind)?,
+            filter: system_calls::filter(kind, host_sockets)?,
             path_rules: PathRules::new(match kind {
                 ThreadKind::ImageDownloader => Connections::AnyPort,
                 _ => Connections::None,

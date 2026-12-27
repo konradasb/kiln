@@ -87,7 +87,7 @@ impl VhostUser {
             _ => 0,
         };
         let resources = || {
-            let worker = Worker::start_as(ThreadKind::DeviceClient, "vhost-user")?;
+            let worker = Worker::start_with_host_sockets(ThreadKind::DeviceClient, "vhost-user")?;
             Ok::<_, io::Error>((worker, Arc::new(EventFd::new(EFD_NONBLOCK)?)))
         };
         let (worker, no_interrupt) = resources().map_err(BackEndError::Host)?;

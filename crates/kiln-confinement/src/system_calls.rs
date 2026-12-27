@@ -14,7 +14,7 @@ use std::collections::btree_map::Entry;
 use libc::{c_int, c_long};
 use seccompiler::BpfProgram;
 
-use crate::{ConfinementError, ThreadKind};
+use crate::{ConfinementError, HostSockets, ThreadKind};
 
 /// System calls of every thread, for memory, locks, open files and exit. This includes the crash
 /// handler, which reports the location of a crash and restores the default action of the signal. A
@@ -60,7 +60,6 @@ const PASSTHROUGH: &[c_long] = &[libc::SYS_pread64, libc::SYS_pwrite64];
 /// and frees the space of the oldest console output.
 const WORKER: &[c_long] = &[
     libc::SYS_accept4,
-    libc::SYS_connect,
     libc::SYS_epoll_ctl,
     libc::SYS_epoll_pwait,
     libc::SYS_epoll_pwait2,
@@ -159,7 +158,6 @@ const CONTROL: &[c_long] = &[
 /// each of them, and forwards data. Encryption requires random numbers.
 const GATEWAY: &[c_long] = &[
     libc::SYS_accept4,
-    libc::SYS_connect,
     libc::SYS_getrandom,
     libc::SYS_ppoll,
     libc::SYS_recvfrom,
@@ -341,8 +339,26 @@ type Rules = BTreeMap<c_long, Vec<Condition>>;
 /// # Errors
 ///
 /// Fails if the rules are too long for a program.
-pub(crate) fn filter(kind: ThreadKind) -> Result<BpfProgram, ConfinementError> {
-    program::compile(&of(kind))
+pub(crate) fn filter(
+    kind: ThreadKind,
+    host_sockets: HostSockets,
+) -> Result<BpfProgram, ConfinementError> {
+    let mut rules = of(kind);
+    if host_sockets == HostSockets::Allowed {
+        allow_also(&mut rules, for_host_sockets());
+    }
+    program::compile(&rules)
+}
+
+/// Returns the rules for connecting to Unix sockets of the host.
+fn for_host_sockets() -> Rules {
+    Rules::from([
+        (libc::SYS_connect, Vec::new()),
+        (
+            libc::SYS_socket,
+            one_of(Argument::First, &[libc::AF_UNIX.cast_unsigned()]),
+        ),
+    ])
 }
 
 /// Returns the rules for a kind of thread.
@@ -393,9 +409,8 @@ fn of(kind: ThreadKind) -> Rules {
     for call in [libc::SYS_mmap, libc::SYS_mprotect] {
         rules.insert(call, vec![not_executable()]);
     }
-    if matches!(kind, ThreadKind::Worker | ThreadKind::Gateway) {
-        let unix = [libc::AF_UNIX.cast_unsigned()];
-        rules.insert(libc::SYS_socket, one_of(Argument::First, &unix));
+    if kind == ThreadKind::Gateway {
+        allow_also(&mut rules, for_host_sockets());
     }
     if kind == ThreadKind::TraceExporter {
         // Landlock restricts the ports of TCP, but not those of UDP.

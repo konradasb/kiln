@@ -59,6 +59,10 @@ fn the_action_of_another_process() {
     };
     let (kind, action) = action.split_once(' ').unwrap();
     let (_, kind) = KINDS.into_iter().find(|(name, _)| *name == kind).unwrap();
+    let new = match action {
+        "use a permitted socket" => Confinement::with_host_sockets,
+        _ => Confinement::new,
+    };
     let action: fn() = match action {
         "allocate" => || drop(vec![1_u8; 1 << 24]),
         "panic" => || {
@@ -101,11 +105,13 @@ fn the_action_of_another_process() {
             // A pipe or a terminal has no offsets, so the call may fail.
             let _ = file.write_at(b"", 0);
         },
-        "use a socket of this host" => || drop(UnixStream::connect("/nowhere")),
+        "use a socket of this host" | "use a permitted socket" => {
+            || drop(UnixStream::connect("/nowhere"))
+        }
         other => panic!("there is no action {other}"),
     };
     fs::write(own_file(process::id()), "").unwrap();
-    let confinement = Confinement::new(kind).unwrap();
+    let confinement = new(kind).unwrap();
     let thread = thread::spawn(move || {
         confinement.apply().unwrap();
         action();
@@ -126,7 +132,19 @@ fn a_thread_can_do_its_work() {
             assert!(status.success(), "{kind}: {action}: {status}");
         }
     }
-    assert!(try_in_thread("worker", "use a socket of this host").success());
+}
+
+/// The threads of a VM connect to Unix sockets only if the VM has a device for it.
+#[test]
+fn a_connection_to_the_host_needs_a_permission() {
+    for kind in ["vcpu", "worker", "client", "control", "hotplug", "forking"] {
+        let status = try_in_thread(kind, "use a socket of this host");
+        assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+    }
+    for kind in ["worker", "client", "forking"] {
+        let status = try_in_thread(kind, "use a permitted socket");
+        assert!(status.success(), "{kind}: {status}");
+    }
 }
 
 /// The filter of the control thread allows the removal of files, and cannot see their paths.
@@ -199,8 +217,6 @@ fn anything_else_ends_the_process() {
             );
         }
     }
-    let status = try_in_thread("vcpu", "use a socket of this host");
-    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
 }
 
 /// The registers of a PCI device of the host are in a file at an offset.

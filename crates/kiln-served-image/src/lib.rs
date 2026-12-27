@@ -156,7 +156,7 @@ impl ServedImage {
         if is_running {
             return Ok(());
         }
-        let worker = Worker::start_as(ThreadKind::DeviceClient, "disk-server")?;
+        let worker = Worker::start_with_host_sockets(ThreadKind::DeviceClient, "disk-server")?;
         self.start_in(Arc::new(worker), stop_vm)
     }
 

@@ -122,7 +122,16 @@ impl Worker {
     ///
     /// Fails under the same conditions as [`Self::start`].
     pub fn start_as(kind: ThreadKind, name: &str) -> io::Result<Self> {
-        Self::begin(kind, name)?.wait()
+        Self::begin(Confinement::new(kind)?, name)?.wait()
+    }
+
+    /// Like [`Self::start_as`], but the thread can also connect to Unix sockets of the host.
+    ///
+    /// # Errors
+    ///
+    /// Fails under the same conditions as [`Self::start`].
+    pub fn start_with_host_sockets(kind: ThreadKind, name: &str) -> io::Result<Self> {
+        Self::begin(Confinement::with_host_sockets(kind)?, name)?.wait()
     }
 
     /// Like [`Self::start`], without waiting until the thread is confined. This takes about 0.4 ms,
@@ -132,13 +141,12 @@ impl Worker {
     ///
     /// Fails if this process has reached its limit of files or threads.
     pub fn start_in_background(name: &str) -> io::Result<StartingWorker> {
-        Self::begin(ThreadKind::Worker, name)
+        Self::begin(Confinement::new(ThreadKind::Worker)?, name)
     }
 
-    /// Starts a thread of this kind.
-    fn begin(kind: ThreadKind, name: &str) -> io::Result<StartingWorker> {
+    /// Starts a thread with this confinement.
+    fn begin(confinement: Confinement, name: &str) -> io::Result<StartingWorker> {
         let (mut worker, event_loop) = Self::without_thread()?;
-        let confinement = Confinement::new(kind)?;
         let (confined_sender, confined) = channel();
         let thread = thread(name).spawn(move || {
             let result = set_current_timer_slack(Some(TIMER_SLACK)).map_err(io::Error::from);

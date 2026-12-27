@@ -139,7 +139,7 @@ pub(crate) fn child(name: &str, console: ConsoleFiles, end: OwnedFd) -> Child<'s
 
 /// Confines this thread like the control thread of a VM process.
 pub(crate) fn confine() {
-    let confinement = Confinement::new(ThreadKind::ForkingControl).unwrap();
+    let confinement = Confinement::with_host_sockets(ThreadKind::ForkingControl).unwrap();
     confinement.apply().unwrap();
 }
 

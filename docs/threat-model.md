@@ -96,9 +96,11 @@ The threads of a VM process share its memory. An attacker who has taken over one
 therefore use the permissions of all of them. If the process does not run in a jail, the attacker
 can also reach:
 
-- **Unix sockets of the host.** The process can connect to every socket at a path that its user can
-  access, such as that of a session bus, of a container engine or of the API of another VM. The
-  program behind the socket can then start programs or open files for the attacker.
+- **Unix sockets of the host**, if the VM has `vsock.host_ports`, a vhost-user device or a disk
+  server, or if it is forkable and has a vsock device. The process can connect to every socket at a
+  path that its user can access, such as that of a session bus, of a container engine or of the API
+  of another VM. The program behind the socket can then start programs or open files for the
+  attacker.
 - **The network, by UDP**, if the VM has `lifecycle.forkable` or `lifecycle.hotplug`. Such a process
   can create an `io_uring`, whose operations no system call filter sees, and Landlock restricts only
   TCP.

@@ -83,7 +83,7 @@ sequenceDiagram
 - open a file, or start a program;
 - start a thread or a process;
 - map executable memory, or make memory executable;
-- use IP sockets (Unix sockets are allowed for a worker, because the vsock device connects to them);
+- use IP sockets, or connect to Unix sockets of the host;
 - create an `io_uring`. The kernel does not run the filter for requests in a ring. Kiln creates the
   ring of a disk in advance and restricts it to reading, writing and flushing that disk.
 
@@ -96,9 +96,15 @@ files from the directories that contain the VM's sockets, and the runtime direct
 **The rules cannot be disabled.** There is no option for it, so all tests run with the rules.
 
 **The rules do not replace a jail.** All threads share the memory of the process, so an attacker in
-one thread has the permissions of all of them. Without a jail, this includes connections to all Unix
-sockets that the user of the process can access. The [threat
+one thread has the permissions of all of them. Without a jail, this can include connections to all
+Unix sockets that the user of the process can access. The [threat
 model](../../docs/threat-model.md#vms-without-a-jail) lists what remains reachable.
+
+**Connections to the host are a separate permission.** `Confinement::with_host_sockets` allows a
+thread to connect to Unix sockets. The kernel cannot restrict the paths, so only these threads get
+the permission: the worker of a vsock device with `host_ports`, the threads that reconnect to a
+vhost-user back end or a disk server, and the control thread of a forkable VM whose children may
+contain such a thread.
 
 **Seven special kinds** need more:
 

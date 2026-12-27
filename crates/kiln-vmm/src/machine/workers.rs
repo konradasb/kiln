@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use kiln_block::IoMethod;
+use kiln_confinement::ThreadKind;
 use kiln_event_loop::{StartingWorker, Worker};
 use kiln_shared_directory::SharedDirectory;
 
@@ -114,6 +115,22 @@ impl Workers {
         let worker = start(&format!("pmem{}", self.pmem_worker_count))?;
         self.pmem_worker_count = self.pmem_worker_count.saturating_add(1);
         Ok(Arc::new(worker))
+    }
+
+    /// Returns the worker for the vsock device. If the guest can connect to sockets of the host, the
+    /// device has a worker of its own, which does not count towards the limit of the pool. The
+    /// workers of the pool cannot connect to sockets.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot create a thread.
+    pub(super) fn of_vsock(&mut self, has_host_ports: bool) -> Result<Arc<Worker>, MachineError> {
+        if !has_host_ports {
+            return self.next();
+        }
+        Worker::start_with_host_sockets(ThreadKind::Worker, "vsock")
+            .map(Arc::new)
+            .map_err(MachineError::exhausted("to start a thread"))
     }
 
     /// Starts a worker for a shared directory. Transfers of file content block it, so it serves

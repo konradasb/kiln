@@ -65,7 +65,11 @@ fn confine(own_paths: &OwnPaths, spec: &VmSpec) -> Result<(), ConfinementError> 
     } else {
         ThreadKind::Control
     };
-    let mut confinement = Confinement::new(kind)?;
+    let mut confinement = if can_children_connect(spec) {
+        Confinement::with_host_sockets(kind)?
+    } else {
+        Confinement::new(kind)?
+    };
     for directory in directories {
         confinement = confinement.allow_removal(Removal::Files, directory)?;
     }
@@ -73,6 +77,14 @@ fn confine(own_paths: &OwnPaths, spec: &VmSpec) -> Result<(), ConfinementError> 
         confinement = confinement.allow_removal(Removal::Directories, parent(directory))?;
     }
     confinement.apply()
+}
+
+/// Returns whether a child of a forked VM can need connections to Unix sockets of the host. Its
+/// threads inherit the filter of this thread. A fork can change the `host_ports` of a vsock device,
+/// and a child connects to the disk servers of its parent.
+fn can_children_connect(spec: &VmSpec) -> bool {
+    let has_server = spec.disks.iter().any(|disk| disk.server.is_some());
+    spec.lifecycle.forkable && (spec.vsock.is_some() || has_server)
 }
 
 /// Returns the directory that contains a path.
