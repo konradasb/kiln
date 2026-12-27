@@ -171,7 +171,8 @@ describe("servers", () => {
       await guest.receive().catch(() => undefined);
       await guest.say(Refused, { reason: "port-closed", message: "no" }).catch(() => undefined);
     };
-    const closed = await fakeAgent(t, refuse, { patienceMs: 100 });
+    // Long enough for one answer on a busy host. Without an answer, the error is a timeout.
+    const closed = await fakeAgent(t, refuse, { patienceMs: 1000 });
     await assert.rejects(closed.connect(80), PortClosedError);
     const old = await refusing(t, ["invalid-request"]);
     await assert.rejects(old.connect(80), AgentTooOldError);
