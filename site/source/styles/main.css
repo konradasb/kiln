@@ -297,7 +297,8 @@
 }
 
 .clone-memory dt,
-.capabilities dt {
+.capabilities dt,
+.community dt {
   margin-bottom: 4px;
   font-size: 1.12rem;
   font-weight: 600;
@@ -305,7 +306,8 @@
 }
 
 .clone-memory dd,
-.capabilities dd {
+.capabilities dd,
+.community dd {
   margin: 0;
   max-width: 44ch;
   line-height: 1.5;
@@ -386,7 +388,8 @@
   margin: 20px 0 0;
 }
 
-.capabilities dl {
+.capabilities dl,
+.community dl {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 40px;
@@ -471,7 +474,8 @@
   }
 
   .clone-memory dl,
-  .capabilities dl {
+  .capabilities dl,
+  .community dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -502,7 +506,8 @@
 
   .key,
   .clone-memory dl,
-  .capabilities dl {
+  .capabilities dl,
+  .community dl {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }

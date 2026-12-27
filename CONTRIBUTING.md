@@ -2,6 +2,7 @@
 
 Bug reports, fixes, documentation and measurements are welcome.
 
+- **A question or an idea:** ask on [Slack][slack].
 - **A bug:** open an issue with the [bug form](https://github.com/konradasb/kiln/issues/new/choose).
 - **A vulnerability:** follow the [security policy](SECURITY.md), and do not open an issue.
 - **A small fix:** open a pull request directly.
@@ -10,6 +11,8 @@ Bug reports, fixes, documentation and measurements are welcome.
   planned and deferred features.
 
 Participants follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+[slack]: https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w
 
 ## Development environment
 

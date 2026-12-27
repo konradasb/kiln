@@ -6,6 +6,7 @@ import type { Page } from "./layout.ts";
 import { renderCapabilities } from "./main-page/capabilities.ts";
 import { renderCloneMemory } from "./main-page/clone-memory.ts";
 import { renderClosing } from "./main-page/closing.ts";
+import { renderCommunity } from "./main-page/community.ts";
 import { renderFirstSteps } from "./main-page/first-steps.ts";
 import { renderGuestTime } from "./main-page/guest-time.ts";
 import { renderHero } from "./main-page/hero.ts";
@@ -40,6 +41,7 @@ ${renderFirstSteps()}
 ${renderOpenSource()}
 ${renderCapabilities()}
 ${renderQuestions(headlineHost)}
+${renderCommunity()}
 </main>`,
     footer: renderClosing(headlineHost),
   };

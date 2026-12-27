@@ -15,6 +15,10 @@ export const OUTPUT_DIRECTORY: string = join(SITE_DIRECTORY, "dist");
 /** The address of the repository. */
 export const REPOSITORY_URL = "https://github.com/konradasb/kiln";
 
+/** The invitation to the Slack workspace. README.md and CONTRIBUTING.md contain it too. */
+export const SLACK_URL =
+  "https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w";
+
 /** The release that users can download. */
 export const LATEST_RELEASE = "1.0.0";
 

@@ -13,7 +13,8 @@ A microVM monitor for Linux and KVM, written in Rust. One static binary, no daem
 [![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 
 [Quick start](#quick-start) · [Benchmarks](docs/BENCHMARKS.md) · [Features](docs/FEATURES.md) ·
-[Docs](docs/README.md) · [Go](sdk/go) · [Python](sdk/python) · [TypeScript](sdk/typescript) · [Rust](crates/kiln-sdk)
+[Docs](docs/README.md) · [Go](sdk/go) · [Python](sdk/python) · [TypeScript](sdk/typescript) · [Rust](crates/kiln-sdk) ·
+[Slack](https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w)
 
 <img alt="The layers of a VM and four clones. Each VM has its own guest and its own Kiln process, whose threads are filtered one by one. A jail surrounds all of them. Below it, the VMs share memory, except for the pages that each one has written, the host kernel with KVM, io_uring and tap devices, and the processor." src="docs/assets/layers.svg" width="680">
 
@@ -520,6 +521,11 @@ The [documentation](docs/README.md) has these parts:
   [decision records](docs/decisions), and the [benchmarks](docs/BENCHMARKS.md).
 
 `kiln --help` and `kiln <command> --help` include examples for every command.
+
+## Community
+
+Join the [Kiln Slack](https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w) for questions, ideas and news about releases. Report bugs and request
+features in the [issues](https://github.com/konradasb/kiln/issues).
 
 ## Contributing
 
