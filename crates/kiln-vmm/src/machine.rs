@@ -2,6 +2,7 @@
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
+mod address_limit;
 mod assembly;
 mod board;
 mod connected_console;

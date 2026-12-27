@@ -3246,6 +3246,7 @@ The codes of what can go wrong. A code never changes its meaning.
 
 | Name | Type | Default value | Description |
 | ------ | ------ | ------ | ------ |
+| <a id="property-addressestooshort"></a> `AddressesTooShort` | `"KILN-E0430"` | `"KILN-E0430"` | The guest memory exceeds the physical addresses of the guest. |
 | <a id="property-addressnotusable"></a> `AddressNotUsable` | `"KILN-E1001"` | `"KILN-E1001"` | Kiln cannot listen on an address. |
 | <a id="property-agentnotreached"></a> `AgentNotReached` | `"KILN-E0904"` | `"KILN-E0904"` | The guest agent does not respond. |
 | <a id="property-agentrefused"></a> `AgentRefused` | `"KILN-E0905"` | `"KILN-E0905"` | The guest agent cannot carry out the request. |

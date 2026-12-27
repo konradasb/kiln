@@ -854,6 +854,18 @@ memory size of the VM.
 Raise the limit with `ulimit -l unlimited`, or with `LimitMEMLOCK=infinity` in the unit of a systemd
 service. A process with the capability `CAP_IPC_LOCK` has no limit, which includes root.
 
+## KILN-E0430
+
+**The guest memory exceeds the physical addresses of the guest**
+
+A processor can only address memory up to a limit, for example 512 GiB with addresses of 39 bits.
+The memory of the guest, its hotplug memory up to `memory.max` and the images of its pmem devices
+follow each other in the address space, and the last of them ends above the limit. A CPU profile can
+set a lower limit than the processor of the host (`address_bits`).
+
+Reduce the memory or the images, or use a host with longer addresses. `lscpu` shows the limit of a
+processor as the size of its physical addresses.
+
 ## KILN-E0501
 
 **The saved VM cannot be restored here**

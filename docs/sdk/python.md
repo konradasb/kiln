@@ -1671,6 +1671,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a name="ErrorCode.HOST_DEVICE_NOT_READY"></a>`HOST_DEVICE_NOT_READY` | `'KILN-E0427'` | The host still uses a PCI device, or has no IOMMU for it. |
 | <a name="ErrorCode.HOST_DEVICE_NOT_USABLE"></a>`HOST_DEVICE_NOT_USABLE` | `'KILN-E0428'` | A PCI device of the host cannot be passed through. |
 | <a name="ErrorCode.LOCKED_MEMORY_LIMIT"></a>`LOCKED_MEMORY_LIMIT` | `'KILN-E0429'` | The process may not lock the guest memory for PCI devices. |
+| <a name="ErrorCode.ADDRESSES_TOO_SHORT"></a>`ADDRESSES_TOO_SHORT` | `'KILN-E0430'` | The guest memory exceeds the physical addresses of the guest. |
 | <a name="ErrorCode.STATE_NOT_RESTORABLE"></a>`STATE_NOT_RESTORABLE` | `'KILN-E0501'` | A saved VM cannot be restored on this host, or at all. |
 | <a name="ErrorCode.SNAPSHOT_IN_PROGRESS"></a>`SNAPSHOT_IN_PROGRESS` | `'KILN-E0502'` | A snapshot of the VM is being written. |
 | <a name="ErrorCode.SNAPSHOT_NOT_WRITTEN"></a>`SNAPSHOT_NOT_WRITTEN` | `'KILN-E0503'` | A snapshot cannot be written to its files. |

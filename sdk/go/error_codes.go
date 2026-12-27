@@ -204,6 +204,10 @@ const (
 	// devices.
 	ErrLockedMemoryLimit ErrorCode = "KILN-E0429"
 
+	// ErrAddressesTooShort: the guest memory exceeds the physical addresses of the
+	// guest.
+	ErrAddressesTooShort ErrorCode = "KILN-E0430"
+
 	// ErrStateNotRestorable: a saved VM cannot be restored on this host, or at
 	// all.
 	ErrStateNotRestorable ErrorCode = "KILN-E0501"

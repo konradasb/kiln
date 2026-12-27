@@ -80,6 +80,24 @@ fn refusal(mut spec: VmSpec) -> kiln_vmm::MachineError {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn the_guest_can_address_all_images() {
+    // With addresses of 36 bits, the memory ends below 64 GiB.
+    let with_image = |name: &str, size: u64| {
+        let image = image(name, size);
+        let mut spec = spec();
+        spec.cpu.profile = Some(serde_json::from_value(json!({ "address_bits": 36 })).unwrap());
+        spec.pmem.push(device(image.path(), true));
+        (image, spec)
+    };
+    let (_image, too_large) = with_image("pmem-too-large", 64 << 30);
+    let error = refusal(too_large);
+    assert_eq!(error.code(), ErrorCode::AddressesTooShort, "{error}");
+    let (_image, small) = with_image("pmem-below-the-limit", 32 << 30);
+    PausedMachine::new(small, None).unwrap();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_file_system_with_dax_keeps_its_files_across_reboots() {
     let image = ext4("pmem-dax");
     let directory = Directory::new("pmem-dax");

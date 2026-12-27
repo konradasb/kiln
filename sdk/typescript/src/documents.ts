@@ -126,6 +126,8 @@ export const ErrorCode = {
   HostDeviceNotUsable: "KILN-E0428",
   /** The process may not lock the guest memory for PCI devices. */
   LockedMemoryLimit: "KILN-E0429",
+  /** The guest memory exceeds the physical addresses of the guest. */
+  AddressesTooShort: "KILN-E0430",
   /** A saved VM cannot be restored on this host, or at all. */
   StateNotRestorable: "KILN-E0501",
   /** A snapshot of the VM is being written. */

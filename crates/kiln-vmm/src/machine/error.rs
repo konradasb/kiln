@@ -191,6 +191,15 @@ pub enum MachineError {
         /// The cause.
         source: PmemError,
     },
+    /// The guest cannot address all of its memory.
+    #[error(
+        "the memory and the images of the pmem devices need more than the {bits} bits of the \
+         physical addresses of the guest"
+    )]
+    AddressesTooShort {
+        /// The size of the addresses in bits.
+        bits: u32,
+    },
     /// A host directory cannot be shared.
     #[error("shared directory `{tag}` at {}: {source}", path.display())]
     Share {

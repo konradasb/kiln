@@ -168,6 +168,8 @@ error_codes! {
     HostDeviceNotUsable = 428,
     /// The process may not lock the guest memory for PCI devices.
     LockedMemoryLimit = 429,
+    /// The guest memory exceeds the physical addresses of the guest.
+    AddressesTooShort = 430,
     /// A saved VM cannot be restored on this host, or at all.
     StateNotRestorable = 501,
     /// A snapshot of the VM is being written.

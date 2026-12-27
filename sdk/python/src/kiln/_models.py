@@ -193,6 +193,9 @@ class ErrorCode(Word):
     LOCKED_MEMORY_LIMIT = "KILN-E0429"
     """The process may not lock the guest memory for PCI devices."""
 
+    ADDRESSES_TOO_SHORT = "KILN-E0430"
+    """The guest memory exceeds the physical addresses of the guest."""
+
     STATE_NOT_RESTORABLE = "KILN-E0501"
     """A saved VM cannot be restored on this host, or at all."""
 

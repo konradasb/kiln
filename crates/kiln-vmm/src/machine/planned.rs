@@ -18,6 +18,7 @@ use kiln_spec::VmSpec;
 use kiln_trace::try_in_span;
 use kiln_units::ByteSize;
 
+use super::address_limit::AddressLimit;
 use super::architecture::{BoardState, GuestProcessors, guest_address_bits};
 use super::assembly::Assembly;
 use super::board::Board;
@@ -97,6 +98,8 @@ impl PlannedMachine {
         if groundwork.loader_thread.is_none() {
             memory.advise()?;
         }
+        let address_limit = AddressLimit::of_guest(spec, &memory, &mut groundwork)?;
+        address_limit.check(&memory)?;
         let empty = groundwork.take_vm()?;
         let large_bars = if LargeBarWindow::is_needed_by(spec) {
             LargeBarWindow::behind(&memory, guest_address_bits(&spec.cpu, &mut groundwork)?)
@@ -117,6 +120,7 @@ impl PlannedMachine {
         files.start_workers()?;
         shares::restore_files(spec, &files.devices.shares, &[])?;
         attach_images(&spec.pmem, &files.devices.pmem, &memory)?;
+        address_limit.check(&memory)?;
         if let Some(window) = large_bars {
             window.check_attached_files(&memory)?;
         }
