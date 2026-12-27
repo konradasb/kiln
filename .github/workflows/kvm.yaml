@@ -67,7 +67,8 @@ jobs:
       # A release is built only from its source, without caches of other runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: github.ref_type != 'tag'
-      # A build takes many minutes, and the kernel rarely changes.
+      # A build takes many minutes, and the kernel rarely changes. The release contains the source
+      # archive, which only the build downloads.
       - name: Cache the guest kernels
         id: kernel
         if: github.ref_type != 'tag'
@@ -79,6 +80,7 @@ jobs:
             .lab/guest/config-x86_64
             .lab/guest/Image-aarch64
             .lab/guest/config-aarch64
+            .lab/guest/linux-*.tar.xz
           key: guest-kernels-${{ hashFiles('guest/kernel/**') }}
       # `cargo xtask guest` builds a kernel that is older than its sources, and
       # a checkout gives all sources the current time.
