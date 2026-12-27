@@ -17,8 +17,8 @@ populated beforehand, and track the VM by the PID of the process that it started
   outside the root. Nothing in the jail therefore has to be executable, and the mount forbids
   execution.
 - **No PID namespace.** Only a child can be in a new one, so the PID would change. Other processes
-  are out of reach anyway if each VM has its own user, as the help requests, and no filter for a
-  guest's threads allows a system call that reaches another process.
+  are out of reach anyway if each VM has its own user, as the help requests, which protects them
+  from signals of the VM process.
 - **The network is empty unless a namespace is named.** Kiln creates no tap devices.
 - **Control group limits are passed through unchanged**, such as `memory.max=1G`. Kiln-specific
   names would have to keep up with every new kernel.

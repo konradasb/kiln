@@ -65,11 +65,13 @@ Each layer assumes that the previous one has failed.
    button and, on x86-64, only as much of a keyboard controller as a restart requires. There is no
    VGA and no USB. A VM with [firmware](firmware.md) also has the PCI configuration ports and a
    timer.
-3. **A compromised thread can do little.** Each kind of thread has a
-   [system call filter](decisions/0020-system-calls-of-each-thread.md), plus
-   [Landlock](decisions/0037-what-threads-may-do-with-paths.md) restrictions. A thread that a guest
-   can reach cannot open a file, start a program, use a network or make memory executable. Any other
-   system call kills the process. These restrictions are always on, and no switch disables them.
+3. **A compromised thread can do little.** Each kind of thread has a [system call
+   filter](decisions/0020-system-calls-of-each-thread.md), plus
+   [Landlock](decisions/0037-what-threads-may-do-with-paths.md) restrictions on hosts that support
+   them. A thread that a guest can reach cannot open a file, start a program, use IP sockets or make
+   memory executable. A system call that the filter does not allow kills the process. No switch
+   disables these restrictions. They do not replace the jail, see [VMs without a
+   jail](#vms-without-a-jail).
 4. **The process has few privileges,** if you [run it in a jail](#what-you-have-to-do). It then runs
    as its own user without any capabilities, with a root directory that contains only what you put
    there, in an empty network, with resource limits.
@@ -87,6 +89,27 @@ Each layer assumes that the previous one has failed.
   vsock sockets. All of these belong to the guest anyway.
 - **Load.** A guest can use all the CPU time, memory and bandwidth that you give it. Limit them with
   a control group, and limit its disk and network traffic with `rate_limits`.
+
+### VMs without a jail
+
+The threads of a VM process share its memory. An attacker who has taken over one of them can
+therefore use the permissions of all of them. If the process does not run in a jail, the attacker
+can also reach:
+
+- **Unix sockets of the host.** The process can connect to every socket at a path that its user can
+  access, such as that of a session bus, of a container engine or of the API of another VM. The
+  program behind the socket can then start programs or open files for the attacker.
+- **The network, by UDP**, if the VM has `lifecycle.forkable` or `lifecycle.hotplug`. Such a process
+  can create an `io_uring`, whose operations no system call filter sees, and Landlock restricts only
+  TCP.
+- **Other processes of the same user.** The process can send them signals and change their
+  scheduling. If it runs as root, this applies to all processes of the host.
+- **Files, on hosts without Landlock**, if the VM has `lifecycle.forkable`, `lifecycle.hotplug` or a
+  shared directory. The process, or the file server of the directory, can then open all files that
+  its user can access. `kiln doctor` reports whether the host has Landlock.
+
+A [jail](jail.md) with a separate user for each VM limits all four. The process can then reach only
+the sockets and files in its root directory, its own network namespace, and no other process.
 
 ## A family of forks is one tenant
 
@@ -161,21 +184,21 @@ The size in its header and the RAM limit the output
 [`kiln run IMAGE`](oci-images.md) downloads and converts an image before the VM starts
 ([0200](decisions/0200-oci-images.md)). The image and the registry are untrusted:
 
-- **The digest identifies the content.** Kiln checks every document and layer against it. Only the step
-  from a tag to a digest depends on the registry, so a compromised registry can provide another image
-  for a tag, but not for a name with a digest. Kiln does not verify signatures.
-- **The process with the network decompresses nothing.** It connects to the registry and to servers to
-  which the registry redirects it. On hosts with Landlock, it can open only the files for the resolution
-  of names. A registry can cause HTTPS requests to addresses in your network by a redirection, but it
-  does not receive the responses.
-- **The process that decompresses the layers has no network, no credentials and no access to paths.**
-  Its memory, its CPU time and the size of the disk are limited. A layer that exploits a defect in the
-  decompression can change only the disk of this image.
-- **Credentials** are sent only to the registry in the name, and to the token server that it names. A
-  redirection to another server does not carry them. No connection uses plain HTTP, except to registries
-  on loopback addresses and with `--plain-http`.
-- **The host never mounts the disk.** Links, device nodes and set-user-ID files in an image have an effect
-  only in the guest.
+- **The digest identifies the content.** Kiln checks every document and layer against it. Only the
+  step from a tag to a digest depends on the registry, so a compromised registry can provide another
+  image for a tag, but not for a name with a digest. Kiln does not verify signatures.
+- **The process with the network decompresses nothing.** It connects to the registry and to servers
+  to which the registry redirects it. On hosts with Landlock, it can open only the files for the
+  resolution of names. A registry can cause HTTPS requests to addresses in your network by a
+  redirection, but it does not receive the responses.
+- **The process that decompresses the layers has no network, no credentials and no access to
+  paths.** Its memory, its CPU time and the size of the disk are limited. A layer that exploits a
+  defect in the decompression can change only the disk of this image.
+- **Credentials** are sent only to the registry in the name, and to the token server that it names.
+  A redirection to another server does not carry them. No connection uses plain HTTP, except to
+  registries on loopback addresses and with `--plain-http`.
+- **The host never mounts the disk.** Links, device nodes and set-user-ID files in an image have an
+  effect only in the guest.
 
 The following remain your responsibility:
 
@@ -240,7 +263,7 @@ to the user that the VM runs as.**
 
 - **The [export of traces](tracing.md) uses a separate process.** Its system call filter permits
   only stream sockets, and Landlock limits TCP connections to the port of the collector. No thread
-  of the VM process can create a connection.
+  of the VM process can create a TCP connection on hosts whose Landlock has rules for TCP.
 - **A compromised VM process can send false spans** to your collector, even as part of the traces of
   other VMs. It can read the headers for the collector, so do not put credentials there.
 - **Log messages can contain text from the guest.** Kiln escapes control characters, and limits the
@@ -253,8 +276,8 @@ handled by a separate process for each directory
 ([0099](decisions/0099-shared-host-directories.md)):
 
 - **The process can access only that directory.** Landlock enforces this, and `chroot` too if Kiln
-  runs as root. The process has no access to guest memory, the VM's disks or the network, and a
-  system call filter of its own.
+  runs as root. Without both, only the user and the jail limit the process. The process has no
+  access to guest memory, the VM's disks or the network, and a system call filter of its own.
 - **The VM process receives only the regular files that the guest has opened**, with the same access
   mode, and transfers their content itself. It cannot open files
   ([0148](decisions/0148-direct-access-to-shared-files.md)).

@@ -83,7 +83,7 @@ sequenceDiagram
 - open a file, or start a program;
 - start a thread or a process;
 - map executable memory, or make memory executable;
-- use IP sockets;
+- use IP sockets (Unix sockets are allowed for a worker, because the vsock device connects to them);
 - create an `io_uring`. The kernel does not run the filter for requests in a ring. Kiln creates the
   ring of a disk in advance and restricts it to reading, writing and flushing that disk.
 
@@ -95,13 +95,20 @@ files from the directories that contain the VM's sockets, and the runtime direct
 
 **The rules cannot be disabled.** There is no option for it, so all tests run with the rules.
 
+**The rules do not replace a jail.** All threads share the memory of the process, so an attacker in
+one thread has the permissions of all of them. Without a jail, this includes connections to all Unix
+sockets that the user of the process can access. The [threat
+model](../../docs/threat-model.md#vms-without-a-jail) lists what remains reachable.
+
 **Seven special kinds** need more:
 
 - **`HotplugControl`.** The control thread of a VM with `lifecycle.hotplug` creates the devices that
   a client adds. It may therefore start threads and create rings, and it has the permissions of a
-  worker, because a new worker inherits its filter. The requests of VFIO that configure a PCI
-  device of the host are allowed too, but apply only to files that a client has passed. The thread
-  can still open no file, not even through a ring, because Landlock applies there too.
+  worker, because a new worker inherits its filter. The requests of VFIO that configure a PCI device
+  of the host are allowed too, but apply only to files that a client has passed. On hosts with
+  Landlock, the thread can still open no file, not even through a ring, because Landlock applies
+  there too. It can send UDP packets through a ring, which only the network namespace of a jail
+  prevents.
 - **`ForkingControl`.** A forked process inherits the filter of the thread that called `fork`, and a
   filter can only become narrower. This thread is therefore allowed everything that the threads of
   the forked VM need, including the creation of threads and rings. The spec must request this with

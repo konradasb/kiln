@@ -16,6 +16,8 @@ one. A restore can enable the field.
 - `clone` is allowed with only two sets of flags: those of a musl thread and those of `fork`.
 - The Landlock rules are unchanged. They also apply to operations submitted through an `io_uring`,
   so a new ring cannot open files either, and TCP is denied where the kernel supports rules for it.
+  Landlock has no rules for UDP, so only the network namespace of a jail prevents UDP through a
+  ring. On a host without Landlock, a ring can also open files.
 
 **What a guest gains.** Consider a guest that has taken over a thread of a forkable VM and, through
 the memory the threads share, reached the control thread. It can start threads and processes that

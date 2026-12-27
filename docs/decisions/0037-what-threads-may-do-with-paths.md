@@ -16,7 +16,8 @@ the host, such as that of a session bus.
   exception: the control thread may remove files from the directories that hold the VM's own
   sockets, and may remove the directory that Kiln made for the VM.
 - **TCP and abstract sockets too.** Landlock has rules for both, and Kiln allows neither. Threads
-  can still connect to pathname sockets, because the vsock device needs that.
+  can still connect to pathname sockets, because the vsock device needs that. Without a jail, these
+  include all sockets that the user of the process can access.
 - **No signal restrictions.** Each thread is confined separately, so Landlock could prevent the
   control thread from interrupting the vCPUs. The seccomp filters allow signals for that thread
   alone.

@@ -139,4 +139,9 @@ restores 1,458 VMs/s, and Cloud Hypervisor 487.
   GiB) on some small Intel processors.
 - If the host truncates a pmem image or a snapshot that a running guest uses, a guest on x86-64 can
   hang without an error of Kiln.
+- Without a [jail](https://github.com/konradasb/kiln/blob/main/docs/jail.md), a guest that has taken
+  over its VM process can connect to all Unix sockets of the user and send signals to other
+  processes of the user. The [threat
+  model](https://github.com/konradasb/kiln/blob/main/docs/threat-model.md#vms-without-a-jail) lists
+  everything that it can reach. Run untrusted guests in a jail.
 - Kiln has had no external security review.
