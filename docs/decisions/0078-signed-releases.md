@@ -31,3 +31,12 @@ The checks for dangerous workflows, token permissions, fuzzing and binaries alre
 **The deferred items** are the first signature, publishing the
 Scorecard results, CodeQL, a protected branch and immutable releases. GitHub offers none of them for
 a private repository on this plan.
+
+**After the publication of the repository** on 27 December 2026, all deferred items except the first
+signature are in place:
+
+- `codeql.yaml` analyses Rust, Go, Python, TypeScript and the workflows, for each change of the code
+  and once a week.
+- `scorecard.yaml` publishes the [Scorecard
+  results](https://scorecard.dev/viewer/?uri=github.com/konradasb/kiln).
+- `main` can be neither deleted nor force-pushed, and published releases are immutable.
