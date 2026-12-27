@@ -101,7 +101,7 @@ The results are in `.lab/results/lab/benchmarks`: `report.md` is a readable summ
 - `large-snapshot` writes about 250 GB in 30 runs.
 - `clone-density` starts 6,000 VMs.
 - `fleet` starts 93,000 VMs, with 1,000 at once, and `jailed-restore` restores up to 500 VMs at
-  once. Both need many CPUs and at least 64 GiB of memory:
+  once. Both need at least 16 CPUs for the VMMs and 64 GiB of memory:
 
   ```bash
   cargo xtask bench --on aws-intel -- --metrics jailed-restore,fleet \

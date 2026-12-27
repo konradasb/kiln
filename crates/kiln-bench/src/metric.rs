@@ -107,6 +107,15 @@ impl Metric {
         }
     }
 
+    /// Returns the minimum number of CPUs for the VMMs. With fewer CPUs, a metric with hundreds of
+    /// simultaneous starts measures the shortage of CPU time instead of the VMMs.
+    pub(crate) fn minimum_vmm_cpus(self) -> usize {
+        match self {
+            Self::Fleet | Self::JailedRestore => 16,
+            _ => 1,
+        }
+    }
+
     /// Measures the metric for every VMM.
     pub(crate) fn measure(
         self,

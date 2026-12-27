@@ -107,6 +107,7 @@ fn main() -> ExitCode {
 
 /// Runs the benchmarks and writes the results.
 fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    check_cpu_count(&arguments.metrics, &arguments.vmm_cpus)?;
     let artifacts = Artifacts::in_directory(&arguments.lab_directory);
     let sysfs = Path::new(PROCESSORS);
     let mut cpus = arguments.vmm_cpus.0.clone();
@@ -155,6 +156,21 @@ fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// Fails if a metric needs more CPUs than the VMMs have.
+fn check_cpu_count(metrics: &[Metric], cpus: &CpuList) -> Result<(), String> {
+    for metric in metrics {
+        let (minimum, selected) = (metric.minimum_vmm_cpus(), cpus.0.len());
+        if selected < minimum {
+            return Err(format!(
+                "the metric {} needs at least {minimum} CPUs for the VMMs, and --vmm-cpus selects \
+                 {selected}",
+                metric.name()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Measures a metric for the selected VMMs that support it.
 fn measure(
     metric: Metric,
@@ -171,4 +187,21 @@ fn measure(
         busy_with_other_work,
     });
     Ok(results.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_metric_with_many_vms_needs_many_cpus() {
+        let few = CpuList(vec![2, 3]);
+        let many = CpuList((9..=47).collect());
+        assert_eq!(check_cpu_count(&Metric::DEFAULT, &few), Ok(()));
+        for metric in [Metric::Fleet, Metric::JailedRestore] {
+            let error = check_cpu_count(&[Metric::ColdBoot, metric], &few).unwrap_err();
+            assert!(error.contains(&metric.name()), "{error}");
+            assert_eq!(check_cpu_count(&[metric], &many), Ok(()));
+        }
+    }
 }
