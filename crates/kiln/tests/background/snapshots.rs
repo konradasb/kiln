@@ -179,6 +179,7 @@ pub(crate) fn wait_until_it_counts(user: &User, name: &str) {
 fn a_large_snapshot_reports_its_progress() {
     let user = User::new();
     // Most hosts need more than 100 ms to write this snapshot, which is the interval of the reports.
+    // The synchronization of the files at the end has no reports, and can take longer.
     let script = "busybox mount -t tmpfs -o size=400M tmpfs /tmp; \
         busybox dd if=/dev/urandom of=/tmp/file bs=1M count=300 2>/dev/null; \
         echo FULL; busybox sleep 1000";
@@ -188,7 +189,7 @@ fn a_large_snapshot_reports_its_progress() {
     let snapshot = user.directory.join("snapshot");
     let started = Instant::now();
     let id = user.kiln(&["snapshot", "create", "web", snapshot.to_str().unwrap()]);
-    let is_fast = started.elapsed() < Duration::from_millis(400);
+    let is_fast = started.elapsed() < Duration::from_secs(2);
     user.kiln(&["stop", "--force", "web"]);
 
     let events = user.kiln(&["events", "--output=json", "web"]);
