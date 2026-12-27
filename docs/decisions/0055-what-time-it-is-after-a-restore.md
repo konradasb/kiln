@@ -31,6 +31,9 @@ drifted apart or differed between vCPUs, and fixed that in 2026.
   `KILN-E0501`. Guests learn the frequency at boot and do not query it again. KVM can also correct
   the TSC at each guest entry, but it runs wrong between entries. Differences of up to 250 parts per
   million are left uncorrected, which is also KVM's threshold.
+- **The gap is stolen time.** *Update:* the scheduler of Linux could overflow after a gap of more
+  than about 29 hours, so the guest now learns the gap as stolen time
+  ([0210](0210-stolen-time-after-a-pause.md)).
 
 **Rejected.**
 
