@@ -1,9 +1,5 @@
 # Verifying a release
 
-**No release is signed yet.** Releases will be signed once the repository is public, because GitHub
-signs for private repositories only on its enterprise plan. If a release's files are not signed, the
-release notes say so.
-
 Each file is signed together with a statement of its build provenance (SLSA provenance): the commit
 it was built from, the workflow that built it, and the fact that it was built on a GitHub-hosted
 runner. A single command of the [GitHub CLI](https://cli.github.com) checks both the signature and

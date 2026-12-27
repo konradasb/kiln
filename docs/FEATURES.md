@@ -260,6 +260,6 @@ The Kiln column has one of these values:
 
 | Feature | Firecracker | Cloud Hypervisor | Kiln | Test coverage | Verified on |
 |---|---|---|---|---|---|
-| Signed releases with provenance | no (#6117, #5597) | no | written, awaiting a public repository | A trial run of the workflow, except for the signatures | |
+| Signed releases with provenance | no (#6117, #5597) | no | works | The release workflow verifies the signatures of the archives and packages after publication | |
 | deb, rpm and Homebrew packages | no (#5344) | deb and rpm, from the Open Build Service | works | The packages are installed and removed on Debian, Ubuntu, Fedora and AlmaLinux, and the formula with Homebrew on Linux | |
 | Builds with PGO and BOLT | no (#3456) | no (#5768) | deferred | | |
