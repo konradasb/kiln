@@ -34,6 +34,9 @@ const COUNTING: &str = "console=ttyS0 quiet reboot=k panic=-1 root=/dev/vda ro i
                         n=0; while true; do n=\\$((n+1)); \
                         echo SUM \\$n \\$(busybox md5sum /tmp/file); done\\\"";
 
+/// The number of attempts to start the nested guest.
+const NESTED_STARTS: usize = 5;
+
 /// Returns the spec of a guest that has the files for a nested VM, and runs commands over vsock.
 fn outer(socket: &Path) -> VmSpec {
     let mut spec = spec_with_root();
@@ -66,6 +69,39 @@ fn start(spec: VmSpec) -> Vm {
 /// Kills a VM, which frees its socket for the next one.
 fn end(mut vm: Vm) {
     vm.kill();
+}
+
+/// Starts the nested guest and waits for its first checksums. Returns the last number.
+///
+/// On some Intel hosts of GitHub, a guest at this level of nesting computes wrong checksums while it
+/// boots, and reports a damaged file system. The same happens to Firecracker in Cloud Hypervisor. As
+/// the tests cannot prevent this, they start such a guest again. After the boot, every wrong
+/// checksum is a failure.
+#[track_caller]
+fn start_nested(socket: &Path) -> u32 {
+    let nested = format!(
+        "{RUN} --set boot.arguments=\"{COUNTING}\" >/tmp/output 2>&1 </dev/null & echo started"
+    );
+    let mut starts = 0;
+    loop {
+        ask(socket, &nested);
+        starts += 1;
+        let deadline = Instant::now() + DEADLINE;
+        let output = loop {
+            let output = ask(socket, "busybox cat /tmp/output");
+            if output.contains("SUM ") {
+                return wait_for_sums(socket, 0);
+            }
+            if output.contains("EXT4-fs error") {
+                break output;
+            }
+            assert!(Instant::now() < deadline, "no sum:\n{output}");
+            thread::sleep(DEADLINE / 600);
+        };
+        assert!(starts < NESTED_STARTS, "damaged {starts} times:\n{output}");
+        println!("the nested guest is started again:\n{output}");
+        ask(socket, "busybox killall kiln; busybox sleep 1");
+    }
 }
 
 /// Waits until the nested guest has printed further checksums. All checksums must be the same.
@@ -125,11 +161,7 @@ fn a_nested_guest_continues_after_a_restore() {
     spec.cpu.nested_virtualization = true;
     let mut vm = start(spec);
     ask(socket, MOUNT);
-    let nested = format!(
-        "{RUN} --set boot.arguments=\"{COUNTING}\" >/tmp/output 2>&1 </dev/null & echo started"
-    );
-    ask(socket, &nested);
-    let mut count = wait_for_sums(socket, 0);
+    let mut count = start_nested(socket);
 
     vm.act(Action::Pause).unwrap();
     let full = save_paused(&mut vm, "nested-full");
