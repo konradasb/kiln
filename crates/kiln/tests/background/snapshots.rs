@@ -2,7 +2,6 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use kiln_lab_files::kiln_program;
 
@@ -178,18 +177,22 @@ pub(crate) fn wait_until_it_counts(user: &User, name: &str) {
 #[ignore = "needs a lab host"]
 fn a_large_snapshot_reports_its_progress() {
     let user = User::new();
-    // Most hosts need more than 100 ms to write this snapshot, which is the interval of the reports.
-    // The synchronization of the files at the end has no reports, and can take longer.
     let script = "busybox mount -t tmpfs -o size=400M tmpfs /tmp; \
         busybox dd if=/dev/urandom of=/tmp/file bs=1M count=300 2>/dev/null; \
         echo FULL; busybox sleep 1000";
     let how = ["run", "--detach"];
     user.run_script_with(&how, "web", script, &["--set=memory.size=512MiB"]);
     user.wait_for_output("web", "FULL\r\n");
-    let snapshot = user.directory.join("snapshot");
-    let started = Instant::now();
-    let id = user.kiln(&["snapshot", "create", "web", snapshot.to_str().unwrap()]);
-    let is_fast = started.elapsed() < Duration::from_secs(2);
+    // The speed of the disk varies between hosts, so the reader of a stream sets the duration. It
+    // pauses for longer than 100 ms, which is the interval of the reports.
+    let reader = "(head -c 200000000; sleep 1; cat) > /dev/null";
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", &format!("$KILN snapshot create web - | {reader}")]);
+    command.env("KILN", kiln_program());
+    command.env("XDG_RUNTIME_DIR", &user.directory);
+    let created = Outcome::of(command);
+    assert_eq!(created.code, Some(0), "{created:?}");
+    let id = created.error;
     user.kiln(&["stop", "--force", "web"]);
 
     let events = user.kiln(&["events", "--output=json", "web"]);
@@ -199,11 +202,10 @@ fn a_large_snapshot_reports_its_progress() {
         .filter(|event| event["type"] == "snapshot-progress")
         .collect();
     assert!(progress.len() <= 10, "{progress:?}");
-    assert!(is_fast || !progress.is_empty(), "no progress");
+    assert!(!progress.is_empty(), "no progress");
     assert!(progress.iter().all(|event| event["snapshot"] == id.trim()));
     let said = user.kiln(&["events", "web"]);
-    let is_reported = said.contains("% of the snapshot is written\n");
-    assert_eq!(is_reported, !progress.is_empty(), "{said}");
+    assert!(said.contains("% of the snapshot is written\n"), "{said}");
     user.kiln(&["rm", "web"]);
     user.expect_no_vms();
 }
