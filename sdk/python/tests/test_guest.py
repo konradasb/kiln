@@ -375,9 +375,12 @@ class CopyTest(FakeTest):
         def copy(max_size: int, *messages: "bytes | dict[str, Any]") -> None:
             def converse(guest: FakeGuest) -> None:
                 guest.expect(Kind.REQUEST, {"read_files": {"path": "/srv/site"}})
-                for message in messages:
-                    guest.say(Kind.OUTPUT if isinstance(message, bytes) else Kind.ENTRY, message)
-                guest.say(Kind.ENDED, {"exited": 0})
+                # The client closes the connection when the copy exceeds the limit.
+                with contextlib.suppress(BrokenPipeError):
+                    for message in messages:
+                        kind = Kind.OUTPUT if isinstance(message, bytes) else Kind.ENTRY
+                        guest.say(kind, message)
+                    guest.say(Kind.ENDED, {"exited": 0})
 
             with tempfile.TemporaryDirectory() as directory:
                 self.agent(converse).copy_out("/srv/site", directory, max_size=max_size)
