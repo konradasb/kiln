@@ -18,7 +18,7 @@ The Kiln column has one of these values:
 - **written**: the code exists, and takes effect once the condition in the table is met;
 - **planned**: there is no code yet;
 - **deferred**: it will be built only on request;
-- **cut proposed**: an evaluation recommends against it.
+- **not planned**: Kiln will not have it ([0211](decisions/0211-features-outside-the-scope.md)).
 
 ## Snapshots and live fork
 
@@ -62,7 +62,7 @@ The Kiln column has one of these values:
 | Disks larger than their image, with a separate size for each VM | no | qcow2 with a backing file | works | Linux writes to the end of a disk of twice the size of its image, also after a restart; a model of host crashes during a resize; layers of different sizes ([0120](decisions/0120-disks-larger-than-their-image.md)) | |
 | Resize a disk while the guest runs | via a new path | yes, without a backing file | works | Files, block devices ([0085](decisions/0085-disks-that-change-their-size.md)) and disks with an overlay, also between forks and snapshots | |
 | NVMe | no | no (#7725) | deferred | | |
-| virtio-scsi | no | no (#7173) | cut proposed | | |
+| virtio-scsi | no | no (#7173) | not planned | | |
 | Discard and write-zeroes for disks | discard, as an option with synchronous I/O | yes; discard as an option | works | Linux discards a range of a raw disk, and trims a file system on an overlay; both free storage on the host ([0126](decisions/0126-discard-and-write-zeroes.md)) | |
 | [virtio-pmem](pmem.md) | yes | yes | works | Linux mounts ext4 with DAX, reads from a disk directly into a DAX file, and finds its files after a reboot and a restore; two VMs share a read-only image and cannot change it; Linux boots from a device; a fork; a truncated image; arbitrary requests | Intel, arm64 |
 | [qcow2 images](disks.md#image-formats), read-only below an overlay | no | yes, also writable | works | Chains of random images are compared with an array in memory, and images of `qemu-img` with their source; Linux boots from a compressed image with a backing file, is forked and restored; arbitrary images ([0196](decisions/0196-foreign-image-formats.md)) | |
@@ -87,7 +87,7 @@ The Kiln column has one of these values:
 | [Rootless networking (passt)](networks.md#userspace-networking) | no | no | works | A guest of an unprivileged user reaches other hosts and answers on a published port, also after a restart; restores, forks and rules for what the guest may reach; a passt process outside the jail of the VM ([0144](decisions/0144-connection-to-a-running-passt.md)); an arbitrary byte stream in place of passt | Intel, arm64 |
 | [vhost-net](networks.md#vhost-net) | no (#3707) | no | works | Linux exchanges data over two queue pairs before, during and after a snapshot, and after a restore; 50 changes between Kiln and the kernel, each with recorded writes; an invalid descriptor; a fork; a jail | Intel |
 | macvtap | no (#1933) | yes | deferred | | |
-| vDPA | no | yes | cut proposed | | |
+| vDPA | no | yes | not planned | | |
 
 ## Security and isolation
 
@@ -106,13 +106,13 @@ The Kiln column has one of these values:
 | Deadlock-free crash handling | no (#6416 to #6419, #6462) | handles only SIGINT and SIGTERM | works | Fatal signals at random moments, stack overflows, panics and failed allocations end the process with a report | Intel |
 | SEV-SNP with measured boot and IGVM | no | yes | deferred | | |
 | vTPM | no | yes | deferred | | |
-| TDX | no | removed (#9112) | cut proposed | | |
+| TDX | no | removed (#9112) | not planned | | |
 
 ## Memory
 
 | Feature | Firecracker | Cloud Hypervisor | Kiln | Test coverage | Verified on |
 |---|---|---|---|---|---|
-| Opt-in KSM | no | yes | cut proposed | | |
+| Opt-in KSM | no | yes | not planned | | |
 | Balloon with statistics and reporting | yes | yes | works | Guests give up memory and take it back, report unused memory, and keep their balloon after a restore, also while memory is still missing | Intel |
 | [Free page hinting](decisions/0100-free-page-hinting.md) | developer preview, can lose guest data | no | works | A guest gives back free memory at once, before a snapshot and after a restore; a guest that writes to memory after it has named it as free loses nothing; incremental snapshots across a run | Intel |
 | Memory hotplug (virtio-mem) | yes | yes | works | Guests receive memory, use it and return it, and keep their data after a restore, a chain of incremental snapshots and a fork | Intel |
@@ -196,7 +196,7 @@ The Kiln column has one of these values:
 | Watchdog | no | yes | deferred | | |
 | virtio-console | no | yes | deferred | | |
 | Seqpacket over vsock | no | yes | deferred | | |
-| vfio-user | no | yes | cut proposed | | |
+| vfio-user | no | yes | not planned | | |
 
 ## Boot, CPUs and platforms
 
@@ -213,7 +213,7 @@ The Kiln column has one of these values:
 | Reset through ACPI | no | yes | works | Unit tests | Intel |
 | Userspace I/O APIC | no | yes | works | A guest on KVM | Intel |
 | MSI-X | yes | yes | works | A guest on KVM | Intel |
-| riscv64 | no (#5227) | experimental (#6978) | cut proposed | | |
+| riscv64 | no (#5227) | experimental (#6978) | not planned | | |
 | macOS on Apple Silicon as the host | no (#2845) | no | deferred | | |
 | Persistent UEFI variables, and Secure Boot | no | no (#8430) | deferred | | |
 | Boot order for the firmware | no | no (#8192) | deferred | | |
@@ -222,14 +222,14 @@ The Kiln column has one of these values:
 | aarch64 guests | yes | yes | works | All tests with Linux guests on Apple Silicon, and the benchmarks on AWS Graviton3 | arm64 |
 | Scalable vectors (SVE) for aarch64 guests | with a custom template | yes | works | A guest continues with the contents of its vectors in another VM; a guest whose profile hides SVE, also after a restore and a restart | arm64 |
 | [vCPU hotplug](hotplug.md#vcpus) | no | yes | works | Linux receives vCPUs and releases them, also those of the boot; a reboot, a snapshot and a fork with a pending request; pauses during a change; a vCPU that the guest may not use does not run, and its start is an error; arbitrary register accesses | Intel, arm64 |
-| [Nested virtualization](nested-virtualization.md) | not supported | yes | works | Kiln runs a VM in a guest, which continues after a restore and in an incremental snapshot; without the setting, the guest has no such instructions. Only for x86-64 | Intel |
+| [Nested virtualization](nested-virtualization.md) | not supported | yes | works | Kiln runs a VM in a guest, which continues after a restore and in an incremental snapshot; without the setting, the guest has no such instructions. Only for x86-64 | Intel, AMD (nested) |
 | [UEFI firmware](firmware.md) | no | yes | works | An EFI program boots with EDK2 and with rust-hypervisor-firmware, reboots, and continues after a restore; a cloud image of Debian 13 with hotplug, a snapshot and a restore; arbitrary register accesses. Only for x86-64 | Intel |
 | Windows guests | no | yes | planned | The Hyper-V interface of KVM (`cpu.hyper_v`) works with minimal guests: the clock page, the interrupt controller, the timers and crash reports, also in a second VM. Windows itself has not been tested | Intel |
 | NUMA topology and pinning | no | yes | deferred | | |
 | 256 or more vCPUs | no | yes | deferred | | |
 | fw_cfg and SMBIOS | no | yes | deferred | | |
-| MSHV as the hypervisor | no | yes | cut proposed | | |
-| Nitro as the hypervisor | yes | no | cut proposed | | |
+| MSHV as the hypervisor | no | yes | not planned | | |
+| Nitro as the hypervisor | yes | no | not planned | | |
 
 ## Observability and debugging
 
@@ -249,9 +249,9 @@ The Kiln column has one of these values:
 | Feature | Firecracker | Cloud Hypervisor | Kiln | Test coverage | Verified on |
 |---|---|---|---|---|---|
 | Live upgrade of the VMM under a running VM | no | local migration, with shared memory | deferred | | |
-| VMs preserved across a host kernel update | no | no (#8852) | cut proposed | | |
+| VMs preserved across a host kernel update | no | no (#8852) | deferred | | |
 | Live migration with local disks | no | no (#8006) | deferred | | |
-| Live migration over RDMA | no | no (#7395) | cut proposed | | |
+| Live migration over RDMA | no | no (#7395) | not planned | | |
 | Live migration, precopy | announced | yes | works | a running guest with a disk, a paused guest, a disk with a temporary overlay, a pmem device, a guest that writes too fast, a refusing and a lost destination; a bridge that learns the new port of a silent guest; an arrival as a background VM; all SDKs, also over TLS; two hosts by hand ([0175](decisions/0175-live-migration-by-precopy.md)) | Intel |
 | Live migration, postcopy | announced | experimental | deferred | | |
 | Migration of VFIO device state | no | yes | deferred | | |

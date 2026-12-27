@@ -131,4 +131,12 @@ restores 1,458 VMs/s, and Cloud Hypervisor 487.
 - A Linux guest on x86-64 whose kernel lacks `CONFIG_PARAVIRT_TIME_ACCOUNTING` can crash after a
   pause of more than about 29 hours, or after the restore of a snapshot of that age. Restore old
   snapshots of such guests with `--clock continue`.
+- After a restore, a guest reads the new content of a file in a [shared
+  directory](https://github.com/konradasb/kiln/blob/main/docs/shared-directories.md) that the host
+  replaced after the snapshot, without the error `ESTALE`.
+- Kiln does not check that the guest memory and the pmem images fit into the physical address width
+  of the host processor. Linux guests fail to map a pmem image beyond it. The width is 39 bits (512
+  GiB) on some small Intel processors.
+- If the host truncates a pmem image or a snapshot that a running guest uses, a guest on x86-64 can
+  hang without an error of Kiln.
 - Kiln has had no external security review.

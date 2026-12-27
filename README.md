@@ -477,7 +477,7 @@ lists the tests behind each of Kiln's features.
 |---|:---:|:---:|:---:|
 | Live migration, precopy | ✓ | announced | ✓ |
 | Live upgrade of the VMM under a running VM | on&nbsp;request | — | local migration, with shared memory |
-| VMs preserved across a host kernel update | — | — | — |
+| VMs preserved across a host kernel update | on&nbsp;request | — | — |
 | Live migration with local disks | on&nbsp;request | — | — |
 | Live migration over RDMA | — | — | — |
 | Live migration, postcopy | on&nbsp;request | announced | experimental |

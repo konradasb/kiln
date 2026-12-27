@@ -98,7 +98,7 @@ enum Status<'a> {
     /// The feature waits for a condition outside the code.
     Written,
     /// The feature may never be built.
-    CutProposed,
+    NotPlanned,
 }
 
 /// Returns the README's tables for the content of `docs/FEATURES.md`, one for each topic.
@@ -193,7 +193,7 @@ impl<'a> Status<'a> {
             ("written", false) => Some(Self::Written),
             ("partial", true) => Some(Self::Partial),
             ("deferred", true) => Some(Self::Deferred),
-            ("cut proposed", true) => Some(Self::CutProposed),
+            ("not planned", true) => Some(Self::NotPlanned),
             _ => None,
         }
     }
@@ -207,7 +207,7 @@ impl<'a> Status<'a> {
             Self::Planned => "planned".to_owned(),
             Self::Deferred => "on&nbsp;request".to_owned(),
             Self::Written => "pending".to_owned(),
-            Self::CutProposed => "—".to_owned(),
+            Self::NotPlanned => "—".to_owned(),
         }
     }
 }
@@ -293,7 +293,7 @@ mod tests {
             ("planned", "planned"),
             ("deferred", "on&nbsp;request"),
             ("written, awaiting a repository", "pending"),
-            ("cut proposed", "—"),
+            ("not planned", "—"),
         ] {
             assert_eq!(Status::parse(status).unwrap().to_cell(), cell);
         }
