@@ -340,6 +340,31 @@ fn a_disconnect_cancels_the_snapshot() {
 }
 
 #[test]
+fn a_snapshot_can_follow_a_cancelled_one_at_once() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    let service = &mut service_with_vm();
+    let file = fs::File::create(directory.0.join("file")).unwrap();
+    let files = [file.as_fd(), file.as_fd()];
+    // The server finds the end of the first connection together with the requests on the second
+    // and the third one.
+    let mut waiting = UnixStream::connect(directory.socket()).unwrap();
+    server.serve(service);
+    let first = ask_for_snapshot(&directory.socket(), [0, 1], &files);
+    server.serve(service);
+    assert_eq!(service.saving, SavingState::Writing);
+    drop(first);
+    waiting.write_all(LIST.as_bytes()).unwrap();
+    let mut second = ask_for_snapshot(&directory.socket(), [0, 1], &files);
+    server.serve(service);
+    assert_eq!(service.saving, SavingState::Writing);
+    service.saving = SavingState::Done;
+    server.serve(service);
+    let answer = receive(&mut server, &mut second, 1);
+    assert!(answer.starts_with("HTTP/1.1 201 "), "{answer}");
+}
+
+#[test]
 fn a_snapshot_can_be_the_response() {
     let directory = Directory::new();
     let mut server = Server::bind(&directory.socket(), version()).unwrap();

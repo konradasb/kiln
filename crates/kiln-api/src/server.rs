@@ -75,12 +75,14 @@ impl Server {
 
     /// Handles all pending requests without blocking.
     pub fn serve(&mut self, service: &mut dyn VmService) {
-        self.connections.retain_mut(|connection| {
-            let answer = &mut |request: &_, line: Line<'_>| {
-                routes::answer(service, &self.version, request, line)
-            };
-            connection.advance(answer) == Liveness::Open
-        });
+        let mut index = 0;
+        while index < self.connections.len() {
+            if self.advance(index, service) == Liveness::Open {
+                index = index.saturating_add(1);
+            } else {
+                self.connections.remove(index);
+            }
+        }
         self.accept(service);
         // A snapshot may have completed during these requests.
         self.connections.retain_mut(|connection| {
@@ -106,18 +108,34 @@ impl Server {
         self.connections.iter().any(Connection::has_answer)
     }
 
+    /// Makes as much progress as possible on the connection with this index.
+    ///
+    /// A client can cancel a snapshot by closing its connection, and send the next request on
+    /// another one at once. The snapshot is therefore cancelled before each request.
+    fn advance(&mut self, index: usize, service: &mut dyn VmService) -> Liveness {
+        let (earlier, others) = self.connections.split_at_mut(index);
+        let Some((connection, later)) = others.split_first_mut() else {
+            return Liveness::Over;
+        };
+        connection.advance(&mut |request: &_, line: Line<'_>| {
+            for other in earlier.iter_mut().chain(&mut *later) {
+                other.cancel_abandoned_snapshot(service);
+            }
+            routes::answer(service, &self.version, request, line)
+        })
+    }
+
     /// Accepts new connections, up to the maximum number. The request of a client usually arrives
     /// with its connection, so it is answered before the next client is accepted.
     fn accept(&mut self, service: &mut dyn VmService) {
         while self.connections.len() < MAX_CONNECTIONS {
             let client = self.listener.accept();
             match client.and_then(|(stream, _)| Connection::new(stream)) {
-                Ok(mut connection) => {
-                    let answer = &mut |request: &_, line: Line<'_>| {
-                        routes::answer(service, &self.version, request, line)
-                    };
-                    if connection.advance(answer) == Liveness::Open {
-                        self.connections.push(connection);
+                Ok(connection) => {
+                    let index = self.connections.len();
+                    self.connections.push(connection);
+                    if self.advance(index, service) == Liveness::Over {
+                        self.connections.pop();
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return,

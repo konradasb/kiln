@@ -330,6 +330,13 @@ impl VmService for SimulatedService {
 
     /// Writes the name of each file into the file, and the names of the disks into a stream.
     fn save(&mut self, name: &str, target: SnapshotTarget) -> Result<(), Box<Problem>> {
+        if self.saving == SavingState::Writing {
+            let detail = "a snapshot of the VM is in progress";
+            return Err(Box::new(Problem::new(
+                ErrorCode::SnapshotInProgress,
+                detail,
+            )));
+        }
         self.act(name, Action::Pause)?;
         let mut files = match target {
             SnapshotTarget::Files(files) => files,

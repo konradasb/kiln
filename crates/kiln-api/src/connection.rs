@@ -173,10 +173,20 @@ impl Connection {
         if self.has_left() {
             service.cancel_snapshot(vm);
             awaited.span.fail();
+            // Requests that the client sent before it left are not executed.
+            self.persistence = Persistence::Close;
             return Liveness::Over;
         }
         self.awaited_snapshot = Some(awaited);
         Liveness::Open
+    }
+
+    /// Cancels the snapshot that the client waits for if the client has disconnected. The next
+    /// [`Self::advance`] then ends the connection.
+    pub(crate) fn cancel_abandoned_snapshot(&mut self, service: &mut dyn VmService) {
+        if self.awaits_snapshot() && self.has_left() {
+            self.answer_about_snapshot(service);
+        }
     }
 
     /// Returns whether the client waits for a snapshot.
