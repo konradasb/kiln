@@ -173,8 +173,16 @@ func TestADialWaitsForTheServer(t *testing.T) {
 func TestADialSaysWhyItFailed(t *testing.T) {
 	refuse := func(reason string) func(fakeGuest) {
 		return func(guest fakeGuest) {
-			guest.expect(messageRequest, connectRequest)
-			guest.say(messageRefused, `{"reason":"`+reason+`","message":"no"}`)
+			// The time limit of the dial can close the connection of the last attempt at any
+			// moment.
+			kind, request, err := readMessage(guest.conn)
+			if err != nil {
+				return
+			}
+			if kind != messageRequest || string(request) != connectRequest {
+				t.Errorf("got message %d %q", kind, request)
+			}
+			writeMessage(guest.conn, messageRefused, []byte(`{"reason":"`+reason+`","message":"no"}`))
 		}
 	}
 	silent := func(guest fakeGuest) { guest.receiveInput() }
