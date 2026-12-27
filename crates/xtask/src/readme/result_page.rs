@@ -140,8 +140,6 @@ fn introduction(host: &Host, results: &HostResults) -> String {
          - Clock rate: {clock}\n\
          - Host kernel: Linux {}\n\
          - VMMs: {}\n\
-         - Builds of Kiln: several during the development of 1.0.0. The samples of all VMMs for a \
-         metric are from one series.\n\
          - Raw data: [`{raw}`]({raw})\n",
         host.instance,
         host.processor,

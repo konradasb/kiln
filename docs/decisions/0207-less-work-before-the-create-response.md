@@ -37,6 +37,9 @@ blocks of 10, medians with 95% intervals):
 | Cloud Hypervisor 55.0 | 0.195 ms (0.193 to 0.196) | 4.151 ms (4.146 to 4.154) |
 | Firecracker 1.19.0 | 0.339 ms (0.336 to 0.341) | 4.022 ms (4.006 to 4.034) |
 
+The published series of 1.0.0 interleaves the VMMs run by run. There, Cloud Hypervisor is ahead on
+Graviton3: `create` takes 0.184 ms, against 0.208 ms with Kiln.
+
 **Rejected: a rehearsal.** An idle process could process a sample request, so that the code for the
 real one is in the caches of the CPU. In an experiment on Graviton3 before these changes, with a
 separate script instead of `kiln-bench`, `create` then took 0.152 ms instead of 0.182 ms. After the

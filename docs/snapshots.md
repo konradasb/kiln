@@ -8,7 +8,7 @@ $ kiln snapshot create web /snapshots/web
 $ kiln snapshot restore --name web2 --set disks.disk0.temporary_overlay=/var/tmp /snapshots/web
 ```
 
-On an AWS `m7i.metal-24xl` server (Intel Xeon Platinum 8488C), a 512 MiB guest runs again 1.6 ms
+On an AWS `m7i.metal-24xl` server (Intel Xeon Platinum 8488C), a 512 MiB guest runs again 1.5 ms
 after the start of a restore, and answers a request over vsock after 3.7 ms (medians of 30 runs,
 [benchmarks](BENCHMARKS.md)).
 

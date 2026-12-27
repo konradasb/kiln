@@ -22,14 +22,14 @@ The current throughput is:
 
 | Guest I/O, medians of 30 runs | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
 |---|---:|---:|---:|
-| 4 KiB random read, queue depth 1 | **127,451 IOPS** | 74,031 IOPS | 55,325 IOPS |
-| 4 KiB random write, queue depth 1 | **120,627 IOPS** | 70,017 IOPS | 53,706 IOPS |
-| 4 KiB random read, queue depth 32 | **461,472 IOPS** | 302,593 IOPS | 178,447 IOPS |
-| 4 KiB random write, queue depth 32 | **417,658 IOPS** | 277,729 IOPS | 184,145 IOPS |
+| 4 KiB random read, queue depth 1 | **126,638 IOPS** | 76,352 IOPS | 55,025 IOPS |
+| 4 KiB random write, queue depth 1 | **120,375 IOPS** | 71,668 IOPS | 53,834 IOPS |
+| 4 KiB random read, queue depth 32 | **460,433 IOPS** | 306,507 IOPS | 179,161 IOPS |
+| 4 KiB random write, queue depth 32 | **415,931 IOPS** | 276,740 IOPS | 183,630 IOPS |
 
-(Kiln 1.0.0-dev, AWS `m7i.metal-24xl` with an Intel Xeon Platinum 8488C, 1 vCPU, one queue, `fio` with
-direct I/O in the guest, disk images on a tmpfs: [results](../../docs/benchmarks/aws-intel.md).) Such
-a disk measures the cost of the VMM, not the speed of a drive.
+(Kiln 1.0.0, AWS `m7i.metal-24xl` with an Intel Xeon Platinum 8488C, 1 vCPU, one queue, `fio` with
+direct I/O in the guest, disk images on a tmpfs: [results](../../docs/benchmarks/aws-intel.md).)
+Such a disk measures the cost of the VMM, not the speed of a drive.
 
 ## Background: disk I/O on Linux
 
@@ -127,11 +127,12 @@ its completion. The disk can be larger than the base. Kiln then answers a read b
 base itself, with zeros: at most 4 MiB in one turn, so that a guest cannot delay its other devices.
 [`kiln-overlay`](../kiln-overlay/README.md) describes the format.
 
-**Images in other formats.** The base can be a qcow2, VHD, VHDX or VMDK image, whose sectors are at arbitrary positions
-in one or more files. [`kiln-image-formats`](../kiln-image-formats/README.md) reads the tables of the
-image at the start. Before each read of the base, the task looks up the position in memory, and
-submits the same request as for a raw image. The task itself decompresses compressed clusters, at
-most 4 MiB in one turn, so such a disk has its own worker thread. Raw disks skip all of this.
+**Images in other formats.** The base can be a qcow2, VHD, VHDX or VMDK image, whose sectors are at
+arbitrary positions in one or more files. [`kiln-image-formats`](../kiln-image-formats/README.md)
+reads the tables of the image at the start. Before each read of the base, the task looks up the
+position in memory, and submits the same request as for a raw image. The task itself decompresses
+compressed clusters, at most 4 MiB in one turn, so such a disk has its own worker thread. Raw disks
+skip all of this.
 
 **Discard and write-zeroes.** A guest reports sectors without useful content, and Kiln punches a
 hole in the file, which frees the storage. On an overlay, the hole of a write-zeroes request hides

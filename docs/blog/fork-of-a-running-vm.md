@@ -303,8 +303,8 @@ Everything above was measured on a small machine, an Intel Pentium J5040 with 4 
 8488C, Linux 6.12, guests with 512 MiB, medians of 30 runs):
 
 - The first child runs 3.2 ms after the start of the command `kiln fork`, including the command.
-- The last of ten children runs after 23.3 ms.
-- A paused child runs 0.41 ms after the request to resume it.
+- The last of ten children runs after 20.9 ms.
+- A paused child runs 0.42 ms after the request to resume it.
 - An idle child costs 2.7 MiB of host memory.
 
 The [results](../benchmarks/aws-intel.md) list every metric with its interval, also those in which

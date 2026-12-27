@@ -8,19 +8,22 @@ for Kiln to beat both on every metric. It does not yet:
   time during a snapshot or a migration, and its VMs need the least memory. Only Kiln can fork a
   running VM.
 - **Kiln starts 1,000 VMs in a quarter of a second on Intel.** It restores them from one snapshot,
-  100 at a time, at 4,133 VMs/s. Firecracker reaches 1,458 VMs/s and Cloud Hypervisor 487 VMs/s.
+  100 at a time, at 4,130 VMs/s. Firecracker reaches 1,462 VMs/s and Cloud Hypervisor 490 VMs/s.
   Each VM of Kiln needs 2.7 MiB of host memory, against 10.6 and 7.0 MiB. AMD and Graviton3 have not
   been measured yet.
-- **Kiln has the fastest disks on all hosts,** except for sequential reads on Graviton3, where it is
-  level with Cloud Hypervisor.
+- **Kiln has the fastest disks on all hosts,** except for sequential reads on Graviton3, where Cloud
+  Hypervisor is ahead (14,528 against 14,067 MiB/s).
 - **Kiln has the fastest shared directories on Intel and AMD.** On Graviton3, there is no result of
   another VMM for shared directories, because `virtiofsd` has no release for aarch64.
-- **Kiln is level with Firecracker on Intel and AMD** in the `create` call, incremental snapshots
-  and TCP throughput from guest to host. On Intel, both are also level in the `pause` call. On AMD,
-  both are level in TCP throughput from host to guest. On Graviton3, both are level in concurrent
-  launch.
-- **Firecracker is ahead on Graviton3** in the `pause` call (0.114 against 0.131 ms).
-- **Cloud Hypervisor has the fastest `create` call on all hosts** (0.47 against 0.56 ms on Intel).
+- **Kiln is level with Firecracker** in incremental snapshots on all hosts, in the `pause` call on
+  Intel, and in concurrent launch on Graviton3.
+- **Firecracker is ahead in some network metrics on Intel and AMD.** Without vhost-net, it has more
+  TCP throughput from guest to host (42.3 against 41.1 Gbit/s on Intel, 71.9 against 69.4 Gbit/s on
+  AMD), and on AMD also from host to guest (98.0 against 96.8 Gbit/s). With vhost-net, Kiln has the
+  highest throughput on all hosts, but on Intel, a request and its response take 27.3 µs, against
+  24.9 µs with Firecracker.
+- **Cloud Hypervisor has the fastest `create` call on AMD and Graviton3** (0.38 against 0.46 ms on
+  AMD). On Intel, it is level with Kiln.
 
 `cargo xtask bench` runs these benchmarks and generated every number below. The samples are in
 [`benchmarks/`](benchmarks/).
@@ -97,60 +100,60 @@ results for shared directories and nested virtualization.
 
 | | Intel, `m7i.metal-24xl` | AMD, `c8a.metal-24xl` | Graviton3, `c7g.metal` |
 |---|---:|---:|---:|
-| Cold boot | **1.13× better** | **1.04× better** | **1.02× better** |
-| VMM startup | **3.7× better** | **2.8× better** | **1.99× better** |
-| Memory overhead per VM | **4.0× better** | **4.3× better** | **3.5× better** |
+| Cold boot | **1.13× better** | **1.03× better** | **1.02× better** |
+| VMM startup | **4.0× better** | **2.7× better** | **2.0× better** |
+| Memory overhead per VM | **3.6× better** | **3.6× better** | **3.5× better** |
 | Density: idle 128 MiB guests in 1 GiB | **1.07× better** | **1.07× better** | **1.06× better** |
 | Concurrent launch: 16 guests of 128 MiB | **1.06× better** | **1.01× better** | level |
-| API: create | 1.18× worse | 1.28× worse | 1.39× worse |
-| API: boot | **10× better** | **7.2× better** | **6.0× better** |
-| API: create and boot | **6.9× better** | **5.1× better** | **4.8× better** |
-| API: pause | level | **1.15× better** | 1.15× worse |
-| API: resume | **2.7× better** | **2.6× better** | **1.96× better** |
-| API: VMM start to guest started | **3.2× better** | **2.9× better** | **2.4× better** |
-| API: snapshot, 512 MiB | **1.53× better** | **1.23× better** | **1.70× better** |
-| Snapshot create, 512 MiB | **3.6× better** | **2.9× better** | **4.2× better** |
-| Restore to running, 512 MiB | **1.72× better** | **1.69× better** | **1.15× better** |
-| Restore to answering on vsock, 512 MiB | **1.43× better** | **1.61× better** | **1.22× better** |
-| VMM start to restored guest answering, 512 MiB | **1.22× better** | **1.28× better** | **1.04× better** |
-| Guest pause for a snapshot, 512 MiB | **41× better** | **46× better** | **44× better** |
-| Live migration, 512 MiB | **1.70× better** | **1.60× better** | **1.45× better** |
-| Guest pause for a live migration, 512 MiB | **2.2× better** | **2.3× better** | **2.2× better** |
-| Live migration, guest writing 64 MiB repeatedly | **1.44× better** | **1.35× better** | **1.20× better** |
-| Guest pause for a live migration, guest writing 64 MiB repeatedly | **1.27× better** | **5.2× better** | **1.91× better** |
-| Incremental snapshot create, 512 MiB | level | level | **1.23× better** |
-| Memory for each of 10 guests restored from one snapshot | **2.5× better** | **2.5× better** | **1.58× better** |
-| Network: TCP, guest to host | level | level | **1.07× better** |
-| Network: TCP, host to guest, zero-copy sender | **1.08× better** | level | **1.08× better** |
-| Network: TCP request and response | **1.35× better** | **1.46× better** | **1.43× better** |
-| Network with vhost-net: TCP, guest to host | **1.14× better** | **1.31× better** | **1.34× better** |
+| API: create | level | 1.23× worse | 1.13× worse |
+| API: boot | **12× better** | **7.6× better** | **6.2× better** |
+| API: create and boot | **8.3× better** | **5.4× better** | **5.3× better** |
+| API: pause | level | **1.16× better** | **1.30× better** |
+| API: resume | **2.5× better** | **3.0× better** | **2.6× better** |
+| API: VMM start to guest started | **3.6× better** | **2.9× better** | **2.5× better** |
+| API: snapshot, 512 MiB | **2.9× better** | **1.20× better** | **1.71× better** |
+| Snapshot create, 512 MiB | **6.8× better** | **2.9× better** | **4.2× better** |
+| Restore to running, 512 MiB | **1.70× better** | **1.91× better** | **1.19× better** |
+| Restore to answering on vsock, 512 MiB | **1.44× better** | **1.68× better** | **1.24× better** |
+| VMM start to restored guest answering, 512 MiB | **1.06× better** | **1.30× better** | **1.06× better** |
+| Guest pause for a snapshot, 512 MiB | **38× better** | **26× better** | **32× better** |
+| Live migration, 512 MiB | **1.71× better** | **1.65× better** | **1.52× better** |
+| Guest pause for a live migration, 512 MiB | **2.5× better** | **2.6× better** | **2.5× better** |
+| Live migration, guest writing 64 MiB repeatedly | **1.45× better** | **1.35× better** | **1.25× better** |
+| Guest pause for a live migration, guest writing 64 MiB repeatedly | **1.29× better** | **5.5× better** | **2.1× better** |
+| Incremental snapshot create, 512 MiB | level | level | level |
+| Memory for each of 10 guests restored from one snapshot | **2.4× better** | **2.5× better** | **1.61× better** |
+| Network: TCP, guest to host | 1.03× worse | 1.04× worse | **1.04× better** |
+| Network: TCP, host to guest, zero-copy sender | **1.08× better** | 1.01× worse | **1.07× better** |
+| Network: TCP request and response | **1.31× better** | **1.42× better** | **1.41× better** |
+| Network with vhost-net: TCP, guest to host | **1.13× better** | **1.31× better** | **1.34× better** |
 | Network with vhost-net: TCP, host to guest, zero-copy sender | **1.10× better** | **1.15× better** | **1.28× better** |
-| Network with vhost-net: TCP request and response | level | **1.25× better** | **1.21× better** |
-| Block: 4k random read, QD1 | **1.72× better** | **1.57× better** | **1.38× better** |
-| Block: 4k random write, QD1 | **1.72× better** | **1.56× better** | **1.38× better** |
-| Block: 4k random read, QD32 | **1.53× better** | **1.08× better** | **1.14× better** |
-| Block: 4k random write, QD32 | **1.50× better** | **1.07× better** | **1.06× better** |
-| Block: 1M sequential read | **1.69× better** | **1.34× better** | level |
-| Block: 1M sequential write | **1.50× better** | **2.2× better** | **1.25× better** |
-| Shared directory: 4k random read, QD1 | **1.93× better** | **1.90× better** | – |
-| Shared directory: 4k random write, QD1 | **1.92× better** | **1.91× better** | – |
-| Shared directory: 4k random read, QD32 | **1.83× better** | **2.3× better** | – |
-| Shared directory: 4k random write, QD32 | **1.72× better** | **2.5× better** | – |
-| Shared directory: 1M sequential read | **1.14× better** | **1.51× better** | – |
+| Network with vhost-net: TCP request and response | 1.10× worse | **1.25× better** | **1.20× better** |
+| Block: 4k random read, QD1 | **1.66× better** | **1.57× better** | **1.36× better** |
+| Block: 4k random write, QD1 | **1.68× better** | **1.55× better** | **1.36× better** |
+| Block: 4k random read, QD32 | **1.50× better** | **1.08× better** | **1.14× better** |
+| Block: 4k random write, QD32 | **1.50× better** | **1.09× better** | **1.06× better** |
+| Block: 1M sequential read | **1.69× better** | **1.35× better** | 1.03× worse |
+| Block: 1M sequential write | **1.57× better** | **2.3× better** | **1.21× better** |
+| Shared directory: 4k random read, QD1 | **1.87× better** | **1.88× better** | – |
+| Shared directory: 4k random write, QD1 | **1.86× better** | **1.90× better** | – |
+| Shared directory: 4k random read, QD32 | **1.86× better** | **2.3× better** | – |
+| Shared directory: 4k random write, QD32 | **1.72× better** | **2.4× better** | – |
+| Shared directory: 1M sequential read | **1.14× better** | **1.52× better** | – |
 | Shared directory: 1M sequential write | **4.8× better** | **5.0× better** | – |
-| API: snapshot, 4 GiB | **7.2× better** | **6.2× better** | **7.1× better** |
+| API: snapshot, 4 GiB | **7.2× better** | **5.9× better** | **7.1× better** |
 | Snapshot create, 4 GiB | **22× better** | **23× better** | **23× better** |
-| Restore to running, 4 GiB | **1.79× better** | **1.51× better** | **1.10× better** |
-| Restore to answering on vsock, 4 GiB | **1.58× better** | **1.51× better** | **1.21× better** |
-| VMM start to restored guest answering, 4 GiB | **1.24× better** | **1.27× better** | **1.05× better** |
+| Restore to running, 4 GiB | **1.78× better** | **1.58× better** | **1.16× better** |
+| Restore to answering on vsock, 4 GiB | **1.48× better** | **1.52× better** | **1.24× better** |
+| VMM start to restored guest answering, 4 GiB | **1.05× better** | **1.27× better** | **1.06× better** |
 | 1,000 guests from one snapshot, 100 at a time | **2.8× better** | – | – |
-| VMM start to restored guest answering, 100 at a time: median | **2.0× better** | – | – |
-| VMM start to restored guest answering, 100 at a time: p99 | **4.5× better** | – | – |
+| VMM start to restored guest answering, 100 at a time: median | **1.98× better** | – | – |
+| VMM start to restored guest answering, 100 at a time: p99 | **4.4× better** | – | – |
 | Memory of the host for each of 1,000 guests from one snapshot | **2.6× better** | – | – |
-| 50 restored clones of an idle 1 GiB guest: total RSS | **1.74× better** | **1.70× better** | **1.43× better** |
-| 50 restored clones of an idle 1 GiB guest: total PSS | **3.3× better** | **3.3× better** | **1.85× better** |
-| 50 restored clones of an idle 1 GiB guest: private memory per clone | **3.6× better** | **3.6× better** | **1.93× better** |
-| 50 restored clones of an idle 1 GiB guest: total host memory | **2.4× better** | **2.5× better** | **1.57× better** |
+| 50 restored clones of an idle 1 GiB guest: total RSS | **1.72× better** | **1.67× better** | **1.39× better** |
+| 50 restored clones of an idle 1 GiB guest: total PSS | **3.2× better** | **3.2× better** | **1.82× better** |
+| 50 restored clones of an idle 1 GiB guest: private memory per clone | **3.5× better** | **3.5× better** | **1.91× better** |
+| 50 restored clones of an idle 1 GiB guest: total host memory | **2.4× better** | **2.5× better** | **1.56× better** |
 
 <!-- End of the generated host comparison -->
 
@@ -167,13 +170,14 @@ results for shared directories and nested virtualization.
 - **Snapshots and writeback throttling.** Linux throttles buffered writes to an SSD by default
   (`wbt_lat_usec`), and background writes most. In the first series, Kiln started the write-back of
   the memory file early, as background writes. Since then, the sync writes the whole file ([decision
-  0181](decisions/0181-write-back-of-snapshot-memory-by-the-sync.md)), and a full snapshot takes
-  less time: 133 instead of 151 ms on Intel, 113 instead of 138 ms on AMD and 102 instead of 131 ms
-  on Graviton3 for a guest of 512 MiB, and 219 instead of 246 ms, 181 instead of 218 ms and 195
-  instead of 232 ms for one of 4 GiB. The throttling still affects all three VMMs, because the hosts
-  have the default settings.
+  0181](decisions/0181-write-back-of-snapshot-memory-by-the-sync.md)). A full snapshot of a guest
+  with 512 MiB took 151 ms on Intel, 138 ms on AMD and 131 ms on Graviton3 in the first series, and
+  133, 113 and 102 ms in the second. For a guest with 4 GiB, it took 246, 218 and 232 ms in the
+  first series, and 219, 181 and 195 ms in the second. The third series, which the tables show, is
+  close to the second, except on Intel with 512 MiB (71 ms). The cause of this difference is not
+  known. The throttling still affects all three VMMs, because the hosts have the default settings.
 - **Restore.** Part of the lead comes from the working set, which Kiln records and the other VMMs do
-  not. In the previous series, a 512 MiB guest took longer to answer than one of 4 GiB, and on
+  not. In the first series, a 512 MiB guest took longer to answer than one of 4 GiB, and on
   Graviton3 longer than with Firecracker. Its snapshot contained pending work of the guest kernel.
   The guest is now idle before the snapshot, and both sizes take equally long.
 - **Live migration.** The guest has used 200 of its 512 MiB, and moves between two processes on one
@@ -181,26 +185,28 @@ results for shared directories and nested virtualization.
   Kiln creates the VM at the destination before it pauses the guest ([decision
   0179](decisions/0179-vm-creation-before-the-migration-pause.md)).
 - **`create`.** Kiln creates the VM in this call, and the other VMMs in `boot`. The two calls
-  together take 1.6 ms with Kiln, 12.2 ms with Firecracker and 11.0 ms with Cloud Hypervisor on
-  Intel, and 1.4, 7.3 and 7.4 ms on AMD.
+  together take 1.4 ms with Kiln, 12.1 ms with Firecracker and 11.4 ms with Cloud Hypervisor on
+  Intel, 1.4, 7.4 and 7.4 ms on AMD, and 1.0, 5.3 and 5.3 ms on Graviton3.
 - **VMM start to a restored guest on Graviton3.** The samples of Kiln form two groups. For a guest
-  of 4 GiB, 28 runs took 4.3 to 4.5 ms, and 2 took 4.9 ms, against 4.7 ms with Firecracker. In the
-  previous series, 19 of 30 runs were in the slower group. Its cause is not known yet.
+  of 4 GiB, 26 runs took 4.3 to 4.5 ms, and 4 took 4.7 to 5.0 ms, against a median of 4.6 ms with
+  Firecracker. In the first series, 19 of 30 runs were in the slower group. Its cause is not known
+  yet.
 - **Incremental snapshots on Graviton3.** Kiln took 37.9 ms in the first series, against 20.0 ms
-  with Firecracker, and takes 19.8 ms now, against 24.4 ms. The changes are the same as on Intel, see
-  below.
+  with Firecracker, and takes 20.2 ms now, against 23.7 ms, with overlapping intervals. The changes
+  are the same as on Intel, see below.
 - **Cold boot on AMD.** Kiln took 68.7 ms in the first series, 3% longer than Firecracker, and takes
-  63.8 ms in the second, against 66.1 ms. A change between the two series avoids exits to the VMM
-  during the boot of Linux ([decision 0169](decisions/0169-fewer-exits-during-a-linux-boot.md)).
+  64.3 ms now, against 66.5 ms. A change after the first series avoids exits to the VMM during the
+  boot of Linux ([decision 0169](decisions/0169-fewer-exits-during-a-linux-boot.md)).
 - **Network request latency.** Kiln polls the queues of a network for a short time after a request
   ([decision 0165](decisions/0165-queue-polling-for-networks.md)). Before this change, a request and
-  its response took 29.7 µs on Intel, and now take 18.5 µs, against 24.9 µs with Firecracker.
-- **Incremental snapshots on Intel.** Kiln took 32.5 ms in the first series and takes 25.8 ms in the
-  second. Since a change between the two series, Kiln syncs the files concurrently and writes nearby
-  changed pages with one disk request (decisions
+  its response took 29.7 µs on Intel, and now take 19.0 µs, against 25.0 µs with Firecracker.
+- **Incremental snapshots on Intel.** Kiln took 32.5 ms in the first series, 25.8 ms in the second
+  and 20.7 ms in the third. Since a change after the first series, Kiln syncs the files concurrently
+  and writes nearby changed pages with one disk request (decisions
   [0164](decisions/0164-concurrent-syncs-of-a-snapshot.md) and
   [0173](decisions/0173-incremental-snapshots-on-cloud-volumes.md)).
-- **Memory overhead on Intel.** It rose from 1.11 to 1.21 MiB between the two series, because more
-  pages of the program stay mapped. VMs on one host share these pages, and the number of idle guests
-  per GiB rose from 13.4 to 14.5. One cause of the latter is that Kiln leaves the holes of a sparse
-  kernel image unallocated ([decision 0151](decisions/0151-holes-of-kernel-images.md)).
+- **Memory overhead on Intel.** It rose from 1.11 to 1.21 MiB between the first two series, because
+  more pages of the program stay mapped, and is 1.33 MiB in the third. VMs on one host share these
+  pages, and the number of idle guests per GiB rose from 13.4 to 14.5. One cause of the latter is
+  that Kiln leaves the holes of a sparse kernel image unallocated ([decision
+  0151](decisions/0151-holes-of-kernel-images.md)).

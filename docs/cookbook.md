@@ -281,7 +281,7 @@ different customers, use [snapshots](#run-ci-jobs-in-fresh-vms).
 ## Keep clones ready
 
 If a job must start faster than a fork allows, create paused clones in advance. A paused clone runs
-0.41 ms after the request to resume it ([same
+0.42 ms after the request to resume it ([same
 conditions](benchmarks/aws-intel.md#live-fork-512-mib)):
 
 ```bash
@@ -429,8 +429,8 @@ NAME  STATE  VCPUS  MEMORY  PROCESS
   memory](threat-model.md#a-family-of-forks-is-one-tenant)).
 - **New toolchain.** Create a new snapshot in a new directory, and switch the script to it. Running
   jobs keep using the old one, even if you delete it immediately.
-- **From a program**, use an SDK. The [CI runner](../examples/ci-runner/README.md) in Go runs the jobs
-  of a pipeline in forks of a prepared VM.
+- **From a program**, use an SDK. The [CI runner](../examples/ci-runner/README.md) in Go runs the
+  jobs of a pipeline in forks of a prepared VM.
 
 ## Build a guest image
 

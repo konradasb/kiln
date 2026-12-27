@@ -103,9 +103,9 @@ VMs created by `kiln run --detach` do not start again after a reboot of the host
 
 ## Capacity
 
-**Memory.** Kiln itself needs 1.1 to 1.3 MiB per VM, depending on the processor
-([benchmarks](BENCHMARKS.md)). The guest can use all of its memory. Plan for the full size of each
-guest, unless you control the guests and accept that the host may run out of memory.
+**Memory.** Kiln itself needs 1.3 MiB per idle VM ([benchmarks](BENCHMARKS.md)). The guest can use
+all of its memory. Plan for the full size of each guest, unless you control the guests and accept
+that the host may run out of memory.
 
 A control group also accounts for the kernel's memory for the VM, such as page tables, and for the
 page cache of its disks. Set `memory.max` to the size of the guest plus 64 MiB. In a test, guests of

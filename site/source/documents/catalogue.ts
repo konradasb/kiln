@@ -206,7 +206,7 @@ export const POSTS: readonly Post[] = [
     label: "fork() of a running VM",
     summary:
       "KVM refuses the VM, the guest loses its extended page tables, and the second fork is 20 times slower. A trace of a fork, with two C programs to try.",
-    date: "2026-12-27",
+    date: "2026-12-28",
     drawing: "fork",
   },
 ];

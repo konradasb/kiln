@@ -29,7 +29,7 @@ pub(crate) struct Host {
 
 /// The version of the measured builds of Kiln, unless it was a release. A build between two
 /// releases reports the version of the last one.
-pub(crate) const DEVELOPMENT_VERSION: Option<&str> = Some("1.0.0-dev");
+pub(crate) const DEVELOPMENT_VERSION: Option<&str> = None;
 
 /// The host of the chart and of the first table in the README.
 pub(crate) const HEADLINE_HOST: &Host = &HOSTS[0];
@@ -40,21 +40,21 @@ pub(crate) const HOSTS: [Host; 3] = [
         name: "Intel",
         instance: "m7i.metal-24xl",
         processor: "Intel Xeon Platinum 8488C",
-        series: "docs/benchmarks/2026-12-26-aws-intel.json",
+        series: "docs/benchmarks/2026-12-27-aws-intel.json",
         page: "docs/benchmarks/aws-intel.md",
     },
     Host {
         name: "AMD",
         instance: "c8a.metal-24xl",
         processor: "AMD EPYC 9R45",
-        series: "docs/benchmarks/2026-12-26-aws-amd.json",
+        series: "docs/benchmarks/2026-12-27-aws-amd.json",
         page: "docs/benchmarks/aws-amd.md",
     },
     Host {
         name: "Graviton3",
         instance: "c7g.metal",
         processor: "AWS Graviton3 (Arm Neoverse V1)",
-        series: "docs/benchmarks/2026-12-26-aws-arm.json",
+        series: "docs/benchmarks/2026-12-27-aws-arm.json",
         page: "docs/benchmarks/aws-arm.md",
     },
 ];

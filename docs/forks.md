@@ -10,11 +10,11 @@ $ kiln fork --count 10 web
 
 This creates the background VMs `web-1` to `web-10`. `--name` sets other names. On an AWS
 `m7i.metal-24xl` server (Intel Xeon Platinum 8488C), one child of a 512 MiB guest runs 3.2 ms after
-the start of the command, and ten children run after 23.3 ms (medians of 30 runs,
+the start of the command, and ten children run after 20.9 ms (medians of 30 runs,
 [benchmarks](BENCHMARKS.md)).
 
 To start a clone faster, create it in advance with `--paused`. `kiln resume` then starts it. On the
-same server, a paused clone runs 0.41 ms after the API request, and a new one after 2.5 ms
+same server, a paused clone runs 0.42 ms after the API request, and a new one after 2.5 ms
 ([results](benchmarks/aws-intel.md#live-fork-512-mib)).
 
 Fork a VM that has done its slow work, such as starting an interpreter or filling a cache, so that

@@ -15,13 +15,13 @@ over a tap device between the guest and its host:
 
 | | Kiln | Firecracker 1.19, with PCI | Cloud Hypervisor 55 |
 |---|---:|---:|---:|
-| TCP, guest to host | 41.9 Gbit/s | 42.4 Gbit/s | 27.5 Gbit/s |
-| TCP, host to guest | 57.9 Gbit/s | 53.6 Gbit/s | 39.3 Gbit/s |
-| TCP request and response | 18.5 µs | 24.9 µs | 36.9 µs |
+| TCP, guest to host | 41.1 Gbit/s | 42.3 Gbit/s | 27.5 Gbit/s |
+| TCP, host to guest | 57.8 Gbit/s | 53.3 Gbit/s | 39.3 Gbit/s |
+| TCP request and response | 19.0 µs | 25.0 µs | 35.3 µs |
 
-Kiln answers a request 26% sooner than Firecracker and receives 8% faster. Both are level on
-throughput from the guest to the host. [BENCHMARKS.md](../../docs/BENCHMARKS.md) has the confidence
-intervals, the host and the method.
+Kiln answers a request 24% sooner than Firecracker and receives 8% faster. Firecracker sends 3%
+faster than Kiln without vhost-net. With vhost-net, Kiln sends 47.9 Gbit/s.
+[BENCHMARKS.md](../../docs/BENCHMARKS.md) has the confidence intervals, the host and the method.
 
 ## Background: tap devices and offloads
 

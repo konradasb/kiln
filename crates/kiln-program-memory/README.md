@@ -67,8 +67,9 @@ a VM process also stops growing with each new feature.
 ## Compared with Firecracker and Cloud Hypervisor
 
 Firecracker 1.19.0 and Cloud Hypervisor 55.0 do not release their program code. The total memory
-overhead of an idle VM is 1.24 MiB for Kiln, 4.83 MiB for Firecracker and 9.94 MiB for Cloud
-Hypervisor ([benchmarks](../../docs/BENCHMARKS.md)). Program code is only a part of the difference.
+overhead of an idle VM is 1.33 MiB for Kiln, 4.82 MiB for Firecracker and 9.92 MiB for Cloud
+Hypervisor on an Intel server ([benchmarks](../../docs/BENCHMARKS.md)). Program code is only a part
+of the difference.
 
 ## Code map
 

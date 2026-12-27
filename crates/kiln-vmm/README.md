@@ -15,13 +15,13 @@ This crate owns that order of events. Its medians, compared with those of the ot
 
 | Operation | Kiln | Firecracker | Cloud Hypervisor |
 |---|---:|---:|---:|
-| VMM start until the guest starts | **4.2 ms** | 13.6 ms | 19.3 ms |
-| Restore until the guest runs | **1.6 ms** | 2.7 ms | 4.8 ms |
-| Pause of the guest during a snapshot | **5.4 ms** | 463.1 ms | 220.5 ms |
-| Memory overhead of the VMM | **1.2 MiB** | 4.8 MiB | 9.9 MiB |
+| VMM start until the guest starts | **4.2 ms** | 15.2 ms | 19.3 ms |
+| Restore until the guest runs | **1.5 ms** | 2.6 ms | 4.6 ms |
+| Pause of the guest during a snapshot | **5.9 ms** | 461.1 ms | 219.9 ms |
+| Memory overhead of the VMM | **1.3 MiB** | 4.8 MiB | 9.9 MiB |
 
 (30 runs of each VMM, interleaved, with a guest of 512 MiB on an AWS `m7i.metal-24xl` server with an
-Intel Xeon Platinum 8488C: [results](../../docs/benchmarks/aws-intel.md). Kiln 1.0.0-dev,
+Intel Xeon Platinum 8488C: [results](../../docs/benchmarks/aws-intel.md). Kiln 1.0.0,
 Firecracker 1.19.0 and Cloud Hypervisor 55.0.)
 
 ## Background

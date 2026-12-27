@@ -104,12 +104,18 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
     {
       id: "benchmarks",
       question: "How fair are the benchmarks?",
-      answer: html`<p>They ran on bare-metal servers of AWS, with the same guest for each VMM and ${RUNS} interleaved runs. A VMM counts as ahead only if the 95% intervals do not overlap. Cloud Hypervisor has the fastest <code>create</code> call on all hosts, and Firecracker is ahead in the <code>pause</code> call on Graviton3. The repository has all samples, and <code>cargo xtask bench</code> repeats the measurements.</p><p><a href="docs/benchmarks/#method">Method</a>, <a href="docs/benchmarks/">all results</a></p>`,
+      answer: html`<p>They ran on bare-metal servers of AWS, with the same guest for each VMM and ${RUNS} interleaved runs. A VMM counts as ahead only if the 95% intervals do not overlap. Kiln is not ahead everywhere: Cloud Hypervisor has the fastest <code>create</code> call on AMD and Graviton3, and without vhost-net, Firecracker has more TCP throughput on Intel and AMD. The repository has all samples, and <code>cargo xtask bench</code> repeats the measurements.</p><p><a href="docs/benchmarks/#method">Method</a>, <a href="docs/benchmarks/">all results</a></p>`,
       evidence: [
         ["docs/BENCHMARKS.md", `Each VMM gets ${RUNS} runs, interleaved`],
         ["docs/BENCHMARKS.md", "The best result is bold only if the intervals do not overlap."],
-        ["docs/BENCHMARKS.md", "**Cloud Hypervisor has the fastest `create` call on all hosts**"],
-        ["docs/BENCHMARKS.md", "**Firecracker is ahead on Graviton3** in the `pause` call"],
+        [
+          "docs/BENCHMARKS.md",
+          "**Cloud Hypervisor has the fastest `create` call on AMD and Graviton3**",
+        ],
+        [
+          "docs/BENCHMARKS.md",
+          "**Firecracker is ahead in some network metrics on Intel and AMD.**",
+        ],
       ],
     },
     {

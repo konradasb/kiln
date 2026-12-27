@@ -159,11 +159,11 @@ interleaved runs ([results](../../docs/benchmarks/aws-intel.md)):
 
 | | Kiln | Firecracker 1.19 | Cloud Hypervisor 55 |
 |---|---:|---:|---:|
-| Restore to running guest | **2.12 ms** | 2.68 ms | 4.76 ms |
-| Restore to guest answering on vsock | **5.45 ms** | 9.76 ms | 12.60 ms |
-| Host memory per guest, 10 guests from one snapshot | **2.60 MiB** | 6.39 MiB | 6.93 MiB |
+| Restore to running guest | **1.54 ms** | 2.63 ms | 4.61 ms |
+| Restore to guest answering on vsock | **3.70 ms** | 5.33 ms | 6.90 ms |
+| Host memory per guest, 10 guests from one snapshot | **2.66 MiB** | 6.39 MiB | 6.95 MiB |
 
-With a 4 GiB guest, restore to running takes 2.17 ms, so the restore time hardly depends on the
+With a 4 GiB guest, restore to running takes 1.53 ms, so the restore time hardly depends on the
 guest's size. Part of Kiln's lead comes from the working-set prefetch in `kiln-vmm`
 ([decision 0070](../../docs/decisions/0070-a-restore-reads-the-working-set-ahead.md)), not from
 this crate.
