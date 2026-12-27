@@ -89,14 +89,22 @@ func TestACommandHasItsInputAndOutput(t *testing.T) {
 }
 
 func TestTheOutputIsLimited(t *testing.T) {
-	agent := fakeAgent(t, func(guest fakeGuest) {
+	talk := func(guest fakeGuest) {
 		guest.expect(messageRequest, `{"run":{"program":"yes"}}`)
 		guest.say(messageOutput, "123456")
 		guest.say(messageErrorOutput, "1234")
+	}
+	agent := fakeAgent(t, func(guest fakeGuest) {
+		talk(guest)
 		guest.say(messageEnded, `{"exited":0}`)
 	})
+	// The client disconnects at the limit, so nothing more can be sent.
+	interrupted := fakeAgent(t, talk)
 	for limit, want := range map[ByteSize]string{0: "1234561234", 10: "1234561234", 9: "123456123"} {
 		command := agent.Command("yes")
+		if limit == 9 {
+			command = interrupted.Command("yes")
+		}
 		command.MaxOutput = limit
 		output, err := command.CombinedOutput(t.Context())
 		if string(output) != want || errors.Is(err, ErrGuestDataTooLarge) != (limit == 9) {
