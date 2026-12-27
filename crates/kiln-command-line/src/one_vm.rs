@@ -8,6 +8,7 @@ mod live_changes;
 mod metrics;
 mod migration;
 mod passed_networks;
+mod preparations;
 mod reserved_directory;
 mod snapshot_requests;
 
@@ -24,12 +25,13 @@ use kiln_api::{
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{OnStop, VmSpec};
 use kiln_vmm::{
-    Action, ActionError, ConsoleClient, DebuggerClient, Groundwork, MachineEvents, SnapshotError,
-    Stop, Urgency, Vm, VmState,
+    Action, ActionError, ConsoleClient, DebuggerClient, MachineEvents, SnapshotError, Stop,
+    Urgency, Vm, VmState,
 };
 use rustix::event::PollFlags;
 
 pub(crate) use documents::document;
+pub(crate) use preparations::Preparations;
 
 use crate::control_thread::{OwnPaths, confine_control_thread};
 use crate::diagnostics;
@@ -48,8 +50,8 @@ pub(crate) enum OneVm {
     Awaited {
         /// The paths that this process removes at its end.
         own_paths: OwnPaths,
-        /// The resources that were created in advance, if any.
-        groundwork: Option<Box<Groundwork>>,
+        /// The resources that were created in advance.
+        preparations: Preparations,
         /// The runtime directory of the future VM, if it is reserved. It is removed if the process
         /// ends without a VM.
         reserved: Option<Claim>,
@@ -124,9 +126,7 @@ impl OneVm {
     /// Returns whether all resources for a future VM exist, or none are needed any more.
     pub(crate) fn is_prepared(&self) -> bool {
         match self {
-            Self::Awaited { groundwork, .. } => groundwork
-                .as_ref()
-                .is_none_or(|resources| resources.is_complete()),
+            Self::Awaited { preparations, .. } => preparations.are_complete(),
             Self::Present { .. } | Self::Deleted { .. } => true,
         }
     }
@@ -134,12 +134,8 @@ impl OneVm {
     /// Creates the remaining resources for a future VM. After an error, the VM is created without
     /// them.
     pub(crate) fn complete_preparations(&mut self, urgency: Urgency) {
-        if let Self::Awaited { groundwork, .. } = self
-            && let Some(resources) = groundwork
-            && let Err(error) = resources.complete(urgency)
-        {
-            log::warn!("cannot create resources in advance: {error}");
-            *groundwork = None;
+        if let Self::Awaited { preparations, .. } = self {
+            preparations.complete(urgency);
         }
     }
 
@@ -356,7 +352,7 @@ impl VmService for OneVm {
         let is_new = matches!(self, Self::Awaited { .. });
         if let Self::Awaited {
             own_paths,
-            groundwork,
+            preparations,
             reserved,
         } = self
         {
@@ -366,15 +362,11 @@ impl VmService for OneVm {
                 VmOrigin::Spec(spec) => {
                     let mut spec = VmSpec::clone(spec);
                     fit_spec(directory, &mut spec)?;
-                    new_vm(spec, groundwork.take().map(|boxed| *boxed), files, networks)?
+                    new_vm(spec, preparations.take(), files, networks)?
                 }
-                VmOrigin::Snapshot(saved) => restored_vm(
-                    saved,
-                    directory,
-                    groundwork.take().map(|boxed| *boxed),
-                    files,
-                    networks,
-                )?,
+                VmOrigin::Snapshot(saved) => {
+                    restored_vm(saved, directory, preparations.take(), files, networks)?
+                }
             };
             record(directory, &vm)?;
             reserved.take().map(Claim::keep);

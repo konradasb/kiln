@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kiln_api::Server;
-use kiln_vmm::Groundwork;
 use rustix::process::{Signal, getppid, set_parent_process_death_signal};
 
 use crate::Error;
@@ -17,7 +16,7 @@ use crate::background::{BackgroundVm, PARENT_VARIABLE};
 use crate::control_thread::{OwnPaths, Turn, take_turns_until};
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
-use crate::one_vm::OneVm;
+use crate::one_vm::{OneVm, Preparations};
 use crate::runtime_directory::Claim;
 use crate::signals::EndSignals;
 use crate::version;
@@ -98,12 +97,7 @@ fn serve(socket: &Path) -> Result<(), Failure> {
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
-    // The error is not lost: the creation of the VM fails in the same way, and reports it to the
-    // client.
-    let groundwork = Groundwork::ahead()
-        .map(Box::new)
-        .inspect_err(|error| log::warn!("cannot create resources in advance: {error}"))
-        .ok();
+    let preparations = Preparations::ahead();
     let mut server = Server::bind(socket, version::of_this_process())?;
     let reserved = Claim::inherited(socket)
         .map_err(|error| host_failure("to use the runtime directory", &error))?;
@@ -116,7 +110,7 @@ fn serve(socket: &Path) -> Result<(), Failure> {
     };
     let mut vm = OneVm::Awaited {
         own_paths,
-        groundwork,
+        preparations,
         reserved,
     };
     let turn = take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;

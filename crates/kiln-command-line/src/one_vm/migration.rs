@@ -44,19 +44,14 @@ impl OneVm {
     ) -> Result<(), Box<Problem>> {
         let Self::Awaited {
             own_paths,
-            groundwork,
+            preparations,
             reserved,
         } = self
         else {
             let detail = "this process already has another VM, and supports only one";
             return Err(Box::new(Problem::new(ErrorCode::VmExists, detail)));
         };
-        let arrived = match arrive(
-            request,
-            reserved.as_ref(),
-            groundwork.take().map(|boxed| *boxed),
-            source,
-        ) {
+        let arrived = match arrive(request, reserved.as_ref(), preparations.take(), source) {
             Ok(arrived) => arrived,
             Err(problem) => {
                 // The source has received the reason, and its client reports it.

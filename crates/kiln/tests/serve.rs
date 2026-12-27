@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-use std::{env, fs, process, thread};
+use std::{env, fs, io, process, thread};
 
 use kiln_api::Feature;
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
@@ -115,6 +115,20 @@ impl Served {
                 return vm;
             }
             assert!(Instant::now() < deadline, "not {state}: {vm}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits until the process has a thread with this name.
+    fn wait_for_thread(&self, name: &str) {
+        let deadline = Instant::now() + DEADLINE;
+        let threads = format!("/proc/{}/task", self.kiln.id());
+        let has_name = |thread: io::Result<fs::DirEntry>| {
+            let found = fs::read_to_string(thread.unwrap().path().join("comm"));
+            found.is_ok_and(|found| found.trim_end() == name)
+        };
+        while !fs::read_dir(&threads).unwrap().any(has_name) {
+            assert!(Instant::now() < deadline, "no thread {name}");
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -225,6 +239,20 @@ fn a_failed_request_can_be_corrected() {
     assert_eq!(vm["stop"], json!({ "reason": "rebooted" }));
     assert_eq!(served.send("DELETE", "/v1/vms/web", "").0, 204);
     assert!(served.wait_for_end().success());
+}
+
+/// A refused request uses up the resources that the idle process has created for the next VM.
+#[test]
+#[ignore = "needs a lab host"]
+fn an_idle_process_prepares_for_a_vm_again_after_a_refused_request() {
+    let mut served = Served::start();
+    served.wait_for_thread("vcpu0");
+    let mut wrong = spec("poweroff -f");
+    wrong["disks"][0]["path"] = json!("/nowhere");
+    assert_eq!(served.create(&wrong, true).0, 422);
+    served.wait_for_thread("vcpu0");
+    assert_eq!(served.create(&spec("poweroff -f"), true).0, 201);
+    served.wait_for_state("stopped");
 }
 
 /// Another thread allocates the guest memory while the server opens the files.
