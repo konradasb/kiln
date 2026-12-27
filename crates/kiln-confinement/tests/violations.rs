@@ -110,6 +110,10 @@ fn the_action_of_another_process() {
             // SAFETY: the call has no pointers.
             unsafe { libc::syscall(libc::SYS_tkill, 1, 0) };
         },
+        "change the scheduling" => || {
+            // SAFETY: the kernel refuses the null pointer.
+            unsafe { libc::syscall(libc::SYS_sched_setattr, 1, 0, 0) };
+        },
         "use a socket of this host" | "use a permitted socket" => {
             || drop(UnixStream::connect("/nowhere"))
         }
@@ -197,6 +201,7 @@ fn anything_else_ends_the_process() {
         "make a ring",
         "use the network",
         "send a signal",
+        "change the scheduling",
     ];
     for (kind, _) in KINDS {
         for action in violations {

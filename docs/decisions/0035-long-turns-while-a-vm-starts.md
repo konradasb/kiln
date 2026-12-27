@@ -58,3 +58,6 @@ intervals 6.77 to 6.81 and 6.72 to 6.76, from the request until the guest had po
 **Update of 27 December 2026: end of the long time slices.** The loader thread has a long time slice
 only until the boot files are loaded, and a snapshot ends the long time slices of all threads
 ([0209](0209-normal-time-slices-at-a-snapshot.md)).
+
+**Update of 28 December 2026.** Kiln no longer changes the time slices of its threads
+([0213](0213-normal-time-slices-during-a-start.md)).

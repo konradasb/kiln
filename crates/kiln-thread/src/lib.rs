@@ -1,4 +1,4 @@
-//! Threads with small stacks and configurable time slices.
+//! Threads with small stacks.
 //!
 //! By default, Rust allocates a 2 MiB stack for each thread. If transparent huge pages are enabled
 //! on the host, Linux backs the whole stack with one huge page when the thread first uses it. Each
@@ -13,17 +13,12 @@ mod idle_thread;
     reason = "no safe library reads the CPU clock of another thread"
 )]
 mod processor_time;
-#[cfg(target_os = "linux")]
-#[expect(unsafe_code, reason = "no safe library has these system calls")]
-mod time_slices;
 
 use std::thread::Builder;
 
 pub use idle_thread::IdleThread;
 #[cfg(target_os = "linux")]
 pub use processor_time::{processor_time_of_process, processor_time_of_thread};
-#[cfg(target_os = "linux")]
-pub use time_slices::{ChosenThreads, LongTimeSlices, request_normal_time_slices};
 
 /// The size of a stack, which is far more than any thread of Kiln uses.
 const STACK_SIZE: usize = 512 << 10;

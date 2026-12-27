@@ -16,7 +16,7 @@ use kiln_event_loop::StartingWorker;
 use kiln_host_network::HostNetwork;
 use kiln_hypervisor::Kvm;
 use kiln_memory::GuestMemory;
-use kiln_thread::ChosenThreads;
+use kiln_thread::IdleThread;
 use kiln_vsock::UnboundSocket;
 
 use super::MachineError;
@@ -28,7 +28,6 @@ use super::workers::first_worker;
 use crate::console::ConsoleFiles;
 use crate::events::{EventSender, MachineEvents, machine_events};
 use crate::open_files::make_room_for_open_files;
-use crate::prepared_threads::{PreparedLoaderThread, idle_thread};
 use crate::vcpus::PreparedVcpuThread;
 
 /// The inputs of a machine besides its spec.
@@ -64,7 +63,7 @@ pub struct Groundwork {
     /// The description of the host CPU.
     host_processor: Option<HostProcessor>,
     /// The loader thread, for a boot.
-    pub(super) loader_thread: Option<PreparedLoaderThread>,
+    pub(super) loader_thread: Option<IdleThread>,
     /// The thread of the first vCPU, for a boot.
     pub(super) vcpu_thread: Option<PreparedVcpuThread>,
     /// The channel for machine events.
@@ -151,17 +150,14 @@ impl Groundwork {
         if self.is_complete() {
             return Ok(());
         }
-        let with_long_slices = ChosenThreads::default();
-        self.vcpu_thread = Some(PreparedVcpuThread::new(&with_long_slices)?);
-        let loader_thread = idle_thread("loader", &with_long_slices, move || {
+        self.vcpu_thread = Some(PreparedVcpuThread::new()?);
+        let loader_thread = IdleThread::start("loader", move || {
             if urgency == Urgency::Idle {
                 map_program();
             }
         });
-        self.loader_thread = Some(PreparedLoaderThread {
-            thread: loader_thread.map_err(MachineError::exhausted("to start a thread"))?,
-            with_long_slices,
-        });
+        self.loader_thread =
+            Some(loader_thread.map_err(MachineError::exhausted("to start a thread"))?);
         self.console_worker = Some(console_worker()?);
         self.device_worker = Some(first_worker()?);
         self.events = Some(new_events()?);

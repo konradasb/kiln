@@ -211,11 +211,11 @@ impl DeviceAccess for PauseButton {
 /// Runs a guest until it reads from a device, interrupts its vCPU, and returns the vCPU.
 fn run_to_pause(mut vcpu: Box<dyn Vcpu>) -> Box<dyn Vcpu> {
     let (reached, arrival) = channel();
-    let (press, interrupted) = channel();
+    let (press, pressed) = channel();
     let (attached, interrupters) = channel();
     let devices = PauseButton {
         reached,
-        interrupted: Mutex::new(interrupted),
+        interrupted: Mutex::new(pressed),
     };
     let thread = thread::spawn(move || {
         attached.send(vcpu.attach_to_thread().unwrap()).unwrap();

@@ -179,27 +179,6 @@ fn request(script: &str) -> Value {
     })
 }
 
-/// Returns the names of the threads of Kiln in a process with long scheduler time slices.
-fn threads_with_long_time_slices(process: u32) -> Vec<String> {
-    let threads = fs::read_dir(format!("/proc/{process}/task")).unwrap();
-    let is_long = |schedule: String| {
-        let line = schedule.lines().find(|line| line.starts_with("se.slice"));
-        let nanoseconds = line.unwrap().rsplit(' ').next().unwrap();
-        Duration::from_nanos(nanoseconds.parse().unwrap()) >= Duration::from_millis(12)
-    };
-    let mut names: Vec<_> = threads
-        .map(|thread| thread.unwrap().path())
-        // A thread may end in the meantime.
-        .filter(|thread| fs::read_to_string(thread.join("sched")).is_ok_and(is_long))
-        .filter_map(|thread| fs::read_to_string(thread.join("comm")).ok())
-        .map(|name| name.trim_end().to_owned())
-        // KVM starts this thread from a vCPU thread. It hardly ever runs (decision 0035).
-        .filter(|name| !name.starts_with("kvm-nx-lpage"))
-        .collect();
-    names.sort();
-    names
-}
-
 /// Boots a VM, and waits until its guest has powered off.
 fn boot_until_power_off(root: &Root, request: &Value) {
     let vm = ask(&root.api(), "POST", "/v1/vms", &request.to_string());
@@ -211,22 +190,6 @@ fn boot_until_power_off(root: &Root, request: &Value) {
         vm["state"] == "stopped"
     });
     assert_eq!(vm["stop"]["reason"], "powered-off", "{vm}");
-}
-
-#[test]
-#[ignore = "needs a lab host"]
-fn a_jailed_vm_has_long_time_slices_only_during_the_boot() {
-    let root = Root::new();
-    let jailed = Jailed::start(&root, &mut root.jail());
-    let long = || threads_with_long_time_slices(jailed.0.id());
-    // The threads for the boot wait for a VM.
-    wait_until("the threads are prepared", || long() == ["loader", "vcpu0"]);
-    let request = request("while true; do busybox sleep 1; done").to_string();
-    let vm = ask(&root.api(), "POST", "/v1/vms", &request);
-    assert_eq!(vm["state"], "running", "{vm}");
-    wait_until("the guest has booted", || long().is_empty());
-    let vm = ask(&root.api(), "GET", "/v1/vms/web", "");
-    assert_eq!(vm["state"], "running", "{vm}");
 }
 
 #[test]

@@ -47,3 +47,6 @@ intervals:
 - *Write-back of the memory in parts of 2 or 8 MiB before the sync*, so that one long system call
   does not occupy the CPU. The long pauses remained, and the snapshot took 152 ms instead of 131 ms
   with 2 MiB.
+
+**Update of 28 December 2026.** Kiln no longer changes the time slices of its threads
+([0213](0213-normal-time-slices-during-a-start.md)).

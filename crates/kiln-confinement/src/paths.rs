@@ -157,7 +157,8 @@ fn nothing_allowed(
         .handle_access(AccessFs::from_all(VERSION))?
         .handle_access(network)?
         // Signals are not restricted. Each thread has its own Landlock domain, so the control
-        // thread could not interrupt the vCPUs.
+        // thread could not interrupt the vCPUs. The seccomp filters prevent signals to other
+        // processes.
         .scope(Scope::AbstractUnixSocket)?
         .create()
 }

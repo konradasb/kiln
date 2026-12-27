@@ -8,11 +8,7 @@
 //! The thread then touches the memory that the kernel uses first, so that no vCPU waits for the
 //! host to clear it.
 //!
-//! When the guest has probably booted, the thread releases the resources of the start: the memory
-//! of the program code, and the long time slices of all threads. Long time slices increase the
-//! number of VM starts per second if there are more VMs than CPUs. A thread that processes guest
-//! requests must not end them, because this requires a system call that a compromised thread could
-//! misuse.
+//! When the guest has probably booted, the thread releases the memory of the program code.
 //!
 //! The thread exists as long as the machine, and loads the files again for a reboot. It keeps the
 //! files open, because a confined process cannot open them again. The thread also writes the memory
@@ -50,7 +46,7 @@ use super::MachineError;
 use super::working_set::ReadAhead;
 use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
-use crate::prepared_threads::{PreparedLoaderThread, start_thread};
+use crate::prepared_threads::start_thread;
 use crate::snapshot::{MemoryPass, SnapshotJob};
 use work::{Work, confine};
 
@@ -135,9 +131,6 @@ impl Loader {
     /// thread waits for a call of [`Self::go_on`], because the response to the client is more
     /// urgent.
     ///
-    /// Without an idle thread, the calling thread and all threads that it starts later have long
-    /// time slices for two seconds.
-    ///
     /// # Errors
     ///
     /// Fails if the host cannot create a thread.
@@ -146,16 +139,9 @@ impl Loader {
         memory: GuestMemory,
         vm: Arc<dyn Vm>,
         events: EventSender,
-        idle: Option<PreparedLoaderThread>,
+        idle: Option<IdleThread>,
     ) -> Result<Self, MachineError> {
         let files = Some(Arc::new(files));
-        let (idle, start) = match idle {
-            Some(PreparedLoaderThread {
-                thread,
-                with_long_slices,
-            }) => (Some(thread), Start::with_prepared_threads(with_long_slices)),
-            None => (None, Start::begin()),
-        };
         let kernel_check = if idle.is_some() {
             KernelCheck::ByCaller
         } else {
@@ -166,7 +152,7 @@ impl Loader {
             files,
             memory,
             events,
-            Some(start),
+            Some(Start::begin()),
             move |work, gate, is_confined| {
                 work.load(vm, kernel_check, gate, &is_confined);
             },

@@ -225,9 +225,6 @@ impl RestingMachine {
         // File descriptors keep their numbers in the child.
         let kept: Vec<_> = kept.iter().map(AsRawFd::as_raw_fd).collect();
         let main = || {
-            if let Err(error) = kiln_thread::request_normal_time_slices() {
-                log::debug!("the threads of a forked VM may keep long time slices: {error}");
-            }
             let mut span = Span::child("vm.create_child");
             span.set(
                 "kiln.vm.name",

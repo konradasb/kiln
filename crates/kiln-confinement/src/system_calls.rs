@@ -88,7 +88,6 @@ const DEVICE_CLIENT: &[c_long] = &[libc::SYS_fstat, libc::SYS_recvmsg, libc::SYS
 /// - It reads boot images from open files, and reads them again if the VM restarts.
 /// - It writes snapshots, including copies of disk overlays, to open files and pipes. It syncs two
 ///   files at the same time with asynchronous I/O, which can only access open files.
-/// - It restores the default time slices of all threads once the guest has started.
 /// - It generates random IDs for trace spans and, on aarch64, the random seed in the device tree of a
 ///   rebooted guest.
 /// - It compares the process ID, because the host's page table file belongs to one process.
@@ -111,8 +110,6 @@ const LOADER: &[c_long] = &[
     libc::SYS_ppoll,
     libc::SYS_pread64,
     libc::SYS_pwrite64,
-    libc::SYS_sched_getattr,
-    libc::SYS_sched_setattr,
     libc::SYS_sync_file_range,
 ];
 
@@ -128,7 +125,8 @@ const PAGER: &[c_long] = &[
 /// Additional system calls of the control thread:
 ///
 /// - It serves API clients, and reports the process ID to them.
-/// - It interrupts the vCPUs with timers, which reach only threads of this process. It disconnects devices and removes their sockets.
+/// - It interrupts the vCPUs with timers, which reach only threads of this process.
+/// - It disconnects devices, and removes their sockets.
 /// - It creates new event files when a VM restarts.
 /// - It receives the files of a snapshot from a client, and generates a random snapshot ID.
 /// - It finds the memory that a restored guest has used, and the resident part of free memory.

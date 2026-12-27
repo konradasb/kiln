@@ -20,8 +20,8 @@ the host, such as that of a session bus.
   vsock device with `host_ports`. Without a jail, these include all sockets that the user of the
   process can access. The filters of all other threads allow no connection.
 - **No signal restrictions.** Each thread is confined separately, so Landlock could prevent the
-  control thread from interrupting the vCPUs. The seccomp filters allow signals for that thread
-  alone.
+  control thread from interrupting the vCPUs. The seccomp filters allow no system call that can
+  send a signal to another process ([0212](0212-signals-from-timers.md)).
 - **A host without Landlock still runs VMs**, behind the seccomp filters. `kiln doctor` reports
   this and what to change. Linux 6.12 supports everything Kiln uses, and an older kernel enforces
   the part that it supports.

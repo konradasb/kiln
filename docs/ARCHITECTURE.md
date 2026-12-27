@@ -306,7 +306,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-memory` | Guest RAM |
 | `kiln-spec` | The document that describes a VM |
 | `kiln-error-codes` | Stable error codes and their explanations |
-| `kiln-thread` | Threads with stacks smaller than a huge page, and the length of their CPU time slices |
+| `kiln-thread` | Threads with stacks smaller than a huge page, and their CPU time |
 | `kiln-trace` | Trace spans for the operations of a VM, in the data model of OpenTelemetry |
 | `kiln-units` | `GuestAddress`, `ByteSize` and other quantities with units |
 

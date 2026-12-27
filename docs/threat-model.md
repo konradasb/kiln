@@ -104,14 +104,12 @@ can also reach:
 - **The network, by UDP**, if the VM has `lifecycle.forkable` or `lifecycle.hotplug`. Such a process
   can create an `io_uring`, whose operations no system call filter sees, and Landlock restricts only
   TCP.
-- **Other processes of the same user.** The process can send them signals and change their
-  scheduling. If it runs as root, this applies to all processes of the host.
 - **Files, on hosts without Landlock**, if the VM has `lifecycle.forkable`, `lifecycle.hotplug` or a
   shared directory. The process, or the file server of the directory, can then open all files that
   its user can access. `kiln doctor` reports whether the host has Landlock.
 
-A [jail](jail.md) with a separate user for each VM limits all four. The process can then reach only
-the sockets and files in its root directory, its own network namespace, and no other process.
+A [jail](jail.md) with a separate user for each VM limits all three. The process can then reach only
+the sockets and files in its root directory, and its own network namespace.
 
 ## A family of forks is one tenant
 

@@ -1,6 +1,6 @@
 [package]
 name = "kiln-thread"
-description = "Threads with small stacks and configurable time slices"
+description = "Threads with small stacks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,6 @@ publish.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
-rustix = { workspace = true, features = ["fs"] }
 
 [lints]
 workspace = true

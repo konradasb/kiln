@@ -16,10 +16,9 @@ use kiln_confinement::{Confinement, ThreadKind};
 use kiln_debugger::Trap;
 use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState};
 use kiln_hypervisor::{HypervisorError, Statistic, Vcpu};
-use kiln_thread::{ChosenThreads, IdleThread};
+use kiln_thread::IdleThread;
 
 use crate::Devices;
-use crate::prepared_threads::idle_thread;
 pub use error::VcpuThreadError;
 use thread::{StartingThread, VcpuThread};
 
@@ -86,14 +85,14 @@ pub(crate) struct PreparedVcpuThread {
 }
 
 impl PreparedVcpuThread {
-    /// Starts the thread, and compiles the seccomp filter. The thread joins `with_long_slices`.
+    /// Starts the thread, and compiles the seccomp filter.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a thread, or if this process has reached its limit of open
     /// files.
-    pub(crate) fn new(with_long_slices: &ChosenThreads) -> Result<Self, VcpuThreadError> {
-        let thread = idle_thread("vcpu0", with_long_slices, || {});
+    pub(crate) fn new() -> Result<Self, VcpuThreadError> {
+        let thread = IdleThread::start("vcpu0", || {});
         let thread = thread.map_err(|source| VcpuThreadError::Start {
             vcpu_index: 0,
             source,

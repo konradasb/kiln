@@ -13,7 +13,7 @@ use kiln_trace::{TraceContext, enter, in_span, try_in_span};
 
 use super::boot_files::{Allocation, BootFiles, withhold};
 use super::huge_page_repair::HugePageRepair;
-use super::start::Start;
+use super::start::{Start, release_program_memory};
 use super::{Confined, KernelCheck, Request};
 use crate::MachineEvent;
 use crate::events::EventSender;
@@ -141,9 +141,6 @@ impl Work {
         mut start: Option<Start>,
     ) {
         let mut repair: Option<HugePageRepair> = None;
-        if let Some(start) = &start {
-            start.end_long_time_slice_of_loader();
-        }
         loop {
             let now = Instant::now();
             let end = start.as_ref().map(|start| start.end);
@@ -160,19 +157,12 @@ impl Work {
             if request.is_err() {
                 let now = Instant::now();
                 let is_last = matches!(request, Err(RecvTimeoutError::Disconnected));
-                if let Some(start) = start.take_if(|start| is_last || start.end <= now) {
-                    start.end();
+                if start.take_if(|start| is_last || start.end <= now).is_some() {
+                    release_program_memory();
                 }
                 if let Some(due) = repair.take_if(|repair| repair.next_step() <= Some(now)) {
                     repair = due.step(&self.memory);
                 }
-            }
-            // A guest whose snapshot is requested has probably booted, and runs during most of the
-            // snapshot.
-            if let (Ok(Request::CopyMemory(_) | Request::Save(_)), Some(start)) =
-                (&request, &mut start)
-            {
-                start.end_long_time_slices();
             }
             match request {
                 Ok(Request::Clear) => {
