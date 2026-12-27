@@ -6,20 +6,19 @@ use kiln_debugger::Trap;
 use kiln_units::GuestAddress;
 
 use crate::{
-    ClockReading, Debugging, HypervisorError, StatisticsSource, VcpuClock, VcpuRegisters, VcpuState,
+    ClockReading, Debugging, HypervisorError, StatisticsSource, VcpuClock, VcpuInterrupter,
+    VcpuRegisters, VcpuState,
 };
 
 /// A virtual processor. The thread that runs the vCPU owns it.
 pub trait Vcpu: VcpuRegisters + Debug + Send {
-    /// Prepares the current thread to run the vCPU, so that [`interrupt_vcpu`] can stop it. After
-    /// this call, only this thread may run the vCPU.
-    ///
-    /// [`interrupt_vcpu`]: crate::interrupt_vcpu
+    /// Prepares the current thread to run the vCPU, and returns the interrupter that can stop
+    /// it. After this call, only this thread may run the vCPU.
     ///
     /// # Errors
     ///
     /// Fails if the hypervisor rejects the request.
-    fn attach_to_thread(&mut self) -> Result<(), HypervisorError>;
+    fn attach_to_thread(&mut self) -> Result<VcpuInterrupter, HypervisorError>;
 
     /// Runs the guest until it is interrupted or resets. Device accesses are forwarded to
     /// `devices`, and the guest then continues.

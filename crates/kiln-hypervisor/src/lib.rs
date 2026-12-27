@@ -40,7 +40,7 @@ pub use hypervisor::Hypervisor;
 pub use interrupt_controller::InterruptController;
 #[cfg(target_arch = "aarch64")]
 pub use kvm::{InterruptControllerState, WritableFeatures};
-pub use kvm::{Kvm, VcpuState, interrupt_vcpu};
+pub use kvm::{Kvm, VcpuInterrupter, VcpuState};
 pub use pluggable_memory_controller::PluggableMemoryController;
 pub use read_only_memory_controller::ReadOnlyMemoryController;
 pub use signals::{

@@ -44,13 +44,15 @@ const EVERY_THREAD: &[c_long] = &[
     libc::SYS_writev,
 ];
 
-/// Additional system calls of a vCPU. It consumes the signal that interrupts it. When a driver
+/// Additional system calls of a vCPU. It consumes the signal that interrupts it, and deletes the timer
+/// that sends the signal if nothing can use the timer. When a driver
 /// activates a device, the vCPU registers the files of the device with the workers, and creates the
 /// interrupt events for a back end outside the process.
 const VCPU: &[c_long] = &[
     libc::SYS_epoll_ctl,
     libc::SYS_eventfd2,
     libc::SYS_rt_sigtimedwait,
+    libc::SYS_timer_delete,
 ];
 
 /// Additional system calls of a vCPU that accesses registers of PCI devices of the host.
@@ -126,7 +128,7 @@ const PAGER: &[c_long] = &[
 /// Additional system calls of the control thread:
 ///
 /// - It serves API clients, and reports the process ID to them.
-/// - It interrupts the vCPUs, disconnects devices and removes their sockets.
+/// - It interrupts the vCPUs with timers, which reach only threads of this process. It disconnects devices and removes their sockets.
 /// - It creates new event files when a VM restarts.
 /// - It receives the files of a snapshot from a client, and generates a random snapshot ID.
 /// - It finds the memory that a restored guest has used, and the resident part of free memory.
@@ -148,7 +150,8 @@ const CONTROL: &[c_long] = &[
     #[cfg(target_arch = "x86_64")]
     libc::SYS_rmdir,
     libc::SYS_sendto,
-    libc::SYS_tkill,
+    libc::SYS_timer_delete,
+    libc::SYS_timer_settime,
     libc::SYS_unlinkat,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_unlink,
@@ -290,6 +293,7 @@ const FORKED_MACHINE: &[c_long] = &[
     libc::SYS_set_tid_address,
     libc::SYS_setsid,
     libc::SYS_signalfd4,
+    libc::SYS_timer_create,
 ];
 
 /// The flags of `clone` with which musl starts a thread. They permit only a thread of the same

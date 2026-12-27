@@ -98,6 +98,10 @@ signal arrives while the guest runs:       signal arrives before KVM_RUN:
   KVM_RUN ──guest──✕ immediate exit          ✕ pending ── KVM_RUN ── immediate exit
 ```
 
+The signal comes from a timer that the vCPU thread creates and another thread arms. The kernel
+accepts only threads of the same process as the destination of a timer, so the VMM needs no
+permission to send signals to other processes.
+
 **Split interrupt controller (x86-64).** KVM emulates only the local APIC of each vCPU, which is
 critical for performance. The I/O APIC for legacy interrupt lines is in Kiln
 ([`kiln-interrupts`](../kiln-interrupts)).
@@ -250,6 +254,7 @@ cargo xtask test --on mac               # the tests for aarch64, with KVM, on a 
 - [0043](../../docs/decisions/0043-a-machine-that-starts-again.md): in-place machine reset
 - [0055](../../docs/decisions/0055-what-time-it-is-after-a-restore.md): guest time after a restore
 - [0190](../../docs/decisions/0190-gdb-stub.md): debugger of the guest
+- [0212](../../docs/decisions/0212-signals-from-timers.md): signals to vCPUs from timers
 - [0112](../../docs/decisions/0112-architecture-specific-modules.md): architecture-specific modules
 - [0162](../../docs/decisions/0162-sve-in-aarch64-guests.md): SVE in aarch64 guests
 - [0113](../../docs/decisions/0113-aarch64-kvm-backend.md): GICv3 with ITS and KVM register list on

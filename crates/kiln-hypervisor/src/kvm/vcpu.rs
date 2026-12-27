@@ -11,7 +11,7 @@ use kvm_bindings::{
 use kvm_ioctls::{VcpuExit, VcpuFd};
 
 use super::architecture::{self, VcpuDetails};
-use super::interruption;
+use super::interruption::{self, VcpuInterrupter};
 use super::statistics::StatisticsFile;
 use super::vm::Machine;
 use crate::{
@@ -213,8 +213,9 @@ fn interrupted(error: io::Error) -> Result<Next, HypervisorError> {
 }
 
 impl Vcpu for KvmVcpu {
-    fn attach_to_thread(&mut self) -> Result<(), HypervisorError> {
-        interruption::allow(&self.file)
+    fn attach_to_thread(&mut self) -> Result<VcpuInterrupter, HypervisorError> {
+        interruption::allow(&self.file)?;
+        VcpuInterrupter::of_current_thread()
     }
 
     fn run(&mut self, devices: &dyn DeviceAccess) -> Result<VcpuStop, HypervisorError> {

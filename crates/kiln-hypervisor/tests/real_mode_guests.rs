@@ -13,7 +13,7 @@ use kiln_debugger::{Access as Watched, Exception, HardwareBreakpoint, Motion, Tr
 use kiln_hypervisor::{
     Debugging, DeviceAccess, Doorbell, DoorbellAddress, DoorbellValue, GeneralRegisters, Gsi,
     Hypervisor, HypervisorError, InterruptMessage, InterruptRoute, Kvm, Vcpu, VcpuState, VcpuStop,
-    Vm, interrupt_vcpu,
+    Vm,
 };
 use kiln_memory::{Backing, GuestMemory, PluggableRange, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
@@ -423,19 +423,23 @@ impl DeviceAccess for PauseButton {
 /// the vCPU.
 fn run_to_pause(mut vcpu: Box<dyn Vcpu>) -> Box<dyn Vcpu> {
     let (reached, arrival) = channel();
-    let (sender, interrupted) = channel();
+    let (press, interrupted) = channel();
+    let (attached, interrupters) = channel();
     let devices = PauseButton {
         reached,
         interrupted: Mutex::new(interrupted),
     };
     let thread = thread::spawn(move || {
-        vcpu.attach_to_thread().unwrap();
+        attached.send(vcpu.attach_to_thread().unwrap()).unwrap();
         assert_eq!(vcpu.run(&devices).unwrap(), VcpuStop::Interrupted);
         vcpu
     });
     arrival.recv().unwrap();
-    interrupt_vcpu(&thread).unwrap();
-    sender.send(()).unwrap();
+    let interrupter = interrupters.recv().unwrap();
+    interrupter.interrupt().unwrap();
+    // The signal must arrive before the guest continues, because the guest then ends.
+    thread::sleep(Duration::from_millis(10));
+    press.send(()).unwrap();
     thread.join().unwrap()
 }
 

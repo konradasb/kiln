@@ -20,7 +20,7 @@ thiserror.workspace = true
 kvm-bindings.workspace = true
 kvm-ioctls.workspace = true
 libc.workspace = true
-rustix = { workspace = true, features = ["param"] }
+rustix = { workspace = true, features = ["param", "thread"] }
 vmm-sys-util.workspace = true
 zerocopy.workspace = true
 

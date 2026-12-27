@@ -4,7 +4,7 @@
 //! program, started again with the name of the action.
 #![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-#![expect(unsafe_code, reason = "an io_uring request is submitted")]
+#![expect(unsafe_code, reason = "system calls without a safe interface")]
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
@@ -105,6 +105,11 @@ fn the_action_of_another_process() {
             // A pipe or a terminal has no offsets, so the call may fail.
             let _ = file.write_at(b"", 0);
         },
+        // Signal 0 only checks whether the process exists.
+        "send a signal" => || {
+            // SAFETY: the call has no pointers.
+            unsafe { libc::syscall(libc::SYS_tkill, 1, 0) };
+        },
         "use a socket of this host" | "use a permitted socket" => {
             || drop(UnixStream::connect("/nowhere"))
         }
@@ -191,6 +196,7 @@ fn anything_else_ends_the_process() {
         "start a thread",
         "make a ring",
         "use the network",
+        "send a signal",
     ];
     for (kind, _) in KINDS {
         for action in violations {

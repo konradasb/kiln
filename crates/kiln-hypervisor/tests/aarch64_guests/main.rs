@@ -14,12 +14,12 @@ mod scalable_vectors;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use guest::{Access, DEVICE, Guest, POWER_OFF, RAM, REPORT_COUNTER, Recorder, write};
 use kiln_hypervisor::{
     DeviceAccess, Doorbell, DoorbellAddress, DoorbellValue, HostFeatures, Kvm, RegisterId, Vcpu,
-    VcpuStart, VcpuState, VcpuStop, interrupt_vcpu,
+    VcpuInterrupter, VcpuStart, VcpuState, VcpuStop,
 };
 use kiln_units::GuestAddress;
 use serde_json::json;
@@ -80,14 +80,19 @@ fn the_host_has_guest_addresses_of_at_most_40_bits() {
     assert!((32..=40).contains(&bits), "{bits}");
 }
 
-/// Runs a vCPU on a thread of its own, and returns the vCPU, its last stop and its accesses.
-fn run_on_thread(mut vcpu: Box<dyn Vcpu>) -> JoinHandle<(Box<dyn Vcpu>, VcpuStop, Vec<Access>)> {
-    thread::spawn(move || {
-        vcpu.attach_to_thread().unwrap();
+/// A thread that returns the vCPU, its last stop and its accesses.
+type RunningVcpu = JoinHandle<(Box<dyn Vcpu>, VcpuStop, Vec<Access>)>;
+
+/// Runs a vCPU on a thread of its own.
+fn run_on_thread(mut vcpu: Box<dyn Vcpu>) -> (RunningVcpu, VcpuInterrupter) {
+    let (sender, interrupter) = channel();
+    let thread = thread::spawn(move || {
+        sender.send(vcpu.attach_to_thread().unwrap()).unwrap();
         let devices = Recorder::default();
         let stop = vcpu.run(&devices).unwrap();
         (vcpu, stop, devices.into_accesses())
-    })
+    });
+    (thread, interrupter.recv().unwrap())
 }
 
 #[test]
@@ -112,12 +117,12 @@ fn a_vcpu_starts_another_vcpu() {
     assert_eq!(affinity & 0xff, 1);
     guest.start_interrupt_controller();
 
-    let second = run_on_thread(second);
-    let first = run_on_thread(guest.vcpu);
+    let (second, _) = run_on_thread(second);
+    let (first, interrupter) = run_on_thread(guest.vcpu);
     let (_, stop, accesses) = second.join().unwrap();
     assert_eq!(stop, VcpuStop::PowerOff);
     assert_eq!(accesses, [write(DEVICE, 7), write(DEVICE, affinity)]);
-    interrupt_vcpu(&first).unwrap();
+    interrupter.interrupt().unwrap();
     let (_, stop, accesses) = first.join().unwrap();
     assert_eq!((stop, accesses), (VcpuStop::Interrupted, vec![]));
 }
@@ -206,19 +211,23 @@ impl DeviceAccess for PauseButton {
 /// Runs a guest until it reads from a device, interrupts its vCPU, and returns the vCPU.
 fn run_to_pause(mut vcpu: Box<dyn Vcpu>) -> Box<dyn Vcpu> {
     let (reached, arrival) = channel();
-    let (sender, interrupted) = channel();
+    let (press, interrupted) = channel();
+    let (attached, interrupters) = channel();
     let devices = PauseButton {
         reached,
         interrupted: Mutex::new(interrupted),
     };
     let thread = thread::spawn(move || {
-        vcpu.attach_to_thread().unwrap();
+        attached.send(vcpu.attach_to_thread().unwrap()).unwrap();
         assert_eq!(vcpu.run(&devices).unwrap(), VcpuStop::Interrupted);
         vcpu
     });
     arrival.recv().unwrap();
-    interrupt_vcpu(&thread).unwrap();
-    sender.send(()).unwrap();
+    let interrupter = interrupters.recv().unwrap();
+    interrupter.interrupt().unwrap();
+    // The signal must arrive before the guest continues, because the guest then ends.
+    thread::sleep(Duration::from_millis(10));
+    press.send(()).unwrap();
     thread.join().unwrap()
 }
 

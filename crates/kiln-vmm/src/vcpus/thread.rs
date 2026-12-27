@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use kiln_confinement::Confinement;
 use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState};
-use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuStop, interrupt_vcpu};
+use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuInterrupter, VcpuStop};
 use kiln_thread::{IdleThread, processor_time_of_thread};
 
 use super::{EventListener, PAUSE_DELAY, PAUSE_POLL_TIME};
@@ -62,9 +62,10 @@ pub(super) struct VcpuThread {
     /// The responses to all requests except [`Request::Resume`], [`Request::Save`] and
     /// [`Request::Visit`].
     responses: Receiver<Response>,
-    /// Receives one message when the thread is ready. It is `None` afterwards. An earlier
-    /// interruption would end the process.
-    ready: Option<Receiver<Result<(), VcpuThreadError>>>,
+    /// Receives the interrupter when the thread is ready. It is `None` afterwards.
+    ready: Option<Receiver<Result<VcpuInterrupter, VcpuThreadError>>>,
+    /// Interrupts the vCPU. It is `None` until the thread is ready.
+    interrupter: Option<VcpuInterrupter>,
     /// Disconnected when the thread has read the initial state of the vCPU, and waits for requests.
     /// It is `None` after the first wait.
     started: Option<Receiver<Infallible>>,
@@ -104,7 +105,10 @@ impl StartingThread {
             let result = vcpu
                 .attach_to_thread()
                 .map_err(|source| VcpuThreadError::Interrupt { vcpu_index, source })
-                .and_then(|()| Ok(confinement.apply()?));
+                .and_then(|interrupter| {
+                    confinement.apply()?;
+                    Ok(interrupter)
+                });
             let is_ready = result.is_ok();
             // Without a receiver, there will be no requests either.
             let _ = ready_sender.send(result);
@@ -137,6 +141,7 @@ impl StartingThread {
             requests: Some(request_sender),
             responses: response_receiver,
             ready: Some(ready),
+            interrupter: None,
             started: Some(started),
             start: Some(Box::new(start)),
             statistics,
@@ -185,7 +190,8 @@ impl VcpuThread {
     pub(super) fn wait_until_ready(&mut self) -> Result<(), VcpuThreadError> {
         self.start()?;
         if let Some(ready) = &self.ready {
-            ready.recv().map_err(|_| self.unresponsive())??;
+            let interrupter = ready.recv().map_err(|_| self.unresponsive())??;
+            self.interrupter = Some(interrupter);
         }
         self.ready = None;
         Ok(())
@@ -379,7 +385,9 @@ impl VcpuThread {
 
     /// Interrupts the thread, so that it checks for requests.
     fn interrupt(&self) -> Result<(), HypervisorError> {
-        self.handle.as_ref().map_or(Ok(()), interrupt_vcpu)
+        self.interrupter
+            .as_ref()
+            .map_or(Ok(()), VcpuInterrupter::interrupt)
     }
 
     /// Returns the error for a thread that does not respond.
