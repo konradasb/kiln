@@ -789,8 +789,9 @@ kiln snapshot create web - > web.snapshot
 The command prints the ID of the snapshot. A snapshot contains the whole memory of the guest,
 including all secrets, so protect its files.
 
-The snapshot contains all guest writes to disks with a `temporary_overlay`. With --with-disks, it
-also contains the writes to disks with an `overlay`. It never contains the images below the
+The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of a
+VM from a container image. With --with-disks, it also contains the writes to other disks with an
+`overlay`. It never contains the images below the
 overlays. Pause the VM and copy all other writable disks yourself before you resume it.
 
 The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of
@@ -852,7 +853,8 @@ The command prints the name of the new VM. By default, the VM uses the host reso
 VM, such as its tap devices and disk files. Flags replace these resources, but cannot change what
 the guest sees. The content of each disk must be the same as when the snapshot was created. If the
 snapshot contains the writes to a disk, choose a new overlay for the disk:
---disk disk0=overlay=new.overlay or --disk disk0=temporary_overlay=/var/tmp.
+--disk disk0=overlay=new.overlay or --disk disk0=temporary_overlay=/var/tmp. The root disk of a VM
+from a container image gets a new overlay by itself.
 
 An incremental snapshot requires all its ancestors up to a full snapshot. Name each with --parent,
 in any order. `kiln snapshot inspect` prints the ID of a snapshot and of its parent.

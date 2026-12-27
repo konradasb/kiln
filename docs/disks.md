@@ -100,7 +100,7 @@ $ kiln run --kernel vmlinux --disk path=rootfs.ext4,temporary_overlay=/var/tmp
 |---|---|---|
 | Value | the path of a file, which is created if it does not exist | a directory, on whose file system the data is stored |
 | When the VM is removed | the file remains, and another VM can use it | the data is deleted |
-| In a snapshot | with `--with-disks` | always |
+| In a snapshot | with `--with-disks`, and always for a [container image](oci-images.md#data-of-a-vm) | always |
 
 A disk with an overlay can be larger than its image, so that each VM has its own amount of free
 space:

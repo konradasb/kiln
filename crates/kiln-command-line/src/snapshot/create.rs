@@ -16,6 +16,8 @@ use super::stream_file::enlarge_pipe;
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+#[cfg(target_os = "linux")]
+use crate::image_vm::{VmData, save_initramfs};
 use crate::named_vm::NamedVm;
 
 /// The arguments of `kiln snapshot create`.
@@ -29,8 +31,9 @@ Examples:
 The command prints the ID of the snapshot. A snapshot contains the whole memory of the guest,
 including all secrets, so protect its files.
 
-The snapshot contains all guest writes to disks with a `temporary_overlay`. With --with-disks, it
-also contains the writes to disks with an `overlay`. It never contains the images below the
+The snapshot contains all guest writes to disks with a `temporary_overlay`, and to the root disk of a
+VM from a container image. With --with-disks, it also contains the writes to other disks with an
+`overlay`. It never contains the images below the
 overlays. Pause the VM and copy all other writable disks yourself before you resume it.
 
 The guest runs while its memory and disks are copied, except for a short pause. The snapshot is of
@@ -67,12 +70,18 @@ impl Create {
     /// Saves the VM, and prints the ID of the snapshot.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
+        #[cfg(target_os = "linux")]
+        let spec = vm.vm()?.spec;
+        #[cfg(target_os = "linux")]
+        let default = SnapshotDisks::Named(VmData::disks_in(&spec));
+        #[cfg(not(target_os = "linux"))]
+        let default = SnapshotDisks::Temporary;
         let options = SnapshotOptions {
             parent: self.parent.as_deref().map(id_of).transpose()?,
             disks: if self.with_disks {
                 SnapshotDisks::WithOverlay
             } else {
-                SnapshotDisks::Temporary
+                default
             },
         };
         if self.directory != Path::new(STANDARD_STREAM) {
@@ -81,6 +90,10 @@ impl Create {
             let progress = ProgressLine::show(&client);
             let snapshot = client.save(&self.directory, &options)?;
             drop(progress);
+            #[cfg(target_os = "linux")]
+            if matches!(vm, NamedVm::Background(_)) {
+                save_initramfs(&spec, &self.directory)?;
+            }
             writeln!(output, "{}", snapshot.id)?;
             return Ok(());
         }

@@ -28,6 +28,16 @@ pub(crate) enum SnapshotSource {
     Stream(StreamRelay),
 }
 
+/// The VM in a snapshot.
+#[derive(Debug)]
+pub(crate) struct Contents {
+    /// Its spec.
+    pub(crate) spec: VmSpec,
+    /// The IDs of the disks in a snapshot directory. A new persistent overlay cannot refer to the
+    /// disks in a stream, so they are not listed.
+    pub(crate) disks: Vec<String>,
+}
+
 /// A stream whose start has already been read.
 #[derive(Debug)]
 pub(crate) struct StreamRelay {
@@ -68,15 +78,23 @@ impl SnapshotSource {
         }))
     }
 
-    /// Returns the spec of the VM in the snapshot.
-    pub(crate) fn spec(&mut self) -> Result<VmSpec, Failure> {
+    /// Reads the description of the VM in the snapshot.
+    pub(crate) fn contents(&mut self) -> Result<Contents, Failure> {
         Ok(match self {
             Self::Directory(path) => {
                 let descriptor = descriptor_in(&*path).into_iter().collect();
                 let passed = duplicates(&descriptor)?.into_iter().collect();
-                SavedVm::open_passed(path, &passed)?.spec().clone()
+                let saved = SavedVm::open_passed(path, &passed)?;
+                let disks = saved.description().disks.iter();
+                Contents {
+                    spec: saved.spec().clone(),
+                    disks: disks.map(|disk| disk.id.clone()).collect(),
+                }
             }
-            Self::Stream(relay) => SavedVm::spec_in_stream(relay)?,
+            Self::Stream(relay) => Contents {
+                spec: SavedVm::spec_in_stream(relay)?,
+                disks: Vec::new(),
+            },
         })
     }
 

@@ -33,7 +33,7 @@ use record::Record;
 #[cfg(target_os = "linux")]
 use restore::Restore;
 #[cfg(target_os = "linux")]
-pub(crate) use source::SnapshotSource;
+pub(crate) use source::{Contents, SnapshotSource};
 pub(crate) use stream_file::STANDARD_STREAM;
 
 /// The arguments of `kiln snapshot`.

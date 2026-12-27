@@ -1,0 +1,211 @@
+//! The files of Kiln in snapshots of VMs from container images.
+//!
+//! Kiln creates the overlay and the initramfs of such a VM, and removes them with the VM. A
+//! snapshot therefore contains both. A restored VM receives an overlay and an initramfs of its own,
+//! so that it depends neither on the original VM nor on its files. A stream has no place for the
+//! initramfs.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+use kiln_spec::{SpecOverrides, VmSpec};
+use rustix::fs::OFlags;
+
+use super::VmData;
+use super::vm_data::write_private;
+use crate::failure::{Failure, host_failure};
+
+/// The initramfs in the directory of a snapshot.
+const SAVED_INITRAMFS: &str = "initramfs";
+
+/// The maximum size of an initramfs from a snapshot, in bytes. The guest agent has about 1 MB, and
+/// the configuration of the guest is much smaller. The file is untrusted.
+const MAX_INITRAMFS: u64 = 64 << 20;
+
+/// The files of a restored VM.
+#[derive(Debug)]
+pub(crate) struct RestoredFiles {
+    /// The place of the files.
+    data: VmData,
+    /// The content of the initramfs, if it still exists.
+    initramfs: Option<Vec<u8>>,
+}
+
+impl RestoredFiles {
+    /// Plans the files of a restored VM with this name, and adds their paths to `overrides`. Paths
+    /// that the user has chosen stay unchanged. Returns `None` if the VM needs no files of Kiln.
+    ///
+    /// `saved` is the spec in the snapshot, `disks` contains the IDs of the disks in the snapshot,
+    /// and `directory` is the path of the snapshot, unless it is a stream.
+    pub(crate) fn plan(
+        saved: &VmSpec,
+        disks: &[String],
+        directory: Option<&Path>,
+        name: &str,
+        overrides: &mut SpecOverrides,
+    ) -> Result<Option<Self>, Failure> {
+        let data = VmData::of(name)?;
+        let mut is_needed = false;
+        for id in VmData::disks_in(saved) {
+            // Without the content of the disk, only the original overlay is suitable.
+            if disks.contains(&id) {
+                let disk = overrides.disks.entry(id).or_default();
+                if disk.overlay.is_none() && disk.temporary_overlay.is_none() {
+                    disk.overlay = Some(data.overlay());
+                    is_needed = true;
+                }
+            }
+        }
+        let mut initramfs = None;
+        if let Some(original) = VmData::initramfs_in(saved)
+            && overrides.boot.initramfs.is_none()
+        {
+            let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
+            let mut sources = copy.iter().map(|copy| &**copy).chain([original]);
+            initramfs = sources.find_map(|path| read(path).ok());
+            if initramfs.is_some() {
+                overrides.boot.initramfs = Some(data.initramfs());
+                is_needed = true;
+            }
+        }
+        Ok(is_needed.then_some(Self { data, initramfs }))
+    }
+
+    /// Writes the files. The caller has reserved the name of the VM.
+    pub(crate) fn write(&self) -> Result<(), Failure> {
+        self.data.write(self.initramfs.as_deref())
+    }
+
+    /// Removes the files, if the VM was not created.
+    pub(crate) fn remove(&self) -> Result<(), Failure> {
+        self.data.remove()
+    }
+}
+
+/// Adds the initramfs of a VM from an image to the new snapshot in `directory`.
+pub(crate) fn save_initramfs(spec: &VmSpec, directory: &Path) -> Result<(), Failure> {
+    let Some(original) = VmData::initramfs_in(spec) else {
+        return Ok(());
+    };
+    copy(original, directory)
+}
+
+/// Adds the initramfs in the snapshot `from`, if there is one, to the merged snapshot in `to`.
+pub(crate) fn copy_saved_initramfs(from: &Path, to: &Path) -> Result<(), Failure> {
+    copy(&from.join(SAVED_INITRAMFS), to)
+}
+
+/// Copies an initramfs, if it exists, to the directory of a snapshot.
+fn copy(source: &Path, directory: &Path) -> Result<(), Failure> {
+    let copied = match read(source) {
+        Ok(content) => write_private(&directory.join(SAVED_INITRAMFS), &content),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    };
+    copied.map_err(|error| host_failure("to add the initramfs to the snapshot", &error))
+}
+
+/// Reads an initramfs. A snapshot is untrusted. A symbolic link in it could otherwise lead to a file
+/// of the host, whose content the guest would receive.
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let file: File = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags.bits().cast_signed())
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > MAX_INITRAMFS {
+        return Err(io::Error::from(io::ErrorKind::InvalidData));
+    }
+    let mut content = Vec::new();
+    file.take(MAX_INITRAMFS).read_to_end(&mut content)?;
+    Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+
+    use kiln_spec::DiskSpec;
+
+    use super::*;
+
+    /// Returns the spec of a VM `web` from an image, with a disk of the user.
+    fn spec() -> VmSpec {
+        let data = VmData::of("web").unwrap();
+        let mut spec = VmSpec::default();
+        spec.boot.initramfs = Some(data.initramfs());
+        for (id, overlay) in [("root", data.overlay()), ("own", "/own.overlay".into())] {
+            let mut disk = DiskSpec::new("/image");
+            disk.id = Some(id.to_owned());
+            disk.overlay = Some(overlay);
+            spec.disks.push(disk);
+        }
+        spec
+    }
+
+    /// Creates an empty directory for a test.
+    fn directory(name: &str) -> PathBuf {
+        let name = format!("kiln-snapshot-files-{name}-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        fs::create_dir(&directory).unwrap();
+        directory
+    }
+
+    /// Plans the files of a VM `web2`.
+    fn plan(
+        disks: &[&str],
+        directory: Option<&Path>,
+        overrides: &mut SpecOverrides,
+    ) -> Option<RestoredFiles> {
+        let disks: Vec<_> = disks.iter().map(|&id| id.to_owned()).collect();
+        RestoredFiles::plan(&spec(), &disks, directory, "web2", overrides).unwrap()
+    }
+
+    #[test]
+    fn a_restored_vm_has_files_of_its_own() {
+        let directory = directory("own");
+        fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
+        let mut overrides = SpecOverrides::default();
+        let files = plan(&["root", "own"], Some(&directory), &mut overrides).unwrap();
+        let data = VmData::of("web2").unwrap();
+        assert_eq!(files.initramfs.as_deref(), Some(&b"agent"[..]));
+        assert_eq!(overrides.boot.initramfs, Some(data.initramfs()));
+        assert_eq!(overrides.disks["root"].overlay, Some(data.overlay()));
+        // The user chooses the place of the other disk.
+        assert!(!overrides.disks.contains_key("own"));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_paths_of_the_user_stay() {
+        let mut overrides = SpecOverrides::default();
+        overrides.boot.initramfs = Some("/other".into());
+        let disk = overrides.disks.entry("root".to_owned()).or_default();
+        disk.temporary_overlay = Some("/var/tmp".into());
+        let before = overrides.clone();
+        assert!(plan(&["root"], None, &mut overrides).is_none());
+        assert_eq!(overrides, before);
+    }
+
+    #[test]
+    fn a_disk_outside_the_snapshot_keeps_its_overlay() {
+        let mut overrides = SpecOverrides::default();
+        assert!(plan(&[], None, &mut overrides).is_none());
+        assert_eq!(overrides, SpecOverrides::default());
+    }
+
+    #[test]
+    fn a_link_in_a_snapshot_is_not_followed() {
+        let directory = directory("link");
+        fs::write(directory.join("secret"), "secret").unwrap();
+        symlink(directory.join("secret"), directory.join(SAVED_INITRAMFS)).unwrap();
+        assert!(read(&directory.join(SAVED_INITRAMFS)).is_err());
+        assert_eq!(read(&directory.join("secret")).unwrap(), b"secret");
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

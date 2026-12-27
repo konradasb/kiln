@@ -9,6 +9,7 @@ mod attached;
 mod boot_files;
 mod initramfs;
 mod main_program;
+mod snapshot_files;
 mod vm_data;
 
 use std::io;
@@ -28,6 +29,7 @@ use crate::image::{self, PullPolicy};
 pub(crate) use attached::run_attached;
 pub(crate) use boot_files::BootFiles;
 use main_program::ProgramFlags;
+pub(crate) use snapshot_files::{RestoredFiles, copy_saved_initramfs, save_initramfs};
 pub(crate) use vm_data::VmData;
 
 /// The ID of the root disk in the spec.
@@ -264,7 +266,7 @@ impl ImageVm {
         let data = self.data()?;
         let mut has_files = false;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
-            data.write(&self.initramfs)?;
+            data.write(Some(&self.initramfs))?;
             has_files = true;
             Ok(())
         });

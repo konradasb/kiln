@@ -18,7 +18,8 @@ after the start of a restore, and answers a request over vsock after 3.7 ms (med
 |---|---|
 | Memory, vCPUs, device state, spec | yes |
 | Guest writes to a disk with a `temporary_overlay` | yes |
-| Guest writes to a disk with an `overlay` | with `--with-disks` |
+| Guest writes to the root disk of a VM from a [container image](oci-images.md#data-of-a-vm) | yes |
+| Guest writes to another disk with an `overlay` | with `--with-disks` |
 | Disk images and `layers` | no. They stay where they are, and must not change |
 | Writes to a disk without an overlay | no |
 | Network connections | yes, if the restored VM is on the same network with the same addresses |
@@ -164,8 +165,9 @@ snapshot contains the guest's writes. A restored VM reads those writes from the 
 so many VMs can use one snapshot at once. It must remain unchanged for as long as they exist.
 
 A restored VM writes to a new overlay. Without a flag, the overlay is created where the old one was,
-and if a non-empty file is there, the restore fails with `KILN-E0413`. To choose another overlay, of
-either kind:
+and if a non-empty file is there, the restore fails with `KILN-E0413`. Only the root disk of a VM
+from a container image always gets an overlay of its own, which `kiln rm` removes. To choose another
+overlay, of either kind:
 
 ```console
 $ kiln snapshot restore --disk disk0=overlay=web2.overlay /snapshots/web
@@ -349,7 +351,8 @@ Decision records:
 - [0050](decisions/0050-who-opens-the-files-of-a-snapshot.md): Opening snapshot files
 - [0051](decisions/0051-what-a-restore-may-change.md): Overrides on restore
 - [0052](decisions/0052-restored-memory-comes-when-it-is-wanted.md): Lazy restore of guest memory
-- [0053](decisions/0053-the-memory-server-protocol.md): Memory server protocol with the userfaultfd kept in Kiln
+- [0053](decisions/0053-the-memory-server-protocol.md): Memory server protocol with the userfaultfd
+  kept in Kiln
 - [0054](decisions/0054-incremental-snapshots.md): Incremental snapshots
 - [0056](decisions/0056-how-a-guest-learns-that-it-is-a-copy.md): Clone detection in the guest
 - [0066](decisions/0066-disks-in-snapshots.md): Disks in snapshots

@@ -12,6 +12,7 @@ A snapshot is a directory containing these files:
 | `memory` | Guest memory, page by page. Sparse |
 | `changed-pages` | Bitmap of the pages present in `memory`. Incremental snapshots only |
 | `disk-ID` | Guest writes to the disk with that ID. Only for disks included in the snapshot |
+| `initramfs` | Guest agent and configuration of a VM from a [container image](oci-images.md). `kiln snapshot create` adds this file, and `kiln snapshot restore` copies it for the next start of the VM |
 
 Later versions may add other files, which only Kiln uses. Copy the whole directory.
 

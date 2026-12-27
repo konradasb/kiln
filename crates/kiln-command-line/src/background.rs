@@ -24,11 +24,11 @@ use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
 use crate::diagnostics::{self, message_of_line, tell};
 use crate::failure::{Failure, host_failure};
-use crate::image_vm::VmData;
+use crate::image_vm::{RestoredFiles, VmData};
 use crate::inherited_files::check_inherited;
 use crate::remote_vm;
 use crate::runtime_directory::{Lock, RuntimeDirectory, VmDirectory};
-use crate::snapshot::SnapshotSource;
+use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
@@ -198,11 +198,14 @@ impl BackgroundVm {
     ) -> Result<Self, Failure> {
         // The VM process repeats this step. Here it determines the name, and reports errors before
         // a process exists.
-        let old = snapshot.spec()?;
+        let Contents { spec: old, disks } = snapshot.contents()?;
         let mut new = old.clone();
         overrides.apply_to(&mut new)?;
         new.validate()?;
-        let directory = RuntimeDirectory::of_user().vm(new.name.as_deref().unwrap_or_default());
+        let name = new.name.as_deref().unwrap_or_default();
+        let directory = RuntimeDirectory::of_user().vm(name);
+        let place = snapshot.directory().map(|path| &**path);
+        let files = RestoredFiles::plan(&old, &disks, place, name, &mut overrides)?;
         complete_overrides(&old, &mut overrides, &directory)?;
         let mut descriptors = overrides.descriptors();
         let paths = snapshot.directory().into_iter();
@@ -216,7 +219,14 @@ impl BackgroundVm {
                 .with_parents(parents)
                 .with_memory(memory)
                 .with_clock(clock);
-            Self::new(claim.directory().clone()).launch(lock, &request)?;
+            if let Some(files) = &files {
+                files.write()?;
+            }
+            let created = Self::new(claim.directory().clone()).launch(lock, &request);
+            if let (Err(_), Some(files)) = (&created, &files) {
+                files.remove()?;
+            }
+            created?;
         }
         Ok(Self::new(claim.keep()))
     }

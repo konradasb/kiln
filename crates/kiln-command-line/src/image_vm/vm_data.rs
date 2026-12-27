@@ -66,6 +66,26 @@ impl VmData {
         all
     }
 
+    /// Returns the IDs of the disks in a spec whose overlay Kiln has created. After a fork, the
+    /// overlay has another file name.
+    pub(crate) fn disks_in(spec: &VmSpec) -> Vec<String> {
+        let Ok(Self { parent, .. }) = Self::of("") else {
+            return Vec::new();
+        };
+        let is_own = |overlay: &PathBuf| overlay.starts_with(&parent);
+        let disks = spec.disks.iter();
+        let disks = disks.filter(|disk| disk.overlay.as_ref().is_some_and(is_own));
+        disks.filter_map(|disk| disk.id.clone()).collect()
+    }
+
+    /// Returns the path of the initramfs in a spec if Kiln has created it.
+    pub(super) fn initramfs_in(spec: &VmSpec) -> Option<&Path> {
+        let path = spec.boot.initramfs.as_deref()?;
+        let name = path.parent()?.file_name()?.to_str()?;
+        let data = Self::of(name).ok()?;
+        (data.initramfs() == path).then_some(path)
+    }
+
     /// Returns the files of a VM that no longer exists, for example since a restart of the host.
     pub(crate) fn left_behind(name: &str) -> Option<Self> {
         // The name of a directory has one component. Another text must not lead to other files.
@@ -101,11 +121,11 @@ impl VmData {
         self.directory().join(OVERLAY)
     }
 
-    /// Creates the directory with the initramfs. The caller has reserved the name of the VM.
+    /// Creates the directory, with the initramfs if there is one. The caller has reserved the name of the VM.
     ///
     /// The directory of an earlier VM can remain if the host has restarted. It is replaced, unless
     /// it contains data.
-    pub(super) fn write(&self, initramfs: &[u8]) -> Result<(), Failure> {
+    pub(super) fn write(&self, initramfs: Option<&[u8]>) -> Result<(), Failure> {
         let directory = self.directory();
         if self.overlay().exists() {
             let name = &self.name;
@@ -123,7 +143,7 @@ impl VmData {
         let write = || {
             remove_if_present(&directory)?;
             create_directory(&directory)?;
-            write_private(&self.initramfs(), initramfs)
+            initramfs.map_or(Ok(()), |content| write_private(&self.initramfs(), content))
         };
         write().map_err(|error| not_usable(&directory, &error))
     }
@@ -189,12 +209,15 @@ mod tests {
             parent: parent.clone(),
             name: "db".to_owned(),
         };
-        data.write(b"one").unwrap();
+        data.write(Some(b"one")).unwrap();
         // Without an overlay, the files are only the rest of an interrupted command.
-        data.write(b"two").unwrap();
+        data.write(Some(b"two")).unwrap();
         assert_eq!(fs::read(data.initramfs()).unwrap(), b"two");
         fs::write(data.overlay(), "rows").unwrap();
-        assert_eq!(data.write(b"three").unwrap_err().code, ErrorCode::NameTaken);
+        assert_eq!(
+            data.write(Some(b"three")).unwrap_err().code,
+            ErrorCode::NameTaken
+        );
         assert_eq!(fs::read(data.initramfs()).unwrap(), b"two");
         data.remove().unwrap();
         data.remove().unwrap();

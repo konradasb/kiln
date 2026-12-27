@@ -1,7 +1,7 @@
 # Container images
 
-Kiln starts a VM from an OCI image, such as those on Docker Hub, without Docker and without root. The
-VM runs the program of the image, and ends with it:
+Kiln starts a VM from an OCI image, such as those on Docker Hub, without Docker and without root.
+The VM runs the program of the image, and ends with it:
 
 ```console
 $ kiln run alpine echo hello
@@ -29,18 +29,18 @@ Options that `docker run` also has mean the same:
 | `--pull missing`, `--pull always`, `--pull never` | decide when Kiln asks the registry |
 
 All options for the VM work too, such as `--memory 2GiB`, `--cpus 4`, `--net` and
-[`--share`](shared-directories.md). They precede the image, and everything after the image belongs to
-the program. [`kiln run`](commands.md#kiln-run) has the complete list.
+[`--share`](shared-directories.md). They precede the image, and everything after the image belongs
+to the program. [`kiln run`](commands.md#kiln-run) has the complete list.
 
 - **In the foreground**, the program uses the standard files of the command. It has a terminal if
   standard input and output are one. The VM and its data are removed at the end.
-- **In the background**, `kiln logs` shows the output. The data remain until `kiln rm`, so the VM can
-  be stopped and started again.
-- **The exit code** is that of the program. If a signal ends it, the code is 128 plus the number of the
-  signal. 125 means that Kiln has failed, 126 that the program cannot be executed, and 127 that it does
-  not exist.
-- **Signals.** The first `SIGTERM`, `SIGINT`, `SIGHUP` or `SIGQUIT` goes to the program, and the second
-  one kills the VM. `kiln stop` sends the stop signal of the image.
+- **In the background**, `kiln logs` shows the output. The data remain until `kiln rm`, so the VM
+  can be stopped and started again.
+- **The exit code** is that of the program. If a signal ends it, the code is 128 plus the number of
+  the signal. 125 means that Kiln has failed, 126 that the program cannot be executed, and 127 that
+  it does not exist.
+- **Signals.** The first `SIGTERM`, `SIGINT`, `SIGHUP` or `SIGQUIT` goes to the program, and the
+  second one kills the VM. `kiln stop` sends the stop signal of the image.
 
 ## Names of images
 
@@ -56,23 +56,23 @@ the program. [`kiln run`](commands.md#kiln-run) has the complete list.
 A path begins with `.` or `/`. An image with several platforms is used for the architecture of the
 host.
 
-By default, Kiln downloads an image only if the store does not contain its name. A tag such as `latest`
-therefore does not change by itself. `--pull always` and `kiln image pull` ask the registry for a newer
-image.
+By default, Kiln downloads an image only if the store does not contain its name. A tag such as
+`latest` therefore does not change by itself. `--pull always` and `kiln image pull` ask the registry
+for a newer image.
 
 ## Registries
 
 Kiln downloads from Docker Hub, the GitHub Container Registry, Quay, Amazon ECR and other registries
 that implement the OCI distribution protocol.
 
-- **Credentials.** Kiln uses those of `docker login` and `podman login`, and credential helpers such as
-  `docker-credential-ecr-login`. Public images need no credentials.
+- **Credentials.** Kiln uses those of `docker login` and `podman login`, and credential helpers such
+  as `docker-credential-ecr-login`. Public images need no credentials.
   [KILN-E1108](errors.md#kiln-e1108) lists the files, and shows how to write one without these
   programs.
-- **Certificates.** Kiln trusts the certificate authorities of the host. `SSL_CERT_FILE` selects another
-  file. For one registry, Kiln also trusts the files `*.crt` in `/etc/docker/certs.d/REGISTRY` and
-  `/etc/containers/certs.d/REGISTRY`, where `REGISTRY` includes the port:
-  `registry.example:5000`. Certificates of the client are not supported.
+- **Certificates.** Kiln trusts the certificate authorities of the host. `SSL_CERT_FILE` selects
+  another file. For one registry, Kiln also trusts the files `*.crt` in
+  `/etc/docker/certs.d/REGISTRY` and `/etc/containers/certs.d/REGISTRY`, where `REGISTRY` includes
+  the port: `registry.example:5000`. Certificates of the client are not supported.
 - **Proxies.** `HTTPS_PROXY=http://proxy.example:3128` selects an HTTP proxy, optionally with
   `USER:PASSWORD@` before the host. `NO_PROXY=registry.lan,10.0.0.0/8` lists the domains and
   addresses that Kiln reaches directly. The proxy forwards the encrypted connection, and cannot read
@@ -114,16 +114,17 @@ $ kiln image remove hello-world
 
 - **The store** is `~/.local/share/kiln/images`, or `/var/lib/kiln/images` for root. `KILN_IMAGES`
   selects another directory. With `sudo`, Kiln uses the store of root.
-- **Kiln never removes an image by itself.** `kiln image remove` refuses while a VM needs the disk. Kiln
-  does not know all snapshots: a snapshot can be restored only while the disk of its image exists. A new
-  import of the same image creates the same disk again, byte for byte.
-- **The storage** is that of the files without compression. The free space of the disk occupies none.
+- **Kiln never removes an image by itself.** `kiln image remove` refuses while a VM needs the disk.
+  Kiln does not know all snapshots: a snapshot can be restored only while the disk of its image
+  exists. A new import of the same image creates the same disk again, byte for byte.
+- **The storage** is that of the files without compression. The free space of the disk occupies
+  none.
 
 ## Data of a VM
 
 All changes go to an [overlay](disks.md#overlays), and the image stays unchanged. The root disk has
-8 GiB of free space. For data that must survive the VM, or need more space, use a directory of the host
-or a disk of their own:
+8 GiB of free space. For data that must survive the VM, or need more space, use a directory of the
+host or a disk of their own:
 
 ```sh
 kiln run --share data alpine sh -c 'mount -t virtiofs share0 /mnt && ls /mnt'
@@ -131,31 +132,42 @@ kiln run --share data alpine sh -c 'mount -t virtiofs share0 /mnt && ls /mnt'
 
 The program has to mount it ([shared directories](shared-directories.md)).
 
-The files of a background VM are in the directory `vms` of the store. After a restart of the host, the
-VM no longer exists, but these files do. `kiln rm NAME` deletes them, and a new VM cannot have the name
-until then.
+The files of a background VM are in the directory `vms` of the store. After a restart of the host,
+the VM no longer exists, but these files do. `kiln rm NAME` deletes them, and a new VM cannot have
+the name until then.
 
-A child of a fork uses the files of its parent, which remain until the last of these VMs is removed. A
-snapshot after a fork needs them too: restore it before you remove the last VM, or create the snapshot
-before the fork.
+A snapshot always contains the changes to the root disk, and each VM that is restored from it has an
+overlay of its own. The original VM can continue to run, or no longer exist:
+
+```console
+$ kiln snapshot create web /snapshots/web
+$ kiln snapshot restore --name web2 /snapshots/web
+```
+
+The restored VM reads the snapshot during its whole life, so keep the directory until `kiln rm
+web2`.
+
+A child of a fork uses the files of its parent, which remain until the last of these VMs is removed.
+A snapshot after a fork needs them too: restore it before you remove the last VM, or create the
+snapshot before the fork.
 
 ## Environment in the guest
 
 - **The guest looks like a container.** It has `/proc`, `/sys`, `/dev` and cgroups. Kiln writes
   `/etc/hostname`, `/etc/hosts` and `/etc/resolv.conf`.
-- **A network needs `--net`**, as in other VMs. `--net ports=8080:80` publishes a port.
-  Without root, networks need [passt](networks.md#userspace-networking). Write `--` before the image if
+- **A network needs `--net`**, as in other VMs. `--net ports=8080:80` publishes a port. Without
+  root, networks need [passt](networks.md#userspace-networking). Write `--` before the image if
   `--net` has no value: `kiln run --net -- nginx`.
 - **The program is not process 1.** An init process of Kiln starts it, and reaps orphaned processes.
-- **The program is the superuser of its own kernel** unless the image or `--user` selects another user.
-  It can mount file systems and create devices, as `docker run --privileged` permits, but only in the
-  VM.
+- **The program is the superuser of its own kernel** unless the image or `--user` selects another
+  user. It can mount file systems and create devices, as `docker run --privileged` permits, but only
+  in the VM.
 
 ## Kernel
 
-An image contains no kernel. A release of Kiln contains one, `vmlinux`, and `kiln doctor` shows whether
-it is installed. `--kernel` selects another kernel for one VM, and the environment variable `KILN_KERNEL`
-one for all. It must contain these drivers, and not as modules:
+An image contains no kernel. A release of Kiln contains one, `vmlinux`, and `kiln doctor` shows
+whether it is installed. `--kernel` selects another kernel for one VM, and the environment variable
+`KILN_KERNEL` one for all. It must contain these drivers, and not as modules:
 
 | Option | Purpose |
 |---|---|
@@ -190,30 +202,32 @@ A failed or cancelled download leaves no files.
 
 ## Limits
 
-- **Proxies** must use HTTP. SOCKS proxies, and proxies that expect TLS themselves, are not supported.
+- **Proxies** must use HTTP. SOCKS proxies, and proxies that expect TLS themselves, are not
+  supported.
 - **Registries that require a certificate of the client** are not supported.
 - **A registry on a loopback address** is always used without TLS.
 - **A cancelled download starts again** with the next command.
-- **`systemd` as the program of an image** does not work, because it must be process 1. Use the disk of
-  a [distribution](guest-distributions.md).
-- **Images with a common base** share no storage and no memory, because each one is a disk of its own.
+- **`systemd` as the program of an image** does not work, because it must be process 1. Use the disk
+  of a [distribution](guest-distributions.md).
+- **Images with a common base** share no storage and no memory, because each one is a disk of its
+  own.
 - **Signatures** of images are not verified. A name with a digest fixes the content.
 - **A tap device** has to be configured by a program in the guest.
 
 ## Security
 
-- **The image is untrusted.** Kiln checks the digest of every part. One process downloads the image, and
-  another one without a network or credentials decompresses and converts it. The host never mounts the
-  disk ([threat model](threat-model.md#container-images)).
-- **The program is isolated like any guest**, by KVM and the confinement of the VM process. For untrusted
-  programs, follow [the checklist](threat-model.md#what-you-have-to-do).
-- **Secrets.** The values of `--env` are in the memory of the guest, and in the directory of a background
-  VM, which only its user can read. They are not in the stored image.
+- **The image is untrusted.** Kiln checks the digest of every part. One process downloads the image,
+  and another one without a network or credentials decompresses and converts it. The host never
+  mounts the disk ([threat model](threat-model.md#container-images)).
+- **The program is isolated like any guest**, by KVM and the confinement of the VM process. For
+  untrusted programs, follow [the checklist](threat-model.md#what-you-have-to-do).
+- **Secrets.** The values of `--env` are in the memory of the guest, and in the directory of a
+  background VM, which only its user can read. They are not in the stored image.
 
 ## API
 
-The API and the SDKs receive the converted image as an ordinary spec. This command prints it, and writes
-the initramfs with the configuration of the program:
+The API and the SDKs receive the converted image as an ordinary spec. This command prints it, and
+writes the initramfs with the configuration of the program:
 
 ```sh
 kiln image spec --name web --write-initramfs web.cpio nginx >web.json
@@ -222,8 +236,8 @@ jq '{ spec: ., start: true }' web.json |
   curl --unix-socket web.sock --json @- http://kiln/v1/vms
 ```
 
-The options are those of `kiln run`. The spec names files in the store, so the process of the VM must be
-able to open them. Use a new initramfs for each VM if their options differ.
+The options are those of `kiln run`. The spec names files in the store, so the process of the VM
+must be able to open them. Use a new initramfs for each VM if their options differ.
 
 ## Internals
 

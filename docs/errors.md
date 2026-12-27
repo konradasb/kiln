@@ -387,8 +387,13 @@ mounted, or part of a RAID array or a volume group.
 A disk layer also stays in use briefly after its VM is forked, until it has been fully written to
 storage. In that case, try again.
 
-Use `lslocks` to find the process, and `lsblk` to see how the host uses a device. Stop the other VM,
-unmount the device, give each VM its own copy, or set `read_only=true` in both.
+A stopped background VM keeps its disks until `kiln rm`, because `kiln start` can start it again. If
+the error occurs in `kiln snapshot restore`, do not remove the original VM to free its overlay: the
+guest has changed the disk since the snapshot. Create the snapshot with `--with-disks`, and choose a
+new overlay with `--disk ID=overlay=FILE`.
+
+Use `lslocks` to find the process, and `lsblk` to see how the host uses a device. Remove the other
+VM, unmount the device, give each VM its own copy, or set `read_only=true` in both.
 
 ## KILN-E0404
 
@@ -1579,8 +1584,8 @@ docker login ghcr.io
 kiln image pull ghcr.io/example/app:1
 ```
 
-Without Docker and Podman, write the file yourself. The value is the user name and the password or token,
-separated by a colon, in Base64:
+Without Docker and Podman, write the file yourself. The value is the user name and the password or
+token, separated by a colon, in Base64:
 
 ```json
 {"auths": {"ghcr.io": {"auth": "dXNlcjp0b2tlbg=="}}}

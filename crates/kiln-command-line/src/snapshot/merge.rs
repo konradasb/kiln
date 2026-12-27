@@ -10,6 +10,7 @@ use super::inspect::read;
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+use crate::image_vm::copy_saved_initramfs;
 
 /// The arguments of `kiln snapshot merge`.
 #[derive(Debug, Args)]
@@ -59,7 +60,9 @@ impl Merge {
             &self.output,
             is_wanted,
         );
-        writeln!(output, "{}", merged.map_err(Failure::from)?.id)?;
+        let merged = merged.map_err(Failure::from)?;
+        copy_saved_initramfs(&self.directory, &self.output)?;
+        writeln!(output, "{}", merged.id)?;
         Ok(())
     }
 }

@@ -16,7 +16,7 @@ pub struct SnapshotOptions {
 }
 
 /// The disks to include in a snapshot.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum SnapshotDisks {
     /// Disks with a temporary overlay, whose content would otherwise be lost.
     #[default]
@@ -24,14 +24,20 @@ pub enum SnapshotDisks {
     /// All disks with an overlay. The snapshot can then be restored while the original VM continues
     /// to run. A restored VM needs new overlays for these disks.
     WithOverlay,
+    /// Disks with a temporary overlay, and the disks with an overlay that have these IDs.
+    Named(Vec<String>),
 }
 
 impl SnapshotDisks {
     /// Returns whether the snapshot includes a disk.
-    pub(crate) fn include(self, disk: &DiskSpec) -> bool {
+    pub(crate) fn include(&self, disk: &DiskSpec) -> bool {
         match self {
             Self::Temporary => disk.temporary_overlay.is_some(),
             Self::WithOverlay => disk.has_overlay(),
+            Self::Named(ids) => {
+                let is_named = disk.id.as_ref().is_some_and(|id| ids.contains(id));
+                disk.temporary_overlay.is_some() || (is_named && disk.has_overlay())
+            }
         }
     }
 }

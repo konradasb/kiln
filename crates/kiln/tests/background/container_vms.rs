@@ -102,7 +102,7 @@ fn commands_forks_and_snapshots_work_with_images() {
     // layer.
     let snapshot = user.directory.join("snapshot");
     let snapshot = snapshot.to_str().unwrap();
-    user.kiln(&["snapshot", "create", "web", "--with-disks", snapshot]);
+    user.kiln(&["snapshot", "create", "web", snapshot]);
     user.kiln(&["fork", "web"]);
     assert_eq!(
         script("web-1", "cat /name; echo child >/name; cat /name"),
@@ -129,6 +129,45 @@ fn commands_forks_and_snapshots_work_with_images() {
     assert_eq!(script("web", "cat /name"), "web\n");
     user.kiln(&["stop", "web"]);
     assert_eq!(user.inspect("web")["stop"]["exit_code"], 4);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_restored_vm_does_not_need_the_original_one() {
+    let user = user_with_service();
+    user.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    user.wait_for_output("web", "READY\n");
+    let script = |vm: &str, script: &str| user.kiln(&["exec", vm, "--", "sh", "-c", script]);
+    script("web", "echo web >/name");
+    let snapshots = ["first", "merged"].map(|name| user.directory.join(name));
+    let [first, merged] = snapshots.each_ref().map(|path| path.to_str().unwrap());
+    user.kiln(&["snapshot", "create", "web", first]);
+    user.kiln(&["snapshot", "merge", "--output", merged, first]);
+
+    // The original VM continues to run, and each VM has a disk of its own.
+    user.kiln(&["snapshot", "restore", "--name=one", first]);
+    script("one", "echo one >/name");
+    assert_eq!(script("web", "cat /name"), "web\n");
+    assert_eq!(vms_with_files(&user), 2);
+
+    user.kiln(&["rm", "--force", "web"]);
+    user.kiln(&["snapshot", "restore", "--name=two", merged]);
+    assert_eq!(script("two", "cat /name"), "web\n");
+    for name in ["one", "two"] {
+        user.kiln(&["stop", name]);
+        assert_eq!(user.inspect(name)["stop"]["exit_code"], 4);
+        user.kiln(&["start", name]);
+        user.wait_for_output(name, "SAVED\nREADY\n");
+    }
+    assert_eq!(script("one", "cat /name"), "one\n");
+    user.kiln(&["rm", "--force", "one", "two"]);
+    assert_eq!(vms_with_files(&user), 0);
+
+    // The name of the original VM is free again.
+    user.kiln(&["snapshot", "restore", first]);
+    assert_eq!(script("web", "cat /name"), "web\n");
+    user.kiln(&["rm", "--force", "web"]);
+    assert_eq!(vms_with_files(&user), 0);
 }
 
 #[test]
