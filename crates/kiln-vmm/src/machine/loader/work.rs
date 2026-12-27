@@ -141,6 +141,9 @@ impl Work {
         mut start: Option<Start>,
     ) {
         let mut repair: Option<HugePageRepair> = None;
+        if let Some(start) = &start {
+            start.end_long_time_slice_of_loader();
+        }
         loop {
             let now = Instant::now();
             let end = start.as_ref().map(|start| start.end);
@@ -163,6 +166,13 @@ impl Work {
                 if let Some(due) = repair.take_if(|repair| repair.next_step() <= Some(now)) {
                     repair = due.step(&self.memory);
                 }
+            }
+            // A guest whose snapshot is requested has probably booted, and runs during most of the
+            // snapshot.
+            if let (Ok(Request::CopyMemory(_) | Request::Save(_)), Some(start)) =
+                (&request, &mut start)
+            {
+                start.end_long_time_slices();
             }
             match request {
                 Ok(Request::Clear) => {

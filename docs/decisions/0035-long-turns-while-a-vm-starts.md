@@ -54,3 +54,7 @@ intervals 6.77 to 6.81 and 6.72 to 6.76, from the request until the guest had po
   so its time slice has no noticeable effect.
 - **Not covered: restores in a jail.** A restore raises the time slices of the control thread, which
   other threads inherit, so the IDs of two threads are not sufficient.
+
+**Update of 27 December 2026: end of the long time slices.** The loader thread has a long time slice
+only until the boot files are loaded, and a snapshot ends the long time slices of all threads
+([0209](0209-normal-time-slices-at-a-snapshot.md)).

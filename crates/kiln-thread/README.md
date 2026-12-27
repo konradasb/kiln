@@ -53,7 +53,8 @@ sequenceDiagram
     M->>L: start (inherits 12 ms slices)
     M->>V: start (inherits 12 ms slices)
     Note over V: the guest boots
-    L->>L: after 2 s: LongTimeSlices::end
+    L->>L: boot files are loaded: normal slices for itself
+    L->>L: after 2 s, or at a snapshot: LongTimeSlices::end
     Note over M,V: all threads have normal slices
 ```
 
@@ -95,5 +96,7 @@ The test that changes time slices needs a kernel that honours them, so it runs o
 
 - [0030](../../docs/decisions/0030-small-stacks.md): stacks smaller than a huge page
 - [0035](../../docs/decisions/0035-long-turns-while-a-vm-starts.md): long time slices during boot
+- [0209](../../docs/decisions/0209-normal-time-slices-at-a-snapshot.md): normal time slices at a
+  snapshot
 - [0095](../../docs/decisions/0095-work-deferred-until-after-the-create-response.md): threads that
   are started before a request

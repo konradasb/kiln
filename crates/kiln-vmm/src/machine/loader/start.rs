@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use kiln_thread::{ChosenThreads, LongTimeSlices};
+use kiln_thread::{ChosenThreads, LongTimeSlices, request_normal_time_slices};
 
 /// The duration of a start on a busy host. The resources of the start are released afterwards.
 const START: Duration = Duration::from_secs(2);
@@ -41,13 +41,32 @@ impl Start {
         }
     }
 
-    /// Releases the resources of the start.
-    pub(super) fn end(self) {
-        if let Some(time_slices) = self.time_slices
+    /// Restores the normal time slice of the loader thread, which has loaded the boot files. The
+    /// current thread must be the loader thread.
+    ///
+    /// Linux determines when a time slice ends as soon as the thread wakes up. If the loader ended
+    /// its long time slice only at a request, other threads would still wait for up to 12 ms.
+    pub(super) fn end_long_time_slice_of_loader(&self) {
+        if self.time_slices.is_some()
+            && let Err(error) = request_normal_time_slices()
+        {
+            log::warn!("cannot restore the normal time slice of the loader thread: {error}");
+        }
+    }
+
+    /// Restores the normal time slices before the end of the start. A thread with a long time slice
+    /// can delay the I/O threads of a running guest by the length of the slice.
+    pub(super) fn end_long_time_slices(&mut self) {
+        if let Some(time_slices) = self.time_slices.take()
             && let Err(error) = time_slices.end()
         {
             log::warn!("cannot restore the normal time slices of all threads: {error}");
         }
+    }
+
+    /// Releases the resources of the start.
+    pub(super) fn end(mut self) {
+        self.end_long_time_slices();
         if let Err(error) = kiln_program_memory::unmap_unused() {
             log::debug!("cannot release the memory of the program code: {error}");
         }
