@@ -105,23 +105,24 @@ the copies of pages, more than 10 µs. About 60 percent of the faults of a child
 ## A fork, traced
 
 This is the median of the 11 forks, from the API request to the first instruction of the cloned
-guest. The trace itself costs time: our benchmark, which does not use `perf`, measures 4.4 ms on
-this machine.
+guest. `perf` recorded every system call of the host here, which slows everything down. Our
+benchmark, which does not use `perf`, measures 4.4 ms on this machine. Read the table for the order
+of the steps, not for their durations.
 
 | Time | Process | Step |
 |---:|---|---|
 | 0.0 ms | parent | receives the request, stops the vCPU and the device threads, saves the state |
 | 1.1 ms | parent | calls `fork`, which takes 0.4 ms |
 | 2.0 ms | child | `KVM_CREATE_VM`, 0.2 ms |
-| 2.2 ms | child | `KVM_SET_USER_MEMORY_REGION`, **3.1 ms** |
+| 2.2 ms | child | `KVM_SET_USER_MEMORY_REGION`, 3.1 ms |
 | 2.3 ms | parent | its guest runs again |
 | 5.6 ms | child | `KVM_CREATE_VCPU`, 0.3 ms |
 | 5.9 ms | child | starts its threads, installs their seccomp filters, loads the state |
-| 9.2 ms | child | `KVM_IOEVENTFD`, **2.6 ms**, on another thread than the vCPU |
+| 9.2 ms | child | `KVM_IOEVENTFD`, 2.6 ms, on another thread than the vCPU |
 | 9.3 ms | child | its guest runs |
 
-`fork` is not the problem. A call that registers one memory region of an empty VM takes seven times
-as long.
+Two calls stand out. Both only register something, one of them in a VM that is still empty, and both
+take longer than `fork`.
 
 ### Waiting for nobody
 
@@ -129,13 +130,15 @@ A vCPU can read the memory slots of its VM at any moment, without a lock. KVM pr
 SRCU: a change installs a new set of slots, and then waits for a grace period, until no reader can
 still use the old set. The same applies to interrupt routes and ioeventfds.
 
-In our child, no vCPU exists yet, so the wait has nobody to wait for. It is still a wait. The grace
-period ends with a callback, and this callback runs on CPU 0. In 7 of the 11 forks, the first memory
-slot took between 2.0 and 3.2 ms. In the fastest one, it took 0.07 ms.
+In our child, no vCPU exists yet, so the wait has nobody to wait for. It is still a wait, because
+the grace period ends with a callback on CPU 0. To see its real duration, we traced 20 more forks
+and recorded only the context switches of Kiln and of udev. The first memory slot waited less than
+0.1 ms in 9 of them, and between 1.0 and 3.4 ms in 8.
 
-An earlier trace of the scheduler had shown us who occupies CPU 0. `KVM_CREATE_VM` sends a uevent.
-systemd-udevd wakes up and works for about 2.5 ms, often on CPU 0. Our
-own call, one line earlier, causes the delay of the next one.
+CPU 0 decides which it is. `KVM_CREATE_VM` sends a uevent, and systemd-udevd wakes up to process it.
+If it runs on CPU 0, the callback waits. In the slowest forks of a trace that included CPU 0,
+systemd-udevd ran there for 98 percent of the wait or more. Our own call, one line earlier, causes
+the delay of the next one.
 
 A udev rule could suppress the event, but it would apply to every VMM of the host, and that is not
 our decision. Instead, we removed as many of these calls as possible. The first version of a fork
@@ -277,9 +280,9 @@ more CPU time than it saves.
 
 We also have no number below 1 ms for a new child, and do not expect one on a stock kernel. The
 87-line program, which has one vCPU and no devices, needs 1.2 ms from the fork to the first output
-of its child. Our first prototype needed 3.8 ms, and we do not know yet where the difference comes
-from. Between 1.2 ms and the 4.4 ms of Kiln, there may still be something to gain. If you cannot
-wait that long, fork in advance: a paused child runs 0.7 ms after the request.
+of its child, or 2 ms if KVM also emulates the interrupt controller. Kiln needs 4.4 ms from the API
+request, so there is still something to gain. If you cannot wait that long, fork in advance: a
+paused child runs 0.7 ms after the request.
 
 ## What a fork cannot do
 
