@@ -72,7 +72,7 @@ async function measure(program: string): Promise<number[]> {
   const profile = mkdtempSync(join(tmpdir(), "kiln-layout-"));
   try {
     const { port } = server.address() as AddressInfo;
-    const { stdout } = await promisify(execFile)(
+    const page = await promisify(execFile)(
       program,
       [
         "--headless",
@@ -84,10 +84,17 @@ async function measure(program: string): Promise<number[]> {
         `http://127.0.0.1:${port}/measurement.html`,
       ],
       { timeout: 60_000 },
-    );
-    return (/<title>([^<]*)/.exec(stdout)?.[1] ?? "").split(" ").map(Number);
+    ).then(({ stdout }) => stdout, completePage);
+    return (/<title>([^<]*)/.exec(page)?.[1] ?? "").split(" ").map(Number);
   } finally {
     server.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/** Returns the page if the browser has printed all of it before it failed. On a busy machine, Chrome
+ * can end itself during its shutdown. */
+function completePage(failure: Error & { stdout?: string }): string {
+  if (failure.stdout?.trimEnd().endsWith("</html>")) return failure.stdout;
+  throw failure;
 }
