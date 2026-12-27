@@ -79,6 +79,15 @@ const RELEASES: &[Release] = releases! {
         "incremental/changed-pages",
         "queues",
     ],
+    "1.0": [
+        "full/state",
+        "full/disk-disk1",
+        "full/working-set",
+        "incremental/state",
+        "incremental/disk-disk1",
+        "incremental/changed-pages",
+        "queues",
+    ],
 };
 
 impl Release {

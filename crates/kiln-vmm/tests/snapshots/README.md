@@ -15,7 +15,7 @@ snapshots of the two minor releases before it.
    previous release, if the machine state, the spec or the virtio features have changed.
 2. Run `cargo xtask test -- snapshots_of_this_version_can_be_stored`.
 3. Copy `.lab/results/lab/test-logs/snapshot-of-this-version` to a new directory here, named
-   after the release (for example, `0.3`).
+   after the release (for example, `1.0`).
 4. Add the directory to `RELEASES` in the test.
 
 The snapshots never change after the release. A directory is removed when `OLDEST` in
