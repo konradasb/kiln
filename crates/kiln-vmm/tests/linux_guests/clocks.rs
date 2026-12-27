@@ -204,21 +204,17 @@ fn a_busy_guest_continues_after_a_month() {
     for trouble in ["Oops", "BUG", "WARNING", "lockup", "stall"] {
         assert!(!log.contains(trouble), "{log}");
     }
-    let stolen = stolen_seconds(socket.path());
+    let stolen = stolen_time(socket.path()).as_secs_f64();
     assert!(stolen >= 5.0 * MONTH.as_secs_f64(), "{stolen}");
 }
 
 /// Returns the time during which the host did not run the first vCPU, according to the guest.
 #[cfg(target_arch = "x86_64")]
-fn stolen_seconds(socket: &Path) -> f64 {
+fn stolen_time(socket: &Path) -> Duration {
     let line = ask(socket, "busybox grep '^cpu0 ' /proc/stat");
     // The guest reports hundredths of a second.
-    line.split_whitespace()
-        .nth(8)
-        .unwrap()
-        .parse::<f64>()
-        .unwrap()
-        / 100.0
+    let hundredths: u64 = line.split_whitespace().nth(8).unwrap().parse().unwrap();
+    Duration::from_millis(hundredths * 10)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -227,16 +223,19 @@ fn stolen_seconds(socket: &Path) -> f64 {
 fn a_guest_learns_the_length_of_a_pause() {
     /// The length of each pause.
     const PAUSE: Duration = Duration::from_millis(1500);
+    /// The guest counts in units of 10 ms, and rounds down.
+    const RESOLUTION: Duration = Duration::from_millis(10);
     let socket = ScratchFile::new("stolen");
     let running = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
     let running = running.resume().unwrap();
+    let least = PAUSE.checked_sub(RESOLUTION).unwrap();
     // A busy host steals further time.
-    let first = stolen_seconds(socket.path());
+    let first = stolen_time(socket.path());
     let paused = running.pause().unwrap();
     thread::sleep(PAUSE);
     let running = paused.resume().unwrap();
-    let second = stolen_seconds(socket.path());
-    assert!(second - first >= PAUSE.as_secs_f64(), "{first} {second}");
+    let second = stolen_time(socket.path());
+    assert!(second >= first + least, "{first:?} {second:?}");
 
     // The state after a pause contains its length, so a restored guest learns it too.
     let paused = running.pause().unwrap();
@@ -244,8 +243,8 @@ fn a_guest_learns_the_length_of_a_pause() {
     let (state, memory) = save(paused);
     let restored = restore(&state, memory, SavedClock::Continue).unwrap();
     let running = restored.wake().resume().unwrap();
-    let third = stolen_seconds(socket.path());
-    assert!(third - second >= PAUSE.as_secs_f64(), "{second} {third}");
+    let third = stolen_time(socket.path());
+    assert!(third >= second + least, "{second:?} {third:?}");
     drop(running);
 }
 
