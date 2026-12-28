@@ -921,9 +921,10 @@ await source.migrate("web", destination);
 await source.delete("web");
 ```
 
-The destination can be on another host, but the VM must be on this one. All disks without a
-`temporary_overlay` must be on storage that both hosts share. For a destination on another host, all
-data passes through this process, which must exist until the end.
+The destination can be on another host, but the VM must be on this one. All disks must be on
+storage that both hosts share, except the contents of each `temporary_overlay` and of the overlays
+in `copyOverlays`, which are copied. For a destination on another host, all data passes through
+this process, which must exist until the end.
 
 After an error, the guest continues to run at the source, except if the code is
 `ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration.
@@ -2631,7 +2632,8 @@ The options of [Client.migrate](#migrate).
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-maxpausems"></a> `maxPauseMs?` | `number` | The maximum pause of the guest for the memory that remains at the end, in milliseconds. If Kiln expects a longer pause, the migration fails. The default is 300. |
+| <a id="property-copyoverlays"></a> `copyOverlays?` | readonly `string`[] | The IDs of the disks whose persistent `overlay` is copied. The destination creates the files, which must not exist there, and needs only the image and the layers of each disk. The files at the source remain, and are outdated. Both hosts need a later version than Kiln 1.0. |
+| <a id="property-maxpausems"></a> `maxPauseMs?` | `number` | The maximum pause of the guest for the memory and the copied overlays that remain at the end, in milliseconds. If Kiln expects a longer pause, the migration fails. The default is 300. |
 | <a id="property-overrides"></a> `overrides?` | [`SpecOverrides`](#specoverrides) | The settings that differ at the destination, such as the paths of sockets. |
 
 ***

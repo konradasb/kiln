@@ -14,6 +14,7 @@ fn renamed(name: &str) -> MigrationOptions {
             ..SpecOverrides::default()
         },
         max_pause: Some(Duration::from_micros(1)),
+        copy_overlays: vec!["root".to_owned()],
     }
 }
 

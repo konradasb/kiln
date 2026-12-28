@@ -643,6 +643,7 @@ class Client:
         *,
         overrides: SpecOverrides | None = None,
         max_pause: float | None = None,
+        copy_overlays: Sequence[str] = (),
     ) -> Vm:
         """Migrates a VM to the process of another client, and returns the stopped VM.
 
@@ -654,9 +655,10 @@ class Client:
             source.migrate("web", destination)
             source.delete("web")
 
-        The destination can be on another host, but the VM must be on this one. All disks without a
-        ``temporary_overlay`` must be on storage that both hosts share. For a destination on another
-        host, all data passes through this program, which must exist until the end.
+        The destination can be on another host, but the VM must be on this one. All disks must be on
+        storage that both hosts share, except the contents of each ``temporary_overlay`` and of the
+        overlays in ``copy_overlays``, which are copied. For a destination on another host, all data
+        passes through this program, which must exist until the end.
 
         After an error, the guest continues to run at the source, except if the code is
         :attr:`ErrorCode.MIGRATION_OUTCOME_UNKNOWN`. A timeout cancels the migration.
@@ -665,8 +667,13 @@ class Client:
             name: The name of the VM.
             destination: The client of a process that has no VM yet.
             overrides: The settings that differ at the destination, such as the paths of sockets.
-            max_pause: The maximum pause in seconds for the memory that remains at the end. If Kiln
-                expects a longer pause, the migration fails. The default is 0.3.
+            max_pause: The maximum pause in seconds for the memory and the copied overlays that
+                remain at the end. If Kiln expects a longer pause, the migration fails. The default
+                is 0.3.
+            copy_overlays: The IDs of the disks whose persistent ``overlay`` is copied. The
+                destination creates the files, which must not exist there, and needs only the image
+                and the layers of each disk. The files at the source remain, and are outdated. Both
+                hosts need a later version than Kiln 1.0.
 
         """
         self._require_local()
@@ -675,6 +682,8 @@ class Client:
         request = MigrateVm(connection=PassedFile(fd=0))
         if max_pause is not None:
             request.max_pause_ms = max(1, round(max_pause * 1000))
+        if copy_overlays:
+            request.copy_overlays = list(copy_overlays)
         with destination._receive(overrides or SpecOverrides()) as connection:
             return self._post(_path(name, "migrations"), Vm, request, [connection.fileno()])
 

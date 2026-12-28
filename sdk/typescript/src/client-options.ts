@@ -116,10 +116,16 @@ export interface MigrationOptions extends RequestOptions {
   /** The settings that differ at the destination, such as the paths of sockets. */
   overrides?: SpecOverrides;
   /**
-   * The maximum pause of the guest for the memory that remains at the end, in milliseconds. If Kiln
-   * expects a longer pause, the migration fails. The default is 300.
+   * The maximum pause of the guest for the memory and the copied overlays that remain at the end, in
+   * milliseconds. If Kiln expects a longer pause, the migration fails. The default is 300.
    */
   maxPauseMs?: number;
+  /**
+   * The IDs of the disks whose persistent `overlay` is copied. The destination creates the files, which
+   * must not exist there, and needs only the image and the layers of each disk. The files at the source
+   * remain, and are outdated. Both hosts need a later version than Kiln 1.0.
+   */
+  copyOverlays?: readonly string[];
 }
 
 /** The options of {@link Client.fork}. */

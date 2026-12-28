@@ -28,6 +28,7 @@ Examples:
   kiln migrate web web2
   kiln migrate --max-pause 50 --net net0=tap7 web https://10.0.0.3:7443
   kiln migrate --vsock /run/web2.vsock web /run/web2.sock
+  kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
 
 The destination is a process without a VM, which `kiln serve --detach --name web2` starts. On this
 host, its name is the destination. For a process on another host, run `kiln expose` there, and use
@@ -38,15 +39,22 @@ The guest runs while its memory is copied, except for a short pause at the end. 
 the destination, and the command removes the VM here and prints its name at the destination. If the
 migration fails, or if you press Ctrl-C, the guest continues here.
 
-All disks must be on storage that both hosts share, except disks with a `temporary_overlay`, whose
-contents are copied. The CPU of the destination must have all features that the guest uses: see
+All disks must be on storage that both hosts share, except the contents of a `temporary_overlay`,
+which are copied. `--copy-overlay` also copies the persistent overlay of a disk to a new file at the
+destination, which then needs only the image and the layers of the disk. The file at the source
+remains, and is outdated. The CPU of the destination must have all features that the guest uses: see
 `kiln cpu`. By default, the VM uses the same paths and tap devices at the destination. Flags replace
 these resources, but cannot change what the guest sees.")]
 pub(crate) struct Migrate {
-    /// Maximum pause of the guest for the memory that remains at the end, in milliseconds. If the
-    /// guest writes too fast for this pause, the migration fails [default: 300].
+    /// Maximum pause of the guest for the memory and the copied overlays that remain at the end, in
+    /// milliseconds. If the guest writes too fast for this pause, the migration fails [default:
+    /// 300].
     #[arg(long, value_name = "MILLISECONDS")]
     max_pause: Option<NonZeroU32>,
+    /// ID of a disk, such as `disk0`, whose persistent overlay is copied to the destination. The
+    /// file must not exist there. Can be repeated.
+    #[arg(long = "copy-overlay", value_name = "ID")]
+    copy_overlays: Vec<String>,
     /// The host resources at the destination.
     #[command(flatten)]
     overrides: OverrideFlags,
@@ -71,6 +79,7 @@ impl Migrate {
             max_pause: self
                 .max_pause
                 .map(|pause| Duration::from_millis(pause.get().into())),
+            copy_overlays: self.copy_overlays.clone(),
         };
         let signals = DeferredSignals::block()?;
         let source = vm.client().cancelled_by(signals.file()?);

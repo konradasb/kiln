@@ -46,7 +46,8 @@ func TestAMigrationConnectsTheProcesses(t *testing.T) {
 		receiveState(t, conn)
 	}))
 	vm, err := source.Migrate(t.Context(), "web", destination,
-		WithOverrides(Overrides{Name: "web-2"}), WithMaxPause(50*time.Millisecond))
+		WithOverrides(Overrides{Name: "web-2"}), WithMaxPause(50*time.Millisecond),
+		WithCopiedOverlays("root", "data"))
 	if err != nil || vm.Name != "web" {
 		t.Fatalf("got %v, %v", vm, err)
 	}
@@ -58,7 +59,7 @@ func TestAMigrationConnectsTheProcesses(t *testing.T) {
 	if last.line != "POST /v1/vms/web/migrations" {
 		t.Errorf("got %q", last.line)
 	}
-	expectJSON(t, last.body, `{"connection":{"fd":0},"max_pause_ms":50}`)
+	expectJSON(t, last.body, `{"connection":{"fd":0},"max_pause_ms":50,"copy_overlays":["root","data"]}`)
 }
 
 func TestAMigrationReachesAnotherHost(t *testing.T) {

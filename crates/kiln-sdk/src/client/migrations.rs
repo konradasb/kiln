@@ -16,10 +16,14 @@ use crate::Error;
 pub struct MigrationOptions {
     /// The host resources that differ at the destination, such as the path of the vsock socket.
     pub overrides: SpecOverrides,
-    /// The maximum pause of the guest for the memory that remains at the end. If Kiln expects a
-    /// longer pause, the migration fails and the guest continues to run at the source. The default
-    /// is 300 ms.
+    /// The maximum pause of the guest for the memory and the copied overlays that remain at the
+    /// end. If Kiln expects a longer pause, the migration fails and the guest continues to run at
+    /// the source. The default is 300 ms.
     pub max_pause: Option<Duration>,
+    /// The IDs of the disks whose persistent `overlay` is copied. The destination creates the file,
+    /// and needs only the image and the layers of the disk. Both hosts need a later version than
+    /// Kiln 1.0.
+    pub copy_overlays: Vec<String>,
 }
 
 impl Client {
@@ -28,9 +32,10 @@ impl Client {
     /// the destination, and this process has a stopped VM with the reason
     /// [`Migrated`](kiln_api::StopReason::Migrated).
     ///
-    /// The destination can be on another host, but the VM must be on this one. All disks without a
-    /// `temporary_overlay` must be on storage that both hosts share. For a destination on another
-    /// host, all data passes through this process, which must exist until the end.
+    /// The destination can be on another host, but the VM must be on this one. All disks must be on
+    /// storage that both hosts share, except the contents of each `temporary_overlay` and of the
+    /// overlays in `options`, which are copied. For a destination on another host, all data passes
+    /// through this process, which must exist until the end.
     ///
     /// ```no_run
     /// use kiln_sdk::{Client, MigrationOptions};
@@ -67,6 +72,7 @@ impl Client {
         let request = to_json(&MigrateVm {
             connection: PassedFile { fd: 0 },
             max_pause_ms: max_pause,
+            copy_overlays: options.copy_overlays.clone(),
         })?;
         let path = format!("{}/migrations", path_of(name));
         let files = [connection.as_fd()];

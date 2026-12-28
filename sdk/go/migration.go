@@ -21,12 +21,15 @@ type receiveVM struct {
 type migrateVM struct {
 	Connection passedFile `json:"connection"`
 	MaxPauseMS int64      `json:"max_pause_ms,omitempty"`
+	// CopyOverlays is unknown to Kiln 1.0, which refuses the request.
+	CopyOverlays []string `json:"copy_overlays,omitempty"`
 }
 
 // migration contains the options of [Client.Migrate].
 type migration struct {
-	overrides Overrides
-	maxPause  time.Duration
+	overrides    Overrides
+	maxPause     time.Duration
+	copyOverlays []string
 }
 
 // MigrationOption is an option of [Client.Migrate].
@@ -41,11 +44,26 @@ func (o maxPauseOption) applyToMigration(migration *migration) {
 	migration.maxPause = max(time.Duration(o), time.Millisecond)
 }
 
-// WithMaxPause specifies the maximum pause of the guest for the memory that
-// remains at the end of a migration. If Kiln expects a longer pause, the
-// migration fails. The default is 300 ms.
+// WithMaxPause specifies the maximum pause of the guest for the memory and the
+// copied overlays that remain at the end of a migration. If Kiln expects a
+// longer pause, the migration fails. The default is 300 ms.
 func WithMaxPause(pause time.Duration) MigrationOption {
 	return maxPauseOption(pause)
+}
+
+// copiedOverlaysOption is the type of [WithCopiedOverlays].
+type copiedOverlaysOption []string
+
+func (o copiedOverlaysOption) applyToMigration(migration *migration) {
+	migration.copyOverlays = append(migration.copyOverlays, o...)
+}
+
+// WithCopiedOverlays copies the persistent overlays of the disks with these IDs.
+// The destination creates the files, which must not exist there, and needs only
+// the image and the layers of each disk. The files at the source remain, and are
+// outdated. Both hosts need a later version than Kiln 1.0.
+func WithCopiedOverlays(disks ...string) MigrationOption {
+	return copiedOverlaysOption(disks)
 }
 
 // Migrate migrates a VM to the process of another client, which must have no VM
@@ -55,10 +73,11 @@ func WithMaxPause(pause time.Duration) MigrationOption {
 // [StopMigrated].
 //
 // The destination can be on another host, but the VM must be on this one. All
-// disks without a temporary overlay must be on storage that both hosts share.
-// [WithOverrides] specifies the settings that differ at the destination, such
-// as the paths of sockets. For a destination on another host, all data passes
-// through this program, which must exist until the end.
+// disks must be on storage that both hosts share, except the contents of
+// temporary overlays and of the overlays in [WithCopiedOverlays], which are
+// copied. [WithOverrides] specifies the settings that differ at the destination,
+// such as the paths of sockets. For a destination on another host, all data
+// passes through this program, which must exist until the end.
 //
 // The end of the context cancels the migration. After an error, the guest
 // continues to run at the source, except if the error is
@@ -85,6 +104,7 @@ func (c *Client) Migrate(
 	var files passedFiles
 	body := migrateVM{
 		Connection: files.add(socket), MaxPauseMS: chosen.maxPause.Milliseconds(),
+		CopyOverlays: chosen.copyOverlays,
 	}
 	return do[VM](ctx, c, request{
 		method: http.MethodPost, path: vmPath(name, "migrations"), body: body, files: files,

@@ -9,8 +9,9 @@ use kiln_lab_files::lab_kernel;
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, VmState};
 use kiln_tls::TestAuthority;
+use serde_json::json;
 
-use crate::images::vms_with_files;
+use crate::images::{IMAGE, import, vms_with_files};
 use crate::user::{AGENT, COUNT, User, wait};
 
 /// A process that is killed on drop.
@@ -174,6 +175,54 @@ fn a_vm_that_has_arrived_survives_a_restart_of_the_host() {
     user.kiln(&["start", "moved"]);
     user.wait_for_output("moved", "COUNT 3\r\n");
     user.kiln(&["rm", "--force", "moved"]);
+    assert_eq!(vms_with_files(&user), 0);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_moves_with_a_copy_of_its_overlay() {
+    let user = User::new();
+    import(&user, &json!({ "Cmd": ["busybox", "sleep", "100000"] }));
+    user.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    let write = "echo kept >/file; busybox sync";
+    user.kiln(&["exec", "--wait=60", "web", "--", "sh", "-c", write]);
+    let overlay = user.directory.join("moved.overlay");
+    let disk = format!("--disk=root=overlay={}", overlay.display());
+    let migrate =
+        |to: &str| ["migrate", "--copy-overlay=root", &disk, "web", to].map(str::to_owned);
+
+    // An existing file is not replaced.
+    let (_occupied, socket) = serve(&user, "occupied");
+    fs::write(&overlay, "other data").unwrap();
+    let arguments = migrate(socket.to_str().unwrap());
+    user.expect_failure(&arguments.each_ref().map(String::as_str), 1, "KILN-E0520");
+    assert_eq!(fs::read(&overlay).unwrap(), b"other data");
+    fs::remove_file(&overlay).unwrap();
+    // The socket of the source still exists, which this process finds out after the copy.
+    user.expect_failure(&arguments.each_ref().map(String::as_str), 1, "KILN-E0520");
+    assert!(!overlay.exists());
+    let read = ["--", "busybox", "cat", "/file"];
+    assert_eq!(user.kiln(&[&["exec", "web"][..], &read].concat()), "kept\n");
+
+    wait_for_vm(&user, "moved");
+    let arguments = migrate("moved");
+    let printed = user.kiln(&arguments.each_ref().map(String::as_str));
+    assert_eq!(printed, "moved\n");
+    assert_eq!(
+        user.kiln(&[&["exec", "moved"][..], &read].concat()),
+        "kept\n"
+    );
+    let disks = user.inspect("moved")["spec"]["disks"].clone();
+    assert_eq!(disks[0]["overlay"], json!(overlay));
+
+    // The copy contains the data without the process of the source.
+    let stopped = user.try_kiln(&["stop", "--timeout=0", "moved"]);
+    assert_eq!(stopped.code, Some(0), "{stopped:?}");
+    user.kiln(&["start", "moved"]);
+    let read_again = [&["exec", "--wait=60", "moved"][..], &read].concat();
+    assert_eq!(user.kiln(&read_again), "kept\n");
+    user.kiln(&["rm", "--force", "moved"]);
+    user.expect_no_vms();
     assert_eq!(vms_with_files(&user), 0);
 }
 

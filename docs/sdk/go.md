@@ -131,7 +131,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`MemoryRange`](#kiln.MemoryRange): [`SnapshotMemory`](#kiln.SnapshotMemory)
 - [`MemoryState`](#kiln.MemoryState)
 - [`MemoryUpdate`](#kiln.MemoryUpdate)
-- [`MigrationOption`](#kiln.MigrationOption): [`WithMaxPause`](#kiln.WithMaxPause)
+- [`MigrationOption`](#kiln.MigrationOption): [`WithCopiedOverlays`](#kiln.WithCopiedOverlays), [`WithMaxPause`](#kiln.WithMaxPause)
 - [`Network`](#kiln.Network)
 - [`NetworkBackend`](#kiln.NetworkBackend)
 - [`NetworkOption`](#kiln.NetworkOption): [`WithNetwork`](#kiln.WithNetwork)
@@ -1126,7 +1126,7 @@ func (c *Client) Migrate(
 
 Migrate migrates a VM to the process of another client, which must have no VM yet, and returns the stopped VM. The guest runs while its memory is copied, except for a short pause at the end. On success, the VM runs at the destination, and this process has a stopped VM with the reason [StopMigrated](#kiln.StopMigrated).
 
-The destination can be on another host, but the VM must be on this one. All disks without a temporary overlay must be on storage that both hosts share. [WithOverrides](#kiln.WithOverrides) specifies the settings that differ at the destination, such as the paths of sockets. For a destination on another host, all data passes through this program, which must exist until the end.
+The destination can be on another host, but the VM must be on this one. All disks must be on storage that both hosts share, except the contents of temporary overlays and of the overlays in [WithCopiedOverlays](#kiln.WithCopiedOverlays), which are copied. [WithOverrides](#kiln.WithOverrides) specifies the settings that differ at the destination, such as the paths of sockets. For a destination on another host, all data passes through this program, which must exist until the end.
 
 The end of the context cancels the migration. After an error, the guest continues to run at the source, except if the error is [ErrMigrationOutcomeUnknown](#kiln.ErrMigrationOutcomeUnknown).
 
@@ -3172,6 +3172,15 @@ type MigrationOption interface {
 }
 ```
 
+<a name="kiln.WithCopiedOverlays"></a>
+#### func WithCopiedOverlays
+
+```go
+func WithCopiedOverlays(disks ...string) MigrationOption
+```
+
+WithCopiedOverlays copies the persistent overlays of the disks with these IDs. The destination creates the files, which must not exist there, and needs only the image and the layers of each disk. The files at the source remain, and are outdated. Both hosts need a later version than Kiln 1.0.
+
 <a name="kiln.WithMaxPause"></a>
 #### func WithMaxPause
 
@@ -3179,7 +3188,7 @@ type MigrationOption interface {
 func WithMaxPause(pause time.Duration) MigrationOption
 ```
 
-WithMaxPause specifies the maximum pause of the guest for the memory that remains at the end of a migration. If Kiln expects a longer pause, the migration fails. The default is 300 ms.
+WithMaxPause specifies the maximum pause of the guest for the memory and the copied overlays that remain at the end of a migration. If Kiln expects a longer pause, the migration fails. The default is 300 ms.
 
 <a name="kiln.Network"></a>
 ### type Network

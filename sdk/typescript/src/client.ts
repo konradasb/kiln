@@ -666,9 +666,10 @@ export class Client {
    * await source.delete("web");
    * ```
    *
-   * The destination can be on another host, but the VM must be on this one. All disks without a
-   * `temporary_overlay` must be on storage that both hosts share. For a destination on another host, all
-   * data passes through this process, which must exist until the end.
+   * The destination can be on another host, but the VM must be on this one. All disks must be on
+   * storage that both hosts share, except the contents of each `temporary_overlay` and of the overlays
+   * in `copyOverlays`, which are copied. For a destination on another host, all data passes through
+   * this process, which must exist until the end.
    *
    * After an error, the guest continues to run at the source, except if the code is
    * `ErrorCode.MigrationOutcomeUnknown`. The `signal` cancels the migration.
@@ -683,10 +684,11 @@ export class Client {
       destination.#signal(options),
     );
     try {
-      const { maxPauseMs } = options;
+      const { maxPauseMs, copyOverlays = [] } = options;
       const document: MigrateVm = {
         connection: { fd: 0 },
         ...(maxPauseMs === undefined ? {} : { max_pause_ms: Math.max(1, Math.round(maxPauseMs)) }),
+        ...(copyOverlays.length === 0 ? {} : { copy_overlays: [...copyOverlays] }),
       };
       const path = pathOf(name, "migrations");
       const request: HttpRequest = { method: "POST", path, document, files: [{ socket }] };

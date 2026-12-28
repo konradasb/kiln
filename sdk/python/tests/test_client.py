@@ -237,10 +237,13 @@ class ClientTest(FakeTest):
         source = self.kiln(respond)
         destination = kiln.Client(self.serve(receive), timeout=10)
         overrides = kiln.SpecOverrides(name="web-2")
-        vm = source.migrate("web", destination, overrides=overrides, max_pause=0.05)
+        vm = source.migrate(
+            "web", destination, overrides=overrides, max_pause=0.05, copy_overlays=["root"]
+        )
         self.assertEqual(vm.name, "web")
         self.assertEqual(self.requests[1].line, "POST /v1/vms/web/migrations")
-        self.assertEqual(self.requests[1].body, {"connection": {"fd": 0}, "max_pause_ms": 50})
+        expected = {"connection": {"fd": 0}, "max_pause_ms": 50, "copy_overlays": ["root"]}
+        self.assertEqual(self.requests[1].body, expected)
 
     def test_restore_sends_the_overrides(self) -> None:
         client = self.kiln(lambda _: (201, vm_document()))

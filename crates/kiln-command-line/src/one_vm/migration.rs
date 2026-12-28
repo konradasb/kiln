@@ -23,7 +23,9 @@ use crate::runtime_directory::Claim;
 pub(super) fn migration_target(
     target: kiln_api::MigrationTarget,
 ) -> Result<MigrationTarget, Box<Problem>> {
+    let copied = target.copy_overlays;
     let target = MigrationTarget::new(target.connection, target.max_pause);
+    let target = target.map(|target| target.copying_overlays(copied));
     target.map_err(|error| {
         Box::new(Problem {
             pointer: Some("/connection/fd".to_owned()),

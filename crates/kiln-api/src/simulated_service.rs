@@ -539,10 +539,13 @@ impl VmService for SimulatedService {
         })))
     }
 
-    /// Writes the maximum pause to the connection.
+    /// Writes the maximum pause and the IDs of the copied overlays to the connection.
     fn migrate(&mut self, name: &str, mut target: MigrationTarget) -> Result<(), Box<Problem>> {
         self.act(name, Action::Stop)?;
         let _ = write!(target.connection, "{:?}", target.max_pause);
+        for disk in target.copy_overlays {
+            let _ = write!(target.connection, " {disk}");
+        }
         self.saving = SavingState::Done;
         Ok(())
     }

@@ -2714,9 +2714,18 @@ class MigrateVm:
     connection: PassedFile
     """The connection to the destination: a stream socket."""
 
+    copy_overlays: list[str] = field(default_factory=list)
+    """The IDs of the disks whose persistent ``overlay`` is copied to the destination, which creates
+    the file.
+
+    The overlays of all other disks must be on storage that both hosts share. A
+    ``temporary_overlay`` is always copied. This field is new in version 1.4 of the API. An earlier
+    process refuses a request with this field.
+    """
+
     max_pause_ms: int | None = None
-    """The maximum pause of the guest for the transfer of the memory that remains at the end, in
-    milliseconds.
+    """The maximum pause of the guest for the transfer of the memory and the copied overlays that
+    remain at the end, in milliseconds.
 
     Kiln estimates the pause from the speed of the transfer until then. If it would be longer, the
     migration fails and the guest continues to run. The default is 300.

@@ -1097,7 +1097,8 @@ kiln migrate [OPTIONS] <VM> <DESTINATION>
 
 | Option | Description |
 |---|---|
-| `--max-pause <MILLISECONDS>` | Maximum pause of the guest for the memory that remains at the end, in milliseconds. If the guest writes too fast for this pause, the migration fails [default: 300]. |
+| `--max-pause <MILLISECONDS>` | Maximum pause of the guest for the memory and the copied overlays that remain at the end, in milliseconds. If the guest writes too fast for this pause, the migration fails [default: 300]. |
+| `--copy-overlay <ID>` | ID of a disk, such as `disk0`, whose persistent overlay is copied to the destination. The file must not exist there. Can be repeated. |
 | `--name <NAME>` | Name of the new VM [default: the original name]. |
 | `--disk <ID=PATH>` | New path of a disk, by its ID: `disk0=copy.img`. Can be repeated. |
 | `--net <ID=TAP\|FIELDS>` | New host side of a network card, by its ID: a tap device as in `net0=tap7`, or fields such as `net0=backend=automatic`, `net0=ports=8081:80` or `net0=reach=internet`. Can be repeated. |
@@ -1113,6 +1114,7 @@ kiln migrate web https://10.0.0.3:7443
 kiln migrate web web2
 kiln migrate --max-pause 50 --net net0=tap7 web https://10.0.0.3:7443
 kiln migrate --vsock /run/web2.vsock web /run/web2.sock
+kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
 ```
 
 The destination is a process without a VM, which `kiln serve --detach --name web2` starts. On this
@@ -1124,8 +1126,10 @@ The guest runs while its memory is copied, except for a short pause at the end. 
 the destination, and the command removes the VM here and prints its name at the destination. If the
 migration fails, or if you press Ctrl-C, the guest continues here.
 
-All disks must be on storage that both hosts share, except disks with a `temporary_overlay`, whose
-contents are copied. The CPU of the destination must have all features that the guest uses: see
+All disks must be on storage that both hosts share, except the contents of a `temporary_overlay`,
+which are copied. `--copy-overlay` also copies the persistent overlay of a disk to a new file at the
+destination, which then needs only the image and the layers of the disk. The file at the source
+remains, and is outdated. The CPU of the destination must have all features that the guest uses: see
 `kiln cpu`. By default, the VM uses the same paths and tap devices at the destination. Flags replace
 these resources, but cannot change what the guest sees.
 

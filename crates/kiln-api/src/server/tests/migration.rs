@@ -64,6 +64,11 @@ fn a_migrated_vm_is_the_response() {
         ),
         (r#"{"connection":{"fd":0}}"#, 1, "300ms"),
         (r#"{"connection":{"fd":0},"max_pause_ms":50}"#, 1, "50ms"),
+        (
+            r#"{"connection":{"fd":0},"copy_overlays":["root","data","root"]}"#,
+            1,
+            "300ms data root",
+        ),
     ] {
         let (connection, mut destination) = UnixStream::pair().unwrap();
         let client = UnixStream::connect(directory.socket()).unwrap();

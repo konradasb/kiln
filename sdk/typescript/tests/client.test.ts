@@ -275,11 +275,15 @@ describe("Client", () => {
       arrived.push((await next()).toString());
     });
     const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
-    const options = { overrides: { name: "web-2" }, maxPauseMs: 50 };
+    const options = { overrides: { name: "web-2" }, maxPauseMs: 50, copyOverlays: ["root"] };
     const vm = await client.migrate("web", new Client(destination), options);
     assert.equal(vm.name, "web");
     assert.equal(requests[1]?.line, "POST /v1/vms/web/migrations");
-    assert.deepEqual(requests[1]?.body, { connection: { fd: 0 }, max_pause_ms: 50 });
+    assert.deepEqual(requests[1]?.body, {
+      connection: { fd: 0 },
+      max_pause_ms: 50,
+      copy_overlays: ["root"],
+    });
     assert.deepEqual(arrived, ["file 0"]);
   });
 
