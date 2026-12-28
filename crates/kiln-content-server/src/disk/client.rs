@@ -1,27 +1,42 @@
 //! The state of one VM that uses an image.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
-use kiln_disk_protocol::{Pieces, ServerMessage};
+use kiln_disk_protocol::{Part, Pieces, ServerMessage};
 
 use crate::signal::Signal;
+
+/// The number of unsent reports from which on a failure has no text of its own.
+const MAX_TEXTS: usize = 1024;
+
+/// The text of these failures.
+const OMITTED_TEXT: &str = "the piece cannot be fetched";
 
 /// A VM that uses an image. The state of the image contains it.
 ///
 /// Unsent reports use a limited amount of memory, even if the VM receives none of them: each piece
-/// becomes ready once, and only its last failure is kept.
+/// becomes ready once, the VM cannot request a piece again before it has received all reports, and
+/// the number of texts is limited.
 #[derive(Debug)]
 pub(super) struct Client {
     /// Whether the guest waits for each piece.
     waiting: Vec<bool>,
-    /// The ready pieces that were not reported, as ranges.
-    ready: VecDeque<Range<u64>>,
-    /// The errors of the pieces that could not be fetched, and were not reported.
-    failures: BTreeMap<u64, String>,
+    /// The unsent reports, oldest first.
+    reports: VecDeque<Report>,
     /// Interrupts the thread of the connection after a new report.
     signal: Arc<Signal>,
+}
+
+/// A report about consecutive pieces.
+#[derive(Debug)]
+struct Report {
+    /// The pieces.
+    pieces: Range<u64>,
+    /// The error, if the pieces could not be fetched. Otherwise they are ready.
+    failure: Option<Cow<'static, str>>,
 }
 
 impl Client {
@@ -29,8 +44,7 @@ impl Client {
     pub(super) fn new(count: usize, signal: Arc<Signal>) -> Self {
         Self {
             waiting: vec![false; count],
-            ready: VecDeque::new(),
-            failures: BTreeMap::new(),
+            reports: VecDeque::new(),
             signal,
         }
     }
@@ -49,47 +63,78 @@ impl Client {
 
     /// Reports that a piece is ready.
     pub(super) fn report_ready(&mut self, piece: u64) {
-        self.end_wait(piece);
-        // An unsent failure is obsolete.
-        self.failures.remove(&piece);
-        let end = piece.saturating_add(1);
-        match self.ready.back_mut() {
-            Some(last) if last.end == piece => last.end = end,
-            _ => self.ready.push_back(piece..end),
-        }
-        self.signal.raise();
+        self.report(piece, None);
     }
 
     /// Reports that a piece could not be fetched.
     pub(super) fn report_failure(&mut self, piece: u64, message: String) {
-        self.end_wait(piece);
-        self.failures.insert(piece, message);
+        let has_text = self.reports.len() < MAX_TEXTS;
+        let text = has_text.then_some(Cow::Owned(message));
+        self.report(piece, Some(text.unwrap_or(Cow::Borrowed(OMITTED_TEXT))));
+    }
+
+    /// Adds a report. Adjacent pieces with the same result become one report.
+    fn report(&mut self, piece: u64, failure: Option<Cow<'static, str>>) {
+        if let Some(waiting) = self.waiting_mut(piece) {
+            *waiting = false;
+        }
+        let end = piece.saturating_add(1);
+        match self.reports.back_mut() {
+            Some(last) if last.pieces.end == piece && last.failure == failure => {
+                last.pieces.end = end;
+            }
+            _ => self.reports.push_back(Report {
+                pieces: piece..end,
+                failure,
+            }),
+        }
         self.signal.raise();
     }
 
     /// Removes the next report, and returns its message.
     pub(super) fn next_report(&mut self, pieces: &Pieces) -> Option<ServerMessage> {
-        if let Some(range) = self.ready.pop_front() {
-            return Some(ServerMessage::Ready(pieces.part(&range)));
-        }
-        let (piece, message) = self.failures.pop_first()?;
-        let part = pieces.part(&(piece..piece.saturating_add(1)));
+        let report = self.reports.pop_front()?;
+        let part = pieces.part(&report.pieces);
+        let Some(message) = report.failure else {
+            return Some(ServerMessage::Ready(part));
+        };
+        let Part { position, size } = part;
         Some(ServerMessage::Unavailable {
-            position: part.position,
-            size: part.size,
-            message,
+            position,
+            size,
+            message: message.into_owned(),
         })
-    }
-
-    /// Records that the guest no longer waits for a piece.
-    fn end_wait(&mut self, piece: u64) {
-        if let Some(waiting) = self.waiting_mut(piece) {
-            *waiting = false;
-        }
     }
 
     /// Returns the flag of a piece.
     fn waiting_mut(&mut self, piece: u64) -> Option<&mut bool> {
         self.waiting.get_mut(usize::try_from(piece).ok()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::iter::from_fn;
+
+    use super::*;
+
+    #[test]
+    fn unsent_failures_use_limited_memory() {
+        const COUNT: u64 = 10_000;
+        let pieces = Pieces::new(COUNT * 4096, 4096).unwrap();
+        let mut client = Client::new(10_000, Arc::new(Signal::new().unwrap()));
+        for piece in 0..COUNT {
+            client.report_failure(piece, format!("piece {piece}: the store is gone"));
+        }
+        assert_eq!(client.reports.len(), MAX_TEXTS + 1);
+        // The VM still learns about all pieces.
+        let reports: Vec<_> = from_fn(|| client.next_report(&pieces)).collect();
+        let last = pieces.part(&(1024..COUNT));
+        let expected = ServerMessage::Unavailable {
+            position: last.position,
+            size: last.size,
+            message: OMITTED_TEXT.to_owned(),
+        };
+        assert_eq!(reports.last(), Some(&expected));
     }
 }

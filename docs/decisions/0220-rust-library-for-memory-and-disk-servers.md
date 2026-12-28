@@ -39,7 +39,8 @@ its resources:
 - The file of a chunk is opened again for reading if the caller has it open for writing.
 - At most 64 files are open for a client, even if it requests a larger window.
 - A memory has at most 67,108,864 chunks, as the protocol specifies for the pieces of a disk.
-- While a client does not receive messages, the server does not process its requests.
+- While a client does not receive messages, the server does not process its requests. After 1024
+  unsent reports, further failures have no text of their own.
 - A panic of the caller's function becomes the error of the fetch. Otherwise the guest would wait
   until its timeout.
 
