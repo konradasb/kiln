@@ -388,3 +388,21 @@ fn a_saved_descriptor_must_be_replaced() {
     let spec = restored(replaced).unwrap();
     assert_eq!(spec.descriptors().into_iter().collect::<Vec<_>>(), [9]);
 }
+
+#[test]
+fn a_layer_in_a_saved_passed_directory_must_be_replaced() {
+    let mut saved = saved();
+    saved.disks[0].overlay = Some("/overlay".into());
+    saved.disks[0].layers = vec!["/base".into(), "/dev/fd/5/disk-disk0".into()];
+    let restored = |overrides: Value| {
+        let mut spec = saved.clone();
+        let overrides = SpecOverrides::from_value(overrides).unwrap();
+        overrides.apply_to(&mut spec).map(|()| spec)
+    };
+    let error = restored(json!({})).unwrap_err();
+    assert_eq!(error.pointer(), "/disks/0/layers/1", "{error}");
+    assert!(error.to_string().contains("disk `disk0`"), "{error}");
+    let layers = ["/base", "/snapshot/disk-disk0"];
+    let spec = restored(json!({ "disks": { "disk0": { "layers": layers } } })).unwrap();
+    assert_eq!(spec.disks[0].layers, layers.map(PathBuf::from));
+}

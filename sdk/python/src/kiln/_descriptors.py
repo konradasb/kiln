@@ -1,4 +1,7 @@
-"""Open files that a request refers to as ``/dev/fd/N`` instead of a path."""
+"""Open files that a request refers to as ``/dev/fd/N`` instead of a path.
+
+``/dev/fd/N/NAME`` is a file in an open directory.
+"""
 
 import re
 from collections.abc import Iterable, Iterator
@@ -13,7 +16,7 @@ from ._models import (
     VmSpec,
 )
 
-_DESCRIPTOR = re.compile(r"/dev/fd/(0|[1-9][0-9]*)", re.ASCII)
+_DESCRIPTOR = re.compile(r"/dev/fd/(0|[1-9][0-9]*)(?:/|\Z)", re.ASCII)
 
 
 def descriptors(document: VmSpec | SavedVm) -> list[int]:
@@ -23,7 +26,7 @@ def descriptors(document: VmSpec | SavedVm) -> list[int]:
         paths += _paths(document.overrides)
     else:
         paths = [*_paths(document)]
-    matches = (_DESCRIPTOR.fullmatch(str(path)) for path in paths if path is not None)
+    matches = (_DESCRIPTOR.match(str(path)) for path in paths if path is not None)
     return sorted({int(match[1]) for match in matches if match})
 
 

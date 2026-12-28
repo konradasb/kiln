@@ -32,7 +32,8 @@ pub struct DiskOverrides {
     /// The directory for a new temporary overlay. The snapshot must contain the disk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temporary_overlay: Option<PathBuf>,
-    /// All layers below the overlay that are not part of a snapshot.
+    /// All layers below the overlay that are not part of a snapshot. They replace a saved layer
+    /// that was passed as an open file, such as `/dev/fd/N/NAME`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layers: Option<Vec<PathBuf>>,
     /// All further files of an image that is not `raw`, such as backing files.

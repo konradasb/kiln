@@ -1,4 +1,7 @@
-/** Open files that a document names as `/dev/fd/N` in place of paths. */
+/**
+ * Open files that a document names as `/dev/fd/N` in place of paths. `/dev/fd/N/NAME` is a file in
+ * an open directory.
+ */
 
 import type { DiskOverrides, DiskSpec, SavedVm, SpecOverrides, VmSpec } from "./documents.js";
 import type { PassedFile } from "./relay.js";
@@ -47,7 +50,7 @@ function diskPaths(disk: DiskSpec | DiskOverrides): Path[] {
 function passedFiles(paths: readonly Path[]): PassedFile[] {
   const descriptors = new Set<number>();
   for (const path of paths) {
-    const match = /^\/dev\/fd\/(0|[1-9][0-9]*)$/.exec(path ?? "");
+    const match = /^\/dev\/fd\/(0|[1-9][0-9]*)(?:\/|$)/.exec(path ?? "");
     if (match !== null) {
       descriptors.add(Number(match[1]));
     }

@@ -721,7 +721,7 @@
         "description": "The changed host side of a disk.",
         "properties": {
           "layers": {
-            "description": "All layers below the overlay that are not part of a snapshot.",
+            "description": "All layers below the overlay that are not part of a snapshot. They replace a saved layer\nthat was passed as an open file, such as `/dev/fd/N/NAME`.",
             "items": {
               "type": "string"
             },
@@ -829,7 +829,7 @@
             ]
           },
           "layers": {
-            "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed.",
+            "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client\nsends with the request.",
             "items": {
               "type": "string"
             },

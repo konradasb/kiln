@@ -93,9 +93,12 @@ class ClientTest(FakeTest):
             client.restore("/snapshot", overrides=overrides)
             client.restore(f"/dev/fd/{kernel.fileno()}")
             client.restore("/snapshot", parents=[on_disk], memory_server=files_as_paths[1])
+            layers = [f"{on_disk}/base.layer", "/dev/fd/01/base.layer"]
+            overrides = kiln.SpecOverrides(disks={"disk0": kiln.DiskOverrides(layers=layers)})
+            client.restore("/snapshot", overrides=overrides)
             inodes = [os.fstat(file).st_ino for file in sorted(files)]
             of_disk, of_kernel = (os.fstat(file).st_ino for file in files)
-            self.assertEqual(received, [inodes, [of_disk], [of_kernel], inodes])
+            self.assertEqual(received, [inodes, [of_disk], [of_kernel], inodes, [of_disk]])
 
     def test_an_update_changes_a_running_vm(self) -> None:
         status = {"size": "0B", "actual_size": "1GiB", "guest": {"free": "2MiB"}, "new": 1}

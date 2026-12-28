@@ -1,7 +1,7 @@
 //! Checks of disks whose image is not raw.
 
 use crate::error::Step;
-use crate::{DiskFormat, DiskSpec, SpecError, descriptor_in};
+use crate::{DiskFormat, DiskSpec, PassedPath, SpecError};
 
 impl DiskSpec {
     /// Checks that Kiln supports the other fields for the image format.
@@ -25,7 +25,7 @@ impl DiskSpec {
             return Err(SpecError::invalid(problem).within_field("format"));
         }
         let mut referenced = self.referenced_files.iter();
-        if let Some(position) = referenced.position(|path| descriptor_in(path).is_some()) {
+        if let Some(position) = referenced.position(|path| PassedPath::parse(path).is_some()) {
             let problem = "the image selects these files by name, so a file descriptor cannot \
                            replace the path";
             let error = SpecError::invalid(problem).within(Step::Entry(position));

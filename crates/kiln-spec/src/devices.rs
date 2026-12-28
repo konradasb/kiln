@@ -43,7 +43,8 @@ pub struct DiskSpec {
     pub temporary_overlay: Option<PathBuf>,
     /// Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when
     /// the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no
-    /// path and are not listed.
+    /// path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client
+    /// sends with the request.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<PathBuf>,
     /// Whether the disk is read-only for the guest.

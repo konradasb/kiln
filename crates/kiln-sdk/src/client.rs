@@ -249,7 +249,8 @@ impl Client {
     /// absolute.
     ///
     /// A path such as `/dev/fd/5`, also as the `tap` of a network card, refers to file descriptor 5
-    /// of the calling process. Kiln receives the open file, and needs no permission to open it.
+    /// of the calling process. Kiln receives the open file, and needs no permission to open it. A
+    /// layer of a disk can also be a file in an open directory, such as `/dev/fd/5/base.layer`.
     ///
     /// # Errors
     ///

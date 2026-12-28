@@ -826,7 +826,8 @@ class DiskSpec:
     the VM was forked.
 
     Any number of VMs can share them. Layers from temporary overlays have no path and are not
-    listed.
+    listed. ``/dev/fd/N/NAME`` is a file in an open directory that the client sends with the
+    request.
     """
 
     overlay: str | None = None
@@ -1600,7 +1601,10 @@ class DiskOverrides:
     """The changed host side of a disk."""
 
     layers: list[str] | None = None
-    """All layers below the overlay that are not part of a snapshot."""
+    """All layers below the overlay that are not part of a snapshot.
+
+    They replace a saved layer that was passed as an open file, such as ``/dev/fd/N/NAME``.
+    """
 
     overlay: str | None = None
     """The path of the overlay.

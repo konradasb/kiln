@@ -4,8 +4,11 @@
 //! Kiln uses the open file, and does not resolve the path. The client passes the descriptors
 //! together with the spec.
 //!
+//! A disk layer can also be a file in an open directory: `/dev/fd/5/base.layer`. A restore uses
+//! such paths for the disks of a snapshot whose directory was passed.
+//!
 //! The numbers are valid only for this request. A restore cannot open such a file again, so it must
-//! replace each descriptor in the saved spec. See decision 0093.
+//! replace each descriptor in the saved spec. See decisions 0093 and 0231.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -17,21 +20,64 @@ use crate::{SpecError, SpecOverrides, VmSpec};
 /// The directory whose entries refer to file descriptors.
 const DIRECTORY: &str = "/dev/fd/";
 
+/// A path that refers to a file descriptor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PassedPath<'path> {
+    /// The number of the file descriptor.
+    pub descriptor: u32,
+    /// The relative path of a file in the directory with this descriptor. Only the layers of a disk
+    /// can be such files.
+    pub file: Option<&'path Path>,
+}
+
+impl<'path> PassedPath<'path> {
+    /// Returns the file descriptor that a path refers to, or `None` for an ordinary path.
+    ///
+    /// ```
+    /// use std::path::Path;
+    ///
+    /// use kiln_spec::PassedPath;
+    ///
+    /// let layer = PassedPath::parse("/dev/fd/5/base.layer").unwrap();
+    /// assert_eq!((layer.descriptor, layer.file), (5, Some(Path::new("base.layer"))));
+    /// assert_eq!(PassedPath::parse("/dev/fd/5").unwrap().file, None);
+    /// assert_eq!(PassedPath::parse("/dev/fd/05/base.layer"), None);
+    /// ```
+    #[must_use]
+    pub fn parse<P: AsRef<Path> + ?Sized>(path: &'path P) -> Option<Self> {
+        let rest = path.as_ref().to_str()?.strip_prefix(DIRECTORY)?;
+        let (digits, file) = match rest.split_once('/') {
+            Some((digits, file)) => (digits, Some(Path::new(file))),
+            None => (rest, None),
+        };
+        let descriptor: u32 = digits.parse().ok()?;
+        // Only the canonical number is valid, so that equal paths always refer to equal files.
+        (descriptor.to_string() == digits).then_some(Self { descriptor, file })
+    }
+
+    /// Returns the number of the file descriptor that a path refers to, if any. The path can be
+    /// that of a file in a passed directory.
+    #[must_use]
+    pub fn descriptor_of(path: impl AsRef<Path>) -> Option<u32> {
+        PassedPath::parse(&path).map(|passed| passed.descriptor)
+    }
+}
+
 /// Returns the number of the file descriptor to which a path or a tap device name refers, if any.
+/// Returns `None` for a file in a passed directory.
 ///
 /// ```
 /// use kiln_spec::descriptor_in;
 ///
 /// assert_eq!(descriptor_in("/dev/fd/5"), Some(5));
 /// assert_eq!(descriptor_in("/dev/fd/05"), None);
+/// assert_eq!(descriptor_in("/dev/fd/5/base.layer"), None);
 /// assert_eq!(descriptor_in("tap0"), None);
 /// ```
 #[must_use]
 pub fn descriptor_in(path: impl AsRef<Path>) -> Option<u32> {
-    let digits = path.as_ref().to_str()?.strip_prefix(DIRECTORY)?;
-    let number: u32 = digits.parse().ok()?;
-    // Only the canonical number is valid, so that equal paths always refer to equal files.
-    (number.to_string() == digits).then_some(number)
+    let passed = PassedPath::parse(&path)?;
+    passed.file.is_none().then_some(passed.descriptor)
 }
 
 impl VmSpec {
@@ -53,7 +99,7 @@ impl VmSpec {
         let mut numbers = BTreeSet::new();
         for (steps, path) in self.paths_mut() {
             require_absolute([(steps, &mut *path)])?;
-            numbers.extend(descriptor_in(path));
+            numbers.extend(PassedPath::descriptor_of(path));
         }
         let taps = self.networks.iter().filter_map(|card| card.tap.as_ref());
         numbers.extend(taps.filter_map(descriptor_in));
@@ -64,7 +110,7 @@ impl VmSpec {
     /// fields that have not been set again.
     pub(crate) fn clear_descriptors(&mut self) {
         for (_, path) in self.paths_mut() {
-            if descriptor_in(&*path).is_some() {
+            if PassedPath::parse(&*path).is_some() {
                 *path = PathBuf::new();
             }
         }
@@ -98,8 +144,18 @@ impl VmSpec {
         let Some(steps) = cleared.or(cleared_tap) else {
             return Ok(());
         };
-        let error =
-            SpecError::invalid("the saved VM used a file descriptor here, which must be replaced");
+        let device = match &*steps {
+            [Step::Field(table), Step::Entry(position), ..] if table == "disks" => {
+                let disk = self.disks.get(*position);
+                disk.and_then(|disk| disk.id.as_deref())
+            }
+            _ => None,
+        };
+        let place = device.map(|id| format!(" of the disk `{id}`"));
+        let error = SpecError::invalid(format!(
+            "the saved VM used a file descriptor here, which must be replaced in the overrides{}",
+            place.unwrap_or_default()
+        ));
         Err(steps.into_iter().rev().fold(error, SpecError::within))
     }
 }
@@ -120,7 +176,7 @@ fn named<'fields>(
 ) -> BTreeSet<u32> {
     let paths = paths
         .into_iter()
-        .filter_map(|(_, path)| descriptor_in(path));
+        .filter_map(|(_, path)| PassedPath::descriptor_of(path));
     paths
         .chain(taps.flatten().filter_map(descriptor_in))
         .collect()

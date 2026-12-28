@@ -5,7 +5,7 @@ use std::path::Path;
 
 use kiln_units::ByteSize;
 
-use crate::descriptors::descriptor_in;
+use crate::descriptors::{PassedPath, descriptor_in};
 use crate::error::{Problem, Step};
 use crate::{
     BootSpec, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, SpecError, VmSpec,
@@ -403,7 +403,7 @@ impl VsockSpec {
             return Err(SpecError::new(Problem::MissingField).within_field("socket"));
         }
         let mut ports = self.host_ports.iter();
-        if let Some((port, _)) = ports.find(|(_, path)| descriptor_in(path).is_some()) {
+        if let Some((port, _)) = ports.find(|(_, path)| PassedPath::parse(path).is_some()) {
             let error = SpecError::invalid(
                 "Kiln connects to this socket for each connection of the guest, so this must be \
                  a path",

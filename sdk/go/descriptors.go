@@ -12,7 +12,8 @@ import (
 const descriptorDirectory = "/dev/fd/"
 
 // descriptors returns the file descriptors that a request refers to as
-// "/dev/fd/N", in the order in which Kiln expects the open files.
+// "/dev/fd/N", or as "/dev/fd/N/NAME" for a file in an open directory, in the
+// order in which Kiln expects the open files.
 func (r createVM) descriptors() []int {
 	var paths []string
 	if r.Spec != nil {
@@ -25,7 +26,8 @@ func (r createVM) descriptors() []int {
 	}
 	var numbers []int
 	for _, path := range paths {
-		digits, isDescriptor := strings.CutPrefix(path, descriptorDirectory)
+		rest, isDescriptor := strings.CutPrefix(path, descriptorDirectory)
+		digits, _, _ := strings.Cut(rest, "/")
 		number, err := strconv.ParseUint(digits, 10, 31)
 		// Kiln accepts only the canonical form of a number.
 		if isDescriptor && err == nil && strconv.FormatUint(number, 10) == digits {

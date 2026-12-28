@@ -173,7 +173,7 @@ export class Client {
    *
    * A path such as `/dev/fd/5`, which is also valid as the `tap` of a network card, refers to file
    * descriptor 5 of this process. Kiln receives the open file, so it does not need permission to open
-   * it.
+   * it. A layer of a disk can also be a file in an open directory, such as `/dev/fd/5/base.layer`.
    */
   create(spec: VmSpec, options?: CreateOptions): Promise<Vm> {
     return this.#create({ spec, start: false }, filesOfSpec(spec), options);

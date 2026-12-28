@@ -6,7 +6,7 @@ use kiln_units::MacAddress;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::descriptors::descriptor_in;
+use crate::descriptors::PassedPath;
 use crate::error::Step;
 use crate::{SpecError, VmSpec, schema};
 
@@ -141,7 +141,7 @@ impl VhostUserSpec {
     fn check(&self) -> Result<(), SpecError> {
         self.check_queues()
             .map_err(|error| error.within_field("queues"))?;
-        let (problem, field) = if descriptor_in(&self.socket).is_some() {
+        let (problem, field) = if PassedPath::parse(&self.socket).is_some() {
             let problem = "Kiln connects to this socket again if the back end restarts, so this \
                            must be a path";
             (problem.to_owned(), "socket")

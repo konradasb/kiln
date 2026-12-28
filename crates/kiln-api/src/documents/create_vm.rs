@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{SavedClock, SavedMemory, SpecOverrides, VmSpec, descriptor_in};
+use kiln_spec::{PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
@@ -164,7 +164,7 @@ impl CreateVm {
                 let mut numbers = saved.overrides.descriptors();
                 let paths = [&saved.path].into_iter().chain(&saved.parents);
                 let paths = paths.chain(&saved.memory.socket);
-                numbers.extend(paths.filter_map(descriptor_in));
+                numbers.extend(paths.filter_map(PassedPath::descriptor_of));
                 numbers
             }
         };

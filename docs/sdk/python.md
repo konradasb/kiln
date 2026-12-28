@@ -741,7 +741,8 @@ Creates a VM without starting it. Each Kiln process runs at most one VM.
 
 A path such as `/dev/fd/5`, which is also valid as the `tap` of a network card, refers
 to file descriptor 5 of this process. Kiln receives the open file, so it does not need
-permission to open it.
+permission to open it. A layer of a disk can also be a file in an open directory, such as
+`/dev/fd/5/base.layer`.
 
 Parameters:
 
@@ -1576,7 +1577,7 @@ The changed host side of a disk.
 
 | Attribute | Type or value | Description |
 |---|---|---|
-| <a name="DiskOverrides.layers"></a>`layers` | `list[str] \| None` | All layers below the overlay that are not part of a snapshot. |
+| <a name="DiskOverrides.layers"></a>`layers` | `list[str] \| None` | All layers below the overlay that are not part of a snapshot. They replace a saved layer that was passed as an open file, such as `/dev/fd/N/NAME`. |
 | <a name="DiskOverrides.overlay"></a>`overlay` | `str \| None` | The path of the overlay. If the snapshot contains the disk, this is a new overlay. Otherwise, the file must be the overlay of the saved VM, or a copy, with the contents from the time of the snapshot. |
 | <a name="DiskOverrides.path"></a>`path` | `str \| None` | The path of the image or block device, or of the socket of the disk server. The size and the contents of the disk must be the same as at the time of the snapshot. |
 | <a name="DiskOverrides.rate_limit"></a>`rate_limit` | `RateLimitSpec \| None` | The rate limit of the disk. An empty limit removes it. |
@@ -1632,7 +1633,7 @@ A disk.
 |---|---|---|
 | <a name="DiskSpec.format"></a>`format` | `DiskFormat` | The image format. Kiln never guesses the format from the contents. The guest cannot write to an image that is not `raw`, so the disk requires an overlay or `read_only`. |
 | <a name="DiskSpec.id"></a>`id` | `str \| None` | The ID of the disk. The default is `disk0` for the first disk. |
-| <a name="DiskSpec.layers"></a>`layers` | `list[str]` | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. |
+| <a name="DiskSpec.layers"></a>`layers` | `list[str]` | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with the request. |
 | <a name="DiskSpec.overlay"></a>`overlay` | `str \| None` | The path of a file that receives all writes of the guest, while the disk remains unmodified. VMs with separate overlays can share a disk. A missing or empty file is a new overlay. |
 | <a name="DiskSpec.path"></a>`path` | `str` | The path of the image or block device. With `server`, the path of the Unix socket of the disk server. |
 | <a name="DiskSpec.queues"></a>`queues` | `int \| None` | The number of queues for requests. With several queues, the vCPUs of the guest send requests in parallel, and the threads of `io.workers` serve them. Linux uses at most one for each vCPU. All queues share the rate limits. |

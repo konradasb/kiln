@@ -39,7 +39,7 @@ pub use balloon::{BalloonOverrides, BalloonSpec};
 pub use boot::BootSpec;
 pub use cpu::CpuSpec;
 pub use deadline::{DeadlineAction, DeadlineSpec};
-pub use descriptors::descriptor_in;
+pub use descriptors::{PassedPath, descriptor_in};
 pub use devices::{
     DiskFormat, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, VsockSpec,
 };

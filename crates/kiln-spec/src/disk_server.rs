@@ -6,7 +6,7 @@ use std::time::Duration;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{DiskSpec, SpecError, descriptor_in};
+use crate::{DiskSpec, PassedPath, SpecError};
 
 /// The default timeout of a read.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -66,7 +66,7 @@ impl DiskSpec {
         let Some(server) = &self.server else {
             return Ok(());
         };
-        if descriptor_in(&self.path).is_some() {
+        if PassedPath::parse(&self.path).is_some() {
             let problem = "Kiln connects to a disk server again after a restart, so it requires \
                            the path of its socket";
             return Err(SpecError::invalid(problem).within_field("path"));

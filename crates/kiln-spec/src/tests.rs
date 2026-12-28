@@ -627,24 +627,40 @@ fn a_field_must_not_occur_twice() {
 fn a_spec_can_contain_descriptors_in_place_of_paths() {
     let spec = |rest: &str| check(&format!("boot.kernel = '/dev/fd/3'\n{rest}"));
     let mut everywhere = spec(
-        "disks = [{ path = '/dev/fd/10', overlay = '/dev/fd/4', layers = ['/dev/fd/9'] }]
-        networks = [{ tap = '/dev/fd/7' }, { backend = 'user', socket = '/dev/fd/5' }]
+        "networks = [{ tap = '/dev/fd/7' }, { backend = 'user', socket = '/dev/fd/5' }]
         vsock.socket = '/dev/fd/8'
-        serial = { output = 'file', path = '/dev/fd/3' }",
+        serial = { output = 'file', path = '/dev/fd/3' }
+        [[disks]]
+        path = '/dev/fd/10'
+        overlay = '/dev/fd/4'
+        layers = ['/dev/fd/9', '/dev/fd/11/a/b']",
     )
     .unwrap();
     // A client sends the files in this order.
     let numbers: Vec<_> = everywhere.descriptors().into_iter().collect();
-    assert_eq!(numbers, [3, 4, 5, 7, 8, 9, 10]);
+    assert_eq!(numbers, [3, 4, 5, 7, 8, 9, 10, 11]);
     assert_eq!(
         everywhere.absolute_descriptors(),
         Ok(everywhere.descriptors())
     );
     everywhere.resolve_paths(Path::new("/vms/web"));
-    assert_eq!(everywhere.descriptors().len(), 7);
+    assert_eq!(everywhere.descriptors().len(), 8);
 
     let error = spec("vsock = { socket = '/v', host_ports = { 80 = '/dev/fd/5' } }").unwrap_err();
     assert_eq!(error.pointer(), "/vsock/host_ports/80", "{error}");
+    for (disk, place) in [
+        (
+            "server = { image = 'a' }, path = '/dev/fd/5/socket'",
+            "/disks/0/path",
+        ),
+        (
+            "path = '/a.qcow2', format = 'qcow2', overlay = '/o', referenced_files = ['/dev/fd/5/base']",
+            "/disks/0/referenced_files",
+        ),
+    ] {
+        let error = spec(&format!("disks = [{{ {disk} }}]")).unwrap_err();
+        assert!(error.pointer().starts_with(place), "{error}");
+    }
 }
 
 #[test]

@@ -43,7 +43,10 @@ func TestOpenFilesGoInPlaceOfPaths(t *testing.T) {
 
 func TestOverridesNameDescriptorsToo(t *testing.T) {
 	overrides := Overrides{
-		Disks:    map[string]DiskOverrides{"a": {Overlay: "/dev/fd/12"}},
+		Disks: map[string]DiskOverrides{"a": {
+			Overlay: "/dev/fd/12",
+			Layers:  []string{"/dev/fd/14/a/b", "/dev/fd/5/base", "/dev/fd/015/base", "/dev/fdx/1"},
+		}},
 		Networks: map[string]NetworkOverrides{"b": {Tap: "/dev/fd/3"}},
 		Vsock:    &VsockOverrides{Socket: "/dev/fd/4"},
 	}
@@ -51,7 +54,7 @@ func TestOverridesNameDescriptorsToo(t *testing.T) {
 	WithParents("/parent", "/dev/fd/8").applyToRestore(&createVM{Snapshot: snapshot})
 	WithMemoryServer("/dev/fd/7", 0).applyToRestore(&createVM{Snapshot: snapshot})
 	got := createVM{Snapshot: snapshot}.descriptors()
-	if !slices.Equal(got, []int{3, 4, 5, 7, 8, 12}) {
+	if !slices.Equal(got, []int{3, 4, 5, 7, 8, 12, 14}) {
 		t.Errorf("got %v", got)
 	}
 }

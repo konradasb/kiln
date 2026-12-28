@@ -81,6 +81,8 @@ type CreateOption interface {
 // A path such as "/dev/fd/5", which is also valid as a tap device, refers to
 // file descriptor 5 of this process. Kiln receives the open file, so it does
 // not need permission to open it. The file must stay open until Create returns.
+// A layer of a disk can also be a file in an open directory, such as
+// "/dev/fd/5/base.layer".
 func (c *Client) Create(
 	ctx context.Context, spec Spec, options ...CreateOption,
 ) (*VM, error) {

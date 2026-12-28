@@ -20,7 +20,7 @@ use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmOrigin, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
 use kiln_sdk::{Client, LaunchError};
-use kiln_spec::{SavedClock, SavedMemory, SpecOverrides, VmSpec, descriptor_in};
+use kiln_spec::{PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
 
 use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
@@ -191,7 +191,7 @@ impl BackgroundVm {
         let mut descriptors = overrides.descriptors();
         let paths = snapshot.directory().into_iter();
         let paths = paths.chain(&parents).chain(&memory.socket);
-        descriptors.extend(paths.filter_map(descriptor_in));
+        descriptors.extend(paths.filter_map(PassedPath::descriptor_of));
         check_inherited(&descriptors)?;
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
