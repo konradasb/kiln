@@ -469,13 +469,13 @@ lists the tests behind each of Kiln's features.
 |---|:---:|:---:|:---:|
 | [Guest crash dump as an ELF core](docs/crash-dumps.md) | ✓ | — | on request, x86-64, with the build option `guest_debug` |
 | [Crash dump on guest panic](docs/crash-dumps.md#on-a-panic-of-the-guest) | ✓ | — | — |
+| [Snapshot on guest panic](docs/snapshots.md#snapshots-at-a-panic) | ✓ | — | — |
 | [Per-vCPU KVM statistics](docs/metrics.md#statistics-of-kvm) | ✓ | — | — |
 | [Metrics](docs/metrics.md) | ✓ | ✓ | ✓ |
 | [Grafana dashboard and Prometheus alert rules](docs/monitoring.md) | ✓ | — | — |
 | [GDB stub](docs/debugging.md) | ✓ | build option `gdb`, before the boot | build option `guest_debug`, hardware breakpoints only |
 | [Tracing with OpenTelemetry](docs/tracing.md), and [JSON logs](docs/tracing.md#logs) | ✓ | — | its own format, with a build option |
 | Guest panic detection (pvpanic), with an event and an optional stop | ✓ | — | optional; logs an event |
-| [Snapshot on guest panic](docs/snapshots.md#snapshots-at-a-panic) | partial | — | — |
 
 ### Migration and live upgrade
 

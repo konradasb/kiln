@@ -30,6 +30,8 @@ kiln run --kernel vmlinuz --initramfs initrd.img --disk rootfs.ext4 \
 | Rocky Linux 10 | 6.12.0-264 | 6.12.0-264 |
 | Amazon Linux 2023 | 6.12.120 | 6.12.120 |
 | Alpine Linux 3.25 | 7.3.11-0-virt | 7.3.11-0-virt |
+| openSUSE Leap 16.1 | 6.12.0-160100.10 | 6.12.0-160100.10 |
+| Arch Linux | 7.3.11-arch1-2 | no official image |
 
 The following features work in each of them:
 
@@ -45,7 +47,7 @@ The following features work in each of them:
 - forks, snapshots and restores, with the correct time after a restore
 - reboot and shutdown on request
 
-The tests ran on 26 and 27 December 2026:
+The tests ran from 26 to 28 December 2026:
 
 - on x86-64, on a host with an Intel Pentium J5040 and Linux 6.12.122. Rocky Linux 10 requires a CPU
   of the level x86-64-v3, so it was tested on an Intel Xeon Platinum 8488C (AWS `m7i.metal-24xl`)
