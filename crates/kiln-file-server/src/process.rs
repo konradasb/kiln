@@ -82,8 +82,8 @@ fn fork(server: &mut Server, socket: &UnixStream) -> io::Result<()> {
         server.separate();
         exit_code(server.serve(socket, fork))
     };
-    // SAFETY: `kept` contains every descriptor of the server except its socket, which the child
-    // does not use. A server has only one thread.
+    // SAFETY: `kept` contains every descriptor of the server except its socket and that for the
+    // reply, which the child does not use. A server has only one thread.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(())
 }

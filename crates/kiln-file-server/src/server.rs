@@ -21,7 +21,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 
-use kiln_unix_socket::{receive_with_files, send_with_files};
+use kiln_unix_socket::{receive_with_available_files, send_with_files};
 use rustix::fs::{AtFlags, OFlags, RenameFlags};
 use rustix::io::Errno;
 use zerocopy::IntoBytes;
@@ -97,7 +97,8 @@ impl Server {
     /// Fails if the other end violates the protocol, or the socket fails.
     pub(crate) fn serve(&mut self, mut socket: &UnixStream, fork: Fork) -> io::Result<()> {
         let mut payload = Vec::new();
-        while let Some((header, socket_of_child)) = next_header(socket)? {
+        while let Some((header, files)) = next_header(socket)? {
+            let mut sockets = files.into_iter().map(UnixStream::from);
             let (kind, size, capacity) = header.check()?;
             payload.resize(size, 0);
             socket.read_exact(&mut payload)?;
@@ -119,15 +120,24 @@ impl Server {
                     self.reply.finish_with(&status_of(result))?
                 }
                 FrameKind::Save => {
+                    let Some(client) = sockets.next() else {
+                        continue;
+                    };
                     let state = serde_json::to_vec(&self.save())?;
-                    self.reply.finish_with(&state)?
+                    reply_to(&client, self.reply.finish_with(&state)?);
+                    continue;
                 }
                 FrameKind::Fork => {
-                    let socket_of_child = socket_of_child.ok_or(Errno::PROTO)?;
-                    let result = fork(self, &socket_of_child);
+                    let Some(client) = sockets.next() else {
+                        continue;
+                    };
+                    let socket_of_child = sockets.next();
+                    let socket_of_child = socket_of_child.ok_or_else(|| Errno::MFILE.into());
+                    let result = socket_of_child.and_then(|socket| fork(self, &socket));
                     let result = result.map_err(|error| Errno::from_io_error(&error));
                     let result = result.map_err(|error| error.unwrap_or(Errno::IO));
-                    self.reply.finish_with(&status_of(result))?
+                    reply_to(&client, self.reply.finish_with(&status_of(result))?);
+                    continue;
                 }
             };
             socket.write_all(frame)?;
@@ -353,16 +363,27 @@ impl Server {
     }
 }
 
-/// Reads the header of the next frame, and the socket that is sent with a fork. Returns `None` once
+/// Sends a reply over a socket of its own. The VM closes this socket if it no longer waits, for
+/// example because the file system is slow. The server then continues with the next frame.
+fn reply_to(mut client: &UnixStream, frame: &[u8]) {
+    if let Err(error) = client.write_all(frame) {
+        log::warn!("the VM has not waited for the file server of a shared directory: {error}");
+    }
+}
+
+/// Reads the header of the next frame, and the sockets that are sent with it. Returns `None` once
 /// the other end is closed.
-fn next_header(socket: &UnixStream) -> io::Result<Option<(FrameHeader, Option<UnixStream>)>> {
+///
+/// If this process has reached its limit of open files, some of the sockets are missing. The VM
+/// then receives an error, because the kernel has closed them.
+fn next_header(socket: &UnixStream) -> io::Result<Option<(FrameHeader, Vec<OwnedFd>)>> {
     let mut header = FrameHeader::default();
     let mut files = Vec::new();
     let mut size = 0;
     while let Some(room) = header.as_mut_bytes().get_mut(size..)
         && !room.is_empty()
     {
-        match receive_with_files(socket, room, &mut files) {
+        match receive_with_available_files(socket, room, &mut files) {
             Ok(0) if size == 0 => return Ok(None),
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(count) => size = size.saturating_add(count),
@@ -370,7 +391,7 @@ fn next_header(socket: &UnixStream) -> io::Result<Option<(FrameHeader, Option<Un
             Err(error) => return Err(error),
         }
     }
-    Ok(Some((header, files.pop().map(UnixStream::from))))
+    Ok(Some((header, files)))
 }
 
 /// Returns the payload of a reply that contains only a success or an error.

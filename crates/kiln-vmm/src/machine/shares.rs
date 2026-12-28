@@ -107,6 +107,9 @@ fn error_of(share: &ShareSpec, source: io::Error) -> MachineError {
         ErrorKind::UnexpectedEof | ErrorKind::BrokenPipe | ErrorKind::ConnectionReset => {
             io::Error::other("its file server has exited")
         }
+        ErrorKind::TimedOut => io::Error::other(
+            "its file server has not responded in time; the file system of the host may be slow",
+        ),
         _ => source,
     };
     MachineError::Share {

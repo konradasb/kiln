@@ -1,8 +1,11 @@
-//! Tests with a server that sends invalid replies, or none.
+//! Tests with a server that sends invalid replies, late ones, or none.
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::thread;
 
 use super::*;
+use crate::serve_unconfined;
 
 /// Returns a connection to a server that has already sent these bytes, and the socket of the
 /// server.
@@ -52,7 +55,7 @@ fn a_server_with_an_invalid_reply_is_lost() {
     for (reply, expected) in replies {
         let (connection, server) = connection_with(reply);
         server.shutdown(std::net::Shutdown::Write).unwrap();
-        assert_eq!(connection.save().unwrap_err().kind(), expected);
+        assert_eq!(connection.restore(None).unwrap_err().kind(), expected);
         assert!(connection.is_lost());
         // A snapshot remains possible.
         assert_eq!(connection.save().unwrap(), SavedFiles::default());
@@ -62,8 +65,63 @@ fn a_server_with_an_invalid_reply_is_lost() {
 #[test]
 fn a_silent_server_does_not_block_forever() {
     let (connection, _server) = connection_with(&frame(b"content")[..3]);
-    let header = FrameHeader::new(FrameKind::Save, 0);
     let deadline = Deadline::after(Duration::from_millis(20));
-    let result = connection.try_to_exchange(&header, &[], &[], deadline);
+    let result = receive_reply(connection.socket(), deadline);
     assert_eq!(result.unwrap_err().kind(), ErrorKind::TimedOut);
+}
+
+#[test]
+fn a_slow_server_remains_usable() {
+    const SHORT: Duration = Duration::from_millis(20);
+    let (connection, far) = connection_with(&[]);
+    for (kind, files) in [
+        (FrameKind::Save, &[][..]),
+        (FrameKind::Fork, &[far.as_fd()]),
+    ] {
+        let error = connection.ask(kind, files, SHORT).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
+    assert!(connection.is_server_running());
+    // The server now handles both frames, although nobody waits for its replies.
+    let server = thread::spawn(move || {
+        let directory = File::open(std::env::temp_dir()).unwrap();
+        let attributes = ExtendedAttributes::Unsupported;
+        serve_unconfined(directory.into(), Access::ReadOnly, attributes, &far)
+    });
+    connection.restore(None).unwrap();
+    connection.save().unwrap();
+    // This server cannot fork.
+    let error = connection.fork_server().unwrap_err();
+    assert_ne!(error.kind(), ErrorKind::TimedOut);
+    assert!(connection.is_server_running());
+    drop(connection);
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_server_without_free_descriptors_remains_usable() {
+    let (connection, mut far) = connection_with(&[]);
+    thread::scope(|scope| {
+        let saving = scope.spawn(|| connection.save());
+        // The kernel closes the attached socket, as it does at the limit of open files.
+        let mut frame = [0; size_of::<FrameHeader>()];
+        far.read_exact(&mut frame).unwrap();
+        let error = saving.join().unwrap().unwrap_err();
+        assert_eq!(Errno::from_io_error(&error), Some(Errno::MFILE));
+    });
+    assert!(connection.is_server_running());
+}
+
+#[test]
+fn a_server_that_exits_during_a_snapshot_is_lost() {
+    let (connection, far) = connection_with(&[]);
+    thread::scope(|scope| {
+        let saving = scope.spawn(|| connection.save());
+        poll(&mut [PollFd::new(&far, PollFlags::IN)], None).unwrap();
+        drop(far);
+        let error = saving.join().unwrap().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
+    });
+    assert!(connection.is_lost());
+    assert_eq!(connection.save().unwrap(), SavedFiles::default());
 }

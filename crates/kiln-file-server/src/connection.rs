@@ -1,6 +1,7 @@
 //! The client end of the connection to a file server.
 
 use std::io::{self, ErrorKind};
+use std::iter;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +22,9 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// The connection to the server of a shared directory. The server exits when the connection is
 /// closed.
 ///
-/// The device itself sends the requests of the guest. The other methods require a stopped device,
-/// because replies arrive in the order of the requests.
+/// The device itself sends the requests of the guest, and receives the replies in the same order.
+/// The other methods require a stopped device. [`Self::save`] and [`Self::fork_server`] receive the
+/// reply over a socket of its own, so the connection remains usable if they time out.
 #[derive(Debug)]
 pub struct Connection {
     /// The non-blocking socket.
@@ -79,7 +81,12 @@ impl Connection {
         if size > MAX_STATE {
             return Err(ErrorKind::FileTooLarge.into());
         }
-        status_in(&self.exchange(FrameKind::Restore, size, &state, &[])?)
+        let header = FrameHeader::new(FrameKind::Restore, size);
+        let deadline = Deadline::after(TIMEOUT);
+        let sent = self.send(&header, &state, &[], deadline);
+        let reply = sent.and_then(|()| receive_reply(&self.socket, deadline));
+        // After an error, the position of the next reply is unknown.
+        status_in(&reply.inspect_err(|error| self.lose(error))?)
     }
 
     /// Returns the state of the server. If the server has exited, the state is empty: after a
@@ -87,12 +94,13 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// Fails if the server does not respond in time.
+    /// Fails if the server does not respond in time, or has reached its limit of open files. The
+    /// server then remains usable, and handles the requests of the guest later.
     pub fn save(&self) -> io::Result<SavedFiles> {
-        if self.is_lost() {
+        if !self.is_server_running() {
             return Ok(SavedFiles::default());
         }
-        let state = self.exchange(FrameKind::Save, 0, &[], &[])?;
+        let state = self.ask(FrameKind::Save, &[], TIMEOUT)?;
         Ok(serde_json::from_slice(&state)?)
     }
 
@@ -101,10 +109,10 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// Fails if the server has exited, or the host refuses the fork.
+    /// Fails if the server has exited or does not respond in time, or the host refuses the fork.
     pub fn fork_server(&self) -> io::Result<Self> {
         let (near, far) = UnixStream::pair()?;
-        status_in(&self.exchange(FrameKind::Fork, 0, &[], &[far.as_fd()])?)?;
+        status_in(&self.ask(FrameKind::Fork, &[far.as_fd()], TIMEOUT)?)?;
         Self::new(near)
     }
 
@@ -138,28 +146,46 @@ impl Connection {
         is_open && !self.is_lost()
     }
 
-    /// Sends a frame, with files, and returns the payload of the reply.
-    fn exchange(
+    /// Sends a frame without a payload, and returns the payload of the reply.
+    ///
+    /// The server sends the reply over a new socket. A reply after the timeout therefore cannot be
+    /// mistaken for that to a request of the guest.
+    fn ask(
         &self,
         kind: FrameKind,
-        size: u32,
-        payload: &[u8],
         files: &[BorrowedFd<'_>],
+        timeout: Duration,
     ) -> io::Result<Vec<u8>> {
-        let deadline = Deadline::after(TIMEOUT);
-        let result = self.try_to_exchange(&FrameHeader::new(kind, size), payload, files, deadline);
-        // After an error, the position of the next reply is unknown.
-        result.inspect_err(|error| self.lose(error))
+        let deadline = Deadline::after(timeout);
+        let (near, far) = UnixStream::pair()?;
+        near.set_nonblocking(true)?;
+        let files: Vec<_> = iter::once(far.as_fd())
+            .chain(files.iter().copied())
+            .collect();
+        // After an error, the server may have received a part of the frame.
+        self.send(&FrameHeader::new(kind, 0), &[], &files, deadline)
+            .inspect_err(|error| self.lose(error))?;
+        // The exit of the server closes the other copy.
+        drop(far);
+        receive_reply(&near, deadline).map_err(|error| match error.kind() {
+            ErrorKind::TimedOut => error,
+            // The server had no free descriptor for the socket.
+            ErrorKind::UnexpectedEof if self.is_server_running() => Errno::MFILE.into(),
+            _ => {
+                self.lose(&error);
+                error
+            }
+        })
     }
 
-    /// Sends a frame as [`Self::exchange`] does, but does not record errors.
-    fn try_to_exchange(
+    /// Sends a frame, with files.
+    fn send(
         &self,
         header: &FrameHeader,
         payload: &[u8],
         files: &[BorrowedFd<'_>],
         deadline: Deadline,
-    ) -> io::Result<Vec<u8>> {
+    ) -> io::Result<()> {
         let mut files = files;
         for mut bytes in [header.as_bytes(), payload] {
             while !bytes.is_empty() {
@@ -170,28 +196,6 @@ impl Connection {
                 bytes = bytes.get(count..).unwrap_or_default();
             }
         }
-        let mut reply = ReplyHeader::new_zeroed();
-        self.receive(reply.as_mut_bytes(), deadline)?;
-        if reply.size > MAX_STATE {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        let size = usize::try_from(reply.size).map_err(io::Error::other)?;
-        let mut payload = vec![0; size];
-        self.receive(&mut payload, deadline)?;
-        Ok(payload)
-    }
-
-    /// Fills the buffer from the socket.
-    fn receive(&self, mut bytes: &mut [u8], deadline: Deadline) -> io::Result<()> {
-        while !bytes.is_empty() {
-            let count = deadline.retry(&self.socket, PollFlags::IN, || {
-                io::Read::read(&mut &self.socket, bytes)
-            })?;
-            if count == 0 {
-                return Err(ErrorKind::UnexpectedEof.into());
-            }
-            bytes = bytes.get_mut(count..).unwrap_or_default();
-        }
         Ok(())
     }
 }
@@ -200,6 +204,31 @@ impl AsFd for Connection {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.socket.as_fd()
     }
+}
+
+/// Receives a reply, and returns its payload.
+fn receive_reply(socket: &UnixStream, deadline: Deadline) -> io::Result<Vec<u8>> {
+    let mut reply = ReplyHeader::new_zeroed();
+    receive(socket, reply.as_mut_bytes(), deadline)?;
+    if reply.size > MAX_STATE {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let size = usize::try_from(reply.size).map_err(io::Error::other)?;
+    let mut payload = vec![0; size];
+    receive(socket, &mut payload, deadline)?;
+    Ok(payload)
+}
+
+/// Fills the buffer from the socket.
+fn receive(mut socket: &UnixStream, mut bytes: &mut [u8], deadline: Deadline) -> io::Result<()> {
+    while !bytes.is_empty() {
+        let count = deadline.retry(socket, PollFlags::IN, || io::Read::read(&mut socket, bytes))?;
+        if count == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        bytes = bytes.get_mut(count..).unwrap_or_default();
+    }
+    Ok(())
 }
 
 /// The deadline of an exchange.

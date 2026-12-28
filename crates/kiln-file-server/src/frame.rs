@@ -1,8 +1,11 @@
 //! Frames between the virtio-fs device and the file server.
 //!
-//! Every request has exactly one reply, and replies come in the order of the requests. FUSE itself
-//! has requests without a reply, such as `FUSE_FORGET`. Their reply here is empty, so the device
-//! does not have to interpret the requests of the guest.
+//! Every request has exactly one reply. Replies come in the order of the requests, except those to
+//! [`FrameKind::Save`] and [`FrameKind::Fork`]. The server sends these over a socket that comes
+//! with the frame, so the VM can stop waiting for them.
+//!
+//! FUSE itself has requests without a reply, such as `FUSE_FORGET`. Their reply here is empty, so
+//! the device does not have to interpret the requests of the guest.
 
 use rustix::io::Errno;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -30,9 +33,10 @@ pub(crate) enum FrameKind {
     /// Adopt a saved state and confirm that the server is ready. The state is empty for a new
     /// guest.
     Restore,
-    /// Return the state.
+    /// Return the state over the socket sent with this frame.
     Save,
-    /// Fork, and serve the socket sent with this frame in the child process.
+    /// Fork, and serve the second socket sent with this frame in the child process. The first
+    /// socket is for the reply.
     Fork,
 }
 

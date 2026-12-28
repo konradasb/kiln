@@ -82,10 +82,14 @@ A *frame* is a 12-byte header and a payload. There are five kinds:
 | `Request` | a FUSE request, and the room that the guest has for the reply | the FUSE reply, or nothing for requests such as `FUSE_FORGET` |
 | `RequestWithFile` | like `Request`, for a read or write of an open file | like `Request`. The descriptor of the file may be attached |
 | `Restore` | the state of a saved server, or nothing for a new guest | 0 or an error number. Also shows that the server is ready |
-| `Save` | — | the state, as JSON |
-| `Fork` | a new socket, as a file descriptor | 0 or an error number |
+| `Save` | a socket for the reply, as a file descriptor | the state, as JSON |
+| `Fork` | a socket for the reply and that of the new server | 0 or an error number |
 
 Every frame has exactly one reply, in order. The device can thus match them without knowing FUSE.
+
+The replies to `Save` and `Fork` arrive over their own socket. On a slow file system, the VM can
+stop waiting for them. A late reply then does not mix with those to the guest, and the guest keeps
+its shared directory.
 
 ### Open files
 
@@ -167,7 +171,11 @@ and child have the same files open and use the same directory.
   changes to a read-only directory with `EROFS`, and more than 2²⁰ nodes with `ENOMEM`.
 - **The server exits**: `Connection::is_lost` is true from then on. The device answers every request
   with `EIO`, and the VM continues.
-- **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s.
+- **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s. After `Save` and
+  `Fork`, the guest continues to use the directory. Its requests wait until the server has handled
+  the earlier frames.
+- **The server has no free descriptor** for the sockets of `Save` or `Fork`: these fail with
+  `EMFILE`, and the guest continues to use the directory.
 - **An open file has no name when a snapshot is taken**, because the guest or the host has removed
   or replaced it: the restored guest gets `ESTALE`.
 - **The host replaces an open file between a snapshot and its first use after the restore**: the
