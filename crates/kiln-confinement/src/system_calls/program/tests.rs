@@ -7,7 +7,7 @@ use super::*;
 use crate::ThreadKind;
 
 /// All kinds of threads.
-const KINDS: [ThreadKind; 15] = [
+const KINDS: [ThreadKind; 16] = [
     ThreadKind::Vcpu,
     ThreadKind::PassthroughVcpu,
     ThreadKind::Worker,
@@ -20,6 +20,7 @@ const KINDS: [ThreadKind; 15] = [
     ThreadKind::RingServer,
     ThreadKind::Gateway,
     ThreadKind::FileServer,
+    ThreadKind::FileServerStarter,
     ThreadKind::TraceExporter,
     ThreadKind::ImageConverter,
     ThreadKind::ImageDownloader,
@@ -215,6 +216,22 @@ fn a_trace_exporter_creates_only_stream_sockets() {
     }
     for family in [libc::AF_NETLINK, libc::AF_PACKET, libc::AF_VSOCK] {
         assert!(!is_allowed(family, libc::SOCK_STREAM));
+    }
+}
+
+/// The file servers inherit the filter of the starter, and could not extend it.
+#[test]
+fn a_file_server_starter_can_do_all_that_a_file_server_can() {
+    let starter = of(ThreadKind::FileServerStarter);
+    for (call, conditions) in of(ThreadKind::FileServer) {
+        let of_starter = starter.get(&call).unwrap();
+        let is_included = of_starter.is_empty()
+            || !conditions.is_empty()
+                && conditions.iter().all(|condition| {
+                    let mut others = of_starter.iter();
+                    others.any(|other| format!("{other:?}") == format!("{condition:?}"))
+                });
+        assert!(is_included, "system call {call}");
     }
 }
 

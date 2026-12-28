@@ -233,6 +233,25 @@ const FILE_SERVER: &[c_long] = &[
     libc::SYS_utimensat,
 ];
 
+/// Additional system calls of a file server starter. It waits for requests. Each process that it
+/// forks inherits its filter, and confines itself to a shared directory: it replaces its standard
+/// streams, changes its root directory, drops capabilities, and applies the narrower rules of a
+/// file server.
+const FILE_SERVER_STARTER: &[c_long] = &[
+    libc::SYS_capget,
+    libc::SYS_capset,
+    libc::SYS_chroot,
+    #[cfg(target_arch = "x86_64")]
+    libc::SYS_dup2,
+    libc::SYS_dup3,
+    libc::SYS_fchdir,
+    libc::SYS_landlock_add_rule,
+    libc::SYS_landlock_create_ruleset,
+    libc::SYS_landlock_restrict_self,
+    libc::SYS_ppoll,
+    libc::SYS_seccomp,
+];
+
 /// Additional system calls of a trace exporter. It waits for spans, connects to the collector,
 /// sends them, and sleeps before a repetition.
 const TRACE_EXPORTER: &[c_long] = &[
@@ -408,6 +427,7 @@ fn of(kind: ThreadKind) -> Rules {
         ThreadKind::ForkingControl => return of_forking_control(),
         ThreadKind::HotplugControl => return of_hotplug_control(),
         ThreadKind::DeviceClient => return of_device_client(),
+        ThreadKind::FileServerStarter => return of_file_server_starter(),
         _ => {}
     }
     let list = match kind {
@@ -417,7 +437,7 @@ fn of(kind: ThreadKind) -> Rules {
         ThreadKind::Pager => PAGER,
         ThreadKind::RingServer => RING_SERVER,
         ThreadKind::Gateway => GATEWAY,
-        ThreadKind::FileServer => FILE_SERVER,
+        ThreadKind::FileServer | ThreadKind::FileServerStarter => FILE_SERVER,
         ThreadKind::TraceExporter => TRACE_EXPORTER,
         ThreadKind::ImageConverter => IMAGE_CONVERTER,
         ThreadKind::ImageDownloader => IMAGE_DOWNLOADER,
@@ -528,6 +548,23 @@ fn of_device_client() -> Rules {
     allow_also(&mut rules, calls.collect());
     // For a second connection, whose other end is passed.
     rules.insert(libc::SYS_socketpair, vec![connected_pair()]);
+    rules
+}
+
+/// Returns the rules of a file server starter: those of the file servers that it forks, and those
+/// for their confinement.
+fn of_file_server_starter() -> Rules {
+    let mut rules = of(ThreadKind::FileServer);
+    let calls = FILE_SERVER_STARTER.iter().map(|call| (*call, Vec::new()));
+    allow_also(&mut rules, calls.collect());
+    let privileges = [libc::PR_SET_NO_NEW_PRIVS.cast_unsigned()];
+    // For checking the flags with which a client has opened a directory.
+    let flags = [libc::F_GETFL.cast_unsigned()];
+    let conditions = [
+        (libc::SYS_prctl, one_of(Argument::First, &privileges)),
+        (libc::SYS_fcntl, one_of(Argument::Second, &flags)),
+    ];
+    allow_also(&mut rules, Rules::from(conditions));
     rules
 }
 

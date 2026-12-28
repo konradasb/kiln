@@ -162,9 +162,10 @@ pub(super) fn of(kind: ThreadKind) -> Vec<u32> {
         ],
         ThreadKind::RingServer => vec![TRAP_RECEIVE, TRAP_ADD_FILE, TRAP_ANSWER],
         ThreadKind::Gateway | ThreadKind::ImageDownloader => vec![SET_NON_BLOCKING],
-        ThreadKind::FileServer | ThreadKind::TraceExporter | ThreadKind::ImageConverter => {
-            Vec::new()
-        }
+        ThreadKind::FileServer
+        | ThreadKind::FileServerStarter
+        | ThreadKind::TraceExporter
+        | ThreadKind::ImageConverter => Vec::new(),
         ThreadKind::Control | ThreadKind::HotplugControl | ThreadKind::ForkingControl => {
             let requests = [
                 KVM_GET_DIRTY_LOG,

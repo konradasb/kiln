@@ -27,6 +27,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 35 |
 | `FileServer` | serves a shared directory in a separate process | 61 |
+| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 72 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 32 |
 | `ImageDownloader` | downloads a container image; no guest in the process | 49 |
@@ -97,8 +98,9 @@ sequenceDiagram
 **A violation kills the whole process.** An error code instead would leave a compromised thread
 running, and would hide mistakes in the rules.
 
-**The Landlock rules deny every path.** The only exception is the control thread. It may remove
-files from the directories that contain the VM's sockets, and the runtime directory of the VM.
+**The Landlock rules deny every path.** The only exception in the VM process is the control thread.
+It may remove files from the directories that contain the VM's sockets, and the runtime directory of
+the VM.
 
 **A process of root loses most capabilities.** The threads of a VM keep at most two:
 
@@ -127,7 +129,7 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
 [ring server](../kiln-block/README.md#the-ring-server), which answers with a restricted ring.
 `Confinement::apply_with_trapped_rings` returns the listener for these calls.
 
-**Eight special kinds** need more:
+**Nine special kinds** need more:
 
 - **`HotplugControl`.** The control thread of a VM with `lifecycle.hotplug` creates the devices that
   a client adds. It may therefore start threads, and it has the permissions of a worker, because a
@@ -146,6 +148,11 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.
+- **`FileServerStarter`.** This process of a VM with `lifecycle.hotplug` forks a file server for each
+  shared directory that a client adds. The file servers inherit its filter, and Landlock rules
+  would apply to them too, so it has the permissions of a file server, no Landlock rules, and
+  `CAP_SYS_CHROOT`. It has no access to guest memory, and serves only directories that a client has
+  opened ([the starter](../kiln-file-server/README.md#directories-for-a-running-vm)).
 - **`TraceExporter`.** This process receives spans from the VM process and connects to a collector
   ([tracing](../../docs/tracing.md)). The filter allows only stream sockets, and Landlock only the
   TCP port of the collector.
@@ -237,5 +244,6 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - [0214](../../docs/decisions/0214-rings-from-another-process.md): rings from another process
 - [0218](../../docs/decisions/0218-loader-placement-after-a-restore.md): a loader that changes its
   own CPUs
+- [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): a starter for file servers
 - [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
   filters

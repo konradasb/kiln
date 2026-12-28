@@ -14,8 +14,9 @@ use rustix::io::Errno;
 use zerocopy::{FromZeros, IntoBytes};
 
 use crate::frame::{FrameHeader, FrameKind, MAX_STATE, ReplyHeader};
+use crate::process::{self, Barrier};
 use crate::saved::SavedFiles;
-use crate::{Access, ExtendedAttributes, process};
+use crate::{Access, ExtendedAttributes};
 
 /// The timeout for all exchanges except the requests of the guest.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -39,7 +40,7 @@ impl Connection {
     /// [`Self::restore`], also without a saved state.
     ///
     /// The process is a fork of the current one, so this function must be called before the guest
-    /// memory exists.
+    /// memory exists. Afterwards, a [`ServerStarter`](crate::ServerStarter) can start a server.
     ///
     /// # Errors
     ///
@@ -51,8 +52,10 @@ impl Connection {
         access: Access,
         extended_attributes: ExtendedAttributes,
     ) -> io::Result<Self> {
+        Barrier::of_this_process()?.require()?;
+        kiln_fork::check_threads()?;
         let (near, far) = UnixStream::pair()?;
-        process::start(directory, access, extended_attributes, &far)?;
+        process::start(directory, access, extended_attributes, &far, None)?;
         Self::new(near)
     }
 

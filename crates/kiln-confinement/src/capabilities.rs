@@ -57,6 +57,7 @@ fn needed_by(kind: ThreadKind, host_sockets: HostSockets) -> Option<CapabilitySe
         }
         ThreadKind::Gateway | ThreadKind::RingServer => Some(sockets),
         ThreadKind::FileServer
+        | ThreadKind::FileServerStarter
         | ThreadKind::TraceExporter
         | ThreadKind::ImageConverter
         | ThreadKind::ImageDownloader => None,

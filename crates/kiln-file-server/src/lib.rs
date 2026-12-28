@@ -19,6 +19,7 @@ mod open_file;
 mod process;
 mod saved;
 mod server;
+mod starter;
 
 use std::io;
 use std::os::fd::OwnedFd;
@@ -32,6 +33,7 @@ pub use frame::{
 pub use open_file::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
 pub use saved::SavedFiles;
 use server::{Privileges, Server};
+pub use starter::ServerStarter;
 
 /// The access of a guest to a shared directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

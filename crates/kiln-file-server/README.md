@@ -129,6 +129,45 @@ The server stores each node as **a name in a parent node**, not as an open file:
 - **A snapshot omits open files that have lost their name on the host.** Otherwise a restored server
   would take another file with this name for them.
 
+### Directories for a running VM
+
+A client can add a shared directory to a running VM with `lifecycle.hotplug`. The VM process is then
+confined: it can neither open the directory nor fork a server. A second process, the *starter*, does
+the latter. It is forked at the start of such a VM, and waits:
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant V as VM process
+    participant P as starter
+    participant S as file server
+    C->>V: request with the open directory
+    V->>P: the directory and one end of a new socket pair
+    P->>S: fork()
+    S->>S: confines itself to the directory
+    V->>S: Restore, without a state
+    S-->>V: 0
+```
+
+The guest may have taken over the VM process, so the starter does not believe it. The client states
+the access of the guest in the flags with which it opens the directory. A confined VM process cannot
+change them:
+
+| Flags | Access |
+|---|---|
+| `O_RDONLY` | read |
+| `O_RDONLY` and `O_APPEND` | read and write |
+| `O_PATH` | none |
+
+`O_APPEND` has no other effect on a directory. The access must match the request, so a directory
+that a client has shared read-only stays read-only.
+
+The starter and its servers inherit nothing from the guest, because the starter is older than the
+guest memory. The starter has no Landlock rules: a server would inherit them, and could not allow
+itself more. Its [system call filter](../kiln-confinement/README.md) is that of a file server plus
+the calls that confine one. As root, it also keeps `CAP_SYS_CHROOT`. A forked VM shares the starter
+of its parent, over a connection of its own.
+
 ### Extended attributes
 
 A file can have named attributes besides its content. The first part of the name says who uses them:
@@ -174,6 +213,8 @@ and child have the same files open and use the same directory.
   files.
 - **The server exits**: `Connection::is_lost` is true from then on. The device answers every request
   with `EIO`, and the VM continues.
+- **The starter cannot start a server**, for example at a limit of processes: it logs the reason and
+  closes the socket, so the request for the directory fails. The VM continues.
 - **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s. After `Save` and
   `Fork`, the guest continues to use the directory. Its requests wait until the server has handled
   the earlier frames.
@@ -206,7 +247,8 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | File | Contents |
 |---|---|
 | `connection.rs` | `Connection`, the VM's end: start, save, restore and fork a server |
-| `process.rs` | the fork and its confinement |
+| `process.rs` | the forks and their confinement |
+| `starter.rs` | `ServerStarter`, the process that starts servers for a confined VM |
 | `frame.rs` | frame and reply headers, and size limits |
 | `open_file.rs` | the interface for transfers without the server: `FileUse`, `FileGrant` and the replies |
 | `fuse.rs`, `fuse/` | the FUSE protocol of Linux: operations, requests and replies |
@@ -226,6 +268,8 @@ cargo test -p kiln-file-server     # on Linux
 
 - Unit tests send FUSE requests to a server in the same process, including hostile names, links and
   states.
+- `tests/starter.rs` starts servers from a confined thread, and with directories that the starter
+  must refuse.
 - A property test changes names between restores, and compares each open file with a model.
 - The fuzz target `fuzz/src/file_server.rs` sends arbitrary requests, moves the state between
   servers, and checks that no file outside the directory changes.
@@ -234,6 +278,8 @@ cargo test -p kiln-file-server     # on Linux
 
 ## Design decisions
 
+- [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): servers for directories that
+  are added to a running VM
 - [0099](../../docs/decisions/0099-shared-host-directories.md): shared host directories without
   vhost-user
 - [0148](../../docs/decisions/0148-direct-access-to-shared-files.md): open files for the device

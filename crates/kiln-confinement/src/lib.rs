@@ -85,6 +85,10 @@ pub enum ThreadKind {
     /// The only thread of a process that serves a shared directory. It opens, changes and removes
     /// files. It can also fork, to serve the child of a forked VM.
     FileServer,
+    /// The only thread of a process that starts the file servers of the shared directories that are
+    /// added to a running VM. It serves only directories that a client has opened. It has no path
+    /// rules, because its file servers would inherit them, and could not extend them.
+    FileServerStarter,
     /// The only thread of a process that sends trace spans to a collector, without a guest.
     TraceExporter,
     /// The threads of a process that converts a container image to a disk, without a guest. It
@@ -161,12 +165,13 @@ pub struct Confinement {
     host_sockets: HostSockets,
     /// The BPF program that the kernel runs at each system call.
     filter: BpfProgram,
-    /// The Landlock rules.
-    path_rules: PathRules,
+    /// The Landlock rules, except for a [`ThreadKind::FileServerStarter`].
+    path_rules: Option<PathRules>,
 }
 
 impl Confinement {
-    /// Returns the rules for a kind of thread. They deny access to all paths.
+    /// Returns the rules for a kind of thread. They deny access to all paths, except for a
+    /// [`ThreadKind::FileServerStarter`].
     ///
     /// # Errors
     ///
@@ -188,14 +193,16 @@ impl Confinement {
 
     /// Returns the rules for a kind of thread with or without connections to sockets of the host.
     fn with(kind: ThreadKind, host_sockets: HostSockets) -> Result<Self, ConfinementError> {
+        let connections = match kind {
+            ThreadKind::FileServerStarter => None,
+            ThreadKind::ImageDownloader => Some(Connections::AnyPort),
+            _ => Some(Connections::None),
+        };
         Ok(Self {
             kind,
             host_sockets,
             filter: system_calls::filter(kind, host_sockets, NewRings::Denied)?,
-            path_rules: PathRules::new(match kind {
-                ThreadKind::ImageDownloader => Connections::AnyPort,
-                _ => Connections::None,
-            })?,
+            path_rules: connections.map(PathRules::new).transpose()?,
         })
     }
 
@@ -210,7 +217,10 @@ impl Confinement {
         removal: Removal,
         directory: &Path,
     ) -> Result<Self, ConfinementError> {
-        self.path_rules = self.path_rules.allow_removal(removal, directory)?;
+        let rules = self.path_rules;
+        self.path_rules = rules
+            .map(|rules| rules.allow_removal(removal, directory))
+            .transpose()?;
         Ok(self)
     }
 
@@ -225,7 +235,10 @@ impl Confinement {
         access: FileAccess,
         directory: BorrowedFd<'_>,
     ) -> Result<Self, ConfinementError> {
-        self.path_rules = self.path_rules.allow_files(access, directory)?;
+        let rules = self.path_rules;
+        self.path_rules = rules
+            .map(|rules| rules.allow_files(access, directory))
+            .transpose()?;
         Ok(self)
     }
 
@@ -236,7 +249,10 @@ impl Confinement {
     ///
     /// Fails if the kernel rejects the rule.
     pub fn allow_connections(mut self, port: u16) -> Result<Self, ConfinementError> {
-        self.path_rules = self.path_rules.allow_connections(port)?;
+        let rules = self.path_rules;
+        self.path_rules = rules
+            .map(|rules| rules.allow_connections(port))
+            .transpose()?;
         Ok(self)
     }
 
@@ -258,7 +274,9 @@ impl Confinement {
     /// Applies the Landlock rules, and drops the capabilities. This must precede the filter, which
     /// denies the necessary system calls.
     fn apply_all_but_filter(&self) -> Result<(), ConfinementError> {
-        self.path_rules.apply()?;
+        if let Some(rules) = &self.path_rules {
+            rules.apply()?;
+        }
         capabilities::drop_unneeded(self.kind, self.host_sockets)
             .map_err(ConfinementError::Capabilities)
     }
