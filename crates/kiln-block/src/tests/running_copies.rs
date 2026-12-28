@@ -54,7 +54,7 @@ impl Copied {
 
     /// Returns the content of the disk of a VM that was restored from both snapshots.
     fn restored(&self, name: &str) -> Vec<u8> {
-        let saved = ["first", name].map(|name| self.directory.file(name));
+        let saved = ["first", name].map(|name| self.directory.file(name).into());
         let disk = self.image.open(ImageAccess::ReadOnly).unwrap();
         let disk = disk.with_new_overlay(self.directory.new_overlay(), &[], &saved);
         read_all(&mut start(disk.unwrap(), FEATURE_FLUSH))
@@ -196,7 +196,7 @@ fn the_snapshot_after_a_failed_one_contains_all_changes() {
     assert_eq!(copy.part(), SavedPart::Changes);
     write_to(&copy, &directory.file("third"));
     guest.resume(queues);
-    let saved = ["first", "third"].map(|name| directory.file(name));
+    let saved = ["first", "third"].map(|name| directory.file(name).into());
     let disk = image.open(ImageAccess::ReadOnly).unwrap();
     let disk = disk.with_new_overlay(directory.new_overlay(), &[], &saved);
     let mut restored = start(disk.unwrap(), FEATURE_FLUSH);

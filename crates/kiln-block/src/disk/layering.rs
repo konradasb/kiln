@@ -2,7 +2,7 @@
 //! snapshot or a merge.
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -11,7 +11,7 @@ use kiln_overlay::{Layers, OverlayError, WhenNew};
 
 use super::Disk;
 use crate::disk_error::DiskError;
-use crate::layer_files::{check_passed_layer, open_layers};
+use crate::layer_files::{LayerFile, check_passed_layer, open_layers};
 use crate::overlay_file::{Lifetime, NewOverlay, OverlayFile, PassedOverlay};
 use crate::settling::Settling;
 
@@ -26,7 +26,7 @@ impl Disk {
     pub fn with_overlay(
         self,
         overlay: &Path,
-        layers: &[PathBuf],
+        layers: &[LayerFile],
         when_new: WhenNew,
     ) -> Result<Self, DiskError> {
         let files = open_layers(layers)?;
@@ -50,7 +50,7 @@ impl Disk {
     pub fn with_unwritten_overlay(
         self,
         overlay: &Path,
-        layers: &[PathBuf],
+        layers: &[LayerFile],
     ) -> Result<Self, DiskError> {
         match self.with_overlay(overlay, layers, WhenNew::Create) {
             Ok(disk) if disk.overlay().is_none_or(OverlayFile::is_empty) => Ok(disk),
@@ -71,8 +71,8 @@ impl Disk {
     pub fn with_new_overlay(
         self,
         overlay: NewOverlay,
-        layers: &[PathBuf],
-        saved: &[PathBuf],
+        layers: &[LayerFile],
+        saved: &[LayerFile],
     ) -> Result<Self, DiskError> {
         let mut files = open_layers(layers)?;
         files.extend(open_layers(saved)?);

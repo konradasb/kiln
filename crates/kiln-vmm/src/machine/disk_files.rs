@@ -1,14 +1,12 @@
 //! Opens the files of a disk: its image, its overlay and its layers. The image can also come from a
 //! disk server. The files of a disk that is added to a running VM are already open.
 
-use std::borrow::Cow;
 use std::fs::File;
-use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use kiln_block::{
-    Disk, DiskError, ImageFormat, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
+    Disk, DiskError, ImageFormat, LayerFile, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
     PassedOverlay, ServerError, ServerFiles, ServerSettings, WhenNew,
 };
 use kiln_image::{Image, ImageAccess, ImageError, WhenInUse};
@@ -16,7 +14,7 @@ use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout}
 
 use super::MachineError;
 use super::host_files::DiskOrigin;
-use super::passed_files::{PassedFiles, Use};
+use super::passed_files::{PassedFiles, Use, is_out_of_reach};
 use super::virtio_devices::{error_of_disk, error_of_overlay};
 
 /// The open files of a disk that is added to a running VM. The confined process of the VM cannot
@@ -214,21 +212,12 @@ pub(super) fn open_or_adopt<T>(
     };
     let openable = passed.reopenable(path, purpose);
     match open(&openable.map_err(ImageError::Open)?) {
-        // This process may lack the permission to open the file, or `/proc`, for example in a jail.
         Err(ImageError::Open(error)) if is_out_of_reach(&error) => {
             let file = passed.duplicate(path).map_err(ImageError::Open)?;
             adopt(file.ok_or(ImageError::Open(error))?.into())
         }
         result => result,
     }
-}
-
-/// Returns whether the failure to open a file does not rule out the use of its passed descriptor.
-fn is_out_of_reach(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        ErrorKind::PermissionDenied | ErrorKind::NotFound
-    )
 }
 
 /// Adds the overlay and the layers of the spec to a disk. `saved` contains the files of this disk
@@ -241,9 +230,7 @@ fn with_overlay(
     passed: &PassedFiles,
 ) -> Result<Disk, DiskError> {
     let reopenable = |path, purpose| passed.reopenable(path, purpose).map_err(ImageError::Open);
-    let layers = spec.layers.iter();
-    let layers = layers.map(|path| reopenable(path, Use::Read).map(Cow::into_owned));
-    let layers: Vec<PathBuf> = layers.collect::<Result<_, _>>()?;
+    let layers = layer_files(&spec.layers, passed)?;
     if let Some(path) = &spec.overlay {
         let path = reopenable(path, Use::Write)?;
         return match (origin, saved) {
@@ -258,5 +245,17 @@ fn with_overlay(
     }
     let directory = spec.temporary_overlay.as_deref().unwrap_or(Path::new("/"));
     let overlay = NewOverlay::create_temporary(&reopenable(directory, Use::Read)?)?;
-    disk.with_new_overlay(overlay, &layers, saved.unwrap_or_default())
+    let saved = layer_files(saved.unwrap_or_default(), passed)?;
+    disk.with_new_overlay(overlay, &layers, &saved)
+}
+
+/// Returns the files of layers, and opens those that refer to passed files.
+fn layer_files(paths: &[PathBuf], passed: &PassedFiles) -> Result<Vec<LayerFile>, DiskError> {
+    let files = paths.iter().map(|path| {
+        passed.layer(path).map_err(|error| DiskError::Layer {
+            path: path.clone(),
+            source: Box::new(ImageError::Open(error).into()),
+        })
+    });
+    files.collect()
 }

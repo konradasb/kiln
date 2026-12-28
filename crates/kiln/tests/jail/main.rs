@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod automatic_networks;
+mod passed_disks;
 
 use std::fs::File;
 use std::io::{Read, Write};

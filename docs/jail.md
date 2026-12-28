@@ -68,8 +68,21 @@ after a restart.
 
 As an alternative to files in the directory, a client can open files outside the jail and
 [pass the descriptors](INTERFACE.md#file-descriptors-in-place-of-paths). This also works for the
-directory of a snapshot without disks, whose files the jail user must be able to read. Many jailed
-VMs can thus share one snapshot.
+directory of a snapshot, whose files the jail user must be able to read. Many jailed VMs can thus
+share one snapshot, and the root directory of a waiting jail needs no change for a restore. With the
+Python SDK:
+
+```python
+snapshot = os.open("/snapshots/web", os.O_RDONLY)
+image = os.open("/images/root.ext4", os.O_RDONLY)
+overlay = os.open("/overlays/web-7", os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+os.fchown(overlay, 61001, 61001)  # The jail user opens an overlay again.
+disk = kiln.DiskOverrides(path=f"/dev/fd/{image}", overlay=f"/dev/fd/{overlay}")
+client.restore(f"/dev/fd/{snapshot}", overrides=kiln.SpecOverrides(disks={"disk0": disk}))
+```
+
+The [further files of an image](disks.md#image-formats) that is not `raw` and the socket of a disk
+server must still be in the root directory.
 
 ## Networking
 

@@ -9,11 +9,13 @@ use kiln_paging::ServerSocket;
 use kiln_snapshot::{
     Description, PAGE_SIZE, STATE_FILE, SnapshotStream, WORKING_SET_FILE, WorkingSet, read_state,
 };
-use kiln_spec::{MemoryOrigin, SavedClock, SavedMemory, SpecError, SpecOverrides, VmSpec};
+use kiln_spec::{
+    DiskSpec, MemoryOrigin, SavedClock, SavedMemory, SpecError, SpecOverrides, VmSpec,
+};
 
 use super::RestoreError;
 use super::chain::Chain;
-use super::saved_directory::{ReopenableFile, SavedDirectory, cannot_open, is_directory};
+use super::saved_directory::{SavedDirectory, cannot_open, is_directory};
 use super::stream_files::StreamInput;
 use crate::machine::{MemoryLayout, RestoredDisks};
 use crate::{MachineError, MachineState, PassedFiles, Provisions, RestoredMemory, Vm};
@@ -128,8 +130,9 @@ impl SavedVm {
     /// Creates the paused VM, whose memory is loaded as `memory` specifies. With a lazy load, or
     /// with disks in the snapshot, the snapshot and its ancestors must not change during the life
     /// of the VM. The memory in a stream is always read immediately. `clock` specifies the time of
-    /// the guest after the restore. The passed files in `provisions` can include the directories of
-    /// the ancestors and a connection to the memory server. They are closed on return.
+    /// the guest after the restore. If the snapshot was opened with passed files, `provisions` must
+    /// contain the same files. They can include the directories of the ancestors and a connection
+    /// to the memory server, and are closed on return.
     ///
     /// # Errors
     ///
@@ -150,8 +153,7 @@ impl SavedVm {
         let parents = parents.map(|path| SavedDirectory::find(path, passed));
         let parents = parents.collect::<Result<Vec<_>, _>>()?;
         let chain = Chain::read(&self.directory, &self.description, &parents)?;
-        // The files stay open until the machine has opened them again.
-        let (disks, _open) = self.disks(&chain)?;
+        let disks = self.disks(&chain)?;
         let layout = MemoryLayout::of_state(&self.state)?;
         let snapshot = self.description.id;
         let working_set = self.working_set();
@@ -188,29 +190,18 @@ impl SavedVm {
             .ok()
     }
 
-    /// Returns the files of the disks in the snapshot, and those that must stay open until the
-    /// machine has opened them again.
-    fn disks(&self, chain: &Chain<'_>) -> Result<(RestoredDisks, Vec<File>), RestoreError> {
+    /// Returns the files of the disks in the snapshot.
+    fn disks(&self, chain: &Chain<'_>) -> Result<RestoredDisks, RestoreError> {
         let mut disks = RestoredDisks::default();
-        let mut kept = Vec::new();
         for saved in &self.description.disks {
             let mut known = self.state.spec.disks.iter();
             let disk = known.find(|disk| disk.id.as_ref() == Some(&saved.id));
-            let Some(disk) = disk.filter(|disk| disk.has_overlay()) else {
+            if !disk.is_some_and(DiskSpec::has_overlay) {
                 return Err(self.contradiction());
-            };
-            let mut paths = Vec::new();
-            for ReopenableFile { path, open } in chain.disk_layers(&saved.id)?.files {
-                if open.is_some() && disk.overlay.is_some() {
-                    let id = saved.id.clone();
-                    return Err(RestoreError::LayerNotPermanent { id });
-                }
-                paths.push(path);
-                kept.extend(open);
             }
-            disks.insert(saved.id.clone(), paths);
+            disks.insert(saved.id.clone(), chain.disk_layers(&saved.id)?.files);
         }
-        Ok((disks, kept))
+        Ok(disks)
     }
 
     /// Returns the error for a state that does not match the description.

@@ -243,16 +243,6 @@ pub enum RestoreError {
         /// The problem.
         problem: &'static str,
     },
-    /// The files of a disk in a passed directory cannot become layers of a persistent overlay,
-    /// which needs them again after the stop of the VM.
-    #[error(
-        "the disk `{id}` has a persistent overlay, so its snapshot directory needs a path in place \
-         of a file descriptor"
-    )]
-    LayerNotPermanent {
-        /// The ID of the disk.
-        id: String,
-    },
     /// The snapshot stream cannot be read.
     #[error(transparent)]
     Stream(#[from] StreamError),
@@ -297,7 +287,6 @@ impl RestoreError {
             Self::WrongLength { .. } | Self::Unsuitable { .. } => ErrorCode::SnapshotDamaged,
             Self::NoParent { .. } => ErrorCode::SnapshotParentMissing,
             Self::OtherArchitecture { .. } => ErrorCode::StateNotRestorable,
-            Self::LayerNotPermanent { .. } => ErrorCode::InvalidValue,
             Self::Memory(_) | Self::DiskNotStored { .. } => ErrorCode::HostExhausted,
             Self::Machine(error) => error.code(),
         }
@@ -312,10 +301,6 @@ impl RestoreError {
             Self::NoParent { .. } => {
                 Some("specify the directories of all ancestors, up to the full snapshot".to_owned())
             }
-            Self::LayerNotPermanent { id } => Some(format!(
-                "use the path of the directory, or replace the overlay of `{id}` with a \
-                 `temporary_overlay`"
-            )),
             Self::StreamNotRestorable { .. } => Some(
                 "store the stream with `kiln snapshot receive`, and restore the directory"
                     .to_owned(),

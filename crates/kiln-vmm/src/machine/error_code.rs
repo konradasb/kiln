@@ -1,7 +1,8 @@
 //! The error codes and the fixes for machine errors. They are defined here, because the libraries
 //! do not depend on the user interface.
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::path::Path;
 
 use kiln_block::{ConversionError, DiskError, OverlayError, ServerError};
 use kiln_boot::BootError;
@@ -11,6 +12,7 @@ use kiln_identity::IdentityError;
 use kiln_image::ImageError;
 use kiln_interrupts::InterruptError;
 use kiln_memory::MemoryError;
+use kiln_spec::{PassedPath, descriptor_in};
 use kiln_user_network::UserNetworkError;
 use kiln_vhost_user::BackEndError;
 use kiln_virtio::TransportError;
@@ -121,27 +123,7 @@ impl MachineError {
                 source: DiskError::Server(_),
                 ..
             } => Some("check the log of the disk server".to_owned()),
-            Self::Overlay {
-                source: DiskError::Overlay(OverlayError::Frozen),
-                ..
-            } => Some(
-                "add the file to the `layers` of the disk, and specify a new `overlay`".to_owned(),
-            ),
-            Self::Overlay {
-                source: DiskError::Overlay(OverlayError::TooManyLayers),
-                ..
-            } => Some(
-                "merge the layers with `kiln disk merge --vm NAME --output FILE`, which also works \
-                 while the VM is running"
-                    .to_owned(),
-            ),
-            Self::Overlay {
-                source: DiskError::OverlayNotNew,
-                ..
-            } => Some(
-                "specify another `overlay` or a `temporary_overlay` for the disk in `overrides`"
-                    .to_owned(),
-            ),
+            Self::Overlay { path, source, .. } => fix_of_overlay(path, source),
             Self::Hypervisor(HypervisorError::CounterFrequency { .. }) => Some(
                 "restore the VM on a host with the same counter frequency, or on an x86-64 host with \
                  TSC scaling"
@@ -200,6 +182,60 @@ impl MachineError {
             Self::Memory(error) => error.fix(),
             _ => None,
         }
+    }
+}
+
+/// Returns the fix for the overlay at `path` or its layers. For a temporary overlay, `path` is that
+/// of its directory.
+fn fix_of_overlay(path: &Path, error: &DiskError) -> Option<String> {
+    let fix = match error {
+        DiskError::Overlay(OverlayError::Frozen) => {
+            "add the file to the `layers` of the disk, and specify a new `overlay`"
+        }
+        DiskError::Overlay(OverlayError::TooManyLayers) => {
+            "merge the layers with `kiln disk merge --vm NAME --output FILE`, which also works \
+             while the VM is running"
+        }
+        DiskError::OverlayNotNew => {
+            "specify another `overlay` or a `temporary_overlay` for the disk in `overrides`"
+        }
+        DiskError::Image(ImageError::Open(error)) if descriptor_in(path).is_some() => {
+            fix_of_passed_overlay(error)?
+        }
+        DiskError::Layer { path, source } if PassedPath::parse(path).is_some() => {
+            fix_of_passed_layer(source)?
+        }
+        _ => return None,
+    };
+    Some(fix.to_owned())
+}
+
+/// Returns the fix for a passed overlay, or for the passed directory of a temporary one, that this
+/// process cannot open again. Other errors already describe the problem of the descriptor.
+fn fix_of_passed_overlay(error: &io::Error) -> Option<&'static str> {
+    match error.raw_os_error()? {
+        libc::EACCES | libc::EPERM => Some(
+            "Kiln opens an overlay again, so make the user of the VM process the owner of the file \
+             or directory",
+        ),
+        libc::ENOENT => Some(
+            "Kiln opens an overlay again through `/proc`; in a jail with a read-only root \
+             directory, create the directory `proc` in it before the start",
+        ),
+        _ => None,
+    }
+}
+
+/// Returns the fix for a passed layer.
+fn fix_of_passed_layer(error: &DiskError) -> Option<&'static str> {
+    match error {
+        DiskError::Overlay(OverlayError::Freezing) => {
+            Some("start a VM with the path of the layer once, which completes the interrupted fork")
+        }
+        DiskError::Image(ImageError::Open(error)) if error.raw_os_error() == Some(libc::EACCES) => {
+            Some("make the files in the passed directory readable for the user of the VM process")
+        }
+        _ => None,
     }
 }
 
@@ -296,5 +332,29 @@ pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
         | DiskError::OtherSize { .. }
         | DiskError::Grow(_) => ErrorCode::DiskSizeNotPossible,
         _ => ErrorCode::DiskNotOpened,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_inaccessible_passed_overlay_has_a_fix() {
+        let fix = |path: &str, error: io::Error| {
+            let error = MachineError::Overlay {
+                id: "disk1".to_owned(),
+                path: path.into(),
+                source: ImageError::Open(error).into(),
+            };
+            error.fix()
+        };
+        let denied = || io::Error::from_raw_os_error(libc::EACCES);
+        assert!(fix("/dev/fd/5", denied()).unwrap().contains("owner"));
+        let missing = io::Error::from_raw_os_error(libc::ENOENT);
+        assert!(fix("/dev/fd/5", missing).unwrap().contains("`proc`"));
+        assert_eq!(fix("/overlay", denied()), None);
+        // Kiln itself has found the wrong access mode.
+        assert_eq!(fix("/dev/fd/5", ErrorKind::PermissionDenied.into()), None);
     }
 }

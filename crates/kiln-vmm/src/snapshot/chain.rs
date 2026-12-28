@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
+use std::path::PathBuf;
 
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, MEMORY_FILE, MemoryChain, PAGE_SIZE,
@@ -10,7 +11,7 @@ use kiln_snapshot::{
 };
 
 use super::RestoreError;
-use super::saved_directory::{ReopenableFile, SavedDirectory, cannot_open};
+use super::saved_directory::{SavedDirectory, cannot_open};
 
 /// A snapshot in its directory.
 #[derive(Clone, Copy, Debug)]
@@ -35,8 +36,8 @@ pub(super) struct Chain<'chain> {
 /// The contents of a disk in a chain.
 #[derive(Debug)]
 pub(super) struct DiskLayers {
-    /// The files with data of the disk, starting with the oldest snapshot.
-    pub(super) files: Vec<ReopenableFile>,
+    /// The paths of the files with data of the disk, starting with the oldest snapshot.
+    pub(super) files: Vec<PathBuf>,
     /// The part of the disk that the files contain together.
     pub(super) contents: DiskContents,
 }
@@ -180,7 +181,7 @@ impl<'chain> Chain<'chain> {
         Ok((increments, full))
     }
 
-    /// Returns the files with data of a disk of the newest snapshot.
+    /// Returns the files with data of a disk of the newest snapshot, without opening them.
     ///
     /// # Errors
     ///
@@ -196,7 +197,7 @@ impl<'chain> Chain<'chain> {
                 )
             })?;
             if contents != DiskContents::Unchanged {
-                files.push(member.directory.reopenable(&SavedDisk::file_name(id))?);
+                files.push(member.directory.path_of(&SavedDisk::file_name(id)));
                 found = contents;
             }
             Ok(match contents {

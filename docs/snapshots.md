@@ -313,7 +313,8 @@ connection closes after the stream.
 
 To restore, `POST /v1/vms` takes a `snapshot` in place of a `spec`. `path` is a directory, or a file
 or named pipe with a stream. `/dev/fd/N` in `path`, `parents` or `memory.socket` is [an open
-file](INTERFACE.md#file-descriptors-in-place-of-paths) that the client sends with the request:
+file](INTERFACE.md#file-descriptors-in-place-of-paths) that the client sends with the request. The
+files of the disks in `overrides` can be open files too:
 
 ```json
 { "snapshot": { "path": "/snapshots/3", "parents": ["/snapshots/1", "/snapshots/2"] }, "start": true }

@@ -261,7 +261,11 @@ fn a_fork_after_a_resize_has_the_new_size() {
     assert_eq!(ask(&mut parent, FLUSH, 0, 0, 0), (DONE, 1));
     drop(parent);
     let base = image.open(ImageAccess::ReadOnly).unwrap();
-    let disk = base.with_overlay(&image.new_overlay("upper"), &[merged], WhenNew::Refuse);
+    let disk = base.with_overlay(
+        &image.new_overlay("upper"),
+        &[merged.into()],
+        WhenNew::Refuse,
+    );
     let worker = Arc::new(Worker::start("test").unwrap());
     let block = Block::new(
         vec![worker],

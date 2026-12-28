@@ -43,6 +43,11 @@ the release page on GitHub shows this text.
   one CPU of the host while a guest exchanges small messages without a pause.
 - Without vhost-net, a guest sends more TCP data to the host: 72.8 Gbit/s instead of 69.4 Gbit/s on
   `c8a.metal-24xl`.
+- A snapshot with disks can be restored in a jail from open files that the client passes. Overlays,
+  layers and the directory of a `temporary_overlay` can be passed too, and `/dev/fd/N/NAME` is a
+  layer in an open directory. A restore from a passed directory also accepts a persistent overlay.
+  See [file descriptors in place of
+  paths](https://github.com/konradasb/kiln/blob/main/docs/INTERFACE.md#file-descriptors-in-place-of-paths).
 - The threads of a VM that runs as root without a jail keep only the capability `CAP_IPC_LOCK`, and
   `CAP_DAC_OVERRIDE` where they remove or connect to Unix sockets.
 - The system call filter forbids Multipath TCP.

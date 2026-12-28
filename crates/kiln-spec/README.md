@@ -140,3 +140,5 @@ input to the parser.
 - [0051](../../docs/decisions/0051-what-a-restore-may-change.md): permitted changes in a restore
 - [0093](../../docs/decisions/0093-file-descriptors-in-place-of-paths.md): file descriptors in place
   of paths
+- [0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md): files in passed
+  directories

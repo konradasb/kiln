@@ -12,6 +12,7 @@ mod machine;
 mod migration;
 mod open_files;
 mod prepared_threads;
+mod regular_files;
 mod snapshot;
 mod vcpus;
 

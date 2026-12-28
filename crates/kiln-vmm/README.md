@@ -293,4 +293,5 @@ be able to restore. Two fuzz targets cover this crate: `machine_state` restores 
 [0173](../../docs/decisions/0173-incremental-snapshots-on-cloud-volumes.md) (snapshots on cloud
 volumes), [0112](../../docs/decisions/0112-architecture-specific-modules.md) (architecture-specific
 modules), [0115](../../docs/decisions/0115-aarch64-machine.md) (devices of the aarch64 machine),
-[0227](../../docs/decisions/0227-vm-deadlines.md) (deadlines).
+[0227](../../docs/decisions/0227-vm-deadlines.md) (deadlines),
+[0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md) (disks from open files).

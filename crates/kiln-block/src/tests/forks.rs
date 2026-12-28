@@ -46,7 +46,11 @@ impl Image {
     /// Opens the disk with its first overlay as a layer.
     fn open_layered(&self, name: &str) -> Result<Disk, DiskError> {
         let base = self.open(ImageAccess::ReadOnly)?;
-        base.with_overlay(&self.new_overlay(name), &[self.overlay()], WhenNew::Refuse)
+        base.with_overlay(
+            &self.new_overlay(name),
+            &[self.overlay().into()],
+            WhenNew::Refuse,
+        )
     }
 }
 
@@ -288,8 +292,9 @@ fn a_merged_layer_replaces_the_original_layers() {
     assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
     drop(guest);
     let open = |layers: &[PathBuf]| {
+        let layers: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
         let base = image.open(ImageAccess::ReadOnly).unwrap();
-        base.with_overlay(top, layers, WhenNew::Refuse)
+        base.with_overlay(top, &layers, WhenNew::Refuse)
     };
     let mut guest = start(open(std::slice::from_ref(merged)).unwrap());
     assert!(read_all(&mut guest) == expected);
@@ -355,7 +360,7 @@ fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
     write(&mut guest, 5, 5);
     assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
     // The disk still has the lock of its overlay.
-    let listed = [merged, image.new_overlay("third")];
+    let listed = [merged, image.new_overlay("third")].map(LayerFile::from);
     let open = || {
         let base = image.open(ImageAccess::ReadOnly).unwrap();
         base.with_overlay(&image.new_overlay("fourth"), &listed, WhenNew::Refuse)
@@ -369,4 +374,38 @@ fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
     let mut guest = start(open().unwrap());
     let expected = content_with(&[(1, 3), (2, 2), (3, 3), (4, 4), (5, 5)]);
     assert!(read_all(&mut guest) == expected);
+}
+
+#[test]
+fn a_layer_can_be_an_open_file() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    freeze(&mut guest, image.create_overlay("second"))
+        .run()
+        .unwrap();
+    write(&mut guest, 2, 0xbb);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    drop(guest);
+    let open = |file: File| {
+        let layer = LayerFile::Open {
+            path: "/dev/fd/5".into(),
+            file: Arc::new(file),
+        };
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        base.with_overlay(&image.new_overlay("second"), &[layer], WhenNew::Refuse)
+    };
+    let mut guest = start(open(File::open(image.overlay()).unwrap()).unwrap());
+    assert!(read_all(&mut guest) == content_with(&[(1, 0xaa), (2, 0xbb)]));
+    drop(guest);
+
+    let mut options = fs::OpenOptions::new();
+    let writable = options.read(true).write(true).open(image.overlay());
+    for file in [writable.unwrap(), File::open("/dev/null").unwrap()] {
+        let DiskError::Layer { path, source } = open(file).unwrap_err() else {
+            panic!("the error does not name the layer");
+        };
+        assert_eq!(path, Path::new("/dev/fd/5"));
+        assert!(matches!(*source, DiskError::NotAPassedLayer), "{source}");
+    }
 }

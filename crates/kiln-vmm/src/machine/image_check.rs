@@ -4,11 +4,10 @@
 //! be neither locked nor opened as usual, but a missing one should be reported before the transfer
 //! of the memory and not after it.
 
-use std::iter;
 use std::path::Path;
 
 use kiln_image::ImageError;
-use kiln_spec::{DiskSpec, VmSpec};
+use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use rustix::fs::{Access, access};
 
 use super::MachineError;
@@ -42,13 +41,18 @@ fn check_disk(disk: &DiskSpec, passed: &PassedFiles) -> Result<(), MachineError>
         let checked = check(path, Use::Read, passed);
         checked.map_err(|error| error_of_disk(disk, error.into()))?;
     }
-    let overlay = disk.overlay.iter().zip(iter::repeat(Use::Write));
-    let layers = disk.layers.iter().zip(iter::repeat(Use::Read));
-    for (path, purpose) in overlay.chain(layers) {
-        let checked = check(path, purpose, passed);
+    if let Some(overlay) = &disk.overlay {
+        let checked = check(overlay, Use::Write, passed);
         checked.map_err(|error| error_of_overlay(disk, error.into()))?;
     }
-    Ok(())
+    disk.layers.iter().try_for_each(|path| {
+        let checked = match PassedPath::parse(path) {
+            // This also opens a file in a passed directory.
+            Some(_) => passed.layer(path).map(drop).map_err(ImageError::Open),
+            None => check(path, Use::Read, passed),
+        };
+        checked.map_err(|error| error_of_overlay(disk, error.into()))
+    })
 }
 
 /// Returns the use of an image with this setting.
@@ -112,5 +116,14 @@ mod tests {
         let spec: VmSpec = serde_json::from_value(spec).unwrap();
         check_images(&spec, &passed).unwrap();
         check_images(&spec, &PassedFiles::default()).unwrap_err();
+        let layered = |layer| {
+            let disk =
+                json!({ "path": "/proc/self/exe", "overlay": "/dev/null", "layers": [layer] });
+            serde_json::from_value(json!({ "disks": [disk] })).unwrap()
+        };
+        let directory = std::fs::File::open("/proc/self").unwrap();
+        let passed = PassedFiles::from_iter([(7, directory.into())]);
+        check_images(&layered("/dev/fd/7/comm"), &passed).unwrap();
+        check_images(&layered("/dev/fd/7/missing"), &passed).unwrap_err();
     }
 }

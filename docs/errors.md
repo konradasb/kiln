@@ -644,7 +644,9 @@ kiln run --disk path=/dev/fd/5 -f vm.toml 5<>rootfs.ext4
 
 - **`kiln start`** needs the same descriptors again as the command that created the VM.
 - **`kiln snapshot restore`** needs a replacement for every descriptor of the saved VM, such as
-  `--disk disk0=path=rootfs.ext4`.
+  `--disk disk0=path=rootfs.ext4`. A layer such as `/dev/fd/5/disk-root` is a file in the snapshot
+  directory that was passed as descriptor 5. Replace all layers of the disk, for example with
+  `--disk disk0=layers=/snapshots/web/disk-root`.
 - **An API client** sends each open file once with the first bytes of the request, in ascending
   order of the numbers. The SDKs do that.
 

@@ -5,16 +5,25 @@
 //!
 //! Disks and overlays are opened twice, so they are opened again through `/proc/self/fd`. The new
 //! open file description also has its own lock, offset and flags, which the sender of the
-//! descriptor does not share.
+//! descriptor does not share. This process may be unable to open an image or a layer again, for
+//! example in a jail. It then uses the passed descriptor itself.
+//!
+//! A layer can also be a file in a passed directory. The directory is untrusted: see
+//! [`open_regular_in`].
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use kiln_spec::descriptor_in;
+use kiln_block::LayerFile;
+use kiln_spec::PassedPath;
 use rustix::fs::{OFlags, fcntl_getfl};
+
+use crate::regular_files::{open_regular, open_regular_in};
 
 /// The passed file descriptors, by the numbers in the spec. The numbers are only names, and can
 /// differ from the actual numbers in this process.
@@ -78,21 +87,86 @@ impl PassedFiles {
         if let Some(problem) = problem {
             return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
         }
-        let number = file.as_raw_fd();
-        Ok(Cow::Owned(format!("/proc/self/fd/{number}").into()))
+        Ok(Cow::Owned(path_of(file)))
+    }
+
+    /// Returns the layer of a disk that `path` refers to: an ordinary path, a passed file, or a
+    /// file in a passed directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the descriptor was not passed, if a passed file is not open for reading only, or if
+    /// the file in the directory cannot be opened.
+    pub(super) fn layer(&self, path: &Path) -> io::Result<LayerFile> {
+        let Some(PassedPath { descriptor, file }) = PassedPath::parse(path) else {
+            return Ok(LayerFile::At(path.to_owned()));
+        };
+        let passed = self.get(descriptor)?;
+        let layer = match file {
+            Some(name) => open_regular_in(passed, name)?,
+            None => open_layer(passed)?,
+        };
+        Ok(LayerFile::Open {
+            path: path.to_owned(),
+            file: Arc::new(layer),
+        })
     }
 
     /// Returns the descriptor that `path` refers to, or `None` for an ordinary path.
     fn find(&self, path: &Path) -> io::Result<Option<BorrowedFd<'_>>> {
-        let Some(number) = descriptor_in(path) else {
+        let Some(PassedPath { descriptor, file }) = PassedPath::parse(path) else {
             return Ok(None);
         };
+        if file.is_some() {
+            let problem = "only a layer of a disk can be a file in a passed directory";
+            return Err(io::Error::new(ErrorKind::InvalidInput, problem));
+        }
+        self.get(descriptor).map(Some)
+    }
+
+    /// Returns the descriptor with this number.
+    fn get(&self, number: u32) -> io::Result<BorrowedFd<'_>> {
         let file = self.0.get(&number).ok_or_else(|| {
             let detail = format!("file descriptor {number} was not passed");
             io::Error::new(ErrorKind::NotFound, detail)
         })?;
-        Ok(Some(file.as_fd()))
+        Ok(file.as_fd())
     }
+}
+
+/// Opens the layer in a passed file again. If this process cannot open it, returns a duplicate of
+/// the descriptor.
+///
+/// # Errors
+///
+/// Fails if the file is not a regular one, or if the descriptor allows writes. A layer never
+/// changes, and other VMs can depend on it.
+fn open_layer(file: BorrowedFd<'_>) -> io::Result<File> {
+    let flags = fcntl_getfl(file)?;
+    if flags & OFlags::ACCMODE != OFlags::RDONLY {
+        let problem = "the descriptor of a layer must be open for reading only";
+        return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
+    }
+    match open_regular(&path_of(file)) {
+        Err(error) if is_out_of_reach(&error) && !flags.contains(OFlags::PATH) => {
+            Ok(file.try_clone_to_owned()?.into())
+        }
+        opened => opened,
+    }
+}
+
+/// Returns the path with which this process can open a file again.
+fn path_of(file: BorrowedFd<'_>) -> PathBuf {
+    format!("/proc/self/fd/{}", file.as_raw_fd()).into()
+}
+
+/// Returns whether the failure to open a file does not rule out the use of its passed descriptor.
+/// This process may lack the permission to open the file, or `/proc`, for example in a jail.
+pub(super) fn is_out_of_reach(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::NotFound
+    )
 }
 
 impl FromIterator<(u32, OwnedFd)> for PassedFiles {
@@ -103,8 +177,8 @@ impl FromIterator<(u32, OwnedFd)> for PassedFiles {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::File;
     use std::io::Read;
+    use std::{env, fs, process};
 
     use super::*;
 
@@ -140,6 +214,47 @@ mod tests {
         // Every process has this descriptor.
         let error = PassedFiles::default().duplicate(Path::new("/dev/fd/0"));
         assert_eq!(error.unwrap_err().kind(), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_layer_can_be_a_passed_file_or_a_file_in_a_passed_directory() {
+        let directory = env::temp_dir().join(format!("kiln-passed-layers-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("base"), "layer").unwrap();
+        let content = |files: &PassedFiles, path: &str| -> io::Result<String> {
+            let LayerFile::Open { path: named, file } = files.layer(Path::new(path))? else {
+                panic!("{path} is an ordinary path");
+            };
+            assert_eq!(named, Path::new(path));
+            // The caller does not share the open file, and therefore not its lock.
+            assert_eq!(Arc::strong_count(&file), 1);
+            let mut content = String::new();
+            (&*file).read_to_string(&mut content)?;
+            Ok(content)
+        };
+        let in_directory = passed(File::open(&directory).unwrap());
+        assert_eq!(content(&in_directory, "/dev/fd/5/base").unwrap(), "layer");
+        for path in ["/dev/fd/5/../base", "/dev/fd/5//etc/passwd", "/dev/fd/5/"] {
+            content(&in_directory, path).unwrap_err();
+        }
+        // The directory itself is no layer, and other files cannot be in it.
+        content(&in_directory, "/dev/fd/5").unwrap_err();
+        let inside = Path::new("/dev/fd/5/base");
+        let refused = in_directory.duplicate(inside).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+
+        let itself = passed(File::open(directory.join("base")).unwrap());
+        assert_eq!(content(&itself, "/dev/fd/5").unwrap(), "layer");
+        content(&itself, "/dev/fd/5/base").unwrap_err();
+        let missing = content(&itself, "/dev/fd/6/base").unwrap_err();
+        assert!(missing.to_string().contains("was not passed"), "{missing}");
+        let mut options = File::options();
+        let writable = options.read(true).write(true).open(directory.join("base"));
+        let refused = content(&passed(writable.unwrap()), "/dev/fd/5").unwrap_err();
+        assert!(refused.to_string().contains("reading only"), "{refused}");
+        let ordinary = in_directory.layer(Path::new("/base")).unwrap();
+        assert!(matches!(ordinary, LayerFile::At(path) if path == Path::new("/base")));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

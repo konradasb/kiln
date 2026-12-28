@@ -50,7 +50,8 @@ impl Directory {
         }
     }
 
-    fn disk(&self) -> std::path::PathBuf {
+    /// Returns the path of the file with the data of the disk.
+    pub(crate) fn disk(&self) -> std::path::PathBuf {
         self.0.join(SavedDisk::file_name(DISK))
     }
 }

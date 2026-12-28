@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use kiln_spec::{DiskSpec, VmSpec};
 
 /// The files of disks in snapshots, by the ID of the disk. All data of a disk without an entry is
-/// in the files of its spec.
+/// in the files of its spec. The files can be in the passed directory of a snapshot.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RestoredDisks(BTreeMap<String, Vec<PathBuf>>);
 

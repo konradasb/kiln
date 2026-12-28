@@ -6,13 +6,14 @@
 
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, fcntl_setfl, fstat, open, openat2};
+use rustix::fs::FileType;
 
 use super::RestoreError;
 use crate::PassedFiles;
+use crate::regular_files::{file_type, open_regular, open_regular_in};
 
 /// A snapshot directory.
 #[derive(Debug)]
@@ -21,16 +22,6 @@ pub(super) struct SavedDirectory {
     path: PathBuf,
     /// The passed directory.
     passed: Option<OwnedFd>,
-}
-
-/// A file that has to be opened again by its path.
-#[derive(Debug)]
-pub(super) struct ReopenableFile {
-    /// The path.
-    pub(super) path: PathBuf,
-    /// The file to which the path refers, if it is a path of a file descriptor. It must stay open
-    /// until the last use of the path.
-    pub(super) open: Option<File>,
 }
 
 impl SavedDirectory {
@@ -68,17 +59,13 @@ impl SavedDirectory {
         }
     }
 
-    /// Returns whether the directory was passed as a descriptor.
-    pub(super) fn is_passed(&self) -> bool {
-        self.passed.is_some()
-    }
-
     /// Returns the path of the directory.
     pub(super) fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Returns the path of a file, for error messages.
+    /// Returns the path of a file. In a passed directory, only a machine with the same passed files
+    /// can open it, as a layer of a disk.
     pub(super) fn path_of(&self, name: &str) -> PathBuf {
         self.path.join(name)
     }
@@ -90,55 +77,17 @@ impl SavedDirectory {
     /// Fails if the file cannot be opened, or is not a regular file.
     pub(super) fn open(&self, name: &str) -> Result<File, RestoreError> {
         let path = self.path_of(name);
-        // Without `NONBLOCK`, the open of a FIFO would block until it has a writer.
-        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
         let opened = match &self.passed {
-            None => open(&path, flags, Mode::empty()),
-            Some(directory) => {
-                openat2(directory, name, flags, Mode::empty(), ResolveFlags::BENEATH)
-            }
+            None => open_regular(&path),
+            Some(directory) => open_regular_in(directory, Path::new(name)),
         };
-        let file = opened.map_err(io::Error::from);
-        let file = file.map_err(cannot_open(&path))?;
-        if file_type(&file).map_err(cannot_open(&path))? != FileType::RegularFile {
-            let error = io::Error::new(io::ErrorKind::InvalidInput, "not a regular file");
-            return Err(cannot_open(&path)(error));
-        }
-        // Otherwise io_uring would fail requests for data that is not in the page cache.
-        let cleared = fcntl_setfl(&file, OFlags::empty()).map_err(io::Error::from);
-        cleared.map_err(cannot_open(&path))?;
-        Ok(File::from(file))
-    }
-
-    /// Returns a file that is opened again by its path. A file at an ordinary path is not opened
-    /// here.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a file in a passed directory cannot be opened.
-    pub(super) fn reopenable(&self, name: &str) -> Result<ReopenableFile, RestoreError> {
-        if !self.is_passed() {
-            return Ok(ReopenableFile {
-                path: self.path_of(name),
-                open: None,
-            });
-        }
-        let file = self.open(name)?;
-        Ok(ReopenableFile {
-            path: format!("/proc/self/fd/{}", file.as_raw_fd()).into(),
-            open: Some(file),
-        })
+        opened.map_err(cannot_open(&path))
     }
 }
 
 /// Returns whether an open file is a directory.
 pub(super) fn is_directory(file: &OwnedFd) -> io::Result<bool> {
     Ok(file_type(file)? == FileType::Directory)
-}
-
-/// Returns the type of an open file.
-fn file_type(file: &OwnedFd) -> io::Result<FileType> {
-    Ok(FileType::from_raw_mode(fstat(file)?.st_mode))
 }
 
 /// Returns the error for a file that cannot be opened or read.
@@ -153,7 +102,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::{env, fs, process};
 
-    use rustix::fs::{CWD, mkfifoat};
+    use rustix::fs::{CWD, Mode, mkfifoat};
 
     use super::*;
 
@@ -177,10 +126,8 @@ mod tests {
         let passed = SavedDirectory::find(five, &files).unwrap();
         for name in ["state", "inside"] {
             let mut content = String::new();
-            let ReopenableFile { path, open } = passed.reopenable(name).unwrap();
-            let mut again = File::open(path).unwrap();
-            again.read_to_string(&mut content).unwrap();
-            drop(open);
+            let mut opened = passed.open(name).unwrap();
+            opened.read_to_string(&mut content).unwrap();
             assert_eq!(content, "saved");
         }
         for name in ["above", "absolute", "missing"] {
@@ -215,7 +162,6 @@ mod tests {
         for path in ["/dev/fd/5", "/dev/fd/6"] {
             SavedDirectory::find(Path::new(path), &files).unwrap_err();
         }
-        let ordinary = SavedDirectory::find(Path::new("/tmp"), &files).unwrap();
-        assert!(!ordinary.is_passed());
+        SavedDirectory::find(Path::new("/tmp"), &files).unwrap();
     }
 }

@@ -325,4 +325,5 @@ io_uring, and the page cache,
 [0130](../../docs/decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md) small writes,
 [0146](../../docs/decisions/0146-disk-batches-on-a-shared-cpu.md) batches on a shared CPU,
 [0158](../../docs/decisions/0158-disk-server-protocol.md) disk servers,
-[0196](../../docs/decisions/0196-foreign-image-formats.md) other image formats.
+[0196](../../docs/decisions/0196-foreign-image-formats.md) other image formats,
+[0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md) passed layers.

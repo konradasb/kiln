@@ -2,7 +2,6 @@
 
 use std::ops::ControlFlow;
 use std::path::Path;
-use std::slice;
 
 use super::overlays::{COUNT, read_all, write};
 use super::temporary_overlays::{Directory, content_with, start, start_temporary};
@@ -12,7 +11,8 @@ impl Image {
     /// Opens the disk with the files of snapshots and a new temporary overlay.
     fn restore(&self, directory: &Directory, saved: &[PathBuf]) -> Disk {
         let disk = self.open(ImageAccess::ReadOnly).unwrap();
-        let disk = disk.with_new_overlay(directory.new_overlay(), &[], saved);
+        let saved: Vec<_> = saved.iter().cloned().map(LayerFile::from).collect();
+        let disk = disk.with_new_overlay(directory.new_overlay(), &[], &saved);
         disk.unwrap()
     }
 }
@@ -161,7 +161,7 @@ fn a_disk_with_a_persistent_overlay_can_be_saved_and_restored() {
 
     let restore = |overlay: &Path| {
         let disk = image.open(ImageAccess::ReadOnly).unwrap();
-        disk.with_unwritten_overlay(overlay, slice::from_ref(&saved))
+        disk.with_unwritten_overlay(overlay, &[saved.clone().into()])
     };
     let new = directory.file("restored");
     // A failed first attempt leaves an empty overlay.
@@ -177,7 +177,7 @@ fn a_disk_with_a_persistent_overlay_can_be_saved_and_restored() {
         assert!(matches!(refused, DiskError::OverlayNotNew), "{refused}");
     }
     let disk = image.open(ImageAccess::ReadOnly).unwrap();
-    let disk = disk.with_overlay(&new, slice::from_ref(&saved), WhenNew::Refuse);
+    let disk = disk.with_overlay(&new, &[saved.clone().into()], WhenNew::Refuse);
     let mut again = start(disk.unwrap(), FEATURE_FLUSH);
     assert!(read_all(&mut again) == content_with(&[1, 2], 0xaa));
 

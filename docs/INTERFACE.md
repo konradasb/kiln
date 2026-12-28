@@ -461,13 +461,19 @@ names each file by a number:
   process.
 - **A snapshot does not contain the files.** A restore has to replace every field that names a
   descriptor, with a path or another descriptor. `kiln start` needs the same descriptors again.
-- **An overlay, a layer or the directory of a `temporary_overlay`** is reopened through `/proc`, so
-  it cannot be passed to a jailed Kiln. All other files can.
+- **`/dev/fd/N/NAME` is a file in the open directory N.** Only the `layers` of a disk can be such
+  files. Links cannot lead out of the directory.
+- **A layer** must be a regular file that is open for reading only.
+- **An overlay or the directory of a `temporary_overlay`** is opened again through `/proc`. The user
+  of the VM process therefore needs read and write access to the file or directory itself, but not
+  to its path. All other files need no permissions.
+- **`referenced_files` and the socket of a disk server** accept only paths.
 - **A tap device** must have the flags `IFF_TAP`, `IFF_NO_PI` and `IFF_VNET_HDR`. **A vsock socket**
   must be a listening Unix stream socket, and Kiln does not remove its path.
 - **A snapshot directory** and those of its parents can be open directories. Their files must be
-  readable by the user of the VM process, and links cannot lead out of the directory. A snapshot
-  with disks cannot be passed to a jailed Kiln.
+  readable by the user of the VM process, and links cannot lead out of the directory. If a disk in
+  the snapshot gets a persistent `overlay`, its files become `layers`, such as
+  `/dev/fd/5/disk-root`.
 - **The socket of a memory server** must be a connected Unix socket of the type `SOCK_SEQPACKET`.
   The VM ends with this connection. Only with a path can it survive
   [a restart of the server](memory-server-protocol.md#restarts).

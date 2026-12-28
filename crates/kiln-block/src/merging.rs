@@ -13,7 +13,7 @@ use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::DiskError;
 use crate::copying::copy_range;
-use crate::layer_files::open_layers;
+use crate::layer_files::{LayerFile, open_layers};
 use crate::overlay_file::MODE;
 
 /// The maximum number of sectors between two checks for an interruption, which is 64 MiB.
@@ -52,7 +52,8 @@ pub fn write_merged_layers(
     merged: &File,
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), DiskError> {
-    let files = open_layers(layers)?;
+    let files: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
+    let files = open_layers(&files)?;
     let layers = Layers::open_part(&files)?;
     Ok(copy(&layers, &files, merged, is_wanted)?)
 }

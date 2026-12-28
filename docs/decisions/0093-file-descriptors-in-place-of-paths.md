@@ -36,6 +36,10 @@ descriptor N itself. Kiln duplicates the descriptor and does not look up the pat
 **Update of 25 December 2026.** The socket of a memory server and the directories of a snapshot can
 also be descriptors ([0145](0145-passed-snapshot-directories.md)).
 
+**Update of 28 December 2026.** Overlays, layers and temporary directories can be passed to a jailed
+Kiln, and a layer can be a file in a passed directory
+([0231](0231-snapshots-with-disks-as-open-files.md)).
+
 **Known limits.**
 
 - `kiln start` needs the descriptors again, because the previous process took them with it.

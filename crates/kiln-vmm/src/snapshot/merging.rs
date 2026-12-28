@@ -262,8 +262,7 @@ fn write_disk(
         return Ok(());
     }
     files.write(&SavedDisk::file_name(id), |file| {
-        let paths: Vec<_> = layers.files.iter().map(|file| file.path.clone()).collect();
-        let written = write_merged_layers(&paths, file, is_wanted);
+        let written = write_merged_layers(&layers.files, file, is_wanted);
         written.map_err(|source| SnapshotMergeError::Disk {
             id: id.to_owned(),
             source,

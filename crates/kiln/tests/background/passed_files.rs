@@ -72,3 +72,43 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.contains("written"), "{output:?}");
 }
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_disk_keeps_its_layers_in_a_passed_snapshot() {
+    let user = User::new();
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let [disk, first, second, snapshot] = ["disk", "first", "second", "snapshot"].map(path);
+    File::create(&disk).unwrap().set_len(1 << 20).unwrap();
+    let kept = format!("--disk=path={disk},overlay={first}");
+    let script = "busybox mount -t devtmpfs none /dev; \
+                  busybox grep -q written /dev/vdb && echo FOUND; \
+                  echo written | busybox dd of=/dev/vdb bs=512 conv=sync,fsync; echo DONE; \
+                  busybox sleep 1000";
+    user.run_script_with(&["run", "--detach"], "web", script, &[&kept]);
+    user.wait_for_output("web", "DONE\r\n");
+    user.kiln(&["snapshot", "create", "--with-disks", "web", &snapshot]);
+    user.kiln(&["rm", "--force", "web"]);
+
+    let with_snapshot = |arguments: &str| {
+        let program = kiln_program();
+        let mut command = Command::new("sh");
+        let program = program.display();
+        command.arg("-c");
+        command.arg(format!("exec {program} {arguments} 5<{snapshot}"));
+        user.select_directories(&mut command);
+        assert!(command.status().unwrap().success(), "{arguments}");
+    };
+    with_snapshot(&format!(
+        "snapshot restore --disk=disk1=overlay={second} /dev/fd/5"
+    ));
+    let layers = &user.inspect("web")["spec"]["disks"][1]["layers"];
+    assert_eq!(*layers, serde_json::json!(["/dev/fd/5/disk-disk1"]));
+
+    // The new process needs the directory again.
+    user.kiln(&["stop", "--force", "web"]);
+    user.expect_failure(&["start", "web"], 1, "file descriptor 5 was not passed");
+    with_snapshot("start web");
+    user.wait_for_output("web", "FOUND\r\n");
+    user.kiln(&["rm", "--force", "web"]);
+}

@@ -21,6 +21,10 @@ snapshot in many jails had to put the snapshot into the root directory of each j
 - **A disk with a persistent overlay is refused,** if the snapshot contains the disk. Its files
   become layers of the overlay, and a later `kiln start` could not find them.
 
+**Update of 28 December 2026.** Snapshots with disks can be passed to a jailed Kiln, also for a
+persistent overlay ([0231](0231-snapshots-with-disks-as-open-files.md)). The last point above and
+the second limit below no longer apply.
+
 **Rejected.**
 
 - *One descriptor for each file of the snapshot*, as for the creation of a snapshot. The VM process

@@ -56,7 +56,7 @@ pub enum DiskError {
     )]
     NotAPassedOverlay,
     /// The passed descriptor is not that of a layer.
-    #[error("a merged layer requires a read-only descriptor of a regular file")]
+    #[error("a layer requires a read-only descriptor of a regular file")]
     NotAPassedLayer,
     /// A merged layer would replace no layer, or more layers than the spec of the disk contains.
     #[error("a merged layer cannot replace {count} layers of a disk with {listed}")]
