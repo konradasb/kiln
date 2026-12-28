@@ -6,6 +6,7 @@ use std::os::fd::OwnedFd;
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, SpecError, VmSpec};
+use kiln_trace::try_in_span;
 use kiln_vfio_files::HostDeviceFiles;
 use thiserror::Error;
 
@@ -176,7 +177,7 @@ impl Vm {
         spec.validate()?;
         let disk = spec.disks.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = parts.create_disk(spec, disk, files)?;
+        let device = create(|| parts.create_disk(spec, disk, files))?;
         self.plug(device)
     }
 
@@ -215,7 +216,7 @@ impl Vm {
         spec.validate()?;
         let card = spec.networks.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = parts.create_network(spec, card, network)?;
+        let device = create(|| parts.create_network(spec, card, network))?;
         self.plug(device)
     }
 
@@ -233,7 +234,7 @@ impl Vm {
         let ids = disks.map(|disk| disk.id.as_deref().unwrap_or_default());
         let index = find("disk", id, ids)?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
-        Ok(parts.request_disk_removal(index)?)
+        request_removal(|| parts.request_disk_removal(index))
     }
 
     /// Requests the guest to release a network card, like [`Self::request_disk_removal`].
@@ -248,7 +249,7 @@ impl Vm {
         let ids = cards.map(|card| card.id.as_deref().unwrap_or_default());
         let index = find("network card", id, ids)?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
-        Ok(parts.request_network_removal(index)?)
+        request_removal(|| parts.request_network_removal(index))
     }
 
     /// Adds a shared directory to the running guest, which detects it without a rescan, and has to
@@ -275,7 +276,7 @@ impl Vm {
         spec.validate()?;
         let share = spec.shares.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = parts.create_share(spec, share, directory)?;
+        let device = create(|| parts.create_share(spec, share, directory))?;
         self.plug(device)
     }
 
@@ -292,7 +293,7 @@ impl Vm {
         let tags = shares.map(|share| share.tag.as_deref().unwrap_or_default());
         let index = find("shared directory", tag, tags)?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
-        Ok(parts.request_share_removal(index)?)
+        request_removal(|| parts.request_share_removal(index))
     }
 
     /// Adds a PCI device of the host to the running guest, which detects it without a rescan. The
@@ -320,7 +321,7 @@ impl Vm {
         spec.validate()?;
         let device = spec.host_devices.pop().ok_or(HotplugError::Ended)?;
         let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
-        let device = parts.take_host_device(spec, device, files)?;
+        let device = create(|| parts.take_host_device(spec, device, files))?;
         self.plug_with(|parts| parts.plug_host_device(device))
     }
 
@@ -338,7 +339,7 @@ impl Vm {
         let ids = devices.map(|device| device.id.as_deref().unwrap_or_default());
         let index = find("host device", id, ids)?;
         let parts = self.parts().ok_or(HotplugError::Ended)?;
-        Ok(parts.request_host_device_removal(index)?)
+        request_removal(|| parts.request_host_device_removal(index))
     }
 
     /// Removes the devices that the guest has ejected, with or without a request. During a
@@ -406,9 +407,13 @@ impl Vm {
         &mut self,
         plug: impl FnOnce(&mut Parts) -> Result<(), MachineError>,
     ) -> Result<(), HotplugError> {
-        let mut result = Err(HotplugError::Ended);
-        self.with_paused_vcpus(|parts| result = plug(parts).map_err(HotplugError::from));
-        result
+        try_in_span("device.plug", || {
+            let mut result = Err(HotplugError::Ended);
+            self.with_paused_vcpus(|parts| {
+                result = try_in_span("device.connect", || plug(parts)).map_err(HotplugError::from);
+            });
+            result
+        })
     }
 
     /// Calls a function while the vCPUs are paused, and adopts the devices of the machine. The VM
@@ -433,6 +438,17 @@ impl Vm {
         }
         self.adopt_devices();
     }
+}
+
+/// Creates a device on the host with `create`, while the guest continues to run.
+fn create<T>(create: impl FnOnce() -> Result<T, MachineError>) -> Result<T, HotplugError> {
+    Ok(try_in_span("device.create", create)?)
+}
+
+/// Notifies the guest with `request` that it is to release a device. The guest answers later, when
+/// no span is in progress.
+fn request_removal(request: impl FnOnce() -> Result<(), MachineError>) -> Result<(), HotplugError> {
+    Ok(try_in_span("device.request_removal", request)?)
 }
 
 /// Returns the differences between the devices of two specs.

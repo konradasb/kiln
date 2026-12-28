@@ -22,6 +22,9 @@ the release page on GitHub shows this text.
   any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at each
   boot. See [decompression of a
   kernel](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#decompression-of-a-kernel).
+- Traces show the parts of a request that adds or removes a device of a running VM: the creation of
+  the device on the host, its connection to the guest, and the request to release it. See
+  [spans](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#spans).
 - A new Rust crate,
   [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
   is a library for memory servers and disk servers. It has the features of the Go libraries.

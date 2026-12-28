@@ -3,6 +3,7 @@
 use std::fs;
 use std::process::{Command, Stdio};
 
+use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
 use crate::user::{COUNT, Outcome, User, wait};
@@ -130,6 +131,46 @@ fn the_operations_of_a_vm_belong_to_the_trace_of_the_caller() {
             "{span}"
         );
     }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_parts_of_hotplug_have_spans() {
+    // This thread and its child processes have a private network namespace as their host.
+    unshare(CloneFlags::CLONE_NEWNET).unwrap();
+    let tap = ["tuntap", "add", "tap1", "mode", "tap"];
+    assert!(Command::new("ip").args(tap).status().unwrap().success());
+    let traced = TracedUser::new();
+    let user = &traced.user;
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    fs::write(path("image"), vec![0; 1 << 20]).unwrap();
+    fs::create_dir(path("shared")).unwrap();
+    let how = ["run", "--detach", "--set=lifecycle.hotplug=true"];
+    traced.run(user.script_command(&how, "web", COUNT, &[]));
+    // A guest that is still booting can miss a removal request.
+    user.wait_for_output("web", "COUNT 3\r\n");
+    let disk = format!("--disk=path={}", path("image"));
+    let share = format!("--share={}", path("shared"));
+    traced.kiln(&["device", "add", "web", &disk, "--net=tap1", &share]);
+    traced.kiln(&["device", "rm", "web", "disk1", "--timeout=60"]);
+
+    for kind in ["disks", "networks", "shares"] {
+        let request = traced.wait_for_span(&format!("PUT /v1/vms/{{vm}}/{kind}/{{id}}"), |_| true);
+        traced.wait_for_child("device.create", &request);
+        let plug = traced.wait_for_child("device.plug", &request);
+        traced.wait_for_child("device.connect", &plug);
+    }
+    let request = traced.wait_for_span("DELETE /v1/vms/{vm}/disks/{id}", |_| true);
+    traced.wait_for_child("device.request_removal", &request);
+    // The removal itself is an action of the guest, which has no spans.
+    let spans = traced.spans();
+    let of_devices = spans.iter().filter(|span| {
+        let name = span["name"].as_str().unwrap();
+        name.starts_with("device.")
+    });
+    assert_eq!(of_devices.count(), 3 * 3 + 1, "{spans:?}");
+    user.kiln(&["rm", "--force", "web"]);
+    user.expect_no_vms();
 }
 
 #[test]

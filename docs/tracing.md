@@ -129,6 +129,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=file:///spans.jsonl kiln jail --root /srv/web --user
 | `snapshot.write`, `dump.write`, `migration.send` | The transfer of the state and the remaining memory |
 | `snapshot.write_memory`, `snapshot.write_disks`, `snapshot.sync` | The parts of a snapshot in files |
 | `disk.merge_layers` | The merge of disk layers without a path. The guest runs during the merge |
+| `device.create` | The creation of an added [device](hotplug.md#devices) on the host. A running guest continues in the meantime. The span includes the start of the file server for a shared directory, and the allocation of all guest memory for the first PCI device of the host |
+| `device.plug` | The connection of an added device to the guest. A running guest is paused for it, so the span includes the pause and the resumption of the vCPUs |
+| `device.connect` | The part of `device.plug` in which the device is connected to the PCI bus and the guest is notified |
+| `device.request_removal` | The notification of the guest that it is to release a device |
 | `migration.hand_over` | The start of the VM at the destination |
 | `vm.fork`, `vm.create_child` | The fork in the parent, and the creation of each child in its own process |
 
@@ -137,6 +141,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=file:///spans.jsonl kiln jail --root /srv/web --user
 - **Attributes** are `kiln.vm.name`, and `http.request.method`, `http.route` and
   `http.response.status_code` of a request. Spans contain neither the spec nor commands, paths or
   error messages, because these can contain secrets.
+- **The response of the guest to hotplug has no span.** The request to add a device ends when the
+  guest is notified, and the request to remove one likewise. The guest detects or releases the device
+  afterwards. The span `kiln device` of a removal includes this time, because the command waits for
+  the guest.
 - **The guest has no spans.** Only requests cause spans, so a guest cannot create any. The names of
   the spans can change in a minor release.
 
