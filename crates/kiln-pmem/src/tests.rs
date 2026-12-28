@@ -79,6 +79,26 @@ fn flushes_succeed_and_unknown_requests_fail() {
 }
 
 #[test]
+fn a_full_queue_is_served_completely() {
+    let mut guest = start(ImageAccess::ReadWrite, RateLimit::default());
+    guest.write(DATA, &0_u32.to_le_bytes());
+    let head = guest.ask(0, &[(DATA, 4)], &[(DATA + 8, 4)]);
+    assert_eq!(guest.answers(0, 1).len(), 1);
+    // The specification forbids a chain that is available several times, but the queue has too few
+    // descriptors for so many chains.
+    let count = usize::from(QUEUE_SIZE);
+    for _ in 0..2 {
+        for _ in 0..count {
+            guest.drivers[0].make_available(head).unwrap();
+        }
+        guest.notify(0);
+        let answers = guest.answers(0, count);
+        assert_eq!(answers, vec![(head.into(), 4); count]);
+    }
+    assert!(!guest.signal.is_broken());
+}
+
+#[test]
 fn a_rate_limit_counts_syncs_and_not_requests() {
     let limit = RateLimit {
         bandwidth: None,

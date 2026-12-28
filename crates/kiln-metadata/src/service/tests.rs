@@ -162,6 +162,38 @@ fn a_segment_that_is_lost_is_sent_again() {
 }
 
 #[test]
+fn invalid_acknowledgments_do_not_change_the_response() {
+    let mut service = service();
+    let get = request(&mut service, "/long");
+    let mut client = Client::connect(&mut service, 1, 1000, 60_000);
+    client.send(&mut service, flags::ACK, &get);
+    let mut frame_count = 0;
+    while let Some(frame) = service.next_frame() {
+        assert!(client.take(&frame));
+        client.send(&mut service, flags::ACK, &[]);
+        frame_count += 1;
+        let valid = client.segment(flags::ACK, &[]);
+        // Data that the service has not sent, and an outdated window. The service must not adopt
+        // the window of 0 bytes either.
+        for acknowledgment in [
+            valid.acknowledgment.wrapping_add(50_000),
+            client.start.wrapping_add(1),
+        ] {
+            let invalid = Segment {
+                acknowledgment,
+                window: 0,
+                ..client.segment(flags::ACK, &[])
+            };
+            service.receive(&guest_frame((1, 80), &invalid), Instant::now());
+        }
+    }
+    assert!(client.received.ends_with(&[b'x'; 10_000]));
+    assert!(client.is_ended);
+    // No part of the response was sent twice.
+    assert!((11..=12).contains(&frame_count), "{frame_count}");
+}
+
+#[test]
 fn what_belongs_to_no_connection_is_refused() {
     let mut service = service();
     let mut refusal_of = |port, flags| {
