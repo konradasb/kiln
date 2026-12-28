@@ -209,22 +209,27 @@ fn a_client_that_reads_nothing_does_not_stop_the_program() {
     // The next client can attach after the guest has closed the connection of the first one.
     let mut next = None;
     wait("the end of the first connection", || {
-        let mut command = user.command(&["attach", "web"]);
-        let command = command.stdout(Stdio::null()).stderr(Stdio::null());
-        let mut kiln = command.spawn().unwrap();
-        // A refusal takes about 1 s.
-        thread::sleep(Duration::from_secs(3));
-        if kiln.try_wait().unwrap().is_none() {
-            next = Some(kiln);
+        let mut client = Client::new(&user, "web");
+        // A refused client receives no output.
+        if client.line().is_empty() {
+            client.kiln.wait().unwrap();
+            return false;
         }
-        next.is_some()
+        next = Some(client);
+        true
     });
+    let Client {
+        kiln: mut next,
+        mut output,
+        input: _input,
+    } = next.unwrap();
+    let reader = thread::spawn(move || std::io::copy(&mut output, &mut std::io::sink()).unwrap());
     user.kiln(&["exec", "web", "--", "busybox", "touch", "/end"]);
     user.wait_for_output("web", "DONE\n");
-    let mut next = next.unwrap();
     assert_eq!(next.try_wait().unwrap(), None);
     send("-TERM", &next);
     next.wait().unwrap();
+    reader.join().unwrap();
     // The command learns of the closed connection after it has printed the output so far.
     std::io::copy(&mut client.output, &mut std::io::sink()).unwrap();
     let ended = client.kiln.wait_with_output().unwrap();
