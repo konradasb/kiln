@@ -1,179 +1,360 @@
-//! The `io_uring` instances of a disk, restricted to its files.
+//! The memory of an `io_uring`, which this process shares with the kernel.
 //!
-//! Requests through `io_uring` bypass seccomp filters, so a thread with an unrestricted ring could
-//! open any file. A ring is therefore created before the filters apply, in a thread that does not
-//! process guest input. The kernel then only accepts reads, writes and flushes of the registered
-//! files.
+//! An `io_uring` has two queues: the process submits requests in one, and the kernel returns their
+//! results in the other. The `io-uring` crate has an implementation, but it cannot exclude the
+//! memory of a ring that another process has created from forks. A forked VM would then keep the
+//! ring of its parent, and the files of its disk, open.
+//!
+//! The kernel is trusted, but all positions from the description of a ring are checked, because the
+//! description can come from another process.
 
-use std::fmt;
-use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::io::{self, ErrorKind};
+use std::mem::size_of;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::ptr::{self, NonNull};
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use io_uring::register::Restriction;
-use io_uring::{IoUring, opcode, squeue, types};
+use io_uring::squeue;
+use libc::{c_long, c_void, off_t};
+use zerocopy::{FromBytes, Immutable, IntoBytes};
 
-/// A registered file of a disk.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum DiskFile {
-    /// The base.
-    Base,
-    /// The overlay.
-    Overlay,
-    /// The frozen layer with this index.
-    Layer(usize),
-    /// A file that the image refers to, with its index among the served files.
-    Referenced(usize),
+/// The position of both queues in the file of a ring, `IORING_OFF_SQ_RING`.
+const QUEUES: off_t = 0;
+
+/// The position of the array of requests in the file of a ring, `IORING_OFF_SQES`.
+const REQUESTS: off_t = 0x1000_0000;
+
+/// `IORING_FEAT_SINGLE_MMAP`: both queues are in one mapping. Linux has it since version 5.4.
+const HAS_ONE_MAPPING: u32 = 1 << 0;
+
+/// The description of a ring from the kernel, `struct io_uring_params`.
+#[derive(Clone, Copy, Debug, Default, FromBytes, Immutable, IntoBytes)]
+#[repr(C)]
+pub(crate) struct RingDescription {
+    /// The number of entries of the submission queue.
+    submission_count: u32,
+    /// The number of entries of the completion queue.
+    completion_count: u32,
+    /// The options of the ring.
+    flags: u32,
+    /// The settings of a polling thread, which Kiln does not use.
+    polling: [u32; 2],
+    /// The features of the kernel.
+    features: u32,
+    /// A ring with which this one shares its threads, and reserved fields.
+    others: [u32; 4],
+    /// The layout of the submission queue.
+    submission: SubmissionLayout,
+    /// The layout of the completion queue.
+    completion: CompletionLayout,
 }
 
-impl DiskFile {
-    /// Returns the index of the file among the served files of its disk.
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Base => 0,
-            Self::Overlay => 1,
-            Self::Layer(number) => number.saturating_add(2),
-            Self::Referenced(index) => index,
-        }
-    }
-
-    /// Returns the index of the file among the registered files of a ring.
-    pub(crate) fn registered(self) -> types::Fixed {
-        // The number of files is always small enough.
-        types::Fixed(u32::try_from(self.index()).unwrap_or(u32::MAX))
-    }
-}
-
-/// The registration opcode `IORING_REGISTER_ENABLE_RINGS`, which activates a ring that was created
-/// in the disabled state.
-const ENABLE: u8 = 12;
-
-/// Returns a ring for the files of a disk with at least `size` entries.
-///
-/// # Errors
-///
-/// Fails if the host does not allow `io_uring`, or if memory is insufficient.
-pub(crate) fn queues_for<'disk>(
-    files: impl Iterator<Item = BorrowedFd<'disk>>,
-    size: u16,
-) -> io::Result<IoUring> {
-    let mut builder = IoUring::builder();
-    // A forked process has its own rings, and must not keep the disk of this one open.
-    builder.setup_r_disabled().dontfork();
-    let queues = builder.build(size.into())?;
-    let submitter = queues.submitter();
-    let files: Vec<RawFd> = files.map(|file| file.as_raw_fd()).collect();
-    // The kernel keeps registered files open until the ring is destroyed.
-    submitter.register_files(&files)?;
-    submitter.register_restrictions(&mut [
-        // Linux versions after 6.12 apply the restrictions on registration only if at least one
-        // opcode is listed. This opcode has no effect on an enabled ring.
-        Restriction::register_op(ENABLE),
-        Restriction::sqe_op(opcode::Readv::CODE),
-        Restriction::sqe_op(opcode::Writev::CODE),
-        Restriction::sqe_op(opcode::Write::CODE),
-        Restriction::sqe_op(opcode::Fsync::CODE),
-        Restriction::sqe_op(opcode::Fallocate::CODE),
-        Restriction::sqe_flags_required(squeue::Flags::FIXED_FILE.bits()),
-    ])?;
-    submitter.register_enable_rings()?;
-    Ok(queues)
-}
-
-/// The rings of a disk that are not in use by a driver. Each queue of the disk has one, or `None` if
-/// the disk uses synchronous system calls.
-pub(crate) struct SpareQueues {
-    /// The number of entries, with those in use.
-    count: usize,
-    /// The rings.
-    spare: Mutex<Vec<Option<IoUring>>>,
-}
-
-impl SpareQueues {
-    /// Stores the rings.
-    pub(crate) fn new(queues: Vec<Option<IoUring>>) -> Self {
+impl RingDescription {
+    /// Returns the description for a new ring with these options, which the kernel completes.
+    pub(crate) fn with_flags(flags: u32) -> Self {
         Self {
-            count: queues.len(),
-            spare: Mutex::new(queues),
+            flags,
+            ..Self::default()
         }
     }
+}
 
-    /// Takes the rings of one queue.
+/// The offsets of the parts of a submission queue, `struct io_sqring_offsets`.
+#[derive(Clone, Copy, Debug, Default, FromBytes, Immutable, IntoBytes)]
+#[repr(C)]
+struct SubmissionLayout {
+    /// The number of entries that the kernel has consumed.
+    head: u32,
+    /// The number of entries that this process has added.
+    tail: u32,
+    /// The mask for the index of an entry.
+    mask: u32,
+    /// The number of entries.
+    count: u32,
+    /// The flags of the kernel.
+    flags: u32,
+    /// The number of dropped entries.
+    dropped: u32,
+    /// The array with the index of the request of each entry.
+    indices: u32,
+    /// Reserved.
+    reserved: [u32; 3],
+}
+
+/// The offsets of the parts of a completion queue, `struct io_cqring_offsets`.
+#[derive(Clone, Copy, Debug, Default, FromBytes, Immutable, IntoBytes)]
+#[repr(C)]
+struct CompletionLayout {
+    /// The number of entries that this process has consumed.
+    head: u32,
+    /// The number of entries that the kernel has added.
+    tail: u32,
+    /// The mask for the index of an entry.
+    mask: u32,
+    /// The number of entries.
+    count: u32,
+    /// The number of lost entries.
+    overflow: u32,
+    /// The array of entries.
+    entries: u32,
+    /// The flags of this process.
+    flags: u32,
+    /// Reserved.
+    reserved: [u32; 3],
+}
+
+/// The result of a request, `struct io_uring_cqe`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C)]
+pub(crate) struct Completion {
+    /// The user data of the request.
+    pub(crate) user_data: u64,
+    /// The number of bytes, or a negative error number.
+    pub(crate) result: i32,
+    /// The flags of the kernel.
+    flags: u32,
+}
+
+/// The queues of a ring. A forked process does not inherit their memory.
+#[derive(Debug)]
+pub(crate) struct KernelQueues {
+    /// The ring.
+    file: OwnedFd,
+    /// The memory with both queues.
+    queues: Mapping,
+    /// The array of requests.
+    requests: Mapping,
+    /// The layout, whose offsets are valid for `queues`.
+    description: RingDescription,
+    /// The number of entries that this process has added to the submission queue.
+    submitted: u32,
+    /// The number of entries that this process has taken from the completion queue.
+    taken: u32,
+}
+
+impl KernelQueues {
+    /// Maps the memory of a ring.
     ///
     /// # Errors
     ///
-    /// Fails if the previous driver has not returned them.
-    pub(crate) fn take(&self) -> io::Result<Option<IoUring>> {
-        let queues = self.spare().pop();
-        queues.ok_or_else(|| io::Error::other("the previous driver still has requests in flight"))
+    /// Fails if the description does not match the ring, or if the host cannot map the memory.
+    pub(crate) fn map(file: OwnedFd, description: RingDescription) -> io::Result<Self> {
+        let invalid = || io::Error::from(ErrorKind::InvalidData);
+        let (submission, completion) = (description.submission, description.completion);
+        let (requests, results) = (description.submission_count, description.completion_count);
+        let has_valid_counts = requests.is_power_of_two() && results.is_power_of_two();
+        if description.features & HAS_ONE_MAPPING == 0 || !has_valid_counts {
+            return Err(invalid());
+        }
+        let indices = end_of_array(submission.indices, requests, size_of::<u32>());
+        let entries = end_of_array(completion.entries, results, size_of::<Completion>());
+        let size = indices.zip(entries).ok_or_else(invalid)?;
+        let size = size.0.max(size.1);
+        let words = [
+            submission.head,
+            submission.tail,
+            completion.head,
+            completion.tail,
+        ];
+        let are_words_valid = words
+            .into_iter()
+            .chain([submission.indices, completion.entries])
+            .all(|offset| offset % 4 == 0 && end_of_array(offset, 1, 4) <= Some(size));
+        if !are_words_valid || completion.entries % 8 != 0 {
+            return Err(invalid());
+        }
+        let queues = Mapping::new(file.as_fd(), QUEUES, size)?;
+        let request_size = end_of_array(0, requests, size_of::<squeue::Entry>());
+        let request_size = request_size.ok_or_else(invalid)?;
+        let mapped = Self {
+            requests: Mapping::new(file.as_fd(), REQUESTS, request_size)?,
+            file,
+            queues,
+            description,
+            submitted: 0,
+            taken: 0,
+        };
+        // Entry N always refers to request N.
+        for index in 0..requests {
+            mapped
+                .word(element(submission.indices, index, size_of::<u32>()))
+                .store(index, Ordering::Relaxed);
+        }
+        Ok(mapped)
     }
 
-    /// Returns the rings of one queue. No request may be in flight.
-    pub(crate) fn put_back(&self, queues: Option<IoUring>) {
-        self.spare().push(queues);
+    /// Returns the number of requests that the kernel has not accepted yet.
+    fn waiting(&self) -> u32 {
+        let head = self.word(position(self.description.submission.head));
+        self.submitted.wrapping_sub(head.load(Ordering::Acquire))
     }
 
-    /// Returns whether no driver uses any of the rings.
-    pub(crate) fn are_complete(&self) -> bool {
-        self.spare().len() == self.count
+    /// Returns whether the kernel has not accepted all requests yet.
+    pub(crate) fn has_waiting(&self) -> bool {
+        self.waiting() != 0
     }
 
-    /// Returns the rings that are not in use.
-    fn spare(&self) -> MutexGuard<'_, Vec<Option<IoUring>>> {
-        self.spare.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Adds a request, which the kernel receives with the next [`Self::submit`]. Returns false if
+    /// there is no space.
+    ///
+    /// # Safety
+    ///
+    /// All addresses in the entry must be valid for the operation until its completion.
+    pub(crate) unsafe fn push(&mut self, entry: &squeue::Entry) -> bool {
+        let count = self.description.submission_count;
+        if self.waiting() >= count {
+            return false;
+        }
+        let index = self.submitted & count.wrapping_sub(1);
+        let slot = element(0, index, size_of::<squeue::Entry>());
+        let slot = self.requests.at::<squeue::Entry>(slot);
+        // SAFETY: the index is below the number of requests, for which the mapping has space. The
+        // kernel does not read this request, because it has consumed the previous one with the same
+        // index. `squeue::Entry` has the layout of the kernel, and its alignment of 8 bytes.
+        unsafe { slot.write(entry.clone()) };
+        self.submitted = self.submitted.wrapping_add(1);
+        let tail = self.word(position(self.description.submission.tail));
+        // The kernel must see the request before the new end of the queue.
+        tail.store(self.submitted, Ordering::Release);
+        true
+    }
+
+    /// Passes all waiting requests to the kernel.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel cannot accept requests now.
+    pub(crate) fn submit(&self) -> io::Result<()> {
+        // SAFETY: the call has no pointers to memory of this process. The requests were added with
+        // `push`, whose caller guarantees that their addresses are valid.
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_io_uring_enter,
+                self.file.as_raw_fd(),
+                self.waiting(),
+                0,
+                0,
+                ptr::null::<c_void>(),
+                0,
+            )
+        };
+        check(result).map(drop)
+    }
+
+    /// Takes the next result.
+    pub(crate) fn next_completion(&mut self) -> Option<Completion> {
+        let layout = self.description.completion;
+        // The kernel writes the result before the new end of the queue.
+        if self.word(position(layout.tail)).load(Ordering::Acquire) == self.taken {
+            return None;
+        }
+        let index = self.taken & self.description.completion_count.wrapping_sub(1);
+        let entry = element(layout.entries, index, size_of::<Completion>());
+        // SAFETY: the index is below the number of results, for which the mapping has space. The
+        // array is aligned to 8 bytes, and the kernel does not change the entry until `head` passes
+        // it.
+        let completion = unsafe { self.queues.at::<Completion>(entry).read() };
+        self.taken = self.taken.wrapping_add(1);
+        self.word(position(layout.head))
+            .store(self.taken, Ordering::Release);
+        Some(completion)
+    }
+
+    /// Returns a word in the memory of the queues, at an offset that [`Self::map`] has checked.
+    fn word(&self, offset: usize) -> &AtomicU32 {
+        // SAFETY: the word is within the mapping and aligned, and the kernel accesses it only
+        // atomically.
+        unsafe { AtomicU32::from_ptr(self.queues.at(offset)) }
     }
 }
 
-impl fmt::Debug for SpareQueues {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The rings do not implement `Debug`.
-        formatter
-            .debug_struct("SpareQueues")
-            .finish_non_exhaustive()
+impl AsFd for KernelQueues {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
     }
 }
 
-#[cfg(test)]
-#[expect(unsafe_code, reason = "submits requests to the kernel")]
-mod tests {
-    use std::fs::File;
-    use std::os::fd::AsFd;
+/// A shared mapping of a part of a ring, which forked processes do not inherit.
+#[derive(Debug)]
+struct Mapping {
+    /// The start.
+    start: NonNull<c_void>,
+    /// The size in bytes.
+    size: usize,
+}
 
-    use io_uring::types::Fd;
+// SAFETY: the mapping belongs to the process and not to a thread. `KernelQueues` changes the memory
+// only through `&mut self` or atomically.
+unsafe impl Send for Mapping {}
+// SAFETY: as above.
+unsafe impl Sync for Mapping {}
 
-    use super::*;
-
-    /// Returns the kernel's result of a request.
-    fn result_of(queues: &mut IoUring, entry: &squeue::Entry) -> i32 {
-        // SAFETY: the entries of these tests contain no addresses for the kernel to write to, and
-        // their path is a constant.
-        unsafe { queues.submission().push(entry).unwrap() };
-        queues.submit_and_wait(1).unwrap();
-        queues.completion().next().unwrap().result()
+impl Mapping {
+    /// Maps a part of a ring.
+    fn new(file: BorrowedFd<'_>, offset: off_t, size: usize) -> io::Result<Self> {
+        let protection = libc::PROT_READ | libc::PROT_WRITE;
+        let flags = libc::MAP_SHARED | libc::MAP_POPULATE;
+        // SAFETY: the kernel chooses an unused address.
+        let start = unsafe {
+            libc::mmap(
+                ptr::null_mut(),
+                size,
+                protection,
+                flags,
+                file.as_raw_fd(),
+                offset,
+            )
+        };
+        if start == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        let start = NonNull::new(start).ok_or(ErrorKind::InvalidData)?;
+        let mapping = Self { start, size };
+        // SAFETY: the range is the new mapping. The advice affects only forked processes, which do
+        // not use the ring.
+        let result = unsafe { libc::madvise(start.as_ptr(), size, libc::MADV_DONTFORK) };
+        check(result.into())?;
+        Ok(mapping)
     }
 
-    #[test]
-    fn a_ring_accepts_only_permitted_operations() {
-        let file = File::open("/dev/null").unwrap();
-        let mut queues = queues_for([file.as_fd()].into_iter(), 8).unwrap();
-        let read = opcode::Readv::new(DiskFile::Base.registered(), std::ptr::null(), 0).build();
-        assert_eq!(result_of(&mut queues, &read), 0);
-
-        // The disk has no overlay.
-        let missing =
-            opcode::Readv::new(DiskFile::Overlay.registered(), std::ptr::null(), 0).build();
-        assert_eq!(result_of(&mut queues, &missing), -libc::EBADF);
-
-        let refused = -libc::EACCES;
-        // An unregistered descriptor, even of an open file.
-        let other = opcode::Readv::new(Fd(0), std::ptr::null(), 0).build();
-        assert_eq!(result_of(&mut queues, &other), refused);
-        let open = opcode::OpenAt::new(Fd(libc::AT_FDCWD), c"/etc/passwd".as_ptr()).build();
-        assert_eq!(result_of(&mut queues, &open), refused);
-        let socket = opcode::Socket::new(libc::AF_INET, libc::SOCK_STREAM, 0).build();
-        assert_eq!(result_of(&mut queues, &socket), refused);
-        // The registered files cannot be replaced.
-        assert!(queues.submitter().unregister_files().is_err());
-        assert!(queues.submitter().register_files_update(0, &[0]).is_err());
+    /// Returns the address at an offset, which must be within the mapping.
+    fn at<T>(&self, offset: usize) -> *mut T {
+        debug_assert!(offset < self.size, "{offset} is outside of the mapping");
+        // An address outside would still not be dereferenced: all callers check their offsets.
+        self.start.as_ptr().wrapping_byte_add(offset).cast()
     }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: the mapping belongs to this value, and no reference to it exists any more.
+        unsafe { libc::munmap(self.start.as_ptr(), self.size) };
+    }
+}
+
+/// Returns an offset or an index as `usize`, which is always possible on 64-bit hosts.
+fn position(value: u32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+/// Returns the offset of an element of an array that starts at `start`.
+fn element(start: u32, index: u32, size: usize) -> usize {
+    position(index)
+        .saturating_mul(size)
+        .saturating_add(position(start))
+}
+
+/// Returns the offset of the end of an array, or `None` if it is not representable.
+fn end_of_array(start: u32, count: u32, size: usize) -> Option<usize> {
+    position(count)
+        .checked_mul(size)?
+        .checked_add(position(start))
+}
+
+/// Returns the result of a system call, or its error.
+fn check(result: c_long) -> io::Result<c_long> {
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(result)
 }

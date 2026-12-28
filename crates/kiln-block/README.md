@@ -56,7 +56,8 @@ requests in flight.
 
 io_uring has a drawback for sandboxes: a seccomp filter examines system calls, but not the requests
 in a ring. Without further measures, a compromised thread could open files through a ring although
-its filter forbids `openat`.
+its filter forbids `openat`. Kiln restricts each ring to reads, writes and flushes of the files of
+one disk (`IORING_REGISTER_RESTRICTIONS`), and no confined thread can create a ring.
 
 ## How it works
 
@@ -189,6 +190,32 @@ the thread also serves the clients of the VM.
 **Resizing.** Kiln can extend a raw image while the guest runs, and notifies the driver of the new
 capacity. Kiln never truncates an image, because an incorrect unit in a request would destroy data.
 
+### The ring server
+
+A forkable VM and a VM with hotplug need rings after their confinement, for the disks of a child and
+for new disks. A separate process creates them, so that no filter of the VM process has to allow
+`io_uring_setup`:
+
+```mermaid
+sequenceDiagram
+    participant C as control thread
+    participant K as kernel
+    participant S as ring server
+    C->>S: files of the disk, over a Unix socket
+    C->>K: io_uring_setup
+    K->>S: the call, instead of its execution
+    S->>K: create a ring, restrict it to the files
+    S->>K: answer the call with this ring
+    K-->>C: ring
+    C->>K: map the memory of the ring
+```
+
+The kernel feature is `SECCOMP_RET_USER_NOTIF`. The server is forked from the VM process before the
+guest memory exists, and has a filter of its own. It also serves all children of the VM, and ends
+when the last of them has ended. If a container already has such a filter, the kernel refuses a
+second one, and new disks use synchronous system calls
+([0214](../../docs/decisions/0214-rings-from-another-process.md)).
+
 ## How it fails
 
 | Event | Result |
@@ -205,6 +232,7 @@ capacity. Kiln never truncates an image, because an incorrect unit in a request 
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
+| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue |
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
 through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
@@ -236,12 +264,14 @@ flush must report.
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
-| `ring.rs`, `kernel_queues.rs` | Requests in flight, and the restricted rings |
+| `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
+| `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
+| `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
 | `slow_writes.rs` | The reaction to writes that wait for the storage |
 | `system_calls.rs` | Requests that the task executes itself |
-| `disk.rs`, `storage.rs` | The files of a disk, and a disk with its rings |
+| `disk.rs`, `storage.rs`, `spare_queues.rs` | The files of a disk, and a disk with its rings |
 | `layer_files.rs` | The files of frozen layers |
 | `overlaid.rs`, `overlay_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
 | `settling.rs` | Durability of a layer after a fork |
@@ -272,6 +302,7 @@ and polling,
 [0126](../../docs/decisions/0126-discard-and-write-zeroes.md) discard and write-zeroes,
 [0127](../../docs/decisions/0127-several-queues-for-disks.md) several queues,
 [0128](../../docs/decisions/0128-disk-io-without-io_uring.md) hosts without io_uring,
+[0214](../../docs/decisions/0214-rings-from-another-process.md) rings from another process,
 [0129](../../docs/decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md) options of
 io_uring, and the page cache,
 [0130](../../docs/decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md) small writes,

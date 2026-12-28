@@ -16,14 +16,16 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 
 | Thread | Task | Allowed system calls |
 |---|---|---:|
-| `Vcpu` | runs the guest and emulates device registers | 29 |
-| `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 31 |
+| `Vcpu` | runs the guest and emulates device registers | 30 |
+| `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 32 |
 | `Pager` | loads the memory of a restored guest | 30 |
-| `Worker` | processes the queues of devices | 44 |
-| `Loader` | loads boot images, writes snapshots | 47 |
-| `Control` | handles events, serves the API | 44 |
-| `ForkingControl` | the same, for a VM that can fork | 87 |
+| `Worker` | processes the queues of devices | 42 |
+| `Loader` | loads boot images, writes snapshots | 45 |
+| `Control` | handles events, serves the API | 45 |
+| `HotplugControl` | the same, for a VM with hotplug | 63 |
+| `ForkingControl` | the same, for a VM that can fork | 83 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
+| `RingServer` | creates the rings of a confined VM in a separate process | 31 |
 | `FileServer` | serves a shared directory in a separate process | 60 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 32 |
@@ -85,7 +87,8 @@ sequenceDiagram
 - map executable memory, or make memory executable;
 - use IP sockets, or connect to Unix sockets of the host;
 - create an `io_uring`. The kernel does not run the filter for requests in a ring. Kiln creates the
-  ring of a disk in advance and restricts it to reading, writing and flushing that disk.
+  ring of a disk before the confinement, or in another process, and restricts it to reading, writing
+  and flushing that disk.
 
 **A violation kills the whole process.** An error code instead would leave a compromised thread
 running, and would hide mistakes in the rules.
@@ -106,23 +109,27 @@ the permission: the worker of a vsock device with `host_ports`, the threads that
 vhost-user back end or a disk server, and the control thread of a forkable VM whose children may
 contain such a thread.
 
-**Seven special kinds** need more:
+**Some calls go to another process.** The control thread of a forkable VM, or of one with hotplug,
+needs rings for new disks. Its filter passes `io_uring_setup` to the
+[ring server](../kiln-block/README.md#the-ring-server), which answers with a restricted ring.
+`Confinement::apply_with_trapped_rings` returns the listener for these calls.
+
+**Eight special kinds** need more:
 
 - **`HotplugControl`.** The control thread of a VM with `lifecycle.hotplug` creates the devices that
-  a client adds. It may therefore start threads and create rings, and it has the permissions of a
-  worker, because a new worker inherits its filter. The requests of VFIO that configure a PCI device
-  of the host are allowed too, but apply only to files that a client has passed. On hosts with
-  Landlock, the thread can still open no file, not even through a ring, because Landlock applies
-  there too. It can send UDP packets through a ring, which only the network namespace of a jail
-  prevents.
+  a client adds. It may therefore start threads, and it has the permissions of a worker, because a
+  new worker inherits its filter. The requests of VFIO that configure a PCI device of the host are
+  allowed too, but apply only to files that a client has passed.
 - **`ForkingControl`.** A forked process inherits the filter of the thread that called `fork`, and a
   filter can only become narrower. This thread is therefore allowed everything that the threads of
-  the forked VM need, including the creation of threads and rings. The spec must request this with
+  the forked VM need, including the creation of threads. The spec must request this with
   `lifecycle.forkable`. This thread cannot open files either.
 - **`DeviceClient`.** The thread of a [vhost-user device](../kiln-vhost-user/README.md), a [shared
   directory](../kiln-shared-directory/README.md) or a [disk server](../kiln-served-image/README.md)
   is a worker that also passes or receives files over Unix sockets. All except the shared directory
   reconnect if the other process restarts.
+- **`RingServer`.** This process creates the rings of a confined VM. It accepts any files from the
+  VM, and restricts each ring to them.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.
 - **`TraceExporter`.** This process receives spans from the VM process and connects to a collector
@@ -154,9 +161,9 @@ This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervi
 | | Kiln | Firecracker | Cloud Hypervisor |
 |---|---|---|---|
 | Filter for each kind of thread | yes | yes | yes |
-| System calls of a vCPU thread | 29 | 29 | 45 |
+| System calls of a vCPU thread | 30 | 29 | 45 |
 | vCPU thread may open files | no | `open` | `open`, `openat` |
-| System calls of the main or API thread | 44; 64 with hotplug; 87 if the VM can fork | 60 | 106 |
+| System calls of the main or API thread | 45; 63 with hotplug; 83 if the VM can fork | 60 | 106 |
 | That thread may open files | no | yes | yes |
 | Device threads may create an `io_uring` | no | yes | no |
 | Landlock | always | no | optional; paths are configured by the user |
@@ -178,6 +185,7 @@ reflect the conditions on arguments that all three use.
 | `system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
 | `system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
 | `paths.rs` | the Landlock rules |
+| `trapped_calls.rs` | system calls that another process answers |
 
 The threads apply the rules where they start: `kiln-vmm` for vCPUs, loader and pager,
 `kiln-event-loop` for workers, `kiln-command-line` for the control thread and the gateway,
@@ -193,7 +201,7 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 ```
 
 - `tests/violations.rs` runs each forbidden action in a separate process, for each kind of thread of
-  a VM, and expects `SIGSYS`. It also opens a file through an `io_uring`, and expects `EACCES`.
+  a VM, and expects `SIGSYS`.
 - `tests/confined_vm.rs` creates, saves and runs a VM on aarch64 in confined threads.
 - `src/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
   their decisions with the rules.
@@ -207,5 +215,7 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - [0037](../../docs/decisions/0037-what-threads-may-do-with-paths.md): Landlock
 - [0059](../../docs/decisions/0059-only-forkable-vms-may-fork.md): the rules of a VM that can fork
 - [0135](../../docs/decisions/0135-pci-hotplug.md): the rules of a VM with hotplug
+- [0212](../../docs/decisions/0212-signals-from-timers.md): no signals to other processes
+- [0214](../../docs/decisions/0214-rings-from-another-process.md): rings from another process
 - [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
   filters

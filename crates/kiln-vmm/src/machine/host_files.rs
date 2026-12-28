@@ -9,8 +9,9 @@ use std::fs::File;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
+use std::sync::Arc;
 
-use kiln_block::Disk;
+use kiln_block::{Disk, RingSupply};
 use kiln_dhcp::Lease;
 use kiln_file_server::Connection;
 use kiln_host_network::{HostNetwork, HostRules};
@@ -29,6 +30,7 @@ use super::panic_dump_file::open_panic_dump;
 use super::passed_files::PassedFiles;
 use super::pmem_files::open_pmem;
 use super::provisions::Groundwork;
+use super::shares;
 use super::virtio_devices::open_network;
 use super::workers::first_worker;
 use super::{MachineError, RestoredDisks};
@@ -59,6 +61,8 @@ pub(super) struct HostFiles {
 pub(super) struct DeviceFiles {
     /// The disks, in the order of the spec.
     pub(super) disks: Vec<Disk>,
+    /// The source of the `io_uring` instances of the disks.
+    pub(super) rings: Arc<RingSupply>,
     /// The networks, in the order of the spec.
     pub(super) networks: Vec<OpenNetwork>,
     /// The connections to the file servers of shared directories, in the order of the spec.
@@ -69,6 +73,46 @@ pub(super) struct DeviceFiles {
     pub(super) pmem: Vec<Image>,
     /// The PCI devices of the host, in the order of the spec.
     pub(super) host_devices: Vec<HostDeviceFiles>,
+}
+
+/// The connections to the processes that serve only this machine. They are forked from this process,
+/// before the allocation of the guest memory or while the memory is excluded from forks. Otherwise
+/// the memory would become copy-on-write, and the first write of the guest to each page would cause
+/// a page fault.
+pub(super) struct Servers {
+    /// The file servers of the shared directories, in the order of the spec.
+    pub(super) files: Vec<Connection>,
+    /// The source of the `io_uring` instances of the disks.
+    pub(super) rings: Arc<RingSupply>,
+}
+
+impl Servers {
+    /// Starts the servers that a spec requires.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a shared directory cannot be opened, or if the host cannot create a process.
+    pub(super) fn start(spec: &VmSpec, passed: &PassedFiles) -> Result<Self, MachineError> {
+        let rings = if Self::need_rings(spec) {
+            RingSupply::with_server().map_err(MachineError::exhausted("to start a process"))?
+        } else {
+            RingSupply::until_confinement()
+        };
+        Ok(Self {
+            files: shares::start_servers(spec, passed)?,
+            rings: Arc::new(rings),
+        })
+    }
+
+    /// Returns whether a machine with this spec has any server.
+    pub(super) fn are_needed_by(spec: &VmSpec) -> bool {
+        !spec.shares.is_empty() || Self::need_rings(spec)
+    }
+
+    /// Returns whether the machine may create disks after its confinement.
+    fn need_rings(spec: &VmSpec) -> bool {
+        spec.lifecycle.forkable || spec.lifecycle.hotplug
+    }
 }
 
 /// The open network of a network card.
@@ -141,7 +185,7 @@ impl From<HostNetwork> for OpenNetwork {
 
 impl HostFiles {
     /// Opens the files in a spec. `terminal` contains the console files for a terminal, `disks` is
-    /// the origin of the disk contents, `shares` contains the connections to the file servers, and
+    /// the origin of the disk contents, `servers` contains the connections to other processes, and
     /// `passed` contains the passed file descriptors that the spec refers to. `networks` contains the
     /// automatic networks that already exist, by the ID of the network card.
     ///
@@ -153,7 +197,7 @@ impl HostFiles {
         mut groundwork: Groundwork,
         terminal: Option<ConsoleFiles>,
         disks: &DiskOrigin,
-        shares: Vec<Connection>,
+        servers: Servers,
         passed: &PassedFiles,
         mut networks: BTreeMap<String, HostNetwork>,
     ) -> Result<Self, MachineError> {
@@ -179,7 +223,8 @@ impl HostFiles {
                     .iter()
                     .map(|card| open_network(card, passed, &mut networks))
                     .collect::<Result<_, _>>()?,
-                shares,
+                rings: servers.rings,
+                shares: servers.files,
                 vsock: vsock_path
                     .map(|path| vsock_socket(path, passed, unbound))
                     .transpose()?,
@@ -263,6 +308,7 @@ impl DeviceFiles {
             .filter_map(|network| network.rules.as_ref());
         let vsock = self.vsock.iter().map(AsFd::as_fd);
         disks
+            .chain(self.rings.socket())
             .chain(links)
             .chain(rules.map(AsFd::as_fd))
             .chain(self.shares.iter().map(AsFd::as_fd))

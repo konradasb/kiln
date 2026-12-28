@@ -21,7 +21,14 @@ fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
 fn start(disk: Disk) -> Guest {
     let worker = Arc::new(Worker::start("test").unwrap());
     Guest::start(
-        Block::new(vec![worker], disk, IoMethod::IoUring, RateLimits::default()).unwrap(),
+        Block::new(
+            vec![worker],
+            disk,
+            IoMethod::IoUring,
+            rings(),
+            RateLimits::default(),
+        )
+        .unwrap(),
         FEATURE_FLUSH,
     )
 }
@@ -245,6 +252,7 @@ fn a_writable_disk_without_an_overlay_cannot_be_shared() {
             vec![worker],
             image.open(access).unwrap(),
             IoMethod::IoUring,
+            rings(),
             RateLimits::default(),
         )
         .unwrap()

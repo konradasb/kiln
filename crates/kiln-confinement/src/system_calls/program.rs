@@ -9,6 +9,9 @@
 //! A program can only jump forward, so the code of a decision follows the comparisons that lead to
 //! it.
 
+use std::collections::BTreeMap;
+
+use libc::c_long;
 use seccompiler::{BpfProgram, sock_filter};
 
 use super::{Argument, Condition, Rules};
@@ -54,6 +57,8 @@ const ARGUMENTS: u32 = 16;
 enum Decision<'rules> {
     /// The process is killed.
     Kill,
+    /// The call is passed to another process.
+    Trap,
     /// The call is allowed.
     Allow,
     /// The call is allowed if one of these conditions is true.
@@ -69,37 +74,48 @@ struct Numbers<'rules> {
     decision: Decision<'rules>,
 }
 
-/// Returns the program for these rules. A forbidden call kills the process.
+/// Returns the program for these rules. A forbidden call kills the process. The call with the number
+/// `trapped` is passed to another process.
 ///
 /// # Errors
 ///
 /// Fails if a rule has too many values for a jump over them.
-pub(super) fn compile(rules: &Rules) -> Result<BpfProgram, ConfinementError> {
+pub(super) fn compile(
+    rules: &Rules,
+    trapped: Option<c_long>,
+) -> Result<BpfProgram, ConfinementError> {
     let mut program = vec![
         statement(LOAD, ARCHITECTURE_OF_CALL),
         jump_if(IS_EQUAL, ARCHITECTURE, 1, 0),
         statement(RETURN, libc::SECCOMP_RET_KILL_PROCESS),
         statement(LOAD, NUMBER),
     ];
-    program.extend(search(&ranges(rules))?);
+    program.extend(search(&ranges(rules, trapped))?);
     Ok(program)
 }
 
 /// Returns the ranges of all numbers, in ascending order.
-fn ranges(rules: &Rules) -> Vec<Numbers<'_>> {
+fn ranges(rules: &Rules, trapped: Option<c_long>) -> Vec<Numbers<'_>> {
+    let mut decisions: BTreeMap<_, _> = rules
+        .iter()
+        .map(|(number, conditions)| {
+            let decision = if conditions.is_empty() {
+                Decision::Allow
+            } else {
+                Decision::AllowIf(conditions)
+            };
+            (*number, decision)
+        })
+        .collect();
+    decisions.extend(trapped.map(|number| (number, Decision::Trap)));
     let mut ranges = vec![Numbers {
         start: 0,
         decision: Decision::Kill,
     }];
-    for (&number, conditions) in rules {
+    for (number, decision) in decisions {
         // The numbers of all system calls are positive and small.
         let Ok(number) = u32::try_from(number) else {
             continue;
-        };
-        let decision = if conditions.is_empty() {
-            Decision::Allow
-        } else {
-            Decision::AllowIf(conditions)
         };
         ranges.push(Numbers {
             start: number,
@@ -152,6 +168,7 @@ fn search(ranges: &[Numbers<'_>]) -> Result<BpfProgram, ConfinementError> {
 fn decide(decision: Decision<'_>) -> Result<BpfProgram, ConfinementError> {
     let conditions = match decision {
         Decision::Kill => return Ok(vec![statement(RETURN, libc::SECCOMP_RET_KILL_PROCESS)]),
+        Decision::Trap => return Ok(vec![statement(RETURN, libc::SECCOMP_RET_USER_NOTIF)]),
         Decision::Allow => return Ok(vec![statement(RETURN, libc::SECCOMP_RET_ALLOW)]),
         Decision::AllowIf(conditions) => conditions,
     };

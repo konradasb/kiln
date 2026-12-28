@@ -172,7 +172,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
     vm.prepare_to_run()?;
     let mut server = claim.as_ref().map(|claim| serve(claim, &vm)).transpose()?;
     let own_paths = claim.as_ref().map(|claim| claim.directory().own_paths());
-    confine_control_thread(&own_paths.unwrap_or_default(), vm.spec())?;
+    confine_control_thread(&own_paths.unwrap_or_default(), &vm)?;
     let mut vm = OneVm::of(vm);
     vm.start()?;
     trace.end();

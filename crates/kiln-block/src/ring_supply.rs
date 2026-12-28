@@ -1,0 +1,197 @@
+//! The source of the `io_uring` instances of the disks.
+//!
+//! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a forked
+//! VM. The control thread is confined by then, and must not be able to create a ring itself, because
+//! the filter cannot check the restrictions of the ring. The rings then come from the
+//! [ring server](crate::ring_server).
+
+use std::io::{self, ErrorKind, Read};
+use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use io_uring::IoUring;
+use kiln_confinement::{Confinement, ConfinementError};
+use kiln_unix_socket::send_with_files;
+use libc::c_uint;
+use rustix::thread::gettid;
+use zerocopy::IntoBytes;
+
+use crate::disk_ring;
+use crate::kernel_queues::{KernelQueues, RingDescription};
+use crate::ring_server::{self, Message};
+
+/// Creates the `io_uring` instances of the disks of a VM.
+#[derive(Debug)]
+pub struct RingSupply {
+    /// The current source.
+    source: Mutex<Source>,
+    /// The socket of the ring server, if there is one. A forked VM uses the server of its parent.
+    server: Option<OwnedFd>,
+}
+
+/// The creator of the rings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Source {
+    /// Nobody. The host forbids `io_uring`, or the VM is confined and has no server.
+    Nowhere,
+    /// The calling thread, which is not confined yet.
+    ThisThread,
+    /// The ring server.
+    Server,
+}
+
+impl RingSupply {
+    /// Returns a supply for a VM that needs no rings after its confinement.
+    #[must_use]
+    pub fn until_confinement() -> Self {
+        let source = if is_io_uring_permitted() {
+            Source::ThisThread
+        } else {
+            Source::Nowhere
+        };
+        Self {
+            source: Mutex::new(source),
+            server: None,
+        }
+    }
+
+    /// Returns a supply for a VM that also needs rings after its confinement. This function forks
+    /// the process for the ring server, so it must be called before the allocation of the guest
+    /// memory, or while the memory is excluded from forks.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot create a process.
+    pub fn with_server() -> io::Result<Self> {
+        let supply = Self::until_confinement();
+        let server = match supply.source() {
+            Source::Nowhere => None,
+            Source::ThisThread | Source::Server => Some(ring_server::start()?),
+        };
+        Ok(Self { server, ..supply })
+    }
+
+    /// Confines the calling thread, which is the control thread of the VM. The rings come from the
+    /// server from then on.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the confinement fails.
+    pub fn confine(&self, confinement: &Confinement) -> Result<(), ConfinementError> {
+        let source = if let Some(server) = &self.server {
+            hand_over(server, confinement)?
+        } else {
+            confinement.apply()?;
+            Source::Nowhere
+        };
+        *self.lock() = source;
+        Ok(())
+    }
+
+    /// Returns the socket of the server, which a forked VM must inherit.
+    pub fn socket(&self) -> Option<BorrowedFd<'_>> {
+        self.server.as_ref().map(AsFd::as_fd)
+    }
+
+    /// Returns whether new disks can use `io_uring`.
+    pub(crate) fn has_rings(&self) -> bool {
+        self.source() != Source::Nowhere
+    }
+
+    /// Creates a ring for the files of a disk with at least `size` entries.
+    ///
+    /// # Errors
+    ///
+    /// Fails if memory is insufficient, or if the server has ended.
+    pub(crate) fn create(&self, files: &[BorrowedFd<'_>], size: u16) -> io::Result<KernelQueues> {
+        let (ring, description) = match (self.source(), &self.server) {
+            (Source::ThisThread, _) => disk_ring::create(files, size)?,
+            (Source::Server, Some(server)) => request(server, files, size)?,
+            _ => return Err(ErrorKind::PermissionDenied.into()),
+        };
+        KernelQueues::map(ring, description)
+    }
+
+    /// Returns the current source.
+    fn source(&self) -> Source {
+        *self.lock()
+    }
+
+    /// Locks the current source.
+    fn lock(&self) -> MutexGuard<'_, Source> {
+        self.source.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Confines the calling thread, and makes the server answer its system calls for new rings. Returns
+/// the source of rings from now on.
+fn hand_over(server: &OwnedFd, confinement: &Confinement) -> Result<Source, ConfinementError> {
+    let Some(listener) = confinement.apply_with_trapped_rings()? else {
+        log::warn!(
+            "new disks use synchronous I/O, because this process already has a seccomp filter with a \
+             listener"
+        );
+        return Ok(Source::Nowhere);
+    };
+    // The caller does not keep the listener, because its owner can permit any ring.
+    if let Err(error) = send(server, Message::Listener, &[listener.as_fd()]) {
+        log::warn!("new disks use synchronous I/O, because the ring server has failed: {error}");
+        return Ok(Source::Nowhere);
+    }
+    Ok(Source::Server)
+}
+
+/// Requests a ring from the server.
+fn request(
+    server: &OwnedFd,
+    files: &[BorrowedFd<'_>],
+    size: u16,
+) -> io::Result<(OwnedFd, RingDescription)> {
+    let (mut answer, sender) = UnixStream::pair()?;
+    let message = Message::Ring {
+        thread: gettid().as_raw_nonzero().get().cast_unsigned(),
+        size,
+    };
+    let files: Vec<_> = [sender.as_fd()].iter().chain(files).copied().collect();
+    send(server, message, &files)?;
+    // The server has the only other copy, so the end of the server ends the connection.
+    drop(files);
+    drop(sender);
+    // The filter passes this call to the server, which returns the ring. It ignores the arguments.
+    // SAFETY: the kernel does not execute the call. If it did, it would refuse the null pointer.
+    let ring = unsafe {
+        libc::syscall(
+            libc::SYS_io_uring_setup,
+            c_uint::from(size),
+            std::ptr::null::<RingDescription>(),
+        )
+    };
+    if ring < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let ring = RawFd::try_from(ring).map_err(io::Error::other)?;
+    // SAFETY: the call has returned a new descriptor.
+    let ring = unsafe { OwnedFd::from_raw_fd(ring) };
+    let mut description = RingDescription::default();
+    // The server has sent the description before it returned the ring.
+    answer.read_exact(description.as_mut_bytes())?;
+    Ok((ring, description))
+}
+
+/// Sends a message with files to the server.
+fn send(server: &OwnedFd, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
+    send_with_files(server, &message.to_bytes(), files).map(drop)
+}
+
+/// Returns whether the host permits `io_uring` to this process.
+///
+/// The creation of a ring takes much longer than a refusal. This function therefore requests a ring
+/// without entries: a host that permits rings reports the invalid size.
+fn is_io_uring_permitted() -> bool {
+    let refusal = IoUring::new(0).map_err(|error| error.kind());
+    refusal.is_err_and(|kind| kind == ErrorKind::InvalidInput)
+}
+
+#[cfg(test)]
+mod tests;

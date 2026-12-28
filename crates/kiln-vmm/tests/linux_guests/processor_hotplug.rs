@@ -229,7 +229,7 @@ fn a_child_changes_its_vcpus_independently() {
             request(&mut vm, 4).unwrap();
             run(Ok(vm), files)
         });
-        confine();
+        confine(&vm);
         let forked = vm.fork(vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)

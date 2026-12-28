@@ -7,7 +7,7 @@ use super::*;
 use crate::ThreadKind;
 
 /// All kinds of threads.
-const KINDS: [ThreadKind; 14] = [
+const KINDS: [ThreadKind; 15] = [
     ThreadKind::Vcpu,
     ThreadKind::PassthroughVcpu,
     ThreadKind::Worker,
@@ -17,6 +17,7 @@ const KINDS: [ThreadKind; 14] = [
     ThreadKind::Control,
     ThreadKind::HotplugControl,
     ThreadKind::ForkingControl,
+    ThreadKind::RingServer,
     ThreadKind::Gateway,
     ThreadKind::FileServer,
     ThreadKind::TraceExporter,
@@ -57,6 +58,14 @@ impl Call {
 
 /// Runs a program. Returns whether it allows the call, and the number of executed instructions.
 fn run(program: &[sock_filter], call: &Call) -> (bool, usize) {
+    let (decision, count) = decision(program, call);
+    let is_allowed = decision == libc::SECCOMP_RET_ALLOW;
+    assert!(is_allowed || decision == libc::SECCOMP_RET_KILL_PROCESS);
+    (is_allowed, count)
+}
+
+/// Runs a program. Returns its decision, and the number of executed instructions.
+fn decision(program: &[sock_filter], call: &Call) -> (u32, usize) {
     let (mut position, mut loaded, mut count) = (0, 0, 0);
     loop {
         let instruction = &program[position];
@@ -71,11 +80,7 @@ fn run(program: &[sock_filter], call: &Call) -> (bool, usize) {
                 position += usize::try_from(instruction.k).unwrap();
                 continue;
             }
-            RETURN => {
-                let is_allowed = instruction.k == libc::SECCOMP_RET_ALLOW;
-                assert!(is_allowed || instruction.k == libc::SECCOMP_RET_KILL_PROCESS);
-                return (is_allowed, count);
-            }
+            RETURN => return (instruction.k, count),
             IS_EQUAL => loaded == instruction.k,
             IS_AT_LEAST => loaded >= instruction.k,
             HAS_ANY_BIT => loaded & instruction.k != 0,
@@ -129,7 +134,7 @@ fn interesting_values(rules: &Rules) -> Vec<u32> {
 fn the_program_of_each_kind_of_thread_decides_as_its_rules() {
     for kind in KINDS {
         let rules = of(kind);
-        let program = compile(&rules).unwrap();
+        let program = compile(&rules, None).unwrap();
         // The bit for calls of the x32 ABI is far above the other numbers.
         let numbers = (0..1024).chain([0x4000_0000, 0x4000_0001, u32::MAX]);
         for number in numbers {
@@ -166,9 +171,32 @@ fn the_program_of_each_kind_of_thread_decides_as_its_rules() {
     }
 }
 
+/// Returns the decision of a program for a system call without conditions.
+fn decision_for(program: &[sock_filter], number: c_long) -> u32 {
+    let call = Call {
+        architecture: ARCHITECTURE,
+        number: number.try_into().unwrap(),
+        arguments: [0; 6],
+    };
+    decision(program, &call).0
+}
+
+#[test]
+fn only_the_trapped_call_is_passed_on() {
+    let rules = of(ThreadKind::HotplugControl);
+    let program = compile(&rules, Some(libc::SYS_io_uring_setup)).unwrap();
+    for number in 0..1024 {
+        let is_trapped = decision_for(&program, number) == libc::SECCOMP_RET_USER_NOTIF;
+        assert_eq!(is_trapped, number == libc::SYS_io_uring_setup, "{number}");
+    }
+    let program = compile(&rules, None).unwrap();
+    let decision = decision_for(&program, libc::SYS_io_uring_setup);
+    assert_eq!(decision, libc::SECCOMP_RET_KILL_PROCESS);
+}
+
 #[test]
 fn a_trace_exporter_creates_only_stream_sockets() {
-    let program = compile(&of(ThreadKind::TraceExporter)).unwrap();
+    let program = compile(&of(ThreadKind::TraceExporter), None).unwrap();
     let flags = libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
     let is_allowed = |family: i32, kind: i32| {
         let mut arguments = [0; 6];
@@ -195,7 +223,7 @@ fn a_trace_exporter_creates_only_stream_sockets() {
 fn the_decision_without_arguments_is_short() {
     for kind in KINDS {
         let rules = of(kind);
-        let program = compile(&rules).unwrap();
+        let program = compile(&rules, None).unwrap();
         let has_conditions = |number: &u32| {
             let conditions = rules.get(&(*number).into());
             conditions.is_some_and(|conditions| !conditions.is_empty())
@@ -239,7 +267,7 @@ proptest! {
         rules in prop::collection::btree_map(prop_oneof![0_i64..40, Just(i64::from(u32::MAX))], conditions(), 0..30),
         arguments in prop::array::uniform3(0_u32..9),
     ) {
-        let program = compile(&rules).unwrap();
+        let program = compile(&rules, None).unwrap();
         for number in (0..42).chain([u32::MAX - 1, u32::MAX]) {
             let [first, second, third] = arguments;
             let call = Call { architecture: ARCHITECTURE, number, arguments: [first, second, third, 0, 0, 0] };
@@ -252,7 +280,10 @@ proptest! {
 fn a_rule_with_too_many_values_is_an_error() {
     let values = (0..300).collect();
     let rules = Rules::from([(1, vec![Condition::IsOneOf(Argument::First, values)])]);
-    assert!(matches!(compile(&rules), Err(ConfinementError::TooLong)));
+    assert!(matches!(
+        compile(&rules, None),
+        Err(ConfinementError::TooLong)
+    ));
 }
 
 /// The numbers differ on aarch64, which lacks some system calls.
@@ -264,11 +295,11 @@ fn the_readme_has_the_number_of_system_calls_of_each_kind() {
         .lines()
         .map(|line| line.split('|').collect())
         .collect();
-    for kind in KINDS {
+    let differences = KINDS.into_iter().filter_map(|kind| {
         let name = format!(" `{kind:?}` ");
-        let Some(row) = rows.iter().find(|row| row.get(1) == Some(&&*name)) else {
-            continue;
-        };
-        assert_eq!(row[3].trim(), of(kind).len().to_string(), "{kind:?}");
-    }
+        let row = rows.iter().find(|row| row.get(1) == Some(&&*name))?;
+        let number = of(kind).len().to_string();
+        (row[3].trim() != number).then(|| (row[1], number))
+    });
+    assert_eq!(differences.collect::<Vec<_>>(), []);
 }

@@ -24,7 +24,7 @@ use super::assembly::Assembly;
 use super::board::Board;
 use super::disk_files::warn_about_format;
 use super::empty_vm::EmptyVm;
-use super::host_files::{DiskOrigin, HostFiles};
+use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::large_bar_window::LargeBarWindow;
 use super::loader::{BootFiles, Loader};
 use super::memory_layout::MemoryLayout;
@@ -92,7 +92,7 @@ impl PlannedMachine {
         };
         let (sender, events) = groundwork.take_events()?;
         // This forks the process, which must happen before the allocation of the guest memory.
-        let servers = shares::start_servers(spec, &passed)?;
+        let servers = Servers::start(spec, &passed)?;
         let memory = MemoryLayout::of_spec(spec)?.allocate_without_advice()?;
         // Only a loader thread from the groundwork leaves the memory alone until the assembly.
         if groundwork.loader_thread.is_none() {

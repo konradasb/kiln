@@ -9,7 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-confinement.workspace = true
 kiln-event-loop.workspace = true
+kiln-fork.workspace = true
 kiln-image.workspace = true
 kiln-image-formats.workspace = true
 kiln-memory.workspace = true
@@ -18,10 +20,11 @@ kiln-overlay.workspace = true
 kiln-rate-limit.workspace = true
 kiln-served-image.workspace = true
 kiln-units.workspace = true
+kiln-unix-socket.workspace = true
 kiln-virtio.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "stdio", "thread"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 zerocopy.workspace = true

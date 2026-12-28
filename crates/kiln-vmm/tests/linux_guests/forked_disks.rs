@@ -57,7 +57,7 @@ fn each_guest_has_its_own_disk_after_a_fork() {
     let without = ("three", no_console(), vsock("three"), Vec::new());
     let of_parent = overlay("parent");
     let (children, mut vm): (Vec<_>, _) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let child = |(name, console, vsock, overlays)| Child {
             vsock: Some(vsock),
             overlays,
@@ -142,7 +142,7 @@ fn temporary_files_are_removed_with_the_last_guest() {
         guest_cid: None,
     };
     let (forked, mut vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let refused = vm.fork(Vec::new(), kept).unwrap_err();
         assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
         let child = Child {

@@ -138,9 +138,9 @@ pub(crate) fn child(name: &str, console: ConsoleFiles, end: OwnedFd) -> Child<'s
 }
 
 /// Confines this thread like the control thread of a VM process.
-pub(crate) fn confine() {
+pub(crate) fn confine(vm: &Vm) {
     let confinement = Confinement::with_host_sockets(ThreadKind::ForkingControl).unwrap();
-    confinement.apply().unwrap();
+    vm.confine(&confinement).unwrap();
 }
 
 /// Closes the ends of the children, and checks their exit codes. This thread is not allowed to wait
@@ -154,7 +154,7 @@ pub(crate) fn end(children: Vec<Pid>, writer: PipeWriter) {
 }
 
 /// Returns the number of files and mappings of a process whose names contain this text.
-fn uses(process: Pid, name: &str) -> (usize, usize) {
+pub(crate) fn uses(process: Pid, name: &str) -> (usize, usize) {
     let directory = format!("/proc/{}", process.as_raw_nonzero());
     let files = fs::read_dir(format!("{directory}/fd")).unwrap();
     let targets = files.filter_map(|file| fs::read_link(file.ok()?.path()).ok());
@@ -180,7 +180,7 @@ fn a_parent_and_its_children_continue_from_the_same_state() {
     while console.count() < 5 {}
 
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let children = files.into_iter().zip(["one", "two", "three"]);
         let children = children
             .map(|(files, name)| child(name, files, end_reader.try_clone().unwrap().into()));
@@ -230,7 +230,7 @@ fn a_child_can_have_children() {
     while console.count() < 5 {}
 
     let children = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let has_a_child = Child {
             name: "child".to_owned(),
             console: Some(child_files),
@@ -285,7 +285,7 @@ fn a_fork_loads_the_missing_memory_of_the_parent() {
     let (end_reader, end_writer) = pipe().unwrap();
     let (mut console, files) = Console::new();
     let children = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let forked = vm
             .fork(vec![child("child", files, end_reader.into())], Vec::new())
             .unwrap();
@@ -373,7 +373,7 @@ fn each_child_has_its_own_identity() {
     let (_, console) = Console::new();
     let unused_end = end_reader.try_clone().unwrap();
     let forking = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let children = vec![
             child_at(first, None, end_reader.try_clone().unwrap().into()),
             child_at(second, GuestCid::new(4242).ok(), end_reader.into()),
@@ -438,7 +438,7 @@ fn a_parent_regains_its_huge_pages_after_its_child_has_ended() {
     let listener = UnixListener::bind(&own).unwrap();
     let socket = (listener, own.clone());
     let forking = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let child = child_at(socket, None, end_reader.into());
         let forked = vm.fork(vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();

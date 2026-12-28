@@ -126,7 +126,7 @@ fn take_over(
     let prepared = arrived.vm_mut().prepare_to_run().map_err(Failure::from);
     // A confined thread cannot create files.
     let recorded = prepared.and_then(|()| record(reserved.as_ref(), arrived.vm()));
-    let confined = recorded.and_then(|()| confine_control_thread(own_paths, arrived.vm().spec()));
+    let confined = recorded.and_then(|()| confine_control_thread(own_paths, arrived.vm()));
     if let Err(failure) = confined {
         arrived.refuse(&failure.code.to_string(), &failure.detail);
         return Err(failure);

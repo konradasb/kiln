@@ -71,7 +71,7 @@ fn a_passed_overlay_keeps_its_content_and_has_one_user() {
         assert!(started.elapsed() < Duration::from_millis(400));
 
         let worker = Arc::new(Worker::start("test").unwrap());
-        let block = Block::new(vec![worker], disk, image.1, RateLimits::default());
+        let block = Block::new(vec![worker], disk, image.1, rings(), RateLimits::default());
         let mut guest = Guest::start(block.unwrap(), FEATURE_FLUSH);
         if is_new {
             write(&mut guest, 3, 0xaa);

@@ -393,6 +393,8 @@ class ForkTest(LabTest):
         spec.disks.append(self.new_disk("data"))
         vmm.run(spec)
         self.agent("web").wait_until_ready()
+        # The VM, and the server of its rings.
+        at_start = len(self.processes())
         names = ["a.sock", "a.vsock", "b.sock", "b.vsock"]
         given_up = 0
         for milliseconds in range(1, 41):
@@ -410,7 +412,7 @@ class ForkTest(LabTest):
                 Path(self.path(name)).unlink()
         self.assertGreater(given_up, 0)
         deadline = time.monotonic() + PATIENCE
-        while len(self.processes()) > 1:
+        while len(self.processes()) > at_start:
             self.assertLess(time.monotonic(), deadline, self.processes())
             time.sleep(0.01)
         self.shell("web", "true")

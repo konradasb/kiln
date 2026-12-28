@@ -269,6 +269,7 @@ impl Parts {
             &self.sender,
             mem::take(&mut self.workers),
             mem::take(&mut self.io_devices.limiters),
+            Arc::clone(&self.io_devices.rings),
         );
         let result = add(&mut assembly);
         let mut devices = assembly.finish();

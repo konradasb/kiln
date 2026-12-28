@@ -13,7 +13,7 @@ use kiln_virtio::{Buffers, Chain, QueueError};
 
 use crate::activity::DiskOperation;
 use crate::disk::SECTOR_SIZE;
-use crate::kernel_queues::DiskFile;
+use crate::disk_ring::DiskFile;
 use crate::ring::{Clearing, Operation, Submission};
 
 mod demand;

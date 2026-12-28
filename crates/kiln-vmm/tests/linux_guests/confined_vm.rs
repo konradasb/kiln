@@ -60,7 +60,7 @@ impl Drop for ConfinedVm {
 
 /// Runs tasks and processes the events of a VM.
 fn serve(mut vm: Vm, kind: ThreadKind, tasks: &Receiver<Task>) {
-    Confinement::new(kind).unwrap().apply().unwrap();
+    vm.confine(&Confinement::new(kind).unwrap()).unwrap();
     loop {
         match tasks.recv_timeout(Duration::from_millis(1)) {
             Ok(task) => task(&mut vm),

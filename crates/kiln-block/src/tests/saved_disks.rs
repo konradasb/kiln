@@ -136,6 +136,7 @@ fn a_snapshot_chain_continues_after_a_fork() {
         vec![Arc::new(Worker::start("test").unwrap())],
         child.unwrap(),
         IoMethod::IoUring,
+        rings(),
         RateLimits::default(),
     );
     let copy = child.unwrap().disk_copy(SnapshotBasis::LastSnapshot);

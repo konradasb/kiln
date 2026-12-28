@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "kiln"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dlmalloc",
  "kiln-api",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-acpi"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-cpu-caches",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-agent"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
  "kiln-file-copy",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-agent-protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "serde",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-api"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "httparse",
  "kiln-error-codes",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-balloon"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-event-loop",
  "kiln-memory",
@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-bench"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "kiln-unix-socket",
@@ -615,11 +615,13 @@ dependencies = [
 
 [[package]]
 name = "kiln-block"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "io-uring",
+ "kiln-confinement",
  "kiln-disk-protocol",
  "kiln-event-loop",
+ "kiln-fork",
  "kiln-image",
  "kiln-image-formats",
  "kiln-memory",
@@ -628,6 +630,7 @@ dependencies = [
  "kiln-rate-limit",
  "kiln-served-image",
  "kiln-units",
+ "kiln-unix-socket",
  "kiln-virtio",
  "libc",
  "log",
@@ -640,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-boot"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-compressed-kernel",
@@ -659,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-bus"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "thiserror",
@@ -667,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-command-line"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -709,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-compressed-kernel"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-units",
@@ -721,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-confinement"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "io-uring",
  "kiln-hypervisor",
@@ -738,14 +741,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-core-file"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "kiln-cpu"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-cpu-profile",
  "kiln-hypervisor",
@@ -755,14 +758,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-cpu-caches"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
 ]
 
 [[package]]
 name = "kiln-cpu-profile"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "schemars",
@@ -773,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-crash-report"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-error-codes",
@@ -783,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-debugger"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
  "proptest",
@@ -792,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-device-tree"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-cpu-caches",
@@ -805,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-devices"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-units",
@@ -815,14 +818,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-dhcp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "kiln-disk-protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-message-socket",
  "proptest",
@@ -833,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-efi"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-memory",
@@ -844,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-entropy"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-event-loop",
  "kiln-memory",
@@ -855,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-error-codes"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "thiserror",
@@ -863,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-event-loop"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-thread",
@@ -875,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-file-copy"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
  "kiln-units",
@@ -886,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-file-server"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-fork",
@@ -902,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-fork"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "libc",
  "log",
@@ -911,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-fuzz"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "arbitrary",
  "kiln-agent-protocol",
@@ -971,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-host-network"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-tap",
  "kiln-units",
@@ -982,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-hypervisor"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-debugger",
  "kiln-memory",
@@ -1000,7 +1003,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-identity"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-hypervisor",
@@ -1012,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-image"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
  "libc",
@@ -1022,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-image-formats"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
  "miniz_oxide",
@@ -1034,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-image-store"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-error-codes",
@@ -1052,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-interrupts"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-hypervisor",
@@ -1065,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-jailer"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
  "kiln-units",
@@ -1077,11 +1080,11 @@ dependencies = [
 
 [[package]]
 name = "kiln-lab-files"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "kiln-memory"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
  "libc",
@@ -1094,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-memory-hotplug"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-event-loop",
  "kiln-hypervisor",
@@ -1107,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-memory-protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-message-socket",
  "serde",
@@ -1116,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-message-socket"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-unix-socket",
  "rustix",
@@ -1127,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-metadata"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "httparse",
  "proptest",
@@ -1137,14 +1140,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-metrics"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
 ]
 
 [[package]]
 name = "kiln-migration"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
  "kiln-snapshot",
@@ -1155,7 +1158,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-net"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-dhcp",
  "kiln-event-loop",
@@ -1179,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-oci-image"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-units",
@@ -1196,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-overlay"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "rustix",
@@ -1206,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-packet-filter"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "proptest",
@@ -1216,7 +1219,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-paging"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-memory",
  "kiln-memory-protocol",
@@ -1231,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-passthrough"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-error-codes",
@@ -1252,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-pci"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-hypervisor",
@@ -1268,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-pmem"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-event-loop",
  "kiln-image",
@@ -1282,14 +1285,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-program-memory"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "kiln-rate-limit"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-units",
  "proptest",
@@ -1297,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-registry"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "httparse",
  "kiln-error-codes",
@@ -1314,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-sdk"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "httparse",
  "kiln-agent-protocol",
@@ -1344,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-served-image"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-disk-protocol",
@@ -1361,7 +1364,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-shared-directory"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-event-loop",
@@ -1379,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-snapshot"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-error-codes",
@@ -1391,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-spec"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-cpu-profile",
  "kiln-error-codes",
@@ -1407,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-tap"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
  "libc",
@@ -1419,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-test-guest"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "rustix",
  "thiserror",
@@ -1428,14 +1431,14 @@ dependencies = [
 
 [[package]]
 name = "kiln-thread"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "kiln-tls"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "rcgen",
  "rustix",
@@ -1445,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-tls-gateway"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-tls",
  "log",
@@ -1456,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-trace"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "proptest",
@@ -1467,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-trace-exporter"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "httparse",
  "kiln-confinement",
@@ -1484,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-units"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "proptest",
  "serde",
@@ -1494,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-unix-socket"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "rustix",
@@ -1503,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-user-network"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-net",
  "kiln-spec",
@@ -1513,7 +1516,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-vfio-files"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
  "kiln-units",
@@ -1522,7 +1525,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-vhost"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-memory",
  "kiln-virtio",
@@ -1533,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-vhost-user"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-event-loop",
@@ -1550,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-virtio"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-event-loop",
@@ -1570,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "kiln-vmm"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "io-uring",
  "kiln-acpi",
@@ -1637,9 +1640,10 @@ dependencies = [
 
 [[package]]
 name = "kiln-vsock"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
+ "kiln-confinement",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-metrics",
@@ -2475,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "clap",
  "serde",

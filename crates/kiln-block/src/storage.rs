@@ -2,14 +2,17 @@
 
 use std::io;
 use std::os::fd::BorrowedFd;
+use std::sync::Arc;
 
 use kiln_overlay::MAX_STEPS;
 use kiln_units::ByteSize;
 
 use crate::disk::Disk;
-use crate::kernel_queues::{DiskFile, SpareQueues, queues_for};
+use crate::disk_ring::DiskFile;
 use crate::memory_files::{self, Executor, is_in_memory};
 use crate::ring::Operation;
+use crate::ring_supply::RingSupply;
+use crate::spare_queues::SpareQueues;
 use crate::{DiskError, IoMethod, QUEUE_SIZE};
 
 /// The maximum size of a write that the worker executes itself. A larger write takes longer than the
@@ -28,6 +31,8 @@ pub(crate) struct Storage {
     pub(crate) disk: Disk,
     /// The method for requests to the kernel.
     pub(crate) method: IoMethod,
+    /// The source of rings for the successor of this disk.
+    pub(crate) rings: Arc<RingSupply>,
     /// The rings, while no driver uses the disk.
     pub(crate) spare_queues: SpareQueues,
     /// The number of requests in flight that the rings of one queue allow.
@@ -37,17 +42,29 @@ pub(crate) struct Storage {
 }
 
 impl Storage {
-    /// Creates the rings for a disk with `queue_count` queues, if `method` requires them.
-    pub(crate) fn new(disk: Disk, method: IoMethod, queue_count: usize) -> Result<Self, DiskError> {
+    /// Creates the rings for a disk with `queue_count` queues, if `method` requires them. If the
+    /// supply has no rings any more, the disk uses synchronous system calls.
+    pub(crate) fn new(
+        disk: Disk,
+        method: IoMethod,
+        rings: Arc<RingSupply>,
+        queue_count: usize,
+    ) -> Result<Self, DiskError> {
+        let method = if rings.has_rings() {
+            method
+        } else {
+            IoMethod::Synchronous
+        };
         // The guest can have as many requests in flight as its queue has entries. The task of any
         // queue can execute a commit, whose steps need additional slots.
         let queue_size = match disk.overlay() {
             Some(_) => QUEUE_SIZE.saturating_add(MAX_STEPS),
             None => QUEUE_SIZE,
         };
+        let files: Vec<_> = disk.served_files().collect();
         let queues = (0..queue_count).map(|_| match method {
             IoMethod::IoUring | IoMethod::SynchronousWrites => {
-                queues_for(disk.served_files(), queue_size).map(Some)
+                rings.create(&files, queue_size).map(Some)
             }
             IoMethod::Synchronous => Ok(None),
         });
@@ -57,9 +74,16 @@ impl Storage {
             are_in_memory: disk.served_files().map(is_in_memory).collect(),
             disk,
             method,
+            rings,
             spare_queues: SpareQueues::new(queues),
             queue_size,
         })
+    }
+
+    /// Creates the rings for a disk that replaces this one, with the same method and as many queues.
+    pub(crate) fn successor(&self, disk: Disk) -> Result<Self, DiskError> {
+        let queue_count = self.spare_queues.count();
+        Self::new(disk, self.method, Arc::clone(&self.rings), queue_count)
     }
 
     /// Returns a file of the disk.

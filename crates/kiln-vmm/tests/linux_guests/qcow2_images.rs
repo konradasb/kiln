@@ -144,7 +144,7 @@ fn linux_boots_from_a_qcow2_image_with_an_overlay() {
     let (of_child, of_parent) = (overlay("child"), overlay("parent"));
     let console = no_console();
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let child = Child {
             vsock: Some(vsock),
             overlays: vec![of_child],

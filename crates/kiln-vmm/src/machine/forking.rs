@@ -361,6 +361,8 @@ impl RestingMachine {
             panic_dump: None,
             devices: DeviceFiles {
                 disks: disks.collect::<Result<_, MachineError>>()?,
+                // The child uses the same server, whose socket it inherits.
+                rings: Arc::clone(&self.parts.io_devices.rings),
                 networks: Vec::new(),
                 shares: shares::for_each(
                     &self.parts.spec,

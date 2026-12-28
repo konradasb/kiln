@@ -62,7 +62,7 @@ impl Qcow2 {
 
     fn start(&self, disk: Disk) -> Guest {
         let worker = Arc::new(Worker::start("test").unwrap());
-        let block = Block::new(vec![worker], disk, self.0.1, RateLimits::default());
+        let block = Block::new(vec![worker], disk, self.0.1, rings(), RateLimits::default());
         Guest::start(block.unwrap(), FEATURE_FLUSH)
     }
 }

@@ -18,11 +18,17 @@ mod copy_guard;
 mod copying;
 mod disk;
 mod disk_error;
+#[expect(
+    unsafe_code,
+    reason = "no safe library creates a ring in another process"
+)]
+mod disk_ring;
 mod disk_writer;
 mod fetching;
 mod formatted_image;
 mod formatted_reads;
 mod io_method;
+#[expect(unsafe_code, reason = "shares memory with the kernel")]
 mod kernel_queues;
 mod layer_files;
 mod memory_files;
@@ -32,9 +38,14 @@ mod overlay_file;
 mod request;
 #[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
 mod ring;
+#[expect(unsafe_code, reason = "forks the process")]
+mod ring_server;
+#[expect(unsafe_code, reason = "calls the kernel for a ring of another process")]
+mod ring_supply;
 mod saving;
 mod settling;
 mod slow_writes;
+mod spare_queues;
 mod storage;
 #[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
 mod system_calls;
@@ -73,6 +84,7 @@ use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
 use request::MAX_CLEARED_SECTORS;
+pub use ring_supply::RingSupply;
 pub use saving::{CopyError, DiskCopy, write_copies};
 pub use settling::Settler;
 use settling::settling;
@@ -187,12 +199,13 @@ impl Block {
     ///
     /// # Errors
     ///
-    /// Fails if `method` is `io_uring` and the kernel refuses a ring, or if this process has too many
+    /// Fails if `method` is `io_uring` and `rings` cannot create a ring, or if this process has too many
     /// open files.
     pub fn new(
         workers: Vec<Arc<Worker>>,
         disk: Disk,
         method: IoMethod,
+        rings: Arc<RingSupply>,
         limits: RateLimits,
     ) -> Result<Self, DiskError> {
         let queue_count = workers.len();
@@ -201,7 +214,7 @@ impl Block {
         Ok(Self {
             runner: SessionRunner::with_workers(workers),
             announced_sectors: AtomicU64::new(disk.sector_count()),
-            storage: Mutex::new(Arc::new(Storage::new(disk, method, queue_count)?)),
+            storage: Mutex::new(Arc::new(Storage::new(disk, method, rings, queue_count)?)),
             limits,
             queue_sizes: vec![QUEUE_SIZE; queue_count],
             counters: (0..queue_count).map(|_| Arc::default()).collect(),
@@ -289,7 +302,7 @@ impl Block {
             return Ok(FreezeOutcome::Unchanged);
         };
         // The freeze cannot be undone, so all other steps that can fail precede it.
-        let next = Arc::new(Storage::new(disk, current.method, self.counters.len())?);
+        let next = Arc::new(current.successor(disk)?);
         let settler = sender
             .map(|sender| overlay.freeze(sender))
             .transpose()?
@@ -308,7 +321,7 @@ impl Block {
     pub fn use_merged_layer(&self, count: usize, merged: File) -> Result<(), DiskError> {
         let current = self.storage();
         let (disk, layers) = current.disk.with_merged_layer(count, merged)?;
-        let next = Arc::new(Storage::new(disk, current.method, self.counters.len())?);
+        let next = Arc::new(current.successor(disk)?);
         // This is the last step that can fail.
         current.disk.hand_overlay_to(&next.disk, layers)?;
         *self.storage.lock().unwrap_or_else(PoisonError::into_inner) = next;

@@ -85,7 +85,7 @@ fn a_parent_and_its_children_use_the_network_at_the_same_time() {
     let (mut consoles, files): (Vec<_>, Vec<_>) = (0..CHILDREN).map(|_| Console::new()).unzip();
     let (end_reader, end_writer) = pipe().unwrap();
     let forking = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let children = files
             .into_iter()
             .zip(networks)
@@ -154,7 +154,7 @@ fn a_child_cannot_have_a_different_type_of_network() {
     let (end_reader, end_writer) = pipe().unwrap();
     let ends = [(); 3].map(|()| end_reader.try_clone().unwrap());
     let forking = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let [same_end, larger_end, unused_end] = ends;
         let without = |name, end| Child {
             metadata: None,

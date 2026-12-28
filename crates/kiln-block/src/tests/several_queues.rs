@@ -43,7 +43,7 @@ fn start(image: &Image, files: Files, (worker_count, method): Service) -> Guest 
                 .unwrap()
         }
     };
-    let block = Block::new(workers, disk, method, RateLimits::default()).unwrap();
+    let block = Block::new(workers, disk, method, rings(), RateLimits::default()).unwrap();
     let guest = Guest::start(block, FEATURE_FLUSH | FEATURE_SEVERAL_QUEUES);
     assert_eq!(guest.drivers.len(), QUEUES);
     guest

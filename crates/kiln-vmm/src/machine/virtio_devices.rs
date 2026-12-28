@@ -17,6 +17,7 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kiln_block::RingSupply;
 use kiln_entropy::Entropy;
 use kiln_host_network::HostRules;
 use kiln_spec::VmSpec;
@@ -119,7 +120,7 @@ pub(super) fn of_spec(
     events: &EventSender,
 ) -> Result<VirtioDevices, MachineError> {
     let limiters = SharedLimiters::of_spec(spec);
-    let mut assembly = DeviceAssembly::new(spec, board, events, workers, limiters);
+    let mut assembly = DeviceAssembly::new(spec, board, events, workers, limiters, files.rings);
     for (disk, file) in spec.disks.iter().zip(files.disks) {
         assembly.add_disk(disk, file)?;
     }
@@ -163,6 +164,7 @@ impl<'a> DeviceAssembly<'a> {
         events: &'a EventSender,
         workers: Workers,
         limiters: SharedLimiters,
+        rings: Arc<RingSupply>,
     ) -> Self {
         let metadata = spec.metadata.clone();
         Self {
@@ -171,10 +173,7 @@ impl<'a> DeviceAssembly<'a> {
             metadata: metadata.map(|metadata| Arc::new(Value::Object(metadata))),
             done: VirtioDevices {
                 devices: Vec::new(),
-                io_devices: IoDevices {
-                    limiters,
-                    ..IoDevices::default()
-                },
+                io_devices: IoDevices::new(limiters, rings),
                 memory_devices: MemoryDevices::default(),
                 workers,
                 host_rules: BTreeMap::new(),

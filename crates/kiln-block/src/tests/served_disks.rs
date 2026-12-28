@@ -90,7 +90,14 @@ fn start(disk: Disk, method: IoMethod, queue_count: usize) -> Guest {
     disk.start_fetching(Box::new(|error| unreachable!("{error}")))
         .unwrap();
     let workers = (0..queue_count).map(|_| Arc::new(Worker::start("test").unwrap()));
-    let block = Block::new(workers.collect(), disk, method, RateLimits::default()).unwrap();
+    let block = Block::new(
+        workers.collect(),
+        disk,
+        method,
+        rings(),
+        RateLimits::default(),
+    )
+    .unwrap();
     Guest::start(block, FEATURE_FLUSH | FEATURE_SEVERAL_QUEUES)
 }
 
@@ -183,7 +190,14 @@ fn a_late_read_can_stop_the_vm() {
     disk.start_fetching(Box::new(move |error| sender.send(error).unwrap()))
         .unwrap();
     let workers = vec![Arc::new(Worker::start("test").unwrap())];
-    let block = Block::new(workers, disk, IoMethod::IoUring, RateLimits::default()).unwrap();
+    let block = Block::new(
+        workers,
+        disk,
+        IoMethod::IoUring,
+        rings(),
+        RateLimits::default(),
+    )
+    .unwrap();
     let mut guest = Guest::start(block, FEATURE_FLUSH);
     begin_read(&mut guest, 0, 0, 0, 512);
     let error = stops.recv_timeout(DEADLINE).unwrap().to_string();

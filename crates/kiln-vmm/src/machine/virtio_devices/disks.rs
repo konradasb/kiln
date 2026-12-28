@@ -1,5 +1,7 @@
 //! The disks.
 
+use std::sync::Arc;
+
 use kiln_block::{Block, Disk, DiskError, IoMethod, OverlayLocation};
 use kiln_spec::DiskSpec;
 
@@ -25,10 +27,11 @@ impl DeviceAssembly<'_> {
         });
         disk.start_fetching(stop_vm)
             .map_err(|source| error_of_disk(spec, source))?;
-        let io_method = IoMethod::of_disk(&disk);
+        let io_method = IoMethod::of_disk(&disk, &self.done.io_devices.rings);
         let queues = self.done.workers.of_disk(io_method, spec.queues)?;
         let limits = self.done.io_devices.limiters.of_disk(spec);
-        let block = Block::new(queues, disk, io_method, limits);
+        let rings = Arc::clone(&self.done.io_devices.rings);
+        let block = Block::new(queues, disk, io_method, rings, limits);
         let block = block.map_err(|source| error_of_disk(spec, source))?;
         let subject = DeviceSubject::Disk {
             id: spec.id.clone().unwrap_or_default(),

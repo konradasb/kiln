@@ -58,6 +58,11 @@ const DONE: u8 = 0;
 const FAILED: u8 = 1;
 const UNSUPPORTED: u8 = 2;
 
+/// Returns a source of rings for a disk of a test.
+fn rings() -> Arc<RingSupply> {
+    Arc::new(RingSupply::until_confinement())
+}
+
 /// An image file that is deleted at the end of the test, and the method for requests to it.
 struct Image(PathBuf, IoMethod);
 
@@ -93,7 +98,14 @@ impl Image {
 
     fn start_limited(&self, access: ImageAccess, features: u64, limits: RateLimits) -> Guest {
         let worker = Arc::new(Worker::start("test").unwrap());
-        let block = Block::new(vec![worker], self.open(access).unwrap(), self.1, limits).unwrap();
+        let block = Block::new(
+            vec![worker],
+            self.open(access).unwrap(),
+            self.1,
+            rings(),
+            limits,
+        )
+        .unwrap();
         Guest::start(block, features)
     }
 }

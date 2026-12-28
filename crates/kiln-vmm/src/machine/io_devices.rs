@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kiln_block::Block;
+use kiln_block::{Block, RingSupply};
 use kiln_net::Network;
 use kiln_packet_filter::{PacketFilter, ResolvedAddress};
 use kiln_pmem::Pmem;
@@ -13,7 +13,7 @@ use kiln_vsock::Vsock;
 use super::rate_limits::SharedLimiters;
 
 /// The I/O devices, for access from the host side.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct IoDevices {
     /// The disks, in the order of the spec.
     pub(crate) disks: Vec<Arc<Block>>,
@@ -27,9 +27,24 @@ pub(crate) struct IoDevices {
     pub(crate) pmem: Vec<Arc<Pmem>>,
     /// The rate limiters of the groups.
     pub(crate) limiters: SharedLimiters,
+    /// The source of the `io_uring` instances of the disks.
+    pub(crate) rings: Arc<RingSupply>,
 }
 
 impl IoDevices {
+    /// Returns a value without devices.
+    pub(super) fn new(limiters: SharedLimiters, rings: Arc<RingSupply>) -> Self {
+        Self {
+            disks: Vec::new(),
+            networks: Vec::new(),
+            shares: Vec::new(),
+            vsock: None,
+            pmem: Vec::new(),
+            limiters,
+            rings,
+        }
+    }
+
     /// Returns the addresses that each network card may reach because of the names that the guest
     /// has looked up. The list is empty if there are none.
     pub(super) fn resolved(&self) -> Vec<Vec<ResolvedAddress>> {

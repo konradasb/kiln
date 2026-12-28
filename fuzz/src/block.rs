@@ -4,7 +4,7 @@ use std::fs;
 use std::sync::Arc;
 
 use arbitrary::{Arbitrary, Unstructured};
-use kiln_block::{Block, Disk, IoMethod, WhenNew};
+use kiln_block::{Block, Disk, IoMethod, RingSupply, WhenNew};
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
@@ -176,7 +176,8 @@ pub fn block(data: &[u8]) {
     let worker = Arc::new(Worker::stepped().unwrap());
     // One worker serves all queues, so that the order of their operations is reproducible.
     let queues = vec![Arc::clone(&worker); if has_several_queues { 3 } else { 1 }];
-    let device = Block::new(queues, disk, method, RateLimits::default()).unwrap();
+    let rings = Arc::new(RingSupply::until_confinement());
+    let device = Block::new(queues, disk, method, rings, RateLimits::default()).unwrap();
     device_session::run(device, &worker, &mut (), disk_request, input);
 
     let content = fs::read(&image).unwrap();

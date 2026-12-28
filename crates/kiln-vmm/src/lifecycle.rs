@@ -27,6 +27,7 @@ use std::fmt::{self, Display, Formatter};
 use std::mem;
 use std::net::Ipv4Addr;
 
+use kiln_confinement::{Confinement, ConfinementError};
 use kiln_error_codes::ErrorCode;
 use kiln_memory::{GuestMemory, MemoryState};
 use kiln_spec::{OnStop, SavedClock, VmSpec};
@@ -316,6 +317,20 @@ impl Vm {
     #[must_use]
     pub fn spec(&self) -> &VmSpec {
         &self.spec
+    }
+
+    /// Confines the calling thread, which controls the VM. A confined thread cannot create an
+    /// `io_uring`. If the VM is forkable or has hotplug, another process creates those of new
+    /// disks, so the thread must be confined with this method.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel rejects the confinement.
+    pub fn confine(&self, confinement: &Confinement) -> Result<(), ConfinementError> {
+        match self.parts() {
+            Some(parts) => parts.io_devices().rings.confine(confinement),
+            None => confinement.apply(),
+        }
     }
 
     /// Replaces the spec. The machine has its own copy for snapshots and children, so both copies

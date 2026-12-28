@@ -164,6 +164,8 @@ func TestNoChildIsLeftIfNobodyWaitsForIt(t *testing.T) {
 	_, err := vmm.Run(h.ctx, spec)
 	h.check(err)
 	h.check(h.agent("web").Ready(h.ctx))
+	// The VM, and the server of its rings.
+	atStart := h.processes()
 
 	children := []kiln.Child{
 		{Name: "a", Socket: h.path("a.sock"), VsockSocket: h.path("a.vsock")},
@@ -197,7 +199,7 @@ func TestNoChildIsLeftIfNobodyWaitsForIt(t *testing.T) {
 		t.Error("no fork was cancelled")
 	}
 	t.Logf("%d forks were given up, and %d made", given, made)
-	for h.processes() > 1 {
+	for h.processes() > atStart {
 		if h.ctx.Err() != nil {
 			t.Fatalf("got %d processes", h.processes())
 		}

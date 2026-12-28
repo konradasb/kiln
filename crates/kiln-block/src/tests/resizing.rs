@@ -110,7 +110,14 @@ fn open_overlaid(image: &Image, sector_count: u64) -> Result<Disk, DiskError> {
 fn start_overlaid(image: &Image, sector_count: u64) -> Guest {
     let worker = Arc::new(Worker::start("test").unwrap());
     let disk = open_overlaid(image, sector_count).unwrap();
-    let block = Block::new(vec![worker], disk, IoMethod::IoUring, RateLimits::default()).unwrap();
+    let block = Block::new(
+        vec![worker],
+        disk,
+        IoMethod::IoUring,
+        rings(),
+        RateLimits::default(),
+    )
+    .unwrap();
     Guest::start(block, FEATURE_FLUSH)
 }
 
@@ -221,6 +228,7 @@ fn a_fork_after_a_resize_has_the_new_size() {
             vec![worker],
             child,
             IoMethod::IoUring,
+            rings(),
             RateLimits::default(),
         )
         .unwrap();
@@ -259,6 +267,7 @@ fn a_fork_after_a_resize_has_the_new_size() {
         vec![worker],
         disk.unwrap(),
         IoMethod::IoUring,
+        rings(),
         RateLimits::default(),
     )
     .unwrap();
@@ -292,7 +301,14 @@ fn a_driver_is_notified_of_a_size_that_changed_before_its_activation() {
     let image = Image::new();
     let worker = Arc::new(Worker::start("test").unwrap());
     let disk = image.open(ImageAccess::ReadWrite).unwrap();
-    let block = Block::new(vec![worker], disk, IoMethod::IoUring, RateLimits::default()).unwrap();
+    let block = Block::new(
+        vec![worker],
+        disk,
+        IoMethod::IoUring,
+        rings(),
+        RateLimits::default(),
+    )
+    .unwrap();
     // The driver reads the capacity before the activation.
     assert_eq!(capacity(&block), 256);
     block.resize(ByteSize::from_kib(256)).unwrap();

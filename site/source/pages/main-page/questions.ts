@@ -44,14 +44,13 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
     {
       id: "isolation",
       question: "What separates a guest from its host?",
-      answer: html`<p>The guest runs on the processor through KVM, so it shares both with the host. Around it is one process for each VM. Each kind of thread has a system call filter and Landlock rules, which no switch disables. <code>kiln jail</code> adds a user, a root directory and a network for this VM only, and removes all privileges. Without a jail, a guest that takes over the process can still reach other processes of the same user and, with some devices, Unix sockets. A bug in KVM or in the processor remains a risk that Kiln cannot remove.</p><p><a href="docs/threat-model/">Threat model</a>, <a href="docs/jail/">Jail</a></p>`,
+      answer: html`<p>The guest runs on the processor through KVM, so it shares both with the host. Around it is one process for each VM. Each kind of thread has a system call filter and Landlock rules, which no switch disables. <code>kiln jail</code> adds a user, a root directory and a network for this VM only, and removes all privileges. Without a jail, a guest that takes over the process can still connect to Unix sockets of the host, if the VM has certain devices. A bug in KVM or in the processor remains a risk that Kiln cannot remove.</p><p><a href="docs/threat-model/">Threat model</a>, <a href="docs/jail/">Jail</a></p>`,
       evidence: [
         ["docs/threat-model.md", "No switch disables these restrictions."],
         [
           "docs/threat-model.md",
           "The process can connect to every socket at a path that its user can access",
         ],
-        ["docs/threat-model.md", "**Other processes of the same user.**"],
         [
           "docs/threat-model.md",
           "A guest that escapes KVM is in the host kernel, and nothing described here stops it.",

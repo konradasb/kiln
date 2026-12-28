@@ -3,7 +3,8 @@
 //! The rules come from traces of the threads while Linux guests used every device. They
 //! deliberately omit every call that opens a file, starts a program or thread, makes memory
 //! executable, or creates an `io_uring`, whose requests bypass the filter. VMs that are forkable or
-//! support hotplug are an exception for threads and rings (decisions 0059 and 0135).
+//! support hotplug are an exception for threads (decisions 0059 and 0135). Another process creates
+//! their rings (decision 0214).
 
 mod program;
 mod requests;
@@ -14,7 +15,7 @@ use std::collections::btree_map::Entry;
 use libc::{c_int, c_long};
 use seccompiler::BpfProgram;
 
-use crate::{ConfinementError, HostSockets, ThreadKind};
+use crate::{ConfinementError, HostSockets, NewRings, ThreadKind};
 
 /// System calls of every thread, for memory, locks, open files and exit. This includes the crash
 /// handler, which reports the location of a crash and restores the default action of the signal. A
@@ -155,6 +156,16 @@ const CONTROL: &[c_long] = &[
     libc::SYS_unlink,
 ];
 
+/// Additional system calls of a ring server. It receives the files of a disk, and creates an
+/// `io_uring` that can access only these.
+const RING_SERVER: &[c_long] = &[
+    libc::SYS_io_uring_register,
+    libc::SYS_io_uring_setup,
+    libc::SYS_ppoll,
+    libc::SYS_recvmsg,
+    libc::SYS_sendto,
+];
+
 /// Additional system calls of a gateway. It accepts connections, opens a connection to the VM for
 /// each of them, and forwards data. Encryption requires random numbers.
 const GATEWAY: &[c_long] = &[
@@ -260,17 +271,17 @@ const IMAGE_DOWNLOADER: &[c_long] = &[
 ];
 
 /// Additional system calls for creating a device in a confined process. The creator starts the
-/// threads of the device, which apply their own, narrower rules, and creates the rings of a disk.
+/// threads of the device, which apply their own, narrower rules. It passes the files of a disk to
+/// the process that creates its rings.
 const NEW_DEVICE: &[c_long] = &[
     libc::SYS_epoll_create1,
     libc::SYS_fstatfs,
-    libc::SYS_io_uring_register,
-    libc::SYS_io_uring_setup,
     libc::SYS_landlock_create_ruleset,
     libc::SYS_landlock_restrict_self,
     // For the header of a new overlay.
     libc::SYS_pwrite64,
     libc::SYS_seccomp,
+    libc::SYS_sendmsg,
 ];
 
 /// Additional system calls of the control thread of a forkable VM:
@@ -287,7 +298,6 @@ const FORKED_MACHINE: &[c_long] = &[
     libc::SYS_fork,
     libc::SYS_fsync,
     libc::SYS_pipe2,
-    libc::SYS_sendmsg,
     libc::SYS_set_tid_address,
     libc::SYS_setsid,
     libc::SYS_signalfd4,
@@ -344,12 +354,17 @@ type Rules = BTreeMap<c_long, Vec<Condition>>;
 pub(crate) fn filter(
     kind: ThreadKind,
     host_sockets: HostSockets,
+    new_rings: NewRings,
 ) -> Result<BpfProgram, ConfinementError> {
     let mut rules = of(kind);
     if host_sockets == HostSockets::Allowed {
         allow_also(&mut rules, for_host_sockets());
     }
-    program::compile(&rules)
+    let trapped = match new_rings {
+        NewRings::Denied => None,
+        NewRings::Trapped => Some(libc::SYS_io_uring_setup),
+    };
+    program::compile(&rules, trapped)
 }
 
 /// Returns the rules for connecting to Unix sockets of the host.
@@ -376,6 +391,7 @@ fn of(kind: ThreadKind) -> Rules {
         ThreadKind::Worker | ThreadKind::DeviceClient => WORKER,
         ThreadKind::Loader => LOADER,
         ThreadKind::Pager => PAGER,
+        ThreadKind::RingServer => RING_SERVER,
         ThreadKind::Gateway => GATEWAY,
         ThreadKind::FileServer => FILE_SERVER,
         ThreadKind::TraceExporter => TRACE_EXPORTER,
@@ -471,8 +487,7 @@ fn of_device_client() -> Rules {
     let calls = DEVICE_CLIENT.iter().map(|call| (*call, Vec::new()));
     allow_also(&mut rules, calls.collect());
     // For a second connection, whose other end is passed.
-    let unix = one_of(Argument::First, &[libc::AF_UNIX.cast_unsigned()]);
-    rules.insert(libc::SYS_socketpair, unix);
+    rules.insert(libc::SYS_socketpair, vec![connected_pair()]);
     rules
 }
 
@@ -504,6 +519,8 @@ fn for_new_devices() -> Rules {
             libc::SYS_ioctl,
             one_of(Argument::Second, requests::HOST_DEVICE_SETUP),
         ),
+        // For the answer of the ring server. A forkable VM also connects to a forked file server.
+        (libc::SYS_socketpair, vec![connected_pair()]),
         // For checking the access mode of files that a client has passed.
         (
             libc::SYS_fcntl,
@@ -531,14 +548,19 @@ fn of_forking_control() -> Rules {
             libc::SYS_ioctl,
             one_of(Argument::Second, requests::KVM_NEW_MACHINE),
         ),
-        // For the connection to a forked file server.
-        (
-            libc::SYS_socketpair,
-            one_of(Argument::First, &[libc::AF_UNIX.cast_unsigned()]),
-        ),
     ];
     allow_also(&mut rules, new.into_iter().collect());
     rules
+}
+
+/// Returns the condition for a pair of connected Unix sockets. A pair of datagram sockets is
+/// forbidden, because each of them could also send messages to other sockets of the host.
+fn connected_pair() -> Condition {
+    let stream = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+    Condition::AreBoth(
+        (Argument::First, libc::AF_UNIX.cast_unsigned()),
+        (Argument::Second, stream.cast_unsigned()),
+    )
 }
 
 /// Extends `rules` to allow everything that `more` allows.

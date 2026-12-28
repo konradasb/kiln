@@ -88,6 +88,15 @@ const SET_TERMINAL_BEFORE: u32 = 0x5402;
 /// `FIONBIO`: sets the non-blocking mode of a file.
 const SET_NON_BLOCKING: u32 = 0x5421;
 
+/// `SECCOMP_IOCTL_NOTIF_RECV`: receives a trapped system call.
+const TRAP_RECEIVE: u32 = 0xc050_2100;
+
+/// `SECCOMP_IOCTL_NOTIF_SEND`: answers a trapped system call.
+const TRAP_ANSWER: u32 = 0xc018_2101;
+
+/// `SECCOMP_IOCTL_NOTIF_ADDFD`: gives a file to the thread of a trapped system call.
+const TRAP_ADD_FILE: u32 = 0x4018_2103;
+
 /// Returns the requests of a kind of thread.
 pub(super) fn of(kind: ThreadKind) -> Vec<u32> {
     match kind {
@@ -144,6 +153,7 @@ pub(super) fn of(kind: ThreadKind) -> Vec<u32> {
             USERFAULTFD_ZEROPAGE,
             USERFAULTFD_UNREGISTER,
         ],
+        ThreadKind::RingServer => vec![TRAP_RECEIVE, TRAP_ADD_FILE, TRAP_ANSWER],
         ThreadKind::Gateway | ThreadKind::ImageDownloader => vec![SET_NON_BLOCKING],
         ThreadKind::FileServer | ThreadKind::TraceExporter | ThreadKind::ImageConverter => {
             Vec::new()

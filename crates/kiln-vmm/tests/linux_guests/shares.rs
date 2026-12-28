@@ -331,7 +331,7 @@ fn forks_share_the_directory_and_keep_their_open_files() {
     let (end_reader, end_writer) = pipe().unwrap();
     let (mut consoles, files): (Vec<_>, Vec<_>) = (0..2).map(|_| Console::new()).unzip();
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let children = files.into_iter().zip(["one", "two"]);
         let children = children
             .map(|(files, name)| child(name, files, end_reader.try_clone().unwrap().into()));

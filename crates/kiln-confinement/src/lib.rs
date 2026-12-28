@@ -12,7 +12,7 @@
 //!
 //! The C library issues some of the system calls. The rules therefore match one C library, musl,
 //! which is linked into every Kiln binary.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg(target_os = "linux")]
 
 // Fuzz targets are an exception, because libFuzzer requires glibc. They apply no filter.
@@ -24,8 +24,13 @@ compile_error!(
 
 mod paths;
 mod system_calls;
+#[expect(
+    unsafe_code,
+    reason = "no safe library passes system calls to another process"
+)]
+mod trapped_calls;
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +39,7 @@ use seccompiler::BpfProgram;
 use thiserror::Error;
 
 pub use paths::{FileAccess, PathRulesSupport, Removal, path_rules_support};
+pub use trapped_calls::{TrapListener, TrappedCall};
 
 use paths::{Connections, PathRules};
 
@@ -56,15 +62,18 @@ pub enum ThreadKind {
     Pager,
     /// Handles events of the VM, serves the API, and tears the VM down.
     Control,
-    /// The control thread of a VM with hotplug. It also creates the threads and rings of new
-    /// devices, from files that a client has opened. A new thread inherits the filter of its
-    /// creator, so this kind has the permissions of a worker too.
+    /// The control thread of a VM with hotplug. It also creates the threads of new devices, from
+    /// files that a client has opened. A new thread inherits the filter of its creator, so this kind
+    /// has the permissions of a worker too.
     HotplugControl,
     /// The control thread of a forkable VM. All threads of a forked process inherit the filter of
     /// the thread that called `fork`. This kind therefore has the permissions of every other thread
     /// of a VM, including [`Self::HotplugControl`], and those for creating a VM. It can neither open files nor start
     /// programs.
     ForkingControl,
+    /// The only thread of a process that creates the `io_uring` instances of a confined VM. It
+    /// restricts each of them to the files of one disk.
+    RingServer,
     /// Forwards data between remote clients and a VM, in a process without a guest.
     Gateway,
     /// The only thread of a process that serves a shared directory. It opens, changes and removes
@@ -91,6 +100,9 @@ pub enum ConfinementError {
     /// The kernel rejected the filter.
     #[error("the host does not support seccomp filters")]
     Filter(#[from] seccompiler::Error),
+    /// The kernel rejected a filter that passes system calls to another process.
+    #[error("the host cannot pass system calls to another process")]
+    Listener(#[source] io::Error),
     /// The kernel rejected the Landlock rules.
     #[error("the host rejected the Landlock rules")]
     PathRules(#[from] RulesetError),
@@ -122,9 +134,22 @@ pub(crate) enum HostSockets {
     Allowed,
 }
 
+/// Whether a thread can request an `io_uring`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NewRings {
+    /// The filter kills the process.
+    Denied,
+    /// The filter passes the system call to a [`TrapListener`].
+    Trapped,
+}
+
 /// The seccomp filter and the Landlock rules of a thread.
 #[derive(Debug)]
 pub struct Confinement {
+    /// The kind of the thread.
+    kind: ThreadKind,
+    /// Whether the thread can connect to Unix sockets of the host.
+    host_sockets: HostSockets,
     /// The BPF program that the kernel runs at each system call.
     filter: BpfProgram,
     /// The Landlock rules.
@@ -155,7 +180,9 @@ impl Confinement {
     /// Returns the rules for a kind of thread with or without connections to sockets of the host.
     fn with(kind: ThreadKind, host_sockets: HostSockets) -> Result<Self, ConfinementError> {
         Ok(Self {
-            filter: system_calls::filter(kind, host_sockets)?,
+            kind,
+            host_sockets,
+            filter: system_calls::filter(kind, host_sockets, NewRings::Denied)?,
             path_rules: PathRules::new(match kind {
                 ThreadKind::ImageDownloader => Connections::AnyPort,
                 _ => Connections::None,
@@ -218,5 +245,29 @@ impl Confinement {
             return Ok(());
         }
         Ok(seccompiler::apply_filter(&self.filter)?)
+    }
+
+    /// Like [`Self::apply`], but the filter passes each call of `io_uring_setup` to the returned
+    /// listener. The thread, its later threads and forked processes then wait for an answer.
+    /// Whoever has the listener can permit any arguments of the call, so the thread must not keep
+    /// it.
+    ///
+    /// Returns `None` if the thread already has a filter with a listener, for example that of a
+    /// container. The process is then killed if it calls `io_uring_setup`.
+    ///
+    /// # Errors
+    ///
+    /// Fails under the same conditions as [`Self::apply`].
+    pub fn apply_with_trapped_rings(&self) -> Result<Option<TrapListener>, ConfinementError> {
+        let filter = system_calls::filter(self.kind, self.host_sockets, NewRings::Trapped)?;
+        self.path_rules.apply()?;
+        match TrapListener::install(&filter) {
+            Ok(listener) => Ok(Some(listener)),
+            Err(error) if error.kind() == ErrorKind::ResourceBusy => {
+                seccompiler::apply_filter(&self.filter)?;
+                Ok(None)
+            }
+            Err(error) => Err(ConfinementError::Listener(error)),
+        }
     }
 }

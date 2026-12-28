@@ -101,15 +101,13 @@ can also reach:
   path that its user can access, such as that of a session bus, of a container engine or of the API
   of another VM. The program behind the socket can then start programs or open files for the
   attacker.
-- **The network, by UDP**, if the VM has `lifecycle.forkable` or `lifecycle.hotplug`. Such a process
-  can create an `io_uring`, whose operations no system call filter sees, and Landlock restricts only
-  TCP.
-- **Files, on hosts without Landlock**, if the VM has `lifecycle.forkable`, `lifecycle.hotplug` or a
-  shared directory. The process, or the file server of the directory, can then open all files that
-  its user can access. `kiln doctor` reports whether the host has Landlock.
+- **The directories of the VM's own sockets.** The process can remove files from them and from their
+  subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
+  host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
+  reports whether the host has Landlock.
 
-A [jail](jail.md) with a separate user for each VM limits all three. The process can then reach only
-the sockets and files in its root directory, and its own network namespace.
+A [jail](jail.md) with a separate user for each VM limits both. The process can then reach only the
+sockets and files in its root directory, and its own network namespace.
 
 ## A family of forks is one tenant
 
@@ -276,7 +274,7 @@ handled by a separate process for each directory
 ([0099](decisions/0099-shared-host-directories.md)):
 
 - **The process can access only that directory.** Landlock enforces this, and `chroot` too if Kiln
-  runs as root. Without both, only the user and the jail limit the process. The process has no
+  runs as root. If the host supports neither, Kiln refuses the VM. The process has no
   access to guest memory, the VM's disks or the network, and a system call filter of its own.
 - **The VM process receives only the regular files that the guest has opened**, with the same access
   mode, and transfers their content itself. It cannot open files

@@ -12,19 +12,20 @@
 use std::collections::VecDeque;
 use std::io;
 use std::mem;
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Instant;
 
 use io_uring::types::FsyncFlags;
-use io_uring::{IoUring, opcode, squeue};
+use io_uring::{opcode, squeue};
 use kiln_memory::{GuestMemory, IoBuffers, MemoryError};
 use kiln_overlay::MapPage;
 use kiln_units::ByteSize;
 use kiln_virtio::{Buffers, QueueError};
 use zerocopy::IntoBytes;
 
-use crate::kernel_queues::DiskFile;
+use crate::disk_ring::DiskFile;
+use crate::kernel_queues::KernelQueues;
 use crate::memory_files::Executor;
 use crate::slow_writes::SlowWrites;
 use crate::storage::Storage;
@@ -132,7 +133,7 @@ pub(crate) struct Ring<Request> {
     /// The disk.
     storage: Arc<Storage>,
     /// The queues shared with the kernel, unless the worker executes all requests.
-    queues: Option<IoUring>,
+    queues: Option<KernelQueues>,
     /// The requests that the worker executes itself.
     own: VecDeque<OwnRequest>,
     /// The large reads that neither the kernel nor the worker has begun.
@@ -220,7 +221,7 @@ impl<Request: Submission> Ring<Request> {
 
     /// Returns the queues, or `None` if a request is in flight. The next driver would otherwise
     /// reuse buffers that the kernel still accesses.
-    pub(crate) fn into_queues(self) -> Option<IoUring> {
+    pub(crate) fn into_queues(self) -> Option<KernelQueues> {
         let is_idle = self.is_idle();
         self.queues.filter(|_| is_idle)
     }
@@ -228,11 +229,8 @@ impl<Request: Submission> Ring<Request> {
     /// Returns a descriptor that becomes readable when the kernel completes a request, if it
     /// receives any.
     pub(crate) fn completions(&self) -> io::Result<Option<OwnedFd>> {
-        let descriptor = self.queues.as_ref().map(|queues| {
-            // SAFETY: the descriptor belongs to `self.queues`, which stays open while `self` is
-            // borrowed.
-            unsafe { BorrowedFd::borrow_raw(queues.as_raw_fd()) }.try_clone_to_owned()
-        });
+        let queues = self.queues.as_ref();
+        let descriptor = queues.map(|queues| queues.as_fd().try_clone_to_owned());
         descriptor.transpose()
     }
 
@@ -243,14 +241,14 @@ impl<Request: Submission> Ring<Request> {
 
     /// Returns whether requests remain for the next turn: the kernel has not accepted them yet, or
     /// the worker has reached its limit.
-    pub(crate) fn has_unsubmitted(&mut self) -> bool {
+    pub(crate) fn has_unsubmitted(&self) -> bool {
         !self.own.is_empty() || !self.shared.is_empty() || self.has_new_entries()
     }
 
     /// Returns whether the kernel has not accepted all entries yet.
-    fn has_new_entries(&mut self) -> bool {
-        let queues = self.queues.as_mut();
-        queues.is_some_and(|queues| !queues.submission().is_empty())
+    fn has_new_entries(&self) -> bool {
+        let queues = self.queues.as_ref();
+        queues.is_some_and(KernelQueues::has_waiting)
     }
 
     /// Begins a turn of the worker, with a new limit for its own copies.
@@ -332,7 +330,7 @@ impl<Request: Submission> Ring<Request> {
     /// [`Ring::has_unsubmitted`] returns true.
     pub(crate) fn submit(&mut self) {
         if self.has_new_entries()
-            && let Some(Err(error)) = self.queues.as_ref().map(IoUring::submit)
+            && let Some(Err(error)) = self.queues.as_ref().map(KernelQueues::submit)
         {
             // The kernel has a temporary lack of memory, or a signal interrupted the call.
             log::debug!("the kernel does not accept requests: {error}");
@@ -358,16 +356,16 @@ impl<Request: Submission> Ring<Request> {
 
     /// Returns the slot and the result of a request that the kernel has completed.
     fn completed_by_kernel(&mut self) -> Option<(usize, io::Result<u32>)> {
-        let completion = self.queues.as_mut()?.completion().next()?;
-        let index = usize::try_from(completion.user_data()).ok()?;
+        let completion = self.queues.as_mut()?.next_completion()?;
+        let index = usize::try_from(completion.user_data).ok()?;
         let slot = self.requests.slots.get_mut(index)?;
         if mem::take(&mut slot.is_shared) {
             self.shared_in_kernel = self.shared_in_kernel.saturating_sub(1);
             self.share_with_kernel();
         }
         // A negative result is an error number.
-        let result = u32::try_from(completion.result()).map_err(|_| {
-            let number = completion.result().saturating_neg();
+        let result = u32::try_from(completion.result).map_err(|_| {
+            let number = completion.result.saturating_neg();
             io::Error::from_raw_os_error(number)
         });
         Some((index, result))
@@ -423,14 +421,14 @@ impl<Request> Drop for Requests<Request> {
 }
 
 /// Adds an entry to the submission queue. Returns false if there is no space, or no queue.
-fn pass_to_kernel(queues: Option<&mut IoUring>, entry: &SlotEntry) -> bool {
+fn pass_to_kernel(queues: Option<&mut KernelQueues>, entry: &SlotEntry) -> bool {
     // SAFETY: the entry contains the address of the vectors in the buffers of its slot, which
     // contain addresses in guest memory, or the address of the page in the slot. All of them stay
     // valid until the completion: the buffers and the page of a slot with a request never change, a
     // shared page is immutable, and `Requests` keeps them if it is dropped with a request in
     // flight. The guest expects changes of a device-writable buffer, and no reference to its memory
     // exists.
-    queues.is_some_and(|queues| unsafe { queues.submission().push(&entry.entry) }.is_ok())
+    queues.is_some_and(|queues| unsafe { queues.push(&entry.entry) })
 }
 
 /// Returns the submission queue entry of an operation. It contains the address of the page, or the

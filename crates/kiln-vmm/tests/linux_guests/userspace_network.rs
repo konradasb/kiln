@@ -199,7 +199,7 @@ fn each_child_has_its_own_network() {
     let (mut consoles, files): (Vec<_>, Vec<_>) = networks.iter().map(|_| Console::new()).unzip();
     let (end_reader, end_writer) = std::io::pipe().unwrap();
     let forking = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let children = files
             .into_iter()
             .zip(networks)

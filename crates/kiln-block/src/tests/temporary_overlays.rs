@@ -37,7 +37,14 @@ impl Drop for Directory {
 pub(super) fn start(disk: Disk, features: u64) -> Guest {
     let worker = Arc::new(Worker::start("test").unwrap());
     Guest::start(
-        Block::new(vec![worker], disk, IoMethod::IoUring, RateLimits::default()).unwrap(),
+        Block::new(
+            vec![worker],
+            disk,
+            IoMethod::IoUring,
+            rings(),
+            RateLimits::default(),
+        )
+        .unwrap(),
         features,
     )
 }

@@ -253,7 +253,7 @@ fn a_child_reads_the_image_of_its_parent() {
     };
     let console = no_console();
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let child = Child {
             vsock: Some(vsock),
             ..child("child", console, OwnedFd::from(end_reader))

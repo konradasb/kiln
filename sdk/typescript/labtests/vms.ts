@@ -530,6 +530,8 @@ test("an aborted fork leaves no child behind", async (t) => {
   spec.disks?.push(await lab.newDisk("data"));
   await vmm.run(spec);
   await lab.agent("web").waitUntilReady();
+  // The VM, and the server of its rings.
+  const atStart = processesOf(lab.directory).length;
   const sockets = ["a.sock", "a.vsock", "b.sock", "b.vsock"].map((name) => lab.path(name));
   const client = new Client(vmm.socket, { command: COMMAND });
   let aborted = 0;
@@ -549,7 +551,7 @@ test("an aborted fork leaves no child behind", async (t) => {
   }
   assert(aborted > 0 && aborted < 60, `${aborted} of 60 were aborted`);
   const deadline = performance.now() + PATIENCE_MS;
-  while (processesOf(lab.directory).length > 1) {
+  while (processesOf(lab.directory).length > atStart) {
     assert(performance.now() < deadline, String(processesOf(lab.directory)));
     await sleep(10);
   }

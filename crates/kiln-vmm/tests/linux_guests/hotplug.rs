@@ -15,9 +15,10 @@ use kiln_vmm::{
     Action, Child, ChildNetwork, DeviceChange, DeviceKind, DiskFiles, HotplugError, OverlayFiles,
     PlugChange, Tap, Vm, VmState,
 };
+use rustix::process::getpid;
 
 use crate::confined_vm::{ConfinedVm, PATIENCE, wait_for};
-use crate::forks::{Console, child, confine, end};
+use crate::forks::{Console, child, confine, end, uses};
 use crate::machine::spec_with_root;
 use crate::network_namespace::enter_with_tap;
 use crate::own_process::has_run_alone;
@@ -371,7 +372,7 @@ fn a_child_can_release_the_devices_of_its_parent() {
     let (end_reader, end_writer) = pipe().unwrap();
     let file = File::open(&disk).unwrap();
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let spec = DiskSpec {
             id: Some("extra".to_owned()),
             read_only: true,
@@ -407,6 +408,8 @@ fn a_child_can_release_the_devices_of_its_parent() {
     .unwrap();
     while of_child.after("DISK ") == "FIRST" {}
     assert_eq!(vm.spec().disks.len(), 2);
+    // Both disks have an io_uring instance, which a worker also has open.
+    assert_eq!(uses(getpid(), "io_uring").0, 4);
     let children = children.into_iter().map(Result::unwrap).collect();
     end(children, end_writer);
 }

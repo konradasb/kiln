@@ -39,3 +39,6 @@ parent's code, whose values belong to threads that do not exist in the child.
 it in use, was forked 12 times in a row. The median pause of the parent was 2.1 ms, the child's
 guest was running after 6.2 ms, and an idle child had 2.3 MiB of private memory. These figures are
 indicative only: a benchmark follows, and the memory usage can be reduced further.
+
+**Update of 28 December 2026: rings.** The control thread can no longer create an `io_uring`.
+Another process creates the rings of forkable VMs ([0214](0214-rings-from-another-process.md)).

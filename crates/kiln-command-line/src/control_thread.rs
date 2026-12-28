@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use kiln_api::Server;
 use kiln_confinement::{Confinement, ConfinementError, Removal, ThreadKind};
 use kiln_spec::{VmSpec, descriptor_in};
-use kiln_vmm::{Urgency, forget_children};
+use kiln_vmm::{Urgency, Vm, forget_children};
 use nix::sys::signal::Signal;
 use rustix::event::{PollFd, PollFlags};
 
@@ -41,17 +41,18 @@ pub(crate) struct OwnPaths {
 ///
 /// If the VM can be forked, the kernel reaps the processes of its children automatically from now
 /// on.
-pub(crate) fn confine_control_thread(own_paths: &OwnPaths, spec: &VmSpec) -> Result<(), Failure> {
-    if spec.lifecycle.forkable {
+pub(crate) fn confine_control_thread(own_paths: &OwnPaths, vm: &Vm) -> Result<(), Failure> {
+    if vm.spec().lifecycle.forkable {
         forget_children()
             .map_err(|error| host_failure("to change the handling of child processes", &error))?;
     }
-    confine(own_paths, spec).map_err(|error| host_failure("to confine a thread", &error.into()))
+    confine(own_paths, vm).map_err(|error| host_failure("to confine a thread", &error.into()))
 }
 
 /// Installs the rules. A rule applies to a whole directory, so the thread can also remove other
 /// files in it.
-fn confine(own_paths: &OwnPaths, spec: &VmSpec) -> Result<(), ConfinementError> {
+fn confine(own_paths: &OwnPaths, vm: &Vm) -> Result<(), ConfinementError> {
+    let spec = vm.spec();
     let vsock = spec.vsock.iter().flat_map(|vsock| &vsock.socket);
     // The caller removes the path of a socket that it has passed.
     let vsock = vsock.filter(|socket| descriptor_in(socket).is_none());
@@ -76,7 +77,7 @@ fn confine(own_paths: &OwnPaths, spec: &VmSpec) -> Result<(), ConfinementError> 
     if let Some(directory) = &own_paths.directory {
         confinement = confinement.allow_removal(Removal::Directories, parent(directory))?;
     }
-    confinement.apply()
+    vm.confine(&confinement)
 }
 
 /// Returns whether a child of a forked VM can need connections to Unix sockets of the host. Its

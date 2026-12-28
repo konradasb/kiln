@@ -23,7 +23,7 @@ impl Image {
         let worker = Arc::new(Worker::start("test").unwrap());
         let disk = self.open_overlaid(WhenNew::Create).unwrap();
         Guest::start(
-            Block::new(vec![worker], disk, self.1, RateLimits::default()).unwrap(),
+            Block::new(vec![worker], disk, self.1, rings(), RateLimits::default()).unwrap(),
             features,
         )
     }

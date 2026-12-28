@@ -82,7 +82,7 @@ fn a_disk_grows_and_shrinks_under_a_guest() {
     check_size(&socket, 32);
     // A thread with only the permissions that a resize requires.
     let mut vm = thread::spawn(move || {
-        confine();
+        confine(&vm);
         resize(&mut vm, 64);
         vm
     })
@@ -156,7 +156,7 @@ fn a_disk_with_an_overlay_can_be_larger_than_its_image() {
     check_size(&socket, 32);
     // A thread with only the permissions that a resize requires.
     let mut vm = thread::spawn(move || {
-        confine();
+        confine(&vm);
         resize(&mut vm, 64);
         vm
     })

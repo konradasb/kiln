@@ -19,7 +19,7 @@ use kiln_spec::{SavedClock, VmSpec};
 use super::architecture::{self, GuestProcessors, SavedClocks, StoppedClocks};
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
-use super::host_files::{DiskOrigin, HostFiles};
+use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::loader::{BootFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
@@ -121,11 +121,11 @@ impl RestingMachine {
         architecture::check_saved(&mut state.vcpus, &host)?;
         disks.list_in(&mut state.spec);
         let memory = memory.into();
-        let start_servers = || shares::start_servers(&state.spec, &passed);
-        let servers = if state.spec.shares.is_empty() {
-            Vec::new()
-        } else {
+        let start_servers = || Servers::start(&state.spec, &passed);
+        let servers = if Servers::are_needed_by(&state.spec) {
             memory.memory.exclude_from_forks(start_servers)??
+        } else {
+            start_servers()?
         };
         groundwork.drop_boot_threads();
         let start = Start::begin();

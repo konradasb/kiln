@@ -117,7 +117,7 @@ impl OneVm {
         if let Self::Present { vm, unconfined, .. } = self
             && let Some(own_paths) = unconfined
         {
-            confine_control_thread(own_paths, vm.spec())?;
+            confine_control_thread(own_paths, vm)?;
             *unconfined = None;
         }
         Ok(())

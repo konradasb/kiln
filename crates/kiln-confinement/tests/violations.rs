@@ -17,14 +17,14 @@ use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 use std::{env, process, thread};
 
-use io_uring::{IoUring, opcode, types};
+use io_uring::IoUring;
 use kiln_confinement::{Confinement, ThreadKind};
 
 /// The environment variable with the kind of thread and the action for a child process.
 const ACTION: &str = "KILN_CONFINEMENT_TEST_ACTION";
 
 /// The kinds of threads, by name.
-const KINDS: [(&str, ThreadKind); 12] = [
+const KINDS: [(&str, ThreadKind); 13] = [
     ("vcpu", ThreadKind::Vcpu),
     ("passthrough", ThreadKind::PassthroughVcpu),
     ("worker", ThreadKind::Worker),
@@ -34,6 +34,7 @@ const KINDS: [(&str, ThreadKind); 12] = [
     ("control", ThreadKind::Control),
     ("hotplug", ThreadKind::HotplugControl),
     ("forking", ThreadKind::ForkingControl),
+    ("ring-server", ThreadKind::RingServer),
     ("exporter", ThreadKind::TraceExporter),
     ("converter", ThreadKind::ImageConverter),
     ("downloader", ThreadKind::ImageDownloader),
@@ -72,16 +73,6 @@ fn the_action_of_another_process() {
         "start a program" => || drop(Command::new("/bin/true").status()),
         "start a thread" => || drop(thread::Builder::new().spawn(|| {})),
         "make a ring" => || drop(IoUring::new(8)),
-        "open a file with a ring" => || {
-            let path = c"/dev/null";
-            let entry = opcode::OpenAt::new(types::Fd(libc::AT_FDCWD), path.as_ptr()).build();
-            let mut ring = IoUring::new(8).unwrap();
-            // SAFETY: the path is a constant, and therefore valid when the kernel reads it.
-            unsafe { ring.submission().push(&entry) }.unwrap();
-            ring.submit_and_wait(1).unwrap();
-            let result = ring.completion().next().unwrap().result();
-            assert_eq!(result, -libc::EACCES);
-        },
         "use the network" => || drop(TcpListener::bind("127.0.0.1:0")),
         "remove a file" => || {
             let error = fs::remove_file(own_file(process::id())).unwrap_err();
@@ -183,15 +174,6 @@ fn a_download_uses_the_network_and_changes_no_files() {
     }
 }
 
-/// Requests in an `io_uring` bypass the filter, but not the Landlock rules.
-#[test]
-fn a_control_thread_that_can_make_rings_opens_no_file_with_one() {
-    for kind in ["hotplug", "forking"] {
-        let status = try_in_thread(kind, "open a file with a ring");
-        assert!(status.success(), "{kind}: {status}");
-    }
-}
-
 #[test]
 fn anything_else_ends_the_process() {
     let violations = [
@@ -210,13 +192,11 @@ fn anything_else_ends_the_process() {
                 continue;
             }
             let status = try_in_thread(kind, action);
-            // These threads create the threads and rings of a new device or a forked VM. A conversion
-            // and a download use several threads.
-            let is_allowed = match kind {
-                "hotplug" | "forking" => ["start a thread", "make a ring"].contains(&action),
-                "converter" | "downloader" => action == "start a thread",
-                _ => false,
-            };
+            // The control threads create the threads of a new device or a forked VM. A conversion and a
+            // download use several threads.
+            let has_threads = ["hotplug", "forking", "converter", "downloader"].contains(&kind);
+            let is_allowed = has_threads && action == "start a thread"
+                || kind == "ring-server" && action == "make a ring";
             if is_allowed {
                 assert!(status.success(), "{action}: {status}");
                 continue;
