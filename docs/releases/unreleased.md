@@ -158,6 +158,8 @@ the release page on GitHub shows this text.
 
 ## Fixes
 
+- `kiln run` and `kiln create` accept a VM with UEFI firmware. Previously, they required a kernel or
+  a container image, and `kiln run --firmware` failed with `KILN-E0206`.
 - TypeScript SDK: a request with both `signal` and the `timeoutMs` of the client could lose its time
   limit, and then wait without an end.
 - SIGTERM and Ctrl-] end `kiln console`, `kiln attach` and `kiln exec` even if the terminal or the

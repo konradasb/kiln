@@ -119,19 +119,22 @@ pub(crate) fn create_background_vm(
     }
 }
 
-/// Checks that a VM without a container image has a kernel. The user may have forgotten the image,
+/// Checks that a VM without a container image has a kernel or firmware. The user may have forgotten the image,
 /// or `--net` may have received it as its value.
 fn check_that_it_can_boot(spec: &VmSpec) -> Result<(), Failure> {
-    if spec.boot.kernel.is_some() {
+    if spec.boot.kernel.is_some() || spec.boot.firmware.is_some() {
         return Ok(());
     }
     let tap = spec.networks.iter().find_map(|card| card.tap.as_ref());
     Err(Failure {
         code: ErrorCode::MissingField,
-        detail: "the VM has neither a container image nor a kernel".to_owned(),
+        detail: "the VM has no container image, no kernel and no firmware".to_owned(),
         fix: Some(match tap {
             Some(tap) => format!("write `--net -- {tap}` if `{tap}` is a container image"),
-            None => "add a container image, or a kernel with `--kernel`".to_owned(),
+            None => {
+                "add a container image, a kernel with `--kernel`, or firmware with `--firmware`"
+                    .to_owned()
+            }
         }),
     })
 }
@@ -216,4 +219,23 @@ fn serve(claim: &Claim, vm: &Vm) -> Result<Server, Failure> {
     let server = Server::bind(&directory.api_socket(), version::of_this_process())?;
     directory.write_vm(&document(vm))?;
     Ok(server)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_vm_needs_a_kernel_or_firmware() {
+        let check = |boot| {
+            let spec = serde_json::from_value(json!({ "boot": boot })).unwrap();
+            check_that_it_can_boot(&spec)
+        };
+        check(json!({ "kernel": "vmlinux" })).unwrap();
+        check(json!({ "firmware": "CLOUDHV.fd" })).unwrap();
+        let failure = check(json!({})).unwrap_err();
+        assert!(failure.fix.unwrap().contains("`--firmware`"));
+    }
 }
