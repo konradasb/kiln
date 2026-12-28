@@ -576,6 +576,7 @@ there. `memory_protocol` lists the supported versions of the
 | `snapshot` | Snapshot, and restore in another process | |
 | `snapshot.incremental` | Snapshots containing only the changes since another snapshot | |
 | `snapshot.disks` | Snapshots containing the guest's writes to disks with an overlay | |
+| `snapshot.disk-server` | Restore with disks from a [disk server](snapshots.md#disks-from-a-server) (`snapshot.disk_server`), and disk servers for `layers` (`layer_server`) | |
 | `snapshot.stream` | Snapshots written to a pipe, a socket or a file as a stream, and restored from one | |
 | `dump` | [Crash dumps](crash-dumps.md), on request and on a panic of the guest (`lifecycle.panic_dump`) | |
 | `debugger` | [Debuggers](debugging.md) of the guest kernel, with the remote protocol of GDB | |

@@ -357,6 +357,14 @@ fn a_vm_has_exactly_one_source() {
             r#"{ "snapshot": { "path": "/s", "memory": { "source": "server", "socket": "m" } } }"#,
             "absolute",
         ),
+        (
+            r#"{ "snapshot": { "path": "/s", "disk_server": { "socket": "d" } } }"#,
+            "absolute",
+        ),
+        (
+            r#"{ "snapshot": { "path": "/s", "disk_server": { "socket": "/dev/fd/5" } } }"#,
+            "a connection for each layer",
+        ),
     ] {
         let (status, _, problem) = send(service, "POST", "/v1/vms", body);
         assert_eq!(status, 422, "{problem}");

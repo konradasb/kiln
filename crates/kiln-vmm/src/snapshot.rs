@@ -22,6 +22,7 @@ mod progress;
 mod recording;
 mod saved_directory;
 mod saved_vm;
+mod served_disks;
 mod stream_files;
 mod stream_restore;
 mod target;

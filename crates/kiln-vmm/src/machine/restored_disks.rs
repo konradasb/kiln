@@ -11,6 +11,12 @@ use kiln_spec::{DiskSpec, VmSpec};
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RestoredDisks(BTreeMap<String, Vec<PathBuf>>);
 
+impl FromIterator<(String, Vec<PathBuf>)> for RestoredDisks {
+    fn from_iter<T: IntoIterator<Item = (String, Vec<PathBuf>)>>(disks: T) -> Self {
+        Self(disks.into_iter().collect())
+    }
+}
+
 impl RestoredDisks {
     /// Adds a disk with its files, starting with the oldest snapshot.
     pub(crate) fn insert(&mut self, id: String, files: Vec<PathBuf>) {

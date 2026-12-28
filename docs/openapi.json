@@ -2744,6 +2744,17 @@
             "$ref": "#/components/schemas/SavedClock",
             "description": "The clocks of the guest when it first runs."
           },
+          "disk_server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayerServerSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The disk server that provides the files of the disks on demand while the guest runs. The\ndirectories of the snapshot and its parents then need not contain these files. The file of\nthe disk `root` in the snapshot `ID` is the image `ID/disk-root`. The images become `layers`\nin the spec of the VM, whose `layer_server` is this server."
+          },
           "memory": {
             "$ref": "#/components/schemas/SavedMemory",
             "description": "How to load the memory."

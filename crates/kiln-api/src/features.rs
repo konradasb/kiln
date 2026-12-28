@@ -129,6 +129,8 @@ features! {
     IncrementalSnapshot = "snapshot.incremental",
     /// Snapshots that include the writes to the disks.
     SnapshotDisks = "snapshot.disks",
+    /// Restore with disks from a disk server, and disk servers for `layers`.
+    SnapshotDiskServer = "snapshot.disk-server",
     /// Snapshot streams to and from a pipe or a socket.
     SnapshotStream = "snapshot.stream",
     /// Crash dumps for debuggers of the guest kernel.

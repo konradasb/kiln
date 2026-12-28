@@ -20,7 +20,7 @@ use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmOrigin, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
 use kiln_sdk::{Client, LaunchError};
-use kiln_spec::{PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
+use kiln_spec::{LayerServerSpec, PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
 
 use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
@@ -175,6 +175,7 @@ impl BackgroundVm {
         parents: Vec<PathBuf>,
         mut overrides: SpecOverrides,
         memory: SavedMemory,
+        disk_server: Option<LayerServerSpec>,
         clock: SavedClock,
     ) -> Result<Self, Failure> {
         // The VM process repeats this step. Here it determines the name, and reports errors before
@@ -196,10 +197,13 @@ impl BackgroundVm {
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
             let source = snapshot.into_path()?;
-            let request = CreateVm::from_snapshot(&source.path, overrides)
+            let mut request = CreateVm::from_snapshot(&source.path, overrides)
                 .with_parents(parents)
                 .with_memory(memory)
                 .with_clock(clock);
+            if let Some(server) = disk_server {
+                request = request.with_disk_server(server);
+            }
             if let Some(files) = &files {
                 files.write()?;
             }

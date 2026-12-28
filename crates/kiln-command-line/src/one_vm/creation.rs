@@ -78,7 +78,9 @@ pub(super) fn restored_vm(
     // VM to stay after its stop, to learn the reason.
     overrides.lifecycle.on_stop.get_or_insert(OnStop::Stay);
     let saved = SavedVm::open_passed(&request.path, &files).map_err(Failure::from)?;
-    let mut saved = saved.with_parents(request.parents.clone());
+    let mut saved = saved
+        .with_parents(request.parents.clone())
+        .with_disk_server(request.disk_server.clone());
     fit_overrides(reserved, saved.spec(), &mut overrides)?;
     let overridden = saved.override_spec(&overrides);
     overridden.map_err(|error| Problem::of_spec(&error, "/snapshot/overrides"))?;

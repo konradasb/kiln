@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
+use kiln_spec::{LayerServerSpec, PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,12 @@ pub struct SavedVm {
     /// How to load the memory.
     #[serde(default, skip_serializing_if = "is_default")]
     pub memory: SavedMemory,
+    /// The disk server that provides the files of the disks on demand while the guest runs. The
+    /// directories of the snapshot and its parents then need not contain these files. The file of
+    /// the disk `root` in the snapshot `ID` is the image `ID/disk-root`. The images become `layers`
+    /// in the spec of the VM, whose `layer_server` is this server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_server: Option<LayerServerSpec>,
     /// The clocks of the guest when it first runs.
     #[serde(default, skip_serializing_if = "is_default")]
     pub clock: SavedClock,
@@ -107,6 +113,7 @@ impl CreateVm {
                 parents: Vec::new(),
                 overrides: Box::new(overrides),
                 memory: SavedMemory::default(),
+                disk_server: None,
                 clock: SavedClock::default(),
             }),
             networks: BTreeMap::new(),
@@ -128,6 +135,16 @@ impl CreateVm {
     pub fn with_memory(mut self, memory: SavedMemory) -> Self {
         if let VmOrigin::Snapshot(saved) = &mut self.origin {
             saved.memory = memory;
+        }
+        self
+    }
+
+    /// Reads the disks of a restored VM from a disk server on demand, instead of the snapshot
+    /// directories.
+    #[must_use]
+    pub fn with_disk_server(mut self, server: LayerServerSpec) -> Self {
+        if let VmOrigin::Snapshot(saved) = &mut self.origin {
+            saved.disk_server = Some(server);
         }
         self
     }

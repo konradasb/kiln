@@ -73,6 +73,7 @@ mod saved_disks;
 mod scratch_file;
 mod served_disk_hotplug;
 mod served_disks;
+mod served_layers;
 mod several_queues;
 mod shares;
 mod snapshots;

@@ -516,6 +516,7 @@ fn require_absolute_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
         parents,
         overrides,
         memory,
+        disk_server,
         clock: _,
     } = saved;
     require_absolute(path, || "/snapshot/path".to_owned())?;
@@ -527,7 +528,14 @@ fn require_absolute_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
     paths.map_err(within("/snapshot/overrides"))?;
     let origin = memory.origin().map(drop);
     let checked = origin.and_then(|()| memory.require_absolute_paths());
-    checked.map_err(within("/snapshot/memory"))
+    checked.map_err(within("/snapshot/memory"))?;
+    let Some(server) = disk_server else {
+        return Ok(());
+    };
+    let checked = server
+        .check()
+        .and_then(|()| server.require_absolute_paths());
+    checked.map_err(within("/snapshot/disk_server"))
 }
 
 /// Returns the response to the creation of a device.

@@ -5,7 +5,9 @@ use std::num::NonZeroU32;
 use std::path::{self, Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kiln_spec::{MemoryLoad, MemorySource, SavedClock, SavedMemory};
+use kiln_spec::{
+    LayerServerSpec, MemoryLoad, MemorySource, OnDiskTimeout, SavedClock, SavedMemory,
+};
 
 use super::source::SnapshotSource;
 use crate::Error;
@@ -25,6 +27,7 @@ Examples:
   kiln snapshot restore --name web2 --net net0=tap7 --disk disk0=copy.img web.snapshot
   kiln snapshot restore --parent web-1 --parent web-2 web-3
   kiln snapshot restore --memory-server /run/memory.sock web.snapshot
+  kiln snapshot restore --disk-server /run/disks.sock web.snapshot
   kiln snapshot restore - < web.stream
 
 The command prints the name of the new VM. By default, the VM uses the host resources of the saved
@@ -38,9 +41,12 @@ An incremental snapshot requires all its ancestors up to a full snapshot. Name e
 in any order. `kiln snapshot inspect` prints the ID of a snapshot and of its parent.
 
 A snapshot can be restored any number of times. The VM reads memory and disks from the snapshot
-while it runs, so do not change the files. With --load eager, this applies only to the disks. With a
-memory server, which is a program that you provide, the directory needs only the file `state` and
-the files of the disks.
+while it runs, so do not change the files. With --load eager, this applies only to the disks.
+
+Memory and disks can also come from programs that you provide: a memory server and a disk server.
+With both, the directories need only the file `state`. The disk server receives the names
+`ID/disk-DISK`, where ID is the ID of a snapshot. The VM needs these files as long as it exists, and
+so do its later snapshots.
 
 A stream from `kiln snapshot create` can be restored directly, from standard input or a file. Kiln
 then reads the whole stream before the guest runs. This requires a full snapshot in which each disk
@@ -63,6 +69,16 @@ pub(super) struct Restore {
     /// [default: 60].
     #[arg(long, value_name = "SECONDS", requires = "memory_server")]
     memory_timeout: Option<NonZeroU32>,
+    /// Read the disks in the snapshot from the disk server at this Unix socket, on demand.
+    #[arg(long, value_name = "SOCKET")]
+    disk_server: Option<PathBuf>,
+    /// Time limit for each read from the disk server, in seconds [default: 60].
+    #[arg(long, value_name = "SECONDS", requires = "disk_server")]
+    disk_timeout: Option<NonZeroU32>,
+    /// Action if a read from the disk server exceeds the time limit: `fail` returns an I/O error to
+    /// the guest, and `stop` stops the VM [default: fail].
+    #[arg(long, value_enum, value_name = "ACTION", requires = "disk_server")]
+    on_disk_timeout: Option<OnTimeout>,
     /// Time of the guest's clocks and timers: `catch-up` advances them to the current time, and
     /// `continue` resumes them at the time of the snapshot.
     #[arg(long, value_enum, value_name = "TIME", default_value = "catch-up")]
@@ -89,6 +105,24 @@ impl From<Load> for MemoryLoad {
         match load {
             Load::Lazy => Self::Lazy,
             Load::Eager => Self::Eager,
+        }
+    }
+}
+
+/// The action if a read from the disk server exceeds the time limit.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum OnTimeout {
+    /// The read fails.
+    Fail,
+    /// The VM stops.
+    Stop,
+}
+
+impl From<OnTimeout> for OnDiskTimeout {
+    fn from(action: OnTimeout) -> Self {
+        match action {
+            OnTimeout::Fail => Self::Fail,
+            OnTimeout::Stop => Self::Stop,
         }
     }
 }
@@ -122,10 +156,20 @@ impl Restore {
             load,
             source: MemorySource::Server,
             socket: Some(absolute(socket)?),
-            timeout_ms: self
-                .memory_timeout
-                .map(|time| time.saturating_mul(MILLISECONDS)),
+            timeout_ms: self.memory_timeout.map(milliseconds),
         })
+    }
+
+    /// Returns the server for the disks, if there is one.
+    fn disk_server(&self) -> Result<Option<LayerServerSpec>, Error> {
+        let Some(socket) = &self.disk_server else {
+            return Ok(None);
+        };
+        Ok(Some(LayerServerSpec {
+            socket: absolute(socket)?,
+            timeout_ms: self.disk_timeout.map(milliseconds),
+            on_timeout: self.on_disk_timeout.map_or_default(OnDiskTimeout::from),
+        }))
     }
 
     /// Restores the VM, and prints its name.
@@ -137,6 +181,7 @@ impl Restore {
             parents.collect::<Result<_, _>>()?,
             self.overrides.overrides()?,
             self.memory()?,
+            self.disk_server()?,
             self.clock.into(),
         )?;
         if !self.paused {
@@ -145,6 +190,11 @@ impl Restore {
         writeln!(output, "{}", vm.directory().name())?;
         Ok(())
     }
+}
+
+/// Converts a number of seconds to milliseconds.
+fn milliseconds(seconds: NonZeroU32) -> NonZeroU32 {
+    seconds.saturating_mul(MILLISECONDS)
 }
 
 /// Returns an absolute path, because the VM process has another working directory.

@@ -39,6 +39,9 @@ impl SavedVm {
                 "a stream cannot be combined with a memory server",
             ));
         }
+        if self.disk_server.is_some() {
+            return Err(unsuitable("a stream cannot be combined with a disk server"));
+        }
         let layout = MemoryLayout::of_state(&self.state)?;
         if self.description.memory_bytes != layout.size().as_u64() {
             return Err(self.contradiction());

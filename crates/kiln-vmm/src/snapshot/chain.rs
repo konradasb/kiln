@@ -38,6 +38,8 @@ pub(super) struct Chain<'chain> {
 pub(super) struct DiskLayers {
     /// The paths of the files with data of the disk, starting with the oldest snapshot.
     pub(super) files: Vec<PathBuf>,
+    /// The IDs of the snapshots with these files, in the same order.
+    pub(super) snapshots: Vec<SnapshotId>,
     /// The part of the disk that the files contain together.
     pub(super) contents: DiskContents,
 }
@@ -187,7 +189,7 @@ impl<'chain> Chain<'chain> {
     ///
     /// Fails if a snapshot is missing, or does not contain the disk.
     pub(super) fn disk_layers(&self, id: &str) -> Result<DiskLayers, RestoreError> {
-        let mut files = Vec::new();
+        let (mut files, mut snapshots) = (Vec::new(), Vec::new());
         let mut found = DiskContents::Unchanged;
         self.walk(|member| {
             let contents = member.description.contents_of_disk(id);
@@ -198,6 +200,7 @@ impl<'chain> Chain<'chain> {
             })?;
             if contents != DiskContents::Unchanged {
                 files.push(member.directory.path_of(&SavedDisk::file_name(id)));
+                snapshots.push(member.description.id);
                 found = contents;
             }
             Ok(match contents {
@@ -206,8 +209,10 @@ impl<'chain> Chain<'chain> {
             })
         })?;
         files.reverse();
+        snapshots.reverse();
         Ok(DiskLayers {
             files,
+            snapshots,
             contents: found,
         })
     }

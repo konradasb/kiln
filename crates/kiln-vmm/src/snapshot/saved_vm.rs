@@ -10,14 +10,16 @@ use kiln_snapshot::{
     Description, PAGE_SIZE, STATE_FILE, SnapshotStream, WORKING_SET_FILE, WorkingSet, read_state,
 };
 use kiln_spec::{
-    DiskSpec, MemoryOrigin, SavedClock, SavedMemory, SpecError, SpecOverrides, VmSpec,
+    DiskSpec, LayerServerSpec, MemoryOrigin, SavedClock, SavedMemory, SpecError, SpecOverrides,
+    VmSpec,
 };
 
 use super::RestoreError;
-use super::chain::Chain;
+use super::chain::{Chain, DiskLayers};
 use super::saved_directory::{SavedDirectory, cannot_open, is_directory};
+use super::served_disks;
 use super::stream_files::StreamInput;
-use crate::machine::{MemoryLayout, RestoredDisks};
+use crate::machine::MemoryLayout;
 use crate::{MachineError, MachineState, PassedFiles, Provisions, RestoredMemory, Vm};
 
 /// A VM in a snapshot.
@@ -33,6 +35,8 @@ pub struct SavedVm {
     stream: Option<SnapshotStream<StreamInput>>,
     /// The directories of the possible ancestors.
     parents: Vec<PathBuf>,
+    /// The disk server that provides the files of the disks, if they are not in the directories.
+    pub(super) disk_server: Option<LayerServerSpec>,
 }
 
 impl SavedVm {
@@ -77,6 +81,7 @@ impl SavedVm {
             directory,
             stream,
             parents: Vec::new(),
+            disk_server: None,
         })
     }
 
@@ -98,6 +103,19 @@ impl SavedVm {
     #[must_use]
     pub fn with_parents(self, parents: Vec<PathBuf>) -> Self {
         Self { parents, ..self }
+    }
+
+    /// Reads the files of the disks from a disk server on demand, and not from the directories of
+    /// the snapshot and its ancestors. The file of the disk `root` in the snapshot `ID` is the
+    /// image `ID/disk-root`. The images become layers in the spec of the VM. The server also
+    /// replaces the previous one of the disks in the snapshot, for layers that the spec already
+    /// contains.
+    #[must_use]
+    pub fn with_disk_server(self, disk_server: Option<LayerServerSpec>) -> Self {
+        Self {
+            disk_server,
+            ..self
+        }
     }
 
     /// Returns the description of the snapshot.
@@ -154,6 +172,13 @@ impl SavedVm {
         let parents = parents.collect::<Result<Vec<_>, _>>()?;
         let chain = Chain::read(&self.directory, &self.description, &parents)?;
         let disks = self.disks(&chain)?;
+        let disks = match &self.disk_server {
+            Some(server) => served_disks::list_in(&mut self.state.spec, server, disks),
+            None => disks
+                .into_iter()
+                .map(|(id, layers)| (id, layers.files))
+                .collect(),
+        };
         let layout = MemoryLayout::of_state(&self.state)?;
         let snapshot = self.description.id;
         let working_set = self.working_set();
@@ -190,18 +215,17 @@ impl SavedVm {
             .ok()
     }
 
-    /// Returns the files of the disks in the snapshot.
-    fn disks(&self, chain: &Chain<'_>) -> Result<RestoredDisks, RestoreError> {
-        let mut disks = RestoredDisks::default();
-        for saved in &self.description.disks {
+    /// Returns the files of the disks in the snapshot, by the ID of the disk.
+    fn disks(&self, chain: &Chain<'_>) -> Result<Vec<(String, DiskLayers)>, RestoreError> {
+        let disks = self.description.disks.iter().map(|saved| {
             let mut known = self.state.spec.disks.iter();
             let disk = known.find(|disk| disk.id.as_ref() == Some(&saved.id));
             if !disk.is_some_and(DiskSpec::has_overlay) {
                 return Err(self.contradiction());
             }
-            disks.insert(saved.id.clone(), chain.disk_layers(&saved.id)?.files);
-        }
-        Ok(disks)
+            Ok((saved.id.clone(), chain.disk_layers(&saved.id)?))
+        });
+        disks.collect()
     }
 
     /// Returns the error for a state that does not match the description.
