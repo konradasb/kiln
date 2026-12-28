@@ -9,7 +9,7 @@
 //! | `names.json` | the names of the images |
 //! | `lock` | the locks |
 //! | `partial-*` | disks that are being written |
-//! | `vms/` | files of VMs, such as overlays, which the store does not use |
+//! | `vms/` | records and overlays of VMs, which the store does not use |
 //!
 //! Several commands can use the store at the same time, and each can be killed at any time. A disk
 //! gets its final name only when it is complete and durable, so every disk with such a name is
@@ -109,14 +109,21 @@ impl ImageStore {
         directory.map(Self::new).ok_or(StoreError::NoHome)
     }
 
+    /// Returns the name and the value of the environment variable that selects this store in
+    /// another process, whatever its working directory.
+    #[must_use]
+    pub fn environment(&self) -> (&'static str, &Path) {
+        (DIRECTORY_VARIABLE, &self.directory)
+    }
+
     /// Returns the store in a directory with an absolute path.
     #[must_use]
     pub fn new(directory: PathBuf) -> Self {
         Self { directory }
     }
 
-    /// Returns the directory for the files of VMs from images, such as their overlays. The store does
-    /// not create or change it.
+    /// Returns the directory for the files of VMs: their records, and the overlays of VMs from
+    /// images. The store does not create or change it.
     #[must_use]
     pub fn vm_directory(&self) -> PathBuf {
         self.directory.join(VM_DIRECTORY)
