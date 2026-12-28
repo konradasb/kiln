@@ -181,9 +181,13 @@ impl Parts {
         }
         self.io_devices.disks.extend(devices.io_devices.disks);
         self.io_devices.networks.extend(devices.io_devices.networks);
-        if self.changes.is_some() {
-            // The log of writes is active, and the host kernel does not report its own.
-            self.io_devices.suspend_vhost();
+        // The host kernel does not report its writes to an active log.
+        if self.changes.is_some()
+            && let Err(error) = self.io_devices.suspend_vhost()
+        {
+            log::warn!("the changes since the last snapshot are no longer known: {error}");
+            self.changes = None;
+            self.end_write_log();
         }
         self.host_rules.extend(devices.host_rules);
         self.addresses.extend(devices.addresses);

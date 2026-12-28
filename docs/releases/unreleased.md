@@ -148,6 +148,10 @@ the release page on GitHub shows this text.
   started again, and its overlays could lack writes that the guest had not flushed.
 - A restored VM could not be started again if Kiln noticed the loss of its snapshot or memory server
   while it added or removed a device.
+- A PCI device that was attached while the guest returned a memory block could keep access to this
+  memory of the host after the removal of the block.
+- If the host kernel refuses to stop serving a network card with vhost-net, a snapshot or a fork
+  fails with `KILN-E0903`. Previously, it could lack data that the card received at the same time.
 - On x86_64, a restored VM could hang at its next boot if it was stopped while its first vCPU waited
   for memory that had not been loaded yet.
 - If the host refused to remove a memory block of a guest with a passed-through PCI device, the

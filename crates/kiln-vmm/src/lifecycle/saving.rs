@@ -82,8 +82,8 @@ pub(super) enum Restless {
     Saving,
     /// A debugger is attached to the VM.
     Debugged,
-    /// The machine is unchanged, because a device has not completed its requests in time, or
-    /// because the VM may run on the destination of its migration.
+    /// The machine is unchanged, because a device has not come to rest, or because the VM may run
+    /// on the destination of its migration.
     Unchanged(MachineError),
     /// The machine has failed, and the VM has stopped.
     Ended,
@@ -537,7 +537,10 @@ impl Vm {
         };
         match machine.rest() {
             Ok(machine) => Ok((machine, afterwards)),
-            Err((machine, error @ MachineError::DeviceStuck { .. })) => {
+            Err((
+                machine,
+                error @ (MachineError::DeviceStuck { .. } | MachineError::VhostNotStopped(_)),
+            )) => {
                 self.phase = Phase::Paused(machine);
                 self.go_on(afterwards);
                 Err(Restless::Unchanged(error))

@@ -91,7 +91,7 @@ impl MachineError {
             Self::GuestShutDown { .. } => ErrorCode::GuestShutDown,
             Self::GuestPanicked => ErrorCode::GuestPanicked,
             Self::NotHotpluggable => ErrorCode::NotHotpluggable,
-            Self::DeviceStuck { .. } => ErrorCode::DeviceStuck,
+            Self::DeviceStuck { .. } | Self::VhostNotStopped(_) => ErrorCode::DeviceStuck,
             Self::Vcpus(_)
             | Self::Transport(_)
             | Self::Identity(_)

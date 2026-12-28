@@ -214,9 +214,27 @@ impl Network {
     /// Stops the service of the host kernel, so that every later write to guest memory is recorded
     /// ([`GuestMemory::track_written_pages`](kiln_memory::GuestMemory::track_written_pages)). The
     /// kernel does not access the memory after this call, and Kiln continues to serve the driver.
-    pub fn suspend_vhost(&self) {
-        self.kernel.iter().for_each(|service| service.withdraw());
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses to stop. It may then still write to the memory, and the driver
+    /// has to reset the device.
+    pub fn suspend_vhost(&self) -> io::Result<()> {
+        let results = self.kernel.iter().map(|service| service.withdraw());
+        // An error of one pair does not leave the others in the kernel.
+        let result = results.fold(Ok(()), Result::and);
         self.wake_for_vhost();
+        result
+    }
+
+    /// Ensures that the host kernel does not access the guest memory while the device is at rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel has kept queues after an error, and still does not return them.
+    pub fn release_vhost(&self) -> io::Result<()> {
+        let results = self.kernel.iter().map(|service| service.release());
+        results.fold(Ok(()), Result::and)
     }
 
     /// Lets the host kernel continue after [`Self::suspend_vhost`].

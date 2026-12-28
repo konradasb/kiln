@@ -1369,6 +1369,10 @@ The most common cause is a disk whose storage does not respond, such as a file o
 network file system, or storage with much data to write when the guest requests a flush. Check
 `dmesg` for storage errors, and try again once the storage responds.
 
+If the message names vhost-net, the kernel of the host refused to stop serving a network card, and
+may still write to the memory of the guest. The card does not work until the guest reboots or resets
+it. If a reboot fails too, start the VM again in a new process.
+
 ## KILN-E0904
 
 **The guest agent does not respond**

@@ -10,6 +10,7 @@ use kiln_pmem::Pmem;
 use kiln_shared_directory::SharedDirectory;
 use kiln_vsock::Vsock;
 
+use super::MachineError;
 use super::rate_limits::SharedLimiters;
 
 /// The I/O devices, for access from the host side.
@@ -67,8 +68,28 @@ impl IoDevices {
     }
 
     /// Has Kiln serve all network cards itself, so that every write to guest memory is recorded.
-    pub(super) fn suspend_vhost(&self) {
-        self.networks.iter().for_each(|card| card.suspend_vhost());
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host kernel continues to serve a card. It then serves the others again too.
+    pub(super) fn suspend_vhost(&self) -> Result<(), MachineError> {
+        let results = self.networks.iter().map(|card| card.suspend_vhost());
+        let result = results.fold(Ok(()), Result::and);
+        result.map_err(|error| {
+            self.resume_vhost();
+            MachineError::VhostNotStopped(error)
+        })
+    }
+
+    /// Ensures that the host kernel does not access the guest memory while the devices are at rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel does not return the queues of a card.
+    pub(super) fn release_vhost(&self) -> Result<(), MachineError> {
+        let mut cards = self.networks.iter();
+        let released = cards.try_for_each(|card| card.release_vhost());
+        released.map_err(MachineError::VhostNotStopped)
     }
 
     /// Lets the host kernel serve the network cards with vhost-net again.

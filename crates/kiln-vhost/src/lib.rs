@@ -211,6 +211,20 @@ impl VhostNet {
         VhostFile::open()?.connect()
     }
 
+    /// Returns a connection to a simulated driver that refuses all requests, for tests.
+    ///
+    /// # Errors
+    ///
+    /// Fails if this process has reached its limit of open files.
+    #[cfg(any(test, feature = "simulation"))]
+    pub fn refusing() -> io::Result<Self> {
+        Ok(Self {
+            // This device does not know the requests.
+            file: File::open("/dev/null")?,
+            memory: Mutex::new(None),
+        })
+    }
+
     /// Starts to serve a queue pair with a queue of a tap device, which must take part in the
     /// distribution of frames. `features` are those that the guest accepted. `errors` is signalled
     /// when the guest violates the virtio protocol.
@@ -365,11 +379,7 @@ mod tests {
 
     #[test]
     fn a_failed_start_reports_its_cause_and_who_has_the_queues() {
-        // This device refuses all requests for vhost-net.
-        let refusing = VhostNet {
-            file: File::open("/dev/null").unwrap(),
-            memory: Mutex::new(None),
-        };
+        let refusing = VhostNet::refusing().unwrap();
         let cause = || io::Error::other("the first error");
         let error = refusing.error_after(&[], cause());
         assert!(matches!(error, StartError::Refused(_)), "{error}");

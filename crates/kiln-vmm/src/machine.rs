@@ -209,6 +209,8 @@ impl PausedMachine {
     /// machine is dropped in these cases.
     pub(crate) fn restart(mut self) -> Result<Self, MachineError> {
         self.parts.reset()?;
+        // The kernel must not write to the memory of the next guest.
+        self.parts.io_devices.release_vhost()?;
         self.parts.boot(self.vcpus)
     }
 
@@ -224,6 +226,8 @@ impl PausedMachine {
         }
         self.parts.reset()?;
         self.parts.write_disks()?;
+        // Otherwise the kernel could write to the memory of the next guest.
+        self.parts.io_devices.release_vhost()?;
         self.parts.loader.clear_memory();
         Ok(StoppedMachine {
             vcpus: self.vcpus,

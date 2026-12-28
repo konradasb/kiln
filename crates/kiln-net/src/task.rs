@@ -137,7 +137,7 @@ impl NetworkTask {
         };
         let mut other_sources = Vec::new();
         if let Some(kernel) = &parts.kernel {
-            kernel.begin_session()?;
+            kernel.release()?;
             other_sources.push(sources.add(Arc::clone(kernel.errors()), KERNEL_ERROR)?);
         }
         let mut task = Self {

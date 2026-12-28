@@ -173,6 +173,9 @@ RARP broadcast frames with the MAC address of the guest to the tap device, withi
   once its own queue is full. The host counts these frames, not Kiln.
 - **The kernel refuses to serve a queue pair** with vhost-net. Kiln logs a warning, and serves the
   pair itself.
+- **The kernel refuses to return a queue pair** with vhost-net, and may still write to the guest
+  memory. The device sets `DEVICE_NEEDS_RESET`, and snapshots and forks of the VM fail with
+  KILN-E0903.
 - **The VM is paused while a frame waits for more chains.** The frame is lost and counted. TCP sends
   it again.
 - **passt exits or crashes.** The VM continues without a network until it is started again. A stall

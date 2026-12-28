@@ -10,7 +10,6 @@
 
 use std::sync::Arc;
 
-use kiln_hypervisor::HypervisorError;
 use kiln_memory::GuestMemory;
 use kiln_snapshot::SnapshotId;
 use kiln_spec::{SavedClock, VmSpec};
@@ -56,8 +55,9 @@ impl PausedMachine {
     ///
     /// # Errors
     ///
-    /// Fails if a device exceeds the time limit, if the boot files cannot be read, or if a thread
-    /// of a new machine cannot be started. The machine is unchanged in these cases.
+    /// Fails if a device exceeds the time limit, if the host kernel continues to serve a network
+    /// card, if the boot files cannot be read, or if a thread of a new machine cannot be started.
+    /// The machine is unchanged in these cases.
     pub fn rest(mut self) -> Result<RestingMachine, (Box<Self>, MachineError)> {
         // The boot files of a new guest may not be completely loaded.
         let loaded = self.prepare_to_run();
@@ -66,6 +66,10 @@ impl PausedMachine {
         let loaded = loaded.and_then(|()| Ok(self.vcpus.wait_until_started()?));
         match loaded.and_then(|()| self.parts.board.rest()) {
             Ok(devices) => {
+                if let Err(error) = self.parts.io_devices.release_vhost() {
+                    self.parts.board.wake(devices);
+                    return Err((Box::new(self), error));
+                }
                 self.parts.restore_disk_changes();
                 Ok(RestingMachine {
                     devices,
@@ -286,10 +290,7 @@ impl RestingMachine {
     }
 
     /// Tracks changes of the memory from now on. The snapshot must contain all current contents.
-    pub(super) fn count_changes_since(
-        &mut self,
-        snapshot: SnapshotId,
-    ) -> Result<(), HypervisorError> {
+    pub(super) fn count_changes_since(&mut self, snapshot: SnapshotId) -> Result<(), MachineError> {
         // The previous changes are no longer valid, even if this method fails.
         self.parts.changes = None;
         let changes = track_changes(snapshot, &self.parts.io_devices, &self.parts.board)?;
@@ -403,9 +404,9 @@ fn track_changes(
     snapshot: SnapshotId,
     io_devices: &IoDevices,
     board: &Board,
-) -> Result<MemoryChanges, HypervisorError> {
-    io_devices.suspend_vhost();
-    MemoryChanges::since(snapshot, &*board.vm, board.memory())
+) -> Result<MemoryChanges, MachineError> {
+    io_devices.suspend_vhost()?;
+    Ok(MemoryChanges::since(snapshot, &*board.vm, board.memory())?)
 }
 
 /// Checks that the parts of a saved state match its spec, and that the memory does.

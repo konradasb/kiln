@@ -170,7 +170,7 @@ fn the_kernel_stops_before_writes_are_recorded() {
     let mut connection = Connection::new();
     connection.wait_for_kernel();
     for round in 0..50 {
-        connection.guest.device.suspend_vhost();
+        connection.guest.device.suspend_vhost().unwrap();
         let is_recorded = connection.receive([round; 100]);
         assert!(is_recorded, "the kernel wrote after its stop");
         connection.send([round; 100]);

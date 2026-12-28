@@ -97,14 +97,15 @@ impl RestingMachine {
 }
 
 impl Parts {
-    /// Starts to log the writes of the guest and the devices.
+    /// Starts to log the writes of the guest and the devices. Fails if the host cannot log them, or
+    /// if the host kernel continues to write to the memory without a log.
     pub(super) fn start_write_log(&mut self) -> Result<(), MachineError> {
         if self.changes.is_some() {
             // The log is already active, for the next incremental snapshot.
             self.take_logged_pages()?;
             return Ok(());
         }
-        self.io_devices.suspend_vhost();
+        self.io_devices.suspend_vhost()?;
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         memory.track_written_pages();
         let _ = memory.take_written_pages();

@@ -12,6 +12,9 @@
 //! The kernel stops within the call that withdraws the permission. The task continues later at the
 //! positions that the kernel has reached, so nobody serves the queues in the meantime. This is
 //! safe, because the guest does not depend on the time of an answer.
+//!
+//! The kernel can refuse to stop. It may then still access the queues and the guest memory, so the
+//! task breaks the device off, and the control thread must not rely on the content of the memory.
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -138,12 +141,12 @@ impl KernelService {
     }
 
     /// Ensures that the kernel does not serve the queues of a previous session, which it kept after
-    /// an error.
+    /// an error. No task may serve the pair.
     ///
     /// # Errors
     ///
     /// Fails if the kernel still does not return them.
-    pub(crate) fn begin_session(&self) -> io::Result<()> {
+    pub(crate) fn release(&self) -> io::Result<()> {
         let mut state = self.lock();
         if matches!(state.server, Server::Kernel | Server::Nobody(Err(_))) {
             self.vhost.release()?;
@@ -155,15 +158,20 @@ impl KernelService {
     /// Stops the kernel, if it serves the pair. The task learns the positions from
     /// [`Self::take_back`].
     pub(crate) fn stop(&self) {
-        self.stop_kernel(&mut self.lock());
+        // The task also learns of an error there.
+        let _ = self.stop_kernel(&mut self.lock());
     }
 
     /// Withdraws the permission, and stops the kernel. After this call, the kernel does not access
     /// the guest memory.
-    pub(crate) fn withdraw(&self) {
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses to stop. It may then still access the guest memory.
+    pub(crate) fn withdraw(&self) -> io::Result<()> {
         let mut state = self.lock();
         state.permission = Permission::Withdrawn;
-        self.stop_kernel(&mut state);
+        self.stop_kernel(&mut state)
     }
 
     /// Permits the kernel service again. The task must then be woken up.
@@ -189,10 +197,15 @@ impl KernelService {
         }
     }
 
-    /// Stops the kernel, if it serves the pair.
-    fn stop_kernel(&self, state: &mut ServiceState) {
-        if matches!(state.server, Server::Kernel) {
+    /// Stops the kernel, if it serves the pair. Repeats an attempt that has failed.
+    fn stop_kernel(&self, state: &mut ServiceState) -> io::Result<()> {
+        if matches!(state.server, Server::Kernel | Server::Nobody(Err(_))) {
             state.server = Server::Nobody(self.vhost.stop());
+        }
+        match &state.server {
+            // The task needs the error too.
+            Server::Nobody(Err(error)) => Err(io::Error::new(error.kind(), error.to_string())),
+            _ => Ok(()),
         }
     }
 
@@ -200,5 +213,38 @@ impl KernelService {
     fn lock(&self) -> MutexGuard<'_, ServiceState> {
         // Every update is a single assignment, so the state is valid even after a panic.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns a service with a kernel that refuses all requests.
+    fn refusing(server: Server) -> KernelService {
+        let service = KernelService::new(VhostNet::refusing().unwrap()).unwrap();
+        service.lock().server = server;
+        service
+    }
+
+    #[test]
+    fn everyone_learns_that_the_kernel_does_not_stop() {
+        let service = refusing(Server::Kernel);
+        service.withdraw().unwrap_err();
+        assert!(!service.is_permitted());
+        // The first caller does not hide the error from others.
+        service.withdraw().unwrap_err();
+        assert!(matches!(service.take_back(), Some(Err(_))));
+        assert!(service.take_back().is_none());
+        service.withdraw().unwrap_err();
+        service.release().unwrap_err();
+    }
+
+    #[test]
+    fn a_kernel_that_does_not_serve_the_pair_needs_no_stop() {
+        let service = refusing(Server::Task);
+        service.withdraw().unwrap();
+        service.release().unwrap();
+        assert!(service.take_back().is_none());
     }
 }

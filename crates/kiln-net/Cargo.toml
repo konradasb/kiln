@@ -33,6 +33,7 @@ zerocopy.workspace = true
 
 [dev-dependencies]
 kiln-tap = { workspace = true, features = ["socket"] }
+kiln-vhost = { workspace = true, features = ["simulation"] }
 kiln-virtio = { workspace = true, features = ["driver"] }
 proptest.workspace = true
 

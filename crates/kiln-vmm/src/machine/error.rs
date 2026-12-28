@@ -286,6 +286,10 @@ pub enum MachineError {
         /// The PCI slot of the device.
         slot: u8,
     },
+    /// The host kernel does not return the queues of a network card with vhost-net, and may still
+    /// access the guest memory.
+    #[error("vhost-net does not return the queues of a network card: {0}")]
+    VhostNotStopped(#[source] io::Error),
     /// A device cannot be connected to the guest.
     #[error(transparent)]
     Transport(#[from] TransportError),
