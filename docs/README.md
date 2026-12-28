@@ -48,7 +48,7 @@ root file system of the quick start.
 | [Remote access](remote-access.md) | The API over TCP, with mutual TLS |
 | [Versions and support](versions-and-support.md) | Supported releases, stable interfaces and deprecation |
 | [Release notes](releases) | The changes of each release |
-| [Roadmap](roadmap.md) | The planned releases, and features on request |
+| [Roadmap](roadmap.md) | The planned features, and features on request |
 | [Threat model](threat-model.md) | Actors, defences, residual risks, and the duties of the operator |
 | [Jail](jail.md) | A VM process without privileges, in its own root directory and control group |
 | [Verifying a release](verifying-releases.md) | Signatures and build provenance |
