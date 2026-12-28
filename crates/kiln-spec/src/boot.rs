@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{NetworkBackend, NetworkSpec, VmSpec};
+use crate::host_resources::{HostPath, HostUse};
+use crate::{NetworkBackend, NetworkSpec, VmSpec, paths};
 
 /// The default kernel command line. It selects the serial console, a reset method that Kiln
 /// supports, and a reboot after a kernel panic.
@@ -36,14 +37,17 @@ pub struct BootSpec {
     /// format `Image`, which can be compressed. On both, also a unified kernel image. Required
     /// without `firmware`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_FILE]))]
     pub kernel: Option<PathBuf>,
     /// UEFI firmware to start instead of a kernel: `CLOUDHV.fd` of EDK2, or
     /// `rust-hypervisor-firmware`. It starts the boot loader of the first bootable disk, which
     /// selects the kernel and its arguments. Only for x86-64.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_FILE]))]
     pub firmware: Option<PathBuf>,
     /// The initial RAM filesystem. It replaces the one in a unified kernel image.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_FILE]))]
     pub initramfs: Option<PathBuf>,
     /// The kernel command line. By default, Kiln generates it from the devices of the VM, and
     /// appends the one in a unified kernel image.
@@ -52,6 +56,17 @@ pub struct BootSpec {
     /// Arguments that are appended to the kernel command line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra_arguments: Option<String>,
+}
+
+impl BootSpec {
+    /// Returns all paths with the locations of their fields and the uses of the files.
+    pub(crate) fn host_paths_mut(&mut self) -> impl Iterator<Item = HostPath<'_>> {
+        HostUse::READ_FILE.of(paths::optional([
+            ("kernel", &mut self.kernel),
+            ("firmware", &mut self.firmware),
+            ("initramfs", &mut self.initramfs),
+        ]))
+    }
 }
 
 /// The contents of a unified kernel image that affect the kernel command line. Other kernel files

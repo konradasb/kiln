@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Step;
 use crate::validation::check_name;
-use crate::{SpecError, VmSpec};
+use crate::{HostUse, SpecError, VmSpec};
 
 /// The maximum length of a tag, which virtio-fs sets.
 const MAX_TAG_LENGTH: usize = 36;
@@ -22,6 +22,7 @@ pub struct ShareSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// The directory on the host. Forks and restored VMs share the same directory, not a copy.
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_DIRECTORY, HostUse::WRITE_DIRECTORY]))]
     pub path: PathBuf,
     /// Whether the guest can only read the files.
     #[serde(default)]

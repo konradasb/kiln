@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Problem, Step};
+use crate::host_resources::{HostPath, HostUse};
 use crate::paths::{self, PathField};
 use crate::reader::{UnknownFields, read_json, read_value};
 use crate::{
@@ -113,12 +114,14 @@ pub struct LifecycleSpec {
     /// panic, and always contains the dump of the last one. The dump contains all secrets in the
     /// memory of the guest.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::CREATE_FILE]))]
     pub panic_dump: Option<PathBuf>,
     /// The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files
     /// with the VM. They stay empty until the first panic, and later panics do not replace the
     /// snapshot. It contains the memory and all disks with an overlay, and can be restored like any
     /// other. It cannot be combined with `panic_dump`.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::CREATE_DIRECTORY]))]
     pub panic_snapshot: Option<PathBuf>,
     /// Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more
     /// system calls, which a compromised process could also use.
@@ -238,7 +241,12 @@ impl VmSpec {
     }
 
     /// Returns all paths with the locations of their fields.
-    pub(crate) fn paths_mut(&mut self) -> Vec<PathField<'_>> {
+    pub(crate) fn paths_mut(&mut self) -> impl Iterator<Item = PathField<'_>> {
+        self.host_paths_mut().map(|path| path.field)
+    }
+
+    /// Returns all paths with the locations of their fields and the uses of the files.
+    pub(crate) fn host_paths_mut(&mut self) -> impl Iterator<Item = HostPath<'_>> {
         // The complete pattern causes a compile error for each new field, so a new path cannot be
         // forgotten.
         let Self {
@@ -260,50 +268,64 @@ impl VmSpec {
             rate_limits: _,
             metadata: _,
         } = self;
-        let boot = [
-            ("kernel", &mut boot.kernel),
-            ("firmware", &mut boot.firmware),
-            ("initramfs", &mut boot.initramfs),
-        ];
-        let serial = paths::optional([("path", &mut serial.path)]);
-        let lifecycle = paths::optional([
-            ("panic_dump", &mut lifecycle.panic_dump),
-            ("panic_snapshot", &mut lifecycle.panic_snapshot),
-        ]);
-        let disks = disks.iter_mut().enumerate().flat_map(|(position, disk)| {
-            disk.paths_mut().map(move |(mut steps, path)| {
-                steps.insert(0, Step::Entry(position));
-                (steps, path)
-            })
-        });
+        let disks = disks.iter_mut().enumerate();
+        let disks =
+            disks.flat_map(|(position, disk)| paths::within_entry(position, disk.host_paths_mut()));
         let networks = networks.iter_mut().enumerate();
-        let networks = networks.filter_map(|(position, card)| {
-            let steps = vec![Step::Entry(position), Step::Field("socket".into())];
-            Some((steps, card.socket.as_mut()?))
+        let networks = networks.flat_map(|(position, card)| {
+            let socket = paths::optional([("socket", &mut card.socket)]);
+            paths::within_entry(position, HostUse::CONNECT.of(socket))
         });
-        let shares = shares.iter_mut().enumerate().map(|(position, share)| {
-            let steps = vec![Step::Entry(position), Step::Field("path".into())];
-            (steps, &mut share.path)
+        let shares = shares.iter_mut().enumerate();
+        let shares = shares.map(|(position, share)| {
+            let usage = if share.read_only {
+                HostUse::READ_DIRECTORY
+            } else {
+                HostUse::WRITE_DIRECTORY
+            };
+            let field = in_entry(position, "path", &mut share.path);
+            HostPath { field, usage }
         });
         let vhost_user = vhost_user.iter_mut().enumerate();
-        let vhost_user = vhost_user.map(|(position, device)| {
-            let steps = vec![Step::Entry(position), Step::Field("socket".into())];
-            (steps, &mut device.socket)
-        });
+        let vhost_user =
+            vhost_user.map(|(position, device)| in_entry(position, "socket", &mut device.socket));
         let pmem = pmem.iter_mut().enumerate().map(|(position, device)| {
-            let steps = vec![Step::Entry(position), Step::Field("path".into())];
-            (steps, &mut device.path)
+            let usage = if device.read_only {
+                HostUse::READ_FILE
+            } else {
+                HostUse::WRITE_FILE
+            };
+            let field = in_entry(position, "path", &mut device.path);
+            HostPath { field, usage }
         });
-        let vsock = vsock.iter_mut().flat_map(VsockSpec::paths_mut);
-        paths::within("boot", paths::optional(boot))
-            .chain(paths::within("serial", serial))
+        let vsock = vsock.iter_mut().flat_map(VsockSpec::host_paths_mut);
+        paths::within("boot", boot.host_paths_mut())
+            .chain(paths::within("serial", serial.host_paths_mut()))
             .chain(paths::within("disks", disks))
             .chain(paths::within("networks", networks))
             .chain(paths::within("shares", shares))
-            .chain(paths::within("vhost_user", vhost_user))
+            .chain(paths::within("vhost_user", HostUse::CONNECT.of(vhost_user)))
             .chain(paths::within("pmem", pmem))
             .chain(paths::within("vsock", vsock))
-            .chain(paths::within("lifecycle", lifecycle))
-            .collect()
+            .chain(paths::within("lifecycle", lifecycle.host_paths_mut()))
     }
+}
+
+impl LifecycleSpec {
+    /// Returns all paths with the locations of their fields and the uses of the files.
+    fn host_paths_mut(&mut self) -> impl Iterator<Item = HostPath<'_>> {
+        let dump = paths::optional([("panic_dump", &mut self.panic_dump)]);
+        let snapshot = paths::optional([("panic_snapshot", &mut self.panic_snapshot)]);
+        let dump = HostUse::CREATE_FILE.of(dump);
+        dump.chain(HostUse::CREATE_DIRECTORY.of(snapshot))
+    }
+}
+
+/// Returns the path in a field of a list entry.
+fn in_entry<'spec>(
+    position: usize,
+    name: &'static str,
+    path: &'spec mut PathBuf,
+) -> PathField<'spec> {
+    (vec![Step::Entry(position), Step::Field(name.into())], path)
 }

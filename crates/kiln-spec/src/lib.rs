@@ -20,6 +20,7 @@ mod disk_format;
 mod disk_server;
 mod error;
 mod host_device;
+mod host_resources;
 mod layer_server;
 mod memory;
 mod metadata;
@@ -49,6 +50,9 @@ pub use devices::{
 pub use disk_server::{DiskServerSpec, OnDiskTimeout};
 pub use error::SpecError;
 pub use host_device::HostDeviceSpec;
+pub use host_resources::{
+    HostAccess, HostResource, HostResourceKind, HostResources, HostUse, SpecPart,
+};
 pub use kiln_cpu_profile::{
     CpuArchitecture, CpuLevel, CpuProfile, CpuSignature, CpuVendor, MainId,
 };

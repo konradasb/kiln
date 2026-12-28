@@ -131,7 +131,9 @@ hostname = "web"                   # any document, for the guest to read: metada
 ```
 
 `kiln config schema` prints the [JSON Schema](vm.schema.json) of the spec, with a description of
-every field. There is no field for CPU affinity yet.
+every field. The key `x-kiln-host-resource` marks the fields that refer to resources of the host,
+such as files, sockets, tap devices and memory. Its value lists the possible kinds and accesses:
+`read`, `write` or `create`. There is no field for CPU affinity yet.
 
 ### Rules
 

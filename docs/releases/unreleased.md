@@ -180,6 +180,10 @@ the release page on GitHub shows this text.
   the SDKs, and `kiln snapshot restore --file`. The user of the VM process then needs no permission
   to read the snapshot. See [restores from open
   files](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#restores-from-open-files).
+- The [JSON Schema](https://github.com/konradasb/kiln/blob/main/docs/vm.schema.json) of the VM spec
+  marks the fields that refer to resources of the host with the key `x-kiln-host-resource`. In the
+  Rust SDK, `VmSpec::host_resources` returns the resources that a VM needs. See [the
+  spec](https://github.com/konradasb/kiln/blob/main/docs/INTERFACE.md#the-spec).
 
 ## Fixes
 

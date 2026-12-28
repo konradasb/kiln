@@ -83,6 +83,12 @@ the vsock device is an exception: the device announces a change to the guest.
 with the request. The process of the VM then needs no permission to open the file. The numbers are
 not valid after the request, so a restore must replace them.
 
+**Host resources.** `VmSpec::host_resources` returns what a VM needs from its host: vCPUs, memory,
+reserved huge pages, files, sockets, tap devices, ports and PCI devices. Each resource with a name
+has a kind and an access. The destination of a migration uses this list to detect a source that
+announces one VM and sends another. The JSON Schema marks the same fields with the key
+`x-kiln-host-resource`, and a test compares the two.
+
 ## How it fails
 
 - **Invalid syntax:** the error contains the line and the column.
@@ -117,6 +123,7 @@ contains an existing location.
 | [`src/overrides.rs`](src/overrides.rs), [`src/overrides/devices.rs`](src/overrides/devices.rs) | changes to the spec in a restore |
 | `src/saved_memory.rs`, `src/saved_clock.rs` | options of a restore |
 | [`src/descriptors.rs`](src/descriptors.rs), `src/paths.rs` | file descriptors and paths |
+| [`src/host_resources.rs`](src/host_resources.rs) | the resources of the host that a VM needs |
 | `src/schema.rs` | the JSON Schema |
 
 [The interface](../../docs/INTERFACE.md) documents all fields.
@@ -142,3 +149,4 @@ input to the parser.
   of paths
 - [0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md): files in passed
   directories
+- [0253](../../docs/decisions/0253-host-resources-of-a-spec.md): host resources of a spec

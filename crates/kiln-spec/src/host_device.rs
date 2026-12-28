@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Step;
-use crate::{SpecError, VmSpec, schema};
+use crate::{HostUse, SpecError, VmSpec, schema};
 
 /// The maximum number of host devices.
 const MAX_DEVICES: usize = 16;
@@ -21,6 +21,7 @@ pub struct HostDeviceSpec {
     pub id: Option<String>,
     /// The PCI address on the host, such as `0000:01:00.0`. `lspci -D` lists the addresses.
     #[schemars(schema_with = "schema::pci_address")]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::USE_PCI_DEVICE]))]
     pub address: PciAddress,
 }
 

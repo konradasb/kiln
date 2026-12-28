@@ -138,9 +138,10 @@ impl VmSpec {
                 ]
             })
             .next();
-        let paths = self.paths_mut().into_iter();
-        let mut cleared_paths = paths.filter(|(_, path)| path.as_os_str().is_empty());
-        let cleared = cleared_paths.next().map(|(steps, _)| steps);
+        let cleared_path = self
+            .paths_mut()
+            .find(|(_, path)| path.as_os_str().is_empty());
+        let cleared = cleared_path.map(|(steps, _)| steps);
         let Some(steps) = cleared.or(cleared_tap) else {
             return Ok(());
         };
@@ -170,8 +171,8 @@ impl SpecOverrides {
 }
 
 /// Returns the file descriptors in a list of paths and tap device names.
-fn named<'fields>(
-    paths: Vec<PathField<'_>>,
+fn named<'spec, 'fields>(
+    paths: impl IntoIterator<Item = PathField<'spec>>,
     taps: impl Iterator<Item = Option<&'fields String>>,
 ) -> BTreeSet<u32> {
     let paths = paths

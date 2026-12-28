@@ -25,11 +25,13 @@ const OTHER_ADDRESSES: ByteSize = ByteSize::from_gib(8);
 pub struct CpuSpec {
     /// The number of vCPUs. With a `max`, the number can be changed while the VM runs.
     #[schemars(range(min = 1, max = 255))]
+    #[schemars(extend("x-kiln-host-resource" = [{ "kind": "vcpu" }]))]
     pub count: u32,
     /// The maximum number of vCPUs while the VM runs. By default, the number is fixed. Each
     /// possible vCPU needs a thread and some memory of the host, even if the guest cannot use it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 255))]
+    #[schemars(extend("x-kiln-host-resource" = [{ "kind": "vcpu" }]))]
     pub max: Option<u32>,
     /// Whether the guest can use hardware performance counters. They make some boots slower.
     pub performance_counters: bool,

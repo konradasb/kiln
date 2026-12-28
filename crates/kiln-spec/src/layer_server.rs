@@ -15,13 +15,14 @@ use serde::{Deserialize, Serialize};
 use crate::disk_server::{MAX_IMAGE_NAME, timeout_of};
 use crate::error::Step;
 use crate::paths::{self, PathField};
-use crate::{DiskSpec, OnDiskTimeout, PassedPath, SpecError};
+use crate::{DiskSpec, HostUse, OnDiskTimeout, PassedPath, SpecError};
 
 /// A disk server that provides layers on demand.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerServerSpec {
     /// The path of the Unix socket of the disk server.
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::CONNECT]))]
     pub socket: PathBuf,
     /// How long a read of the guest waits for the server, in milliseconds. The same limit applies
     /// to the connection for each layer before the guest runs. The default is 60000.

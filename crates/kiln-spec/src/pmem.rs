@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Step;
-use crate::{RateLimitSpec, SpecError, VmSpec};
+use crate::{HostUse, RateLimitSpec, SpecError, VmSpec};
 
 /// The maximum number of pmem devices.
 const MAX_DEVICES: usize = 8;
@@ -21,6 +21,7 @@ pub struct PmemSpec {
     pub id: Option<String>,
     /// The path of the raw image or block device. If it is writable, its size must be a multiple of
     /// 2 MiB.
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_FILE, HostUse::WRITE_FILE]))]
     pub path: PathBuf,
     /// Whether the guest can only read. Any number of VMs can then use the same image, and share
     /// its pages in the memory of the host. A writable image belongs to one VM.

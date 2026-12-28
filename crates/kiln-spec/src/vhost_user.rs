@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::descriptors::PassedPath;
 use crate::error::Step;
-use crate::{SpecError, VmSpec, schema};
+use crate::{HostUse, SpecError, VmSpec, schema};
 
 /// The maximum number of queues.
 const MAX_QUEUES: u32 = 64;
@@ -29,6 +29,7 @@ pub struct VhostUserSpec {
     pub kind: VhostUserType,
     /// The path of the Unix socket on which the back end listens. The back end must be running
     /// before the VM is created or the device is added, and can be restarted while the VM runs.
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::CONNECT]))]
     pub socket: PathBuf,
     /// The number of queues, including those that are not for requests. The default is the minimum
     /// for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network`

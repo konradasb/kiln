@@ -6,7 +6,7 @@ use std::time::Duration;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{DiskSpec, PassedPath, SpecError};
+use crate::{DiskSpec, HostUse, PassedPath, SpecError};
 
 /// The default timeout of a read.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -20,6 +20,7 @@ pub(crate) const MAX_IMAGE_NAME: usize = 4096;
 pub struct DiskServerSpec {
     /// The name of the image. Only the server interprets it.
     #[schemars(length(min = 1, max = 4096))]
+    #[schemars(extend("x-kiln-host-resource" = [HostUse::READ_IMAGE]))]
     pub image: String,
     /// How long a read of the guest waits for the server, in milliseconds. The same limit applies
     /// to the first connection to the server. The default is 60000.

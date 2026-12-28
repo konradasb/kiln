@@ -23,12 +23,14 @@ pub struct MemorySpec {
     /// The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM
     /// runs, but not to less than the size at boot.
     #[schemars(schema_with = "schema::size")]
+    #[schemars(extend("x-kiln-host-resource" = [{ "kind": "memory" }]))]
     pub size: ByteSize,
     /// The maximum size while the VM runs. By default, the size is fixed. The difference from
     /// `size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger
     /// one, such as 8MiB for 4GiB. The guest needs a virtio-mem driver.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "schema::size")]
+    #[schemars(extend("x-kiln-host-resource" = [{ "kind": "memory" }]))]
     pub max: Option<ByteSize>,
     /// Whether to track changes to memory from the first snapshot or restore on, so that later
     /// snapshots can be incremental. Tracking makes the guest slower. The back ends of vhost-user
@@ -36,6 +38,7 @@ pub struct MemorySpec {
     pub track_changes: bool,
     /// The pages of the host that contain the memory.
     #[serde(skip_serializing_if = "is_default")]
+    #[schemars(extend("x-kiln-host-resource" = [{ "kind": "reserved-huge-pages" }]))]
     pub huge_pages: HugePages,
     /// Whether the host allocates all memory before the guest starts. By default, it allocates each
     /// page at the first use. A restore then reads all memory before the guest runs.

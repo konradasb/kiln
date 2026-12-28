@@ -9,15 +9,38 @@ use crate::error::Step;
 /// A path with the location of its field.
 pub(crate) type PathField<'document> = (Vec<Step>, &'document mut PathBuf);
 
-/// Prepends the name of the enclosing field to the locations of paths.
-pub(crate) fn within<'document>(
+/// The content of a field, with the location of the field.
+pub(crate) trait Located {
+    /// Returns the location, from the outermost to the innermost step.
+    fn steps_mut(&mut self) -> &mut Vec<Step>;
+}
+
+impl Located for PathField<'_> {
+    fn steps_mut(&mut self) -> &mut Vec<Step> {
+        &mut self.0
+    }
+}
+
+/// Prepends the name of the enclosing field to the locations of fields.
+pub(crate) fn within<F: Located>(
     name: impl Into<Cow<'static, str>>,
-    fields: impl Iterator<Item = PathField<'document>>,
-) -> impl Iterator<Item = PathField<'document>> {
+    fields: impl Iterator<Item = F>,
+) -> impl Iterator<Item = F> {
     let name = name.into();
-    fields.map(move |(mut steps, path)| {
-        steps.insert(0, Step::Field(name.clone()));
-        (steps, path)
+    fields.map(move |mut field| {
+        field.steps_mut().insert(0, Step::Field(name.clone()));
+        field
+    })
+}
+
+/// Prepends the position of the enclosing list entry to the locations of fields.
+pub(crate) fn within_entry<F: Located>(
+    position: usize,
+    fields: impl Iterator<Item = F>,
+) -> impl Iterator<Item = F> {
+    fields.map(move |mut field| {
+        field.steps_mut().insert(0, Step::Entry(position));
+        field
     })
 }
 

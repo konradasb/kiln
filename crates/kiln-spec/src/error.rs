@@ -91,13 +91,7 @@ impl SpecError {
     /// complete document.
     #[must_use]
     pub fn pointer(&self) -> String {
-        let steps = self.path.iter().rev();
-        steps
-            .map(|step| match step {
-                Step::Field(name) => format!("/{}", name.replace('~', "~0").replace('/', "~1")),
-                Step::Entry(position) => format!("/{position}"),
-            })
-            .collect()
+        pointer_to(self.path.iter().rev())
     }
 
     /// Returns a suggestion, unless the message already implies the fix.
@@ -182,6 +176,17 @@ impl de::Error for SpecError {
     fn duplicate_field(field: &'static str) -> Self {
         Self::invalid("duplicate field").within_field(field)
     }
+}
+
+/// Returns the JSON Pointer to a location, from the outermost to the innermost step.
+pub(crate) fn pointer_to<'steps>(steps: impl IntoIterator<Item = &'steps Step>) -> String {
+    let steps = steps.into_iter();
+    steps
+        .map(|step| match step {
+            Step::Field(name) => format!("/{}", name.replace('~', "~0").replace('/', "~1")),
+            Step::Entry(position) => format!("/{position}"),
+        })
+        .collect()
 }
 
 /// Returns the most similar known name, if one is sufficiently similar.

@@ -177,7 +177,12 @@
           "format": "uint32",
           "maximum": 255,
           "minimum": 1,
-          "type": "integer"
+          "type": "integer",
+          "x-kiln-host-resource": [
+            {
+              "kind": "vcpu"
+            }
+          ]
         },
         "hyper_v": {
           "default": false,
@@ -192,6 +197,11 @@
           "type": [
             "integer",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "kind": "vcpu"
+            }
           ]
         },
         "nested_virtualization": {
@@ -313,7 +323,13 @@
           "description": "The name of the image. Only the server interprets it.",
           "maxLength": 4096,
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "served-image"
+            }
+          ]
         },
         "on_timeout": {
           "$ref": "#/$defs/OnDiskTimeout",
@@ -371,18 +387,48 @@
           "items": {
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            },
+            {
+              "access": "read",
+              "kind": "served-image"
+            }
+          ]
         },
         "overlay": {
           "description": "The path of a file that receives all writes of the guest, while the disk remains unmodified.\nVMs with separate overlays can share a disk. A missing or empty file is a new overlay.",
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "file"
+            }
           ]
         },
         "path": {
           "description": "The path of the image or block device. With `server`, the path of the Unix socket of the\ndisk server.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            },
+            {
+              "access": "write",
+              "kind": "file"
+            },
+            {
+              "access": "write",
+              "kind": "socket"
+            }
+          ]
         },
         "queues": {
           "description": "The number of queues for requests. With several queues, the vCPUs of the guest send requests\nin parallel, and the threads of `io.workers` serve them. Linux uses at most one for each\nvCPU. All queues share the rate limits.",
@@ -419,7 +465,13 @@
           "items": {
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            }
+          ]
         },
         "server": {
           "anyOf": [
@@ -442,6 +494,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "directory"
+            }
           ]
         }
       },
@@ -457,7 +515,13 @@
         "address": {
           "description": "The PCI address on the host, such as `0000:01:00.0`. `lspci -D` lists the addresses.",
           "pattern": "^([0-9A-Fa-f]{4,8}:)?[0-9A-Fa-f]{2}:[01][0-9A-Fa-f]\\.[0-7]$",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "pci-device"
+            }
+          ]
         },
         "id": {
           "description": "The ID of the device. The default is `host0` for the first device.",
@@ -523,7 +587,13 @@
         },
         "socket": {
           "description": "The path of the Unix socket of the disk server.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "socket"
+            }
+          ]
         },
         "timeout_ms": {
           "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the connection for each layer before the guest runs. The default is 60000.",
@@ -591,6 +661,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "file"
+            }
           ]
         },
         "panic_snapshot": {
@@ -598,6 +674,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "directory"
+            }
           ]
         },
         "shutdown_timeout_ms": {
@@ -616,12 +698,22 @@
       "properties": {
         "huge_pages": {
           "$ref": "#/$defs/HugePages",
-          "description": "The pages of the host that contain the memory."
+          "description": "The pages of the host that contain the memory.",
+          "x-kiln-host-resource": [
+            {
+              "kind": "reserved-huge-pages"
+            }
+          ]
         },
         "max": {
           "description": "The maximum size while the VM runs. By default, the size is fixed. The difference from\n`size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger\none, such as 8MiB for 4GiB. The guest needs a virtio-mem driver.",
           "pattern": "^[0-9]+ ?([KMGT]i)?B$",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "kind": "memory"
+            }
+          ]
         },
         "prefault": {
           "description": "Whether the host allocates all memory before the guest starts. By default, it allocates each\npage at the first use. A restore then reads all memory before the guest runs.",
@@ -635,7 +727,12 @@
           "default": "512MiB",
           "description": "The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM\nruns, but not to less than the size at boot.",
           "pattern": "^[0-9]+ ?([KMGT]i)?B$",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "kind": "memory"
+            }
+          ]
         },
         "track_changes": {
           "default": false,
@@ -672,7 +769,13 @@
         "backend": {
           "$ref": "#/$defs/NetworkBackend",
           "default": "tap",
-          "description": "The host side of the card."
+          "description": "The host side of the card.",
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "network"
+            }
+          ]
         },
         "id": {
           "description": "The ID of the card. The default is `net0` for the first card.",
@@ -691,7 +794,13 @@
           "items": {
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "port"
+            }
+          ]
         },
         "queues": {
           "description": "The number of queue pairs, each with a queue for either direction. With several pairs, the\nvCPUs of the guest send and receive in parallel, and the threads of `io.workers` serve them.\nLinux uses at most one for each vCPU. Not available for the backend `user`, and a device of\nthe backend `tap` must have the flag `multi_queue`. All pairs share the rate limits.",
@@ -744,6 +853,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "socket"
+            }
           ]
         },
         "tap": {
@@ -751,12 +866,24 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "tap"
+            }
           ]
         },
         "vhost": {
           "default": false,
           "description": "Whether the host kernel serves the queues, with vhost-net. Round trips then take less time,\nand the guest sends faster over TCP, but transfers fewer small packets per second.\nRequires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for\nthe card, `metadata` or `memory.max`.",
-          "type": "boolean"
+          "type": "boolean",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "file"
+            }
+          ]
         }
       },
       "type": "object"
@@ -834,7 +961,17 @@
         },
         "path": {
           "description": "The path of the raw image or block device. If it is writable, its size must be a multiple of\n2 MiB.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            },
+            {
+              "access": "write",
+              "kind": "file"
+            }
+          ]
         },
         "rate_limit": {
           "anyOf": [
@@ -930,13 +1067,29 @@
         "output": {
           "$ref": "#/$defs/SerialOutput",
           "default": "terminal",
-          "description": "The destination of the guest's output."
+          "description": "The destination of the guest's output.",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "terminal"
+            }
+          ]
         },
         "path": {
           "description": "The path of the file or FIFO, if `output` is `file` or `fifo`.",
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "file"
+            },
+            {
+              "access": "create",
+              "kind": "fifo"
+            }
           ]
         },
         "rate_limit": {
@@ -964,7 +1117,17 @@
         },
         "path": {
           "description": "The directory on the host. Forks and restored VMs share the same directory, not a copy.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "directory"
+            },
+            {
+              "access": "write",
+              "kind": "directory"
+            }
+          ]
         },
         "read_only": {
           "default": false,
@@ -1019,7 +1182,13 @@
         },
         "socket": {
           "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created or the device is added, and can be restarted while the VM runs.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "socket"
+            }
+          ]
         },
         "type": {
           "$ref": "#/$defs/VhostUserType",
@@ -1102,11 +1271,23 @@
               "type": "string"
             }
           },
-          "type": "object"
+          "type": "object",
+          "x-kiln-host-resource": [
+            {
+              "access": "write",
+              "kind": "socket"
+            }
+          ]
         },
         "socket": {
           "description": "The path of the Unix socket for connections to the guest, which Kiln creates.",
-          "type": "string"
+          "type": "string",
+          "x-kiln-host-resource": [
+            {
+              "access": "create",
+              "kind": "socket"
+            }
+          ]
         }
       },
       "type": "object"
@@ -1151,6 +1332,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            }
           ]
         },
         "initramfs": {
@@ -1158,6 +1345,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            }
           ]
         },
         "kernel": {
@@ -1165,6 +1358,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "x-kiln-host-resource": [
+            {
+              "access": "read",
+              "kind": "file"
+            }
           ]
         }
       },

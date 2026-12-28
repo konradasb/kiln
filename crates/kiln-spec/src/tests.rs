@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::*;
 
 /// A spec with a value other than the default for each field.
-const EVERYTHING: &str = r#"
+pub(crate) const EVERYTHING: &str = r#"
     name = "web"
     [boot]
     kernel = "vmlinux"
@@ -112,7 +112,7 @@ const EVERYTHING: &str = r#"
 "#;
 
 /// The remaining fields, which cannot be combined with some of the others.
-const REMAINING: &str = r#"
+pub(crate) const REMAINING: &str = r#"
     [[vhost_user]]
     id = "fast"
     type = "network"
