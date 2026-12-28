@@ -36,6 +36,7 @@ program, so developers need no additional tool.
 | `cargo xtask prove` | the [proofs with Kani](../../docs/decisions/0223-proofs-with-kani.md), in a container |
 | `cargo xtask test-guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
 | `cargo xtask distributions` | [Linux distributions with their own kernel](../../docs/guest-distributions.md): boot, and the features that depend on the guest |
+| `cargo xtask cloud-images` | the same tests with the [cloud images of the distributions](../../docs/firmware.md#tested-images), which boot through UEFI firmware; only on x86-64 |
 | `cargo xtask bench` | benchmarks, and the comparison with the published results |
 | `cargo xtask regressions` | the comparison of a file of results with the published ones |
 | `cargo xtask host …` | `sync` and `check` for the permanent lab host, `list` and `stop` for the AWS hosts |
@@ -44,13 +45,13 @@ The earlier names `guest`, `release`, `releases`, `guides`, `readme`, `sdk-refer
 `command-reference` are hidden aliases of `build-guest`, `pack-release`, `download-vmms`,
 `test-guides` and the three `generate-…` tasks. Scripts can still use them.
 
-`test`, `coverage`, `fuzz`, `test-guides`, `distributions` and `bench` run in an *environment*, which
-the option `--on` selects:
+`test`, `coverage`, `fuzz`, `test-guides`, `distributions`, `cloud-images` and `bench` run in an
+*environment*, which the option `--on` selects:
 
 | Environment | Machine | Tasks |
 |---|---|---|
 | `lab` | the permanent lab host in `lab/host.json` | all |
-| `mac` | an aarch64 Linux VM on an Apple silicon Mac | all except `bench` |
+| `mac` | an aarch64 Linux VM on an Apple silicon Mac | all except `bench` and `cloud-images` |
 | `aws-intel`, `aws-amd`, `aws-arm` | a bare-metal AWS host, which exists only for the task | all |
 | `local` | this Linux machine; the tests require KVM and root | all except `bench` |
 
@@ -152,7 +153,13 @@ end, and other tasks then remove nothing, because it may still have to copy its 
 
 **External programs.** The benchmarks and the SDK tests use programs from the internet. Their
 versions and SHA-256 checksums are part of the source code. A file with a different checksum is
-deleted and causes an error.
+deleted and causes an error. The exception is `cloud-images`: distributions replace their images
+every few weeks, so the task reads the checksums from the servers of the distributions.
+
+**Cloud images.** The images have no guest agent. `cloud_images/seed_disk.rs` writes an ISO 9660
+image with the agent and the files in [`guest/cloud-images`](../../guest/cloud-images), from which
+`cloud-init` in the guest installs it. No other program is necessary for this, on macOS or on Linux.
+The images and the seed disk are in `.lab/cloud-images`.
 
 **Earlier releases.** The tests of upgrades run the programs and agents of the two minor releases
 before the current version. `earlier_releases.rs` lists them with their checksums. The tests check
@@ -240,6 +247,8 @@ publication, another commit points to the new release:
 | `guest.rs` | the guest kernel and root file system |
 | `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
 | `kvm_tests.rs`, `sdk_tests.rs`, `example_tests.rs` | the tests, with those of the SDKs and of the example applications |
+| `distributions.rs` | the distributions with their own kernel, which Docker builds |
+| `cloud_images.rs`, `cloud_images/`, `firmware.rs` | the cloud images, their seed disk, and UEFI firmware |
 | `coverage.rs`, `coverage/` | the share of lines that the tests execute |
 | `guides.rs` | the commands of the quick start, the cookbook and the comparison with other VMMs |
 | `fuzz.rs` | the fuzz targets |

@@ -23,7 +23,7 @@ Git ignores `host.json`, because it contains the address of a private machine.
 | `run-tests.sh` | `cargo xtask test`, `cargo xtask coverage` |
 | `run-fuzzers.sh` | `cargo xtask fuzz` |
 | `follow-guide.sh` | `cargo xtask test-guides` |
-| `try-distributions.sh` | `cargo xtask distributions` |
+| `try-distributions.sh` | `cargo xtask distributions`, `cargo xtask cloud-images` |
 
 `cargo xtask` also uses `run-in-container.sh`, which runs a Linux binary on a Mac. The other scripts
 are independent of `xtask`:

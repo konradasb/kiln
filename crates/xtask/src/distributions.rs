@@ -3,7 +3,7 @@
 //! The other tests use a guest that Kiln itself builds. Its kernel contains all drivers, so it
 //! needs no initramfs, and hides problems that the guests of users have. Docker builds each
 //! distribution from its current packages, which is the reason that this task is not part of
-//! `cargo xtask test`.
+//! `cargo xtask test`. `cargo xtask cloud-images` tests the complete images of the distributions.
 
 use std::error::Error;
 use std::fs::{self, File};
@@ -68,7 +68,7 @@ pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box
             },
         ],
         program: Program::PrivilegedScript("lab/test-scripts/try-distributions.sh"),
-        arguments: names,
+        arguments: [vec!["kernel".to_owned()], names].concat(),
         variables: &[],
         results: &["distribution-logs"],
     }])

@@ -114,22 +114,9 @@ fn download(asset: &Asset, downloads: &Path) -> Result<PathBuf, DownloadError> {
     // The path contains the checksum, because the names of some files do not contain their version.
     let path = downloads.join(format!("{}.download", asset.sha256));
     if !path.exists() {
-        let partial = path.with_extension("partial");
-        process::run(
-            Command::new("curl")
-                .args([
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--location",
-                    "--output",
-                ])
-                .arg(&partial)
-                .arg(&asset.url),
-        )?;
-        fs::rename(&partial, &path).map_err(|source| file_error(&path, source))?;
+        transfer(&asset.url, &path)?;
     }
-    let actual = sha256(&path).map_err(|source| file_error(&path, source))?;
+    let actual = checksum::<Sha256>(&path).map_err(|source| file_error(&path, source))?;
     if actual == asset.sha256 {
         return Ok(path);
     }
@@ -139,6 +126,25 @@ fn download(asset: &Asset, downloads: &Path) -> Result<PathBuf, DownloadError> {
         expected: asset.sha256,
         actual,
     })
+}
+
+/// Downloads a file without a check of its contents. An interrupted download leaves no file at this
+/// path.
+pub(crate) fn transfer(url: &str, path: &Path) -> Result<(), DownloadError> {
+    let partial = path.with_extension("partial");
+    process::run(
+        Command::new("curl")
+            .args([
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--output",
+            ])
+            .arg(&partial)
+            .arg(url),
+    )?;
+    fs::rename(&partial, path).map_err(|source| file_error(path, source))
 }
 
 /// Installs the programs of a downloaded file in `programs`.
@@ -169,9 +175,9 @@ fn install_program(from: &Path, to: &Path) -> Result<(), DownloadError> {
     Ok(())
 }
 
-/// Returns the SHA-256 checksum of a file in hexadecimal notation.
-fn sha256(path: &Path) -> io::Result<String> {
-    let mut digest = Sha256::new();
+/// Returns the checksum of a file in hexadecimal notation.
+pub(crate) fn checksum<Algorithm: Digest>(path: &Path) -> io::Result<String> {
+    let mut digest = Algorithm::new();
     let mut file = BufReader::with_capacity(1 << 20, File::open(path)?);
     loop {
         let chunk = file.fill_buf()?;
@@ -182,7 +188,7 @@ fn sha256(path: &Path) -> io::Result<String> {
         let read = chunk.len();
         file.consume(read);
     }
-    let mut hexadecimal = String::with_capacity(64);
+    let mut hexadecimal = String::new();
     for byte in digest.finalize() {
         // Writing to a String cannot fail.
         let _ = write!(hexadecimal, "{byte:02x}");
@@ -206,7 +212,7 @@ mod tests {
     fn checksum_of_a_known_file() {
         let path = std::env::temp_dir().join(format!("kiln-xtask-sha256-{}", std::process::id()));
         fs::write(&path, "abc").unwrap();
-        let checksum = sha256(&path).unwrap();
+        let checksum = checksum::<Sha256>(&path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(
             checksum,

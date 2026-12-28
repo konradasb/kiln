@@ -9,6 +9,7 @@ mod bench;
 mod build;
 mod build_output;
 mod check;
+mod cloud_images;
 mod command_reference;
 mod coverage;
 mod distributions;
@@ -134,6 +135,16 @@ enum Task {
         #[command(flatten)]
         options: distributions::Options,
     },
+    /// Boot cloud images of common Linux distributions with UEFI firmware, and test Kiln's features
+    /// with them.
+    CloudImages {
+        /// The environment.
+        #[command(flatten)]
+        on: Selection,
+        /// The images.
+        #[command(flatten)]
+        options: cloud_images::Options,
+    },
     /// Build a release, and run the commands of the guides.
     #[command(alias = "guides")]
     TestGuides {
@@ -251,6 +262,7 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
         Task::Prove(options) => prove::run(&options)?,
         Task::Distributions { on, options } => distributions::run(on.environment(), &options)?,
+        Task::CloudImages { on, options } => cloud_images::run(on.environment(), &options)?,
         Task::TestGuides { on } => guides::follow(on.environment())?,
         Task::Bench { on, arguments } => bench::run(on.environment(), arguments)?,
         Task::Regressions { file } => regressions::check(&file)?,

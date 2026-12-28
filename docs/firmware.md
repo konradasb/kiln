@@ -88,6 +88,40 @@ kiln run --detach --name web --firmware CLOUDHV.fd --memory 1GiB --net --vsock c
 
 Several VMs can use one seed disk at the same time, because they only read it.
 
+## Tested images
+
+| Distribution | Name in the test | Image | Kernel | Result |
+|---|---|---|---|---|
+| Debian 13 | `debian-13` | `debian-13-generic-amd64.qcow2` | | not tested yet |
+| Ubuntu 24.04 | `ubuntu-24.04` | `ubuntu-24.04-server-cloudimg-amd64.img` | | not tested yet |
+| Ubuntu 26.04 | `ubuntu-26.04` | `ubuntu-26.04-server-cloudimg-amd64.img` | | not tested yet |
+| Fedora 44 | `fedora-44` | `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2` | | not tested yet |
+| Rocky Linux 9 | `rocky-9` | `Rocky-9-GenericCloud-Base.latest.x86_64.qcow2` | | not tested yet |
+| Rocky Linux 10 | `rocky-10` | `Rocky-10-GenericCloud-Base.latest.x86_64.qcow2` | | not tested yet |
+| Amazon Linux 2023 | `amazon-2023` | `al2023-kvm-*-kernel-6.1-x86_64.xfs.gpt.qcow2` | | not tested yet |
+| openSUSE Leap 16.1 | `opensuse-16.1` | `Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2` | | not tested yet |
+| Arch Linux | `arch` | `Arch-Linux-x86_64-cloudimg.qcow2` | | not tested yet |
+
+`debian-13-nocloud-amd64.qcow2` was tested by hand on an Intel Pentium J5040 server: the network,
+hotplug of vCPUs, memory and disks, a snapshot, a restore, a reboot and a shutdown work.
+
+Rocky Linux 10 requires a CPU of the level x86-64-v3. The test omits it on other CPUs.
+
+The test boots the current image of each distribution with `CLOUDHV.fd`. `cloud-init` installs the
+guest agent from a seed disk. The test then covers the services of the distribution, the network
+with DHCP, hotplug and removal of vCPUs, memory and disks, shared directories, a fork, a snapshot
+with a restore, a reboot and a shutdown:
+
+```sh
+cargo xtask cloud-images              # all images
+cargo xtask cloud-images fedora-44    # one of them
+```
+
+The task needs root on an x86-64 Linux host with KVM. It downloads about 6 GB to
+`.lab/cloud-images`, and verifies each image with the checksum that the distribution publishes. A
+later run downloads an image again only if the distribution has replaced it. The writes of the
+guests go to overlays.
+
 ## Supported firmware
 
 | Firmware | Tested version | Properties |

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Installs the guest agent from the seed disk, for `cargo xtask cloud-images`. `cloud-init` runs this
+# script as root at the end of the first boot.
+set -eu
+
+mount -o ro LABEL=cidata /mnt
+# `install` also sets the SELinux context of the new files.
+install -m 755 /mnt/kiln-agent /usr/sbin/
+install -m 644 /mnt/kiln-agent.service /etc/systemd/system/
+umount /mnt
+
+# The boot loader passes no kernel arguments of Kiln, so the guest configures memory hotplug itself
+# (docs/firmware.md).
+cat >/etc/tmpfiles.d/memory-hotplug.conf <<'END'
+w /sys/devices/system/memory/auto_online_blocks - - - - online
+w /sys/module/memory_hotplug/parameters/online_policy - - - - auto-movable
+END
+systemd-tmpfiles --create /etc/tmpfiles.d/memory-hotplug.conf
+
+systemctl enable --now kiln-agent.service

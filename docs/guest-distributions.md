@@ -3,7 +3,7 @@
 Kiln boots the kernels of common Linux distributions without changes. This includes the [compressed
 kernels for aarch64](#decompression-of-a-kernel). A guest needs three files from its distribution:
 the kernel, the initramfs, and a disk image with the root file system. To boot a complete cloud
-image with its own boot loader, use [UEFI firmware](firmware.md) instead.
+image with its own boot loader, use [UEFI firmware](firmware.md#tested-images) instead.
 
 ```sh
 kiln run --kernel vmlinuz --initramfs initrd.img --disk rootfs.ext4 \

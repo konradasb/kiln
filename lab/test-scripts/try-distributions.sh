@@ -2,11 +2,15 @@
 # Boots Linux distributions with their own kernel, and tests the features of Kiln that depend on the
 # guest, two distributions at a time.
 #
-#   try-distributions.sh NAME...
+#   try-distributions.sh kernel|firmware NAME...
 #
-# `cargo xtask distributions` creates the archives `distributions/NAME.tar.gz` and copies them to
-# this machine. Each VM runs in a network namespace of its own, without a connection to other hosts.
-# The directory `distribution-logs` receives the results and the console output of each guest.
+# `kernel` starts the kernels in the archives `distributions/NAME.tar.gz`, which `cargo xtask
+# distributions` creates and copies to this machine. `firmware` starts the cloud images
+# `cloud-images/NAME.qcow2` of `cargo xtask cloud-images` with UEFI firmware.
+#
+# Each VM runs in a network namespace of its own, without a connection to other hosts. The directory
+# `distribution-logs` or `cloud-image-logs` receives the results and the console output of each
+# guest.
 #
 # KILN_TEST_PROCESSORS overrides the CPUs for the VMs, which by default exclude CPU 0 for the
 # services of the host. KILN_EXPECT_SECONDS overrides the time limit for each expected result.
@@ -14,10 +18,27 @@ set -euo pipefail
 
 cd "${KILN_LAB_DIRECTORY:-/var/lib/kiln-lab}"
 export KILN_TEST_PROCESSORS=${KILN_TEST_PROCESSORS:-1-3}
-export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-30}
 export PATH=$PWD/programs:$PATH
-rm -rf distribution-logs
-mkdir distribution-logs
+export boot_method=$1
+shift
+case $boot_method in
+  kernel)
+    export logs=distribution-logs
+    export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-30}
+    ;;
+  firmware)
+    export logs=cloud-image-logs
+    # At its first boot, a cloud image resizes its file system and creates keys, and `cloud-init`
+    # installs the guest agent last.
+    export KILN_EXPECT_SECONDS=${KILN_EXPECT_SECONDS:-300}
+    ;;
+  *)
+    echo "unknown boot method: $boot_method" >&2
+    exit 1
+    ;;
+esac
+rm -rf "$logs"
+mkdir "$logs"
 
 # Prints one result.
 report() {
@@ -55,7 +76,7 @@ in_resized_guest() {
 
 # Unpacks a distribution, and creates its disk.
 unpack() {
-  mkdir "$work"/{files,run,shared}
+  mkdir "$work/files"
   tar -xzf "distributions/$name.tar.gz" -C "$work/files"
   mv "$work/files/kiln" "$work/boot"
   truncate --size 3G "$work/root.ext4"
@@ -65,14 +86,26 @@ unpack() {
 
 # Starts a VM with everything that the tests change, and waits for the guest agent.
 start() {
+  local boot
+  mkdir -m 700 "$work/run"
+  mkdir "$work/shared"
   truncate --size 64M "$work/data"
   echo 'from the host' >"$work/shared/file"
-  kiln run --detach --name web --kernel "$work/boot/kernel" --initramfs "$work/boot/initramfs" \
-    --extra-arguments 'root=/dev/vda rw' --cpus 2 --memory 1GiB \
+  if [[ $boot_method == firmware ]]; then
+    # `cloud-init` in the guest finds the second disk by its label.
+    boot=(--firmware "$PWD/firmware/CLOUDHV.fd"
+      --disk "path=$PWD/cloud-images/$name.qcow2,format=qcow2,overlay=$work/overlay"
+      --disk "path=$PWD/cloud-images/seed.iso,read_only=true")
+  else
+    unpack
+    boot=(--kernel "$work/boot/kernel" --initramfs "$work/boot/initramfs"
+      --extra-arguments 'root=/dev/vda rw'
+      --disk "path=$work/root.ext4,overlay=$work/overlay")
+  fi
+  kiln run --detach --name web "${boot[@]}" --cpus 2 --memory 1GiB \
     --set cpu.max=4 --set memory.max=2GiB --set lifecycle.on_reboot=restart \
     --set lifecycle.hotplug=true --set lifecycle.forkable=true \
-    --disk "path=$work/root.ext4,overlay=$work/overlay" --net --vsock cid=3 \
-    --share "$work/shared" >/dev/null
+    --net --vsock cid=3 --share "$work/shared" >/dev/null
   expect boot '' in_guest web true
 }
 
@@ -122,10 +155,14 @@ try_memory() {
     report 'memory hotplug' 'skipped: the kernel has no driver for virtio-mem'
     return
   fi
-  # shellcheck disable=SC2016 # The shell of the guest expands it.
-  local memory='test "$(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo)"'
-  expect 'memory added' grown in_resized_guest --memory 2GiB "$memory -gt 1800000 && echo grown"
-  expect 'memory removed' small in_resized_guest --memory 1GiB "$memory -lt 1100000 && echo small"
+  # The kernel reserves a part of the memory, and those of some cloud images a large one for crash
+  # dumps. The sizes are therefore relative to that after the boot, in KiB.
+  local size='sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo' initial
+  initial=$(in_guest web "$size")
+  expect 'memory added' grown in_resized_guest --memory 2GiB "
+    test \"\$($size)\" -gt $((initial + 900000)) && echo grown"
+  expect 'memory removed' small in_resized_guest --memory 1GiB "
+    test \"\$($size)\" -lt $((initial + 100000)) && echo small"
 }
 
 # Tests disks and shared directories.
@@ -135,6 +172,10 @@ try_devices() {
   expect 'disk added' 1 in_guest web "$disks"
   kiln device rm web data >/dev/null
   expect 'disk removed' 0 in_guest web "$disks"
+  if [[ $boot_method == firmware && $name == amazon-2023 ]]; then
+    report directory 'skipped: the image has no driver for virtiofs'
+    return
+  fi
   expect 'directory' 'from the host' in_guest web '
     mkdir -p /mnt/shared; mount -t virtiofs share0 /mnt/shared && cat /mnt/shared/file
     umount /mnt/shared'
@@ -175,7 +216,7 @@ try_one() {
   work=$(mktemp -d "$PWD/distribution-XXXXXX")
   chmod 700 "$work"
   export XDG_RUNTIME_DIR=$work/run
-  trap 'kiln logs web >"distribution-logs/$name.console" 2>&1 || true
+  trap 'kiln logs web >"$logs/$name.console" 2>&1 || true
     kiln rm --force web copy >/dev/null 2>&1 || true; rm -rf --one-file-system "$work"' EXIT
   ip link set lo up
   # The networks of Kiln require a default route on the host. This interface discards all packets.
@@ -183,8 +224,6 @@ try_one() {
   ip address add 192.0.2.1/24 dev uplink
   ip link set uplink up
   ip route add default via 192.0.2.254
-  unpack
-  chmod 700 "$work/run"
   start
   report kernel "$(in_guest web 'uname -r')"
   try_services
@@ -199,7 +238,7 @@ export -f report expect in_guest in_resized_guest unpack start try_services try_
 
 # Tests one distribution in a network namespace.
 try_in_namespace() {
-  local results=distribution-logs/$1.txt status=0
+  local results=$logs/$1.txt status=0
   if [[ $1 == rocky-10 && $(uname -m) == x86_64 ]] && ! grep -qw avx2 /proc/cpuinfo; then
     printf '%-13s %-14s %s\n' "$1" boot 'skipped: requires x86-64-v3, which this CPU lacks' |
       tee "$results"
