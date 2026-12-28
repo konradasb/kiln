@@ -100,6 +100,8 @@ only in a VM with UEFI firmware, which finds the devices through these ports.
 | File | Contents |
 |---|---|
 | `bus.rs` | the bus: slots, BAR addresses, and when a configuration page is mapped |
+| `bus/bar_window.rs` | the address ranges for BARs |
+| `bus/host_bridge.rs` | the host bridge |
 | `configuration.rs` | a configuration space with its writable bits and its capabilities |
 | `configuration_access.rs` | ECAM and the I/O ports: from an address to a slot and a register |
 | `configuration_page.rs` | the read-only copy of a configuration space |

@@ -3,10 +3,11 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kiln_bus::BusDevice;
 use proptest::prelude::*;
 
 use super::*;
-use crate::{BarWidth, ConfigurationPorts, ShownMemory};
+use crate::{BarWidth, Configuration, ConfigurationPorts, Identity, ShownMemory};
 
 /// A register that makes the configuration space of a [`Numbered`] live.
 const MAKE_LIVE: u64 = 0x80;

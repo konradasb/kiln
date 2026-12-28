@@ -1,16 +1,22 @@
 //! The PCI bus: its slots, its functions and the addresses of their BARs.
 
+mod bar_window;
+mod host_bridge;
+
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
-use kiln_bus::{Bus, BusDevice, BusError, BusRange};
+use kiln_bus::{Bus, BusError, BusRange};
 use kiln_hypervisor::ReadOnlyMemoryController;
 use kiln_units::GuestAddress;
 use thiserror::Error;
 
+use crate::ConfigurationMemory;
 use crate::configuration_page::ConfigurationPage;
-use crate::{Configuration, ConfigurationMemory, Identity};
+use bar_window::Bar;
+pub use bar_window::BarWindow;
+use host_bridge::HostBridge;
 
 /// The size of the initial BAR address range of each slot.
 const SLOT_RANGE_SIZE: u64 = 1 << 20;
@@ -469,107 +475,6 @@ impl ConfigurationAddress {
             offset: usize::try_from(offset).ok()?,
         })
     }
-}
-
-/// An address range for BARs, as a device on the memory bus.
-#[derive(Debug)]
-pub struct BarWindow {
-    /// The bus.
-    bus: Arc<PciBus>,
-    /// The first address.
-    start: u64,
-}
-
-impl BarWindow {
-    /// Returns the window at [`PciBus::BAR_ADDRESSES`].
-    #[must_use]
-    pub fn below_4_gib(bus: Arc<PciBus>) -> Self {
-        let start = PciBus::BAR_ADDRESSES.start;
-        Self { bus, start }
-    }
-
-    /// Returns the window for large BARs, above the RAM. A bus has at most one, which remains at the
-    /// addresses of the first call. The guest must not run yet.
-    #[must_use]
-    pub fn above_ram(bus: Arc<PciBus>, addresses: BusRange) -> Self {
-        let start = bus.high_addresses.get_or_init(|| addresses).start;
-        Self { bus, start }
-    }
-}
-
-impl BusDevice for BarWindow {
-    fn read(&self, offset: u64, data: &mut [u8]) {
-        self.bus.bars.read(self.start.saturating_add(offset), data);
-    }
-
-    fn write(&self, offset: u64, data: &[u8]) {
-        self.bus.bars.write(self.start.saturating_add(offset), data);
-    }
-}
-
-/// The BAR of a function, as a device on [`PciBus::bars`].
-#[derive(Debug)]
-struct Bar {
-    /// The function.
-    function: Arc<dyn Function>,
-    /// The index of the BAR.
-    index: usize,
-}
-
-impl BusDevice for Bar {
-    fn read(&self, offset: u64, data: &mut [u8]) {
-        self.function.read_bar(self.index, offset, data);
-    }
-
-    fn write(&self, offset: u64, data: &[u8]) {
-        self.function.write_bar(self.index, offset, data);
-    }
-}
-
-/// The host bridge. It has no registers besides its configuration space.
-#[derive(Debug)]
-struct HostBridge(Configuration);
-
-impl HostBridge {
-    /// Returns a host bridge with the identity of QEMU's PCI Express host bridge.
-    fn new() -> Self {
-        Self::with_identity(0x1b36, 0x0008)
-    }
-
-    /// Returns a host bridge with the identity that EDK2 defines as `CLOUDHV_DEVICE_ID`.
-    fn for_firmware() -> Self {
-        Self::with_identity(0x8086, 0x0d57)
-    }
-
-    /// Returns a host bridge with these IDs.
-    fn with_identity(vendor: u16, device: u16) -> Self {
-        Self(Configuration::new(&Identity {
-            vendor,
-            device,
-            class: [0x06, 0x00, 0x00],
-            ..Identity::default()
-        }))
-    }
-}
-
-impl Function for HostBridge {
-    fn read_configuration(&self, offset: usize, data: &mut [u8]) {
-        self.0.read(offset, data);
-    }
-
-    fn write_configuration(&self, _offset: usize, _data: &[u8]) {}
-
-    fn has_live_configuration(&self) -> bool {
-        false
-    }
-
-    fn bars(&self) -> BarRanges {
-        [None; BAR_COUNT]
-    }
-
-    fn read_bar(&self, _bar: usize, _offset: u64, _data: &mut [u8]) {}
-
-    fn write_bar(&self, _bar: usize, _offset: u64, _data: &[u8]) {}
 }
 
 #[cfg(test)]
