@@ -38,8 +38,8 @@ An image consists of *blobs*, each of which has the SHA-256 digest of its conten
   the same path.
 - **A whiteout removes a file.** The empty file `etc/.wh.motd` removes `etc/motd` of the layers
   below. The file `etc/.wh..wh..opq` removes everything in `etc`.
-- **An OCI layout** is a directory or a tar archive with an index and blobs. `skopeo copy` and recent
-  versions of `docker save` create this format.
+- **An OCI layout** is a directory or a tar archive with an index and blobs. `skopeo copy` and
+  recent versions of `docker save` create this format.
 - **Older versions of `docker save`** create a tar archive with a file `manifest.json` instead. It
   contains digests only of the layers without compression.
 
@@ -67,7 +67,8 @@ flowchart LR
 ```
 
 1. **The layers are read from the lowest to the highest.** The content of each file goes directly to
-   the next free blocks of the disk. The name, the properties and the extents go to a tree in memory.
+   the next free blocks of the disk. The name, the properties and the extents go to a tree in
+   memory.
 2. **A later layer changes the tree.** The blocks of a removed file become free. They are used again
    only when the maximum size of the disk is reached, so files are contiguous. At the end, the
    content of the free blocks is removed from the disk file.
@@ -97,17 +98,17 @@ one, so the memory does not depend on the number or the size of the layers.
 | Unused groups | marked as uninitialized, so neither Kiln nor the guest writes their bitmaps |
 | UUID | derived from the digest of the image |
 
-The same image and settings always give the same bytes. `FORMAT_VERSION` changes when a new version of
-this crate writes another disk for the same image.
+The same image and settings always give the same bytes. `FORMAT_VERSION` changes when a new version
+of this crate writes another disk for the same image.
 
 The disk has no `lost+found`, which `e2fsck` creates when it needs the directory.
 
 ### Large directories
 
 A directory that needs more than one block of 4 KiB gets a hash index. The kernel would create one
-only when a directory with a single block grows, and not for a directory that is already larger. On an
-Intel Pentium J5040, the first `stat` of a file in a directory with 30,000 files takes 651 µs without an
-index, and 22.4 µs with an index from `e2fsck -D`
+only when a directory with a single block grows, and not for a directory that is already larger. On
+an Intel Pentium J5040, the first `stat` of a file in a directory with 30,000 files takes 651 µs
+without an index, and 23 µs with it
 ([0245](../../docs/decisions/0245-hash-indexes-of-directories.md)).
 
 - **The layout is determined before the first block is written.** The names are sorted by their
@@ -116,9 +117,9 @@ index, and 22.4 µs with an index from `e2fsck -D`
 - **A fifth of each block stays free**, so that a new file in the guest does not divide a block.
 - **Names with equal hashes can fill several blocks.** A bit in the index tells the kernel to search
   the next block too.
-- **A directory with more than 4,194,304 files has no index**, which limits the memory for the sorting
-  to 128 MiB. The same applies to a directory with more than 258,570 blocks of names, because the
-  index has at most two levels.
+- **A directory with more than 4,194,304 files has no index**, which limits the memory for the
+  sorting to 128 MiB. The same applies to a directory with more than 258,570 blocks of names,
+  because the index has at most two levels.
 
 ### Paths in an image
 
@@ -153,18 +154,18 @@ file replaces a symbolic link with the same path, and is not written to its targ
 The digest of a layer is known only after its last byte. An incorrect layer is therefore unpacked
 first, and refused afterwards. After any error, the disk file is incomplete and must be deleted.
 
-An image cannot use unlimited resources: `limits.rs` contains the maximum number of layers (500), the
-size of a document (4 MiB) and the memory for all files (1 GiB). A decompressed layer can be at most
-as large as the largest disk, 1 TiB by default. The paths of all files together can follow at most
-256 MiB of symbolic links, which limits the time for the resolution of paths.
+An image cannot use unlimited resources: `limits.rs` contains the maximum number of layers (500),
+the size of a document (4 MiB) and the memory for all files (1 GiB). A decompressed layer can be at
+most as large as the largest disk, 1 TiB by default. The paths of all files together can follow at
+most 256 MiB of symbolic links, which limits the time for the resolution of paths.
 
 An archive with images can contain at most 100,000 files, whose paths have at most 32 MiB in total,
 and at most 1,000 images. Only the configuration of the selected image is read.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
-**Firecracker 1.19.0** and **Cloud Hypervisor 55.0** have no support for container images. Their users
-create a disk with other programs, or use a project such as Kata Containers.
+**Firecracker 1.19.0** and **Cloud Hypervisor 55.0** have no support for container images. Their
+users create a disk with other programs, or use a project such as Kata Containers.
 
 ## Code map
 
@@ -200,7 +201,8 @@ cargo test -p kiln-oci-image
 - `ext4/directory_index/tests.rs` is a property test of the index with many equal hashes.
   `tests/directories.rs` converts directories of all sizes, and contains 30 names with the same real
   hash.
-- `tests/model.rs` is a property test. It compares random layers with a simple model of their effect.
+- `tests/model.rs` is a property test. It compares random layers with a simple model of their
+  effect.
 - `tests/damage.rs` modifies archives at random. Each is refused, or gives a correct disk.
 - `tests/format_version.rs` fails if the disks change and the version of the format does not. It
   also checks that the compression of the layers does not change the disk.
