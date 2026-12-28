@@ -49,7 +49,16 @@ fn wait_for_checks(vm: &mut Vm, output: &Path, count: usize) {
 
 /// Restores a snapshot, and verifies all files.
 fn check(saved: &Directory, parents: &[&Directory]) {
-    let output = ScratchFile::new("live-copy-restored");
+    // Each test has its own directories, but all tests call this function at the same time.
+    let name = saved.0.file_name().unwrap().to_string_lossy();
+    let parent = saved
+        .0
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy();
+    let output = ScratchFile::new(&format!("restored-{parent}-{name}"));
     let parents = parents.iter().map(|parent| parent.0.clone()).collect();
     let mut saved = SavedVm::open(&saved.0).unwrap().with_parents(parents);
     let overrides = json!({ "serial": { "path": output.path() } });
