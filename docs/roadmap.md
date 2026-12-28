@@ -6,9 +6,9 @@ is complete and tested. The [feature comparison](FEATURES.md) gives the state of
 ## Planned features
 
 - **[PCI passthrough](pci-passthrough.md) of GPUs.** The guest has addresses for their large BARs.
-  No GPU has been tested. ISSUE(GPU passthrough)
+  No GPU has been tested: see [issue 11](https://github.com/konradasb/kiln/issues/11).
 - **Windows guests.** The Hyper-V interface that Windows requires exists (`cpu.hyper_v`). Windows
-  itself has not been tested. ISSUE(Windows guests)
+  itself has not been tested: see [issue 12](https://github.com/konradasb/kiln/issues/12).
 
 A comment on an issue is welcome, above all with the hardware, the software and the workload that
 you want to use.
@@ -25,12 +25,12 @@ you want to use.
 
 Some features are not planned, because no user has needed them yet. Examples are:
 
-- confidential VMs with SEV-SNP: ISSUE(Confidential VMs with SEV-SNP)
-- a virtual TPM: ISSUE(vTPM)
-- NUMA topologies for guests: ISSUE(NUMA topologies for guests)
-- virtio-gpu and a graphical console: ISSUE(virtio-gpu and a graphical console)
-- live migration with local disks: ISSUE(Live migration with local disks)
-- macOS as a host: ISSUE(macOS as a host)
+- confidential VMs with SEV-SNP: [issue 13](https://github.com/konradasb/kiln/issues/13)
+- a virtual TPM: [issue 14](https://github.com/konradasb/kiln/issues/14)
+- NUMA topologies for guests: [issue 15](https://github.com/konradasb/kiln/issues/15)
+- virtio-gpu and a graphical console: [issue 16](https://github.com/konradasb/kiln/issues/16)
+- live migration with local disks: [issue 17](https://github.com/konradasb/kiln/issues/17)
+- macOS as a host: [issue 18](https://github.com/konradasb/kiln/issues/18)
 
 All of them are marked as "deferred" in the [feature comparison](FEATURES.md), or as "on request" in
 the [README](../README.md#compared-with-firecracker-and-cloud-hypervisor).
