@@ -161,6 +161,10 @@ are met:
   programs in both series, so a change of their results is a property of the host. Each of them
   gives one correction, and the metric must be worse after both.
 
+The check also fails if the results cannot be parsed, or if they contain none of the published
+metrics. It lists the published metrics that are missing. There is no comparison for a processor
+without published results, or with the options `--runs` and `--vmms` of `kiln-bench`.
+
 ## Steps of a release
 
 `docs/releases/unreleased.md` always exists, and collects the changes since the latest release. A

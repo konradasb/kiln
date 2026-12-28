@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::process;
-use crate::readme::published_results::{Estimate, HOSTS, HostResults, MetricResults, Vmm};
+use crate::readme::published_results::{
+    Estimate, HOSTS, HostResults, MetricResults, ResultsError, Vmm,
+};
 use crate::readme::rounding::exact;
 
 /// The error of the comparison.
@@ -25,9 +27,23 @@ pub(crate) enum RegressionError {
         /// The error of the operating system.
         source: std::io::Error,
     },
-    /// There are no published results of this kind.
-    #[error("{0}")]
-    NotComparable(String),
+    /// A file has unusable results.
+    #[error(transparent)]
+    Results(#[from] ResultsError),
+    /// There are no published results of this processor.
+    #[error("there are no published results of {processor} with {cpus} CPUs")]
+    UnknownHost {
+        /// The processor.
+        processor: String,
+        /// The number of CPUs.
+        cpus: usize,
+    },
+    /// The new results contain none of the published metrics.
+    #[error("the results have no metric of {published}")]
+    NoCommonMetric {
+        /// The file with the published results.
+        published: &'static str,
+    },
     /// Kiln has become slower.
     #[error("Kiln is worse than in {published}:\n{}", list(.regressions))]
     Regressions {
@@ -76,55 +92,89 @@ fn list(regressions: &[Regression]) -> String {
 ///
 /// # Errors
 ///
-/// Fails if Kiln is worse for a metric, or if the results cannot be compared.
+/// Fails if Kiln is worse for a metric, or if no metric can be compared.
 pub(crate) fn check(path: &Path) -> Result<(), RegressionError> {
     let read = |path: PathBuf| {
         fs::read_to_string(&path).map_err(|source| RegressionError::File { path, source })
     };
-    let incomparable = |error: &dyn Display| RegressionError::NotComparable(error.to_string());
-    let new = HostResults::parse_file(&path.display().to_string(), &read(path.to_owned())?)
-        .map_err(|error| incomparable(&error))?;
+    let new = HostResults::parse_file(&path.display().to_string(), &read(path.to_owned())?)?;
     for host in &HOSTS {
         let published = read(process::workspace_root().join(host.series))?;
-        let published =
-            HostResults::parse(host, &published).map_err(|error| incomparable(&error))?;
+        let published = HostResults::parse(host, &published)?;
         if (&published.processor, published.cpus) != (&new.processor, new.cpus) {
             continue;
         }
-        let (count, regressions) = compare(&published, &new);
-        if !regressions.is_empty() {
-            return Err(RegressionError::Regressions {
-                published: host.series,
-                regressions,
-            });
-        }
-        println!("no regression in {count} metrics of {}", host.series);
-        return Ok(());
+        let comparison = compare(&published, &new);
+        println!("{}", comparison.summary(host.series));
+        return comparison.verdict(host.series);
     }
-    let HostResults {
-        processor, cpus, ..
-    } = new;
-    let reason = format!("there are no published results of {processor} with {cpus} CPUs");
-    Err(RegressionError::NotComparable(reason))
+    Err(RegressionError::UnknownHost {
+        processor: new.processor,
+        cpus: new.cpus,
+    })
 }
 
-/// Returns the number of metrics in both series, and those for which Kiln has become worse.
-fn compare(published: &HostResults, new: &HostResults) -> (usize, Vec<Regression>) {
+/// The comparison of two series of the same host type.
+#[derive(Debug, Default)]
+struct Comparison {
+    /// The number of metrics that both series have.
+    count: usize,
+    /// The published metrics that the new series lacks.
+    missing: Vec<String>,
+    /// The metrics for which Kiln has become worse.
+    regressions: Vec<Regression>,
+}
+
+impl Comparison {
+    /// Returns the extent of the comparison with the published file, and the missing metrics.
+    fn summary(&self, published: &str) -> String {
+        let mut summary = format!("compared {} metrics of {published}", self.count);
+        if !self.missing.is_empty() {
+            summary.push_str(", and these are not in the new results:");
+            for metric in &self.missing {
+                summary.push_str("\n  ");
+                summary.push_str(metric);
+            }
+        }
+        summary
+    }
+
+    /// Returns an error if there is a regression, or if no metric was compared.
+    fn verdict(self, published: &'static str) -> Result<(), RegressionError> {
+        if self.count == 0 {
+            return Err(RegressionError::NoCommonMetric { published });
+        }
+        if self.regressions.is_empty() {
+            return Ok(());
+        }
+        Err(RegressionError::Regressions {
+            published,
+            regressions: self.regressions,
+        })
+    }
+}
+
+/// Compares the metrics that both series have an estimate of Kiln for.
+fn compare(published: &HostResults, new: &HostResults) -> Comparison {
     // Another version can have a different performance.
     let others = [Vmm::Firecracker, Vmm::CloudHypervisor];
     let unchanged = others.into_iter();
     let unchanged: Vec<_> = unchanged
         .filter(|&vmm| published.versions[vmm] == new.versions[vmm])
         .collect();
-    let pairs = published.metrics.iter().filter_map(|before| {
-        let mut metrics = new.metrics.iter();
-        let now = metrics.find(|now| now.name == before.name)?;
-        Some((before, now))
-    });
-    let pairs: Vec<_> = pairs.collect();
-    let regressions = pairs.iter();
-    let regressions = regressions.filter_map(|(before, now)| regression(before, now, &unchanged));
-    (pairs.len(), regressions.collect())
+    let has_kiln = |metric: &&MetricResults| metric.estimates[Vmm::Kiln].is_some();
+    let mut comparison = Comparison::default();
+    for before in published.metrics.iter().filter(has_kiln) {
+        let mut metrics = new.metrics.iter().filter(has_kiln);
+        let Some(now) = metrics.find(|now| now.name == before.name) else {
+            comparison.missing.push(before.name.clone());
+            continue;
+        };
+        comparison.count = comparison.count.saturating_add(1);
+        let regression = regression(before, now, &unchanged);
+        comparison.regressions.extend(regression);
+    }
+    comparison
 }
 
 /// Returns the regression of a metric, if there is one.
@@ -153,15 +203,19 @@ fn regression(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readme::published_results::fixture::{metric, results};
+    use crate::readme::published_results::fixture::{document, metric, results};
 
     /// Returns the messages for a metric with these medians, before and now.
     fn messages(better: &str, before: &[f64], now: &[f64]) -> Vec<String> {
         let [before, now] =
             [before, now].map(|medians| results(&[metric("Test", better, medians)]));
-        let (count, regressions) = compare(&before, &now);
-        assert_eq!(count, 1);
-        regressions.iter().map(Regression::to_string).collect()
+        let comparison = compare(&before, &now);
+        assert_eq!(comparison.count, 1);
+        comparison
+            .regressions
+            .iter()
+            .map(Regression::to_string)
+            .collect()
     }
 
     #[test]
@@ -196,15 +250,47 @@ mod tests {
     fn a_new_version_of_another_vmm_does_not_describe_the_host() {
         let before = results(&[metric("Test", "lower", &[4.0, 6.0])]);
         let mut now = results(&[metric("Test", "lower", &[5.0, 7.5])]);
-        assert_eq!(compare(&before, &now).1.len(), 0);
+        assert_eq!(compare(&before, &now).regressions.len(), 0);
         "2.0".clone_into(&mut now.versions.firecracker);
-        assert_eq!(compare(&before, &now).1.len(), 1);
+        assert_eq!(compare(&before, &now).regressions.len(), 1);
     }
 
     #[test]
-    fn only_metrics_of_both_series_are_compared() {
+    fn metrics_that_are_not_compared_are_listed() {
+        let before = [("One", 4.0), ("Two", 4.0), ("Three", 4.0)];
+        let before = before.map(|(name, median)| metric(name, "lower", &[median]));
+        let mut without_kiln = metric("Two", "lower", &[4.0, 4.0]);
+        without_kiln["results"].as_array_mut().unwrap().remove(0);
+        let now = [metric("One", "lower", &[4.0]), without_kiln];
+        let comparison = compare(&results(&before), &results(&now));
+        assert_eq!(
+            comparison.summary("a.json"),
+            "compared 1 metrics of a.json, and these are not in the new results:\n  Two\n  Three"
+        );
+        comparison.verdict("a.json").unwrap();
+    }
+
+    #[test]
+    fn a_comparison_without_a_common_metric_fails() {
         let before = results(&[metric("One", "lower", &[4.0])]);
         let now = results(&[metric("Two", "lower", &[5.0])]);
-        assert_eq!(compare(&before, &now).0, 0);
+        let error = compare(&before, &now).verdict("a.json").unwrap_err();
+        assert_eq!(error.to_string(), "the results have no metric of a.json");
+    }
+
+    #[test]
+    fn unusable_results_fail_the_check() {
+        let name = format!("kiln-regressions-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::write(&path, "{").unwrap();
+        let error = check(&path).unwrap_err();
+        assert!(matches!(error, RegressionError::Results(_)), "{error}");
+        fs::write(&path, document(&[]).to_string()).unwrap();
+        let error = check(&path).unwrap_err();
+        assert!(
+            matches!(error, RegressionError::UnknownHost { cpus: 96, .. }),
+            "{error}"
+        );
+        fs::remove_file(&path).unwrap();
     }
 }
