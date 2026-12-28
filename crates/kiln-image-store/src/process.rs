@@ -6,7 +6,7 @@
 //! new disk and nothing else. The network and the credentials for a registry exist only in the
 //! process of a download, which decompresses nothing.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::time::Duration;
@@ -107,8 +107,7 @@ pub(crate) fn run_confined(
     work: impl FnOnce() -> Result<(), StoreError>,
     is_wanted: &dyn Fn() -> bool,
 ) -> Result<(), StoreError> {
-    let threads = fs::read_dir("/proc/self/task").map_err(StoreError::Process)?;
-    if threads.count() != 1 {
+    if kiln_fork::has_other_threads().map_err(StoreError::Process)? {
         let error = io::Error::other("this process has several threads");
         return Err(StoreError::Process(error));
     }

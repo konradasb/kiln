@@ -60,7 +60,18 @@ sequenceDiagram
 
 **The caller's part.** The function is `unsafe`, because the caller has to guarantee two things: the
 child uses no file outside the list, and it takes no lock that another thread can hold. `kiln-vmm`
-brings all threads of the VM to rest before it forks. Kiln's allocator supports forks.
+brings all threads of the VM to rest before it forks.
+
+**The allocator and the logger** belong to the program that uses Kiln's crates. A child that finds
+one of their locks taken would wait forever. The functions that start a server therefore call
+`check_threads` before the fork. It succeeds in two cases:
+
+- The process has only one thread, so no other thread can hold a lock.
+- The program has called `allow_forks_with_threads`. This function is `unsafe`, because the program
+  guarantees with it that its allocator and its logger support forks. `kiln` does so at its start.
+
+In all other cases, the start of the server fails with an error that names the function
+([0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md)).
 
 ## How it fails
 
@@ -68,6 +79,8 @@ brings all threads of the VM to rest before it forks. Kiln's allocator supports 
   of processes. `fork` returns an error in the parent, and there is no child.
 - **The child cannot close the inherited files.** It reports the error and exits with code 101
   without running the function.
+- **The program has several threads and has not allowed forks.** `check_threads` returns an error,
+  and nothing is forked.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -80,6 +93,7 @@ restore from a snapshot on disk, in a new process.
 |---|---|
 | `lib.rs` | exports |
 | `process.rs` | `fork` and `forget_children` |
+| `threads.rs` | `check_threads` and `allow_forks_with_threads` |
 
 `crates/kiln-vmm/src/machine/forking.rs` forks a VM with this crate, and
 `crates/kiln-file-server/src/process.rs` forks the server of a shared directory.
@@ -93,6 +107,8 @@ cargo test -p kiln-fork    # on Linux
 - A child with 20 inherited pipes has only the two that it was given, and its writes to memory do
   not reach the parent.
 - A panic in the child does not reach the parent.
+- `check_threads` fails in a process with two threads until the program has allowed forks, and
+  succeeds in a child, which has one thread.
 - 200 children write to standard error while two other threads hold its lock most of the time.
 
 ## Design decisions
@@ -100,3 +116,5 @@ cargo test -p kiln-fork    # on Linux
 - [0058](../../docs/decisions/0058-a-forked-vm-is-a-forked-process.md): live forks with `fork`, and
   the measured alternatives
 - [0108](../../docs/decisions/0108-fork-latency.md): the latency of a fork
+- [0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md): forks of a program with
+  several threads

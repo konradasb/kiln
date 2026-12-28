@@ -33,7 +33,7 @@ const FIRST_OF_OTHERS: RawFd = 3;
 ///   its number;
 /// - memory that is excluded from forks with `MADV_DONTFORK`, because it is unmapped in the child;
 /// - a value that belongs to another thread, or a lock that another thread can hold. This includes
-///   the allocator, unless it supports forks, as those of musl and Kiln do.
+///   the allocator and the logger, unless [`check_threads`](crate::check_threads) has succeeded.
 ///
 /// `child` can start threads only if no other thread of this process starts or ends during the
 /// fork. The standard library takes a global lock for both.

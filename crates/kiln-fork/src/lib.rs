@@ -14,5 +14,7 @@
 
 #[expect(unsafe_code, reason = "no safe library provides these functions")]
 mod process;
+mod threads;
 
 pub use process::{forget_children, fork};
+pub use threads::{allow_forks_with_threads, check_threads, has_other_threads};
