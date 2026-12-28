@@ -131,8 +131,8 @@ impl VhostNet {
     ///
     /// # Errors
     ///
-    /// Fails if a queue is not at rest, or if the kernel refuses a request. The driver then does not
-    /// serve the pair.
+    /// Fails if a queue is not at rest, if the guest memory has too many regions, or if the kernel
+    /// refuses a request. The driver then does not serve the pair.
     pub fn start(
         &self,
         features: u64,
@@ -143,19 +143,31 @@ impl VhostNet {
     ) -> io::Result<()> {
         requests::set_features(&self.file, features & FEATURES_OF_QUEUES)?;
         let memory = receive.queue.memory();
-        requests::set_memory(&self.file, &table_of(memory))?;
+        requests::set_memory(&self.file, &*table_of(memory)?)?;
         // A single assignment leaves the value valid even after a panic.
         *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some(memory.clone());
         self.set_up(RECEIVE, receive, errors)?;
         self.set_up(TRANSMIT, transmit, errors)?;
-        self.attach(RECEIVE, tap.as_raw_fd())?;
-        if let Err(error) = self.attach(TRANSMIT, tap.as_raw_fd()) {
-            self.attach(RECEIVE, NO_FILE)?;
-            return Err(error);
+        let started = self.serve(receive.notifications, transmit.notifications, tap);
+        if started.is_err() {
+            self.detach()?;
         }
+        started
+    }
+
+    /// Attaches both queues to a queue of a tap device, and notifies the driver. After an error,
+    /// one or both queues can be attached.
+    fn serve(
+        &self,
+        receive_notifications: &EventFd,
+        transmit_notifications: &EventFd,
+        tap: BorrowedFd<'_>,
+    ) -> io::Result<()> {
+        self.attach(RECEIVE, tap.as_raw_fd())?;
+        self.attach(TRANSMIT, tap.as_raw_fd())?;
         // The queues may contain chains without a pending notification.
-        receive.notifications.write(1)?;
-        transmit.notifications.write(1)
+        receive_notifications.write(1)?;
+        transmit_notifications.write(1)
     }
 
     /// Describes a queue to the driver, which does not serve it yet.
@@ -187,6 +199,13 @@ impl VhostNet {
         requests::set_backend(&self.file, RingFile { index, file })
     }
 
+    /// Detaches both queues. The driver ignores this for a queue that is not attached.
+    fn detach(&self) -> io::Result<()> {
+        // Neither queue stays attached because of an error of the other one.
+        let outcomes = [RECEIVE, TRANSMIT].map(|index| self.attach(index, NO_FILE));
+        outcomes.into_iter().collect()
+    }
+
     /// Stops serving the queue pair, and returns its positions. This waits until the kernel thread
     /// has finished its current batch, so that all chains that it took are back in the used ring.
     ///
@@ -194,9 +213,7 @@ impl VhostNet {
     ///
     /// Fails if the kernel refuses a request. The positions are then unknown.
     pub fn stop(&self) -> io::Result<PairPositions> {
-        // Neither queue stays attached because of an error of the other one.
-        let outcomes = [RECEIVE, TRANSMIT].map(|index| self.attach(index, NO_FILE));
-        outcomes.into_iter().collect::<io::Result<()>>()?;
+        self.detach()?;
         let position = |index| {
             let position = requests::position(&self.file, index)?;
             u16::try_from(position).map_err(io::Error::other)
@@ -210,7 +227,9 @@ impl VhostNet {
 
 /// Returns the guest memory in the format of the driver. A program of the guest can send data from
 /// an attached file without a copy, so these files are included.
-fn table_of(memory: &GuestMemory) -> Box<MemoryTable> {
+///
+/// Fails if the memory has more regions than a table can contain.
+fn table_of(memory: &GuestMemory) -> io::Result<Box<MemoryTable>> {
     let regions = memory
         .regions_with_files()
         .map(|(range, host)| MemoryRegion {

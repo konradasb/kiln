@@ -130,18 +130,28 @@ pub(crate) struct MemoryTable {
 }
 
 impl MemoryTable {
-    /// Returns a table of these regions. The memory of a guest has at most three.
-    pub(crate) fn new(regions: impl Iterator<Item = MemoryRegion>) -> Box<Self> {
+    /// Returns a table of these regions. The memory of a guest has at most three, and each pmem
+    /// device adds one.
+    ///
+    /// Fails if there are more than [`MAX_REGIONS`]. Without one of its regions, the driver would
+    /// refuse valid addresses of the guest.
+    pub(crate) fn new(regions: impl Iterator<Item = MemoryRegion>) -> io::Result<Box<Self>> {
         let mut table = Box::new(Self {
             count: 0,
             padding: 0,
             regions: [MemoryRegion::default(); MAX_REGIONS],
         });
-        for (slot, region) in table.regions.iter_mut().zip(regions) {
+        let mut slots = table.regions.iter_mut();
+        for region in regions {
+            let slot = slots.next().ok_or_else(|| {
+                io::Error::other(format!(
+                    "the guest memory has more than {MAX_REGIONS} regions"
+                ))
+            })?;
             *slot = region;
             table.count = table.count.saturating_add(1);
         }
-        table
+        Ok(table)
     }
 }
 
@@ -247,5 +257,17 @@ fn check(result: c_int) -> io::Result<()> {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_contains_all_regions_or_is_refused() {
+        let table = |count| MemoryTable::new((0..count).map(|_| MemoryRegion::default()));
+        assert_eq!(table(MAX_REGIONS).unwrap().count, 64);
+        table(MAX_REGIONS + 1).unwrap_err();
     }
 }
