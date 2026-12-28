@@ -37,7 +37,8 @@ offset 0        4        8         12       24            56
 | Ubuntu 26.04 | EFI zboot with Zstandard, in the section `.linux` of another EFI program |
 
 The outer program of Ubuntu 26.04 selects a device tree for the machine. *Unified kernel images*,
-which also contain an initramfs and a command line, have the same section.
+which also contain an initramfs and a command line, have the same section. The crate
+[`kiln-unified-kernel`](../kiln-unified-kernel/README.md) finds it.
 
 **Both compression formats** replace repeated data with references to earlier output. The distance
 of such a reference is limited by the *window*: 32 KiB for gzip, and 128 MiB for the Zstandard files
@@ -117,7 +118,6 @@ Firecracker 1.19.0 and Cloud Hypervisor 55.0 load aarch64 kernels with the crate
 |---|---|
 | `container.rs` | the search for the kernel in its file |
 | `image.rs` | the uncompressed kernel in memory |
-| `file_part.rs` | reads within the bounds of a part of a file |
 | `output.rs` | `Destination`, and the limit of the output |
 | `gzip.rs` | the format gzip |
 | `zstandard.rs`, `zstandard/block.rs` | frames and blocks of Zstandard |

@@ -31,7 +31,7 @@ use crate::arguments::check_arguments;
 use crate::early_memory::{early_memory, without};
 use crate::image_loading::Image;
 use crate::kernel::PlacedKernel;
-use crate::{BootError, BootSources, GuestImages, PreparedGuest, initramfs};
+use crate::{BootError, BootSources, GuestImages, PreparedGuest, embedded_parts, initramfs};
 
 /// The error message for a file in another format.
 pub(crate) const UNKNOWN_FORMAT: &str = "the kernel is not an aarch64 kernel in the format Image";
@@ -79,9 +79,8 @@ pub(crate) fn plan<'a>(
         .checked_add(DESCRIPTION_SPACE)
         .unwrap_or(device_tree);
     let (kernel, compressed_kernel) = image::place(memory, sources.kernel, kernel_base)?;
-    let initramfs = sources
-        .initramfs
-        .map(|file| initramfs::place(memory, file, &kernel, initramfs_limit(kernel.start)))
+    let initramfs = embedded_parts::initramfs(sources)?
+        .map(|part| initramfs::place(memory, part, &kernel, initramfs_limit(kernel.start)))
         .transpose()?;
     check_arguments(sources.arguments, ARGUMENTS_LIMIT)?;
     Ok(BootPlan {

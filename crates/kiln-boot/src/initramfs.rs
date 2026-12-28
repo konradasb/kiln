@@ -1,8 +1,7 @@
 //! Placement of the initramfs.
 
-use std::fs::File;
-
 use kiln_memory::{GuestMemory, RamRange};
+use kiln_unified_kernel::FilePart;
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::BootError;
@@ -13,14 +12,11 @@ use crate::kernel::PlacedKernel;
 /// the kernel remains free, because the kernel uses it during the boot.
 pub(crate) fn place<'file>(
     memory: &GuestMemory,
-    file: &'file File,
+    part: FilePart<'file>,
     kernel: &PlacedKernel<'_>,
     limit: GuestAddress,
 ) -> Result<Image<'file>, BootError> {
-    let metadata = file
-        .metadata()
-        .map_err(|source| BootError::ReadInitramfs { source })?;
-    let size = ByteSize::from_bytes(metadata.len());
+    let size = part.size();
     let start = memory
         .boot_ranges()
         .filter_map(|range| highest_start(range, size, limit))
@@ -31,8 +27,8 @@ pub(crate) fn place<'file>(
             kernel_end: kernel.end,
         })?;
     Ok(Image {
-        file,
-        position: 0,
+        file: part.file(),
+        position: part.position(),
         size,
         address: start,
     })

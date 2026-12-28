@@ -28,10 +28,10 @@ pub(super) struct SpecFlags {
     /// x86-64.
     #[arg(long, value_name = "FILE", conflicts_with = "kernel")]
     firmware: Option<String>,
-    /// Initial RAM file system.
+    /// Initial RAM file system, instead of that in a unified kernel image.
     #[arg(long, value_name = "FILE")]
     initramfs: Option<String>,
-    /// Kernel command line, instead of Kiln's default.
+    /// Kernel command line, instead of Kiln's default and that in a unified kernel image.
     #[arg(long, allow_hyphen_values = true)]
     arguments: Option<String>,
     /// Arguments to append to the kernel command line.

@@ -33,7 +33,7 @@ pub use reset_vector::ResetRegister;
 use crate::arguments::check_arguments;
 use crate::early_memory::{early_memory, without};
 use crate::image_loading::Image;
-use crate::{BootError, BootSources, GuestImages, PreparedGuest, initramfs};
+use crate::{BootError, BootSources, GuestImages, PreparedGuest, embedded_parts, initramfs};
 use kernel::{Entry, Kernel};
 use memory_map::{MapEntry, memory_map};
 
@@ -102,9 +102,8 @@ pub(crate) fn plan<'a>(
         } => (header.arguments_limit(), header.last_initramfs_address()),
         _ => (ARGUMENTS_LIMIT, FOUR_GIB),
     };
-    let initramfs = sources
-        .initramfs
-        .map(|file| initramfs::place(memory, file, &kernel.placed, initramfs_limit))
+    let initramfs = embedded_parts::initramfs(sources)?
+        .map(|part| initramfs::place(memory, part, &kernel.placed, initramfs_limit))
         .transpose()?;
     check_arguments(sources.arguments, arguments_limit)?;
     Ok(BootPlan {

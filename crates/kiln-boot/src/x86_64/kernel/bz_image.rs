@@ -96,18 +96,20 @@ impl SetupHeader {
     }
 }
 
-/// Reads the setup header. Returns `None` if the file is not a bzImage.
-pub(super) fn read_header(file: &File) -> Result<Option<SetupHeader>, BootError> {
-    let bytes = read_structure(file, 0)?;
+/// Reads the setup header of a kernel at a position in its file. Returns `None` if the kernel is
+/// not a bzImage.
+pub(super) fn read_header(file: &File, position: u64) -> Result<Option<SetupHeader>, BootError> {
+    let bytes = read_structure(file, position)?;
     Ok(bytes
         .map(|bytes| SetupHeader { bytes })
         .filter(|header| header.field::<[u8; 4]>(0x202) == *b"HdrS"))
 }
 
-/// Places the kernel at its preferred load address.
+/// Places the kernel at its preferred load address. `position` is its start in the file.
 pub(super) fn place<'file>(
     memory: &GuestMemory,
     file: &'file File,
+    position: u64,
     header: SetupHeader,
 ) -> Result<Kernel<'file>, BootError> {
     if header.field::<u16>(0x206) < OLDEST_VERSION {
@@ -125,7 +127,7 @@ pub(super) fn place<'file>(
     memory.host_range(start, size)?;
     let image = Image {
         file,
-        position: header.setup_size(),
+        position: position.saturating_add(header.setup_size()),
         size: header.payload_size(),
         address: start,
     };

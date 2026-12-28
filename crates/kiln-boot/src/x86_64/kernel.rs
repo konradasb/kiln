@@ -6,6 +6,7 @@ mod elf;
 use std::fs::File;
 
 use kiln_memory::GuestMemory;
+use kiln_unified_kernel::{FilePart, UnifiedKernel};
 use kiln_units::GuestAddress;
 
 use crate::BootError;
@@ -44,10 +45,31 @@ pub(super) fn place<'file>(
     if let Some(header) = elf::read_header(file)? {
         return elf::place(memory, file, &header);
     }
-    if let Some(header) = bz_image::read_header(file)? {
-        return bz_image::place(memory, file, header);
+    if let Some(header) = bz_image::read_header(file, 0)? {
+        return bz_image::place(memory, file, 0, header);
     }
-    Err(BootError::UnknownFormat)
+    let whole = FilePart::whole(file).map_err(|source| BootError::ReadKernel { source })?;
+    let image = UnifiedKernel::find(whole)?.ok_or(BootError::UnknownFormat)?;
+    place_section(memory, image.kernel())
+}
+
+/// Validates and places the kernel of a unified kernel image. It is a bzImage, because an ELF file
+/// is not an EFI program.
+fn place_section<'file>(
+    memory: &GuestMemory,
+    section: FilePart<'file>,
+) -> Result<Kernel<'file>, BootError> {
+    let (file, start) = (section.file(), section.position());
+    let header = bz_image::read_header(file, start)?.ok_or(BootError::UnknownFormat)?;
+    let kernel = bz_image::place(memory, file, start, header)?;
+    let end = start.saturating_add(section.size().as_u64());
+    let mut images = kernel.placed.images.iter();
+    if images.any(|image| image.position.saturating_add(image.size.as_u64()) > end) {
+        return Err(BootError::InvalidKernel {
+            problem: "its kernel is larger than the section `.linux`",
+        });
+    }
+    Ok(kernel)
 }
 
 /// Validates and places firmware, which must have a PVH entry point.

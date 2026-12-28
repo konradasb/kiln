@@ -178,7 +178,9 @@ These pages describe the effect of the fields:
 
 The default kernel arguments are `console=ttyS0 reboot=k panic=1`, on x86-64 also `pci=noearly`,
 plus `root=/dev/vda` with `ro` or `rw` if there is a disk and no initramfs. A VM with a pmem device
-and no disk has `root=/dev/pmem0` instead. Kiln adds further arguments for some devices:
+and no disk has `root=/dev/pmem0` instead. The command line in a [unified kernel
+image](guest-distributions.md#unified-kernel-images) follows the defaults. Kiln
+adds further arguments for some devices:
 
 | Device | Arguments | Reason |
 |---|---|---|

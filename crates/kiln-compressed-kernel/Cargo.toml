@@ -10,15 +10,17 @@ publish.workspace = true
 
 [features]
 # Files that contain a kernel, for tests.
-files = []
+files = ["kiln-unified-kernel/files"]
 
 [dependencies]
 crc32fast.workspace = true
+kiln-unified-kernel.workspace = true
 kiln-units.workspace = true
 miniz_oxide.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-unified-kernel = { workspace = true, features = ["files"] }
 miniz_oxide = { workspace = true, features = ["with-alloc"] }
 proptest.workspace = true
 ruzstd = { workspace = true, features = ["hash", "std"] }

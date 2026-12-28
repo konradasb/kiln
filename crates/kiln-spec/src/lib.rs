@@ -39,7 +39,7 @@ mod vhost_user;
 mod vm;
 
 pub use balloon::{BalloonOverrides, BalloonSpec};
-pub use boot::BootSpec;
+pub use boot::{BootSpec, EmbeddedBoot};
 pub use cpu::CpuSpec;
 pub use deadline::{DeadlineAction, DeadlineSpec};
 pub use descriptors::{PassedPath, descriptor_in};

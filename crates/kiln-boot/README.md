@@ -46,6 +46,9 @@ On aarch64, Linux has a single format for direct boot, **`Image`**. It is uncomp
 with a header of 64 bytes. Most distributions compress this file, and wrap it in programs for UEFI
 firmware ([`kiln-compressed-kernel`](../kiln-compressed-kernel/README.md)).
 
+A *unified kernel image* is an EFI program that contains a kernel in one of these formats, an
+initramfs and a command line ([`kiln-unified-kernel`](../kiln-unified-kernel/README.md)).
+
 On x86-64, there are also two *boot protocols*, which define the parameters and registers: the
 64-bit protocol of Linux, and *PVH*, which originates from Xen and is supported by other systems
 too, such as FreeBSD. On aarch64, the kernel receives the address of a *device tree*, which contains
@@ -64,6 +67,11 @@ flowchart LR
 
 **Selection of the protocol (x86-64).** An ELF file with a PVH entry point uses PVH. All other
 kernels use the 64-bit protocol.
+
+**Unified kernel images.** The initramfs is part of the same file, and is loaded like a separate one.
+If the caller specifies another initramfs, that one is used. The caller also decides what happens to
+the command line in the file (`EmbeddedParts`), because the complete one depends on the devices of the
+VM ([decision 0247](../../docs/decisions/0247-unified-kernel-images.md)).
 
 **Guest start during the copy.** Kiln *withholds* the memory of the images with `userfaultfd`, a
 mechanism of the Linux kernel. An access to missing memory suspends the vCPU, and notifies the
@@ -141,6 +149,7 @@ controller. Without them, a guest whose command line has no `reboot=` hangs at a
 |---|---|---|---|
 | Formats on x86-64 | `vmlinux`, `bzImage` | `vmlinux`, `bzImage` | `vmlinux` with PVH, `bzImage` |
 | Formats on aarch64 | `Image`, also with gzip or Zstandard, as EFI zboot, or in a section `.linux` | `Image` | `Image` |
+| Unified kernel images | yes | no | no |
 | Firmware | UEFI on x86-64 | no | UEFI |
 | Copy of the kernel | in a separate thread | in sequence with the other steps | in a separate thread |
 | Guest start | during the copy | after the copy | after the copy |
@@ -152,6 +161,7 @@ controller. Without them, a guest whose command line has no `reboot=` hangs at a
 | `kernel.rs` | the position of a kernel |
 | `arguments.rs` | validation of the command line |
 | `initramfs.rs` | the position of the initramfs |
+| `embedded_parts.rs` | the initramfs and the command line of a unified kernel image |
 | `x86_64.rs` | the sequence of a boot, and the memory layout of the parameters |
 | `x86_64/kernel.rs`, `x86_64/kernel/` | the formats `vmlinux` and `bzImage` |
 | `x86_64/start_info.rs` | the parameters of the PVH protocol |
@@ -189,3 +199,4 @@ cargo test -p kiln-boot                # on Linux
 - [0151](../../docs/decisions/0151-holes-of-kernel-images.md): holes of sparse kernel images
 - [0191](../../docs/decisions/0191-compressed-aarch64-kernels.md): compressed kernels on aarch64
 - [0201](../../docs/decisions/0201-uefi-firmware.md): UEFI firmware
+- [0247](../../docs/decisions/0247-unified-kernel-images.md): unified kernel images

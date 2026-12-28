@@ -97,10 +97,29 @@ kiln kernel decompress vmlinuz Image
   treat all distributions alike.
 - **Any other file is an error** with the code [`KILN-E0409`](errors.md#kiln-e0409).
 
-Kiln also boots the kernel of a unified kernel image, but ignores the initramfs and the command line
-in the file. Pass them with `--initramfs` and `--extra-arguments`.
+The command writes only the kernel of a [unified kernel image](#unified-kernel-images).
 
 On x86-64, a `bzImage` decompresses itself in the guest.
+
+## Unified kernel images
+
+A unified kernel image (UKI) contains a kernel, an initramfs and a kernel command line. Kiln boots
+such a file directly on x86-64 and aarch64, without firmware:
+
+```sh
+kiln run --kernel linux.efi --disk root.img
+```
+
+- **`--initramfs` replaces the initramfs in the file.**
+- **The command line in the file follows the [defaults of
+  Kiln](INTERFACE.md#kernel-arguments),** and can override them. Linux uses the last value of most arguments.
+- **`--extra-arguments` are added after both.** If the file selects another console, add
+  `--extra-arguments console=ttyS0`.
+- **`--arguments` replaces the defaults and the command line in the file.**
+
+If the file has several profiles, Kiln uses the first one. It does not verify signatures, and
+ignores microcode and device trees. To select a profile, start the image from a disk with [UEFI
+firmware](firmware.md), which requires x86-64.
 
 ## Running the tests
 

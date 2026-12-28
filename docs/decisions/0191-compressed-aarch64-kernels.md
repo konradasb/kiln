@@ -11,7 +11,8 @@ them first, with a different command for each distribution. Firecracker 1.19.0 a
 
 - **A fixed order of layers:** an optional EFI program with a section `.linux`, an optional EFI
   zboot, and the compressed data. There is no recursion. Other contents of the outer program, such
-  as the initramfs of a unified kernel image, are ignored.
+  as the initramfs of a unified kernel image, are ignored. Since
+  [0247](0247-unified-kernel-images.md), Kiln uses the initramfs and the command line too.
 - **gzip and Zstandard only.** The distributions use no other format, and Linux 6.13 and later
   offers no other format for EFI zboot. The error for another format contains its name.
 - **Decompression into guest memory.** The kernel of Fedora 44 has 80 MB. The process never

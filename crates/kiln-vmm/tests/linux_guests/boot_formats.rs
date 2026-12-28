@@ -4,10 +4,11 @@ use std::{env, fs, process};
 
 use kiln_compressed_kernel::files::{gzip, unified_kernel_image, zboot, zstandard};
 use kiln_lab_files::{lab_directory, lab_kernel};
+use kiln_unified_kernel::files::efi_program;
 
 use kiln_spec::{DiskSpec, NetworkSpec, VsockSpec};
 
-use crate::machine::{run, run_script, spec, spec_with_root};
+use crate::machine::{run, run_script, run_spec, spec, spec_with_root};
 use crate::network_namespace::enter_with_tap;
 use crate::scratch_file::ScratchFile;
 
@@ -79,11 +80,13 @@ fn compressed_kernels_boot_on_aarch64() {
     }
 }
 
+/// The output of the init in the initramfs.
+const GREETING: &str = "the init was loaded with the kernel";
+
 /// This program is also the init. It is statically linked, so it needs no other files.
 #[test]
 #[ignore = "needs a lab host"]
 fn an_init_runs_from_an_initramfs() {
-    const GREETING: &str = "the init was loaded with the kernel";
     if process::id() == 1 {
         println!("{GREETING}");
         // Linux panics when the init exits, and drops all pending output.
@@ -98,6 +101,37 @@ fn an_init_runs_from_an_initramfs() {
     let test = "boot_formats::an_init_runs_from_an_initramfs";
     let output = run(spec, &format!("-- --exact {test} --ignored --nocapture"));
     assert!(output.contains(GREETING), "{output}");
+}
+
+/// The kernel, the initramfs and the command line are in one file, and the spec adds arguments. The
+/// init is the test [`an_init_runs_from_an_initramfs`].
+#[test]
+#[ignore = "needs a lab host"]
+fn a_unified_kernel_image_boots_without_other_files() {
+    let kernel = if cfg!(target_arch = "x86_64") {
+        lab_directory().join("guest/bzImage-x86_64")
+    } else {
+        lab_kernel()
+    };
+    let kernel = fs::read(kernel).unwrap();
+    let program = fs::read(env::current_exe().unwrap()).unwrap();
+    let initramfs = archive_with_init(&program);
+    let sections = [
+        (".cmdline", &b"kiln.test=file panic=-1\n"[..]),
+        (".initrd", &initramfs),
+        (".linux", &kernel),
+    ];
+    let file = ScratchFile::new("unified");
+    fs::write(file.path(), efi_program(b"MZ", &sections)).unwrap();
+    let mut spec = spec();
+    spec.boot.kernel = Some(file.path().to_owned());
+    let test = "boot_formats::an_init_runs_from_an_initramfs";
+    let extra = format!("-- --exact {test} --ignored --nocapture");
+    spec.boot.extra_arguments = Some(extra.clone());
+    let output = run_spec(spec, None);
+    assert!(output.contains(GREETING), "{output}");
+    let arguments = format!("kiln.test=file panic=-1 {extra}");
+    assert!(output.contains(&arguments), "{output}");
 }
 
 /// Returns an initramfs archive in the `newc` format with `/init`.

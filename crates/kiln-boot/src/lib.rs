@@ -10,7 +10,8 @@
 //! On x86-64, a kernel can be an ELF file, such as `vmlinux`, or a `bzImage`. ELF files with a PVH
 //! entry point use the PVH protocol. All other kernels use the 64-bit boot protocol of Linux. On
 //! aarch64, a kernel has the format `Image`, which can be compressed, and receives its parameters
-//! in a device tree.
+//! in a device tree. On both, the kernel can be part of a unified kernel image, which can also
+//! contain an initramfs and a command line.
 //!
 //! On x86-64, UEFI firmware can start instead of a kernel, and then loads the boot loader of a
 //! disk. For this crate, such firmware is an ELF file with a PVH entry point.
@@ -21,6 +22,7 @@
 mod aarch64;
 mod arguments;
 mod early_memory;
+mod embedded_parts;
 mod error;
 mod guest_images;
 mod image_loading;
@@ -43,6 +45,7 @@ use x86_64 as architecture;
 #[cfg(target_arch = "aarch64")]
 pub use aarch64::{BootPlan, EntryState};
 pub use early_memory::without;
+pub use embedded_parts::EmbeddedParts;
 pub use error::BootError;
 pub use guest_images::{GuestImages, WithheldImages};
 #[cfg(target_arch = "x86_64")]
@@ -53,9 +56,10 @@ pub use x86_64::{BootPlan, EntryState, FirmwareTables, Processors, ResetRegister
 pub struct BootSources<'a> {
     /// The kernel.
     pub kernel: &'a File,
-    /// The initramfs, if there is one.
+    /// The initramfs. Without it, the guest gets the one of a unified kernel image.
     pub initramfs: Option<&'a File>,
-    /// The kernel command line.
+    /// The complete kernel command line. That of a unified kernel image is not added, see
+    /// [`EmbeddedParts::arguments`].
     pub arguments: &'a str,
 }
 

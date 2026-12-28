@@ -30,6 +30,7 @@ kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-boot.workspace = true
 kiln-bus.workspace = true
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
+kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-confinement.workspace = true
 kiln-debugger.workspace = true
 kiln-devices.workspace = true

@@ -1,8 +1,9 @@
 //! The boot images of a guest.
 
 use arbitrary::Arbitrary;
-use kiln_boot::{BootSources, GuestImages, plan, plan_firmware};
+use kiln_boot::{BootSources, EmbeddedParts, GuestImages, plan, plan_firmware};
 use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_unified_kernel::files::efi_program;
 use kiln_units::ByteSize;
 
 use crate::directory::Directory;
@@ -40,6 +41,8 @@ struct Input<'data> {
     arguments: &'data str,
     /// The other boot parameters.
     parameters: Parameters,
+    /// The initramfs in the file of the kernel, which is then a unified kernel image.
+    embedded_initramfs: Option<ImageContent<'data>>,
 }
 
 /// A number that is either plausible or likely to overflow.
@@ -74,7 +77,16 @@ pub fn kernel(data: &[u8]) {
     };
     let directory = Directory::new();
     let file = |name, content: &[u8]| write_file(&directory.path(name), content, input.is_sparse);
-    let kernel = file("kernel", &input.kernel.content());
+    let mut kernel = input.kernel.content();
+    let embedded = input.embedded_initramfs.as_ref();
+    if let Some(embedded) = embedded.map(ImageContent::bytes) {
+        let sections = [(".linux", &kernel[..]), (".initrd", &embedded)];
+        kernel = efi_program(b"MZ", &sections);
+    }
+    let kernel = file("kernel", &kernel);
+    if embedded.is_some() {
+        assert!(EmbeddedParts::of(&kernel).is_ok());
+    }
     let initramfs = input.initramfs.as_ref();
     let initramfs = initramfs.map(|content| file("initramfs", &content.bytes()));
     let layout = architecture::layout(ByteSize::from_mib(32));

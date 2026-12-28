@@ -1,6 +1,7 @@
 //! Tests with synthetic and invalid kernels.
 
 use kiln_memory::{Backing, x86_64_layout};
+use kiln_unified_kernel::files::{efi_program, unified_kernel_image};
 use kiln_units::ByteSize;
 use proptest::prelude::*;
 
@@ -73,6 +74,52 @@ fn an_elf_file_without_notes_uses_the_linux_protocol() {
         entry,
         Entry::Linux { address, header: None } if address == GuestAddress::new(0x10_0000)
     ));
+}
+
+#[test]
+fn a_unified_kernel_image_contains_a_bz_image() {
+    let mut kernel = bz_image(0x20f, 1, 0x100_0000, 0x10_0000);
+    kernel[1024..].fill(7);
+    let content = efi_program(b"MZ", &[(".initrd", b"initramfs"), (".linux", &kernel)]);
+    let layout = x86_64_layout(ByteSize::from_mib(32));
+    let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
+    let file = file_with(&content);
+    let placed = place(&memory, &file).unwrap();
+    assert!(matches!(
+        placed.entry,
+        Entry::Linux { address, header: Some(_) } if address == GuestAddress::new(0x100_0200)
+    ));
+    for image in placed.placed.images {
+        image.load(&memory).unwrap();
+    }
+    let mut loaded = [0; 16];
+    let start = GuestAddress::new(0x100_0000);
+    memory.read_bytes(start, &mut loaded).unwrap();
+    assert_eq!(loaded, [7; 16]);
+}
+
+#[test]
+fn invalid_unified_kernel_images_are_rejected_with_the_reason() {
+    let kernel = bz_image(0x20f, 1, 0x100_0000, 0x10_0000);
+    let short = &kernel[..kernel.len() - 1];
+    let mut truncated = unified_kernel_image(&kernel);
+    truncated.pop();
+    for (content, expected) in [
+        // The next section follows the kernel, so the file is long enough.
+        (
+            efi_program(b"MZ", &[(".linux", short), (".initrd", &[1; 512])]),
+            "larger than the section `.linux`",
+        ),
+        (truncated, "section `.linux` is out of bounds"),
+        (unified_kernel_image(b"kernel"), "neither"),
+        (
+            unified_kernel_image(&elf(0x10_0000, &[0xf4], 0x2000)),
+            "neither",
+        ),
+    ] {
+        let message = load_bytes(&content).unwrap_err().to_string();
+        assert!(message.contains(expected), "{message}");
+    }
 }
 
 #[test]

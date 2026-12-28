@@ -22,6 +22,10 @@ the release page on GitHub shows this text.
   any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at each
   boot. See [decompression of a
   kernel](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#decompression-of-a-kernel).
+- Kiln boots unified kernel images on x86-64 too, and uses the initramfs and the command line in the
+  file on both architectures. `--initramfs` and `--arguments` replace them, and `--extra-arguments`
+  are added. Previously, an aarch64 guest received only the kernel of the file. See [unified kernel
+  images](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#unified-kernel-images).
 - Traces show the parts of a request that adds or removes a device of a running VM: the creation of
   the device on the host, its connection to the guest, and the request to release it. See
   [spans](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#spans).

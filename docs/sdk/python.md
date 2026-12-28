@@ -566,11 +566,11 @@ The boot images and the kernel command line.
 
 | Attribute | Type or value | Description |
 |---|---|---|
-| <a name="BootSpec.arguments"></a>`arguments` | `str \| None` | The kernel command line. By default, Kiln generates it from the devices of the VM. |
+| <a name="BootSpec.arguments"></a>`arguments` | `str \| None` | The kernel command line. By default, Kiln generates it from the devices of the VM, and appends the one in a unified kernel image. |
 | <a name="BootSpec.extra_arguments"></a>`extra_arguments` | `str \| None` | Arguments that are appended to the kernel command line. |
 | <a name="BootSpec.firmware"></a>`firmware` | `str \| None` | UEFI firmware to start instead of a kernel: `CLOUDHV.fd` of EDK2, or `rust-hypervisor-firmware`. It starts the boot loader of the first bootable disk, which selects the kernel and its arguments. Only for x86-64. |
-| <a name="BootSpec.initramfs"></a>`initramfs` | `str \| None` | The initial RAM filesystem. |
-| <a name="BootSpec.kernel"></a>`kernel` | `str \| None` | The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the format `Image`, which can be compressed. Required without `firmware`. |
+| <a name="BootSpec.initramfs"></a>`initramfs` | `str \| None` | The initial RAM filesystem. It replaces the one in a unified kernel image. |
+| <a name="BootSpec.kernel"></a>`kernel` | `str \| None` | The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the format `Image`, which can be compressed. On both, also a unified kernel image. Required without `firmware`. |
 
 <a name="Child"></a>
 ### class Child

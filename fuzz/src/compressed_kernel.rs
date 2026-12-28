@@ -5,6 +5,8 @@ use std::io::{self, Read};
 
 use arbitrary::Arbitrary;
 use kiln_compressed_kernel::{CompressedKernel, Destination, HEADER_SIZE, Kernel, files, find};
+use kiln_unified_kernel::files::efi_program;
+use kiln_unified_kernel::{FilePart, UnifiedKernel};
 use kiln_units::ByteSize;
 use ruzstd::decoding::StreamingDecoder;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
@@ -18,10 +20,72 @@ struct Input<'data> {
     data: Data<'data>,
     /// The EFI program around the data.
     program: Program,
-    /// Whether another EFI program contains the file.
-    is_nested: bool,
+    /// The unified kernel image that contains the file, if there is one.
+    image: Option<Image<'data>>,
     /// The maximum size of the kernel, up to 16 MiB.
     limit: u32,
+}
+
+/// The other contents of a unified kernel image.
+#[derive(Arbitrary, Debug)]
+struct Image<'data> {
+    /// The initramfs.
+    initramfs: &'data [u8],
+    /// The kernel command line.
+    arguments: &'data [u8],
+    /// The command line of a profile.
+    profile: Option<&'data [u8]>,
+    /// A position in the headers, and the bytes that replace those of a valid file.
+    damage: Option<(u8, [u8; 4])>,
+}
+
+impl Image<'_> {
+    /// Returns the file with this kernel.
+    fn content(&self, kernel: &[u8]) -> Vec<u8> {
+        let mut sections = vec![
+            (".linux", kernel),
+            (".initrd", self.initramfs),
+            (".cmdline", self.arguments),
+        ];
+        if let Some(arguments) = self.profile {
+            sections.extend([(".profile", &b"ID=main"[..]), (".cmdline", arguments)]);
+        }
+        let mut content = efi_program(b"MZ", &sections);
+        if let Some((position, bytes)) = self.damage {
+            let end = content.len();
+            let start = usize::from(position).min(end);
+            for (to, from) in content[start..].iter_mut().zip(bytes) {
+                *to = from;
+            }
+        }
+        content
+    }
+
+    /// Finds the sections in the file, and compares them with the contents of an undamaged image.
+    fn check(&self, file: &File, kernel: &[u8]) {
+        let whole = FilePart::whole(file).unwrap();
+        let Ok(Some(image)) = UnifiedKernel::find(whole) else {
+            assert!(self.damage.is_some());
+            return;
+        };
+        // A read within the bounds of the file does not fail.
+        let read = |part: FilePart<'_>| {
+            let mut content = Vec::new();
+            part.reader().read_to_end(&mut content).unwrap();
+            assert_eq!(content.len(), part.size().as_usize());
+            content
+        };
+        let found = read(image.kernel());
+        let initramfs = image.initramfs().map_or_default(read);
+        if self.damage.is_none() {
+            assert!(found == kernel);
+            assert!(initramfs == self.initramfs);
+        }
+        if let Ok(Some(arguments)) = image.arguments() {
+            assert_eq!(arguments, arguments.trim_matches(' '));
+            assert!(!arguments.contains(|character: char| character.is_ascii_control()));
+        }
+    }
 }
 
 /// Compressed data. The fuzzer does not have to discover the headers.
@@ -112,19 +176,21 @@ pub fn compressed_kernel(data: &[u8]) {
         return;
     };
     let data = input.data.bytes();
-    let mut content = match input.program {
+    let kernel = match input.program {
         Program::None => data.clone(),
         Program::Gzip => files::zboot("gzip", &data),
         Program::Zstandard => files::zboot("zstd", &data),
         Program::Other => files::zboot("lzma", &data),
     };
-    if input.is_nested {
-        content = files::unified_kernel_image(&content);
-    }
+    let image = input.image.as_ref();
+    let content = image.map_or_else(|| kernel.clone(), |image| image.content(&kernel));
     let directory = Directory::new();
     let path = directory.path("kernel");
     fs::write(&path, content).unwrap();
     let file = File::open(path).unwrap();
+    if let Some(image) = image {
+        image.check(&file, &kernel);
+    }
     match find(&file) {
         Ok(Some(Kernel::Compressed(kernel))) => {
             let limit = ByteSize::from_bytes(u64::from(input.limit % (16 << 20)));

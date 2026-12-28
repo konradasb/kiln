@@ -1129,7 +1129,7 @@
       "description": "The boot images and the kernel command line.",
       "properties": {
         "arguments": {
-          "description": "The kernel command line. By default, Kiln generates it from the devices of the VM.",
+          "description": "The kernel command line. By default, Kiln generates it from the devices of the VM, and\nappends the one in a unified kernel image.",
           "type": [
             "string",
             "null"
@@ -1150,14 +1150,14 @@
           ]
         },
         "initramfs": {
-          "description": "The initial RAM filesystem.",
+          "description": "The initial RAM filesystem. It replaces the one in a unified kernel image.",
           "type": [
             "string",
             "null"
           ]
         },
         "kernel": {
-          "description": "The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the\nformat `Image`, which can be compressed. Required without `firmware`.",
+          "description": "The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the\nformat `Image`, which can be compressed. On both, also a unified kernel image. Required\nwithout `firmware`.",
           "type": [
             "string",
             "null"

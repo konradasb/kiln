@@ -399,7 +399,10 @@ export interface BootOverrides {
 
 /** The boot images and the kernel command line. */
 export interface BootSpec {
-  /** The kernel command line. By default, Kiln generates it from the devices of the VM. */
+  /**
+   * The kernel command line. By default, Kiln generates it from the devices of the VM, and appends
+   * the one in a unified kernel image.
+   */
   arguments?: string | null;
   /** Arguments that are appended to the kernel command line. */
   extra_arguments?: string | null;
@@ -409,11 +412,12 @@ export interface BootSpec {
    * the kernel and its arguments. Only for x86-64.
    */
   firmware?: string | null;
-  /** The initial RAM filesystem. */
+  /** The initial RAM filesystem. It replaces the one in a unified kernel image. */
   initramfs?: string | null;
   /**
    * The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the format
-   * `Image`, which can be compressed. Required without `firmware`.
+   * `Image`, which can be compressed. On both, also a unified kernel image. Required without
+   * `firmware`.
    */
   kernel?: string | null;
 }

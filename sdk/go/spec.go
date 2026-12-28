@@ -69,7 +69,8 @@ type Spec struct {
 // Boot contains the boot settings of a VM.
 type Boot struct {
 	// Kernel is the path of the kernel: an ELF file such as vmlinux, or a bzImage.
-	// On aarch64, it is a file in the format Image, which can be compressed.
+	// On aarch64, it is a file in the format Image, which can be compressed. On both,
+	// it can also be a unified kernel image.
 	Kernel string `json:"kernel,omitempty"`
 
 	// Firmware is the path of UEFI firmware to start instead of a kernel: CLOUDHV.fd
@@ -78,11 +79,12 @@ type Boot struct {
 	// for x86-64.
 	Firmware string `json:"firmware,omitempty"`
 
-	// Initramfs is the path of the initial RAM filesystem.
+	// Initramfs is the path of the initial RAM filesystem. It replaces the one in a
+	// unified kernel image.
 	Initramfs string `json:"initramfs,omitempty"`
 
 	// Arguments is the kernel command line. By default, Kiln generates it from the
-	// devices of the VM.
+	// devices of the VM, and appends the one in a unified kernel image.
 	Arguments string `json:"arguments,omitempty"`
 
 	// ExtraArguments are appended to the kernel command line.

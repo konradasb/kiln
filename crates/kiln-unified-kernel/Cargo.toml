@@ -1,0 +1,23 @@
+[package]
+name = "kiln-unified-kernel"
+description = "Parser for unified kernel images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# EFI programs with any sections, for tests.
+files = []
+
+[dependencies]
+kiln-units.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

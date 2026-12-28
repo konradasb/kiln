@@ -1285,7 +1285,11 @@ class BootSpec:
     """The boot images and the kernel command line."""
 
     arguments: str | None = None
-    """The kernel command line. By default, Kiln generates it from the devices of the VM."""
+    """The kernel command line.
+
+    By default, Kiln generates it from the devices of the VM, and appends the one in a unified
+    kernel image.
+    """
 
     extra_arguments: str | None = None
     """Arguments that are appended to the kernel command line."""
@@ -1299,13 +1303,13 @@ class BootSpec:
     """
 
     initramfs: str | None = None
-    """The initial RAM filesystem."""
+    """The initial RAM filesystem. It replaces the one in a unified kernel image."""
 
     kernel: str | None = None
     """The kernel: an ELF file such as ``vmlinux``, or a ``bzImage``.
 
-    On aarch64, a file in the format ``Image``, which can be compressed. Required without
-    ``firmware``.
+    On aarch64, a file in the format ``Image``, which can be compressed. On both, also a unified
+    kernel image. Required without ``firmware``.
     """
 
 

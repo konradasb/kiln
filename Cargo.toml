@@ -89,6 +89,7 @@ kiln-tls = { path = "crates/kiln-tls" }
 kiln-tls-gateway = { path = "crates/kiln-tls-gateway" }
 kiln-trace = { path = "crates/kiln-trace" }
 kiln-trace-exporter = { path = "crates/kiln-trace-exporter" }
+kiln-unified-kernel = { path = "crates/kiln-unified-kernel" }
 kiln-units = { path = "crates/kiln-units" }
 kiln-user-network = { path = "crates/kiln-user-network" }
 kiln-vfio-files = { path = "crates/kiln-vfio-files" }

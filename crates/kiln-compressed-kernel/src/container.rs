@@ -3,7 +3,7 @@
 //! A file has up to two layers around the compressed kernel, in this order:
 //!
 //! 1. An EFI program with a section `.linux`. Ubuntu uses it to choose a device tree for the
-//!    machine, and unified kernel images have the same section.
+//!    machine, and unified kernel images have the same section. See `kiln-unified-kernel`.
 //! 2. An EFI program that decompresses the kernel, which Linux calls `zboot`. Its header contains
 //!    the position and the format of the compressed data.
 //!
@@ -11,8 +11,10 @@
 
 use std::fs::File;
 
+use kiln_unified_kernel::{FilePart, UnifiedKernel};
+
 use crate::error::Corrupt;
-use crate::{CompressedKernel, Compression, DecodeError, FilePart, HEADER_SIZE};
+use crate::{CompressedKernel, Compression, DecodeError, HEADER_SIZE};
 
 /// The magic number of an `Image`, and its offset.
 pub(crate) const IMAGE_MAGIC: (usize, &[u8]) = (56, b"ARM\x64");
@@ -34,15 +36,6 @@ const COMPRESSED_FILES: [(&[u8], &str); 7] = [
     (&[0x02, 0x21, 0x4c, 0x18], "lz4"),
 ];
 
-/// The name of the section with the kernel.
-const KERNEL_SECTION: [u8; 8] = *b".linux\0\0";
-
-/// The offset of the pointer to the header of an EFI program.
-const PROGRAM_HEADER_POINTER: u64 = 0x3c;
-
-/// The size of an entry in the section table of an EFI program.
-const SECTION_SIZE: u64 = 40;
-
 /// A kernel in its file.
 #[derive(Clone, Copy, Debug)]
 pub enum Kernel<'file> {
@@ -62,8 +55,8 @@ pub fn find(file: &File) -> Result<Option<Kernel<'_>>, DecodeError> {
     if let Some(kernel) = identify(file)? {
         return Ok(Some(kernel));
     }
-    match kernel_section(&file)? {
-        Some(section) => identify(section),
+    match UnifiedKernel::find(file)? {
+        Some(image) => identify(image.kernel()),
         None => Ok(None),
     }
 }
@@ -126,49 +119,4 @@ fn compressed_data<'file>(
         "" => (data, "an unknown format".to_owned()),
         _ => (data, name),
     })
-}
-
-/// Returns the section of an EFI program that contains the kernel, if there is one.
-fn kernel_section<'file>(file: &FilePart<'file>) -> Result<Option<FilePart<'file>>, DecodeError> {
-    if file
-        .read(0)?
-        .is_none_or(|magic: [u8; 2]| magic != PROGRAM_MAGIC)
-    {
-        return Ok(None);
-    }
-    let Some(header) = file.read(PROGRAM_HEADER_POINTER)?.map(u32::from_le_bytes) else {
-        return Ok(None);
-    };
-    let header = u64::from(header);
-    // The signature, the machine, the number of sections, three fields for symbols, the size of the
-    // next header, and flags.
-    let Some([b'P', b'E', 0, 0, _, _, count_low, count_high, fields @ ..]) =
-        file.read::<24>(header)?
-    else {
-        return Ok(None);
-    };
-    let count = u64::from(u16::from_le_bytes([count_low, count_high]));
-    let optional_size = u16::from_le_bytes([fields[12], fields[13]]);
-    let table = header
-        .saturating_add(24)
-        .saturating_add(optional_size.into());
-    for index in 0..count {
-        let entry = table.saturating_add(index.saturating_mul(SECTION_SIZE));
-        let Some(entry) = file.read::<24>(entry)? else {
-            break;
-        };
-        let ([name_start, name_end, size, _, file_size, offset], _) = entry.as_chunks::<4>() else {
-            break;
-        };
-        if [*name_start, *name_end].as_flattened() == KERNEL_SECTION {
-            // The file contains the section with padding.
-            let [size, file_size, offset] =
-                [size, file_size, offset].map(|field| u32::from_le_bytes(*field));
-            let section = file.part(offset, size.min(file_size));
-            return section.map(Some).ok_or(DecodeError::Invalid {
-                problem: "its section `.linux` is out of bounds",
-            });
-        }
-    }
-    Ok(None)
 }

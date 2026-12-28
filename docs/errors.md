@@ -504,7 +504,8 @@ not modify them in place during this time: write a new file, and rename it over 
 
 On x86-64, Kiln boots an ELF file, such as `vmlinux`, or a Linux `bzImage` (3.8 or later) with a
 64-bit entry point. On aarch64, Kiln boots the format `Image`. The file can be compressed with gzip
-or Zstandard, also in the format EFI zboot. The error says what is wrong with this file.
+or Zstandard, also in the format EFI zboot. On both, the kernel can be in a [unified kernel
+image](guest-distributions.md#unified-kernel-images). The error says what is wrong with this file.
 
 `kiln kernel decompress` accepts only kernels for aarch64, on every host.
 

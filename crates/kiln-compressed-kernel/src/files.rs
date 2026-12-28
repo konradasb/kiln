@@ -3,8 +3,11 @@
 //! The compressed data is valid, but not smaller than the kernel. Tests of the decompression need
 //! data of another encoder.
 
-/// The size of the headers of an EFI program. The first section starts after them.
-const HEADERS: u32 = 256;
+use kiln_unified_kernel::files::efi_program;
+pub use kiln_unified_kernel::files::unified_kernel_image;
+
+/// The position of the first section in an EFI program of [`efi_program`].
+const DATA_POSITION: u32 = 256;
 
 /// Returns a file in the format gzip.
 #[must_use]
@@ -45,38 +48,12 @@ pub fn zstandard(content: &[u8]) -> Vec<u8> {
 /// name of the format.
 #[must_use]
 pub fn zboot(compression: &str, data: &[u8]) -> Vec<u8> {
-    let mut header = b"MZ\0\0zimg".to_vec();
-    header.extend(HEADERS.to_le_bytes());
-    header.extend(size_of_file(data).to_le_bytes());
-    header.extend([0; 8]);
-    header.extend(compression.as_bytes());
-    efi_program(header, *b".data\0\0\0", data)
-}
-
-/// Returns an EFI program with a kernel in the section `.linux`, such as a unified kernel image.
-#[must_use]
-pub fn unified_kernel_image(kernel: &[u8]) -> Vec<u8> {
-    efi_program(b"MZ".to_vec(), *b".linux\0\0", kernel)
-}
-
-/// Returns an EFI program with an empty section and a section with this content.
-fn efi_program(mut file: Vec<u8>, name: [u8; 8], content: &[u8]) -> Vec<u8> {
-    file.resize(0x3c, 0);
-    file.extend(64_u32.to_le_bytes());
-    // The machine is aarch64, and there are two sections.
-    file.extend(b"PE\0\0\x64\xaa\x02\0");
-    // There is no optional header after the main header of 24 bytes.
-    file.resize(64 + 24, 0);
-    file.extend(b".text\0\0\0");
-    file.extend([0; 32]);
-    file.extend(name);
-    let size = size_of_file(content);
-    for field in [size, 0x1_0000, size, HEADERS] {
-        file.extend(field.to_le_bytes());
-    }
-    file.resize(256, 0);
-    file.extend(content);
-    file
+    let mut start = b"MZ\0\0zimg".to_vec();
+    start.extend(DATA_POSITION.to_le_bytes());
+    start.extend(size_of_file(data).to_le_bytes());
+    start.extend([0; 8]);
+    start.extend(compression.as_bytes());
+    efi_program(&start, &[(".data", data)])
 }
 
 /// Returns the size of a file in a field of 32 bits.

@@ -80,8 +80,8 @@ kiln run [OPTIONS] [IMAGE] [COMMAND]...
 | `--name <NAME>` | Name of the VM. |
 | `--kernel <FILE>` | Kernel image: a vmlinux or a bzImage, or an Image on aarch64. |
 | `--firmware <FILE>` | UEFI firmware to start instead of a kernel. It starts the boot loader of the disk. Only for x86-64. |
-| `--initramfs <FILE>` | Initial RAM file system. |
-| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default. |
+| `--initramfs <FILE>` | Initial RAM file system, instead of that in a unified kernel image. |
+| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default and that in a unified kernel image. |
 | `--extra-arguments <ARGUMENTS>` | Arguments to append to the kernel command line. |
 | `--cpus <COUNT>` | Number of vCPUs [default: 1]. |
 | `--cpu-profile <LEVEL\|FILE>` | CPU profile that limits the guest's CPU features, so that the guest can move between hosts: a level (x86-64-v2, x86-64-v3, x86-64-v4) or a file from `kiln cpu common`. |
@@ -152,8 +152,8 @@ kiln create [OPTIONS] [IMAGE] [COMMAND]...
 | `--name <NAME>` | Name of the VM. |
 | `--kernel <FILE>` | Kernel image: a vmlinux or a bzImage, or an Image on aarch64. |
 | `--firmware <FILE>` | UEFI firmware to start instead of a kernel. It starts the boot loader of the disk. Only for x86-64. |
-| `--initramfs <FILE>` | Initial RAM file system. |
-| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default. |
+| `--initramfs <FILE>` | Initial RAM file system, instead of that in a unified kernel image. |
+| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default and that in a unified kernel image. |
 | `--extra-arguments <ARGUMENTS>` | Arguments to append to the kernel command line. |
 | `--cpus <COUNT>` | Number of vCPUs [default: 1]. |
 | `--cpu-profile <LEVEL\|FILE>` | CPU profile that limits the guest's CPU features, so that the guest can move between hosts: a level (x86-64-v2, x86-64-v3, x86-64-v4) or a file from `kiln cpu common`. |
@@ -1396,8 +1396,8 @@ kiln image spec [OPTIONS] --write-initramfs <FILE> <IMAGE> [COMMAND]...
 | `--name <NAME>` | Name of the VM. |
 | `--kernel <FILE>` | Kernel image: a vmlinux or a bzImage, or an Image on aarch64. |
 | `--firmware <FILE>` | UEFI firmware to start instead of a kernel. It starts the boot loader of the disk. Only for x86-64. |
-| `--initramfs <FILE>` | Initial RAM file system. |
-| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default. |
+| `--initramfs <FILE>` | Initial RAM file system, instead of that in a unified kernel image. |
+| `--arguments <ARGUMENTS>` | Kernel command line, instead of Kiln's default and that in a unified kernel image. |
 | `--extra-arguments <ARGUMENTS>` | Arguments to append to the kernel command line. |
 | `--cpus <COUNT>` | Number of vCPUs [default: 1]. |
 | `--cpu-profile <LEVEL\|FILE>` | CPU profile that limits the guest's CPU features, so that the guest can move between hosts: a level (x86-64-v2, x86-64-v3, x86-64-v4) or a file from `kiln cpu common`. |

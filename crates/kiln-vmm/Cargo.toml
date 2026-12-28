@@ -75,6 +75,7 @@ kiln-memory-protocol = { workspace = true, features = ["server"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
+kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-vhost-user = { workspace = true, features = ["back-end"] }
 io-uring.workspace = true
 rustix = { workspace = true, features = ["net", "pty"] }

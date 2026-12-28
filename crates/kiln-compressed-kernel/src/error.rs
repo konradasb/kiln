@@ -2,6 +2,7 @@
 
 use std::io;
 
+use kiln_unified_kernel::UnifiedKernelError;
 use kiln_units::ByteSize;
 use thiserror::Error;
 
@@ -49,6 +50,15 @@ impl From<Corrupt> for DecodeError {
     fn from(Corrupt: Corrupt) -> Self {
         Self::Invalid {
             problem: "its compressed data is corrupt",
+        }
+    }
+}
+
+impl From<UnifiedKernelError> for DecodeError {
+    fn from(error: UnifiedKernelError) -> Self {
+        match error {
+            UnifiedKernelError::Read { source } => Self::Read { source },
+            UnifiedKernelError::Invalid { problem } => Self::Invalid { problem },
         }
     }
 }

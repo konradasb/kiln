@@ -4,9 +4,9 @@ use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 
-use kiln_boot::{BootPlan, BootSources, GuestImages, PreparedGuest, WithheldImages};
+use kiln_boot::{BootPlan, BootSources, EmbeddedParts, GuestImages, PreparedGuest, WithheldImages};
 use kiln_memory::GuestMemory;
-use kiln_spec::{BootSpec, VmSpec};
+use kiln_spec::{BootSpec, EmbeddedBoot, VmSpec};
 
 use crate::machine::MachineError;
 use crate::machine::architecture::Firmware;
@@ -18,7 +18,7 @@ use crate::machine::passed_files::PassedFiles;
 pub(in crate::machine) struct BootFiles {
     /// The program that the first vCPU starts.
     first_program: FirstProgram,
-    /// The initramfs, if there is one.
+    /// The initramfs of the spec. The kernel file can contain another one.
     initramfs: Option<File>,
     /// The kernel command line.
     arguments: String,
@@ -47,6 +47,24 @@ impl FirstProgram {
         // A valid spec without firmware contains a kernel.
         let kernel = spec.kernel.as_deref().unwrap_or(Path::new(""));
         open(kernel, passed).map(Self::Kernel)
+    }
+
+    /// Returns the kernel command line. A unified kernel image can contain a part of it. Firmware
+    /// ignores the result.
+    fn arguments(&self, spec: &VmSpec) -> Result<String, MachineError> {
+        let Self::Kernel(kernel) = self else {
+            return Ok(spec.kernel_arguments());
+        };
+        let parts = EmbeddedParts::of(kernel)?;
+        // An unused command line is not validated.
+        let arguments = match spec.boot.arguments {
+            Some(_) => None,
+            None => parts.arguments()?,
+        };
+        Ok(spec.kernel_arguments_with(EmbeddedBoot {
+            has_initramfs: parts.has_initramfs(),
+            arguments: arguments.as_deref(),
+        }))
     }
 
     /// Returns the file.
@@ -98,15 +116,16 @@ impl BootFiles {
         passed: &PassedFiles,
         large_bars: Option<LargeBarWindow>,
     ) -> Result<Self, MachineError> {
+        let first_program = FirstProgram::open(&spec.boot, passed)?;
         Ok(Self {
-            first_program: FirstProgram::open(&spec.boot, passed)?,
             initramfs: spec
                 .boot
                 .initramfs
                 .as_deref()
                 .map(|path| open(path, passed))
                 .transpose()?,
-            arguments: spec.kernel_arguments(),
+            arguments: first_program.arguments(spec)?,
+            first_program,
             firmware: Firmware::new(spec, large_bars.map(LargeBarWindow::addresses)),
             vcpu_count: spec.cpu.count,
             allocation: Allocation::of(spec),

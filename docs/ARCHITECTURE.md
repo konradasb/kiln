@@ -304,6 +304,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-interrupts` | Device interrupt delivery: messages, routes and the I/O APIC |
 | `kiln-bus` | Looks up the device at an address or port |
 | `kiln-boot` | Loads kernels and firmware, and the data they expect to find in memory |
+| `kiln-unified-kernel` | Parser for unified kernel images, which contain a kernel, an initramfs and a command line |
 | `kiln-compressed-kernel` | Decoder for the compressed aarch64 kernels of Linux distributions |
 | `kiln-acpi` | ACPI tables, which describe the hardware to x86-64 guests, and to aarch64 guests with hotplug |
 | `kiln-device-tree` | The device tree, which describes the hardware to aarch64 guests |

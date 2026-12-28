@@ -193,7 +193,9 @@ with a link to another one.
 **The kernel, the initramfs and the arguments** that a VM boots are part of the guest, and are
 equally untrusted. On aarch64, Kiln decompresses a compressed kernel in the confined loader thread.
 The size in its header and the RAM limit the output
-([0191](decisions/0191-compressed-aarch64-kernels.md)).
+([0191](decisions/0191-compressed-aarch64-kernels.md)). Before the confinement, Kiln reads the
+headers of these files, and the command line in a [unified kernel
+image](decisions/0247-unified-kernel-images.md). It does not verify the signature of such an image.
 
 ## Container images
 

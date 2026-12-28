@@ -6,8 +6,6 @@ use std::os::unix::fs::FileExt;
 
 use kiln_units::ByteSize;
 
-use crate::DecodeError;
-
 /// The size of the read buffer.
 const BUFFER: usize = 64 << 10;
 
@@ -24,12 +22,22 @@ pub struct FilePart<'file> {
 
 impl<'file> FilePart<'file> {
     /// Returns the complete file.
-    pub(crate) fn whole(file: &'file File) -> io::Result<Self> {
+    ///
+    /// # Errors
+    ///
+    /// Fails if the size of the file cannot be determined.
+    pub fn whole(file: &'file File) -> io::Result<Self> {
         Ok(Self {
             file,
             position: 0,
             size: file.metadata()?.len(),
         })
+    }
+
+    /// Returns the file that contains the part.
+    #[must_use]
+    pub fn file(&self) -> &'file File {
+        self.file
     }
 
     /// Returns the position in the file.
@@ -45,7 +53,8 @@ impl<'file> FilePart<'file> {
     }
 
     /// Returns a part of this part, or `None` if it is out of bounds.
-    pub(crate) fn part(&self, offset: u32, size: u32) -> Option<Self> {
+    #[must_use]
+    pub fn part(&self, offset: u32, size: u32) -> Option<Self> {
         let (offset, size) = (u64::from(offset), u64::from(size));
         let end = offset.checked_add(size)?;
         (end <= self.size).then_some(Self {
@@ -56,10 +65,11 @@ impl<'file> FilePart<'file> {
     }
 
     /// Reads bytes at an offset. Returns `None` if they are out of bounds.
-    pub(crate) fn read<const COUNT: usize>(
-        &self,
-        offset: u64,
-    ) -> Result<Option<[u8; COUNT]>, DecodeError> {
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read.
+    pub fn read<const COUNT: usize>(&self, offset: u64) -> io::Result<Option<[u8; COUNT]>> {
         let left = self.size.saturating_sub(offset);
         if ByteSize::from_bytes(left) < ByteSize::from_usize(COUNT) {
             return Ok(None);
@@ -71,7 +81,8 @@ impl<'file> FilePart<'file> {
     }
 
     /// Returns a reader that begins at the start of this part.
-    pub(crate) fn reader(self) -> BufReader<impl Read> {
+    #[must_use]
+    pub fn reader(self) -> BufReader<impl Read> {
         BufReader::with_capacity(BUFFER, Reader(self))
     }
 }

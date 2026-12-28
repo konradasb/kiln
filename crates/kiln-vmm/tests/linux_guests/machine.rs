@@ -62,8 +62,14 @@ pub(crate) struct Answer {
 
 /// Like [`run`], with console input.
 fn run_and_answer(mut spec: VmSpec, arguments: &str, answer: Option<Answer>) -> String {
-    spec.name_devices();
     spec.boot.arguments = Some(format!("console=ttyS0 reboot=k panic=-1 {arguments}"));
+    run_spec(spec, answer)
+}
+
+/// Boots Linux with the arguments of the spec until it resets the machine. Returns the console
+/// output.
+pub(crate) fn run_spec(mut spec: VmSpec, answer: Option<Answer>) -> String {
+    spec.name_devices();
     let (mut printed, output) = pipe().unwrap();
     let (input, mut keyboard) = pipe().unwrap();
     let console = ConsoleFiles {

@@ -1920,11 +1920,11 @@ The boot images and the kernel command line.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-arguments"></a> `arguments?` | `string` \| `null` | The kernel command line. By default, Kiln generates it from the devices of the VM. |
+| <a id="property-arguments"></a> `arguments?` | `string` \| `null` | The kernel command line. By default, Kiln generates it from the devices of the VM, and appends the one in a unified kernel image. |
 | <a id="property-extra_arguments"></a> `extra_arguments?` | `string` \| `null` | Arguments that are appended to the kernel command line. |
 | <a id="property-firmware-1"></a> `firmware?` | `string` \| `null` | UEFI firmware to start instead of a kernel: `CLOUDHV.fd` of EDK2, or `rust-hypervisor-firmware`. It starts the boot loader of the first bootable disk, which selects the kernel and its arguments. Only for x86-64. |
-| <a id="property-initramfs-1"></a> `initramfs?` | `string` \| `null` | The initial RAM filesystem. |
-| <a id="property-kernel-1"></a> `kernel?` | `string` \| `null` | The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the format `Image`, which can be compressed. Required without `firmware`. |
+| <a id="property-initramfs-1"></a> `initramfs?` | `string` \| `null` | The initial RAM filesystem. It replaces the one in a unified kernel image. |
+| <a id="property-kernel-1"></a> `kernel?` | `string` \| `null` | The kernel: an ELF file such as `vmlinux`, or a `bzImage`. On aarch64, a file in the format `Image`, which can be compressed. On both, also a unified kernel image. Required without `firmware`. |
 
 ***
 

@@ -15,7 +15,6 @@
 
 mod container;
 mod error;
-mod file_part;
 #[cfg(any(test, feature = "files"))]
 pub mod files;
 mod gzip;
@@ -28,11 +27,11 @@ mod tests;
 
 use std::io::Read;
 
+use kiln_unified_kernel::FilePart;
 use kiln_units::ByteSize;
 
 pub use container::{Kernel, find};
 pub use error::DecodeError;
-pub use file_part::FilePart;
 pub use output::Destination;
 
 use output::{Extent, Output};
