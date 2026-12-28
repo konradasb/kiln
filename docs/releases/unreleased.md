@@ -58,6 +58,9 @@ the release page on GitHub shows this text.
   client certificate, and with a URL such as `https://gateway.example/team/v1/vms/web`. The new error
   code `KILN-E1005` means that the gateway refused the token. See [access
   tokens](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#access-tokens).
+- A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
+  request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
+  disk](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-disk).
 
 ## Fixes
 

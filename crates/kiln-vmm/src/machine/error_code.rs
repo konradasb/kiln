@@ -114,6 +114,10 @@ impl MachineError {
                 ..
             } => Some("start the disk server before the VM".to_owned()),
             Self::Disk {
+                source: DiskError::Server(ServerError::NotGreeted | ServerError::NotADirectory),
+                ..
+            } => Some("add the disk with the program `kiln` or an SDK".to_owned()),
+            Self::Disk {
                 source: DiskError::Server(_),
                 ..
             } => Some("check the log of the disk server".to_owned()),
@@ -265,6 +269,9 @@ pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
         DiskError::Image(error) => of_image(error),
         DiskError::Overlay(OverlayError::Access(_)) => ErrorCode::DiskNotOpened,
         DiskError::Layer { source, .. } => of_disk(source),
+        DiskError::Server(ServerError::NotGreeted | ServerError::NotADirectory) => {
+            ErrorCode::InvalidValue
+        }
         DiskError::Server(_) => ErrorCode::DiskNotServed,
         DiskError::Format(_) | DiskError::Conversion(ConversionError::Block(_)) => {
             ErrorCode::ImageNotUsable

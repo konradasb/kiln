@@ -69,6 +69,7 @@ mod restore;
 mod running_snapshots;
 mod saved_disks;
 mod scratch_file;
+mod served_disk_hotplug;
 mod served_disks;
 mod several_queues;
 mod shares;

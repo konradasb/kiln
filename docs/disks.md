@@ -156,7 +156,8 @@ in 116 ms ([decision 0158](decisions/0158-disk-server-protocol.md) has the condi
 - **A snapshot or a fork waits for unfinished reads,** up to 5 s. If the server does not respond in
   this time, the operation fails with [KILN-E0903](errors.md#kiln-e0903), and the guest continues.
 - **A restored or forked VM has its own connection.** The server must offer the same image.
-- **A disk with a server cannot be added to a running VM.**
+- **A disk with a server can be [added to a running VM](hotplug.md#adding-a-disk).** The command
+  waits for the server, and the VM continues to run in the meantime.
 
 The Go package [diskserver](../sdk/go/diskserver) and the Rust crate
 [kiln-content-server](../crates/kiln-content-server/README.md) implement a server. You supply only
@@ -299,5 +300,6 @@ Decision records:
 - [0129](decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md): Default io_uring setup, and the page cache for disks
 - [0130](decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md): Small disk writes in a worker of the disk
 - [0158](decisions/0158-disk-server-protocol.md): Disk server protocol with a shared cache file
+- [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
 - [0166](decisions/0166-merged-layers-for-a-running-vm.md): Merged layers for a running VM
 - [0196](decisions/0196-foreign-image-formats.md): Foreign image formats as read-only bases

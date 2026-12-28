@@ -22,7 +22,7 @@ pub struct DiskServerSpec {
     #[schemars(length(min = 1, max = 4096))]
     pub image: String,
     /// How long a read of the guest waits for the server, in milliseconds. The same limit applies
-    /// to the connection at the start of the VM. The default is 60000.
+    /// to the first connection to the server. The default is 60000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<NonZeroU32>,
     /// The action if a read exceeds the timeout.

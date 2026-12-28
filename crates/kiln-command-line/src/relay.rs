@@ -15,7 +15,8 @@ use std::{str, thread};
 
 use clap::Args;
 use kiln_sdk::Error as ClientError;
-use kiln_spec::{NetworkSpec, descriptor_in};
+use kiln_sdk::device_files::connect_to_disk_server;
+use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, descriptor_in};
 use kiln_unix_socket::{SocketPath, listen, send_with_files};
 use kiln_vmm::{MachineError, Tap, TapError};
 
@@ -43,6 +44,7 @@ Each FILE is one of:
   listen=PATH  a new listening Unix socket at this path, for example for the child of a fork
   tap=NAME     a tap device, by name
   network=CARD a new network for a network card, which is JSON as in the spec of a VM
+  served=DISK  the disk server of a disk, which is JSON as in the spec of a VM
 
 With `tap=NAME,queues=N`, the flag opens a tap device with the flag `multi_queue`, and passes N
 descriptors: one for each queue.
@@ -51,6 +53,9 @@ With `network=CARD`, the flag creates a network of the backend `automatic` or `u
 descriptors of the device, of its other queues and of the owner of the packet rules, in this order;
 a `user` network has only the first one. Before the response, the command writes one line with a JSON
 array to standard output, which has a `NewNetwork` document of the API for each new network.
+
+With `served=DISK`, the flag connects to the disk server, waits for its answer, and passes two
+descriptors for a request to add the disk: `image` and `server_directory`.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.")]
@@ -79,6 +84,13 @@ enum FileSource {
     },
     /// A new network for a network card.
     Network(Box<NetworkSpec>),
+    /// The disk server of a disk.
+    DiskServer {
+        /// The path of its socket.
+        socket: PathBuf,
+        /// The settings of the disk for the server.
+        server: DiskServerSpec,
+    },
 }
 
 /// Parses the value of `--pass`.
@@ -90,7 +102,10 @@ fn parse_source(text: &str) -> Result<FileSource, String> {
         Some(("listen", path)) if !path.is_empty() => Ok(FileSource::Listener(path.into())),
         Some(("tap", device)) if !device.is_empty() => parse_tap(device),
         Some(("network", card)) => parse_card(card).map(FileSource::Network),
-        _ => Err("expected /dev/fd/N, listen=PATH, tap=NAME or network=CARD".to_owned()),
+        Some(("served", disk)) => parse_served_disk(disk),
+        _ => {
+            Err("expected /dev/fd/N, listen=PATH, tap=NAME, network=CARD or served=DISK".to_owned())
+        }
     }
 }
 
@@ -107,6 +122,16 @@ fn parse_tap(text: &str) -> Result<FileSource, String> {
     Ok(FileSource::Tap {
         name: name.to_owned(),
         queue_count,
+    })
+}
+
+/// Parses a disk with a disk server.
+fn parse_served_disk(text: &str) -> Result<FileSource, String> {
+    let disk: DiskSpec = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let server = disk.server.ok_or("the disk has no `server`")?;
+    Ok(FileSource::DiskServer {
+        socket: disk.path,
+        server,
     })
 }
 
@@ -145,6 +170,10 @@ impl PassedFiles {
                 }
                 FileSource::Network(card) => {
                     opened.networks.create(card, &mut opened.files)?;
+                }
+                FileSource::DiskServer { socket, server } => {
+                    let files = connect_to_disk_server(socket, server)?;
+                    opened.files.extend([files.connection, files.directory]);
                 }
             }
         }
@@ -256,6 +285,13 @@ mod tests {
             ("tap=tap0", tap(1)),
             ("tap=tap0,queues=4", tap(4)),
             (r#"network={"backend": "user"}"#, FileSource::Network(user)),
+            (
+                r#"served={"path": "/run/disks.sock", "server": {"image": "web"}}"#,
+                FileSource::DiskServer {
+                    socket: "/run/disks.sock".into(),
+                    server: DiskServerSpec::new("web"),
+                },
+            ),
         ];
         for (text, source) in sources {
             assert_eq!(parse_source(text), Ok(source));
@@ -268,6 +304,7 @@ mod tests {
             "tap=",
             "tap=tap0,queues=0",
             "network={}",
+            r#"served={"path": "/run/disks.sock"}"#,
             "open=/tmp/file",
         ] {
             parse_source(wrong).unwrap_err();

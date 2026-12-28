@@ -69,7 +69,7 @@ kiln-efi.workspace = true
 [dev-dependencies]
 kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-lab-files.workspace = true
-kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-memory-protocol = { workspace = true, features = ["server"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

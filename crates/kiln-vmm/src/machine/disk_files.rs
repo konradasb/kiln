@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use kiln_block::{
     Disk, DiskError, ImageFormat, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
-    PassedOverlay, ServerSettings, WhenNew,
+    PassedOverlay, ServerError, ServerFiles, ServerSettings, WhenNew,
 };
 use kiln_image::{Image, ImageAccess, ImageError, WhenInUse};
 use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout};
@@ -24,8 +24,12 @@ use super::virtio_devices::{error_of_disk, error_of_overlay};
 #[derive(Debug)]
 pub struct DiskFiles {
     /// The image or block device. The file is open for writing only if the guest writes to the disk
-    /// itself.
+    /// itself. For a disk with a disk server, this is a non-blocking connection to the server, which
+    /// has already answered `hello`.
     pub image: OwnedFd,
+    /// The directory of the socket, if the spec of the disk has a disk server. Kiln uses the
+    /// directory to connect again after a restart of the server.
+    pub server_directory: Option<OwnedFd>,
     /// The overlay, if the spec of the disk has one.
     pub overlay: Option<OverlayFiles>,
 }
@@ -42,14 +46,7 @@ pub struct OverlayFiles {
 /// Returns the disk in these files. The function does not wait for files that are in use, because
 /// a confined thread may not sleep.
 pub(super) fn disk_in_files(spec: &DiskSpec, files: DiskFiles) -> Result<Disk, MachineError> {
-    let id = spec.id.as_deref().unwrap_or_default();
-    let access = access_to_image(spec);
-    let image = Image::from_file(files.image.into(), access, WhenInUse::Refuse);
-    let disk = image.map_err(DiskError::from);
-    let disk = disk.and_then(|image| match format_of(spec) {
-        None => Ok(Disk::from_image(image, id)?),
-        Some(format) => Disk::from_formatted_image(image, format, &[], id),
-    });
+    let disk = content_in_files(spec, files.image, files.server_directory);
     let disk = disk.and_then(|disk| match spec.size {
         Some(size) => disk.with_min_size(size),
         None => Ok(disk),
@@ -66,6 +63,27 @@ pub(super) fn disk_in_files(spec: &DiskSpec, files: DiskFiles) -> Result<Disk, M
     });
     let disk = overlay.and_then(|overlay| disk.with_passed_overlay(overlay));
     disk.map_err(|source| error_of_overlay(spec, source))
+}
+
+/// Returns the disk without its overlay, whose image is a file or comes from a disk server.
+fn content_in_files(
+    spec: &DiskSpec,
+    image: OwnedFd,
+    server_directory: Option<OwnedFd>,
+) -> Result<Disk, DiskError> {
+    let id = spec.id.as_deref().unwrap_or_default();
+    if let Some(server) = &spec.server {
+        let files = ServerFiles {
+            connection: image,
+            directory: server_directory.ok_or(ServerError::NotADirectory)?,
+        };
+        return Disk::from_server_files(settings_of(spec, server), files, id);
+    }
+    let image = Image::from_file(image.into(), access_to_image(spec), WhenInUse::Refuse)?;
+    match format_of(spec) {
+        None => Ok(Disk::from_image(image, id)?),
+        Some(format) => Disk::from_formatted_image(image, format, &[], id),
+    }
 }
 
 /// Returns the access of the guest to the image or block device itself.

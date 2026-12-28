@@ -24,7 +24,15 @@ pub struct AddDisk<F = PassedFile> {
     pub disk: DiskSpec,
     /// The image or block device, open for reading. If the guest writes to the disk itself, the
     /// file is also open for writing.
+    ///
+    /// If the disk has a `server`, this is a connection to the server instead: a non-blocking Unix
+    /// socket of type `SOCK_SEQPACKET`, over which the client has sent `hello`. The answer of the
+    /// server must have arrived, and the client must not have read it.
     pub image: F,
+    /// The directory of the socket, if the disk has a `server`. It can be open with `O_PATH`. Kiln
+    /// uses it to connect again after a restart of the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_directory: Option<F>,
     /// The overlay, if the disk has an `overlay` or a `temporary_overlay`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay: Option<OverlayFiles<F>>,
@@ -112,6 +120,8 @@ impl<F> AddDisk<F> {
         mut convert: impl FnMut(F, &str) -> Result<G, E>,
     ) -> Result<AddDisk<G>, E> {
         let image = convert(self.image, "/image/fd")?;
+        let directory = self.server_directory;
+        let directory = directory.map(|file| convert(file, "/server_directory/fd"));
         let overlay = self.overlay.map(|overlay| {
             Ok(OverlayFiles {
                 writable: convert(overlay.writable, "/overlay/writable/fd")?,
@@ -121,6 +131,7 @@ impl<F> AddDisk<F> {
         Ok(AddDisk {
             disk: self.disk,
             image,
+            server_directory: directory.transpose()?,
             overlay: overlay.transpose()?,
         })
     }
@@ -140,6 +151,10 @@ impl AddDisk {
         if self.disk.has_overlay() != self.overlay.is_some() {
             let detail = "`overlay` is required if and only if the disk has an overlay";
             return Err(problem_at("/overlay", detail));
+        }
+        if self.disk.server.is_some() != self.server_directory.is_some() {
+            let detail = "`server_directory` is required if and only if the disk has a `server`";
+            return Err(problem_at("/server_directory", detail));
         }
         let mut passed = PassedFiles::new(passed);
         self.try_map_files(|file, pointer| passed.take(file, pointer))

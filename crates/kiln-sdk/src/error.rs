@@ -85,6 +85,14 @@ pub enum Error {
         /// The cause.
         source: io::Error,
     },
+    /// The disk server of a new disk does not accept the connection, or does not answer.
+    #[error("cannot connect to the disk server at {}: {source}", path.display())]
+    DiskServer {
+        /// The path of the socket.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// An overlay for a fork or a new disk, or a merged layer, cannot be created or opened.
     #[error("cannot open the overlay {}: {source}", path.display())]
     Overlay {
@@ -172,6 +180,7 @@ impl Error {
                 io::ErrorKind::Unsupported => ErrorCode::InvalidValue,
                 _ => ErrorCode::DiskNotOpened,
             }),
+            Self::DiskServer { .. } => Some(ErrorCode::DiskNotServed),
             Self::Overlay { .. } => Some(ErrorCode::OverlayNotUsable),
             Self::Tap { code, .. } => Some(*code),
             Self::HostDevice(error) => Some(error.code()),

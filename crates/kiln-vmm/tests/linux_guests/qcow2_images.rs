@@ -213,6 +213,7 @@ fn a_qcow2_disk_is_added_to_a_running_guest() {
         };
         let files = DiskFiles {
             image: File::open(at("extra.qcow2")).unwrap().into(),
+            server_directory: None,
             overlay: None,
         };
         vm.call(move |vm| vm.add_disk(disk, files))

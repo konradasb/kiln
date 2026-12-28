@@ -292,10 +292,10 @@ fn an_unusable_disk_is_reported_without_a_request() {
     let served = DiskSpec {
         id: Some("data".to_owned()),
         server: Some(DiskServerSpec::new("debian")),
-        ..DiskSpec::new("/run/disks.sock")
+        ..DiskSpec::new("/nothing/disks.sock")
     };
     let error = client.add_disk("web", served).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::InvalidValue), "{error}");
+    assert_eq!(error.code(), Some(ErrorCode::DiskNotServed), "{error}");
     let card = NetworkSpec {
         id: Some("lan".to_owned()),
         backend: NetworkBackend::User,

@@ -14,7 +14,8 @@ its key is never near a guest ([decision 0046](decisions/0046-the-api-over-a-net
 shared host directory also has a process of its own, a confined fork of the VM process that opens
 the files for the guest ([decision 0099](decisions/0099-shared-host-directories.md)). A forkable VM
 and a VM with hotplug have one that creates the `io_uring` instances of new disks ([decision
-0214](decisions/0214-rings-from-another-process.md)). If
+0214](decisions/0214-rings-from-another-process.md)), and connects to their [disk
+servers](decisions/0228-hotplug-of-served-disks.md). If
 [tracing](tracing.md) is on, another confined fork sends the spans to a collector, so that no thread
 of the VM process needs the network ([decision 0189](decisions/0189-opentelemetry-tracing.md)).
 

@@ -186,6 +186,18 @@ fn an_invalid_device_has_a_pointer() {
             2,
             "/overlay/readable/fd",
         ),
+        (
+            r#"{ "disk": { "path": "/a", "read_only": true, "server": { "image": "web" } },
+                 "image": { "fd": 0 } }"#,
+            1,
+            "/server_directory",
+        ),
+        (
+            r#"{ "disk": { "path": "/a", "read_only": true, "server": { "image": "web" } },
+                 "image": { "fd": 0 }, "server_directory": { "fd": 1 } }"#,
+            1,
+            "/server_directory/fd",
+        ),
     ] {
         let target = "/v1/vms/web/disks/data";
         let (status, _, problem) = send_with(service, "PUT", target, body, files(count));

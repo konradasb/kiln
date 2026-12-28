@@ -11,7 +11,7 @@
           },
           "image": {
             "$ref": "#/components/schemas/PassedFile",
-            "description": "The image or block device, open for reading. If the guest writes to the disk itself, the\nfile is also open for writing."
+            "description": "The image or block device, open for reading. If the guest writes to the disk itself, the\nfile is also open for writing.\n\nIf the disk has a `server`, this is a connection to the server instead: a non-blocking Unix\nsocket of type `SOCK_SEQPACKET`, over which the client has sent `hello`. The answer of the\nserver must have arrived, and the client must not have read it."
           },
           "overlay": {
             "anyOf": [
@@ -23,6 +23,17 @@
               }
             ],
             "description": "The overlay, if the disk has an `overlay` or a `temporary_overlay`."
+          },
+          "server_directory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassedFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The directory of the socket, if the disk has a `server`. It can be open with `O_PATH`. Kiln\nuses it to connect again after a restart of the server."
           }
         },
         "required": [
@@ -745,7 +756,7 @@
             "description": "The action if a read exceeds the timeout."
           },
           "timeout_ms": {
-            "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the connection at the start of the VM. The default is 60000.",
+            "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the first connection to the server. The default is 60000.",
             "format": "uint32",
             "minimum": 1,
             "type": [

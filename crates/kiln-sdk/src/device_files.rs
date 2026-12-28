@@ -24,6 +24,7 @@ use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec};
 use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
+pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
 use crate::fork_files::{OVERLAY_MODE, create_overlay, open_tap};
 use crate::{Error, OverlayLocation};
 
@@ -40,21 +41,17 @@ pub struct OpenDisk {
 /// Opens the image and the overlay of a disk. An overlay that does not exist is created. All paths
 /// in the request are absolute.
 ///
+/// If the disk has a disk server, this function connects to it, and waits for its answer until the
+/// timeout in the spec.
+///
 /// A block device that the guest writes to is claimed exclusively, so the host cannot mount it while
 /// the VM has the disk.
 ///
 /// # Errors
 ///
-/// Fails if a file cannot be opened, if the host uses the block device, or if the disk has a disk
-/// server or an image that consists of several files.
+/// Fails if a file cannot be opened, if the host uses the block device, if the disk server does not
+/// answer, or if the image consists of several files.
 pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
-    if disk.server.is_some() {
-        let detail = "a disk with a `server` cannot be added to a running VM";
-        return Err(Error::Disk {
-            path: disk.path,
-            source: io::Error::new(ErrorKind::Unsupported, detail),
-        });
-    }
     if !disk.referenced_files.is_empty() {
         let detail = "a disk with `referenced_files` cannot be added to a running VM; convert its \
                       image with `kiln disk convert`";
@@ -74,11 +71,17 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
             source,
         })?;
     }
-    let is_writable = !disk.read_only && !has_overlay;
-    let image = open_image(&disk.path, is_writable).map_err(|source| Error::Disk {
-        path: disk.path.clone(),
-        source,
-    })?;
+    let (image, server_directory) = if let Some(server) = &disk.server {
+        let files = connect_to_disk_server(&disk.path, server)?;
+        (files.connection, Some(files.directory))
+    } else {
+        let is_writable = !disk.read_only && !has_overlay;
+        let image = open_image(&disk.path, is_writable).map_err(|source| Error::Disk {
+            path: disk.path.clone(),
+            source,
+        })?;
+        (image.into(), None)
+    };
     let (overlay, new_overlay) = match (&disk.overlay, &disk.temporary_overlay) {
         (Some(path), _) => {
             let (files, is_new) = open_overlay(path)?;
@@ -97,7 +100,8 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
     Ok(OpenDisk {
         request: AddDisk {
             disk,
-            image: image.into(),
+            image,
+            server_directory,
             overlay,
         },
         new_overlay,

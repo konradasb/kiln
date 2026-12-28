@@ -62,6 +62,10 @@ kiln device add web --disk path=/dev/vg0/data,queues=2
   overlay has its earlier content.
 - **The guest has to mount the file system itself,** for example with
   `kiln exec web -- mount /dev/vdb /mnt`.
+- **A disk can come from a [disk server](disks.md#disk-servers)**, for example with
+  `--disk path=/run/disks.sock,read_only=true,server.image=debian-13`. The command connects to the
+  server, and waits for its answer for up to `timeout_ms`. The process of the VM needs access to the
+  socket too, for a new connection after a restart of the server.
 - **`layers` are not supported,** so a disk of a forked child cannot be added to another VM.
 - **`referenced_files` are not supported.** An [image in another format](disks.md#image-formats)
   must be a single file. `kiln disk convert` converts any other image to a raw one.
@@ -210,6 +214,12 @@ the first of them:
 
 - **The paths are absolute.** Kiln only records them in the spec.
 - **`overlay`** has two descriptors of the same file. The second one is read-only, for a later fork.
+- **For a disk with a `server`,** `image` is a connection to the server, and `server_directory` is
+  the directory of its socket, open with `O_PATH` or for reading. The client creates a non-blocking
+  socket of type `SOCK_SEQPACKET`, connects, sends
+  [`hello`](disk-server-protocol.md#from-kiln), and waits until the socket is readable. It must not
+  read the answer. If no answer has arrived, the request fails immediately with
+  [KILN-E0205](errors.md#kiln-e0205).
 - **For a network card,** `device` is the tap device, `other_queues` has its other queues, and `mtu`
   is its MTU.
 - **For a PCI device of the host,** `device` is its file in `/dev/vfio/devices`, and `memory` is
@@ -240,3 +250,4 @@ Decision records:
 - [0136](decisions/0136-acpi-on-aarch64.md): ACPI on aarch64 for hotplug
 - [0137](decisions/0137-vcpu-hotplug.md): vCPU hotplug
 - [0197](decisions/0197-withheld-vcpus-on-aarch64.md): Withheld vCPUs on aarch64
+- [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server

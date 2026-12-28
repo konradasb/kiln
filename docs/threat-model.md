@@ -100,7 +100,9 @@ can also reach:
   or a memory server that can be restarted, or if it is forkable and has a vsock device. The process
   can connect to every socket at a path that its user can access, such as that of a session bus, of
   a container engine or of the API of another VM. The program behind the socket can then start
-  programs or open files for the attacker.
+  programs or open files for the attacker. A disk server of a disk that was added to a running VM
+  does not give this access: the process can then connect only to sockets of type `SOCK_SEQPACKET`
+  in the directory of the server ([0228](decisions/0228-hotplug-of-served-disks.md)).
 - **The directories of the VM's own sockets.** The process can remove files from them and from their
   subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
@@ -180,7 +182,8 @@ sockets for this purpose, like the thread of a disk server
 **A disk server** controls the content of its disk, and thereby usually the guest. Kiln validates
 every message. The server cannot take a part back that the guest has already read, but it can write
 to its own file at any time. If the server stops responding, only reads of missing parts wait, up to
-a time limit ([0158](decisions/0158-disk-server-protocol.md)).
+a time limit ([0158](decisions/0158-disk-server-protocol.md)). Do not give a guest write access to
+the directory of the server's socket: the guest could replace the socket with a link to another one.
 
 **The kernel, the initramfs and the arguments** that a VM boots are part of the guest, and are
 equally untrusted. On aarch64, Kiln decompresses a compressed kernel in the confined loader thread.

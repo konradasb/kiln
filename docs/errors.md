@@ -755,7 +755,7 @@ The spec has a [disk server](disks.md#disk-servers), a program that you supply t
 the disk. The message gives the ID of the disk, the path of the socket and the cause:
 
 - **Cannot connect to the disk server.** The server must listen on the socket before the VM is
-  created. Check that the user of Kiln has write permission for the socket. In a jail, the socket
+  created or the disk is added. Check that the user of Kiln has write permission for the socket. In a jail, the socket
   must be below the root of the jail.
 - **The disk server failed.** The message includes the text from the server, for example that it
   does not know the image.

@@ -1660,6 +1660,7 @@ Each FILE is one of:
   listen=PATH  a new listening Unix socket at this path, for example for the child of a fork
   tap=NAME     a tap device, by name
   network=CARD a new network for a network card, which is JSON as in the spec of a VM
+  served=DISK  the disk server of a disk, which is JSON as in the spec of a VM
 
 With `tap=NAME,queues=N`, the flag opens a tap device with the flag `multi_queue`, and passes N
 descriptors: one for each queue.
@@ -1668,6 +1669,9 @@ With `network=CARD`, the flag creates a network of the backend `automatic` or `u
 descriptors of the device, of its other queues and of the owner of the packet rules, in this order;
 a `user` network has only the first one. Before the response, the command writes one line with a JSON
 array to standard output, which has a `NewNetwork` document of the API for each new network.
+
+With `served=DISK`, the flag connects to the disk server, waits for its answer, and passes two
+descriptors for a request to add the disk: `image` and `server_directory`.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.

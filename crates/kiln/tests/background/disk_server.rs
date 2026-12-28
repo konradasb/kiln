@@ -1,6 +1,6 @@
 //! Tests of disks from a disk server through the command line, with confined processes.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 use std::thread::{self, JoinHandle};
 
@@ -75,6 +75,71 @@ fn forked_vms_share_a_disk_server() {
     assert_ne!(script("web-1", SUM), sum);
     let expected = "busybox md5sum </dev/vda";
     assert_eq!(script("web", expected), sum);
+    user.kiln(&["rm", "--force", "web", "web-1"]);
+    let requests = serving.join().unwrap();
+    assert!(requests.iter().all(|count| *count > 0), "{requests:?}");
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_disk_server_is_added_to_a_running_vm() {
+    let user = User::new();
+    let socket = user.directory.join("disks.sock");
+    let socket = socket.to_str().unwrap();
+    let how = [
+        "run",
+        "--detach",
+        "--vsock=cid=5",
+        "--set=lifecycle.forkable=true",
+        "--set=lifecycle.hotplug=true",
+    ];
+    user.run_script(&how, "web", AGENT);
+    let disk = |timeout_ms: u32| {
+        format!(
+            "--disk=path={socket},read_only=true,server.image=root,server.timeout_ms={timeout_ms}"
+        )
+    };
+    let script = |name: &str, script: &str| user.kiln(&["exec", name, "--", "sh", "-c", script]);
+    // Linux could give the new disk the name of the root disk during the boot.
+    script("web", "true");
+    let missing = ["device", "add", "web", &disk(60_000)];
+    user.expect_failure(&missing, 1, "KILN-E0423");
+
+    // The VM answers other requests while the client waits for a silent server.
+    let silent = DiskServer::listen(socket.as_ref()).unwrap();
+    let mut adding = user.command(&["device", "add", "web", &disk(3_600_000)]);
+    let mut adding = adding.spawn().unwrap();
+    let _connection = silent.accept().unwrap();
+    user.kiln(&["pause", "web"]);
+    assert_eq!(user.inspect("web")["state"], "paused");
+    user.kiln(&["resume", "web"]);
+    assert_eq!(adding.try_wait().unwrap(), None);
+    adding.kill().unwrap();
+    adding.wait().unwrap();
+    let late = ["device", "add", "web", &disk(100)];
+    user.expect_failure(&late, 1, "did not answer within 100ms");
+    let disks = user.inspect("web")["spec"]["disks"].take();
+    assert_eq!(disks.as_array().unwrap().len(), 1);
+    drop(silent);
+    fs::remove_file(socket).unwrap();
+
+    let serving = serve(socket, &user.directory.join("cache"), 2);
+    assert_eq!(
+        user.kiln(&["device", "add", "web", &disk(60_000)]),
+        "disk1\n"
+    );
+    script(
+        "web",
+        "while ! busybox test -b /dev/vdb; do busybox usleep 5000; done",
+    );
+    script("web", "busybox head -c 4096 /dev/vdb >/dev/null");
+    // The child connects to the server through the ring server.
+    user.kiln(&["fork", "web"]);
+    let expected = script("web", "busybox md5sum </dev/vda");
+    assert_eq!(script("web-1", SUM), expected);
+    assert_eq!(script("web", SUM), expected);
+    user.kiln(&["device", "rm", "web", "disk1", "--timeout=60"]);
     user.kiln(&["rm", "--force", "web", "web-1"]);
     let requests = serving.join().unwrap();
     assert!(requests.iter().all(|count| *count > 0), "{requests:?}");

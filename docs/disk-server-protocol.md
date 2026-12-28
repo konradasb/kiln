@@ -19,6 +19,10 @@ The server listens on a Unix socket of type `SOCK_SEQPACKET` (`unixpacket` in Go
 it once per disk, before the guest runs. Whoever can answer on the socket controls the content of
 the disk, so give nobody else access to the directory of the socket.
 
+For a disk that is [added to a running VM](hotplug.md#adding-a-disk), the client connects and sends
+`hello`, and then passes the connection to the VM. A later connection of such a disk comes from a
+helper process of the VM. The process ID of the peer therefore does not identify a VM.
+
 Each packet is one message: a JSON object of at most 64 KiB with a single field, whose name is the
 message type. A peer that receives an unknown message, or one that violates a rule in this document,
 sends `failed` and closes the connection. Unknown fields in a known message are ignored.
@@ -109,8 +113,8 @@ with an I/O error. If the guest reads the range again, Kiln sends another `want`
 
 ## Restarts and errors
 
-**At the start of the VM,** the server must answer `hello` within `timeout_ms`. Otherwise the VM
-does not start.
+**For the first connection,** the server must answer `hello` within `timeout_ms`. Otherwise the VM
+does not start, or the disk is not added to the running VM.
 
 **A running VM survives a restart of the server.** Kiln connects again every 100 ms, and repeats its
 `hello` and the open `want` messages. The new server must share the same cache file. Kiln compares

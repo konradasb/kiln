@@ -126,6 +126,7 @@ impl VmService for SimulatedService {
         let AddDisk {
             disk,
             image,
+            server_directory: _,
             overlay,
         } = new;
         let vm = self.vm.as_mut().filter(|vm| vm.name == name);

@@ -34,6 +34,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+kiln-disk-protocol = { workspace = true, features = ["client"] }
 kiln-tap.workspace = true
 
 [dev-dependencies]
@@ -44,6 +45,7 @@ kiln-tls-gateway = { workspace = true, features = ["test-router"] }
 proptest.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 nix = { workspace = true, features = ["sched"] }
 
 [lints]

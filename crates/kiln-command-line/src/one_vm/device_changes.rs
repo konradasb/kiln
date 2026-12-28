@@ -25,6 +25,7 @@ impl OneVm {
         let AddDisk {
             disk,
             image,
+            server_directory,
             overlay,
         } = new;
         let mut existing = self.named(name)?.spec().disks.iter();
@@ -34,7 +35,11 @@ impl OneVm {
         let overlay = overlay.map(
             |OverlayFiles { writable, readable }| kiln_vmm::OverlayFiles { writable, readable },
         );
-        let files = DiskFiles { image, overlay };
+        let files = DiskFiles {
+            image,
+            server_directory,
+            overlay,
+        };
         self.change_devices(|vm| vm.add_disk(disk, files))?;
         self.named(name).map(document).map(Creation::New)
     }

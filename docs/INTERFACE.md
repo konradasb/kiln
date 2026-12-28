@@ -454,7 +454,8 @@ names each file by a number:
   `kiln relay --socket PATH --pass /dev/fd/N`, writes the request to its standard input, and reads
   the response from its standard output. The relay sends the files in the order of the flags. With
   `--pass network=CARD`, it creates a network, and writes a line with its description before the
-  response.
+  response. With `--pass served=DISK`, it connects to the [disk server](disks.md#disk-servers) of a
+  new disk.
 - **The numbers are names within one spec.** They do not have to be valid descriptors in either
   process.
 - **A snapshot does not contain the files.** A restore has to replace every field that names a

@@ -21,8 +21,9 @@ impl Client {
     /// Adds a disk to a running VM, and returns the VM. The guest detects the disk without a
     /// rescan. The VM needs `lifecycle.hotplug` in its spec.
     ///
-    /// This method opens the image, and creates the overlay if it does not exist. Without an ID,
-    /// the disk gets the first free one, such as `disk1`.
+    /// This method opens the image, and creates the overlay if it does not exist. If the disk has a
+    /// disk server, this method connects to it, and waits for its answer. Without an ID, the disk
+    /// gets the first free one, such as `disk1`.
     ///
     /// ```no_run
     /// use kiln_sdk::Client;

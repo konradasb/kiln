@@ -40,13 +40,13 @@ impl ConfinedVm {
 
     /// Requests the removal of a disk, and waits until the guest has released it.
     #[track_caller]
-    fn remove_disk(&self, id: &'static str) {
+    pub(crate) fn remove_disk(&self, id: &'static str) {
         self.call(move |vm| vm.request_disk_removal(id)).unwrap();
         self.wait_for_disks(&["disk0"]);
     }
 
     /// Returns the IDs of the disks in the spec.
-    fn disks(&self) -> Vec<String> {
+    pub(crate) fn disks(&self) -> Vec<String> {
         self.call(|vm| {
             let disks = vm.spec().disks.iter();
             disks.map(|disk| disk.id.clone().unwrap()).collect()
@@ -55,7 +55,7 @@ impl ConfinedVm {
 
     /// Waits until the snapshot in progress is complete.
     #[track_caller]
-    fn wait_for_snapshot(&self) {
+    pub(crate) fn wait_for_snapshot(&self) {
         let deadline = Instant::now() + PATIENCE;
         loop {
             match self.call(Vm::take_snapshot_outcome) {
@@ -81,6 +81,7 @@ impl ConfinedVm {
 fn only_image(file: File) -> DiskFiles {
     DiskFiles {
         image: file.into(),
+        server_directory: None,
         overlay: None,
     }
 }
@@ -93,6 +94,7 @@ fn with_overlay(disk: &DiskSpec) -> DiskFiles {
     let writable = options.open(path).unwrap();
     DiskFiles {
         image: File::open(&disk.path).unwrap().into(),
+        server_directory: None,
         overlay: Some(OverlayFiles {
             writable: writable.into(),
             readable: File::open(path).unwrap().into(),
@@ -101,7 +103,7 @@ fn with_overlay(disk: &DiskSpec) -> DiskFiles {
 }
 
 /// Returns a VM that supports hotplug and runs commands.
-fn hotplug_spec(files: &Directory) -> (VmSpec, PathBuf) {
+pub(crate) fn hotplug_spec(files: &Directory) -> (VmSpec, PathBuf) {
     let socket = files.0.join("socket");
     let mut spec = spec_with_root();
     spec.lifecycle.hotplug = true;
@@ -115,14 +117,14 @@ fn hotplug_spec(files: &Directory) -> (VmSpec, PathBuf) {
 }
 
 /// Starts a VM.
-fn start(spec: VmSpec) -> ConfinedVm {
+pub(crate) fn start(spec: VmSpec) -> ConfinedVm {
     let mut vm = Vm::new(spec, None).unwrap();
     vm.act(Action::Start).unwrap();
     ConfinedVm::new(vm, ThreadKind::HotplugControl)
 }
 
 /// Creates a disk that starts with this text.
-fn disk_with(files: &Directory, name: &str, text: &str) -> PathBuf {
+pub(crate) fn disk_with(files: &Directory, name: &str, text: &str) -> PathBuf {
     let path = files.0.join(name);
     fs::write(&path, text).unwrap();
     let file = File::options().append(true).open(&path).unwrap();
@@ -131,15 +133,15 @@ fn disk_with(files: &Directory, name: &str, text: &str) -> PathBuf {
 }
 
 /// Returns a command that reads the first line of a disk.
-fn first_line(disk: &str) -> String {
+pub(crate) fn first_line(disk: &str) -> String {
     format!("busybox head -c 5 /dev/{disk}")
 }
 
 /// Lists the disks of the guest except the first one.
-const LIST_DISKS: &str = "cd /sys/block; for disk in vd[b-z]; do echo $disk; done";
+pub(crate) const LIST_DISKS: &str = "cd /sys/block; for disk in vd[b-z]; do echo $disk; done";
 
 /// The output of [`LIST_DISKS`] without such a disk.
-const NO_DISKS: &str = "vd[b-z]\n";
+pub(crate) const NO_DISKS: &str = "vd[b-z]\n";
 
 #[test]
 #[ignore = "needs a lab host"]

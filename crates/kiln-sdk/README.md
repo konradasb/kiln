@@ -148,6 +148,7 @@ generated.
 | `client/guests.rs` | connections to the guest over the API |
 | `children.rs`, `snapshot_options.rs` | the parameters and results of these requests |
 | `fork_files.rs`, `device_files.rs` | functions that open the files of a child and of a new device |
+| `disk_server.rs` | the first connection of a new disk to its disk server |
 | `new_networks.rs` | networks from the `kiln` program |
 | `launch.rs` | the start of a `kiln` process |
 | `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |

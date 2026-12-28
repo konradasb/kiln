@@ -56,9 +56,6 @@ pub enum HotplugError {
          disk convert`"
     )]
     ReferencedFiles,
-    /// The disk has a disk server. The confined process of the VM cannot wait for its answer.
-    #[error("a disk with a `server` cannot be added to a running VM")]
-    Server,
     /// The host kernel cannot serve a card that is added to a running VM.
     #[error("vhost-net is not supported for a network card of a running VM")]
     Vhost,
@@ -123,9 +120,7 @@ impl HotplugError {
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
             Self::NoDevice { .. } => ErrorCode::DeviceNotFound,
             Self::Exists { .. } => ErrorCode::DeviceExists,
-            Self::Layers | Self::Server | Self::ReferencedFiles | Self::Queues { .. } => {
-                ErrorCode::InvalidValue
-            }
+            Self::Layers | Self::ReferencedFiles | Self::Queues { .. } => ErrorCode::InvalidValue,
             Self::Vhost => ErrorCode::VhostNotOffered,
             Self::Invalid(error) => error.code(),
             Self::Machine(error) => error.code(),
@@ -159,9 +154,6 @@ impl Vm {
         self.check_hotplug()?;
         if !disk.layers.is_empty() {
             return Err(HotplugError::Layers);
-        }
-        if disk.server.is_some() {
-            return Err(HotplugError::Server);
         }
         if !disk.referenced_files.is_empty() {
             return Err(HotplugError::ReferencedFiles);
