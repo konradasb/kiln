@@ -18,6 +18,7 @@ fn command_with(user: &User, redirections: &str, arguments: &str) -> Command {
         program.display()
     ));
     command.env("XDG_RUNTIME_DIR", &user.directory);
+    command.env("KILN_IMAGES", user.directory.join("images"));
     command
 }
 

@@ -10,7 +10,8 @@ use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, VmState};
 use kiln_tls::TestAuthority;
 
-use crate::user::{AGENT, User, wait};
+use crate::images::vms_with_files;
+use crate::user::{AGENT, COUNT, User, wait};
 
 /// A process that is killed on drop.
 struct Process(Child);
@@ -158,6 +159,22 @@ fn a_vm_arrives_as_a_background_vm() {
     user.kiln(&["rm", "--force", "moved"]);
     user.expect_no_vms();
     assert!(!socket.parent().unwrap().exists());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_that_has_arrived_survives_a_restart_of_the_host() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    wait_for_vm(&user, "moved");
+    assert_eq!(user.kiln(&["migrate", "web", "moved"]), "moved\n");
+    user.restart_host();
+    // The source has no VM any more.
+    assert_eq!(user.list(), [("moved".to_owned(), "stopped".to_owned())]);
+    user.kiln(&["start", "moved"]);
+    user.wait_for_output("moved", "COUNT 3\r\n");
+    user.kiln(&["rm", "--force", "moved"]);
+    assert_eq!(vms_with_files(&user), 0);
 }
 
 #[test]

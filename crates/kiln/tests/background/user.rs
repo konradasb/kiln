@@ -2,7 +2,7 @@
 
 use std::os::unix::fs::{MetadataExt, chown};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -11,6 +11,8 @@ use std::{env, fs, process, thread};
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
 
 use serde_json::Value;
+
+use crate::kill;
 
 /// Maximum time to wait for any condition.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -186,6 +188,24 @@ impl User {
     /// Returns the output of `kiln inspect`.
     pub(crate) fn inspect(&self, name: &str) -> Value {
         serde_json::from_str(&self.kiln(&["inspect", name])).unwrap()
+    }
+
+    /// Kills the processes of all VMs and removes the runtime directory, as a restart of the host
+    /// does.
+    pub(crate) fn restart_host(&self) {
+        let list: Value = serde_json::from_str(&self.kiln(&["ps", "--output=json"])).unwrap();
+        for vm in list["vms"].as_array().unwrap() {
+            let id = &vm["process"]["id"];
+            kill(id);
+            let process = format!("/proc/{id}");
+            wait("the end of a process", || !Path::new(&process).exists());
+        }
+        self.empty_runtime_directory();
+    }
+
+    /// Removes the runtime directory, but not the processes of the VMs.
+    pub(crate) fn empty_runtime_directory(&self) {
+        fs::remove_dir_all(self.directory.join("kiln")).unwrap();
     }
 
     /// Returns the names and states in the output of `kiln ps`.

@@ -456,6 +456,7 @@ impl Background {
         let mut command = kiln_run_with_root();
         command.args(["--detach", "--name=web", "--extra-arguments", SHELL]);
         command.env("XDG_RUNTIME_DIR", &vm.0);
+        command.env("KILN_IMAGES", vm.0.join("images"));
         printed(&command.stdin(Stdio::null()).output().unwrap(), 0);
         vm
     }
@@ -464,6 +465,7 @@ impl Background {
     fn kiln(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(kiln_program());
         command.args(arguments).env("XDG_RUNTIME_DIR", &self.0);
+        command.env("KILN_IMAGES", self.0.join("images"));
         command
     }
 }

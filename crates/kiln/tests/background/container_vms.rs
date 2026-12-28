@@ -1,11 +1,10 @@
 //! Tests of background VMs from container images.
 
-use std::fs::{self, File};
+use std::fs;
 
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
-use crate::kill;
 use crate::user::User;
 
 /// A program that keeps a file up to date, and saves another one when it is stopped with the signal
@@ -62,13 +61,13 @@ fn a_stopped_vm_keeps_its_files() {
     user.wait_for_output("db", "SAVED\nREADY\n");
     user.kiln(&["stop", "db"]);
 
-    // The restart of a host ends the process and empties the runtime directory. The data remains.
-    kill(&user.inspect("db")["process"]["id"]);
-    let overlay = File::open(user.directory.join("images/vms/db/root.overlay")).unwrap();
-    // The process holds a lock until its end. The drop of the file releases that of this test.
-    overlay.lock().unwrap();
-    drop(overlay);
-    fs::remove_dir_all(user.directory.join("kiln/db")).unwrap();
+    // The VM and its data also remain after a restart of the host.
+    user.restart_host();
+    assert_eq!(user.list(), [("db".to_owned(), "stopped".to_owned())]);
+    user.kiln(&["start", "db"]);
+    user.wait_for_output("db", "SAVED\nREADY\n");
+
+    user.restart_host();
     let again = ["run", "--detach", "--name=db", IMAGE];
     user.expect_failure(&again, 5, "kiln rm db");
     user.kiln(&["rm", "db"]);

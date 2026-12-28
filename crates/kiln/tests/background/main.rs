@@ -25,6 +25,7 @@ mod ending_guests;
 mod forks;
 mod forward;
 mod guest_clock;
+mod host_restarts;
 mod images;
 mod interruptions;
 mod memory_server;
