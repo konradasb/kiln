@@ -16,7 +16,7 @@
 
 mod aarch64;
 mod architecture;
-mod common;
+mod common_profile;
 mod dependencies;
 mod feature_set;
 mod feature_table;
@@ -26,7 +26,7 @@ mod profile;
 
 pub use aarch64::{ArmFeatureSet, ArmIdRegister, MainId, UnnamedFeatures};
 pub use architecture::CpuArchitecture;
-pub use common::NoCommonProfile;
+pub use common_profile::NoCommonProfile;
 pub use feature_set::FeatureSet;
 pub use feature_table::ALIASES;
 pub use feature_word::{FeatureWord, Half, Place, Register};

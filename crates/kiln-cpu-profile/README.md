@@ -95,7 +95,7 @@ list, they stay hidden. `kiln cpu profile` prints a warning with their location,
 |---|---|
 | `profile.rs` | `CpuProfile`: the document, its checks and `choose` |
 | `level.rs` | the features of each x86-64 level |
-| `common.rs` | the profile of several hosts, and the profile of one |
+| `common_profile.rs` | the profile of several hosts, and the profile of one |
 | `feature_set.rs` | `FeatureSet` |
 | `feature_table.rs` | the words with features, and the name of each bit |
 | `feature_word.rs` | where a word is: `cpuid` function, index and register |
