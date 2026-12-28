@@ -17,9 +17,9 @@ archives as root, or in a container, and copies the result with `mke2fs -d`. It 
   `link/../../etc/passwd` must not lead out of the directory.
 
 This crate reads the archives and writes the filesystem in one pass, without a directory in between.
-The conversion of `postgres:17` (9,566 files, 160 MB compressed) takes 0.80 s. `tar`, `gunzip` and
-`mke2fs -d` take 2.65 s together. The numbers are medians of 5 runs in a Linux VM on an Apple M4,
-with all files in a tmpfs, `mke2fs` 1.47.2 and gzip layers.
+The conversion of `golang:1.27` (309 MB compressed with gzip) takes 1.33 s. `tar`, `gzip -d` and
+`mke2fs -d` take 6.1 s together. The numbers are medians of 11 runs in a Linux VM on an Apple M4,
+which also ran other work, with all files in a tmpfs and `mke2fs` 1.47.4.
 
 ## Background: container images
 
@@ -71,7 +71,16 @@ flowchart LR
    from which the size of the disk and the number of its inodes result.
 
 Memory therefore depends on the number of files, and not on their size. The conversion of
-`golang:1.27` (36,785 files, 970 MiB) needs 18 MiB.
+`golang:1.27` (36,785 files, 970 MiB) needs 11 MiB.
+
+### Speed
+
+The decompression is the slowest step for gzip layers, and determines the time of a conversion.
+`zlib-rs` decompresses them, which made the conversion of `golang:1.27` 26% faster than with
+`miniz_oxide` ([0224](../../docs/decisions/0224-faster-decompression-of-image-layers.md)).
+
+The queues between the threads contain about 3 MiB. The next layer starts only after the previous
+one, so the memory does not depend on the number or the size of the layers.
 
 ### Properties of the disk
 
@@ -167,10 +176,13 @@ cargo test -p kiln-oci-image
   counters, and that no block belongs to two files. Every test of a conversion uses it.
 - `tests/model.rs` is a property test. It compares random layers with a simple model of their effect.
 - `tests/damage.rs` modifies archives at random. Each is refused, or gives a correct disk.
-- `tests/format_version.rs` fails if the disks change and the version of the format does not.
+- `tests/format_version.rs` fails if the disks change and the version of the format does not. It
+  also checks that the compression of the layers does not change the disk.
 - `tests/reference_tools.rs` runs `e2fsck`, and is skipped without this program.
 - The fuzz target `oci_image` creates layers and archives, and modifies them.
 
 ## Design decisions
 
 - [0200](../../docs/decisions/0200-oci-images.md): images as ext4 disks, and rejected alternatives
+- [0224](../../docs/decisions/0224-faster-decompression-of-image-layers.md): `zlib-rs` for gzip
+  layers, and why the next layer is not decompressed ahead of time

@@ -24,9 +24,9 @@ crates, but its `vmm` crate still has files of 7,000 lines (`device_manager.rs`)
   ([0097](0097-snapshot-streams.md)).
 - `miniz_oxide` for kernels that are compressed with gzip, only on aarch64. It contains no unsafe
   code ([0191](0191-compressed-aarch64-kernels.md)).
-- `miniz_oxide`, `ruzstd` and `sha2` for the layers of container images. The ring buffer of `ruzstd`
-  contains unsafe code, so untrusted layers are decompressed only in a confined process
-  ([0200](0200-oci-images.md)).
+- `zlib-rs`, `ruzstd` and `sha2` for the layers of container images. `zlib-rs` and the ring buffer of
+  `ruzstd` contain unsafe code, so untrusted layers are decompressed only in a confined process
+  ([0200](0200-oci-images.md), [0224](0224-faster-decompression-of-image-layers.md)).
 - `log`, so that a crate can report information that must not be exposed to the guest and cannot be
   returned to the caller.
 - `zerocopy`, which converts bytes from a guest into values with no unsafe code of our own, and

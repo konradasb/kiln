@@ -4,14 +4,10 @@
 //! eStargz format, which compresses each file separately, produce such data.
 
 use std::io::{self, BufRead, Read};
-use std::ops::Range;
 
 use crc32fast::Hasher;
-use miniz_oxide::inflate::TINFLStatus;
-use miniz_oxide::inflate::core::inflate_flags::{
-    TINFL_FLAG_HAS_MORE_INPUT, TINFL_FLAG_IGNORE_ADLER32, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
-};
-use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
+use kiln_units::ByteSize;
+use zlib_rs::{Inflate, InflateFlush, Status};
 
 use super::{CompressionError, GZIP_MAGIC};
 
@@ -33,11 +29,9 @@ const HAS_COMMENT: u8 = 1 << 4;
 /// The flags of a header that have no meaning yet.
 const RESERVED_FLAGS: u8 = 0xe0;
 
-/// The maximum distance between equal data and its first occurrence, in bytes.
-const HISTORY_SIZE: usize = 32 << 10;
-
-/// The size of the window: the history and new data, in bytes.
-const WINDOW_SIZE: usize = HISTORY_SIZE + (256 << 10);
+/// The maximum distance between equal data and its first occurrence, as a power of two. The format
+/// limits it to 32 KiB.
+const WINDOW_BITS: u8 = 15;
 
 /// The next part of the data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,19 +46,12 @@ enum Position {
 pub(crate) struct GzipReader<R> {
     /// The compressed data.
     source: R,
-    /// The state of the decompression.
-    decompressor: Box<DecompressorOxide>,
-    /// The last decompressed data. The decompressor copies repeated data from it. A window that does
-    /// not wrap around at its end makes these copies faster.
-    window: Vec<u8>,
-    /// The part of the window that the caller has not read.
-    unread: Range<usize>,
+    /// The state of the decompression, which includes the last 32 KiB of the decompressed data.
+    decompressor: Inflate,
     /// The next part of the data.
     position: Position,
     /// The checksum of the decompressed data in this member.
     checksum: Hasher,
-    /// The size of the decompressed data in this member, modulo 2³².
-    size: u32,
 }
 
 impl<R: BufRead> GzipReader<R> {
@@ -72,12 +59,9 @@ impl<R: BufRead> GzipReader<R> {
     pub(crate) fn new(source: R) -> Self {
         Self {
             source,
-            decompressor: Box::default(),
-            window: vec![0; WINDOW_SIZE],
-            unread: 0..0,
+            decompressor: Inflate::new(false, WINDOW_BITS),
             position: Position::Header,
             checksum: Hasher::new(),
-            size: 0,
         }
     }
 
@@ -122,73 +106,124 @@ impl<R: BufRead> GzipReader<R> {
         let checksum = u32::from_le_bytes(self.read_array()?);
         let size = u32::from_le_bytes(self.read_array()?);
         let computed = std::mem::take(&mut self.checksum).finalize();
-        if checksum != computed || size != self.size {
+        // The member contains its size modulo 2³².
+        let computed_size = self.decompressor.total_out() & u64::from(u32::MAX);
+        if checksum != computed || u64::from(size) != computed_size {
             return Err(CompressionError::GzipChecksum.into());
         }
-        self.size = 0;
         Ok(())
     }
 
-    /// Decompresses a part of the current member, after the caller has read the window. Returns
-    /// whether the member is complete.
-    fn decompress(&mut self) -> io::Result<bool> {
-        if self.unread.end == self.window.len() {
-            let history = self.window.len().saturating_sub(HISTORY_SIZE);
-            self.window.copy_within(history.., 0);
-            self.unread = HISTORY_SIZE..HISTORY_SIZE;
-        }
+    /// Decompresses a part of the current member to `bytes`, which must not be empty. Returns the
+    /// number of bytes, and whether the member is complete.
+    fn decompress(&mut self, bytes: &mut [u8]) -> io::Result<(usize, bool)> {
         let input = self.source.fill_buf()?;
         if input.is_empty() {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        let flags = TINFL_FLAG_HAS_MORE_INPUT
-            | TINFL_FLAG_IGNORE_ADLER32
-            | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
-        let start = self.unread.end;
-        let (status, consumed, count) = decompress(
-            &mut self.decompressor,
-            input,
-            &mut self.window,
-            start,
-            flags,
-        );
-        self.source.consume(consumed);
+        let consumed_before = self.decompressor.total_in();
+        let count_before = self.decompressor.total_out();
+        let status = self
+            .decompressor
+            .decompress(input, bytes, InflateFlush::NoFlush);
         let is_complete = match status {
-            TINFLStatus::Done => true,
-            TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput => false,
-            _ => return Err(CompressionError::GzipData.into()),
+            Ok(Status::StreamEnd) => true,
+            Ok(Status::Ok) => false,
+            // There was input and space for output, but no progress. Another attempt would not make
+            // any either.
+            Ok(Status::BufError) | Err(_) => return Err(CompressionError::GzipData.into()),
         };
-        self.unread = start..start.saturating_add(count);
-        let output = self.window.get(self.unread.clone()).unwrap_or_default();
-        self.checksum.update(output);
-        // The window is smaller than 2³² bytes.
-        let count = u32::try_from(count).unwrap_or(u32::MAX);
-        self.size = self.size.wrapping_add(count);
-        Ok(is_complete)
+        let consumed = self.decompressor.total_in().saturating_sub(consumed_before);
+        self.source
+            .consume(ByteSize::from_bytes(consumed).as_usize());
+        let count = self.decompressor.total_out().saturating_sub(count_before);
+        let count = ByteSize::from_bytes(count).as_usize();
+        self.checksum.update(bytes.get(..count).unwrap_or_default());
+        Ok((count, is_complete))
     }
 }
 
 impl<R: BufRead> Read for GzipReader<R> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        while self.unread.is_empty() {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        loop {
             if self.position == Position::Header {
                 if self.source.fill_buf()?.is_empty() {
                     return Ok(0);
                 }
                 self.read_header()?;
-                self.decompressor.init();
                 // Repeated data never refers to another member.
-                self.unread = 0..0;
+                self.decompressor.reset(false);
                 self.position = Position::Data;
             }
-            if self.decompress()? {
+            let (count, is_complete) = self.decompress(bytes)?;
+            if is_complete {
                 self.check_end()?;
                 self.position = Position::Header;
             }
+            if count > 0 {
+                return Ok(count);
+            }
         }
-        let mut unread = self.window.get(self.unread.clone()).unwrap_or_default();
-        let count = unread.read(bytes)?;
-        self.unread.start = self.unread.start.saturating_add(count);
-        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::BufReader;
+
+    use miniz_oxide::deflate::compress_to_vec;
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Returns a gzip member without optional fields.
+    fn member(content: &[u8], level: u8) -> Vec<u8> {
+        let mut member = vec![0x1f, 0x8b, DEFLATE, 0, 0, 0, 0, 0, 0, 3];
+        member.extend(compress_to_vec(content, level));
+        member.extend(crc32fast::hash(content).to_le_bytes());
+        member.extend(u32::try_from(content.len()).unwrap().to_le_bytes());
+        member
+    }
+
+    /// Reads everything, with at most `size` bytes in each step.
+    fn read_in_steps(mut reader: impl Read, size: usize) -> io::Result<Vec<u8>> {
+        let mut content = Vec::new();
+        let mut step = vec![0; size];
+        loop {
+            match reader.read(&mut step)? {
+                0 => return Ok(content),
+                count => content.extend_from_slice(&step[..count]),
+            }
+        }
+    }
+
+    proptest! {
+        /// The end of a piece can be at any position: in a header, in a code of the compressed data,
+        /// or in a checksum.
+        #[test]
+        fn the_size_of_the_pieces_does_not_matter(
+            parts in prop::collection::vec(
+                (prop::collection::vec(0_u8..6, 0..3000), 0_u8..=10),
+                1..4,
+            ),
+            input_size in 1_usize..50,
+            output_size in 1_usize..5000,
+            missing in 1_usize..20,
+        ) {
+            let content: Vec<_> = parts.iter().flat_map(|(part, _)| part.clone()).collect();
+            let members = parts.iter().map(|(part, level)| member(part, *level));
+            let compressed = members.collect::<Vec<_>>().concat();
+            let read = |compressed: &[u8]| {
+                let source = BufReader::with_capacity(input_size, compressed);
+                read_in_steps(GzipReader::new(source), output_size)
+            };
+            prop_assert_eq!(read(&compressed).unwrap(), content);
+            // Every member has more than 17 bytes, so the end of the last one is missing.
+            let truncated = &compressed[..compressed.len() - missing.min(17)];
+            prop_assert!(read(truncated).is_err());
+        }
     }
 }

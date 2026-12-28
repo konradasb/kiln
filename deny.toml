@@ -24,6 +24,8 @@ unused-allowed-license = "allow"
 exceptions = [
     # libFuzzer itself, which is only in the fuzz targets.
     { crate = "libfuzzer-sys", allow = ["NCSA"] },
+    # This permissive licence requires no notice in a program.
+    { crate = "zlib-rs", allow = ["Zlib"] },
 ]
 
 [sources]

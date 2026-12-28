@@ -121,6 +121,7 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 vsock = "0.5.5"
 vmm-sys-util = "0.15.0"
 zerocopy = { version = "0.8.66", features = ["derive"] }
+zlib-rs = { version = "0.6.10", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -198,6 +199,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.zerocopy]
+opt-level = 3
+
+[profile.release.package.zlib-rs]
 opt-level = 3
 
 # These are ours, and no guest waits for them.

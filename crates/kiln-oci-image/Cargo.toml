@@ -16,18 +16,19 @@ verification = []
 crc32fast.workspace = true
 kiln-crc32c.workspace = true
 kiln-units.workspace = true
-miniz_oxide = { workspace = true, features = ["with-alloc"] }
 ruzstd = { workspace = true, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 zerocopy.workspace = true
+zlib-rs = { workspace = true, features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
+miniz_oxide = { workspace = true, features = ["with-alloc"] }
 proptest.workspace = true
 
 [lints]
