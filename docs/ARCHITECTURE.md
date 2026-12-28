@@ -131,7 +131,9 @@ code, most of which was needed only for startup
 
 A process that is waiting for a request has already done part of this work. No spec affects the
 empty VM, its first vCPU, its PCI bus or the first threads, so `kiln serve` creates them in advance
-([decision 0071](decisions/0071-a-server-makes-ready-what-every-vm-needs.md)). It answers a request
+([decision 0071](decisions/0071-a-server-makes-ready-what-every-vm-needs.md)). It opens the API
+socket first, so that a client that has just started the process does not wait for this work
+([decision 0217](decisions/0217-api-socket-before-the-preparation.md)). It answers a request
 to create a VM as soon as the spec and its files are known to be valid. After that response, it
 creates the devices and vCPUs ([decision
 0168](decisions/0168-assembly-after-the-create-response.md)), the loader writes to guest memory, and

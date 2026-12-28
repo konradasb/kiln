@@ -16,10 +16,11 @@ and scheduler activity showed where the time went:
 
 **Choice.**
 
-- **`kiln serve` prepares resources before it accepts requests**: an empty VM, the console thread
-  and the first device thread. None of them depends on the VM spec. If this preparation fails,
-  `kiln serve` still serves requests, and a client that asks for a VM is told why it cannot be
-  created.
+- **`kiln serve` prepares resources before it accepts requests** (since
+  [0217](0217-api-socket-before-the-preparation.md), while it already accepts them): an empty VM,
+  the console thread and the first device thread. None of them depends on the VM spec. If this
+  preparation fails, `kiln serve` still serves requests, and a client that asks for a VM is told why
+  it cannot be created.
 - **Every other command creates the VM first**, so that udev is busy while Kiln is still opening
   files.
 - **Threads initialise in parallel.** The vCPU threads start before the devices are created. Kiln
