@@ -6,7 +6,6 @@
 //! is removed.
 
 use std::fs;
-use std::io::Write;
 use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
@@ -16,7 +15,7 @@ use super::ImageVm;
 use crate::Error;
 use crate::background::BackgroundVm;
 use crate::command_trace::CommandTrace;
-use crate::diagnostics::tell;
+use crate::diagnostics::{tell, tell_in_time};
 use crate::exec::session::{End, OnInputEnd, OnSignal, Session};
 use crate::exec::{NOT_EXECUTED, Streams, result_of};
 use crate::failure::{Failure, host_failure};
@@ -67,7 +66,6 @@ impl Drop for RemovedOnDrop {
 pub(crate) fn run_attached(
     vm: ImageVm,
     streams: Streams,
-    output: &mut dyn Write,
     trace: &mut CommandTrace,
 ) -> Result<(), Error> {
     // From now on, a signal does not end this process before the VM is removed.
@@ -91,7 +89,7 @@ pub(crate) fn run_attached(
             signals,
             OnSignal::Forward,
         )?
-        .run(output)?
+        .run()?
     };
     match end {
         End::Command(ending) => {
@@ -148,7 +146,7 @@ fn attach(
 
 /// Returns the end of a command whose VM was killed by the user.
 fn killed() -> Error {
-    tell(format_args!("the VM was killed"));
+    tell_in_time(format_args!("the VM was killed"));
     Error::Exited(KILLED)
 }
 

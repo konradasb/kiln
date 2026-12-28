@@ -4,7 +4,7 @@
 //! sends a copy of the new output over vsock, and receives the input. Detaching closes this
 //! connection, and has no effect on the program.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::time::Duration;
 
 use clap::Args;
@@ -12,7 +12,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_sdk::{AgentError, AttachedProgram, Reason};
 
 use crate::Error;
-use crate::diagnostics::tell;
+use crate::diagnostics::{tell, tell_in_time};
 use crate::exec::session::{End, Input, OnInputEnd, OnSignal, Session};
 use crate::exec::{distinguished, result_of};
 use crate::failure::{Failure, host_failure};
@@ -55,12 +55,12 @@ pub(crate) struct Attach {
 
 impl Attach {
     /// Attaches to the program until one side ends. Ends with the exit code of the program.
-    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        self.attach(output).map_err(distinguished)
+    pub(crate) fn run(&self) -> Result<(), Error> {
+        self.attach().map_err(distinguished)
     }
 
     /// Transfers input and output until one side ends.
-    fn attach(&self, output: &mut dyn Write) -> Result<(), Error> {
+    fn attach(&self) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
         let label = vm.label();
         let spec = vm.vm()?.spec;
@@ -79,13 +79,13 @@ impl Attach {
         let input = input_for(program, self.no_input, io::stdin().is_terminal());
         let terminal = open_terminal(label, input)?;
         let session = Session::new(command, input, OnInputEnd::Ignore, signals, OnSignal::End)?;
-        let end = session.run(output)?;
+        let end = session.run()?;
         drop(terminal);
         match end {
             End::Command(ending) => result_of(ending),
             End::Failure(error) => after_lost_connection(&vm, error),
             End::User => {
-                tell(format_args!("detached from the program of `{label}`"));
+                tell_in_time(format_args!("detached from the program of `{label}`"));
                 Ok(())
             }
         }

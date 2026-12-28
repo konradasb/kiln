@@ -88,6 +88,7 @@ mod run;
 mod runtime_directory;
 #[cfg(target_os = "linux")]
 mod serve;
+mod session_threads;
 mod signals;
 mod snapshot;
 mod spec_file;
@@ -459,9 +460,9 @@ impl Command {
             Self::Resize(resize) => resize.run()?,
             Self::Update(update) => update.run()?,
             Self::Device(devices) => devices.run(output)?,
-            Self::Console(console) => console.run(output)?,
-            Self::Attach(attach) => attach.run(output)?,
-            Self::Exec(exec) => exec.run(output)?,
+            Self::Console(console) => console.run()?,
+            Self::Attach(attach) => attach.run()?,
+            Self::Exec(exec) => exec.run()?,
             Self::CopyFiles(copy) => copy.run()?,
             Self::Forward(forward) => forward.run(output)?,
             #[cfg(target_os = "linux")]

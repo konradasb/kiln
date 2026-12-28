@@ -1,18 +1,18 @@
 //! `kiln console`: the console of a background VM on the terminal.
 
 use std::fs::File;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 
 use clap::Args;
-use rustix::event::{PollFd, PollFlags, poll};
-use rustix::io::Errno;
+use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
-use crate::diagnostics::tell;
+use crate::diagnostics::tell_in_time;
 use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
-use crate::signals::EndSignals;
+use crate::session_threads::SessionThreads;
+use crate::signals::{EndSignals, wait};
 use crate::terminal::{self, Terminal};
 
 /// The maximum size of buffered input while the guest does not accept any.
@@ -37,7 +37,7 @@ pub(crate) struct Console {
 
 impl Console {
     /// Connects the terminal to the VM until one side ends.
-    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
+    pub(crate) fn run(&self) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
         let name = vm.label();
         let stream = vm.client().console()?;
@@ -46,11 +46,11 @@ impl Console {
             EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
         let notice = format!("connected to the console of `{name}`; press Ctrl-] to detach");
         let terminal = Terminal::open(Some(&notice))?;
-        let end = Session::new(stream, &terminal)?.run(&signals, output)?;
+        let end = Session::new(stream, &terminal)?.run(signals, terminal::output()?)?;
         drop(terminal);
         match end {
-            End::Guest => tell(format_args!("`{name}` has stopped")),
-            End::User => tell(format_args!("detached from the console of `{name}`")),
+            End::Guest => tell_in_time(format_args!("`{name}` has stopped")),
+            End::User => tell_in_time(format_args!("detached from the console of `{name}`")),
         }
         Ok(())
     }
@@ -69,85 +69,113 @@ enum End {
 struct Session {
     /// The console.
     stream: UnixStream,
+    /// The input for the console.
+    input: ConsoleInput,
+}
+
+impl Session {
+    /// Returns a session for the two sides.
+    fn new(stream: UnixStream, terminal: &Terminal) -> Result<Self, Failure> {
+        let input = ConsoleInput {
+            console: stream.try_clone().map_err(|error| not_usable(&error))?,
+            source: Some(terminal::input()?),
+            end_key: terminal.end_key(),
+            waiting: Vec::new(),
+        };
+        // This applies to both descriptors.
+        let result = stream.set_nonblocking(true);
+        result.map_err(|error| not_usable(&error))?;
+        Ok(Self { stream, input })
+    }
+
+    /// Transfers data until one side ends. The threads inherit the blocked `signals`.
+    fn run(self, signals: EndSignals, output: impl Write + Send + 'static) -> Result<End, Error> {
+        let Self { stream, input } = self;
+        let threads = SessionThreads::new();
+        threads.start("output", move || Some(print_output(&stream, output)))?;
+        threads.start("input", move || input.send_all().transpose())?;
+        threads.start("signals", move || Some(wait_for_signal(&signals)))?;
+        threads.wait_for_end()
+    }
+}
+
+/// Prints the output of the guest until its end. A stopped VM accepts no input, but its remaining
+/// output is still printed.
+fn print_output(mut stream: &UnixStream, mut output: impl Write) -> Result<End, Error> {
+    let mut bytes = vec![0; READ_SIZE];
+    loop {
+        wait(&mut [PollFd::new(stream, PollFlags::IN)], None)?;
+        match stream.read(&mut bytes) {
+            Ok(0) => return Ok(End::Guest),
+            Ok(count) => {
+                output.write_all(bytes.get(..count).unwrap_or_default())?;
+                output.flush()?;
+            }
+            Err(error) if is_temporary(&error) => {}
+            Err(_) => return Ok(End::Guest),
+        }
+    }
+}
+
+/// Waits for a signal that requests the end of this process.
+fn wait_for_signal(signals: &EndSignals) -> Result<End, Error> {
+    while signals.next().is_none() {
+        wait(&mut [PollFd::new(signals, PollFlags::IN)], None)?;
+    }
+    Ok(End::User)
+}
+
+/// The input of the user for a console.
+struct ConsoleInput {
+    /// The console.
+    console: UnixStream,
     /// The input of the user, or `None` after its end.
-    input: Option<File>,
+    source: Option<File>,
     /// The byte in the input that ends the session.
     end_key: Option<u8>,
     /// Input that the console has not accepted yet.
     waiting: Vec<u8>,
 }
 
-impl Session {
-    /// Returns a session for the two sides.
-    fn new(stream: UnixStream, terminal: &Terminal) -> Result<Self, Failure> {
-        let result = stream.set_nonblocking(true);
-        result.map_err(|error| host_failure("to use the console", &error))?;
-        Ok(Self {
-            stream,
-            input: Some(terminal::input()?),
-            end_key: terminal.end_key(),
-            waiting: Vec::new(),
-        })
-    }
-
-    /// Transfers data until one side ends.
-    fn run(mut self, signals: &EndSignals, output: &mut dyn Write) -> Result<End, Error> {
-        loop {
-            let ready = self.wait(signals)?;
-            if ready.is_signalled {
-                return Ok(End::User);
+impl ConsoleInput {
+    /// Sends the input to the console. Returns `None` after its end, because the guest may still
+    /// send output in response.
+    fn send_all(mut self) -> Result<Option<End>, Error> {
+        while self.source.is_some() || !self.waiting.is_empty() {
+            if self.wait_for_input()? && self.read()? == Input::EndKey {
+                return Ok(Some(End::User));
             }
-            if ready.has_input && self.read_input()? == Input::EndKey {
-                return Ok(End::User);
-            }
-            // A stopped VM accepts no input, but its remaining output is still available. The end
-            // of the output ends the session.
             self.send();
-            if !self.print(output)? {
-                return Ok(End::Guest);
-            }
         }
+        Ok(None)
     }
 
-    /// Waits for an event.
-    fn wait(&self, signals: &EndSignals) -> Result<Ready, Failure> {
-        let mut awaited = PollFlags::IN;
-        if !self.waiting.is_empty() {
-            awaited |= PollFlags::OUT;
-        }
-        let mut files = vec![
-            PollFd::new(signals, PollFlags::IN),
-            PollFd::new(&self.stream, awaited),
-        ];
+    /// Waits for new input, or until the console accepts more of the waiting input. Returns whether
+    /// there is new input.
+    fn wait_for_input(&self) -> Result<bool, Failure> {
         let has_room = self.waiting.len() < INPUT_CAPACITY;
-        let input = self.input.as_ref().filter(|_| has_room);
-        files.extend(input.map(|file| PollFd::new(file, PollFlags::IN)));
-        match poll(&mut files, None) {
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(host_failure("to wait", &error.into())),
-        }
-        let is_ready = |index: usize| {
-            files
-                .get(index)
-                .is_some_and(|file| !file.revents().is_empty())
-        };
-        Ok(Ready {
-            is_signalled: is_ready(0),
-            has_input: is_ready(2),
-        })
+        let source = self.source.as_ref().filter(|_| has_room);
+        let console = (!self.waiting.is_empty()).then_some(&self.console);
+        let mut files: Vec<_> = source
+            .map(|file| PollFd::new(file, PollFlags::IN))
+            .into_iter()
+            .chain(console.map(|stream| PollFd::new(stream, PollFlags::OUT)))
+            .collect();
+        wait(&mut files, None)?;
+        let first = files.first().filter(|_| source.is_some());
+        Ok(first.is_some_and(|file| !file.revents().is_empty()))
     }
 
     /// Reads the input of the user.
-    fn read_input(&mut self) -> Result<Input, Failure> {
-        let Some(file) = &mut self.input else {
+    fn read(&mut self) -> Result<Input, Failure> {
+        let Some(file) = &mut self.source else {
             return Ok(Input::Text);
         };
         let mut bytes = [0; READ_SIZE];
         let count = file.read(&mut bytes);
         let count = count.map_err(|error| host_failure("to use the terminal", &error))?;
         if count == 0 {
-            // The guest may still send output in response to this input.
-            self.input = None;
+            self.source = None;
         }
         let typed = bytes.get(..count).unwrap_or_default();
         self.waiting.extend_from_slice(typed);
@@ -159,46 +187,27 @@ impl Session {
         })
     }
 
-    /// Prints the available output of the guest, up to the size of one read. Returns false at the
-    /// end of the output.
-    ///
-    /// A guest can write faster than the terminal prints. The caller therefore checks for signals
-    /// and input before it prints more.
-    fn print(&mut self, output: &mut dyn Write) -> Result<bool, Error> {
-        let mut bytes = [0; READ_SIZE];
-        match self.stream.read(&mut bytes) {
-            Ok(0) => Ok(false),
-            Ok(count) => {
-                output.write_all(bytes.get(..count).unwrap_or_default())?;
-                output.flush()?;
-                Ok(true)
-            }
-            Err(error) => Ok(matches!(
-                error.kind(),
-                ErrorKind::WouldBlock | ErrorKind::Interrupted
-            )),
-        }
-    }
-
     /// Sends as much input as the console accepts now. Discards the input if the console is closed.
     fn send(&mut self) {
         while !self.waiting.is_empty() {
-            match self.stream.write(&self.waiting) {
+            match self.console.write(&self.waiting) {
                 Ok(count) => drop(self.waiting.drain(..count)),
-                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) if is_temporary(&error) => break,
                 Err(_) => self.waiting.clear(),
             }
         }
     }
 }
 
-/// The events after a wait.
-struct Ready {
-    /// A signal requests the end of this process.
-    is_signalled: bool,
-    /// Input is available.
-    has_input: bool,
+/// Returns whether an operation on a stream can succeed later.
+fn is_temporary(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
+}
+
+/// Returns the failure for a console that cannot be used.
+fn not_usable(error: &io::Error) -> Failure {
+    host_failure("to use the console", error)
 }
 
 /// The input of the user.

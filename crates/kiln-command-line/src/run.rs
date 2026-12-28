@@ -90,7 +90,7 @@ impl Run {
             let vm = self.image.plan(spec, Purpose::Foreground(streams));
             let result = vm
                 .map_err(Error::from)
-                .and_then(|vm| run_attached(vm, streams, output, trace));
+                .and_then(|vm| run_attached(vm, streams, trace));
             return result.map_err(distinguished);
         }
         if self.detach {

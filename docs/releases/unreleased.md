@@ -124,6 +124,9 @@ the release page on GitHub shows this text.
 
 - TypeScript SDK: a request with both `signal` and the `timeoutMs` of the client could lose its time
   limit, and then wait without an end.
+- SIGTERM and Ctrl-] end `kiln console`, `kiln attach` and `kiln exec` even if the terminal or the
+  reader of a pipe accepts no output. Previously, the command waited until it could print. The same
+  applies to Ctrl-] and the second SIGTERM for `kiln run IMAGE`, whose program receives the first one.
 - `kiln rm` removes the data of a VM from a container image even if `KILN_IMAGES` has another value
   than at the creation of the VM. `kiln start`, `kiln fork` and `kiln snapshot create` also use the
   original directory.

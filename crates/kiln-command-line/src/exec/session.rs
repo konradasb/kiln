@@ -1,20 +1,15 @@
 //! The connection of a command in a guest to the standard files of this process.
-//!
-//! The output, the input and the signals have one thread each, which waits for nothing else. A
-//! guest that sends an incomplete message, or none, therefore cannot prevent the end of Kiln. The
-//! threads end with the process.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::Arc;
-use std::sync::mpsc::{SyncSender, sync_channel};
-use std::thread;
 
 use kiln_sdk::{AgentError, CommandEvent, Control, Ending, RunningCommand};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
 use crate::failure::{Failure, host_failure};
+use crate::session_threads::SessionThreads;
 use crate::signals::{EndSignals, SizeChanges, number_of, wait};
 use crate::terminal::{self, END_KEY};
 
@@ -66,15 +61,6 @@ pub(crate) enum OnSignal {
     Forward,
 }
 
-/// A notification of one of the threads.
-#[derive(Debug)]
-enum Event {
-    /// An event of the command, or the failure of the connection.
-    Command(Result<CommandEvent, AgentError>),
-    /// A request of the user to end.
-    User,
-}
-
 /// A running command.
 #[derive(Debug)]
 pub(crate) struct Session {
@@ -115,9 +101,9 @@ impl Session {
     }
 
     /// Transfers input and output until one side ends, and closes the connection.
-    pub(crate) fn run(self, output: &mut dyn Write) -> Result<End, Error> {
+    pub(crate) fn run(self) -> Result<End, Error> {
         let command = Arc::clone(&self.command);
-        let end = self.transfer(output);
+        let end = self.transfer();
         // The thread for the input may wait for the user, and would keep the connection open. The
         // guest waits for its end before it powers off.
         command.close();
@@ -125,40 +111,28 @@ impl Session {
     }
 
     /// Transfers input and output until one side ends.
-    fn transfer(self, output: &mut dyn Write) -> Result<End, Error> {
-        // The channel has one entry, so a command with much output waits for the reader.
-        let (events, noticed) = sync_channel(1);
+    fn transfer(self) -> Result<End, Error> {
+        let threads = SessionThreads::new();
         let command = Arc::clone(&self.command);
-        let sender = events.clone();
-        start("output", move || follow_output(&command, &sender))?;
-        let (command, sender) = (Arc::clone(&self.command), events.clone());
-        start("input", move || {
+        let (output, errors) = (terminal::output()?, terminal::error_output()?);
+        threads.start("output", move || {
+            Some(print_output(&command, output, errors))
+        })?;
+        let command = Arc::clone(&self.command);
+        threads.start("input", move || {
             if send_input(&command, self.input).is_break() {
-                let _ = sender.send(Event::User);
-            } else if self.on_input_end == OnInputEnd::Forward {
+                return Some(Ok(End::User));
+            }
+            if self.on_input_end == OnInputEnd::Forward {
                 let _ = command.end_input();
             }
+            None
         })?;
-        start("signals", move || {
+        threads.start("signals", move || {
             self.follow_signals();
-            let _ = events.send(Event::User);
+            Some(Ok(End::User))
         })?;
-        loop {
-            match noticed.recv() {
-                Ok(Event::Command(Ok(CommandEvent::Output(bytes)))) => {
-                    output.write_all(&bytes)?;
-                    output.flush()?;
-                }
-                Ok(Event::Command(Ok(CommandEvent::ErrorOutput(bytes)))) => {
-                    io::stderr().write_all(&bytes)?;
-                }
-                Ok(Event::Command(Ok(CommandEvent::Ended(ending)))) => {
-                    return Ok(End::Command(ending));
-                }
-                Ok(Event::Command(Err(error))) => return Ok(End::Failure(error)),
-                Ok(Event::User) | Err(_) => return Ok(End::User),
-            }
-        }
+        threads.wait_for_end()
     }
 
     /// Sends each new size of the terminal to the command, and handles the signals, until one of
@@ -189,21 +163,18 @@ impl Session {
     }
 }
 
-/// Starts a thread.
-fn start(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), Failure> {
-    let started = thread::Builder::new().name(name.to_owned()).spawn(work);
-    started
-        .map(drop)
-        .map_err(|error| host_failure("to start a thread", &error))
-}
-
-/// Forwards the events of the command until it ends.
-fn follow_output(command: &RunningCommand, events: &SyncSender<Event>) {
+/// Prints the output of the command until it ends.
+fn print_output(
+    command: &RunningCommand,
+    mut output: impl Write,
+    mut errors: impl Write,
+) -> Result<End, Error> {
     loop {
-        let event = command.next_event();
-        let is_last = matches!(event, Err(_) | Ok(CommandEvent::Ended(_)));
-        if events.send(Event::Command(event)).is_err() || is_last {
-            return;
+        match command.next_event() {
+            Ok(CommandEvent::Output(bytes)) => output.write_all(&bytes)?,
+            Ok(CommandEvent::ErrorOutput(bytes)) => errors.write_all(&bytes)?,
+            Ok(CommandEvent::Ended(ending)) => return Ok(End::Command(ending)),
+            Err(error) => return Ok(End::Failure(error)),
         }
     }
 }

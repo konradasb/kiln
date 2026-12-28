@@ -9,13 +9,16 @@ mod entry;
 
 use std::fmt;
 use std::io::{self, Write};
+use std::sync::mpsc::channel;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::ValueEnum;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use crate::failure::Failure;
+use crate::session_threads::start_thread;
+use crate::terminal;
 use call_sites::{CallSite, CallSites, Suppressed};
 use entry::Entry;
 #[cfg(target_os = "linux")]
@@ -26,6 +29,9 @@ const MAX_MESSAGE_LENGTH: usize = 2048;
 
 /// The target of messages that no module logs, such as the failure of a command.
 const TARGET: &str = "kiln";
+
+/// The time limit for a notice at the end of a session.
+const NOTICE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// The format of the log.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -87,13 +93,18 @@ impl State {
     /// Unlike `eprintln!`, this does not panic on failure. The terminal may have been closed, and
     /// the VM must still shut down.
     fn write(&self, output: &mut io::StderrLock<'_>, entry: &Entry<'_>) {
+        // One write for the whole line, because several processes can append to the file.
+        let _ = output.write_all(self.line(entry).as_bytes());
+    }
+
+    /// Returns a message in the format of the log, with the end of the line.
+    fn line(&self, entry: &Entry<'_>) -> String {
         let mut line = match self.format {
             LogFormat::Text => entry.to_text(),
             LogFormat::Json => entry.to_json(self.vm.as_deref()),
         };
         line.push('\n');
-        // One write for the whole line, because several processes can append to the file.
-        let _ = output.write_all(line.as_bytes());
+        line
     }
 
     /// Writes how many messages were suppressed.
@@ -158,6 +169,27 @@ pub(crate) fn set_vm(name: &str) {
 /// Writes a notice for the user, whatever the level of the log.
 pub(crate) fn tell(message: fmt::Arguments<'_>) {
     write(&Entry::notice(message));
+}
+
+/// Writes a notice like [`tell`] at the end of a session with a guest. A terminal that accepts no
+/// output cannot prevent the end of this process: the notice is lost after a time limit.
+pub(crate) fn tell_in_time(message: fmt::Arguments<'_>) {
+    let line = {
+        let output = io::stderr().lock();
+        LOGGER.state(&output).line(&Entry::notice(message))
+    };
+    let Ok(mut output) = terminal::error_output() else {
+        return;
+    };
+    let (done, is_done) = channel::<()>();
+    let write = move || {
+        let _ = output.write_all(line.as_bytes());
+        drop(done);
+    };
+    if start_thread("notice", write).is_ok() {
+        // The end of the thread closes the channel.
+        let _ = is_done.recv_timeout(NOTICE_TIMEOUT);
+    }
 }
 
 /// Writes the failure of a command or of the process of a VM, whatever the level of the log.

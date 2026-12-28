@@ -70,10 +70,14 @@ pub(crate) fn input() -> Result<File, Failure> {
     duplicate(io::stdin())
 }
 
-/// Returns standard output as a separate file.
-#[cfg(target_os = "linux")]
+/// Returns standard output as a separate file, which has no buffer and no lock.
 pub(crate) fn output() -> Result<File, Failure> {
     duplicate(io::stdout())
+}
+
+/// Returns standard error as a separate file, which has no lock.
+pub(crate) fn error_output() -> Result<File, Failure> {
+    duplicate(io::stderr())
 }
 
 /// Duplicates a descriptor.

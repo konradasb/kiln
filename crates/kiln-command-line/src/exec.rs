@@ -4,14 +4,14 @@ pub(crate) mod session;
 
 use std::collections::BTreeMap;
 use std::env;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
 use kiln_sdk::{Ending, GuestCommand, TerminalSize};
 
 use crate::Error;
-use crate::diagnostics::tell;
+use crate::diagnostics::tell_in_time;
 use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
 use crate::signals::EndSignals;
@@ -132,20 +132,20 @@ fn parse_variable(text: &str) -> Result<(String, String), String> {
 
 impl Exec {
     /// Runs the command, and ends with its exit code.
-    pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let end = self.execute(output).map_err(distinguished)?;
+    pub(crate) fn run(&self) -> Result<(), Error> {
+        let end = self.execute().map_err(distinguished)?;
         match end {
             End::Command(ending) => result_of(ending),
             End::Failure(error) => Err(distinguished(Failure::from(error).into())),
             End::User => {
-                tell(format_args!("the command was killed"));
+                tell_in_time(format_args!("the command was killed"));
                 Err(Error::Exited(NOT_EXECUTED))
             }
         }
     }
 
     /// Transfers input and output until the command ends.
-    fn execute(&self, output: &mut dyn Write) -> Result<End, Error> {
+    fn execute(&self) -> Result<End, Error> {
         let vm = NamedVm::find(&self.name)?;
         let agent = vm.agent(Duration::from_secs(self.wait.into()))?;
         let streams = Streams::new(self.terminal, self.no_input);
@@ -162,7 +162,7 @@ impl Exec {
             signals,
             OnSignal::End,
         )?
-        .run(output)
+        .run()
     }
 
     /// Returns the command in the format of the guest agent.

@@ -16,6 +16,7 @@ mod added_shares;
 mod agent;
 mod attached_programs;
 mod balloon;
+mod blocked_output;
 mod container_images;
 mod container_programs;
 mod container_vms;

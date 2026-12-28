@@ -203,6 +203,7 @@ $ echo $?
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
 | `terminal.rs`, `terminal_text.rs`, `console.rs` | Raw mode, escaping, and the attached console |
+| `session_threads.rs` | The threads for output, input and signals of `console`, `exec` and `attach` |
 | `failure.rs` | Errors and exit codes |
 | `diagnostics.rs`, `diagnostics/` | The log as text or JSON, and its rate limit |
 | `command_trace.rs` | The span of a command, and the start of the trace exporter |
