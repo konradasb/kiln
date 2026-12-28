@@ -21,29 +21,52 @@ pub const OLDEST: u32 = 1;
 /// The newest format that this version can read, and the only one that it writes.
 pub const NEWEST: u32 = 3;
 
-/// Converts a state to the next format. Fails with a description if the state does not match its
-/// format.
-type Step = fn(Value) -> Result<Value, String>;
+/// The migration from a format to the next one.
+#[derive(Clone, Copy)]
+enum Step {
+    /// Each state of the format is also a state of the next one.
+    Unchanged,
+    /// Converts a state. Fails with a description if the state does not match its format.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no format requires it yet"))]
+    Convert(fn(Value) -> Result<Value, String>),
+}
 
 /// The migration steps. The first step converts from [`OLDEST`].
 const STEPS: &[Step] = &[
     // Format 2 has additional fields, which are all optional.
-    Ok,
+    Step::Unchanged,
     // Format 3 has additional optional fields, such as the number of queues of a device,
     // and additional virtio features.
-    Ok,
+    Step::Unchanged,
 ];
 
-/// Converts a state from a supported format to the newest one.
-pub(crate) fn upgrade(state: Value, format: u32) -> Result<Value, String> {
+/// Converts a state from a supported format to the newest one. Fails with a description if the
+/// state does not match its format.
+pub(crate) fn upgrade(state: Vec<u8>, format: u32) -> Result<Vec<u8>, String> {
     upgrade_with(STEPS, state, format.saturating_sub(OLDEST))
 }
 
 /// Applies the steps after the first `done` ones.
-fn upgrade_with(steps: &[Step], state: Value, done: u32) -> Result<Value, String> {
+fn upgrade_with(steps: &[Step], state: Vec<u8>, done: u32) -> Result<Vec<u8>, String> {
     let done = usize::try_from(done).unwrap_or(usize::MAX);
-    let mut left = steps.iter().skip(done);
-    left.try_fold(state, |state, step| step(state))
+    let left = steps.iter().skip(done);
+    let mut conversions = left
+        .filter_map(|step| match step {
+            Step::Unchanged => None,
+            Step::Convert(convert) => Some(convert),
+        })
+        .peekable();
+    // A JSON tree can need many times the memory of its text.
+    if conversions.peek().is_none() {
+        return Ok(state);
+    }
+    let invalid = |error: serde_json::Error| error.to_string();
+    let tree = serde_json::from_slice(&state).map_err(invalid)?;
+    drop(state);
+    let tree = conversions.try_fold(tree, |tree, convert| convert(tree))?;
+    // Deserialising directly from the tree would instantiate all deserialisers a second time, which
+    // adds 0.3 MB to the binary.
+    serde_json::to_vec(&tree).map_err(invalid)
 }
 
 #[cfg(test)]
@@ -60,28 +83,35 @@ mod tests {
 
     #[test]
     fn a_state_takes_only_the_remaining_steps() {
-        let rename: Step = |mut state| {
+        let rename = Step::Convert(|mut state| {
             let fields = state.as_object_mut().ok_or("it has no fields")?;
             let old = fields.remove("old").ok_or("`old` is missing")?;
             fields.insert("new".to_owned(), old);
             Ok(state)
-        };
-        let add: Step = |mut state| {
+        });
+        let add = Step::Convert(|mut state| {
             state["added"] = json!(false);
             Ok(state)
+        });
+        let steps = [rename, Step::Unchanged, add];
+        let upgrade = |state: Value, done| {
+            let state = upgrade_with(&steps, state.to_string().into_bytes(), done)?;
+            Ok(serde_json::from_slice::<Value>(&state).unwrap())
         };
-        let steps = [rename, add];
         let newest = json!({ "new": 1, "added": false });
-        assert_eq!(
-            upgrade_with(&steps, json!({ "old": 1 }), 0),
-            Ok(newest.clone())
-        );
-        assert_eq!(
-            upgrade_with(&steps, json!({ "new": 1 }), 1),
-            Ok(newest.clone())
-        );
-        assert_eq!(upgrade_with(&steps, newest.clone(), 2), Ok(newest));
-        let error = upgrade_with(&steps, json!({ "new": 1 }), 0);
+        assert_eq!(upgrade(json!({ "old": 1 }), 0), Ok(newest.clone()));
+        assert_eq!(upgrade(json!({ "new": 1 }), 1), Ok(newest.clone()));
+        assert_eq!(upgrade(json!({ "new": 1 }), 2), Ok(newest.clone()));
+        assert_eq!(upgrade(newest.clone(), 3), Ok(newest));
+        let error: Result<_, String> = upgrade(json!({ "new": 1 }), 0);
         assert_eq!(error, Err("`old` is missing".to_owned()));
+    }
+
+    #[test]
+    fn a_state_that_needs_no_conversion_is_not_parsed() {
+        let state = b"not JSON".to_vec();
+        let steps = [Step::Convert(Ok), Step::Unchanged];
+        assert_eq!(upgrade_with(&steps, state.clone(), 1), Ok(state.clone()));
+        upgrade_with(&steps, state, 0).unwrap_err();
     }
 }

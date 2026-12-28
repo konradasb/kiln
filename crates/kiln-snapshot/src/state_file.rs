@@ -175,15 +175,7 @@ pub fn read_state<S: DeserializeOwned>(file: impl Read) -> Result<(Description, 
     }
     let state = read_body(&mut file, header.state_bytes, header.state_crc32)?;
     let invalid = |error: serde_json::Error| ReadError::InvalidState(error.to_string());
-    let state = if format == NEWEST {
-        state
-    } else {
-        let state = serde_json::from_slice(&state).map_err(invalid)?;
-        let state = format::upgrade(state, format).map_err(ReadError::InvalidState)?;
-        // Deserialising directly from the JSON tree would instantiate all deserialisers a second
-        // time, which adds 0.3 MB to the binary.
-        serde_json::to_vec(&state).map_err(invalid)?
-    };
+    let state = format::upgrade(state, format).map_err(ReadError::InvalidState)?;
     let state = serde_json::from_slice(&state).map_err(invalid)?;
     Ok((description, state))
 }
