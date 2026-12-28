@@ -1,13 +1,8 @@
 //! Mapping of guest memory into Kiln, and copies to and from it.
 //!
-//! The guest may write to a mapping at any time. It is therefore only accessed through raw pointers
-//! with volatile or atomic operations, and never through a reference. A volatile access is
-//! performed exactly once, so the compiler cannot replace two uses of a value by two reads, between
-//! which the value could change.
-//!
-//! The memory model of Rust does not define a race with a guest. This module relies on the same
-//! properties as every VMM: a volatile access is a single ordinary load or store, and every bit
-//! pattern that it reads is a valid integer.
+//! The guest may write to a mapping at any time. It is therefore only accessed with atomic
+//! operations and by the kernel, and never through a reference to ordinary data. `shared_copy`
+//! describes what this guarantees.
 #![expect(unsafe_code, reason = "guest memory is shared with the guest")]
 
 mod allocation;
@@ -17,6 +12,7 @@ mod huge_pages;
 mod instruction_cache;
 mod lost_pages;
 mod resident_pages;
+mod shared_copy;
 
 use std::fs::File;
 use std::io;
@@ -29,11 +25,9 @@ use file_transfer::{read_file, write_file};
 use kiln_units::ByteSize;
 use lost_pages::Watch;
 use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap, mmap_anonymous, munmap};
+use shared_copy::{WORD, copy_in, copy_out, is_zero};
 
 use crate::present_pages::PresentPages;
-
-/// The size of a single copy operation, for aligned data.
-const WORD: usize = size_of::<u64>();
 
 /// The page size of the host, and therefore the granularity of mappings.
 const PAGE_SIZE: usize = 4096;
@@ -104,9 +98,9 @@ impl Kind {
 // has no thread affinity.
 unsafe impl Send for Mapping {}
 
-// SAFETY: every method with `&self` accesses the memory only with volatile or atomic operations
-// through raw pointers. Threads may race on the content, as they do with the guest, and must expect
-// any value.
+// SAFETY: every method with `&self` accesses the memory only with atomic operations or through the
+// kernel, so concurrent calls are not a data race. The content can change at any time, and callers
+// must expect any value.
 unsafe impl Sync for Mapping {}
 
 impl Mapping {
@@ -275,7 +269,7 @@ impl Mapping {
     pub(crate) fn read(&self, offset: usize, bytes: &mut [u8]) -> Option<()> {
         let source = self.pointer(offset, bytes.len())?;
         // SAFETY: `pointer` checked that `bytes.len()` bytes are mapped at `source`. They remain
-        // mapped while `self` is borrowed.
+        // mapped while `self` is borrowed. All accesses of this program to a mapping are atomic.
         unsafe { copy_out(source, bytes) };
         Some(())
     }
@@ -285,7 +279,8 @@ impl Mapping {
     pub(crate) fn write(&self, offset: usize, bytes: &[u8]) -> Option<()> {
         let destination = self.pointer(offset, bytes.len())?;
         // SAFETY: `pointer` checked that `bytes.len()` bytes are mapped at `destination`. They
-        // remain mapped while `self` is borrowed.
+        // remain mapped while `self` is borrowed. All accesses of this program to a mapping are
+        // atomic.
         unsafe { copy_in(bytes, destination) };
         Some(())
     }
@@ -339,9 +334,8 @@ impl Mapping {
         }
         let count = length / WORD;
         // SAFETY: `pointer` checked that `count` words are mapped at `words`, and the check above
-        // ensures their alignment.
-        let is_zero = |index| unsafe { words.add(index).read_volatile() } == 0;
-        Some((0..count).all(is_zero))
+        // ensures their alignment. All accesses of this program to a mapping are atomic.
+        Some(unsafe { is_zero(words, count) })
     }
 
     /// Zeroes the whole mapping, and returns the pages to the host unless they are reserved.
@@ -421,109 +415,5 @@ impl Drop for Mapping {
         // use borrows this value.
         let unmapped = unsafe { munmap(self.start.as_ptr().cast(), self.length) };
         debug_assert!(unmapped.is_ok(), "{unmapped:?}");
-    }
-}
-
-/// Copies from memory that may change concurrently.
-///
-/// # Safety
-///
-/// `destination.len()` bytes must be readable at `source`, and must not be part of a Rust object.
-unsafe fn copy_out(source: NonNull<u8>, destination: &mut [u8]) {
-    let head = source.align_offset(WORD).min(destination.len());
-    let (head, rest) = destination.split_at_mut(head);
-    // SAFETY: `head` is a part of `destination`, so the bytes are readable.
-    unsafe { copy_out_bytes(source, head) };
-    // SAFETY: the result is at most the end of the readable bytes.
-    let mut source = unsafe { source.add(head.len()) };
-    let (words, tail) = rest.as_chunks_mut::<WORD>();
-    for word in words {
-        // SAFETY: `WORD` more bytes are readable at `source`. It is aligned, because `head` ends at
-        // the first aligned address unless it is the whole slice.
-        *word = unsafe { source.cast::<u64>().read_volatile() }.to_ne_bytes();
-        // SAFETY: the result is at most the end of the readable bytes.
-        source = unsafe { source.add(WORD) };
-    }
-    // SAFETY: `tail` is the rest of `destination`.
-    unsafe { copy_out_bytes(source, tail) };
-}
-
-/// Copies from such memory byte by byte.
-///
-/// # Safety
-///
-/// The requirements are those of [`copy_out`].
-unsafe fn copy_out_bytes(source: NonNull<u8>, destination: &mut [u8]) {
-    for (index, byte) in destination.iter_mut().enumerate() {
-        // SAFETY: `index` is less than the number of readable bytes.
-        *byte = unsafe { source.add(index).read_volatile() };
-    }
-}
-
-/// Copies to memory that may be accessed concurrently.
-///
-/// # Safety
-///
-/// `source.len()` bytes must be writable at `destination`, and must not be part of a Rust object.
-unsafe fn copy_in(source: &[u8], destination: NonNull<u8>) {
-    let head = destination.align_offset(WORD).min(source.len());
-    let (head, rest) = source.split_at(head);
-    // SAFETY: `head` is a part of `source`, so the destination has space for it.
-    unsafe { copy_in_bytes(head, destination) };
-    // SAFETY: the result is at most the end of the writable bytes.
-    let mut destination = unsafe { destination.add(head.len()) };
-    let (words, tail) = rest.as_chunks::<WORD>();
-    for word in words {
-        // SAFETY: `WORD` more bytes are writable at `destination`. It is aligned, because `head`
-        // ends at the first aligned address unless it is the whole slice.
-        unsafe {
-            destination
-                .cast::<u64>()
-                .write_volatile(u64::from_ne_bytes(*word));
-        }
-        // SAFETY: the result is at most the end of the writable bytes.
-        destination = unsafe { destination.add(WORD) };
-    }
-    // SAFETY: `tail` is the rest of `source`.
-    unsafe { copy_in_bytes(tail, destination) };
-}
-
-/// Copies to such memory byte by byte.
-///
-/// # Safety
-///
-/// The requirements are those of [`copy_in`].
-unsafe fn copy_in_bytes(source: &[u8], destination: NonNull<u8>) {
-    for (index, byte) in source.iter().enumerate() {
-        // SAFETY: `index` is less than the number of writable bytes.
-        unsafe { destination.add(index).write_volatile(*byte) };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Copies between ordinary buffers, which Miri can check.
-    #[test]
-    fn copies_are_exact_at_every_alignment_and_length() {
-        let pattern: Vec<u8> = (1..=64).collect();
-        for offset in 0..WORD {
-            for length in 0..40 {
-                let mut memory = [0_u8; 64];
-                let start = NonNull::from(&mut memory).cast::<u8>();
-                let mut copied = vec![0; length];
-                // SAFETY: `offset + length` is less than the size of `memory`, 64 bytes, which is
-                // not accessed otherwise until both copies are complete.
-                unsafe {
-                    copy_in(&pattern[..length], start.add(offset));
-                    copy_out(start.add(offset), &mut copied);
-                }
-                assert_eq!(copied, pattern[..length]);
-                assert!(memory[..offset].iter().all(|byte| *byte == 0));
-                assert_eq!(memory[offset..offset + length], pattern[..length]);
-                assert!(memory[offset + length..].iter().all(|byte| *byte == 0));
-            }
-        }
     }
 }

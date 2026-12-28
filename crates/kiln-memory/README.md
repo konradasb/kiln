@@ -80,6 +80,12 @@ The crate never returns a reference to guest memory. Another vCPU could change t
 check and the use, which is a common source of security bugs in VMMs. `read` returns a copy, so the
 checked value is the used value.
 
+**Concurrent access.** The guest can give one buffer to two devices, whose threads then copy the
+same bytes at the same time. All copies therefore consist of atomic accesses to words of 8 bytes, and
+to single bytes at the ends of a range. In Rust, a race between ordinary or volatile accesses would
+be undefined behaviour. The atomic accesses have relaxed ordering, and compile to ordinary load and
+store instructions. The indexes of the virtqueues have acquire and release ordering.
+
 **Bulk data.** The contents of disks and network packets are not copied through Kiln. `IoBuffers`
 validates the addresses of a request and builds the list for a system call. The kernel then
 transfers the data directly between the file and the guest memory.
@@ -146,8 +152,9 @@ as for any other VMM.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
-Both use the crate [`vm-memory`](https://github.com/rust-vmm/vm-memory) of the rust-vmm project. It
-also performs checked volatile accesses.
+Both use the crate [`vm-memory`](https://github.com/rust-vmm/vm-memory) of the rust-vmm project. Its
+accesses are checked too. It copies up to 8 bytes with volatile accesses, and more with an ordinary
+memory copy.
 
 | | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
 |---|---|---|---|
@@ -177,7 +184,8 @@ also performs checked volatile accesses.
 | `backing.rs` | private memory with a choice of pages, a memfd with small or reserved pages, or an existing file |
 | `mapping/allocation.rs` | the pages of private memory |
 | `mapping/instruction_cache.rs` | instruction caches of aarch64 after a write of a debugger |
-| `mapping.rs`, `mapping/` | `mmap`, copies, file mappings and the signal handler |
+| `mapping.rs`, `mapping/` | `mmap`, file mappings and the signal handler |
+| `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `written_pages.rs` | the record of Kiln's writes |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
@@ -196,7 +204,8 @@ cargo xtask test          # also the tests that require privileges
 
 - A property test compares random accesses with the same accesses to an array.
 - Tests truncate a mapped file, and check that the loss is reported and the process survives.
-- The copy functions have a test that runs under Miri, which detects undefined behaviour.
+- The copy functions have tests that can run under Miri, which detects undefined behaviour. One of
+  them copies the same bytes in three threads at once.
 - The fuzz targets of the devices cover access with invalid addresses.
 
 ## Decisions
