@@ -27,7 +27,10 @@ type session struct {
 	connection messagesocket.Connection
 	log        *slog.Logger
 	memory     *Memory
-	queue      *fetchqueue.Queue
+	// wanted contains the chunks that the guest waits for, oldest first, with some
+	// that are already being fetched. queue contains those to prefetch.
+	wanted fetchqueue.Runs
+	queue  *fetchqueue.Queue
 	// waited contains whether the guest has waited for each chunk.
 	waited []bool
 	// parallel is the maximum number of concurrent fetches. window is the maximum
@@ -219,13 +222,15 @@ func (s *session) answer(message fromKiln) error {
 
 // want requests a chunk that the guest waits for.
 func (s *session) want(index int) {
-	if !s.waited[index] {
-		s.waited[index] = true
-		if s.memory.Waited != nil {
-			s.memory.Waited(index)
-		}
+	// Each chunk is fetched once, so a later request changes nothing.
+	if s.waited[index] {
+		return
 	}
-	s.queue.Want(index)
+	s.waited[index] = true
+	s.wanted.Add(index)
+	if s.memory.Waited != nil {
+		s.memory.Waited(index)
+	}
 }
 
 // expect gives the chunks in these ranges priority over earlier ones to
@@ -264,7 +269,7 @@ func firstChunks(ranges []chunkRange, limit int) iter.Seq[int] {
 // prefetch, so that urgent requests do not have to wait.
 func (s *session) fetch(ctx context.Context) {
 	for s.fetching < s.parallel && s.fetching+len(s.offers) < s.window {
-		index, found := s.queue.NextWanted()
+		index, found := s.queue.NextWanted(s.wanted.Take)
 		ahead := !found
 		if ahead {
 			if s.ahead >= (s.parallel+1)/2 || s.fetching+len(s.offers) >= (s.window+1)/2 {

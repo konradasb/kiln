@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/konradasb/kiln/sdk/go/internal/callback"
@@ -101,9 +102,12 @@ type Image struct {
 	cache  *os.File
 
 	// mu protects the fields below, and the state of the clients.
-	mu      sync.Mutex
-	clients map[*client]struct{}
-	queue   *fetchqueue.Queue
+	mu sync.Mutex
+	// clients contains the VMs that use the image. A VM moves to the end when the
+	// fetch of a piece starts for it.
+	clients []*client
+	// queue contains the pieces to prefetch.
+	queue *fetchqueue.Queue
 	// ready contains whether the cache file has a piece, and waited whether a
 	// guest has waited for it.
 	ready, waited []bool
@@ -156,7 +160,7 @@ func NewImage(cache *os.File, source Source) (*Image, error) {
 	pieces := source.pieces()
 	image := &Image{
 		source: source, cache: cache,
-		clients: make(map[*client]struct{}), queue: fetchqueue.New(pieces),
+		queue: fetchqueue.New(pieces),
 		ready: make([]bool, pieces), waited: make([]bool, pieces),
 	}
 	for index := range image.ready {
@@ -179,7 +183,7 @@ func (i *Image) attach() *client {
 	if len(i.clients) == 0 {
 		i.used, i.stop = context.WithCancel(context.Background())
 	}
-	i.clients[client] = struct{}{}
+	i.clients = append(i.clients, client)
 	for index, ready := range i.ready {
 		if ready {
 			client.tell(news{first: index, count: 1})
@@ -190,10 +194,10 @@ func (i *Image) attach() *client {
 }
 
 // detach removes a client. Without clients, all fetches are cancelled.
-func (i *Image) detach(client *client) {
+func (i *Image) detach(leaving *client) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	delete(i.clients, client)
+	i.clients = slices.DeleteFunc(i.clients, func(other *client) bool { return other == leaving })
 	if len(i.clients) == 0 {
 		i.stop()
 	}
@@ -224,8 +228,7 @@ func (i *Image) wantPieces(client *client, first, next int) {
 		if i.ready[index] {
 			continue
 		}
-		client.waiting[index] = true
-		i.queue.Want(index)
+		client.want(index)
 		if !i.waited[index] {
 			i.waited[index] = true
 			if i.source.Waited != nil {
@@ -264,12 +267,24 @@ func (i *Image) message(report news) toKiln {
 	return toKiln{Ready: &part}
 }
 
+// nextWanted starts the next piece that a guest waits for. The VMs take turns,
+// so that a VM with many requests does not delay the others.
+func (i *Image) nextWanted() (int, bool) {
+	for place, client := range i.clients {
+		if index, found := i.queue.NextWanted(client.nextWanted); found {
+			i.clients = append(slices.Delete(i.clients, place, place+1), client)
+			return index, true
+		}
+	}
+	return 0, false
+}
+
 // fetch starts as many fetches as the limit allows. At most half of them
 // prefetch, so that urgent requests do not have to wait. The caller holds the
 // lock.
 func (i *Image) fetch() {
 	for len(i.clients) > 0 && i.fetching < i.source.Parallel {
-		index, found := i.queue.NextWanted()
+		index, found := i.nextWanted()
 		ahead := !found
 		if ahead {
 			if i.ahead >= (i.source.Parallel+1)/2 {
@@ -326,12 +341,12 @@ func (i *Image) finish(used context.Context, index int, ahead bool, err error) {
 			i.queue.Expect(index)
 		}
 	}
-	for client := range i.clients {
+	for _, client := range i.clients {
 		waiting := client.waiting[index]
 		switch {
 		case err != nil && waiting && used.Err() != nil:
 			// This client arrived after the fetch had been cancelled.
-			i.queue.Want(index)
+			client.want(index)
 			continue
 		case err == nil || waiting:
 			client.tell(report)

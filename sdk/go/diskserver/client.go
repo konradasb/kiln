@@ -1,5 +1,7 @@
 package diskserver
 
+import "github.com/konradasb/kiln/sdk/go/internal/fetchqueue"
+
 // maxErrors is the number of unsent reports from which on a failure has no
 // message. A VM that does not read its reports would otherwise fill the memory of
 // the server with messages.
@@ -9,6 +11,9 @@ const maxErrors = 1024
 type client struct {
 	// waiting contains whether the guest waits for each piece.
 	waiting []bool
+	// wanted contains the pieces that the guest waits for, oldest first. Some can
+	// be obsolete.
+	wanted fetchqueue.UniqueRuns
 	// news contains the reports that were not sent yet.
 	news []news
 	// wake receives a value after an addition to news.
@@ -25,7 +30,27 @@ type news struct {
 
 // newClient returns a client of an image with this number of pieces.
 func newClient(pieces int) *client {
-	return &client{waiting: make([]bool, pieces), wake: make(chan struct{}, 1)}
+	return &client{
+		waiting: make([]bool, pieces),
+		wanted:  fetchqueue.NewUniqueRuns(pieces),
+		wake:    make(chan struct{}, 1),
+	}
+}
+
+// want requests a piece that the guest waits for.
+func (c *client) want(index int) {
+	c.waiting[index] = true
+	c.wanted.Add(index)
+}
+
+// nextWanted removes the next piece that the guest waits for from the requests.
+func (c *client) nextWanted() (int, bool) {
+	for {
+		index, found := c.wanted.Take()
+		if !found || c.waiting[index] {
+			return index, found
+		}
+	}
 }
 
 // tell adds a report. Adjacent ranges with the same result become one report.

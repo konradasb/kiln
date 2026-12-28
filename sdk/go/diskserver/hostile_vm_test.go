@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/konradasb/kiln/sdk/go/internal/callback"
 )
@@ -44,6 +45,45 @@ func TestALongRangeIsRequestedCompletely(t *testing.T) {
 	if count := len(waited); count != 2*piecesAtOnce+1 || !slices.IsSorted(waited) || waited[count-1] != count {
 		t.Errorf("%d pieces were requested", count)
 	}
+}
+
+func TestVMsTakeTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fetch := make(chan int)
+		source := numbered(100)
+		source.Parallel = 1
+		source.Fetch = func(ctx context.Context, index int) ([]byte, error) {
+			select {
+			case fetch <- index:
+				return piece(index), nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		image := imageOf(t, source)
+		greedy, modest, leaving := attach(t, image), attach(t, image), attach(t, image)
+		greedy.want(0, 90)
+		synctest.Wait()
+		// Two VMs want the pieces 3 and 4.
+		modest.want(3, 2)
+		modest.want(95, 2)
+		synctest.Wait()
+		leaving.want(97, 3)
+		synctest.Wait()
+		leaving.Disconnect()
+		synctest.Wait()
+		var fetched []int
+		for range 9 {
+			fetched = append(fetched, <-fetch)
+			synctest.Wait()
+		}
+		if !slices.Equal(fetched, []int{0, 3, 1, 4, 2, 95, 5, 96, 6}) {
+			t.Errorf("got the pieces %v", fetched)
+		}
+		for _, kiln := range []*fakeKiln{greedy, modest} {
+			kiln.Disconnect()
+		}
+	})
 }
 
 func TestAPanicEndsOnlyItsConnection(t *testing.T) {

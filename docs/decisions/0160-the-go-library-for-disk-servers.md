@@ -16,6 +16,10 @@ fetch the content. The caller provides a function that returns one piece.
 - **Pieces that a guest waits for have priority.** At most half of the fetches prefetch, in this
   order: the list from the caller, then a fixed number of pieces after each range that a guest waits
   for.
+- **The VMs of an image take turns.** Each VM has its own list of the pieces that its guest waits
+  for, and each fetch serves the next VM. With one common list, a VM that requests the whole disk
+  would delay the reads of the others beyond their timeout. A piece in several lists is fetched
+  once.
 - **A failed fetch is an I/O error in the guest.** The next read of the piece fetches it again. The
   library does not retry by itself, because only the store knows which errors are transient.
 - **The end of the server is not a failure.** The library closes the connections without a message,

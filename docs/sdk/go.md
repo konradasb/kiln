@@ -4343,6 +4343,7 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
+  - The VMs of an image take turns, so a VM that requests the whole disk does not delay the reads of the others.
   - A VM receives the cache file for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
 
 A panic in Fetch fails the piece, and a panic in another function of the caller ends the connection that it belongs to. Both are logged.
