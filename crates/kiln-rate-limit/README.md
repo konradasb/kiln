@@ -106,7 +106,8 @@ read.
 - **The arithmetic would overflow.** The time saturates. The task then checks again after an hour.
 
 `throttled()` returns the total time of all pauses. Kiln exports it as
-`kiln_disk_throttled_seconds_total` and `kiln_network_throttled_seconds_total`.
+`kiln_disk_throttled_seconds_total`, `kiln_pmem_throttled_seconds_total` and
+`kiln_network_throttled_seconds_total`.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -116,7 +117,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 |---|---|---|---|
 | Method | time up to which usage is paid for | token bucket | token bucket |
 | Wait after an operation was refused | until the operation is allowed | 100 ms, by a timerfd | 100 ms, by a timerfd |
-| Limited devices | disks, networks, console | disks, networks, pmem, RNG, serial output | disks, networks |
+| Limited devices | disks, networks, console, syncs of pmem devices | disks, networks, pmem, RNG, serial output | disks, networks |
 | Limit for a group of devices | disks and networks, without a thread | no | disks, with one thread per group |
 | Change while the VM runs | yes | yes | no |
 | One-time burst after the start | no, but the limit of a running VM can change | yes | yes |

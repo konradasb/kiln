@@ -2673,6 +2673,17 @@ class NetworkUpdate:
 
 
 @dataclass(kw_only=True, slots=True)
+class PmemUpdate:
+    """Changes to a pmem device."""
+
+    rate_limit: RateLimitSpec | None = None
+    """The new rate limit for syncs of the image: only ``operations`` and ``operations_burst``.
+
+    An empty limit removes it.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
 class ReceiveVm:
     """A request to receive a VM from another process."""
 
@@ -2784,6 +2795,9 @@ class UpdateVm:
 
     networks: dict[str, NetworkUpdate] = field(default_factory=dict)
     """The network cards, keyed by ID."""
+
+    pmem: dict[str, PmemUpdate] = field(default_factory=dict)
+    """The pmem devices, keyed by ID."""
 
     rate_limits: dict[str, RateLimitSpec] = field(default_factory=dict)
     """The shared rate limits, keyed by name."""

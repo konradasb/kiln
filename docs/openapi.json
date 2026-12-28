@@ -2638,6 +2638,24 @@
         ],
         "type": "object"
       },
+      "PmemUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to a pmem device.",
+        "properties": {
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new rate limit for syncs of the image: only `operations` and `operations_burst`. An\nempty limit removes it."
+          }
+        },
+        "type": "object"
+      },
       "Problem": {
         "description": "The cause of an error, and how to fix it.",
         "properties": {
@@ -3400,6 +3418,13 @@
               "$ref": "#/components/schemas/NetworkUpdate"
             },
             "description": "The network cards, keyed by ID.",
+            "type": "object"
+          },
+          "pmem": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PmemUpdate"
+            },
+            "description": "The pmem devices, keyed by ID.",
             "type": "object"
           },
           "rate_limits": {

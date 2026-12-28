@@ -70,6 +70,7 @@ impl Numbers<'_> {
         self.write_hypervisor_events(&mut document);
         self.write_halts(&mut document);
         self.write_disks(&mut document);
+        self.write_pmem(&mut document);
         self.write_networks(&mut document);
         self.write_shares(&mut document);
         self.write_vsock(&mut document);

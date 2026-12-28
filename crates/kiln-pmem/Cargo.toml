@@ -12,6 +12,7 @@ publish.workspace = true
 kiln-event-loop.workspace = true
 kiln-image.workspace = true
 kiln-memory.workspace = true
+kiln-metrics.workspace = true
 kiln-rate-limit.workspace = true
 kiln-units.workspace = true
 kiln-virtio.workspace = true

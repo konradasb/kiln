@@ -1574,6 +1574,15 @@ export interface PmemSpec {
   read_only?: boolean;
 }
 
+/** Changes to a pmem device. */
+export interface PmemUpdate {
+  /**
+   * The new rate limit for syncs of the image: only `operations` and `operations_burst`. An empty
+   * limit removes it.
+   */
+  rate_limit?: RateLimitSpec | null;
+}
+
 /** The cause of an error, and how to fix it. */
 export interface Problem {
   /** The error code, such as `KILN-E0201`. A code never changes its meaning. */
@@ -1950,6 +1959,8 @@ export interface UpdateVm {
   metadata?: Record<string, unknown> | null;
   /** The network cards, keyed by ID. */
   networks?: Record<string, NetworkUpdate>;
+  /** The pmem devices, keyed by ID. */
+  pmem?: Record<string, PmemUpdate>;
   /** The shared rate limits, keyed by name. */
   rate_limits?: Record<string, RateLimitSpec>;
   /** The serial port. */

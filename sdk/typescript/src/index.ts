@@ -101,6 +101,7 @@ export type {
   OnStop,
   PmemOverrides,
   PmemSpec,
+  PmemUpdate,
   Problem,
   RateLimitSpec,
   ReceiveVm,

@@ -2,6 +2,7 @@
 
 use kiln_block::DiskActivity;
 use kiln_net::NetworkActivity;
+use kiln_pmem::PmemActivity;
 use kiln_shared_directory::ShareActivity;
 use kiln_vsock::VsockActivity;
 
@@ -17,6 +18,8 @@ pub struct VmActivity {
     pub vcpus: Vec<VcpuActivity>,
     /// The disks, by ID, in the order of the spec.
     pub disks: Vec<(String, DiskActivity)>,
+    /// The pmem devices, by ID, in the order of the spec.
+    pub pmem: Vec<(String, PmemActivity)>,
     /// The network cards, by ID, in the order of the spec. Cards with vhost-net are missing,
     /// because Kiln does not count their frames.
     pub networks: Vec<(String, NetworkActivity)>,
@@ -35,9 +38,11 @@ impl Vm {
             return VmActivity::default();
         };
         let devices = parts.io_devices();
-        // The constructors ensure that every disk and network card has an ID, and every shared
-        // directory a tag.
+        // The constructors ensure that every disk, pmem device and network card has an ID, and
+        // every shared directory a tag.
         let disks = self.disk_ids().map(str::to_owned);
+        let pmem = self.spec.pmem.iter();
+        let pmem = pmem.map(|device| device.id.clone().unwrap_or_default());
         let networks = self.spec.networks.iter();
         let networks = networks.map(|network| network.id.clone().unwrap_or_default());
         let shares = self.spec.shares.iter();
@@ -46,6 +51,9 @@ impl Vm {
             vcpus,
             disks: disks
                 .zip(devices.disks.iter().map(|disk| disk.activity()))
+                .collect(),
+            pmem: pmem
+                .zip(devices.pmem.iter().map(|device| device.activity()))
                 .collect(),
             networks: networks
                 .zip(&devices.networks)

@@ -54,7 +54,9 @@ sequenceDiagram
 - **One queue** receives the flushes. The task first takes all waiting requests, and then serves
   them with a single sync, because one sync covers all earlier writes.
 - **A rate limit** applies to the syncs, not to the requests. The device cannot limit reads and
-  writes, because it does not see them.
+  writes, because it does not see them. The limit can change while the guest runs.
+- **Counters** report the completed syncs, the failed syncs and the time that the limit held flushes
+  back.
 
 [`kiln-memory`]: ../kiln-memory/README.md
 [`kiln-hypervisor`]: ../kiln-hypervisor/README.md
@@ -88,6 +90,7 @@ A read-only device answers a flush immediately, and shares the worker of other d
 | `lib.rs` | the device: its registers and its files |
 | `flush_task.rs` | the task that serves the flushes |
 | `request.rs` | requests and responses |
+| `activity.rs` | the counters for the metrics |
 
 **Tests.** `cargo test -p kiln-pmem` runs the device with a simulated driver. The tests with real
 guests are in `crates/kiln-vmm/tests/linux_guests/pmem.rs`. The fuzz target `pmem` sends arbitrary

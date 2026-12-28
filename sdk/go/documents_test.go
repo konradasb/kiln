@@ -68,6 +68,7 @@ var goTypes = map[string]any{
 	"ShareSpec":           Share{},
 	"PmemOverrides":       PmemOverrides{},
 	"PmemSpec":            Pmem{},
+	"PmemUpdate":          PmemUpdate{},
 	"HostDeviceSpec":      HostDevice{},
 	"VhostUserOverrides":  VhostUserOverrides{},
 	"VhostUserSpec":       VhostUser{},

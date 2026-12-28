@@ -26,6 +26,7 @@ Examples:
   kiln update web --set 'metadata={\"name\":\"web\"}'         # replaces the document
   kiln update web --set disks.disk0.rate_limit.bandwidth=50MiB
   kiln update web --set 'disks.disk0.rate_limit={}'         # no limit
+  kiln update web --set pmem.pmem0.rate_limit.operations=100
   kiln update web --set memory.size=4GiB
   kiln update web --set 'lifecycle.deadline={\"after_ms\":30000,\"action\":\"pause\"}'
   kiln update web --set 'lifecycle.deadline={}'             # no deadline")]
@@ -104,6 +105,7 @@ mod tests {
             "--net=id=net1,reach=[]",
             "--set=memory.size=4GiB",
             "--set=cpu.count=2",
+            "--set=pmem.pmem0.rate_limit.operations=100",
             "--set=lifecycle.deadline={\"after_ms\":30000,\"action\":\"pause\"}",
         ];
         let expected = serde_json::json!({
@@ -114,6 +116,7 @@ mod tests {
                 "net0": { "reach": ["dns", "10.0.0.0/8"] },
                 "net1": { "reach": [] },
             },
+            "pmem": { "pmem0": { "rate_limit": { "operations": 100 } } },
         });
         assert_eq!(document(&flags).unwrap(), expected);
     }

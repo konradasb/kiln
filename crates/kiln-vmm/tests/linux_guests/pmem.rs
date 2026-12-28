@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use kiln_confinement::ThreadKind;
 use kiln_error_codes::ErrorCode;
 use kiln_lab_files::lab_root_disk;
-use kiln_spec::{OnReboot, PmemSpec, SerialOutput, VmSpec, VsockSpec};
+use kiln_spec::{OnReboot, PmemSpec, RateLimitSpec, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
-use kiln_vmm::{Action, Child, ChildVsock, PausedMachine, StopReason, VmState};
+use kiln_vmm::{Action, Child, ChildVsock, Limited, PausedMachine, StopReason, VmState};
 use serde_json::json;
 
 use crate::confined_vm::{ConfinedVm, wait_for};
@@ -281,6 +281,44 @@ fn a_child_reads_the_image_of_its_parent() {
     assert_eq!(writable.code(), ErrorCode::DiskInUse, "{writable}");
     assert_eq!(ask(&sockets[1], read), format!("0\n{DONE}"));
     end(children, end_writer);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_limit_of_syncs_changes_while_the_guest_writes() {
+    let image = image("pmem-limited", SIZE);
+    let directory = Directory::new("pmem-limited");
+    let socket = directory.0.join("vsock");
+    let mut limited = device(image.path(), false);
+    let once_a_second = RateLimitSpec {
+        operations: Some(1),
+        operations_burst: Some(1),
+        ..RateLimitSpec::default()
+    };
+    limited.rate_limit = Some(once_a_second);
+    let mut vm = start(serving(&socket, limited));
+    assert_eq!(ask(&socket, "echo"), format!("\n{DONE}"));
+    // With this limit, the syncs would take 30 s.
+    let write = "busybox dd if=/dev/zero of=/dev/pmem0 bs=4k count=30 oflag=direct,sync 2>&1";
+    let started = Instant::now();
+    let writer = thread::spawn({
+        let socket = socket.clone();
+        move || ask(&socket, write)
+    });
+    thread::sleep(Duration::from_millis(2500));
+    let before = vm.activity().pmem[0].1;
+    assert!((1..10).contains(&before.syncs), "{before:?}");
+    let device = Limited::Pmem("pmem0".to_owned());
+    vm.change_limit(&device, RateLimitSpec::default()).unwrap();
+    let output = writer.join().unwrap();
+    assert!(output.ends_with(DONE), "{output}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let (id, after) = &vm.activity().pmem[0];
+    assert_eq!(id, "pmem0");
+    assert!(after.syncs >= 30, "{after:?}");
+    assert!(after.throttled >= Duration::from_secs(1), "{after:?}");
+    assert_eq!(after.failures, 0);
+    assert_eq!(vm.spec().pmem[0].rate_limit, None);
 }
 
 /// On x86-64, KVM retries an access to a missing page forever without returning to the VMM, unless

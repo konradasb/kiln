@@ -68,6 +68,27 @@ impl Numbers<'_> {
         });
     }
 
+    /// Writes the metrics of the pmem devices.
+    pub(super) fn write_pmem(&self, document: &mut Exposition) {
+        let pmem = ("pmem", &*self.activity.pmem);
+        let mut syncs = document.counter(
+            "kiln_pmem_syncs_total",
+            "Completed syncs of the image for the flushes of the guest.",
+        );
+        self.write_each(&mut syncs, pmem, |device| [(None, device.syncs.into())]);
+        let mut failures = document.counter("kiln_pmem_failures_total", "Failed syncs.");
+        self.write_each(&mut failures, pmem, |device| {
+            [(None, device.failures.into())]
+        });
+        let mut throttled = document.counter(
+            "kiln_pmem_throttled_seconds_total",
+            "Time during which the rate limit blocked flushes.",
+        );
+        self.write_each(&mut throttled, pmem, |device| {
+            [(None, device.throttled.into())]
+        });
+    }
+
     /// Writes the metrics of the network cards.
     pub(super) fn write_networks(&self, document: &mut Exposition) {
         let networks = ("network", &*self.activity.networks);

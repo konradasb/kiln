@@ -46,7 +46,7 @@ pub use forks::{CreateForks, ForkedChild, Forks, NewChild, NewNetwork, NewOverla
 pub use kiln_unix_socket::ListenError;
 pub use live_changes::{
     BalloonStatus, CpuUpdate, DiskUpdate, GuestMemoryUse, LifecycleUpdate, MemoryUpdate,
-    NetworkUpdate, ReclaimedMemory, SerialUpdate, UpdateVm,
+    NetworkUpdate, PmemUpdate, ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 pub use migrations::{MigrateVm, MigrationTarget, ReceiveVm};
 pub use new_devices::{

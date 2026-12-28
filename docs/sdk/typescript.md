@@ -109,6 +109,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`NewAutomaticNetwork`](#newautomaticnetwork)
 - [`PmemOverrides`](#pmemoverrides)
 - [`PmemSpec`](#pmemspec)
+- [`PmemUpdate`](#pmemupdate)
 - [`Problem`](#problem)
 - [`RateLimitSpec`](#ratelimitspec)
 - [`ReceiveVm`](#receivevm)
@@ -2638,6 +2639,18 @@ own page cache if it mounts the file system with `dax`.
 
 ***
 
+### PmemUpdate
+
+Changes to a pmem device.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-rate_limit-5"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The new rate limit for syncs of the image: only `operations` and `operations_burst`. An empty limit removes it. |
+
+***
+
 ### Problem
 
 The cause of an error, and how to fix it.
@@ -2761,7 +2774,7 @@ VM.
 | <a id="property-keep"></a> `keep?` | `string` | How much of the newest output a file keeps. |
 | <a id="property-output"></a> `output?` | [`SerialOutput`](#serialoutput) \| `null` | The destination of the guest's output. |
 | <a id="property-path-4"></a> `path?` | `string` \| `null` | The path of the file or FIFO. |
-| <a id="property-rate_limit-5"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit of the guest's output. |
+| <a id="property-rate_limit-6"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit of the guest's output. |
 
 ***
 
@@ -2776,7 +2789,7 @@ The serial port of a VM.
 | <a id="property-keep-1"></a> `keep?` | `string` | How much of the newest output a file keeps. The default is all output, except for the log of a background VM, which keeps 4 MiB. |
 | <a id="property-output-1"></a> `output?` | [`SerialOutput`](#serialoutput) | The destination of the guest's output. |
 | <a id="property-path-5"></a> `path?` | `string` \| `null` | The path of the file or FIFO, if `output` is `file` or `fifo`. |
-| <a id="property-rate_limit-6"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit of the guest's output, of which only `bandwidth` applies. The guest never waits: the oldest output over the limit is dropped. |
+| <a id="property-rate_limit-7"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit of the guest's output, of which only `bandwidth` applies. The guest never waits: the oldest output over the limit is dropped. |
 
 ***
 
@@ -2788,7 +2801,7 @@ Changes to the serial port.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-rate_limit-7"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The new rate limit of the guest's output. An empty limit removes it. |
+| <a id="property-rate_limit-8"></a> `rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The new rate limit of the guest's output. An empty limit removes it. |
 
 ***
 
@@ -2970,6 +2983,7 @@ Absent fields remain unchanged.
 | <a id="property-memory-1"></a> `memory?` | [`MemoryUpdate`](#memoryupdate) \| `null` | The memory. |
 | <a id="property-metadata-2"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | The new metadata document, which replaces the previous one. The spec must have had `metadata` when the VM was created, which can have been empty. |
 | <a id="property-networks-3"></a> `networks?` | `Record`\<`string`, [`NetworkUpdate`](#networkupdate)\> | The network cards, keyed by ID. |
+| <a id="property-pmem-1"></a> `pmem?` | `Record`\<`string`, [`PmemUpdate`](#pmemupdate)\> | The pmem devices, keyed by ID. |
 | <a id="property-rate_limits-1"></a> `rate_limits?` | `Record`\<`string`, [`RateLimitSpec`](#ratelimitspec)\> | The shared rate limits, keyed by name. |
 | <a id="property-serial-1"></a> `serial?` | [`SerialUpdate`](#serialupdate) \| `null` | The serial port. |
 
@@ -3112,7 +3126,7 @@ The description of a virtual machine.
 | <a id="property-metadata-3"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | The document that the guest can read over HTTP at 169.254.169.254: any JSON object of at most 64 KiB. It can be empty, and be set while the VM runs. Without this, Kiln serves nothing at that address. |
 | <a id="property-name-4"></a> `name?` | `string` \| `null` | The name of the VM: at most 63 letters, digits, `-`, `_` and `.`. The default is a generated name. |
 | <a id="property-networks-4"></a> `networks?` | [`NetworkSpec`](#networkspec)[] | The network cards. |
-| <a id="property-pmem-1"></a> `pmem?` | [`PmemSpec`](#pmemspec)[] | The images that the guest accesses as persistent memory, over virtio-pmem. |
+| <a id="property-pmem-2"></a> `pmem?` | [`PmemSpec`](#pmemspec)[] | The images that the guest accesses as persistent memory, over virtio-pmem. |
 | <a id="property-rate_limits-2"></a> `rate_limits?` | `Record`\<`string`, [`RateLimitSpec`](#ratelimitspec)\> | Shared rate limits, keyed by the name that devices give in `rate_limit_group`. |
 | <a id="property-serial-2"></a> `serial?` | [`SerialSpec`](#serialspec) | The serial port, which is the console. |
 | <a id="property-shares-1"></a> `shares?` | [`ShareSpec`](#sharespec)[] | The shared host directories, which the guest mounts over virtio-fs. |

@@ -9,17 +9,21 @@
 #![cfg(target_os = "linux")]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
+mod activity;
 mod flush_task;
 mod request;
 
 use std::sync::Arc;
 
+use activity::PmemCounters;
 use flush_task::FlushTask;
 use kiln_event_loop::Worker;
 use kiln_image::Image;
 use kiln_memory::RamRange;
 use kiln_rate_limit::{RateLimit, RateLimits};
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, read_registers};
+
+pub use activity::PmemActivity;
 
 /// The queue size. Linux has one flush in flight for each process that waits for a sync.
 const QUEUE_SIZE: u16 = 128;
@@ -33,6 +37,8 @@ pub struct Pmem {
     registers: [u8; 16],
     /// Limits the number of syncs.
     limits: RateLimits,
+    /// Counts the syncs.
+    counters: Arc<PmemCounters>,
     /// Runs the task of the queue.
     runner: SessionRunner,
 }
@@ -52,6 +58,7 @@ impl Pmem {
             image: Arc::new(image),
             registers,
             limits: RateLimits::new(limit, None),
+            counters: Arc::default(),
             runner: SessionRunner::new(worker),
         }
     }
@@ -60,6 +67,28 @@ impl Pmem {
     #[must_use]
     pub fn image(&self) -> &Image {
         &self.image
+    }
+
+    /// Returns the activity of the device since its creation.
+    #[must_use]
+    pub fn activity(&self) -> PmemActivity {
+        PmemActivity {
+            syncs: self.counters.syncs.total(),
+            failures: self.counters.failures.total(),
+            throttled: self.limits.throttled(),
+        }
+    }
+
+    /// Returns the rate limits.
+    #[must_use]
+    pub fn limits(&self) -> &RateLimits {
+        &self.limits
+    }
+
+    /// Applies a changed rate limit to waiting requests immediately.
+    pub fn apply_limits(&self) {
+        self.limits.end_pause();
+        self.runner.wake();
     }
 }
 
@@ -83,7 +112,8 @@ impl Device for Pmem {
     fn start(&self, session: Session) {
         self.runner.start(session, |session, sources| {
             let image = Arc::clone(&self.image);
-            FlushTask::new(session, image, self.limits.clone(), sources)
+            let (limits, counters) = (self.limits.clone(), Arc::clone(&self.counters));
+            FlushTask::new(session, image, limits, counters, sources)
         });
     }
 }

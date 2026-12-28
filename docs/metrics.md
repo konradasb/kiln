@@ -55,6 +55,9 @@ not reset when the guest reboots. `rate()` handles all of these cases.
 | `kiln_disk_bytes_total` | `disk`, `operation` | Bytes read and written by the guest |
 | `kiln_disk_failures_total` | `disk`, `cause` | Number of failed requests. The cause is `host` if the storage of the host failed, and `guest` if the request was invalid, for example a write to a read-only disk |
 | `kiln_disk_throttled_seconds_total` | `disk` | Time during which a rate limit allowed no more requests |
+| `kiln_pmem_syncs_total` | `pmem` | Syncs of the image of a [pmem device](pmem.md) for the flushes of the guest. One sync can answer several flushes. A read-only image needs none |
+| `kiln_pmem_failures_total` | `pmem` | Syncs that failed. The guest reports an I/O error |
+| `kiln_pmem_throttled_seconds_total` | `pmem` | Time during which the rate limit allowed no more syncs |
 | `kiln_network_frames_total` | `network`, `direction` | Frames that the guest received (`receive`) and sent (`send`). A large frame counts once, even if the host segments it. A card with [vhost-net](networks.md#vhost-net) has no `kiln_network` metrics, but its tap device has counters |
 | `kiln_network_bytes_total` | `network`, `direction` | Total size of those frames |
 | `kiln_network_lost_frames_total` | `network`, `direction` | Frames that Kiln could not pass on. The host separately counts the frames it drops at the tap device |

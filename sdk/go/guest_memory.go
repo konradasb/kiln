@@ -56,6 +56,13 @@ type DiskUpdate struct {
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
 }
 
+// PmemUpdate contains the new settings of a pmem device.
+type PmemUpdate struct {
+	// RateLimit limits the syncs of the image, with Operations and
+	// OperationsBurst only. A limit without any field removes the limit.
+	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+}
+
 // SerialUpdate contains the new settings of the console.
 type SerialUpdate struct {
 	// RateLimit limits the output of the guest. A limit without any field removes
@@ -86,6 +93,9 @@ type Update struct {
 	// Disks contains the disk settings, by ID. They are applied one after
 	// the other. If one fails, the previous changes remain in effect.
 	Disks map[string]DiskUpdate `json:"disks,omitempty"`
+
+	// Pmem contains the settings of the pmem devices, by ID.
+	Pmem map[string]PmemUpdate `json:"pmem,omitempty"`
 
 	// Networks contains the network card settings, by ID.
 	Networks map[string]NetworkUpdate `json:"networks,omitempty"`

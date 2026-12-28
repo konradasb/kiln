@@ -2,8 +2,8 @@
 
 use kiln_metrics::Traffic;
 use kiln_vmm::{
-    DiskActivity, GuestStatistics, NetworkActivity, ShareActivity, Statistic, StatisticValue,
-    VcpuActivity, VsockActivity,
+    DiskActivity, GuestStatistics, NetworkActivity, PmemActivity, ShareActivity, Statistic,
+    StatisticValue, VcpuActivity, VsockActivity,
 };
 
 use super::*;
@@ -53,6 +53,14 @@ fn numbers() -> Numbers<'static> {
                     failures: 7,
                     invalid_requests: 8,
                     ..DiskActivity::default()
+                },
+            )],
+            pmem: vec![(
+                "pmem0".to_owned(),
+                PmemActivity {
+                    syncs: 9,
+                    failures: 1,
+                    throttled: Duration::from_millis(500),
                 },
             )],
             networks: vec![("network0".to_owned(), NetworkActivity::default())],
@@ -130,6 +138,9 @@ fn every_measurement_is_in_its_metric() {
         "kiln_disk_bytes_total{vm=\"web\",disk=\"disk0\",operation=\"read\"} 1048576",
         "kiln_disk_failures_total{vm=\"web\",disk=\"disk0\",cause=\"guest\"} 8",
         "kiln_disk_failures_total{vm=\"web\",disk=\"disk0\",cause=\"host\"} 7",
+        "kiln_pmem_syncs_total{vm=\"web\",pmem=\"pmem0\"} 9",
+        "kiln_pmem_failures_total{vm=\"web\",pmem=\"pmem0\"} 1",
+        "kiln_pmem_throttled_seconds_total{vm=\"web\",pmem=\"pmem0\"} 0.500000000",
         "kiln_share_server_running{vm=\"web\",share=\"share0\"} 1",
         "kiln_share_requests_total{vm=\"web\",share=\"share0\"} 5",
         "kiln_share_bytes_total{vm=\"web\",share=\"share0\",direction=\"receive\"} 1024",

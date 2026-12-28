@@ -14,6 +14,7 @@ use kiln_virtio::{ActiveQueue, Chain, DriverSignal, QueueError, Session};
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::QUEUE_SIZE;
+use crate::activity::PmemCounters;
 use crate::request::{Answer, Request};
 
 /// Serves the queue of a session.
@@ -25,6 +26,8 @@ pub(crate) struct FlushTask {
     image: Arc<Image>,
     /// Limits the number of syncs.
     limits: RateLimits,
+    /// Counts the syncs.
+    counters: Arc<PmemCounters>,
     /// The notification event of the queue. Dropping a [`Source`] removes its event from the
     /// worker.
     _notifications: Vec<Source<Arc<EventFd>>>,
@@ -41,6 +44,7 @@ impl FlushTask {
         session: Session,
         image: Arc<Image>,
         limits: RateLimits,
+        counters: Arc<PmemCounters>,
         sources: &Sources,
     ) -> io::Result<Self> {
         let queues = session.queues.iter();
@@ -51,6 +55,7 @@ impl FlushTask {
             queues: session.queues,
             image,
             limits,
+            counters,
             signal: session.signal,
             is_broken: false,
         })
@@ -71,7 +76,7 @@ impl FlushTask {
             let is_flush = |(_, request): &(Chain, Request)| *request == Request::Flush;
             let flushed = if requests.iter().any(is_flush) {
                 self.limits.spend(ByteSize::ZERO);
-                flush(&self.image)
+                flush(&self.image, &self.counters)
             } else {
                 Answer::Done
             };
@@ -104,13 +109,17 @@ fn take_requests(active: &mut ActiveQueue) -> Result<(Vec<(Chain, Request)>, boo
 }
 
 /// Makes all writes of the guest durable. The pages of a read-only image have none.
-fn flush(image: &Image) -> Answer {
+fn flush(image: &Image, counters: &PmemCounters) -> Answer {
     if image.synced_file().is_none() {
         return Answer::Done;
     }
     match image.file().sync_data() {
-        Ok(()) => Answer::Done,
+        Ok(()) => {
+            counters.syncs.increment();
+            Answer::Done
+        }
         Err(error) => {
+            counters.failures.increment();
             log::warn!("a flush of a pmem device failed: {error}");
             Answer::Failed
         }

@@ -29,6 +29,10 @@ the release page on GitHub shows this text.
 - Traces show the parts of a request that adds or removes a device of a running VM: the creation of
   the device on the host, its connection to the guest, and the request to release it. See
   [spans](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#spans).
+- The rate limit of a pmem device can change while the VM runs, for example with `kiln update web
+  --set pmem.pmem0.rate_limit.operations=100`. New metrics count the syncs of its image. See [rate
+  limit and
+  metrics](https://github.com/konradasb/kiln/blob/main/docs/pmem.md#rate-limit-and-metrics).
 - A new Rust crate,
   [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
   is a library for memory servers and disk servers. It has the features of the Go libraries.

@@ -1354,6 +1354,7 @@ dependencies = [
  "kiln-event-loop",
  "kiln-image",
  "kiln-memory",
+ "kiln-metrics",
  "kiln-rate-limit",
  "kiln-units",
  "kiln-virtio",

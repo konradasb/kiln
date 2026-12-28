@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-use std::{env, fs, process};
+use std::{env, fs, process, thread};
 
 use kiln_image::ImageAccess;
 use kiln_rate_limit::Rate;
@@ -28,6 +28,17 @@ const RANGE: RamRange = RamRange {
     start: GuestAddress::new(0x1_4000_0000),
     size: ByteSize::from_mib(2),
 };
+
+/// Returns a limit of the syncs per second, without a burst.
+fn syncs(per_second: u64) -> RateLimit {
+    RateLimit {
+        bandwidth: None,
+        operations: Some(Rate {
+            per_second: NonZeroU64::new(per_second).unwrap(),
+            burst: Some(1),
+        }),
+    }
+}
 
 /// Starts a device for a file that is removed immediately.
 fn start(access: ImageAccess, limit: RateLimit) -> DeviceUnderTest<Pmem> {
@@ -100,14 +111,7 @@ fn a_full_queue_is_served_completely() {
 
 #[test]
 fn a_rate_limit_counts_syncs_and_not_requests() {
-    let limit = RateLimit {
-        bandwidth: None,
-        operations: Some(Rate {
-            per_second: NonZeroU64::new(10).unwrap(),
-            burst: Some(1),
-        }),
-    };
-    let mut guest = start(ImageAccess::ReadWrite, limit);
+    let mut guest = start(ImageAccess::ReadWrite, syncs(10));
     let started = Instant::now();
     for _ in 0..4 {
         assert_eq!(ask(&mut guest, &[0]), [0]);
@@ -117,6 +121,48 @@ fn a_rate_limit_counts_syncs_and_not_requests() {
     let started = Instant::now();
     assert_eq!(ask(&mut guest, &[0; MANY]), [0; MANY]);
     assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_changed_rate_limit_applies_to_waiting_requests() {
+    let mut guest = start(ImageAccess::ReadWrite, syncs(1));
+    let started = Instant::now();
+    for _ in 0..2 {
+        assert_eq!(ask(&mut guest, &[0]), [0]);
+    }
+    // The limit allows the third sync 1 s after the first.
+    guest.ask(0, &[(DATA, 4)], &[(answer_at(0), 4)]);
+    thread::sleep(Duration::from_millis(50));
+    guest.device.limits().own().change(syncs(1000));
+    guest.device.apply_limits();
+    assert_eq!(guest.answers(0, 1).len(), 1);
+    assert!(started.elapsed() < Duration::from_millis(900));
+    let throttled = guest.device.activity().throttled;
+    assert!(throttled < Duration::from_millis(900), "{throttled:?}");
+    assert!(!throttled.is_zero());
+}
+
+#[test]
+fn syncs_are_counted_and_not_requests() {
+    let mut guest = start(ImageAccess::ReadWrite, RateLimit::default());
+    guest.write(DATA, &0_u32.to_le_bytes());
+    let head = guest.ask(0, &[(DATA, 4)], &[(DATA + 8, 4)]);
+    assert_eq!(guest.answers(0, 1).len(), 1);
+    assert_eq!(guest.device.activity().syncs, 1);
+    for _ in 0..QUEUE_SIZE {
+        guest.drivers[0].make_available(head).unwrap();
+    }
+    guest.notify(0);
+    assert_eq!(guest.answers(0, QUEUE_SIZE.into()).len(), 128);
+    let activity = guest.device.activity();
+    assert!((2..129).contains(&activity.syncs), "{activity:?}");
+    assert_eq!(activity.failures, 0);
+    // A request of an unknown type needs no sync, and neither does a read-only image.
+    assert_eq!(ask(&mut guest, &[1]), [1]);
+    assert_eq!(guest.device.activity().syncs, activity.syncs);
+    let mut guest = start(ImageAccess::ReadOnly, RateLimit::default());
+    assert_eq!(ask(&mut guest, &[0]), [0]);
+    assert_eq!(guest.device.activity(), PmemActivity::default());
 }
 
 #[test]

@@ -581,7 +581,7 @@ there. `memory_protocol` lists the supported versions of the
 | `balloon.reclaim` | The free memory of a guest can be reclaimed at once | |
 | `memory.growth` | The guest can receive more memory while it runs, and return it (`memory.max`) | |
 | `memory.huge-pages` | [Choosing the pages of the host](memory.md#huge-pages) for the guest memory (`memory.huge_pages`, `memory.prefault`) | |
-| `rate-limits` | Per-second limits on disks, networks and console | |
+| `rate-limits` | Per-second limits on disks, networks and console, and on the syncs of pmem devices | |
 | `rate-limits.change` | Changing these limits while the VM runs | |
 | `hotplug` | [Adding and removing disks, network cards and PCI devices of the host](hotplug.md) while the VM runs (`lifecycle.hotplug`) | |
 | `on-stop` | The VM process can stay or exit when the VM has stopped | |

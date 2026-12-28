@@ -109,7 +109,7 @@ curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
 | `memory.size` | [Adds or removes memory](memory.md#memory-hotplug), up to `memory.max` |
 | `balloon.size` | Sets the size of the [balloon](memory.md#balloon) |
 | `disks.ID.size` | [Resizes a disk](disks.md#resize) |
-| `disks.ID.rate_limit`, `networks.ID.receive_rate_limit`, `networks.ID.send_rate_limit`, `serial.rate_limit` | Replaces a [rate limit](disks.md#rate-limits) |
+| `disks.ID.rate_limit`, `pmem.ID.rate_limit`, `networks.ID.receive_rate_limit`, `networks.ID.send_rate_limit`, `serial.rate_limit` | Replaces a [rate limit](disks.md#rate-limits) |
 | `rate_limits.NAME` | Replaces the limit of a group |
 | `networks.ID.reach` | Changes [what the guest may reach](networks.md#updating-a-running-vm) |
 | `metadata` | Replaces the [metadata](metadata.md) document |

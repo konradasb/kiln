@@ -147,6 +147,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`PausedOption`](#kiln.PausedOption): [`Paused`](#kiln.Paused)
 - [`Pmem`](#kiln.Pmem)
 - [`PmemOverrides`](#kiln.PmemOverrides)
+- [`PmemUpdate`](#kiln.PmemUpdate)
 - [`Process`](#kiln.Process): [`Launch`](#kiln.Launch), [`LaunchInJail`](#kiln.LaunchInJail), [`.Exited`](#kiln.Process.Exited), [`.Kill`](#kiln.Process.Kill), [`.PID`](#kiln.Process.PID)
 - [`RateLimit`](#kiln.RateLimit)
 - [`RestoreOption`](#kiln.RestoreOption): [`WithClockContinued`](#kiln.WithClockContinued), [`WithDiskServer`](#kiln.WithDiskServer), [`WithMemoryLoaded`](#kiln.WithMemoryLoaded), [`WithMemoryServer`](#kiln.WithMemoryServer), [`WithParents`](#kiln.WithParents), [`WithSnapshotFiles`](#kiln.WithSnapshotFiles)
@@ -3550,6 +3551,19 @@ type PmemOverrides struct {
 }
 ```
 
+<a name="kiln.PmemUpdate"></a>
+### type PmemUpdate
+
+PmemUpdate contains the new settings of a pmem device.
+
+```go
+type PmemUpdate struct {
+    // RateLimit limits the syncs of the image, with Operations and
+    // OperationsBurst only. A limit without any field removes the limit.
+    RateLimit *RateLimit `json:"rate_limit,omitempty"`
+}
+```
+
 <a name="kiln.Process"></a>
 ### type Process
 
@@ -4103,6 +4117,9 @@ type Update struct {
     // Disks contains the disk settings, by ID. They are applied one after
     // the other. If one fails, the previous changes remain in effect.
     Disks map[string]DiskUpdate `json:"disks,omitempty"`
+
+    // Pmem contains the settings of the pmem devices, by ID.
+    Pmem map[string]PmemUpdate `json:"pmem,omitempty"`
 
     // Networks contains the network card settings, by ID.
     Networks map[string]NetworkUpdate `json:"networks,omitempty"`

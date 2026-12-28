@@ -118,6 +118,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`Overlay`](#Overlay)
 - [`PmemOverrides`](#PmemOverrides)
 - [`PmemSpec`](#PmemSpec)
+- [`PmemUpdate`](#PmemUpdate)
 - [`PortClosedError`](#PortClosedError)
 - [`Problem`](#Problem)
 - [`ProblemError`](#ProblemError)
@@ -2778,6 +2779,19 @@ its own page cache if it mounts the file system with `dax`.
 | <a name="PmemSpec.rate_limit"></a>`rate_limit` | `RateLimitSpec \| None` | The rate limit for syncs of the image: only `operations` and `operations_burst`. Reads and writes cannot be limited, because the guest accesses the memory directly. |
 | <a name="PmemSpec.read_only"></a>`read_only` | `bool` | Whether the guest can only read. Any number of VMs can then use the same image, and share its pages in the memory of the host. A writable image belongs to one VM. |
 
+<a name="PmemUpdate"></a>
+### class PmemUpdate
+
+```python
+PmemUpdate(*, rate_limit: RateLimitSpec | None = None)
+```
+
+Changes to a pmem device.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="PmemUpdate.rate_limit"></a>`rate_limit` | `RateLimitSpec \| None` | The new rate limit for syncs of the image: only `operations` and `operations_burst`. An empty limit removes it. |
+
 <a name="PortClosedError"></a>
 ### class PortClosedError
 
@@ -3229,6 +3243,7 @@ UpdateVm(
     memory: MemoryUpdate | None = None,
     metadata: dict[str, Any] | None = None,
     networks: dict[str, NetworkUpdate] = dict(),
+    pmem: dict[str, PmemUpdate] = dict(),
     rate_limits: dict[str, RateLimitSpec] = dict(),
     serial: SerialUpdate | None = None,
 )
@@ -3248,6 +3263,7 @@ unchanged.
 | <a name="UpdateVm.memory"></a>`memory` | `MemoryUpdate \| None` | The memory. |
 | <a name="UpdateVm.metadata"></a>`metadata` | `dict[str, Any] \| None` | The new metadata document, which replaces the previous one. The spec must have had `metadata` when the VM was created, which can have been empty. |
 | <a name="UpdateVm.networks"></a>`networks` | `dict[str, NetworkUpdate]` | The network cards, keyed by ID. |
+| <a name="UpdateVm.pmem"></a>`pmem` | `dict[str, PmemUpdate]` | The pmem devices, keyed by ID. |
 | <a name="UpdateVm.rate_limits"></a>`rate_limits` | `dict[str, RateLimitSpec]` | The shared rate limits, keyed by name. |
 | <a name="UpdateVm.serial"></a>`serial` | `SerialUpdate \| None` | The serial port. |
 

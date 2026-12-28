@@ -26,6 +26,9 @@ pub struct UpdateVm {
     /// The disks, keyed by ID.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub disks: BTreeMap<String, DiskUpdate>,
+    /// The pmem devices, keyed by ID.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pmem: BTreeMap<String, PmemUpdate>,
     /// The network cards, keyed by ID.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub networks: BTreeMap<String, NetworkUpdate>,
@@ -77,6 +80,16 @@ pub struct DiskUpdate {
     #[schemars(schema_with = "size_schema")]
     pub size: Option<ByteSize>,
     /// The new rate limit. An empty limit removes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimitSpec>,
+}
+
+/// Changes to a pmem device.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PmemUpdate {
+    /// The new rate limit for syncs of the image: only `operations` and `operations_burst`. An
+    /// empty limit removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimitSpec>,
 }

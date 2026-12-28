@@ -3,7 +3,7 @@
 use std::fmt::Display;
 
 use kiln_api::{
-    BalloonStatus, DiskUpdate, GuestMemoryUse, LifecycleUpdate, NetworkUpdate, Problem,
+    BalloonStatus, DiskUpdate, GuestMemoryUse, LifecycleUpdate, NetworkUpdate, PmemUpdate, Problem,
     ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 use kiln_error_codes::ErrorCode;
@@ -21,6 +21,7 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         memory,
         balloon,
         disks,
+        pmem,
         networks,
         serial,
         lifecycle,
@@ -46,6 +47,10 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
     }
     for (id, update) in disks {
         update_disk(vm, &id, update)?;
+    }
+    for (id, PmemUpdate { rate_limit }) in pmem {
+        let pointer = Pointer::new(["pmem", &id, "rate_limit"]);
+        change_limit(vm, &Limited::Pmem(id), rate_limit, pointer)?;
     }
     for (id, update) in networks {
         update_network(vm, &id, update)?;

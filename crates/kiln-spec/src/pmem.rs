@@ -59,7 +59,11 @@ impl PmemOverrides {
 
 impl PmemSpec {
     /// Checks the rate limit.
-    fn check_rate_limit(&self) -> Result<(), SpecError> {
+    ///
+    /// # Errors
+    ///
+    /// Fails if a rate is zero, or if the bandwidth is limited.
+    pub fn check_rate_limit(&self) -> Result<(), SpecError> {
         let Some(limit) = &self.rate_limit else {
             return Ok(());
         };

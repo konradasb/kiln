@@ -31,7 +31,7 @@ host. Without this option, the guest keeps a copy of its own, and a pmem device 
 | `path` | The raw image or block device. A [file descriptor](INTERFACE.md#file-descriptors-in-place-of-paths) is possible |
 | `read_only` | Whether the guest can only read. The default is `false` |
 | `id` | The name of the device for commands and messages. The default is `pmem0` for the first device |
-| `rate_limit` | Only `operations` and `operations_burst`: the number of syncs per second |
+| `rate_limit` | Only `operations` and `operations_burst`: the number of syncs per second. It can [change while the VM runs](#rate-limit-and-metrics) |
 
 [Types and ranges of the fields](vm.schema.json#pmem) are in the reference. A VM can have 8 pmem
 devices. The guest finds them as `/dev/pmem0`, `/dev/pmem1` and so on.
@@ -74,6 +74,20 @@ image does not change:
   no effect. All others, such as those of `memcpy`, cause an external abort. Linux sends `SIGBUS` to
   a process that causes one, and logs an error if the kernel does (`synchronous external abort`). On
   hosts with a kernel before Linux 5.5, the VM ends instead.
+
+## Rate limit and metrics
+
+`rate_limit` limits the syncs of the image. A program of the guest that calls `fsync` waits for the
+next sync. One sync answers all flushes that are waiting. A new limit applies at once, also to
+waiting flushes, and an empty limit removes it:
+
+```sh
+kiln update web --set pmem.pmem0.rate_limit.operations=100
+kiln update web --set 'pmem.pmem0.rate_limit={}'
+```
+
+`kiln_pmem_syncs_total` counts the syncs, and `kiln_pmem_throttled_seconds_total` shows how long the
+limit held flushes back ([metrics](metrics.md#metric-reference)).
 
 ## Root file system
 
@@ -132,8 +146,6 @@ the size of the image. A device of 8 GiB therefore takes 128 MiB from the guest.
 - **The devices cannot be added to a running VM**, or removed from it.
 - **`rate_limit` applies to syncs only.** Kiln does not see the reads and writes. Limit them with
   `io.max` in the cgroup of the VM.
-- **`rate_limit` cannot be changed** while the VM runs, and the [metrics](metrics.md) do not include
-  these devices.
 - **The back end of a [vhost-user device](vhost-user.md) cannot access a pmem device.** A transfer
   between the two with direct I/O fails.
 - **VMs that share an image can learn which parts of it the others read**

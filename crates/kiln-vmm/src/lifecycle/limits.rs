@@ -12,6 +12,8 @@ use crate::machine::{IoDevices, limit_of_spec};
 pub enum Limited {
     /// The disk with this ID, without its rate limit group.
     Disk(String),
+    /// The syncs of the pmem device with this ID.
+    Pmem(String),
     /// The receive direction of the network card with this ID.
     Received(String),
     /// The send direction of the network card with this ID.
@@ -72,6 +74,7 @@ impl Vm {
         let (devices, limit) = (parts.io_devices(), limit_of_spec(&limit));
         let limiter = match what {
             Limited::Disk(_) => devices.disks.get(position).map(|disk| disk.limits().own()),
+            Limited::Pmem(_) => devices.pmem.get(position).map(|pmem| pmem.limits().own()),
             Limited::Received(_) => {
                 let card = devices.networks.get(position);
                 card.map(|card| card.limits().receive.own())
@@ -107,6 +110,14 @@ fn note_limit(
             let ids = spec.disks.iter().map(|disk| disk.id.as_deref());
             let position = find("disk", id, ids.map(Option::unwrap_or_default))?;
             spec.disks[position].rate_limit = own;
+            position
+        }
+        Limited::Pmem(id) => {
+            let ids = spec.pmem.iter().map(|device| device.id.as_deref());
+            let position = find("pmem device", id, ids.map(Option::unwrap_or_default))?;
+            let device = &mut spec.pmem[position];
+            device.rate_limit = own;
+            device.check_rate_limit()?;
             position
         }
         Limited::Received(id) | Limited::Sent(id) => {
@@ -153,7 +164,53 @@ fn apply_limits(devices: &IoDevices) {
     for disk in &devices.disks {
         disk.apply_limits();
     }
+    for pmem in &devices.pmem {
+        pmem.apply_limits();
+    }
     for card in &devices.networks {
         card.apply_limits();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_units::ByteSize;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_pmem_device_accepts_only_a_limit_of_its_syncs() {
+        let document = json!({
+            "boot": { "kernel": "/vmlinux" },
+            "pmem": [{ "path": "/a" }, { "path": "/b" }],
+        });
+        let mut spec = VmSpec::from_value(document).unwrap();
+        spec.name_devices();
+        let device = Limited::Pmem("pmem1".to_owned());
+        let syncs = RateLimitSpec {
+            operations: Some(5),
+            ..RateLimitSpec::default()
+        };
+        assert_eq!(note_limit(&mut spec, &device, syncs).unwrap(), 1);
+        assert_eq!(spec.pmem[1].rate_limit, Some(syncs));
+        let none = RateLimitSpec::default();
+        note_limit(&mut spec, &device, none).unwrap();
+        assert_eq!(spec.pmem[1].rate_limit, None);
+
+        let bandwidth = RateLimitSpec {
+            bandwidth: Some(ByteSize::from_mib(1)),
+            ..none
+        };
+        let Err(LimitError::Invalid(error)) = note_limit(&mut spec, &device, bandwidth) else {
+            unreachable!("the device does not see the size of a write");
+        };
+        assert_eq!(error.pointer(), "/bandwidth");
+        let other = Limited::Pmem("pmem2".to_owned());
+        let error = note_limit(&mut spec, &other, syncs).unwrap_err();
+        assert!(
+            error.to_string().contains("existing: `pmem0`, `pmem1`"),
+            "{error}"
+        );
     }
 }
