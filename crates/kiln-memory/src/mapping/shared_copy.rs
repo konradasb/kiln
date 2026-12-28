@@ -2,8 +2,8 @@
 //!
 //! Every access is a relaxed atomic load or store: of a word where the address is aligned, and of a
 //! byte at the ends of a range. The guest can give the same buffer to two devices, so two threads
-//! of Kiln can access the same bytes concurrently. With ordinary or volatile accesses, this would be
-//! a data race, which is undefined behaviour in Rust. An atomic access also takes place at most
+//! of Kiln can access the same bytes concurrently. With ordinary or volatile accesses, this would
+//! be a data race, which is undefined behaviour in Rust. An atomic access also takes place at most
 //! once, so a copied value cannot change after its validation.
 //!
 //! Two cases are outside the memory model of Rust, as in every VMM:

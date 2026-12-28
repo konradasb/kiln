@@ -101,8 +101,15 @@ impl GuestMemory {
     ///
     /// # Errors
     ///
-    /// Fails if the host refuses the operation.
-    pub fn exclude_from_forks<T>(&self, fork: impl FnOnce() -> T) -> Result<T, MemoryError> {
+    /// Fails if the host refuses the operation. The memory may then stay excluded from all later
+    /// forks.
+    ///
+    /// # Safety
+    ///
+    /// A process that is forked while the memory is excluded must neither access the memory nor
+    /// drop the last `GuestMemory` that refers to it. The addresses are unmapped in that process, or
+    /// belong to a later mapping, which the drop would unmap.
+    pub unsafe fn exclude_from_forks<T>(&self, fork: impl FnOnce() -> T) -> Result<T, MemoryError> {
         let for_each = |change: fn(&Mapping) -> io::Result<()>| {
             self.shared.regions.iter().try_for_each(|region| {
                 change(&region.mapping).map_err(|source| MemoryError::Host {

@@ -21,7 +21,8 @@ pub enum Backing {
     /// kernel sets the pages for the whole memory aside at once.
     ReservedPages(ReservedPageSize),
     /// New private memory from which pages are moved into the memory of a guest. Forked processes
-    /// do not inherit it, because Linux cannot move a page that two processes share.
+    /// do not inherit it, because Linux cannot move a page that two processes share. They must
+    /// neither access nor drop it.
     Staging,
     /// New memory in a file that other processes can receive. With the default configuration of
     /// Linux, it has no huge pages.

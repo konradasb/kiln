@@ -24,6 +24,7 @@ use super::loader::{BootFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
 use super::pager::Pager;
+use super::passed_files::PassedFiles;
 use super::pmem_files::attach_images;
 use super::provisions::{Groundwork, Provisions};
 use super::restored_disks::RestoredDisks;
@@ -124,12 +125,7 @@ impl RestingMachine {
         architecture::check_saved(&mut state.vcpus, &host)?;
         disks.list_in(&mut state.spec);
         let memory = memory.into();
-        let start_servers = || Servers::start(&state.spec, &passed);
-        let servers = if Servers::are_needed_by(&state.spec) {
-            memory.memory.exclude_from_forks(start_servers)??
-        } else {
-            start_servers()?
-        };
+        let servers = start_servers(&state.spec, &passed, &memory.memory)?;
         groundwork.drop_boot_threads();
         let start = Start::begin();
         let boot_files = BootFiles::open(&state.spec, &passed, state.board.large_bar_window())
@@ -386,6 +382,23 @@ impl RestoringProcessors {
             vcpus,
         })
     }
+}
+
+/// Starts the servers that a spec requires. They do not inherit the guest memory.
+#[expect(unsafe_code, reason = "the servers must not use the guest memory")]
+fn start_servers(
+    spec: &VmSpec,
+    passed: &PassedFiles,
+    memory: &GuestMemory,
+) -> Result<Servers, MachineError> {
+    let start = || Servers::start(spec, passed);
+    if !Servers::are_needed_by(spec) {
+        return start();
+    }
+    // SAFETY: the new processes are the file servers and the ring server. Each of them runs one
+    // function that uses only its own files and sockets, and exits without dropping the values of
+    // this process.
+    unsafe { memory.exclude_from_forks(start) }?
 }
 
 /// Tracks changes of the memory from now on. The snapshot must contain all current contents.
