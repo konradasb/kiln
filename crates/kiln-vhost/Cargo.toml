@@ -12,6 +12,7 @@ publish.workspace = true
 kiln-memory.workspace = true
 kiln-virtio.workspace = true
 libc.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 

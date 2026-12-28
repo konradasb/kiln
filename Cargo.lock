@@ -1590,6 +1590,7 @@ dependencies = [
  "kiln-memory",
  "kiln-virtio",
  "libc",
+ "rustix",
  "thiserror",
  "vmm-sys-util",
 ]
