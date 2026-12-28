@@ -65,7 +65,7 @@ pub fn send_with_files(
 ///
 /// Fails if the read fails, if a message has more files than [`MAX_PASSED_FILES`] or than this
 /// process can open, or if a packet is longer than `bytes`. The received files are then closed. In
-/// the last three cases, the kind of the error is [`ErrorKind::InvalidData`], and the read bytes are
+/// the last three cases, the kind of the error is [`ErrorKind::InvalidData`], and the bytes are
 /// lost.
 pub fn receive_with_files(
     stream: impl AsFd,
