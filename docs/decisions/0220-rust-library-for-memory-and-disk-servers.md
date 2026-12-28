@@ -32,8 +32,11 @@ features as the Go libraries. The caller implements a trait with a function that
 **Limits for each client.** One process serves many VMs, so a client can use only a limited part of
 its resources:
 
-- A client receives the cache file of a disk through a descriptor for reading, which the protocol
-  calls sufficient.
+- Each client receives its own descriptor of the cache file, for reading only. A shared descriptor
+  would also share the status flags, such as `O_DIRECT`. `Image::new` removes the write permissions
+  of the group and of others, since a process could otherwise open the file for writing through
+  `/proc`.
+- The file of a chunk is opened again for reading if the caller has it open for writing.
 - At most 64 files are open for a client, even if it requests a larger window.
 - A memory has at most 67,108,864 chunks, as the protocol specifies for the pieces of a disk.
 - While a client does not receive messages, the server does not process its requests.
@@ -51,7 +54,9 @@ its resources:
 
 - The library does not store which pieces of a disk are ready. After a restart, the caller reports
   the pieces that it knows to be complete, as in Go.
-- `Image::new` opens the cache file again through `/proc`, which must be mounted.
+- The library opens files again through `/proc`, which must be mounted.
+- A process with permission to write to the cache file can still open it for writing. VM processes
+  must therefore run as another user, for example in a jail.
 - A binary with `panic = "abort"` ends when a function of the caller panics.
 
 **Tests.** Kiln's own clients load a memory and read a disk from the library, over real sockets and

@@ -133,6 +133,20 @@ fn at_most_the_window_is_offered() {
 }
 
 #[test]
+fn a_vm_cannot_change_the_file_of_a_chunk() {
+    let content = Arc::new(file_in_memory(&page(5)).unwrap());
+    let fetch = move |_, _: &_| Ok(Chunk::file(Arc::clone(&content), 0));
+    let vm = connect(memory(1, Fetching(fetch)));
+    greet(&vm, 1, 64);
+    vm.want(0, PAGE_SIZE);
+    let file = vm.hear_with_file().1.unwrap();
+    assert!(file.write_at(&[1], 0).is_err());
+    let mut content = vec![0; 4096];
+    file.read_exact_at(&mut content, 0).unwrap();
+    assert_eq!(content, page(5));
+}
+
+#[test]
 fn a_file_is_released_after_it_is_taken() {
     /// A file that counts its releases.
     struct Entry(Arc<File>, Arc<AtomicU32>);

@@ -72,6 +72,9 @@ pub enum ServerError {
         /// The size that the VM expects, in bytes.
         vm: u64,
     },
+    /// The file for the VM cannot be opened again for reading.
+    #[error("cannot open the file for the VM: {0}")]
+    Reopen(io::Error),
     /// A chunk of the memory could not be fetched.
     #[error("chunk {chunk}: {source}")]
     Fetch {

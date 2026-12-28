@@ -151,7 +151,10 @@ where
             disk_bytes: pieces.disk_size(),
             piece_bytes: pieces.piece_size(),
         };
-        connection.send(&welcome, Some(image.file().as_fd()))?;
+        let file = image.open_for_vm().map_err(ServerError::Reopen)?;
+        connection.send(&welcome, Some(file.as_fd()))?;
+        // Kiln has its own descriptor now.
+        drop(file);
         let client = image.attach(connection.signal())?;
         loop {
             while let Some(report) = client.next_report() {

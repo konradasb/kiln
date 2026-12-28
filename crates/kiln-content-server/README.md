@@ -94,8 +94,9 @@ client can do to the server and to other VMs:
 - An invalid message ends the connection. No message causes a panic.
 - The server processes no further messages of a client that does not receive the answers.
 - At most 64 files are open for a client, whatever window it requests.
-- A disk client receives the cache file open for reading only, so it cannot change the content of
-  other VMs.
+- Each client receives its own descriptor for reading, so it cannot change the content or the open
+  files of other VMs. This is not effective if the VM process has permission to open the file for
+  writing. Run it as another user, for example in a jail.
 - Long requests are processed in steps, between which other VMs can use the image.
 
 Names of snapshots and images come from the client. The caller must check them before using them in a
@@ -122,6 +123,7 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `disk/client.rs` | the reports for one VM |
 | `listener.rs` | the socket, and a thread for each connection |
 | `connection.rs` | the connection to one VM |
+| `read_only.rs` | the files that VM processes receive |
 | `fetch_queue.rs`, `fetch_threads.rs` | the order of the fetches, and their threads |
 | `cancellation.rs`, `signal.rs` | the end of the work, and a signal for `poll` |
 | `error.rs` | the errors of a connection |

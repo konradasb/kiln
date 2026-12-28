@@ -26,7 +26,12 @@ impl Chunk {
     ///
     /// `file` can be an [`Arc<File>`](std::sync::Arc), or a type of the caller that owns an entry
     /// of a cache. It is dropped when Kiln no longer needs it. Until then, the content must not
-    /// change. The file can be longer than the chunk, and should be open for reading only.
+    /// change. The file can be longer than the chunk.
+    ///
+    /// The VM process can read the whole file, not only the chunk. If the file is open for writing,
+    /// the process receives another descriptor for reading, which requires `/proc`. Otherwise it
+    /// receives this descriptor, and can change its status flags, such as `O_DIRECT`. Therefore
+    /// open the file separately for each VM.
     #[must_use]
     pub fn file(file: impl AsFd + Send + 'static, offset: u64) -> Self {
         Self(Content::File(Box::new(file), offset))

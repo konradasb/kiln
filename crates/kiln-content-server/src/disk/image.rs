@@ -9,7 +9,6 @@ use std::fs::File;
 use std::io;
 use std::num::NonZeroUsize;
 use std::ops::Range;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +20,7 @@ use crate::connection::failure_text;
 use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
 use crate::fetch_threads::FetchThreads;
+use crate::read_only::{protect, reopen};
 use crate::signal::Signal;
 use crate::{Cancellation, DEFAULT_PARALLEL, SourceError, lock};
 
@@ -123,9 +123,6 @@ pub struct Image(Arc<Shared>);
 struct Shared {
     /// The cache file, for writing.
     cache: File,
-    /// The same file, open for reading only. A VM process must not be able to change the content of
-    /// other VMs.
-    offered: File,
     /// The division of the disk into pieces.
     pieces: Pieces,
     /// The number of pieces to prefetch after each range that a guest waits for.
@@ -192,10 +189,13 @@ impl Image {
     /// Nothing else may change the file while the image exists. This also applies to a second image
     /// for the same file.
     ///
+    /// The VMs can only read the file. This function therefore removes the write permissions of the
+    /// group and of other users, if there are any. Each VM receives its own descriptor, whose
+    /// creation requires `/proc`.
+    ///
     /// # Errors
     ///
-    /// Fails if the settings are invalid, or if the file has another size or cannot be used. The
-    /// file is opened again for reading, which requires `/proc`.
+    /// Fails if the settings are invalid, or if the file has another size or cannot be used.
     pub fn new(
         cache: File,
         settings: ImageSettings,
@@ -216,7 +216,9 @@ impl Image {
                 });
             }
         }
-        let offered = File::open(format!("/proc/self/fd/{}", cache.as_raw_fd()))?;
+        protect(&cache)?;
+        // This fails here rather than for each VM.
+        reopen(&cache)?;
         let progress = (0..count).map(|piece| PieceProgress {
             is_ready: source.is_ready(piece),
             was_waited_for: false,
@@ -233,7 +235,6 @@ impl Image {
         }
         Ok(Self(Arc::new(Shared {
             cache,
-            offered,
             pieces,
             read_ahead: settings.read_ahead,
             parallel: settings.parallel.get(),
@@ -256,9 +257,10 @@ impl Image {
         self.0.pieces
     }
 
-    /// Returns the file for a VM.
-    pub(super) fn file(&self) -> &File {
-        &self.0.offered
+    /// Opens the cache file for a VM. Each VM needs its own descriptor, because the status flags of
+    /// an open file apply to all its users.
+    pub(super) fn open_for_vm(&self) -> io::Result<File> {
+        reopen(&self.0.cache)
     }
 
     /// Adds a VM, and reports the ready pieces to it. `signal` is raised after each new report.

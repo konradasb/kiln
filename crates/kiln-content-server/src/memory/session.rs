@@ -17,6 +17,7 @@ use crate::connection::{Connection, Event};
 use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
 use crate::fetch_threads::FetchThreads;
+use crate::read_only::{is_writable, reopen};
 use crate::{Cancellation, ServerError, SourceError};
 
 /// The connection to a VM.
@@ -286,8 +287,12 @@ impl Session<'_> {
             // Kiln does not acknowledge zeros.
             Content::Zeros => return self.connection.send(&ServerMessage::Zeros(part), None),
             Content::File(ref file, offset) => {
-                self.connection
-                    .send(&provide(offset), Some((**file).as_fd()))?;
+                let file = (**file).as_fd();
+                let for_reading = is_writable(file)
+                    .and_then(|is_writable| is_writable.then(|| reopen(file)).transpose())
+                    .map_err(ServerError::Reopen)?;
+                let file = for_reading.as_ref().map_or(file, AsFd::as_fd);
+                self.connection.send(&provide(offset), Some(file))?;
                 Some(content)
             }
             Content::Bytes(bytes) => {

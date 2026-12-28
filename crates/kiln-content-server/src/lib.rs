@@ -31,6 +31,7 @@ mod fetch_threads;
 #[cfg(test)]
 mod gate;
 mod listener;
+mod read_only;
 mod signal;
 #[cfg(test)]
 mod simulated_vm;

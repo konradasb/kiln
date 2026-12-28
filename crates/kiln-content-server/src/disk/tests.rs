@@ -2,6 +2,7 @@
 
 mod conversations;
 mod failures;
+mod isolation;
 mod sockets;
 
 use std::collections::BTreeSet;
