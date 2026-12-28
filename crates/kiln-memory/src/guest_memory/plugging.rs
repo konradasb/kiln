@@ -17,8 +17,8 @@ impl GuestMemory {
         })
     }
 
-    /// Unplugs blocks, and returns their memory to the host. A concurrent access by a device is
-    /// harmless.
+    /// Unplugs blocks, and returns their memory to the host on a best-effort basis. A concurrent
+    /// access by a device is harmless.
     ///
     /// # Errors
     ///
