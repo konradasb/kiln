@@ -168,6 +168,7 @@ func TestRestoreSendsWhatIsDifferent(t *testing.T) {
 	no := false
 	for _, options := range [][]RestoreOption{nil, {
 		Paused(), WithParents("/p1", "/p2"), WithMemoryServer("/m", 3*time.Second),
+		WithDiskServer(LayerServer{Socket: "/d", OnTimeout: DiskTimeoutStop}),
 		WithClockContinued(), WithMemoryLoaded(), WithOverrides(Overrides{
 			Name:   "web-2",
 			Memory: MemoryOverrides{TrackChanges: &no},
@@ -181,6 +182,7 @@ func TestRestoreSendsWhatIsDifferent(t *testing.T) {
 	expectJSON(t, requests()[0].body, `{"snapshot":{"path":"/s"},"start":true}`)
 	expectJSON(t, requests()[1].body, `{"snapshot":{"path":"/s","parents":["/p1","/p2"],
 		"memory":{"source":"server","load":"eager","socket":"/m","timeout_ms":3000},
+		"disk_server":{"socket":"/d","on_timeout":"stop"},
 		"clock":"continue","overrides":{"name":"web-2","memory":{"track_changes":false},
 		"disks":{"disk0":{"overlay":"/o"}}}}}`)
 }

@@ -53,6 +53,7 @@ var goTypes = map[string]any{
 	"Incremental":         incremental{},
 	"IoOverrides":         IO{},
 	"IoSpec":              IO{},
+	"LayerServerSpec":     LayerServer{},
 	"LifecycleOverrides":  LifecycleOverrides{},
 	"LifecycleSpec":       Lifecycle{},
 	"LifecycleUpdate":     LifecycleUpdate{},

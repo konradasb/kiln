@@ -95,6 +95,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Jail`](#jail)
 - [`LaunchOptions`](#launchoptions)
 - [`LayerCounts`](#layercounts)
+- [`LayerServerSpec`](#layerserverspec)
 - [`LifecycleOverrides`](#lifecycleoverrides)
 - [`LifecycleSpec`](#lifecyclespec)
 - [`LifecycleUpdate`](#lifecycleupdate)
@@ -2077,6 +2078,7 @@ The changed host side of a disk.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-layer_server"></a> `layer_server?` | [`LayerServerSpec`](#layerserverspec) \| `null` | The disk server for layers, in place of the previous one. The layers from the previous server keep the names of their images, unless `layers` replaces them. |
 | <a id="property-layers"></a> `layers?` | `string`[] \| `null` | All layers below the overlay that are not part of a snapshot. They replace a saved layer that was passed as an open file, such as `/dev/fd/N/NAME`. |
 | <a id="property-overlay"></a> `overlay?` | `string` \| `null` | The path of the overlay. If the snapshot contains the disk, this is a new overlay. Otherwise, the file must be the overlay of the saved VM, or a copy, with the contents from the time of the snapshot. |
 | <a id="property-path"></a> `path?` | `string` \| `null` | The path of the image or block device, or of the socket of the disk server. The size and the contents of the disk must be the same as at the time of the snapshot. |
@@ -2111,7 +2113,8 @@ A disk.
 | ------ | ------ | ------ |
 | <a id="property-format"></a> `format?` | [`DiskFormat`](#diskformat) | The image format. Kiln never guesses the format from the contents. The guest cannot write to an image that is not `raw`, so the disk requires an overlay or `read_only`. |
 | <a id="property-id"></a> `id?` | `string` \| `null` | The ID of the disk. The default is `disk0` for the first disk. |
-| <a id="property-layers-1"></a> `layers?` | `string`[] | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with the request. |
+| <a id="property-layer_server-1"></a> `layer_server?` | [`LayerServerSpec`](#layerserverspec) \| `null` | The disk server for the layers whose path begins with that of its socket. It provides the file of each layer on demand while the guest runs. |
+| <a id="property-layers-1"></a> `layers?` | `string`[] | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with the request. With `layer_server`, `SOCKET/IMAGE` is an image of this server. |
 | <a id="property-overlay-1"></a> `overlay?` | `string` \| `null` | The path of a file that receives all writes of the guest, while the disk remains unmodified. VMs with separate overlays can share a disk. A missing or empty file is a new overlay. |
 | <a id="property-path-1"></a> `path` | `string` | The path of the image or block device. With `server`, the path of the Unix socket of the disk server. |
 | <a id="property-queues"></a> `queues?` | `number` | The number of queues for requests. With several queues, the vCPUs of the guest send requests in parallel, and the threads of `io.workers` serve them. Linux uses at most one for each vCPU. All queues share the rate limits. |
@@ -2343,6 +2346,20 @@ The numbers of the layers of a disk at the start of a merge.
 
 ***
 
+### LayerServerSpec
+
+A disk server that provides layers on demand.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-on_timeout-1"></a> `on_timeout?` | [`OnDiskTimeout`](#ondisktimeout) | The action if a read exceeds the timeout. |
+| <a id="property-socket-2"></a> `socket` | `string` | The path of the Unix socket of the disk server. |
+| <a id="property-timeout_ms-1"></a> `timeout_ms?` | `number` \| `null` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the connection for each layer before the guest runs. The default is 60000. |
+
+***
+
 ### LifecycleOverrides
 
 Changed reactions to lifecycle events of a VM.
@@ -2465,7 +2482,7 @@ The changed host side of a network card.
 | <a id="property-reach"></a> `reach?` | `string`[] \| `null` | The destinations that the guest may reach. |
 | <a id="property-receive_rate_limit"></a> `receive_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames to the guest. An empty limit removes it. |
 | <a id="property-send_rate_limit"></a> `send_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames from the guest. An empty limit removes it. |
-| <a id="property-socket-2"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt`, for the backend `user`. It replaces the published ports. With `backend = "user"` and without a socket, Kiln starts `passt`. |
+| <a id="property-socket-3"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt`, for the backend `user`. It replaces the published ports. With `backend = "user"` and without a socket, Kiln starts `passt`. |
 | <a id="property-tap"></a> `tap?` | `string` \| `null` | The name of the tap device. Its MTU must be the same as before. |
 | <a id="property-vhost"></a> `vhost?` | `boolean` \| `null` | Whether the host kernel serves the queues, with vhost-net. A new `backend` other than `tap` disables it. |
 
@@ -2488,7 +2505,7 @@ A network card.
 | <a id="property-reach-1"></a> `reach?` | `string`[] \| `null` | The destinations that the guest may reach. Not available for the backend `tap`. An empty list allows none, and without a list the guest can reach everything. `internet` allows all addresses outside private networks, `dns` the name server that Kiln gives to the guest, which `internet` includes. `github.com` and `*.github.com` allow the public addresses of a domain name and of its subdomains, and looking them up. Any other entry is an address or a network, such as `10.0.0.0/8`. A protocol and ports can restrict an entry, as in `tcp:10.0.0.5:5432`. The guest can always answer the host. The list can be changed while the VM runs. |
 | <a id="property-receive_rate_limit-1"></a> `receive_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames to the guest. The host drops frames if too many are waiting. |
 | <a id="property-send_rate_limit-1"></a> `send_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames from the guest. Frames over the limit wait in the guest's queue. |
-| <a id="property-socket-3"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. |
+| <a id="property-socket-4"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. |
 | <a id="property-tap-1"></a> `tap?` | `string` \| `null` | The name of the tap device, if the backend is `tap`. |
 | <a id="property-vhost-1"></a> `vhost?` | `boolean` | Whether the host kernel serves the queues, with vhost-net. Round trips then take less time, and the guest sends faster over TCP, but transfers fewer small packets per second. Requires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for the card, `metadata` or `memory.max`. |
 
@@ -2631,6 +2648,7 @@ The options of [Client.restore](#restore).
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-clock"></a> `clock?` | [`SavedClock`](#savedclock) | Whether time has passed for the guest since the snapshot. The default is `catch-up`. |
+| <a id="property-diskserver"></a> `diskServer?` | [`LayerServerSpec`](#layerserverspec) | A disk server, from which the disks in the snapshot and its parents are read on demand. The directories then need not contain the files of the disks. The file of the disk `root` in the snapshot `ID` is the image `ID/disk-root`. The VM and its later snapshots need these images as long as they exist. |
 | <a id="property-load"></a> `load?` | [`MemoryLoad`](#memoryload) | When the memory is read. With `lazy`, the default, the guest runs at once, and the snapshot must not change for as long as the VM exists. |
 | <a id="property-memoryserver"></a> `memoryServer?` | `string` | The socket of a memory server, which supplies the memory. `/dev/fd/N` is an open connection of this process to the server. The directory then needs only the file `state`. |
 | <a id="property-memorytimeoutms"></a> `memoryTimeoutMs?` | `number` | How long the memory server may take to supply memory that the guest waits for, in milliseconds. The VM ends after that. The default is a minute. |
@@ -2909,7 +2927,7 @@ The host side of a vhost-user device.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
-| <a id="property-socket-4"></a> `socket?` | `string` \| `null` | The path of the Unix socket on which the back end listens. The back end must provide the same device as at the time of the snapshot. |
+| <a id="property-socket-5"></a> `socket?` | `string` \| `null` | The path of the Unix socket on which the back end listens. The back end must provide the same device as at the time of the snapshot. |
 
 ***
 
@@ -2926,7 +2944,7 @@ vhost-user protocol. The back end has access to the whole memory of the guest.
 | <a id="property-mac-1"></a> `mac?` | `string` | The MAC address of a device of the type `network`. The default is a generated address. |
 | <a id="property-queue_size"></a> `queue_size?` | `number` | The maximum number of descriptors in each queue: a power of two from 16 to 1024. |
 | <a id="property-queues-3"></a> `queues?` | `number` \| `null` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `file-system` and `scsi` support more. |
-| <a id="property-socket-5"></a> `socket` | `string` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
+| <a id="property-socket-6"></a> `socket` | `string` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
 | <a id="property-type-1"></a> `type` | [`VhostUserType`](#vhostusertype) | The device type. |
 
 ***
@@ -3041,7 +3059,7 @@ The changed host side of the vsock device.
 | ------ | ------ | ------ |
 | <a id="property-cid-1"></a> `cid?` | `number` \| `null` | The CID of the guest. The guest is notified of the change. |
 | <a id="property-host_ports"></a> `host_ports?` | `Record`\<`string`, `string`\> \| `null` | The host sockets that the guest can connect to, keyed by port, replacing all previous ones. |
-| <a id="property-socket-6"></a> `socket?` | `string` \| `null` | The path of the Unix socket for connections to the guest. |
+| <a id="property-socket-7"></a> `socket?` | `string` \| `null` | The path of the Unix socket for connections to the guest. |
 
 ***
 
@@ -3055,7 +3073,7 @@ A vsock device, for connections between the guest and programs on the host.
 | ------ | ------ | ------ |
 | <a id="property-cid-2"></a> `cid?` | `number` | The CID of the guest. |
 | <a id="property-host_ports-1"></a> `host_ports?` | `Record`\<`string`, `string`\> | The host sockets that the guest can connect to, keyed by port. |
-| <a id="property-socket-7"></a> `socket?` | `string` | The path of the Unix socket for connections to the guest, which Kiln creates. |
+| <a id="property-socket-8"></a> `socket?` | `string` | The path of the Unix socket for connections to the guest, which Kiln creates. |
 
 ***
 

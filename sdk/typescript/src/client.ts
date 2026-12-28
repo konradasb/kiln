@@ -197,7 +197,7 @@ export class Client {
    * disk has a temporary overlay. It is read to its end before the VM exists.
    */
   restore(directory: string, options: RestoreOptions = {}): Promise<Vm> {
-    const { memoryServer, memoryTimeoutMs } = options;
+    const { memoryServer, memoryTimeoutMs, diskServer } = options;
     const snapshot: SavedVm = {
       path: resolve(directory),
       parents: (options.parents ?? []).map((parent) => resolve(parent)),
@@ -206,6 +206,9 @@ export class Client {
         ...(memoryServer === undefined ? {} : { source: "server", socket: resolve(memoryServer) }),
         ...(memoryTimeoutMs === undefined ? {} : { timeout_ms: Math.round(memoryTimeoutMs) }),
       },
+      ...(diskServer === undefined
+        ? {}
+        : { disk_server: { ...diskServer, socket: resolve(diskServer.socket) } }),
       overrides: options.overrides ?? {},
       clock: options.clock ?? "catch-up",
     };

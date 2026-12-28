@@ -255,6 +255,7 @@ const (
 	FeatureSnapshot                Feature = "snapshot"
 	FeatureIncrementalSnapshot     Feature = "snapshot.incremental"
 	FeatureSnapshotDisks           Feature = "snapshot.disks"
+	FeatureSnapshotDiskServer      Feature = "snapshot.disk-server"
 	FeatureSnapshotStream          Feature = "snapshot.stream"
 	FeatureDump                    Feature = "dump"
 	FeatureDebugger                Feature = "debugger"

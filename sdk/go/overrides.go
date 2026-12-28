@@ -97,6 +97,10 @@ type DiskOverrides struct {
 	// Layers contains all layers below the overlay that are not in a snapshot.
 	Layers []string `json:"layers,omitempty"`
 
+	// LayerServer replaces the disk server of the layers. Layers that came from the
+	// former server then come from this one, under the same names.
+	LayerServer *LayerServer `json:"layer_server,omitempty"`
+
 	// ReferencedFiles contains all further files of an image that is not raw, such
 	// as backing files.
 	ReferencedFiles []string `json:"referenced_files,omitempty"`

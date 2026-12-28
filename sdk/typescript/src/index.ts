@@ -82,6 +82,7 @@ export type {
   IoOverrides,
   IoSpec,
   LayerCounts,
+  LayerServerSpec,
   LifecycleOverrides,
   LifecycleSpec,
   LifecycleUpdate,

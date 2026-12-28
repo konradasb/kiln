@@ -141,6 +141,11 @@ export const SHAPES: Record<string, DocumentShape> = {
       "id": {
         "nullable": "string"
       },
+      "layer_server": {
+        "nullable": {
+          "document": "LayerServerSpec"
+        }
+      },
       "layers": {
         "array": "string"
       },
@@ -465,6 +470,18 @@ export const SHAPES: Record<string, DocumentShape> = {
     "fields": {
       "listed": "integer",
       "unlisted": "integer"
+    }
+  },
+  "LayerServerSpec": {
+    "required": [
+      "socket"
+    ],
+    "fields": {
+      "on_timeout": "string",
+      "socket": "string",
+      "timeout_ms": {
+        "nullable": "integer"
+      }
     }
   },
   "LifecycleSpec": {

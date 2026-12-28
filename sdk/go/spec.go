@@ -243,8 +243,12 @@ type Disk struct {
 	TemporaryOverlay string `json:"temporary_overlay,omitempty"`
 
 	// Layers contains the overlays between the disk image and the current overlay,
-	// which forks of the VM have frozen, oldest first.
+	// which forks of the VM have frozen, oldest first. An entry "SOCKET/IMAGE",
+	// where SOCKET is the socket of LayerServer, is an image of this server.
 	Layers []string `json:"layers,omitempty"`
+
+	// LayerServer is the disk server that provides layers on demand.
+	LayerServer *LayerServer `json:"layer_server,omitempty"`
 
 	// RateLimit limits the reads and writes of the guest. A flush counts as an
 	// operation without bytes.
@@ -262,6 +266,21 @@ type DiskServer struct {
 
 	// TimeoutMS is the time that a read of the guest waits for the server, in
 	// milliseconds. The same limit applies to the first connection to the server.
+	// The default is one minute.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
+
+	// OnTimeout is the action if a read exceeds the timeout.
+	OnTimeout OnDiskTimeout `json:"on_timeout,omitempty"`
+}
+
+// LayerServer describes a disk server that provides the files of layers on
+// demand. The VM connects to it once for each layer.
+type LayerServer struct {
+	// Socket is the path of the Unix socket of the server.
+	Socket string `json:"socket"`
+
+	// TimeoutMS is the time that a read of the guest waits for the server, in
+	// milliseconds. The same limit applies to the first connection for each layer.
 	// The default is one minute.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 

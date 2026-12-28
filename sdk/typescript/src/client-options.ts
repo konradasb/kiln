@@ -1,6 +1,6 @@
 /** The options of the client's methods. */
 
-import type { MemoryLoad, SavedClock, SpecOverrides } from "./documents.js";
+import type { LayerServerSpec, MemoryLoad, SavedClock, SpecOverrides } from "./documents.js";
 import type { Overlay } from "./forks.js";
 
 /** The options of a {@link Client}. */
@@ -70,6 +70,13 @@ export interface RestoreOptions extends CreateOptions {
    * The VM ends after that. The default is a minute.
    */
   memoryTimeoutMs?: number;
+  /**
+   * A disk server, from which the disks in the snapshot and its parents are read on demand. The
+   * directories then need not contain the files of the disks. The file of the disk `root` in the
+   * snapshot `ID` is the image `ID/disk-root`. The VM and its later snapshots need these images as
+   * long as they exist.
+   */
+  diskServer?: LayerServerSpec;
   /** Whether time has passed for the guest since the snapshot. The default is `catch-up`. */
   clock?: SavedClock;
   /** Whether the VM stays paused until {@link Client.resume}. */

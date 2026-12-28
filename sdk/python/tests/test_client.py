@@ -250,6 +250,7 @@ class ClientTest(FakeTest):
             load=kiln.MemoryLoad.EAGER,
             memory_server="/m",
             memory_timeout=3,
+            disk_server=kiln.LayerServerSpec(socket="/d", on_timeout=kiln.OnDiskTimeout.STOP),
             clock=kiln.SavedClock.CONTINUE,
             paused=True,
             overrides=kiln.SpecOverrides(
@@ -265,6 +266,7 @@ class ClientTest(FakeTest):
             "disks": {"disk0": {"overlay": "/o", "layers": []}},
         }
         saved = {"path": "/s", "parents": ["/p"], "memory": memory, "clock": "continue"}
+        saved["disk_server"] = {"socket": "/d", "on_timeout": "stop"}
         self.assertEqual(self.requests[1].body, {"snapshot": {**saved, "overrides": overrides}})
 
 

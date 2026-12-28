@@ -30,6 +30,7 @@ from ._models import (
     EventType,
     HostDeviceSpec,
     LayerCounts,
+    LayerServerSpec,
     MemoryLoad,
     MemorySource,
     MergeUnlistedLayers,
@@ -202,6 +203,7 @@ class Client:
         load: MemoryLoad = MemoryLoad.LAZY,
         memory_server: StrPath | None = None,
         memory_timeout: float | None = None,
+        disk_server: LayerServerSpec | None = None,
         clock: SavedClock = SavedClock.CATCH_UP,
         paused: bool = False,
     ) -> Vm:
@@ -227,6 +229,10 @@ class Client:
                 then needs only the file ``state``.
             memory_timeout: The time limit in seconds for the memory server to deliver a page that
                 the guest waits for. The default is one minute. After that, the VM is killed.
+            disk_server: A disk server, from which to read the disks in the snapshot and its parents
+                on demand. The directories then need not contain the files of the disks. The file of
+                the disk ``root`` in the snapshot ``ID`` is the image ``ID/disk-root``. The VM and
+                its later snapshots need these images as long as they exist.
             clock: Whether the clock of the guest includes the time since the snapshot.
             paused: Whether the VM stays paused until :meth:`resume` is called.
 
@@ -237,11 +243,16 @@ class Client:
             memory.socket = os.path.abspath(memory_server)
         if memory_timeout is not None:
             memory.timeout_ms = round(memory_timeout * 1000)
+        if disk_server is not None:
+            disk_server = dataclasses.replace(
+                disk_server, socket=os.path.abspath(disk_server.socket)
+            )
         overrides = overrides or SpecOverrides()
         saved = SavedVm(
             path=os.path.abspath(directory),
             parents=[os.path.abspath(parent) for parent in parents],
             memory=memory,
+            disk_server=disk_server,
             overrides=overrides,
             clock=clock,
         )

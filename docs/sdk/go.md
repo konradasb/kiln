@@ -122,6 +122,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`IO`](#kiln.IO)
 - [`Jail`](#kiln.Jail): [`.Path`](#kiln.Jail.Path)
 - [`LayerCounts`](#kiln.LayerCounts)
+- [`LayerServer`](#kiln.LayerServer)
 - [`Lifecycle`](#kiln.Lifecycle)
 - [`LifecycleOverrides`](#kiln.LifecycleOverrides)
 - [`LifecycleUpdate`](#kiln.LifecycleUpdate)
@@ -148,7 +149,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`PmemOverrides`](#kiln.PmemOverrides)
 - [`Process`](#kiln.Process): [`Launch`](#kiln.Launch), [`LaunchInJail`](#kiln.LaunchInJail), [`.Exited`](#kiln.Process.Exited), [`.Kill`](#kiln.Process.Kill), [`.PID`](#kiln.Process.PID)
 - [`RateLimit`](#kiln.RateLimit)
-- [`RestoreOption`](#kiln.RestoreOption): [`WithClockContinued`](#kiln.WithClockContinued), [`WithMemoryLoaded`](#kiln.WithMemoryLoaded), [`WithMemoryServer`](#kiln.WithMemoryServer), [`WithParents`](#kiln.WithParents)
+- [`RestoreOption`](#kiln.RestoreOption): [`WithClockContinued`](#kiln.WithClockContinued), [`WithDiskServer`](#kiln.WithDiskServer), [`WithMemoryLoaded`](#kiln.WithMemoryLoaded), [`WithMemoryServer`](#kiln.WithMemoryServer), [`WithParents`](#kiln.WithParents)
 - [`Serial`](#kiln.Serial)
 - [`SerialOutput`](#kiln.SerialOutput)
 - [`SerialUpdate`](#kiln.SerialUpdate)
@@ -1575,8 +1576,12 @@ type Disk struct {
     TemporaryOverlay string `json:"temporary_overlay,omitempty"`
 
     // Layers contains the overlays between the disk image and the current overlay,
-    // which forks of the VM have frozen, oldest first.
+    // which forks of the VM have frozen, oldest first. An entry "SOCKET/IMAGE",
+    // where SOCKET is the socket of LayerServer, is an image of this server.
     Layers []string `json:"layers,omitempty"`
+
+    // LayerServer is the disk server that provides layers on demand.
+    LayerServer *LayerServer `json:"layer_server,omitempty"`
 
     // RateLimit limits the reads and writes of the guest. A flush counts as an
     // operation without bytes.
@@ -1643,6 +1648,10 @@ type DiskOverrides struct {
 
     // Layers contains all layers below the overlay that are not in a snapshot.
     Layers []string `json:"layers,omitempty"`
+
+    // LayerServer replaces the disk server of the layers. Layers that came from the
+    // former server then come from this one, under the same names.
+    LayerServer *LayerServer `json:"layer_server,omitempty"`
 
     // ReferencedFiles contains all further files of an image that is not raw, such
     // as backing files.
@@ -2367,7 +2376,7 @@ Feature is the name of a feature that depends on the version of Kiln or on the h
 type Feature string
 ```
 
-<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureDeadline"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
+<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureDeadline"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotDiskServer"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
 
 The features that this version of the package knows. docs/INTERFACE.md in the repository of Kiln describes their requirements.
 
@@ -2421,6 +2430,7 @@ const (
     FeatureSnapshot                Feature = "snapshot"
     FeatureIncrementalSnapshot     Feature = "snapshot.incremental"
     FeatureSnapshotDisks           Feature = "snapshot.disks"
+    FeatureSnapshotDiskServer      Feature = "snapshot.disk-server"
     FeatureSnapshotStream          Feature = "snapshot.stream"
     FeatureDump                    Feature = "dump"
     FeatureDebugger                Feature = "debugger"
@@ -2760,6 +2770,26 @@ type LayerCounts struct {
     Listed int `json:"listed"`
     // Unlisted is the number of layers in the file.
     Unlisted int `json:"unlisted"`
+}
+```
+
+<a name="kiln.LayerServer"></a>
+### type LayerServer
+
+LayerServer describes a disk server that provides the files of layers on demand. The VM connects to it once for each layer.
+
+```go
+type LayerServer struct {
+    // Socket is the path of the Unix socket of the server.
+    Socket string `json:"socket"`
+
+    // TimeoutMS is the time that a read of the guest waits for the server, in
+    // milliseconds. The same limit applies to the first connection for each layer.
+    // The default is one minute.
+    TimeoutMS int64 `json:"timeout_ms,omitempty"`
+
+    // OnTimeout is the action if a read exceeds the timeout.
+    OnTimeout OnDiskTimeout `json:"on_timeout,omitempty"`
 }
 ```
 
@@ -3555,6 +3585,15 @@ func WithClockContinued() RestoreOption
 ```
 
 WithClockContinued continues the clock of the guest from the time of the snapshot. Its wall clock is then behind until the guest sets it. By default, the clock is correct, as if the guest had been paused.
+
+<a name="kiln.WithDiskServer"></a>
+#### func WithDiskServer
+
+```go
+func WithDiskServer(server LayerServer) RestoreOption
+```
+
+WithDiskServer reads the disks in the snapshot and its parents from a disk server on demand, which implements the disk server protocol. Their directories then need not contain the files of the disks. The file of the disk "root" in the snapshot ID is the image "ID/disk-root" of the server. The VM and its later snapshots need these images as long as they exist.
 
 <a name="kiln.WithMemoryLoaded"></a>
 #### func WithMemoryLoaded

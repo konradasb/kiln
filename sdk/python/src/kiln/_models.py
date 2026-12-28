@@ -765,6 +765,24 @@ class VmState(Word):
 
 
 @dataclass(kw_only=True, slots=True)
+class LayerServerSpec:
+    """A disk server that provides layers on demand."""
+
+    on_timeout: OnDiskTimeout = OnDiskTimeout.FAIL
+    """The action if a read exceeds the timeout."""
+
+    socket: str
+    """The path of the Unix socket of the disk server."""
+
+    timeout_ms: int | None = None
+    """How long a read of the guest waits for the server, in milliseconds.
+
+    The same limit applies to the connection for each layer before the guest runs. The default is
+    60000.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
 class RateLimitSpec:
     """A rate limit for a device or a group of devices. Requests over the limit wait."""
 
@@ -821,13 +839,19 @@ class DiskSpec:
     id: str | None = None
     """The ID of the disk. The default is ``disk0`` for the first disk."""
 
+    layer_server: LayerServerSpec | None = None
+    """The disk server for the layers whose path begins with that of its socket.
+
+    It provides the file of each layer on demand while the guest runs.
+    """
+
     layers: list[str] = field(default_factory=list)
     """Read-only overlays between the disk and ``overlay``, the lowest first, which were frozen when
     the VM was forked.
 
     Any number of VMs can share them. Layers from temporary overlays have no path and are not
     listed. ``/dev/fd/N/NAME`` is a file in an open directory that the client sends with the
-    request.
+    request. With ``layer_server``, ``SOCKET/IMAGE`` is an image of this server.
     """
 
     overlay: str | None = None
@@ -1611,6 +1635,13 @@ class SavedMemory:
 class DiskOverrides:
     """The changed host side of a disk."""
 
+    layer_server: LayerServerSpec | None = None
+    """The disk server for layers, in place of the previous one.
+
+    The layers from the previous server keep the names of their images, unless ``layers`` replaces
+    them.
+    """
+
     layers: list[str] | None = None
     """All layers below the overlay that are not part of a snapshot.
 
@@ -1894,6 +1925,14 @@ class SavedVm:
 
     clock: SavedClock | None = None
     """The clocks of the guest when it first runs."""
+
+    disk_server: LayerServerSpec | None = None
+    """The disk server that provides the files of the disks on demand while the guest runs.
+
+    The directories of the snapshot and its parents then need not contain these files. The file of
+    the disk ``root`` in the snapshot ``ID`` is the image ``ID/disk-root``. The images become
+    ``layers`` in the spec of the VM, whose ``layer_server`` is this server.
+    """
 
     memory: SavedMemory = field(default_factory=SavedMemory)
     """How to load the memory."""

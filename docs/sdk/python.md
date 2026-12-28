@@ -94,6 +94,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`KilnError`](#KilnError)
 - [`LaunchError`](#LaunchError)
 - [`LayerCounts`](#LayerCounts)
+- [`LayerServerSpec`](#LayerServerSpec)
 - [`LifecycleOverrides`](#LifecycleOverrides)
 - [`LifecycleSpec`](#LifecycleSpec)
 - [`LifecycleUpdate`](#LifecycleUpdate)
@@ -774,6 +775,7 @@ restore(
     load: MemoryLoad = MemoryLoad.LAZY,
     memory_server: StrPath | None = None,
     memory_timeout: float | None = None,
+    disk_server: LayerServerSpec | None = None,
     clock: SavedClock = SavedClock.CATCH_UP,
     paused: bool = False,
 ) -> Vm
@@ -794,6 +796,7 @@ Parameters:
 - `load`: When the memory is loaded. With lazy loading, the guest runs immediately, and the snapshot must stay unchanged during the lifetime of the VM.
 - `memory_server`: The socket of a memory server, from which to load the memory. `/dev/fd/N` is an open connection of this program to the server. The directory then needs only the file `state`.
 - `memory_timeout`: The time limit in seconds for the memory server to deliver a page that the guest waits for. The default is one minute. After that, the VM is killed.
+- `disk_server`: A disk server, from which to read the disks in the snapshot and its parents on demand. The directories then need not contain the files of the disks. The file of the disk `root` in the snapshot `ID` is the image `ID/disk-root`. The VM and its later snapshots need these images as long as they exist.
 - `clock`: Whether the clock of the guest includes the time since the snapshot.
 - `paused`: Whether the VM stays paused until [`Client.resume`](#Client.resume) is called.
 
@@ -1592,6 +1595,7 @@ The image format of a disk.
 ```python
 DiskOverrides(
     *,
+    layer_server: LayerServerSpec | None = None,
     layers: list[str] | None = None,
     overlay: str | None = None,
     path: str | None = None,
@@ -1606,6 +1610,7 @@ The changed host side of a disk.
 
 | Attribute | Type or value | Description |
 |---|---|---|
+| <a name="DiskOverrides.layer_server"></a>`layer_server` | `LayerServerSpec \| None` | The disk server for layers, in place of the previous one. The layers from the previous server keep the names of their images, unless `layers` replaces them. |
 | <a name="DiskOverrides.layers"></a>`layers` | `list[str] \| None` | All layers below the overlay that are not part of a snapshot. They replace a saved layer that was passed as an open file, such as `/dev/fd/N/NAME`. |
 | <a name="DiskOverrides.overlay"></a>`overlay` | `str \| None` | The path of the overlay. If the snapshot contains the disk, this is a new overlay. Otherwise, the file must be the overlay of the saved VM, or a copy, with the contents from the time of the snapshot. |
 | <a name="DiskOverrides.path"></a>`path` | `str \| None` | The path of the image or block device, or of the socket of the disk server. The size and the contents of the disk must be the same as at the time of the snapshot. |
@@ -1642,6 +1647,7 @@ DiskSpec(
     *,
     format: DiskFormat = DiskFormat.RAW,
     id: str | None = None,
+    layer_server: LayerServerSpec | None = None,
     layers: list[str] = list(),
     overlay: str | None = None,
     path: str,
@@ -1662,7 +1668,8 @@ A disk.
 |---|---|---|
 | <a name="DiskSpec.format"></a>`format` | `DiskFormat` | The image format. Kiln never guesses the format from the contents. The guest cannot write to an image that is not `raw`, so the disk requires an overlay or `read_only`. |
 | <a name="DiskSpec.id"></a>`id` | `str \| None` | The ID of the disk. The default is `disk0` for the first disk. |
-| <a name="DiskSpec.layers"></a>`layers` | `list[str]` | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with the request. |
+| <a name="DiskSpec.layer_server"></a>`layer_server` | `LayerServerSpec \| None` | The disk server for the layers whose path begins with that of its socket. It provides the file of each layer on demand while the guest runs. |
+| <a name="DiskSpec.layers"></a>`layers` | `list[str]` | Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with the request. With `layer_server`, `SOCKET/IMAGE` is an image of this server. |
 | <a name="DiskSpec.overlay"></a>`overlay` | `str \| None` | The path of a file that receives all writes of the guest, while the disk remains unmodified. VMs with separate overlays can share a disk. A missing or empty file is a new overlay. |
 | <a name="DiskSpec.path"></a>`path` | `str` | The path of the image or block device. With `server`, the path of the Unix socket of the disk server. |
 | <a name="DiskSpec.queues"></a>`queues` | `int \| None` | The number of queues for requests. With several queues, the vCPUs of the guest send requests in parallel, and the threads of `io.workers` serve them. Linux uses at most one for each vCPU. All queues share the rate limits. |
@@ -2275,6 +2282,26 @@ The numbers of the layers of a disk at the start of a merge.
 |---|---|---|
 | <a name="LayerCounts.listed"></a>`listed` | `int` | The number of layers in the spec of the disk. They are below the merged layer. |
 | <a name="LayerCounts.unlisted"></a>`unlisted` | `int` | The number of layers in the file. The file stays empty if this is 0. |
+
+<a name="LayerServerSpec"></a>
+### class LayerServerSpec
+
+```python
+LayerServerSpec(
+    *,
+    on_timeout: OnDiskTimeout = OnDiskTimeout.FAIL,
+    socket: str,
+    timeout_ms: int | None = None,
+)
+```
+
+A disk server that provides layers on demand.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="LayerServerSpec.on_timeout"></a>`on_timeout` | `OnDiskTimeout` | The action if a read exceeds the timeout. |
+| <a name="LayerServerSpec.socket"></a>`socket` | `str` | The path of the Unix socket of the disk server. |
+| <a name="LayerServerSpec.timeout_ms"></a>`timeout_ms` | `int \| None` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the connection for each layer before the guest runs. The default is 60000. |
 
 <a name="LifecycleOverrides"></a>
 ### class LifecycleOverrides

@@ -627,6 +627,11 @@ export type DiskFormat =
 /** The changed host side of a disk. */
 export interface DiskOverrides {
   /**
+   * The disk server for layers, in place of the previous one. The layers from the previous server
+   * keep the names of their images, unless `layers` replaces them.
+   */
+  layer_server?: LayerServerSpec | null;
+  /**
    * All layers below the overlay that are not part of a snapshot. They replace a saved layer that
    * was passed as an open file, such as `/dev/fd/N/NAME`.
    */
@@ -675,10 +680,15 @@ export interface DiskSpec {
   /** The ID of the disk. The default is `disk0` for the first disk. */
   id?: string | null;
   /**
+   * The disk server for the layers whose path begins with that of its socket. It provides the file
+   * of each layer on demand while the guest runs.
+   */
+  layer_server?: LayerServerSpec | null;
+  /**
    * Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when the
    * VM was forked. Any number of VMs can share them. Layers from temporary overlays have no path
    * and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client sends with
-   * the request.
+   * the request. With `layer_server`, `SOCKET/IMAGE` is an image of this server.
    */
   layers?: string[];
   /**
@@ -1001,6 +1011,19 @@ export interface LayerCounts {
   listed: number;
   /** The number of layers in the file. The file stays empty if this is 0. */
   unlisted: number;
+}
+
+/** A disk server that provides layers on demand. */
+export interface LayerServerSpec {
+  /** The action if a read exceeds the timeout. */
+  on_timeout?: OnDiskTimeout;
+  /** The path of the Unix socket of the disk server. */
+  socket: string;
+  /**
+   * How long a read of the guest waits for the server, in milliseconds. The same limit applies to
+   * the connection for each layer before the guest runs. The default is 60000.
+   */
+  timeout_ms?: number | null;
 }
 
 /** Changed reactions to lifecycle events of a VM. */
@@ -1600,6 +1623,13 @@ export interface SavedMemory {
 export interface SavedVm {
   /** The clocks of the guest when it first runs. */
   clock?: SavedClock;
+  /**
+   * The disk server that provides the files of the disks on demand while the guest runs. The
+   * directories of the snapshot and its parents then need not contain these files. The file of the
+   * disk `root` in the snapshot `ID` is the image `ID/disk-root`. The images become `layers` in the
+   * spec of the VM, whose `layer_server` is this server.
+   */
+  disk_server?: LayerServerSpec | null;
   /** How to load the memory. */
   memory?: SavedMemory;
   /** Host resources that differ from those of the saved VM. All paths are absolute. */

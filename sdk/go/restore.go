@@ -7,11 +7,12 @@ import (
 
 // savedVM refers to a saved VM.
 type savedVM struct {
-	Path      string      `json:"path"`
-	Parents   []string    `json:"parents,omitempty"`
-	Memory    savedMemory `json:"memory,omitzero"`
-	Overrides Overrides   `json:"overrides,omitzero"`
-	Clock     string      `json:"clock,omitempty"`
+	Path       string       `json:"path"`
+	Parents    []string     `json:"parents,omitempty"`
+	Memory     savedMemory  `json:"memory,omitzero"`
+	DiskServer *LayerServer `json:"disk_server,omitempty"`
+	Overrides  Overrides    `json:"overrides,omitzero"`
+	Clock      string       `json:"clock,omitempty"`
 }
 
 // savedMemory describes how the saved memory is loaded.
@@ -87,6 +88,15 @@ func WithMemoryServer(socket string, timeout time.Duration) RestoreOption {
 		vm.Memory.Socket = socket
 		vm.Memory.TimeoutMS = timeout.Milliseconds()
 	})
+}
+
+// WithDiskServer reads the disks in the snapshot and its parents from a disk
+// server on demand, which implements the disk server protocol. Their directories
+// then need not contain the files of the disks. The file of the disk "root" in the
+// snapshot ID is the image "ID/disk-root" of the server. The VM and its later
+// snapshots need these images as long as they exist.
+func WithDiskServer(server LayerServer) RestoreOption {
+	return restoreOption(func(vm *savedVM) { vm.DiskServer = &server })
 }
 
 // WithClockContinued continues the clock of the guest from the time of the
