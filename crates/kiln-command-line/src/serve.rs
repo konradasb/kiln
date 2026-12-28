@@ -97,8 +97,9 @@ fn serve(socket: &Path) -> Result<(), Failure> {
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
-    let preparations = Preparations::ahead();
+    // Clients can already connect and send a request during the preparations.
     let mut server = Server::bind(socket, version::of_this_process())?;
+    let preparations = Preparations::ahead();
     let reserved = Claim::inherited(socket)
         .map_err(|error| host_failure("to use the runtime directory", &error))?;
     let own_paths = match &reserved {

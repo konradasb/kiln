@@ -81,15 +81,19 @@ impl EmptyVm {
         Ok(())
     }
 
-    /// Creates the parts in advance, and allocates the resources of the first PCI devices.
+    /// Creates the parts in advance.
     ///
     /// # Errors
     ///
     /// Fails if the host refuses an operation.
     pub(super) fn with_parts(self) -> Result<Self, MachineError> {
         let parts = Some(VmParts::new(&self.vm)?);
-        self.pci.prepare_slots(Slot::all().take(PREPARED_SLOTS));
         Ok(Self { parts, ..self })
+    }
+
+    /// Allocates the resources of the first PCI devices in advance. Only a boot needs them.
+    pub(super) fn prepare_slots(&self) {
+        self.pci.prepare_slots(Slot::all().take(PREPARED_SLOTS));
     }
 }
 

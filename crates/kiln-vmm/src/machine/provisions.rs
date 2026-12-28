@@ -95,8 +95,8 @@ fn map_program() {
 }
 
 impl Groundwork {
-    /// Creates the resources that both a boot and a restore need first: the VM with its first vCPU
-    /// and its PCI bus. The process should have no other thread.
+    /// Creates the resources that both a boot and a restore need first: the VM with its first vCPU.
+    /// The process should have no other thread.
     ///
     /// # Errors
     ///
@@ -141,7 +141,8 @@ impl Groundwork {
     }
 
     /// Adds the other resources, which mainly a boot needs: the threads, the description of the host
-    /// CPU, and file descriptors for which a client would otherwise wait.
+    /// CPU, file descriptors for which a client would otherwise wait, and in an idle process the
+    /// pages of the PCI bus.
     ///
     /// # Errors
     ///
@@ -163,6 +164,12 @@ impl Groundwork {
         self.events = Some(new_events()?);
         let socket = UnboundSocket::new();
         self.vsock_socket = Some(socket.map_err(MachineError::exhausted("to create a socket"))?);
+        // Each page is a memory slot, for which KVM waits. A restore does not need them.
+        if urgency == Urgency::Idle
+            && let Some(vm) = &self.vm
+        {
+            vm.prepare_slots();
+        }
         self.host_processor = Some(HostProcessor::read(&*self.kvm)?);
         Ok(())
     }
