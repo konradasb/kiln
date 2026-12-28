@@ -74,8 +74,8 @@ pub(super) fn check_empty(name: SnapshotFile, file: &File) -> Result<(), Snapsho
     }
 }
 
-/// Returns the reason why a file is unsuitable for a snapshot, if there is one.
-pub(super) fn problem_of(file: &File) -> io::Result<Option<&'static str>> {
+/// Returns the reason why a file is unsuitable for a snapshot or a merged layer, if there is one.
+pub(crate) fn problem_of(file: &File) -> io::Result<Option<&'static str>> {
     let metadata = file.metadata()?;
     Ok(if !metadata.is_file() {
         Some("is not a regular file")

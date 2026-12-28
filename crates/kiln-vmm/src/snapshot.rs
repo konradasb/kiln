@@ -27,11 +27,12 @@ mod stream_restore;
 mod target;
 
 pub use error::{RestoreError, SnapshotError};
+pub(crate) use files::problem_of;
 pub use files::{IncrementalFiles, SnapshotFile, SnapshotFiles};
 pub(crate) use job::{
     CopiedDisk, FinishedLiveCopy, SavedContents, SnapshotJob, Written, random_snapshot_id,
 };
-pub use job::{Saved, SavedDump};
+pub use job::{LayerCounts, Saved, SavedDump};
 pub(crate) use memory_pass::{MemoryPass, PassPages};
 pub use merging::{SnapshotMergeError, merge_snapshots};
 pub use progress::SnapshotProgress;

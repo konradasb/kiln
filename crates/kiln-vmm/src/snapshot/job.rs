@@ -52,13 +52,24 @@ pub(crate) enum Written {
     Sent(Description, Box<SentVm>),
 }
 
-/// A completed snapshot or crash dump.
+/// A completed snapshot, crash dump or merge of disk layers.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Saved {
     /// A snapshot, with its description.
     Snapshot(Description),
     /// A crash dump.
     Dump(SavedDump),
+    /// A merge of the layers that the spec of a disk does not contain.
+    Layers(LayerCounts),
+}
+
+/// The numbers of the layers of a disk at the start of a merge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LayerCounts {
+    /// The number of layers in the spec of the disk.
+    pub listed: usize,
+    /// The number of layers above them. The merged layer has their content.
+    pub unlisted: usize,
 }
 
 /// The description of a crash dump.

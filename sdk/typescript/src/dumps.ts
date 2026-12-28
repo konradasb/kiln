@@ -1,4 +1,4 @@
-/** The file of a crash dump. The process of a VM cannot open files, so this package creates it. */
+/** New files for the process of a VM, which cannot open any, and the content of crash dumps. */
 
 import { type FileHandle, open, unlink } from "node:fs/promises";
 
@@ -10,11 +10,11 @@ const ENTRY_SIZE = 56;
 const NOTES = 4;
 const MAX_NOTES_SIZE = 16n << 20n;
 
-/** Creates the file for a dump, which only this user can access. A failure of `write` removes it. */
-export async function withNewDump(
+/** Creates a file that only this user can access. A failure of `write` removes it. */
+export async function withNewFile<T>(
   path: string,
-  write: (file: FileHandle) => Promise<Dump>,
-): Promise<Dump> {
+  write: (file: FileHandle) => Promise<T>,
+): Promise<T> {
   const file = await open(path, "wx+", 0o600);
   try {
     return await write(file);

@@ -130,7 +130,7 @@ pub(crate) fn outcome(vm: &mut Vm) -> Result<Description, SnapshotError> {
         if let Some(outcome) = vm.take_snapshot_outcome() {
             return outcome.map(|saved| match saved {
                 Saved::Snapshot(description) => description,
-                Saved::Dump(dump) => unreachable!("{dump:?}"),
+                other => unreachable!("{other:?}"),
             });
         }
         assert!(Instant::now() < deadline, "the snapshot is not written");

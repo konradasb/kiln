@@ -1,4 +1,4 @@
-"""The file of a crash dump. The process of a VM cannot open files, so this program creates it."""
+"""New files for the process of a VM, which cannot open any, and the content of crash dumps."""
 
 import contextlib
 import os
@@ -25,7 +25,7 @@ class Input(Protocol):
 
 @contextlib.contextmanager
 def new_file(path: "str | os.PathLike[str]") -> Iterator[int]:
-    """Creates the file for a dump, which only this user can access. An error removes it."""
+    """Creates a file that only this user can access. An error removes it."""
     file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         yield file

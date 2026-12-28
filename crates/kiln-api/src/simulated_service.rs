@@ -12,7 +12,7 @@ use kiln_units::ByteSize;
 
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CreateForks, CreateVm,
-    Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess,
+    Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess, LayerCounts,
     MigrationTarget, Problem, ReceiveVm, ReclaimedMemory, Saved, Snapshot, SnapshotTarget, Stop,
     StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, VmCpu, VmDeadline,
     VmDisk, VmOrigin, VmService, VmState, WorkingSet,
@@ -27,6 +27,8 @@ pub struct SimulatedService {
     pub events: EventLog,
     /// The progress of a snapshot. The snapshot is written once this is [`SavingState::Done`].
     pub saving: SavingState,
+    /// The result of the operation in progress, if it is a merge of layers and not a snapshot.
+    pub merged: Option<LayerCounts>,
 }
 
 /// The progress of a snapshot in a [`SimulatedService`].
@@ -148,6 +150,26 @@ impl VmService for SimulatedService {
         vm.spec.disks.push(disk);
         self.events.record(Change::DiskAdded { disk: id });
         Ok(Creation::New(vm.clone()))
+    }
+
+    /// Writes the ID of the disk into the file, as if it were a layer above those in the spec.
+    fn merge_unlisted_layers(
+        &mut self,
+        name: &str,
+        id: &str,
+        mut merged: File,
+    ) -> Result<(), Box<Problem>> {
+        let vm = self.vm.as_ref().filter(|vm| vm.name == name);
+        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
+        let mut disks = vm.spec.disks.iter();
+        let disk = disks.find(|disk| disk.id.as_deref() == Some(id));
+        self.merged = Some(LayerCounts {
+            listed: disk.ok_or_else(no_device)?.layers.len(),
+            unlisted: 1,
+        });
+        let _ = merged.write_all(id.as_bytes());
+        self.saving = SavingState::Writing;
+        Ok(())
     }
 
     /// Replaces the layers in the spec without a check of the file.
@@ -383,6 +405,9 @@ impl VmService for SimulatedService {
             return None;
         }
         self.saving = SavingState::Idle;
+        if let Some(counts) = self.merged.take() {
+            return Some(Ok(Saved::Layers(counts)));
+        }
         Some(Ok(Saved::Snapshot(Snapshot {
             id: "0".repeat(32),
             parent: None,

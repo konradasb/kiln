@@ -4,6 +4,9 @@
 //! merges the lowest layers while the VM runs, because the confined process of the VM can neither
 //! open nor create files. The VM then uses the merged layer in place of the original ones. A layer
 //! that a fork adds during the merge is above them, and stays.
+//!
+//! The client cannot read layers without a path, such as former temporary overlays. The VM
+//! therefore first merges them into a file that the client has created.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -13,10 +16,11 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::DiskSpec;
 use thiserror::Error;
 
-use super::saving::Restless;
+use super::saving::{Restless, UnfinishedSnapshot};
 use super::{Phase, Vm, VmState};
-use crate::MachineError;
 use crate::machine::code_of_disk_error;
+use crate::snapshot::{SnapshotError, problem_of};
+use crate::{MachineError, RestingMachine};
 
 /// A layer with the content of several others.
 #[derive(Debug)]
@@ -29,8 +33,8 @@ pub struct MergedLayer {
     pub file: File,
 }
 
-/// The reason why a VM cannot use a merged layer. The VM continues as before, unless the variant
-/// says otherwise.
+/// The reason why a VM cannot merge layers or use a merged layer. The VM continues as before,
+/// unless the variant says otherwise.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum MergedLayerError {
@@ -68,6 +72,15 @@ pub enum MergedLayerError {
         /// The cause.
         source: DiskError,
     },
+    /// The merged layer cannot be written to this file.
+    #[error("cannot write the merged layer: the file {problem}")]
+    WrongFile {
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The merge of the layers cannot start.
+    #[error(transparent)]
+    NotStarted(SnapshotError),
     /// The devices do not come to rest.
     #[error(transparent)]
     Machine(#[from] MachineError),
@@ -87,6 +100,8 @@ impl MergedLayerError {
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
             Self::NoDisk { .. } => ErrorCode::DeviceNotFound,
             Self::Disk { source, .. } => code_of_disk_error(source),
+            Self::WrongFile { .. } => ErrorCode::OverlayNotUsable,
+            Self::NotStarted(error) => error.code(),
             Self::Machine(error) => error.code(),
         }
     }
@@ -101,10 +116,66 @@ impl MergedLayerError {
     }
 }
 
+impl From<Restless> for MergedLayerError {
+    fn from(error: Restless) -> Self {
+        match error {
+            Restless::State(state) => Self::NoGuest { state },
+            Restless::Saving => Self::SnapshotInProgress,
+            Restless::Debugged => Self::DebuggerAttached,
+            Restless::Unchanged(error) => Self::Machine(error),
+            Restless::Ended => Self::Ended,
+        }
+    }
+}
+
 impl Vm {
+    /// Starts to merge all layers of a disk that its spec does not contain into the empty file
+    /// `merged`. They are former temporary overlays, or come from the snapshot from which the VM
+    /// was restored. [`Self::take_snapshot_outcome`] returns their number, and
+    /// [`Self::cancel_snapshot`] cancels the merge. The file stays empty if there are no such
+    /// layers.
+    ///
+    /// The guest is paused briefly at the start, and runs during the merge. Forks and snapshots are
+    /// not possible in the meantime. A stop of the VM or a reboot of the guest ends the merge.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM is not forkable or is neither running nor paused, if a snapshot is in
+    /// progress, if the disk does not exist or has no overlay, or if the file is not an empty
+    /// regular file.
+    pub fn merge_unlisted_layers(
+        &mut self,
+        id: &str,
+        merged: File,
+    ) -> Result<(), MergedLayerError> {
+        let problem = match problem_of(&merged) {
+            Ok(problem) => problem,
+            Err(_) => Some("has no readable metadata"),
+        };
+        if let Some(problem) = problem {
+            return Err(MergedLayerError::WrongFile { problem });
+        }
+        if self.snapshot_outcome.is_some() {
+            // The client of the previous snapshot must not receive the result of this merge.
+            return Err(MergedLayerError::SnapshotInProgress);
+        }
+        self.snapshot_trace = kiln_trace::current();
+        let merge = self.with_disk_at_rest(id, |machine, position| {
+            machine.begin_layer_merge(position, merged)
+        })?;
+        let merge = merge.map_err(MergedLayerError::NotStarted)?;
+        if !matches!(self.phase, Phase::Running(_) | Phase::Paused(_)) {
+            // The machine has failed to resume, and does not report the end of the merge.
+            merge.cancel();
+            return Err(MergedLayerError::Ended);
+        }
+        self.unfinished_snapshot = Some(UnfinishedSnapshot::Layers(merge));
+        Ok(())
+    }
+
     /// Replaces the lowest layers of a disk with one merged layer. The content of the disk stays
-    /// the same, and the spec of the VM contains the merged layer from then on. The guest is paused
-    /// in the meantime.
+    /// the same, and the spec of the VM contains the merged layer from then on, also if it did not
+    /// contain all of the original ones. The guest is paused in the meantime.
     ///
     /// Children and snapshots of the VM still use the original layers, so the caller must keep
     /// their files.
@@ -112,12 +183,30 @@ impl Vm {
     /// # Errors
     ///
     /// Fails if the VM is not forkable or is neither running nor paused, if the disk does not
-    /// exist, or if the file does not contain exactly the lowest `count` layers of its spec.
+    /// exist, or if the file does not contain exactly its lowest `count` layers.
     pub fn use_merged_layer(
         &mut self,
         id: &str,
         merged: MergedLayer,
     ) -> Result<(), MergedLayerError> {
+        let MergedLayer { count, path, file } = merged;
+        let replaced = self.with_disk_at_rest(id, |machine, position| {
+            machine.use_merged_layer(position, count, &path, file)
+        })?;
+        replaced.map_err(|source| MergedLayerError::Disk {
+            id: id.to_owned(),
+            path,
+            source,
+        })
+    }
+
+    /// Calls `work` with the machine at rest and the position of a disk. The guest is paused in the
+    /// meantime. The spec of the VM then contains the changes to the disks.
+    fn with_disk_at_rest<T>(
+        &mut self,
+        id: &str,
+        work: impl FnOnce(&mut RestingMachine, usize) -> T,
+    ) -> Result<T, MergedLayerError> {
         if !self.spec.lifecycle.forkable {
             return Err(MergedLayerError::NotForkable);
         }
@@ -126,24 +215,13 @@ impl Vm {
             id: id.to_owned(),
             known: super::list_of_ids(self.disk_ids()),
         })?;
-        let (mut machine, afterwards) = self.come_to_rest().map_err(|error| match error {
-            Restless::State(state) => MergedLayerError::NoGuest { state },
-            Restless::Saving => MergedLayerError::SnapshotInProgress,
-            Restless::Debugged => MergedLayerError::DebuggerAttached,
-            Restless::Unchanged(error) => MergedLayerError::Machine(error),
-            Restless::Ended => MergedLayerError::Ended,
-        })?;
-        let MergedLayer { count, path, file } = merged;
-        let replaced = machine.use_merged_layer(position, count, &path, file);
+        let (mut machine, afterwards) = self.come_to_rest()?;
+        let result = work(&mut machine, position);
         let machine = machine.wake();
         self.spec.disks.clone_from(&machine.spec().disks);
         self.phase = Phase::Paused(Box::new(machine));
         self.go_on(afterwards);
-        replaced.map_err(|source| MergedLayerError::Disk {
-            id: id.to_owned(),
-            path,
-            source,
-        })
+        Ok(result)
     }
 }
 

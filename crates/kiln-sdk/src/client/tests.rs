@@ -18,8 +18,8 @@ use std::time::Instant;
 use std::{env, fs, process};
 
 use kiln_api::{
-    AddHostDevice, AddNetwork, Change, DiskUpdate, Event, Feature, MemoryUpdate, SavingState,
-    Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
+    AddHostDevice, AddNetwork, Change, DiskUpdate, Event, Feature, LayerCounts, MemoryUpdate,
+    SavingState, Server, SimulatedService, SnapshotFormats, VmOrigin, VmState,
 };
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{
@@ -263,6 +263,23 @@ fn a_disk_can_be_added_and_removed() {
     let error = client.use_merged_layer("web", "disk1", 1, Path::new("/nothing"));
     let error = error.unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::OverlayNotUsable), "{error}");
+
+    let merged = socket();
+    let counts = client.merge_unlisted_layers("web", "disk1", &merged);
+    let expected = LayerCounts {
+        listed: 1,
+        unlisted: 1,
+    };
+    assert_eq!(counts.unwrap(), expected);
+    assert_eq!(fs::read(&merged).unwrap(), b"disk1");
+    // An existing file is never overwritten, and no new one remains after an error.
+    let error = client.merge_unlisted_layers("web", "disk1", &merged);
+    assert_eq!(error.unwrap_err().code(), Some(ErrorCode::OverlayNotUsable));
+    assert_eq!(fs::read(&merged).unwrap(), b"disk1");
+    fs::remove_file(&merged).unwrap();
+    let error = client.merge_unlisted_layers("web", "disk7", &merged);
+    assert_eq!(error.unwrap_err().code(), Some(ErrorCode::DeviceNotFound));
+    assert!(!merged.exists());
 
     client.remove_disk("web", "disk0").unwrap();
     client.wait_for_removal("web", "disk0", LONG).unwrap();

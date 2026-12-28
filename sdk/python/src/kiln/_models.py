@@ -2472,6 +2472,17 @@ class Forks:
 
 
 @dataclass(kw_only=True, slots=True)
+class LayerCounts:
+    """The numbers of the layers of a disk at the start of a merge."""
+
+    listed: int
+    """The number of layers in the spec of the disk. They are below the merged layer."""
+
+    unlisted: int
+    """The number of layers in the file. The file stays empty if this is 0."""
+
+
+@dataclass(kw_only=True, slots=True)
 class LifecycleUpdate:
     """Changes to the reactions to lifecycle events."""
 
@@ -2492,6 +2503,14 @@ class MemoryUpdate:
 
     The change is asynchronous, and the guest keeps memory that it cannot free.
     """
+
+
+@dataclass(kw_only=True, slots=True)
+class MergeUnlistedLayers:
+    """A request to merge the layers of a disk that its spec does not contain."""
+
+    file: PassedFile
+    """An empty regular file for the merged layer, open for writing."""
 
 
 @dataclass(kw_only=True, slots=True)
@@ -2656,7 +2675,9 @@ class UseMergedLayer:
     """A request to replace the lowest layers of a disk with one merged layer."""
 
     count: int
-    """The number of layers in the file. They are the first ones in the ``layers`` of the disk."""
+    """The number of layers in the file, counted from the lowest one: first those in the ``layers``
+    of the disk, and then those that ``mergeUnlistedLayers`` has merged.
+    """
 
     layer: PassedFile
     """The merged layer, open for reading only."""

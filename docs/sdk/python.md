@@ -54,7 +54,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`BootSpec`](#BootSpec)
 - [`Child`](#Child)
 - [`ChildNetwork`](#ChildNetwork): [`.close()`](#ChildNetwork.close)
-- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.add_network()`](#Client.add_network), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_host_device()`](#Client.remove_host_device)
+- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_host_device()`](#Client.remove_host_device)
 - [`Command`](#Command): [`.close()`](#Command.close), [`.wait()`](#Command.wait), [`.send_signal()`](#Command.send_signal), [`.resize()`](#Command.resize)
 - [`ConnectionLostError`](#ConnectionLostError)
 - [`CopyTooLargeError`](#CopyTooLargeError)
@@ -93,6 +93,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`Jail`](#Jail): [`.path()`](#Jail.path), [`.arguments()`](#Jail.arguments)
 - [`KilnError`](#KilnError)
 - [`LaunchError`](#LaunchError)
+- [`LayerCounts`](#LayerCounts)
 - [`LifecycleOverrides`](#LifecycleOverrides)
 - [`LifecycleSpec`](#LifecycleSpec)
 - [`LifecycleUpdate`](#LifecycleUpdate)
@@ -1199,7 +1200,7 @@ Replaces the lowest layers of a disk with one merged layer, and returns the VM.
 The content of the disk stays the same. The spec of the VM requires
 `lifecycle.forkable`, and the guest is paused during the replacement. The command
 `kiln disk merge` creates the file from the lowest layers in the spec, also while the VM
-is running.
+is running. The file can also contain the layers of [`Client.merge_unlisted_layers`](#Client.merge_unlisted_layers).
 
 Parameters:
 
@@ -1207,6 +1208,32 @@ Parameters:
 - `disk`: The ID of the disk.
 - `count`: The number of layers in the file.
 - `merged`: The path of the merged layer.
+
+<a name="Client.merge_unlisted_layers"></a>
+#### Client.merge_unlisted_layers()
+
+```python
+merge_unlisted_layers(name: str, disk: str, merged: StrPath) -> LayerCounts
+```
+
+Merges the layers of a disk that its spec does not contain into a new file.
+
+They are former temporary overlays, which have no path, or come from a snapshot below a
+temporary overlay. The spec of the VM requires `lifecycle.forkable`. The guest is paused
+briefly at the start, and runs during the merge.
+
+If the spec contains no layers, [`Client.use_merged_layer`](#Client.use_merged_layer) can replace the layers with this
+file. Otherwise, merge the file with the layers in the spec first. The command
+`kiln disk merge --vm` performs all steps.
+
+Only this user can read the file. No file remains after an error, or if the disk has no such
+layers.
+
+Parameters:
+
+- `name`: The name of the VM.
+- `disk`: The ID of the disk.
+- `merged`: The path of the merged layer, which must not exist.
 
 <a name="Client.add_network"></a>
 #### Client.add_network()
@@ -2232,6 +2259,20 @@ class LaunchError(KilnError)
 ```
 
 A Kiln process did not start.
+
+<a name="LayerCounts"></a>
+### class LayerCounts
+
+```python
+LayerCounts(*, listed: int, unlisted: int)
+```
+
+The numbers of the layers of a disk at the start of a merge.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="LayerCounts.listed"></a>`listed` | `int` | The number of layers in the spec of the disk. They are below the merged layer. |
+| <a name="LayerCounts.unlisted"></a>`unlisted` | `int` | The number of layers in the file. The file stays empty if this is 0. |
 
 <a name="LifecycleOverrides"></a>
 ### class LifecycleOverrides

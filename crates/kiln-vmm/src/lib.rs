@@ -45,8 +45,8 @@ pub use machine::{
 use machine::{PlannedMachine, StoppedMachine};
 pub use migration::{ArrivedVm, ArrivingVm, MigrationTarget};
 pub use snapshot::{
-    DumpTarget, IncrementalFiles, RecordError, RestoreError, Saved, SavedDump, SavedVm,
-    SnapshotError, SnapshotFile, SnapshotFiles, SnapshotMergeError, SnapshotProgress,
+    DumpTarget, IncrementalFiles, LayerCounts, RecordError, RestoreError, Saved, SavedDump,
+    SavedVm, SnapshotError, SnapshotFile, SnapshotFiles, SnapshotMergeError, SnapshotProgress,
     SnapshotTarget, StreamTarget, merge_snapshots,
 };
 pub use vcpus::{

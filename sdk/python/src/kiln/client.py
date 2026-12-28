@@ -29,8 +29,10 @@ from ._models import (
     Event,
     EventType,
     HostDeviceSpec,
+    LayerCounts,
     MemoryLoad,
     MemorySource,
+    MergeUnlistedLayers,
     MigrateVm,
     NetworkSpec,
     PassedFile,
@@ -681,7 +683,7 @@ class Client:
         The content of the disk stays the same. The spec of the VM requires
         ``lifecycle.forkable``, and the guest is paused during the replacement. The command
         ``kiln disk merge`` creates the file from the lowest layers in the spec, also while the VM
-        is running.
+        is running. The file can also contain the layers of :meth:`merge_unlisted_layers`.
 
         Args:
             name: The name of the VM.
@@ -696,6 +698,35 @@ class Client:
             request = UseMergedLayer(count=count, path=str(path), layer=PassedFile(fd=0))
             target = _path(name, "disks", disk, "merged-layer")
             return self._ask("PUT", target, Vm, to_json(request), [file.fileno()])
+
+    def merge_unlisted_layers(self, name: str, disk: str, merged: StrPath) -> LayerCounts:
+        """Merges the layers of a disk that its spec does not contain into a new file.
+
+        They are former temporary overlays, which have no path, or come from a snapshot below a
+        temporary overlay. The spec of the VM requires ``lifecycle.forkable``. The guest is paused
+        briefly at the start, and runs during the merge.
+
+        If the spec contains no layers, :meth:`use_merged_layer` can replace the layers with this
+        file. Otherwise, merge the file with the layers in the spec first. The command
+        ``kiln disk merge --vm`` performs all steps.
+
+        Only this user can read the file. No file remains after an error, or if the disk has no such
+        layers.
+
+        Args:
+            name: The name of the VM.
+            disk: The ID of the disk.
+            merged: The path of the merged layer, which must not exist.
+
+        """
+        self._require_local()
+        with _dumps.new_file(merged) as file:
+            request = MergeUnlistedLayers(file=PassedFile(fd=0))
+            target = _path(name, "disks", disk, "unlisted-layers")
+            counts = self._post(target, LayerCounts, request, [file])
+        if counts.unlisted == 0:
+            Path(merged).unlink()
+        return counts
 
     def add_network(
         self, name: str, network: NetworkSpec, backend: ChildNetwork | None = None

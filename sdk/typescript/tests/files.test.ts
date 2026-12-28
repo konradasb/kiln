@@ -197,6 +197,27 @@ describe("devices", () => {
     assert.equal(await readFile(merged, "utf8"), "layer");
   });
 
+  test("layers without a path are merged into a new file", async (t) => {
+    const answers: Answer[] = [
+      [201, { listed: 1, unlisted: 2 }],
+      [201, { listed: 1, unlisted: 0 }],
+    ];
+    const { client, requests } = await fakeKiln(t, () => answers.shift() ?? [404, NOT_FOUND]);
+    const directory = await newDirectory(t);
+    const merged = join(directory, "merged");
+    const counts = await client.mergeUnlistedLayers("web", "data", merged);
+    assert.deepEqual(counts, { listed: 1, unlisted: 2 });
+    assert.equal(requests[0]?.line, "POST /v1/vms/web/disks/data/unlisted-layers");
+    assert.deepEqual(requests[0]?.body, { file: { fd: 0 } });
+    assert.equal(await readFile(merged, "utf8"), "file 0");
+    await assert.rejects(client.mergeUnlistedLayers("web", "data", merged), { code: "EEXIST" });
+    // Neither an empty result nor a failure leaves a file.
+    const other = join(directory, "other");
+    assert.equal((await client.mergeUnlistedLayers("web", "data", other)).unlisted, 0);
+    await assert.rejects(client.mergeUnlistedLayers("web", "data", other), ProblemError);
+    assert.deepEqual(await names(directory), ["merged"]);
+  });
+
   test("a refused disk leaves no overlay", async (t) => {
     const directory = await newDirectory(t);
     const image = join(directory, "image");

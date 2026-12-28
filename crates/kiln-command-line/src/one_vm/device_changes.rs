@@ -1,5 +1,6 @@
 //! Devices that a client adds to a running VM or removes from it.
 
+use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
@@ -42,6 +43,22 @@ impl OneVm {
         };
         self.change_devices(|vm| vm.add_disk(disk, files))?;
         self.named(name).map(document).map(Creation::New)
+    }
+
+    /// Starts to merge the layers of a disk that the spec of the VM does not contain. The VM must
+    /// exist.
+    pub(super) fn begin_layer_merge(
+        &mut self,
+        name: &str,
+        id: &str,
+        merged: File,
+    ) -> Result<(), Box<Problem>> {
+        self.named(name)?;
+        self.prepare_to_run()?;
+        self.take_machine_events();
+        let begun = self.change(|vm| vm.merge_unlisted_layers(id, merged));
+        begun.transpose().map_err(Failure::from)?;
+        Ok(())
     }
 
     /// Replaces the lowest layers of a disk of the VM, which must exist.

@@ -43,12 +43,16 @@ pub(super) fn dump_target(target: kiln_api::DumpTarget) -> DumpTarget {
     }
 }
 
-/// Returns the document for a completed snapshot or crash dump.
+/// Returns the document for a completed snapshot, crash dump or merge of disk layers.
 pub(super) fn saved_document(saved: &Saved) -> kiln_api::Saved {
     match saved {
         Saved::Snapshot(description) => kiln_api::Saved::Snapshot(description.into()),
         Saved::Dump(dump) => kiln_api::Saved::Dump(kiln_api::Dump {
             kernel: dump.kernel.clone(),
+        }),
+        Saved::Layers(counts) => kiln_api::Saved::Layers(kiln_api::LayerCounts {
+            listed: counts.listed,
+            unlisted: counts.unlisted,
         }),
     }
 }

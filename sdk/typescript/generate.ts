@@ -36,6 +36,7 @@ const RECEIVED = [
   "Dump",
   "Event",
   "Forks",
+  "LayerCounts",
   "Problem",
   "ReclaimedMemory",
   "Snapshot",

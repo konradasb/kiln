@@ -128,6 +128,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=file:///spans.jsonl kiln jail --root /srv/web --user
 | `snapshot.copy_memory` | A copy of the memory while the guest runs |
 | `snapshot.write`, `dump.write`, `migration.send` | The transfer of the state and the remaining memory |
 | `snapshot.write_memory`, `snapshot.write_disks`, `snapshot.sync` | The parts of a snapshot in files |
+| `disk.merge_layers` | The merge of disk layers without a path. The guest runs during the merge |
 | `migration.hand_over` | The start of the VM at the destination |
 | `vm.fork`, `vm.create_child` | The fork in the parent, and the creation of each child in its own process |
 

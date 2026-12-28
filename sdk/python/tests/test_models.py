@@ -21,6 +21,7 @@ class ModelTest(unittest.TestCase):
             "BootSpec",
             "ForkedChild",
             "Forks",
+            "MergeUnlistedLayers",
             "MigrateVm",
             "NewOverlay",
             "OverlayFiles",

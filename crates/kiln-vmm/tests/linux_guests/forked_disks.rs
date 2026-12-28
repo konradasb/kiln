@@ -5,11 +5,14 @@ use std::io::pipe;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{MemoryLoad, SavedClock, SpecOverrides};
-use kiln_vmm::{Action, Child, ChildVsock, MergedLayer, NewOverlay, SavedVm, merge_layers};
+use kiln_vmm::{
+    Action, Child, ChildVsock, LayerCounts, MergedLayer, NewOverlay, Saved, SavedVm, merge_layers,
+};
 use serde_json::json;
 
 use crate::confined_vm::ConfinedVm;
@@ -18,6 +21,9 @@ use crate::overlays::{READ, empty_disk, serving, start, write};
 use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, save_paused};
 use crate::vsock::ask;
+
+/// The time limit for a merge.
+const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Writes from the guest with direct I/O, without a flush.
 fn change(socket: &Path, text: &str) {
@@ -250,5 +256,92 @@ fn a_running_guest_keeps_its_disk_with_a_merged_layer() {
     assert_eq!(content(&socket), "changed");
     // The child still has the original layers.
     assert_eq!(content(&at("third.sock")), "highest");
+    end(children, end_writer);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_running_guest_keeps_its_disk_with_a_merged_temporary_overlay() {
+    if has_run_alone() {
+        return;
+    }
+    let base = empty_disk("unlisted-base");
+    let directory = Directory::new("unlisted-disks");
+    let at = |name: &str| directory.0.join(name);
+    let socket = at("vsock");
+    let mut spec = serving(base.path(), &at("unused"), &socket);
+    spec.disks[1].overlay = None;
+    spec.disks[1].temporary_overlay = Some(directory.0.clone());
+    spec.lifecycle.forkable = true;
+    let vm = ConfinedVm::new(start(spec), ThreadKind::ForkingControl);
+    change(&socket, "earlier");
+    let (end_reader, end_writer) = pipe().unwrap();
+    let vsock = ChildVsock {
+        listener: UnixListener::bind(at("child.sock")).unwrap(),
+        path: at("child.sock"),
+        guest_cid: None,
+    };
+    let [of_child, of_parent] =
+        [(); 2].map(|()| NewOverlay::create_temporary(&directory.0).unwrap());
+    let console = no_console();
+    let forked = vm.call(move |vm| {
+        let child = Child {
+            vsock: Some(vsock),
+            overlays: vec![of_child],
+            ..child("child", console, end_reader.into())
+        };
+        fork(vm, vec![child], vec![of_parent])
+    });
+    let children: Vec<_> = forked.unwrap().children;
+    let children = children.into_iter().map(Result::unwrap).collect();
+
+    let begin = |id: &'static str, name: &str| {
+        let mut options = File::options();
+        let options = options.write(true).create(true).truncate(false);
+        let file = options.open(at(name)).unwrap();
+        vm.call(move |vm| {
+            let begun = vm.merge_unlisted_layers(id, file);
+            begun.map_err(|error| error.code())
+        })
+    };
+    assert_eq!(begin("disk9", "merged"), Err(ErrorCode::DeviceNotFound));
+    // The result of a cancelled merge is not reported to the next client.
+    assert_eq!(begin("disk1", "cancelled"), Ok(()));
+    vm.call(kiln_vmm::Vm::cancel_snapshot);
+    assert_eq!(begin("disk1", "merged"), Ok(()));
+    let deadline = Instant::now() + DEADLINE;
+    let saved = loop {
+        let outcome = vm.call(|vm| {
+            vm.take_events();
+            vm.take_snapshot_outcome()
+        });
+        if let Some(outcome) = outcome {
+            break outcome.unwrap();
+        }
+        assert!(Instant::now() < deadline, "the layer is not merged");
+        thread::sleep(Duration::from_millis(1));
+    };
+    let counts = LayerCounts {
+        listed: 0,
+        unlisted: 1,
+    };
+    assert_eq!(saved, Saved::Layers(counts));
+    assert_eq!(
+        begin("disk1", "merged"),
+        Err(ErrorCode::OverlayNotUsable),
+        "the file is not empty"
+    );
+    let (path, file) = (at("merged"), File::open(at("merged")).unwrap());
+    let layers = vm.call(move |vm| {
+        let count = counts.unlisted;
+        let merged = MergedLayer { count, path, file };
+        vm.use_merged_layer("disk1", merged).unwrap();
+        vm.spec().disks[1].layers.clone()
+    });
+    assert_eq!(layers, [at("merged")]);
+    assert_eq!(content(&socket), "earlier");
+    change(&socket, "changed");
+    assert_eq!(content(&socket), "changed");
+    assert_eq!(content(&at("child.sock")), "earlier");
     end(children, end_writer);
 }

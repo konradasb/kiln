@@ -12,7 +12,7 @@
 //!
 //! The thread exists as long as the machine, and loads the files again for a reboot. It keeps the
 //! files open, because a confined process cannot open them again. The thread also writes the memory
-//! for snapshots, and the unwritten data of the disks at a power-off.
+//! for snapshots, merged disk layers, and the unwritten data of the disks at a power-off.
 //!
 //! After a fork, the thread repairs the huge pages of the parent in its free time.
 //!
@@ -44,6 +44,7 @@ pub(super) use boot_files::BootFiles;
 pub(super) use start::Start;
 
 use super::MachineError;
+use super::layer_merge::LayerMergeJob;
 use super::working_set::ReadAhead;
 use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
@@ -116,6 +117,8 @@ enum Request {
     CopyMemory(MemoryPass),
     /// Writes a snapshot.
     Save(Box<SnapshotJob>),
+    /// Merges layers of a disk into a file.
+    MergeLayers(LayerMergeJob),
     /// Releases a VM to the destination of its migration.
     HandOver(UnreleasedVm, GuestState),
     /// Reads the working set ahead of the guest.
@@ -366,6 +369,11 @@ impl Loader {
     /// Requests a snapshot. An event reports the result.
     pub(super) fn save(&self, job: SnapshotJob) {
         self.ask(Request::Save(Box::new(job)));
+    }
+
+    /// Requests a merge of disk layers. An event reports the result.
+    pub(super) fn merge_layers(&self, job: LayerMergeJob) {
+        self.ask(Request::MergeLayers(job));
     }
 
     /// Requests the release of a VM to the destination of its migration. An event reports the

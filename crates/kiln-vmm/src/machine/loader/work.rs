@@ -20,7 +20,7 @@ use crate::MachineEvent;
 use crate::events::EventSender;
 use crate::machine::MachineError;
 use crate::migration::UnreleasedVm;
-use crate::snapshot::{SnapshotJob, Written};
+use crate::snapshot::{Saved, SnapshotJob, Written};
 
 /// The remaining work for a guest that can already run.
 struct RunnableGuest<'file> {
@@ -205,6 +205,13 @@ impl Work {
                 self.events.send(MachineEvent::MemoryCopied { id, result });
             }
             Request::Save(job) => self.save(*job),
+            Request::MergeLayers(job) => {
+                let result = try_in_span("disk.merge_layers", || job.write());
+                self.events.send(MachineEvent::SnapshotEnded {
+                    id: job.id,
+                    result: result.map(Saved::Layers),
+                });
+            }
             Request::HandOver(UnreleasedVm { description, vm }, guest) => {
                 let handover = in_span("migration.hand_over", || vm.hand_over(guest));
                 self.events.send(MachineEvent::VmHandedOver {

@@ -20,8 +20,8 @@ use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, CreateDump, CreateForks, CreateSnapshot, CreateVm,
-    Creation, MigrateVm, Problem, ReceiveVm, RecordWorkingSet, SavedVm, UseMergedLayer, Version,
-    VmList, VmOrigin, VmService, openapi, request_span,
+    Creation, MergeUnlistedLayers, MigrateVm, Problem, ReceiveVm, RecordWorkingSet, SavedVm,
+    UseMergedLayer, Version, VmList, VmOrigin, VmService, openapi, request_span,
 };
 
 pub(crate) use table::ROUTES;
@@ -95,6 +95,8 @@ enum Operation {
     AddDisk,
     /// Remove a disk from a running VM.
     RemoveDisk,
+    /// Merge the layers of a disk that its spec does not contain.
+    MergeUnlistedLayers,
     /// Replace the lowest layers of a disk.
     UseMergedLayer,
     /// Add a network card to a running VM.
@@ -142,6 +144,7 @@ impl Operation {
             self,
             Self::Create
                 | Self::AddDisk
+                | Self::MergeUnlistedLayers
                 | Self::UseMergedLayer
                 | Self::AddNetwork
                 | Self::AddHostDevice
@@ -212,7 +215,8 @@ impl AwaitedSnapshot {
 /// The response to a snapshot request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SnapshotResponse {
-    /// The document that describes the snapshot or the crash dump, after its completion.
+    /// The document that describes the snapshot, the crash dump or the merge, after its
+    /// completion.
     Description,
     /// The VM, after its migration.
     Vm,
@@ -335,6 +339,14 @@ fn perform(
         Operation::AddDisk => {
             let disk: AddDisk = read(body)?;
             created(&service.add_disk(name, disk.files(id, line.files)?)?)
+        }
+        Operation::MergeUnlistedLayers => {
+            let request: MergeUnlistedLayers = read(body)?;
+            service.merge_unlisted_layers(name, id, request.file(line.files)?)?;
+            return Ok(AwaitedSnapshot::outcome(
+                name,
+                SnapshotResponse::Description,
+            ));
         }
         Operation::UseMergedLayer => {
             let merged: UseMergedLayer = read(body)?;

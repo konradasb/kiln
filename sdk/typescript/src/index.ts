@@ -81,6 +81,7 @@ export type {
   HugePages,
   IoOverrides,
   IoSpec,
+  LayerCounts,
   LifecycleOverrides,
   LifecycleSpec,
   LifecycleUpdate,

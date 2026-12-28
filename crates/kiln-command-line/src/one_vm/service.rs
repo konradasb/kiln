@@ -132,6 +132,15 @@ impl VmService for OneVm {
         self.add_new_disk(name, disk)
     }
 
+    fn merge_unlisted_layers(
+        &mut self,
+        name: &str,
+        id: &str,
+        merged: File,
+    ) -> Result<(), Box<Problem>> {
+        self.begin_layer_merge(name, id, merged)
+    }
+
     fn use_merged_layer(
         &mut self,
         name: &str,

@@ -990,6 +990,14 @@ export interface IoSpec {
   workers?: number;
 }
 
+/** The numbers of the layers of a disk at the start of a merge. */
+export interface LayerCounts {
+  /** The number of layers in the spec of the disk. They are below the merged layer. */
+  listed: number;
+  /** The number of layers in the file. The file stays empty if this is 0. */
+  unlisted: number;
+}
+
 /** Changed reactions to lifecycle events of a VM. */
 export interface LifecycleOverrides {
   /**
@@ -1149,6 +1157,12 @@ export interface MemoryUpdate {
    * and the guest keeps memory that it cannot free.
    */
   size?: string;
+}
+
+/** A request to merge the layers of a disk that its spec does not contain. */
+export interface MergeUnlistedLayers {
+  /** An empty regular file for the merged layer, open for writing. */
+  file: PassedFile;
 }
 
 /**
@@ -1840,7 +1854,10 @@ export interface UpdateVm {
 
 /** A request to replace the lowest layers of a disk with one merged layer. */
 export interface UseMergedLayer {
-  /** The number of layers in the file. They are the first ones in the `layers` of the disk. */
+  /**
+   * The number of layers in the file, counted from the lowest one: first those in the `layers` of
+   * the disk, and then those that `mergeUnlistedLayers` has merged.
+   */
   count: number;
   /** The merged layer, open for reading only. */
   layer: PassedFile;

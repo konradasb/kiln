@@ -49,7 +49,10 @@ pub use live_changes::{
     NetworkUpdate, ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 pub use migrations::{MigrateVm, MigrationTarget, ReceiveVm};
-pub use new_devices::{AddDisk, AddHostDevice, AddNetwork, OverlayFiles, UseMergedLayer};
+pub use new_devices::{
+    AddDisk, AddHostDevice, AddNetwork, LayerCounts, MergeUnlistedLayers, OverlayFiles,
+    UseMergedLayer,
+};
 pub use openapi::document as openapi_document;
 pub use passed_files::PassedFile;
 use passed_files::PassedFiles;

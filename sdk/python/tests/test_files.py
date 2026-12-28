@@ -187,6 +187,34 @@ class DeviceTest(FakeTest):
         with self.assertRaises(FileNotFoundError):
             client.use_merged_layer("web", "data", 3, self.directory / "nothing")
 
+    def test_layers_without_a_path_are_merged_into_a_new_file(self) -> None:
+        answers: list[Answer] = [
+            (201, {"listed": 1, "unlisted": 2}),
+            (201, {"listed": 1, "unlisted": 0}),
+            (404, NOT_FOUND),
+        ]
+
+        def respond(request: Request) -> Answer:
+            request.write(0, b"layer")
+            return answers.pop(0)
+
+        client = self.kiln(respond)
+        merged = self.directory / "merged"
+        counts = client.merge_unlisted_layers("web", "data", merged)
+        self.assertEqual(counts, kiln.LayerCounts(listed=1, unlisted=2))
+        request = self.requests[0]
+        self.assertEqual(request.line, "POST /v1/vms/web/disks/data/unlisted-layers")
+        self.assertEqual(request.body, {"file": {"fd": 0}})
+        self.assertEqual(merged.read_bytes(), b"layer")
+        with self.assertRaises(FileExistsError):
+            client.merge_unlisted_layers("web", "data", merged)
+        # Neither an empty result nor an error leaves a file.
+        other = self.directory / "other"
+        self.assertEqual(client.merge_unlisted_layers("web", "data", other).unlisted, 0)
+        with self.assertRaises(kiln.ProblemError):
+            client.merge_unlisted_layers("web", "data", other)
+        self.assertEqual(self.names(), ["merged"])
+
     def test_a_refused_disk_leaves_no_overlay(self) -> None:
         image, overlay = self.directory / "image", self.directory / "overlay"
         image.touch()

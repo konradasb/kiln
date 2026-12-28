@@ -61,6 +61,48 @@ func TestAMergedLayerIsSentAsAReadOnlyFile(t *testing.T) {
 	}
 }
 
+func TestLayersWithoutAPathAreMergedIntoANewFile(t *testing.T) {
+	directory := scratch(t)
+	merged := filepath.Join(directory, "merged")
+	answers := []string{`{"listed":1,"unlisted":2}`, `{"listed":1,"unlisted":0}`}
+	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if len(answers) == 0 {
+			return 404, `{"code":"KILN-E0310","detail":"No.","status":404}`
+		}
+		request.files[0].Write([]byte("layer"))
+		answer := answers[0]
+		answers = answers[1:]
+		return 201, answer
+	})
+	counts, err := client.MergeUnlistedLayers(t.Context(), "web", "data", merged)
+	if err != nil || *counts != (LayerCounts{Listed: 1, Unlisted: 2}) {
+		t.Fatal(counts, err)
+	}
+	sent := requests()[0]
+	if sent.line != "POST /v1/vms/web/disks/data/unlisted-layers" {
+		t.Error(sent.line)
+	}
+	expectJSON(t, sent.body, `{"file":{"fd":0}}`)
+	if content, _ := os.ReadFile(merged); string(content) != "layer" {
+		t.Errorf("%q", content)
+	}
+	_, err = client.MergeUnlistedLayers(t.Context(), "web", "data", merged)
+	if !errors.Is(err, fs.ErrExist) {
+		t.Error(err)
+	}
+	// Neither an empty result nor an error leaves a file.
+	other := filepath.Join(directory, "other")
+	if counts, err := client.MergeUnlistedLayers(t.Context(), "web", "data", other); err != nil || counts.Unlisted != 0 {
+		t.Error(counts, err)
+	}
+	if _, err := client.MergeUnlistedLayers(t.Context(), "web", "data", other); err == nil {
+		t.Error("the error is missing")
+	}
+	if names := directoryNames(t, directory); names != "merged" {
+		t.Error(names)
+	}
+}
+
 func TestNothingIsLeftOfADiskThatWasRefused(t *testing.T) {
 	directory := scratch(t)
 	in := func(name string) string { return filepath.Join(directory, name) }

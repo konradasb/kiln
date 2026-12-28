@@ -1,12 +1,16 @@
 //! Requests to add devices to a running VM and to remove them.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{self, Path};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, PassedFile, UseMergedLayer, Vm, VmState};
+use kiln_api::{
+    AddDisk, AddHostDevice, AddNetwork, LayerCounts, MergeUnlistedLayers, PassedFile,
+    UseMergedLayer, Vm, VmState,
+};
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, VmSpec};
 use serde::Serialize;
 
@@ -78,12 +82,68 @@ impl Client {
         self.add(name, "disks", id, &request, &files)
     }
 
+    /// Merges the layers of a disk that its spec does not contain into a new file, and returns the
+    /// numbers of the layers. They are former temporary overlays, which have no path, or come from
+    /// a snapshot below a temporary overlay. The VM needs `lifecycle.forkable` in its spec. The
+    /// guest is paused briefly at the start, and runs during the merge.
+    ///
+    /// If the spec contains no layers, [`Self::use_merged_layer`] can replace the layers with this
+    /// file. Otherwise, merge the file with the layers in the spec first. `kiln disk merge --vm`
+    /// performs all steps.
+    ///
+    /// Only the current user can read the file. No file remains after an error, or if the disk has
+    /// no such layers.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file exists or cannot be written, if the VM does not exist, is on another host
+    /// or is not forkable, or if it stops or reboots during the merge.
+    pub fn merge_unlisted_layers(
+        &self,
+        name: &str,
+        id: &str,
+        merged: &Path,
+    ) -> Result<LayerCounts, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        let mut options = OpenOptions::new();
+        let file = options
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(merged);
+        let file = file.map_err(|source| Error::Overlay {
+            path: merged.to_owned(),
+            source,
+        })?;
+        let counts = self.request_layer_merge(name, id, &file);
+        if !matches!(&counts, Ok(counts) if counts.unlisted > 0)
+            && let Err(error) = fs::remove_file(merged)
+        {
+            log::warn!("cannot remove {}: {error}", merged.display());
+        }
+        counts
+    }
+
+    /// Requests a merge, and passes the file for it.
+    fn request_layer_merge(&self, name: &str, id: &str, file: &File) -> Result<LayerCounts, Error> {
+        let request = MergeUnlistedLayers {
+            file: PassedFile { fd: 0 },
+        };
+        let target = format!("{}/unlisted-layers", device_path(name, "disks", id));
+        let response =
+            self.send_with_files("POST", &target, &to_json(&request)?, &[file.as_fd()])?;
+        read(&response.body)
+    }
+
     /// Replaces the lowest `count` layers of a disk with the merged layer in the file `merged`, and
     /// returns the VM. The content of the disk stays the same. The VM needs `lifecycle.forkable` in
     /// its spec, and the guest is paused during the replacement.
     ///
     /// `kiln disk merge` creates such a file from the lowest layers in the spec, also while the VM
-    /// is running. Its option `--vm` performs both steps.
+    /// is running. Its option `--vm` performs both steps. The file can also contain the layers of
+    /// [`Self::merge_unlisted_layers`].
     ///
     /// # Errors
     ///

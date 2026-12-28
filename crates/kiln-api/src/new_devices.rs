@@ -1,9 +1,11 @@
-//! Requests to add a disk, a network card or a PCI device of the host to a running VM.
+//! Requests to add a disk, a network card or a PCI device of the host to a running VM, and to merge
+//! the layers of its disks.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
 //! device with the request. The documents are generic over the type of a file, like those of a
 //! fork.
 
+use std::fs::File;
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -55,13 +57,31 @@ pub struct OverlayFiles<F = PassedFile> {
 #[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
 #[schemars(rename = "UseMergedLayer")]
 pub struct UseMergedLayer<F = PassedFile> {
-    /// The number of layers in the file. They are the first ones in the `layers` of the disk.
+    /// The number of layers in the file, counted from the lowest one: first those in the `layers`
+    /// of the disk, and then those that `mergeUnlistedLayers` has merged.
     #[schemars(range(min = 1))]
     pub count: usize,
     /// The absolute path of the merged layer, for the spec of the VM.
     pub path: PathBuf,
     /// The merged layer, open for reading only.
     pub layer: F,
+}
+
+/// A request to merge the layers of a disk that its spec does not contain.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MergeUnlistedLayers {
+    /// An empty regular file for the merged layer, open for writing.
+    pub file: PassedFile,
+}
+
+/// The numbers of the layers of a disk at the start of a merge.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct LayerCounts {
+    /// The number of layers in the spec of the disk. They are below the merged layer.
+    pub listed: usize,
+    /// The number of layers in the file. The file stays empty if this is 0.
+    pub unlisted: usize,
 }
 
 /// A request to add a network card to a running VM.
@@ -174,6 +194,14 @@ impl UseMergedLayer {
             path: self.path,
             layer: PassedFiles::new(passed).take(self.layer, "/layer/fd")?,
         })
+    }
+}
+
+impl MergeUnlistedLayers {
+    /// Takes the file from those that arrived with the request.
+    pub(crate) fn file(&self, passed: Vec<OwnedFd>) -> Result<File, Box<Problem>> {
+        let file = PassedFiles::new(passed).take(self.file, "/file/fd")?;
+        Ok(file.into())
     }
 }
 

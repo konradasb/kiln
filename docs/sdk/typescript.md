@@ -38,7 +38,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
-- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
+- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
 - [`Command`](#command): [`[asyncDispose]()`](#asyncdispose), [`close()`](#close), [`kill()`](#kill), [`resize()`](#resize), [`wait()`](#wait-1)
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
@@ -94,6 +94,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`IoSpec`](#iospec)
 - [`Jail`](#jail)
 - [`LaunchOptions`](#launchoptions)
+- [`LayerCounts`](#layercounts)
 - [`LifecycleOverrides`](#lifecycleoverrides)
 - [`LifecycleSpec`](#lifecyclespec)
 - [`LifecycleUpdate`](#lifecycleupdate)
@@ -751,6 +752,37 @@ If the parent has an `automatic` or `user` network, each child needs another one
 
 `Promise`\<[`Forks`](#forks)\>
 
+##### mergeUnlistedLayers()
+
+> **mergeUnlistedLayers**(`name`, `disk`, `merged`, `options?`): `Promise`\<[`LayerCounts`](#layercounts)\>
+
+Merges the layers of a disk that its spec does not contain into a new file, and returns the
+numbers of the layers.
+
+They are former temporary overlays, which have no path, or come from a snapshot below a
+temporary overlay. The spec of the VM requires `lifecycle.forkable`. The guest is paused
+briefly at the start, and runs during the merge.
+
+If the spec contains no layers, [useMergedLayer](#usemergedlayer) can replace the layers with this file.
+Otherwise, merge the file with the layers in the spec first. The command `kiln disk merge --vm`
+performs all steps.
+
+Only this user can read the file. No file remains after a failure or an abort, or if the disk
+has no such layers.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `disk` | `string` |
+| `merged` | `string` |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<[`LayerCounts`](#layercounts)\>
+
 ##### metrics()
 
 > **metrics**(`options?`): `Promise`\<`string`\>
@@ -1111,7 +1143,8 @@ Replaces the lowest `count` layers of a disk with the merged layer in a file, an
 
 The content of the disk stays the same. The spec of the VM requires `lifecycle.forkable`, and the
 guest is paused during the replacement. The command `kiln disk merge` creates the file from the
-lowest layers in the spec, also while the VM is running.
+lowest layers in the spec, also while the VM is running. The file can also contain the layers
+of [mergeUnlistedLayers](#mergeunlistedlayers).
 
 ###### Parameters
 
@@ -2294,6 +2327,19 @@ The options of [launch](#launch) and [launchInJail](#launchinjail).
 | <a id="property-stderr-4"></a> `stderr?` | `number` \| `"inherit"` \| `"ignore"` | The standard error, by descriptor. By default a [LaunchError](#launcherror) contains it. |
 | <a id="property-stdout-4"></a> `stdout?` | `number` \| `"inherit"` \| `"ignore"` | The standard output, by descriptor. It receives the console output of the guest by default. |
 | <a id="property-uid"></a> `uid?` | `number` | The user of the process, by number. |
+
+***
+
+### LayerCounts
+
+The numbers of the layers of a disk at the start of a merge.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-listed"></a> `listed` | `number` | The number of layers in the spec of the disk. They are below the merged layer. |
+| <a id="property-unlisted"></a> `unlisted` | `number` | The number of layers in the file. The file stays empty if this is 0. |
 
 ***
 

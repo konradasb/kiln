@@ -93,7 +93,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`CPUVendor`](#kiln.CPUVendor)
 - [`Child`](#kiln.Child)
 - [`ChildNetwork`](#kiln.ChildNetwork): [`CreateNetworks`](#kiln.CreateNetworks), [`.Close`](#kiln.ChildNetwork.Close)
-- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`NewRemoteClientWithToken`](#kiln.NewRemoteClientWithToken), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
+- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`NewRemoteClientWithToken`](#kiln.NewRemoteClientWithToken), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.MergeUnlistedLayers`](#kiln.Client.MergeUnlistedLayers), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
 - [`Cmd`](#kiln.Cmd): [`.CombinedOutput`](#kiln.Cmd.CombinedOutput), [`.Output`](#kiln.Cmd.Output), [`.Resize`](#kiln.Cmd.Resize), [`.Run`](#kiln.Cmd.Run), [`.Signal`](#kiln.Cmd.Signal), [`.Start`](#kiln.Cmd.Start), [`.Wait`](#kiln.Cmd.Wait)
 - [`CreateOption`](#kiln.CreateOption)
 - [`Credentials`](#kiln.Credentials)
@@ -121,6 +121,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`HugePages`](#kiln.HugePages)
 - [`IO`](#kiln.IO)
 - [`Jail`](#kiln.Jail): [`.Path`](#kiln.Jail.Path)
+- [`LayerCounts`](#kiln.LayerCounts)
 - [`Lifecycle`](#kiln.Lifecycle)
 - [`LifecycleOverrides`](#kiln.LifecycleOverrides)
 - [`LifecycleUpdate`](#kiln.LifecycleUpdate)
@@ -1039,6 +1040,21 @@ A request can contain 253 open files, which is enough for 60 children with two s
 
 If the parent has a [NetworkAutomatic](#kiln.NetworkAutomatic) or [NetworkUser](#kiln.NetworkUser) network, specify another one for each child. [CreateNetworks](#kiln.CreateNetworks) creates them.
 
+<a name="kiln.Client.MergeUnlistedLayers"></a>
+#### func (\*Client) MergeUnlistedLayers
+
+```go
+func (c *Client) MergeUnlistedLayers(
+    ctx context.Context, name, disk, merged string,
+) (*LayerCounts, error)
+```
+
+MergeUnlistedLayers merges the layers of a disk that its spec does not contain into a new file, and returns the numbers of the layers. They are former temporary overlays, which have no path, or come from a snapshot below a temporary overlay. The spec of the VM requires [Lifecycle.Forkable](#kiln.Lifecycle). The guest is paused briefly at the start, and runs during the merge.
+
+If the spec contains no layers, [Client.UseMergedLayer](#kiln.Client.UseMergedLayer) can replace the layers with this file. Otherwise, merge the file with the layers in the spec first. The command "kiln disk merge --vm" performs all steps.
+
+Only the current user can read the file. No file remains after an error, or if the disk has no such layers.
+
 <a name="kiln.Client.Metrics"></a>
 #### func (\*Client) Metrics
 
@@ -1271,7 +1287,7 @@ func (c *Client) UseMergedLayer(
 
 UseMergedLayer replaces the lowest count layers of the disk with this ID with the merged layer in a file, and returns the VM. The content of the disk stays the same. The spec of the VM requires [Lifecycle.Forkable](#kiln.Lifecycle), and the guest is paused during the replacement.
 
-The command "kiln disk merge" creates such a file from the lowest layers in the spec, also while the VM is running.
+The command "kiln disk merge" creates such a file from the lowest layers in the spec, also while the VM is running. The file can also contain the layers of [Client.MergeUnlistedLayers](#kiln.Client.MergeUnlistedLayers).
 
 <a name="kiln.Client.VM"></a>
 #### func (\*Client) VM
@@ -2722,6 +2738,21 @@ func (j Jail) Path(path string) string
 Path converts a path in the jail to a path on the host.
 
 Do not follow links in the jail after the VM has run. A guest that escaped from its VM can have created links to locations outside the jail.
+
+<a name="kiln.LayerCounts"></a>
+### type LayerCounts
+
+LayerCounts has the numbers of the layers of a disk at the start of a merge.
+
+```go
+type LayerCounts struct {
+    // Listed is the number of layers in the spec of the disk. They are below the
+    // merged layer.
+    Listed int `json:"listed"`
+    // Unlisted is the number of layers in the file.
+    Unlisted int `json:"unlisted"`
+}
+```
 
 <a name="kiln.Lifecycle"></a>
 ### type Lifecycle

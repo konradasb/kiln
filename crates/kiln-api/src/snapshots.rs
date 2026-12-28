@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::forks::pointer_step;
 use crate::http::Response;
 use crate::routes::SnapshotResponse;
-use crate::{Dump, PassedFile, PassedFiles, Problem};
+use crate::{Dump, LayerCounts, PassedFile, PassedFiles, Problem};
 
 /// The media type of a snapshot stream.
 pub const STREAM_CONTENT_TYPE: &str = "application/vnd.kiln.snapshot-stream";
@@ -116,8 +116,9 @@ impl From<&Description> for Snapshot {
     }
 }
 
-/// The result of [`VmService::save`](crate::VmService::save) or
-/// [`VmService::dump`](crate::VmService::dump).
+/// The result of [`VmService::save`](crate::VmService::save),
+/// [`VmService::dump`](crate::VmService::dump) or
+/// [`VmService::merge_unlisted_layers`](crate::VmService::merge_unlisted_layers).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Saved {
@@ -125,6 +126,8 @@ pub enum Saved {
     Snapshot(Snapshot),
     /// A crash dump.
     Dump(Dump),
+    /// A merge of the layers that the spec of a disk does not contain.
+    Layers(LayerCounts),
 }
 
 /// A request to record the working set of a restored VM.

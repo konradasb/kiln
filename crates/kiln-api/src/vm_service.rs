@@ -55,6 +55,20 @@ pub trait VmService {
     /// VM is unchanged then.
     fn add_disk(&mut self, name: &str, disk: AddDisk<OwnedFd>) -> Result<Creation, Box<Problem>>;
 
+    /// Starts to merge the layers of a disk that its spec does not contain into an empty file.
+    /// [`Self::take_snapshot`] returns the result, and [`Self::cancel_snapshot`] cancels the merge.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is not forkable or is neither running nor paused, or if it
+    /// has no such disk.
+    fn merge_unlisted_layers(
+        &mut self,
+        name: &str,
+        id: &str,
+        merged: File,
+    ) -> Result<(), Box<Problem>>;
+
     /// Replaces the lowest layers of a disk with a merged layer.
     ///
     /// # Errors

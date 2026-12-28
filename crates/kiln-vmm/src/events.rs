@@ -101,7 +101,7 @@ pub enum MachineEvent {
         /// The ID of the snapshot.
         id: SnapshotId,
     },
-    /// A snapshot has completed or failed.
+    /// A snapshot or a merge of disk layers has completed or failed.
     SnapshotEnded {
         /// The ID of the snapshot.
         id: SnapshotId,

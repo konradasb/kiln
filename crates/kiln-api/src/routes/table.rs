@@ -7,9 +7,9 @@ use crate::snapshots::STREAM_CONTENT_TYPE;
 use crate::upgraded_connection::Protocol;
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, CreateDump, CreateForks,
-    CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, MigrateVm, ReceiveVm,
-    ReclaimedMemory, RecordWorkingSet, Snapshot, UpdateVm, UseMergedLayer, Version, Vm, VmList,
-    WorkingSet,
+    CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, LayerCounts,
+    MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet, Snapshot,
+    UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
 };
 
 /// All operations of the API.
@@ -135,6 +135,30 @@ pub(crate) const ROUTES: &[Route] = &[
         answers: LEAVING_DEVICE,
     },
     Route {
+        method: "POST",
+        path: "/v1/vms/{vm}/disks/{id}/unlisted-layers",
+        operation: Operation::MergeUnlistedLayers,
+        id: "mergeUnlistedLayers",
+        summary: "Merge the layers of a disk that its spec does not contain",
+        description: "After a fork, a temporary overlay becomes a layer without a path, and only \
+                      the processes of the parent and its children can read it. The same applies \
+                      to the layers from a snapshot below a temporary overlay. This request merges \
+                      all such layers of a disk into a file. The client sends the open file with \
+                      the request, so this is not possible over a network. Then `useMergedLayer` \
+                      can replace the layers, after a merge with the `layers` in the spec, if \
+                      there are any. The VM must be running or paused, and needs \
+                      `lifecycle.forkable` in its spec. The guest is paused briefly at the start, \
+                      and runs during the merge. Forks and snapshots are not possible in the \
+                      meantime. If the client disconnects early, the VM stops or the guest \
+                      reboots, the merge ends, and the content of the file is unusable.",
+        body: Some(schema_of::<MergeUnlistedLayers>),
+        answers: &[Answer::new(
+            201,
+            "The numbers of the layers",
+            schema_of::<LayerCounts>,
+        )],
+    },
+    Route {
         method: "PUT",
         path: "/v1/vms/{vm}/disks/{id}/merged-layer",
         operation: Operation::UseMergedLayer,
@@ -146,7 +170,8 @@ pub(crate) const ROUTES: &[Route] = &[
                       network. The content of the disk stays the same. The VM must be running or \
                       paused, and needs `lifecycle.forkable` in its spec, which contains the merged \
                       layer from then on. The guest is paused during the replacement. Children and \
-                      snapshots of the VM may still use the original layers. The request is \
+                      snapshots of the VM may still use the original layers. The file can also \
+                      contain layers without a path, see `mergeUnlistedLayers`. The request is \
                       idempotent: if the merged layer is already the lowest one, the response is \
                       the VM.",
         body: Some(schema_of::<UseMergedLayer>),

@@ -1,6 +1,6 @@
 /** A client of the Kiln API. */
 
-import { open } from "node:fs/promises";
+import { open, unlink } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
@@ -39,6 +39,7 @@ import type {
   Event,
   Forks as ForksAnswer,
   HostDeviceSpec,
+  LayerCounts,
   MigrateVm,
   NetworkSpec,
   ReclaimedMemory,
@@ -52,7 +53,7 @@ import type {
   VmSpec,
   WorkingSet,
 } from "./documents.js";
-import { storeDump, withNewDump } from "./dumps.js";
+import { storeDump, withNewFile } from "./dumps.js";
 import {
   ConnectionLostError,
   DiskServerError,
@@ -498,7 +499,7 @@ export class Client {
    */
   createDump(name: string, path: string, options: RequestOptions = {}): Promise<Dump> {
     const request: HttpRequest = { method: "POST", path: pathOf(name, "dumps") };
-    return withNewDump(path, async (file) => {
+    return withNewFile(path, async (file) => {
       if (this.socket !== undefined) {
         const files = [{ descriptor: file.fd }];
         const local = { ...request, document: { file: { fd: 0 } }, files };
@@ -672,7 +673,8 @@ export class Client {
    *
    * The content of the disk stays the same. The spec of the VM requires `lifecycle.forkable`, and the
    * guest is paused during the replacement. The command `kiln disk merge` creates the file from the
-   * lowest layers in the spec, also while the VM is running.
+   * lowest layers in the spec, also while the VM is running. The file can also contain the layers
+   * of {@link mergeUnlistedLayers}.
    */
   async useMergedLayer(
     name: string,
@@ -694,6 +696,41 @@ export class Client {
     } finally {
       await file.close();
     }
+  }
+
+  /**
+   * Merges the layers of a disk that its spec does not contain into a new file, and returns the
+   * numbers of the layers.
+   *
+   * They are former temporary overlays, which have no path, or come from a snapshot below a
+   * temporary overlay. The spec of the VM requires `lifecycle.forkable`. The guest is paused
+   * briefly at the start, and runs during the merge.
+   *
+   * If the spec contains no layers, {@link useMergedLayer} can replace the layers with this file.
+   * Otherwise, merge the file with the layers in the spec first. The command `kiln disk merge --vm`
+   * performs all steps.
+   *
+   * Only this user can read the file. No file remains after a failure or an abort, or if the disk
+   * has no such layers.
+   */
+  async mergeUnlistedLayers(
+    name: string,
+    disk: string,
+    merged: string,
+    options?: RequestOptions,
+  ): Promise<LayerCounts> {
+    socketOf(this.#target());
+    const counts = await withNewFile(merged, (file) => {
+      const request: HttpRequest = {
+        method: "POST",
+        path: pathOf(name, "disks", encodeURIComponent(disk), "unlisted-layers"),
+        document: { file: { fd: 0 } },
+        files: [{ descriptor: file.fd }],
+      };
+      return this.#fetch<LayerCounts>("LayerCounts", request, options);
+    });
+    if (counts.unlisted === 0) await unlink(merged);
+    return counts;
   }
 
   /**

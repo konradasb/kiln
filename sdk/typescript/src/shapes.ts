@@ -457,6 +457,16 @@ export const SHAPES: Record<string, DocumentShape> = {
       "workers": "integer"
     }
   },
+  "LayerCounts": {
+    "required": [
+      "listed",
+      "unlisted"
+    ],
+    "fields": {
+      "listed": "integer",
+      "unlisted": "integer"
+    }
+  },
   "LifecycleSpec": {
     "required": [],
     "fields": {

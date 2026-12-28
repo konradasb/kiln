@@ -18,7 +18,7 @@ test("the generated files are up to date", () => {
 test("every public document is exported", () => {
   // Only the package itself sends and receives these.
   const internal =
-    /^(Add|Create|Incremental|MemorySource|MigrateVm|New|OverlayFiles|PassedFile|ReclaimedMemory|Record|Saved(Vm|Memory)|Streamed|UseMergedLayer|VmList)/;
+    /^(Add|Create|Incremental|MemorySource|MergeUnlistedLayers|MigrateVm|New|OverlayFiles|PassedFile|ReclaimedMemory|Record|Saved(Vm|Memory)|Streamed|UseMergedLayer|VmList)/;
   const index = readFileSync(join(PACKAGE, "src/index.ts"), "utf8");
   const openapi = JSON.parse(readFileSync(join(REPOSITORY, "docs/openapi.json"), "utf8"));
   const names = Object.keys(openapi.components.schemas);

@@ -4,6 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use kiln_block::DiskError;
 use kiln_error_codes::ErrorCode;
 use kiln_memory::MemoryError;
 use kiln_migration::MigrationError;
@@ -11,9 +12,10 @@ use kiln_snapshot::{ReadError, SnapshotId, StreamError, WriteError};
 use thiserror::Error;
 
 use super::SnapshotFile;
+use crate::machine::code_of_disk_error;
 use crate::{MachineError, VmState};
 
-/// An error of a snapshot. The VM is unchanged.
+/// An error of a snapshot or of a merge of disk layers. The VM is unchanged.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum SnapshotError {
@@ -126,6 +128,15 @@ pub enum SnapshotError {
         /// The reason.
         source: MigrationError,
     },
+    /// The layers of a disk cannot be merged.
+    #[error("cannot merge the disk layers: {source}")]
+    LayersNotMerged {
+        /// The reason.
+        source: DiskError,
+    },
+    /// The VM has stopped, or the guest has rebooted, before the layers of a disk were merged.
+    #[error("the VM stopped or rebooted before the disk layers were merged")]
+    MergeInterrupted,
     /// The snapshot was cancelled, or the VM has stopped.
     #[error("the VM stopped before the snapshot was complete")]
     Interrupted,
@@ -154,7 +165,8 @@ impl SnapshotError {
             Self::NotMigratable { .. } => ErrorCode::MigrationNotSupported,
             Self::PauseTooLong { .. } => ErrorCode::MigrationPauseTooLong,
             Self::OutcomeUnknown { .. } => ErrorCode::MigrationOutcomeUnknown,
-            Self::Interrupted => ErrorCode::SnapshotInterrupted,
+            Self::LayersNotMerged { source } => code_of_disk_error(source),
+            Self::Interrupted | Self::MergeInterrupted => ErrorCode::SnapshotInterrupted,
         }
     }
 

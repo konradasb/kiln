@@ -8,7 +8,7 @@ use kiln_trace::{Span, enter};
 
 use super::panic_dump::PanicReaction;
 use super::{Action, ActionError, Phase, StopReason, Vm, VmState};
-use crate::machine::{BackgroundSnapshot, LiveCopy, LiveCopyStep, SavingMachine};
+use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine};
 use crate::snapshot::{Saved, SnapshotError, SnapshotProgress, SnapshotTarget};
 use crate::{MachineError, MachineEvent, RestingMachine};
 
@@ -49,6 +49,9 @@ pub(super) enum UnfinishedSnapshot {
         /// The event with which the guest has stopped its machine since then, if any.
         postponed: Option<Box<Postponed>>,
     },
+    /// The layers of a disk are being merged into a file of the client. A snapshot or a fork would
+    /// have to wait for the same thread.
+    Layers(LayerMerge),
 }
 
 /// A stop of the machine that is delayed until the end of the snapshot. Without this delay, a
@@ -92,6 +95,7 @@ impl UnfinishedSnapshot {
         match self {
             Self::Memory(live_copy) => live_copy.id(),
             Self::Disks { snapshot, .. } => snapshot.id(),
+            Self::Layers(merge) => merge.id(),
         }
     }
 }
@@ -273,8 +277,12 @@ impl Vm {
     /// Returns the intended state of this VM after the snapshot.
     pub(super) fn interrupt_snapshot(&mut self) -> Option<Afterwards> {
         if let Some(unfinished) = self.unfinished_snapshot.take() {
-            self.snapshot_outcome = Some(Err(SnapshotError::Interrupted));
+            self.snapshot_outcome = Some(Err(match &unfinished {
+                UnfinishedSnapshot::Layers(_) => SnapshotError::MergeInterrupted,
+                _ => SnapshotError::Interrupted,
+            }));
             match (unfinished, self.parts_mut()) {
+                (UnfinishedSnapshot::Layers(merge), _) => merge.cancel(),
                 (UnfinishedSnapshot::Memory(live_copy), Some(parts)) => live_copy.cancel(parts),
                 (UnfinishedSnapshot::Disks { snapshot, .. }, Some(parts)) => {
                     snapshot.cancel();
@@ -420,7 +428,7 @@ impl Vm {
     fn postponed(&mut self) -> Option<&mut Option<Box<Postponed>>> {
         match &mut self.unfinished_snapshot {
             Some(UnfinishedSnapshot::Disks { postponed, .. }) => Some(postponed),
-            Some(UnfinishedSnapshot::Memory(_)) | None => None,
+            Some(UnfinishedSnapshot::Memory(_) | UnfinishedSnapshot::Layers(_)) | None => None,
         }
     }
 
@@ -453,6 +461,9 @@ impl Vm {
                 }
                 self.snapshot_outcome = Some(result);
                 self.catch_up(postponed);
+            }
+            Some(UnfinishedSnapshot::Layers(merge)) if merge.id() == id => {
+                self.snapshot_outcome = Some(result);
             }
             // The snapshot was cancelled, so no client expects its result.
             unfinished => self.unfinished_snapshot = unfinished,
