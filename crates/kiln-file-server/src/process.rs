@@ -29,6 +29,10 @@ const NEEDED: CapabilitySet = CapabilitySet::CHOWN
 /// The maximum number of `O_PATH` descriptors that a server keeps open.
 const MAX_DESCRIPTORS: usize = 16 << 10;
 
+/// The number of descriptors that neither names nor open files of the guest use. A server needs a
+/// few for each request, and for the sockets of a snapshot or a fork.
+const RESERVED_DESCRIPTORS: usize = 16;
+
 /// Starts a server for a directory in a new process, which exits when the other end of the socket
 /// is closed.
 ///
@@ -117,12 +121,14 @@ fn detach(directory: &OwnedFd) -> io::Result<Privileges> {
         maximum: limit,
     };
     setrlimit(Resource::Nofile, limit)?;
+    let limit = limit.current.and_then(|limit| usize::try_from(limit).ok());
+    let limit = limit.unwrap_or(usize::MAX);
     // The other half of the descriptors is for the open files of the guest.
-    let half = limit
-        .current
-        .and_then(|limit| usize::try_from(limit / 2).ok());
+    let max_descriptors = MAX_DESCRIPTORS.min(limit / 2);
+    let others = max_descriptors.saturating_add(RESERVED_DESCRIPTORS);
     Ok(Privileges {
-        max_descriptors: half.map_or(MAX_DESCRIPTORS, |half| half.min(MAX_DESCRIPTORS)),
+        max_descriptors,
+        max_open_files: limit.saturating_sub(others),
         can_change_owners: geteuid().is_root(),
     })
 }

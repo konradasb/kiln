@@ -13,10 +13,19 @@ use kiln_event_loop::Worker;
 use kiln_file_server::{Access, Connection, ExtendedAttributes, SavedFiles};
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{ShareSpec, VmSpec};
+use kiln_units::ByteSize;
 use rustix::fs::{Mode, OFlags, open};
 
 use super::MachineError;
 use super::passed_files::{PassedFiles, Use};
+
+/// The maximum size of the saved nodes of all shared directories. The state of a VM is limited to
+/// 256 MiB, and the other half is for the open files and all other devices.
+const MAX_NODES_SIZE: ByteSize = ByteSize::from_mib(128);
+
+/// The maximum size of the saved nodes of one shared directory. The VM is paused while they are
+/// saved.
+const MAX_NODES_SIZE_OF_ONE: ByteSize = ByteSize::from_mib(64);
 
 /// Starts a file server for each shared directory, in the order of the spec. The servers are ready
 /// only after [`restore_files`].
@@ -75,8 +84,29 @@ pub(super) fn device(
     SharedDirectory::new(worker, share.tag.as_deref().unwrap_or_default(), server)
 }
 
+/// Returns the state of each file server of a machine at rest.
+///
+/// # Errors
+///
+/// Fails if a server does not respond in time.
+pub(super) fn save_files(
+    spec: &VmSpec,
+    devices: &[Arc<SharedDirectory>],
+) -> Result<Vec<SavedFiles>, MachineError> {
+    let max_size = max_nodes_size(devices.len());
+    for_each(spec, devices, |device| device.save_files(max_size))
+}
+
+/// Returns the maximum size of the saved nodes of each shared directory, for this number of
+/// directories.
+fn max_nodes_size(directories: usize) -> ByteSize {
+    let share = MAX_NODES_SIZE.as_usize().checked_div(directories);
+    let share = share.map_or(MAX_NODES_SIZE, ByteSize::from_usize);
+    share.min(MAX_NODES_SIZE_OF_ONE)
+}
+
 /// Calls a function for each shared directory of a machine at rest, for example
-/// [`SharedDirectory::save_files`].
+/// [`SharedDirectory::fork_server`].
 ///
 /// # Errors
 ///
@@ -116,5 +146,21 @@ fn error_of(share: &ShareSpec, source: io::Error) -> MachineError {
         tag: share.tag.clone().unwrap_or_default(),
         path: share.path.clone(),
         source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nodes_of_all_directories_fit_into_a_state() {
+        assert_eq!(max_nodes_size(0), MAX_NODES_SIZE_OF_ONE);
+        assert_eq!(max_nodes_size(2), MAX_NODES_SIZE_OF_ONE);
+        for directories in 1..100 {
+            let size = max_nodes_size(directories).as_usize();
+            assert!(size > 0);
+            assert!(size * directories <= MAX_NODES_SIZE.as_usize());
+        }
     }
 }

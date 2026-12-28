@@ -13,10 +13,6 @@ use crate::fuse::ROOT;
 use crate::saved::{SavedIdentity, SavedNode};
 use crate::server::names::check_name;
 
-/// The maximum size of the saved nodes, in bytes of JSON. The state of a VM with all its devices is
-/// limited to 256 MiB, and the VM is paused while the nodes are saved.
-const MAX_SAVED_BYTES: usize = 64 << 20;
-
 /// The size of a saved node without its values, in bytes of JSON.
 const FIXED_BYTES: usize = r#"{"id":,"parent":,"name":"","kind":,"lookups":},"#.len();
 
@@ -43,17 +39,9 @@ impl Nodes {
     /// now, and the state contains the identities of these files, so that a restored server detects
     /// later changes.
     ///
-    /// The state has a maximum size, because a guest can look up a million files with long names.
-    /// The nodes above it are omitted, the least important ones first.
+    /// The nodes have a maximum size in bytes of JSON, because a guest can look up a million files
+    /// with long names. The nodes above it are omitted, the least important ones first.
     pub(in crate::server) fn save(
-        &mut self,
-        open: impl Iterator<Item = u64>,
-    ) -> (Vec<SavedNode>, u64) {
-        self.save_up_to(MAX_SAVED_BYTES, open)
-    }
-
-    /// Returns the saved form of the nodes as [`Self::save`] does, with this maximum size in bytes.
-    fn save_up_to(
         &mut self,
         max_bytes: usize,
         open: impl Iterator<Item = u64>,
@@ -262,7 +250,7 @@ mod tests {
     fn the_size_of_a_saved_node_is_that_of_its_json() {
         let file = FileType::RegularFile;
         let mut nodes = table(&[(9, 1, "a", file), (10, 1, &"b".repeat(255), file)]);
-        let (saved, _) = nodes.save([9, 10].into_iter());
+        let (saved, _) = nodes.save(usize::MAX, [9, 10].into_iter());
         for node in &saved {
             let json = serde_json::to_string(node).unwrap();
             assert_eq!(size_of_saved(node), json.len() + 1);
@@ -281,7 +269,7 @@ mod tests {
             (5, 4, "opened", file),
         ]);
         let mut saved_up_to = |max_bytes| {
-            let (saved, _) = nodes.save_up_to(max_bytes, [5].into_iter());
+            let (saved, _) = nodes.save(max_bytes, [5].into_iter());
             let size: usize = saved.iter().map(size_of_saved).sum();
             assert!(size <= max_bytes, "{size} of {max_bytes} bytes");
             saved.iter().map(|node| node.id).collect::<Vec<_>>()

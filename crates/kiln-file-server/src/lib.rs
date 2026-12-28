@@ -55,6 +55,7 @@ pub enum ExtendedAttributes {
 /// The privileges of a server in tests. It keeps few descriptors, so that it often reopens files.
 const TEST_PRIVILEGES: Privileges = Privileges {
     max_descriptors: 4,
+    max_open_files: usize::MAX,
     can_change_owners: true,
 };
 

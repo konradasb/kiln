@@ -19,6 +19,7 @@ use std::sync::Arc;
 use kiln_confinement::ThreadKind;
 use kiln_event_loop::Worker;
 use kiln_file_server::{Connection, SavedFiles};
+use kiln_units::ByteSize;
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, read_registers};
 
 use activity::ShareCounters;
@@ -85,13 +86,14 @@ impl SharedDirectory {
         self.counters.activity(self.connection.is_server_running())
     }
 
-    /// Returns the state of the file server. The device must be stopped.
+    /// Returns the state of the file server, with this maximum size of its nodes. The device must
+    /// be stopped.
     ///
     /// # Errors
     ///
     /// Fails if the file server does not respond in time.
-    pub fn save_files(&self) -> io::Result<SavedFiles> {
-        self.connection.save()
+    pub fn save_files(&self, max_nodes_size: ByteSize) -> io::Result<SavedFiles> {
+        self.connection.save(max_nodes_size)
     }
 
     /// Forks the file server for a fork of the VM, and returns the connection to the new server.

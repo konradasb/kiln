@@ -58,7 +58,10 @@ fn a_server_with_an_invalid_reply_is_lost() {
         assert_eq!(connection.restore(None).unwrap_err().kind(), expected);
         assert!(connection.is_lost());
         // A snapshot remains possible.
-        assert_eq!(connection.save().unwrap(), SavedFiles::default());
+        assert_eq!(
+            connection.save(ByteSize::ZERO).unwrap(),
+            SavedFiles::default()
+        );
     }
 }
 
@@ -74,11 +77,11 @@ fn a_silent_server_does_not_block_forever() {
 fn a_slow_server_remains_usable() {
     const SHORT: Duration = Duration::from_millis(20);
     let (connection, far) = connection_with(&[]);
-    for (kind, files) in [
-        (FrameKind::Save, &[][..]),
-        (FrameKind::Fork, &[far.as_fd()]),
+    for (header, files) in [
+        (FrameHeader::save(0), &[][..]),
+        (FrameHeader::new(FrameKind::Fork, 0), &[far.as_fd()]),
     ] {
-        let error = connection.ask(kind, files, SHORT).unwrap_err();
+        let error = connection.ask(&header, files, SHORT).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::TimedOut);
     }
     assert!(connection.is_server_running());
@@ -89,7 +92,7 @@ fn a_slow_server_remains_usable() {
         serve_unconfined(directory.into(), Access::ReadOnly, attributes, &far)
     });
     connection.restore(None).unwrap();
-    connection.save().unwrap();
+    connection.save(ByteSize::ZERO).unwrap();
     // This server cannot fork.
     let error = connection.fork_server().unwrap_err();
     assert_ne!(error.kind(), ErrorKind::TimedOut);
@@ -102,7 +105,7 @@ fn a_slow_server_remains_usable() {
 fn a_server_without_free_descriptors_remains_usable() {
     let (connection, mut far) = connection_with(&[]);
     thread::scope(|scope| {
-        let saving = scope.spawn(|| connection.save());
+        let saving = scope.spawn(|| connection.save(ByteSize::ZERO));
         // The kernel closes the attached socket, as it does at the limit of open files.
         let mut frame = [0; size_of::<FrameHeader>()];
         far.read_exact(&mut frame).unwrap();
@@ -116,12 +119,15 @@ fn a_server_without_free_descriptors_remains_usable() {
 fn a_server_that_exits_during_a_snapshot_is_lost() {
     let (connection, far) = connection_with(&[]);
     thread::scope(|scope| {
-        let saving = scope.spawn(|| connection.save());
+        let saving = scope.spawn(|| connection.save(ByteSize::ZERO));
         poll(&mut [PollFd::new(&far, PollFlags::IN)], None).unwrap();
         drop(far);
         let error = saving.join().unwrap().unwrap_err();
         assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
     });
     assert!(connection.is_lost());
-    assert_eq!(connection.save().unwrap(), SavedFiles::default());
+    assert_eq!(
+        connection.save(ByteSize::ZERO).unwrap(),
+        SavedFiles::default()
+    );
 }

@@ -22,6 +22,7 @@ struct Share {
 fn privileges() -> Privileges {
     Privileges {
         max_descriptors: 16 << 10,
+        max_open_files: usize::MAX,
         can_change_owners: geteuid().is_root(),
     }
 }
@@ -180,7 +181,7 @@ impl Share {
 
     /// Replaces the server with a restored one.
     fn restore(&mut self) {
-        let state = serde_json::to_vec(&self.server.save()).unwrap();
+        let state = serde_json::to_vec(&self.server.save(usize::MAX)).unwrap();
         self.server = Server::new(
             open(&self.directory),
             Access::ReadWrite,

@@ -73,7 +73,8 @@ pub struct FrameHeader {
     kind: u32,
     /// The size of the payload in bytes.
     size: u32,
-    /// The size of the guest's reply buffer, in bytes.
+    /// The size of the guest's reply buffer, or for [`FrameKind::Save`] the maximum size of the
+    /// saved nodes, in bytes.
     capacity: u32,
 }
 
@@ -99,6 +100,15 @@ impl FrameHeader {
         }
     }
 
+    /// Returns the header of a request for the state, with this maximum size of the saved nodes.
+    pub(crate) const fn save(max_nodes_size: u32) -> Self {
+        Self {
+            kind: FrameKind::Save.number(),
+            size: 0,
+            capacity: max_nodes_size,
+        }
+    }
+
     /// Returns the header of another frame.
     pub(crate) const fn new(kind: FrameKind, size: u32) -> Self {
         Self {
@@ -108,7 +118,8 @@ impl FrameHeader {
         }
     }
 
-    /// Returns the kind, the size of the payload and the size of the reply buffer.
+    /// Returns the kind, the size of the payload, and the size of the reply buffer or of the saved
+    /// nodes.
     ///
     /// # Errors
     ///

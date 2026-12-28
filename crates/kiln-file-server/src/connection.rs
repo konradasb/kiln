@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kiln_units::ByteSize;
 use kiln_unix_socket::send_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
@@ -92,15 +93,19 @@ impl Connection {
     /// Returns the state of the server. If the server has exited, the state is empty: after a
     /// restore the shared directory works again, but the open files of the guest do not.
     ///
+    /// The saved nodes take up to `max_nodes_size` in the state. The server omits further ones, the
+    /// least important ones first. The guest has to look up these files again.
+    ///
     /// # Errors
     ///
     /// Fails if the server does not respond in time, or has reached its limit of open files. The
     /// server then remains usable, and handles the requests of the guest later.
-    pub fn save(&self) -> io::Result<SavedFiles> {
+    pub fn save(&self, max_nodes_size: ByteSize) -> io::Result<SavedFiles> {
         if !self.is_server_running() {
             return Ok(SavedFiles::default());
         }
-        let state = self.ask(FrameKind::Save, &[], TIMEOUT)?;
+        let max_nodes_size = u32::try_from(max_nodes_size.as_u64()).unwrap_or(u32::MAX);
+        let state = self.ask(&FrameHeader::save(max_nodes_size), &[], TIMEOUT)?;
         Ok(serde_json::from_slice(&state)?)
     }
 
@@ -112,7 +117,11 @@ impl Connection {
     /// Fails if the server has exited or does not respond in time, or the host refuses the fork.
     pub fn fork_server(&self) -> io::Result<Self> {
         let (near, far) = UnixStream::pair()?;
-        status_in(&self.ask(FrameKind::Fork, &[far.as_fd()], TIMEOUT)?)?;
+        status_in(&self.ask(
+            &FrameHeader::new(FrameKind::Fork, 0),
+            &[far.as_fd()],
+            TIMEOUT,
+        )?)?;
         Self::new(near)
     }
 
@@ -152,7 +161,7 @@ impl Connection {
     /// mistaken for that to a request of the guest.
     fn ask(
         &self,
-        kind: FrameKind,
+        header: &FrameHeader,
         files: &[BorrowedFd<'_>],
         timeout: Duration,
     ) -> io::Result<Vec<u8>> {
@@ -163,7 +172,7 @@ impl Connection {
             .chain(files.iter().copied())
             .collect();
         // After an error, the server may have received a part of the frame.
-        self.send(&FrameHeader::new(kind, 0), &[], &files, deadline)
+        self.send(header, &[], &files, deadline)
             .inspect_err(|error| self.lose(error))?;
         // The exit of the server closes the other copy.
         drop(far);

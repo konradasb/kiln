@@ -122,9 +122,10 @@ The server stores each node as **a name in a parent node**, not as an open file:
 - **Names are resolved before they change.** If the guest renames, replaces or removes a file after
   a restore, the server first identifies the restored node with this name. It also opens the files
   of all handles that lose their name, because they cannot be opened later.
-- **The state in a snapshot has at most 64 MiB**, enough for about 680,000 files with names of 15
-  bytes. Above that, the server omits closed files first, and then directories. A restored guest
-  looks up the omitted files again.
+- **The nodes in a snapshot have at most 64 MiB**, enough for about 680,000 files with names of 15
+  bytes. With three or more directories, the limit of each is a part of 128 MiB, because the state
+  of a VM has at most 256 MiB. Above the limit, the server omits closed files first, and then
+  directories. A restored guest looks up the omitted files again.
 - **A snapshot omits open files that have lost their name on the host.** Otherwise a restored server
   would take another file with this name for them.
 
@@ -168,7 +169,9 @@ and child have the same files open and use the same directory.
   contain `/`, and `.` and `..`, are refused. Symbolic links are never followed on the host.
 - **The guest wants more than it may**: device nodes (other than the whiteouts of an overlay file
   system) and set-user-ID files are refused with `EPERM`,
-  changes to a read-only directory with `EROFS`, and more than 2²⁰ nodes with `ENOMEM`.
+  changes to a read-only directory with `EROFS`, more than 2²⁰ nodes with `ENOMEM`,
+  and more than 2²⁰ open files with `ENFILE`. The descriptor limit of the host can permit fewer
+  files.
 - **The server exits**: `Connection::is_lost` is true from then on. The device answers every request
   with `EIO`, and the VM continues.
 - **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s. After `Save` and

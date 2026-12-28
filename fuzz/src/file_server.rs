@@ -16,6 +16,7 @@ use kiln_confinement::{Confinement, FileAccess, ThreadKind};
 use kiln_file_server::{
     Access, Connection, ExtendedAttributes, FrameHeader, SavedFiles, serve_unconfined,
 };
+use kiln_units::ByteSize;
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{OFlags, fcntl_getfl};
@@ -31,6 +32,9 @@ const MAX_ALLOCATION: u64 = 0xf_ffff;
 
 /// The number of node and handle numbers that requests use.
 const NUMBER_COUNT: u8 = 8;
+
+/// The maximum size of the nodes in a state. The few files of a run take less.
+const MAX_NODES_SIZE: ByteSize = ByteSize::from_mib(1);
 
 /// The names of files and extended attributes that requests use. Some of the files exist.
 const NAMES: [&[u8]; 10] = [
@@ -251,10 +255,10 @@ pub fn file_server(data: &[u8]) {
                 }
             }
             Step::SaveAndRestore => {
-                let state = server.0.save().unwrap();
+                let state = server.0.save(MAX_NODES_SIZE).unwrap();
                 server = Server::start(&directory, access);
                 server.0.restore(Some(&state)).unwrap();
-                assert_eq!(server.0.save().unwrap(), state);
+                assert_eq!(server.0.save(MAX_NODES_SIZE).unwrap(), state);
             }
             Step::Restore(state) => {
                 if let Ok(state) = serde_json::from_slice::<SavedFiles>(&state) {

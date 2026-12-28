@@ -211,7 +211,7 @@ fn a_file_that_the_host_changed_in_place_remains_open() {
 #[test]
 fn a_copy_of_the_directory_has_the_open_files() {
     let (mut share, _, handle) = restored_with("a", b"content");
-    let state = serde_json::to_vec(&share.server.save()).unwrap();
+    let state = serde_json::to_vec(&share.server.save(usize::MAX)).unwrap();
     let mut copy = Share::new(Access::ReadWrite);
     fs::write(copy.path("a"), "copy").unwrap();
     copy.server.restore(&state).unwrap();
@@ -222,7 +222,7 @@ fn a_copy_of_the_directory_has_the_open_files() {
 #[test]
 fn a_state_without_identities_is_accepted() {
     let (mut share, _, handle) = restored_with("a", b"old");
-    let mut state = share.server.save();
+    let mut state = share.server.save(usize::MAX);
     state.directory = None;
     for node in &mut state.nodes {
         node.identity = None;

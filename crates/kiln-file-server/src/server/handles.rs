@@ -32,17 +32,41 @@ struct Handle {
 }
 
 /// The table of open files.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Handles {
     /// The files, by handle number.
-    handles: BTreeMap<u64, Handle>,
+    by_number: BTreeMap<u64, Handle>,
     /// The next handle number. Numbers are not reused.
     next: u64,
+    /// The maximum number of files.
+    max_files: usize,
 }
 
 impl Handles {
+    /// Returns a table without files. It has room for `max_files`, but not for more than a saved
+    /// state can contain.
+    pub(super) fn new(max_files: usize) -> Self {
+        Self {
+            by_number: BTreeMap::new(),
+            next: 0,
+            max_files: max_files.min(MAX_NODES),
+        }
+    }
+
+    /// Closes all files.
+    pub(super) fn clear(&mut self) {
+        *self = Self::new(self.max_files);
+    }
+
     /// Adds an open file and returns its number.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the table is full.
     pub(super) fn add(&mut self, node: u64, flags: OFlags, file: OwnedFd) -> Result<u64, Errno> {
+        if self.by_number.len() >= self.max_files {
+            return Err(Errno::NFILE);
+        }
         let id = self.next;
         self.next = id.checked_add(1).ok_or(Errno::NFILE)?;
         let handle = Handle {
@@ -51,7 +75,7 @@ impl Handles {
             file: Some(Rc::new(file)),
             has_transferred: false,
         };
-        self.handles.insert(id, handle);
+        self.by_number.insert(id, handle);
         Ok(id)
     }
 
@@ -61,7 +85,7 @@ impl Handles {
     ///
     /// Fails if the handle does not exist, or the file cannot be opened again.
     pub(super) fn file(&mut self, id: u64, nodes: &mut Nodes) -> Result<Rc<OwnedFd>, Errno> {
-        let handle = self.handles.get_mut(&id).ok_or(Errno::BADF)?;
+        let handle = self.by_number.get_mut(&id).ok_or(Errno::BADF)?;
         if let Some(file) = &handle.file {
             return Ok(Rc::clone(file));
         }
@@ -73,7 +97,7 @@ impl Handles {
     /// Opens the files of all handles of a node that are not open since a restore. This must
     /// precede the removal of the name, because the server cannot open a file without a name.
     pub(super) fn open_files_of(&mut self, node: u64, nodes: &mut Nodes) {
-        for (id, handle) in &mut self.handles {
+        for (id, handle) in &mut self.by_number {
             if handle.node != node || handle.file.is_some() {
                 continue;
             }
@@ -94,7 +118,7 @@ impl Handles {
         id: u64,
         nodes: &mut Nodes,
     ) -> Option<(Rc<OwnedFd>, OFlags)> {
-        let handle = self.handles.get_mut(&id)?;
+        let handle = self.by_number.get_mut(&id)?;
         let is_first = !mem::replace(&mut handle.has_transferred, true);
         if is_first || handle.flags.contains(OFlags::DIRECTORY) {
             return None;
@@ -106,18 +130,18 @@ impl Handles {
 
     /// Returns an open file of a node, if there is one.
     pub(super) fn any_file_of(&self, node: u64) -> Option<Rc<OwnedFd>> {
-        let mut handles = self.handles.values();
+        let mut handles = self.by_number.values();
         handles.find_map(|handle| handle.file.clone().filter(|_| handle.node == node))
     }
 
     /// Closes a file.
     pub(super) fn close(&mut self, id: u64) {
-        self.handles.remove(&id);
+        self.by_number.remove(&id);
     }
 
     /// Returns all open descriptors.
     pub(super) fn descriptors(&self) -> impl Iterator<Item = &OwnedFd> {
-        let handles = self.handles.values();
+        let handles = self.by_number.values();
         handles.filter_map(|handle| handle.file.as_deref())
     }
 
@@ -125,7 +149,7 @@ impl Handles {
     /// position in a directory belongs to the descriptor and is shared with the parent. This also
     /// works for a directory that no longer has a name.
     pub(super) fn separate_directories(&mut self) {
-        for handle in self.handles.values_mut() {
+        for handle in self.by_number.values_mut() {
             if let Some(file) = &handle.file
                 && handle.flags.contains(OFlags::DIRECTORY)
             {
@@ -137,12 +161,12 @@ impl Handles {
 
     /// Returns the node of each open file.
     pub(super) fn nodes(&self) -> impl Iterator<Item = u64> {
-        self.handles.values().map(|handle| handle.node)
+        self.by_number.values().map(|handle| handle.node)
     }
 
     /// Returns the saved form of all handles, and the next handle number.
     pub(super) fn save(&self) -> (Vec<SavedHandle>, u64) {
-        let handles = self.handles.iter().map(|(id, handle)| SavedHandle {
+        let handles = self.by_number.iter().map(|(id, handle)| SavedHandle {
             id: *id,
             node: handle.node,
             flags: handle.flags.bits(),
@@ -161,10 +185,8 @@ impl Handles {
         next: u64,
         access: Access,
     ) -> Result<(), Errno> {
-        *self = Self {
-            next,
-            ..Self::default()
-        };
+        self.clear();
+        self.next = next;
         if saved.len() > MAX_NODES {
             return Err(Errno::INVAL);
         }
@@ -183,10 +205,38 @@ impl Handles {
                 file: None,
                 has_transferred: false,
             };
-            if self.handles.insert(handle.id, restored).is_some() {
+            if self.by_number.insert(handle.id, restored).is_some() {
                 return Err(Errno::INVAL);
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use super::*;
+
+    #[test]
+    fn a_state_can_contain_all_open_files() {
+        let saved = (0..).take(MAX_NODES).map(|id| SavedHandle {
+            id,
+            node: 2,
+            flags: 0,
+        });
+        let saved: Vec<_> = saved.collect();
+        let next = u64::try_from(saved.len()).unwrap();
+        let mut handles = Handles::new(usize::MAX);
+        handles.restore(&saved, next, Access::ReadOnly).unwrap();
+        let open = |handles: &mut Handles| {
+            let file = File::open(std::env::temp_dir()).unwrap();
+            handles.add(2, OFlags::RDONLY, file.into())
+        };
+        assert_eq!(open(&mut handles), Err(Errno::NFILE));
+        handles.close(0);
+        assert_eq!(open(&mut handles), Ok(next));
+        assert_eq!(handles.save().0.len(), MAX_NODES);
     }
 }

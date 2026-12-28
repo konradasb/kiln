@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use kiln_hypervisor::HypervisorError;
 use kiln_memory::GuestMemory;
-use kiln_shared_directory::SharedDirectory;
 use kiln_snapshot::SnapshotId;
 use kiln_spec::{SavedClock, VmSpec};
 
@@ -269,11 +268,7 @@ impl RestingMachine {
             clocks,
             board,
             memory: GrownMemory::of(parts.board.memory()),
-            shares: shares::for_each(
-                &parts.spec,
-                &parts.io_devices.shares,
-                SharedDirectory::save_files,
-            )?,
+            shares: shares::save_files(&parts.spec, &parts.io_devices.shares)?,
             resolved: parts.io_devices.resolved(),
             time_to_deadline_ms: None,
         })

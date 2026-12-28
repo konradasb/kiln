@@ -48,6 +48,8 @@ const PAGE_SIZE: u32 = 4096;
 pub(crate) struct Privileges {
     /// The maximum number of open `O_PATH` descriptors.
     pub(crate) max_descriptors: usize,
+    /// The maximum number of files that the guest has open.
+    pub(crate) max_open_files: usize,
     /// Whether the server can assign new files to the user who creates them in the guest.
     pub(crate) can_change_owners: bool,
 }
@@ -85,7 +87,7 @@ impl Server {
             extended_attributes,
             can_change_owners: privileges.can_change_owners,
             nodes: Nodes::new(Rc::new(directory), privileges.max_descriptors),
-            handles: Handles::default(),
+            handles: Handles::new(privileges.max_open_files),
             reply: Reply::new(),
         }
     }
@@ -123,7 +125,7 @@ impl Server {
                     let Some(client) = sockets.next() else {
                         continue;
                     };
-                    let state = serde_json::to_vec(&self.save())?;
+                    let state = serde_json::to_vec(&self.save(capacity))?;
                     reply_to(&client, self.reply.finish_with(&state)?);
                     continue;
                 }
@@ -156,9 +158,9 @@ impl Server {
         self.handles.separate_directories();
     }
 
-    /// Returns the state.
-    fn save(&mut self) -> SavedFiles {
-        let (nodes, next_node) = self.nodes.save(self.handles.nodes());
+    /// Returns the state, with this maximum size of the nodes in bytes.
+    fn save(&mut self, max_nodes_size: usize) -> SavedFiles {
+        let (nodes, next_node) = self.nodes.save(max_nodes_size, self.handles.nodes());
         let (handles, next_handle) = self.handles.save();
         SavedFiles {
             next_node,
@@ -346,7 +348,7 @@ impl Server {
     /// Removes all nodes and handles after the guest has unmounted the directory or restarted.
     fn forget_guest(&mut self) {
         self.nodes.clear();
-        self.handles = Handles::default();
+        self.handles.clear();
     }
 
     /// `FUSE_BATCH_FORGET`
