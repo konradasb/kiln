@@ -146,7 +146,8 @@ Every user of the host can connect to this port and control the guest.
 - **A debugger has complete control of the guest**, and can read all of its memory, like every
   other [client of the API](threat-model.md#api-access). It has no access to the host.
 - **There is no open port.** `kiln debug` uses the API socket of the VM, and `kiln debug
-  https://10.0.0.2:7443` a [connection with mutual TLS](remote-access.md).
+  https://10.0.0.2:7443` a connection with [mutual TLS](remote-access.md) or an [access
+  token](remote-access.md#access-tokens).
 - **The guest is untrusted.** Kiln checks its page tables and limits the work for them. GDB also
   reads data from the guest: do not load scripts from an untrusted guest.
 
@@ -170,7 +171,7 @@ GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html
 | Watchpoints | yes | no | no |
 | Page sizes on aarch64 | 4, 16 and 64 KiB | 4 KiB | 4, 16 and 64 KiB |
 | After the debugger detaches | the guest continues | the VM ends | the guest continues |
-| Over the network | with mutual TLS | no | no |
+| Over the network | with mutual TLS or an access token | no | no |
 
 ## Internals
 
