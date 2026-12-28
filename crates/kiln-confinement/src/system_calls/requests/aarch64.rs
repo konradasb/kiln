@@ -6,6 +6,7 @@ pub(in crate::system_calls) const KVM_NEW_MACHINE: &[u32] = &[
     0x0000_ae01, // KVM_CREATE_VM
     0x0000_ae04, // KVM_GET_VCPU_MMAP_SIZE
     0x8020_aeaf, // KVM_ARM_PREFERRED_TARGET
+    0x4068_aea3, // KVM_ENABLE_CAP
     0xc00c_aee0, // KVM_CREATE_DEVICE
     0x0000_ae41, // KVM_CREATE_VCPU
     0x0000_aece, // KVM_GET_STATS_FD
@@ -34,6 +35,6 @@ pub(super) const KVM_VCPU_STATE: &[u32] = &[
     0x8004_ae98, // KVM_GET_MP_STATE
     0x4004_ae99, // KVM_SET_MP_STATE
     0x8040_ae9f, // KVM_GET_VCPU_EVENTS
-    0x4040_aea0, // KVM_SET_VCPU_EVENTS
+    0x4040_aea0, // KVM_SET_VCPU_EVENTS, also for external aborts
     0x4208_ae9b, // KVM_SET_GUEST_DEBUG, for a debugger of the guest
 ];

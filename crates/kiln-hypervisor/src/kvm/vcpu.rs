@@ -5,6 +5,8 @@ use std::slice;
 use std::sync::Arc;
 
 use kiln_units::GuestAddress;
+#[cfg(target_arch = "aarch64")]
+use kvm_bindings::KVM_EXIT_ARM_NISV;
 use kvm_bindings::{
     KVM_SYSTEM_EVENT_CRASH, KVM_SYSTEM_EVENT_RESET, KVM_SYSTEM_EVENT_SHUTDOWN, kvm_run,
 };
@@ -121,6 +123,8 @@ impl KvmVcpu {
                 return Err(HypervisorError::EntryRefused { reason });
             }
             VcpuExit::InternalError => return Ok(Next::InternalError),
+            #[cfg(target_arch = "aarch64")]
+            VcpuExit::Unsupported(KVM_EXIT_ARM_NISV) => self.abort_access()?,
             VcpuExit::MemoryFault { gpa, .. } => {
                 let address = GuestAddress::new(gpa);
                 return Err(HypervisorError::MemoryFault { address });

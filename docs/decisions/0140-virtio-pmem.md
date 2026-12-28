@@ -43,6 +43,21 @@ the device, and `kiln-memory` maps the images as *attached files*.
 - **A writable device has a worker thread of its own**, because a sync blocks.
 - **A rate limit counts syncs.** It has no bandwidth, because the size of a flush is unknown.
 
+*Writes to a read-only image*
+
+- **A write that KVM can decode has no effect**, on both architectures. KVM forwards it to the
+  devices, and no device has this address.
+- **On aarch64, any other write causes an external abort in the guest.** The processor describes only
+  loads and stores of one general-purpose register. For `stp`, SIMD and atomic instructions,
+  `KVM_RUN` failed with `ENOSYS`, and a single instruction of the guest ended the VM. Kiln now
+  enables `KVM_CAP_ARM_NISV_TO_USER`, and injects the abort with `KVM_SET_VCPU_EVENTS`. This also
+  applies to such an access to an address without memory.
+- **A decoded write causes no abort**, although the guest would then notice each lost write. Before
+  Linux 6.13 and the stable versions with the same fix, KVM skips the instruction while the abort is
+  pending. It then injects an interrupt instead of the abort, and logs a kernel warning on the host.
+  Linux 5.15.170 still has this error. Kiln cannot detect the fix, and a guest must not be able to
+  cause warnings on the host.
+
 *Snapshots and forks*
 
 - **A snapshot does not contain the image**, like a disk without an overlay. Kiln syncs the image

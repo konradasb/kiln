@@ -151,6 +151,9 @@ fn guests_share_a_read_only_image_and_cannot_change_it() {
         let write = "echo x | busybox dd of=/dev/pmem0 oflag=direct,sync conv=sync 2>/dev/null; \
                      busybox head -c 4 /dev/pmem0";
         let _ = ask(socket, write);
+        // Linux copies the data with `stp`. The external abort ends `dd`, but not the VM.
+        #[cfg(target_arch = "aarch64")]
+        assert_eq!(ask(socket, "echo running"), format!("running\n{DONE}"));
     }
     // A writable device needs the image for itself.
     let writable = refusal(serving(

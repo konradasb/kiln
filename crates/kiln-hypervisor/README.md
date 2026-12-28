@@ -157,8 +157,12 @@ writes by the guest. [`kiln-memory`](../kiln-memory) records the writes by Kiln 
 
 **Files as memory.** `Vm::add_attached_files` gives the guest direct access to files that are mapped
 into the VM process. Writes to them are not recorded, because a snapshot does not contain the files.
-KVM forwards a write to a read-only file to a device, which ignores it. On aarch64, KVM can decode
-only instructions that store one register. The vCPU fails at any other write to a read-only file.
+KVM forwards a write to a read-only file to a device, which ignores it.
+
+**Undecoded accesses (aarch64).** KVM can forward an access to a device only if the instruction
+loads or stores one general-purpose register. Other instructions, such as `stp`, SIMD and atomic
+instructions, cause an external abort in the guest if they write to a read-only file, or access an
+address without memory. Linux ends a process with `SIGBUS` in this case.
 
 **Debugger.** `Vcpu::set_debugging` sets the breakpoints, watchpoints and steps of a debugger, whose
 types are in [`kiln-debugger`](../kiln-debugger). The vCPU then stops with `VcpuStop::Trap`. KVM
@@ -226,6 +230,7 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `kvm/aarch64/interrupt_controller_state.rs` | the save, the restore and the reset of the GICv3 and the ITS |
 | `kvm/aarch64/device.rs` | the attributes of a device in KVM |
 | `kvm/aarch64/vcpu.rs`, `kvm/aarch64/vcpu_state.rs` | the registers and the complete state of a vCPU |
+| `kvm/aarch64/external_abort.rs` | external aborts for accesses that KVM cannot decode |
 | `kvm/aarch64/writable_features.rs` | the feature registers that a VMM can limit |
 | `kvm/aarch64/vcpu_clock.rs` | the counters |
 

@@ -53,13 +53,27 @@ DAX requires:
 | | `read_only = true` | `read_only = false` |
 |---|---|---|
 | VMs per image | any number | one |
-| Writes of the guest | fail | go to the image |
+| Writes of the guest | [never change the image](#writes-to-a-read-only-image) | go to the image |
 | Size of the image | any. The guest reads zeros up to the next multiple of 2 MiB | a multiple of 2 MiB ([KILN-E0422](errors.md#kiln-e0422)) |
 | [Forks](forks.md) | the children use the same image | refused |
 
 - **A write is durable after a flush**, as on a disk. `fsync` in the guest syncs the image on the
   host.
 - **Kiln locks the image**, as it does for a [disk](disks.md#behaviour).
+
+### Writes to a read-only image
+
+Mount a file system on a read-only device with `ro`. Linux does not know that the device is
+read-only, because virtio-pmem has no such property. If the guest writes to it nevertheless, the
+image does not change:
+
+- **On x86-64**, the write has no effect, and the guest receives no error. KVM cannot emulate some
+  instructions, such as many of those with AVX registers. Linux ends a process that writes with such
+  an instruction (`SIGILL`). If the kernel uses one, the VM ends.
+- **On aarch64**, the result depends on the instruction. A store of one general-purpose register has
+  no effect. All others, such as those of `memcpy`, cause an external abort. Linux sends `SIGBUS` to
+  a process that causes one, and logs an error if the kernel does (`synchronous external abort`). On
+  hosts with a kernel before Linux 5.5, the VM ends instead.
 
 ## Root file system
 

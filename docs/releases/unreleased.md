@@ -208,3 +208,7 @@ the release page on GitHub shows this text.
   device lost its access to the block, while the guest continued to use it.
 - If the host could provide only some of the memory blocks that a guest requested at once, and then
   could not remove them, the guest did not learn that it had them.
+- On aarch64, a write to a read-only pmem device could end the VM. Now such a write causes an
+  external abort in the guest, which Linux reports to the process with `SIGBUS`. The same applies to
+  other accesses that KVM cannot decode. See [writes to a read-only
+  image](https://github.com/konradasb/kiln/blob/main/docs/pmem.md#writes-to-a-read-only-image).

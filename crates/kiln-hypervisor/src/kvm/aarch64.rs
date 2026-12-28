@@ -3,6 +3,7 @@
 
 mod debugging;
 mod device;
+mod external_abort;
 mod interrupt_controller;
 mod interrupt_controller_state;
 mod vcpu;
@@ -92,6 +93,7 @@ impl VmDetails {
             features |= 1 << KVM_ARM_VCPU_SVE;
         }
         target.features[0] = features;
+        external_abort::request_exits(vm)?;
         Ok(Self {
             target,
             hides_vectors: AtomicBool::new(false),
