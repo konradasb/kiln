@@ -39,7 +39,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendFlags, send};
-use rustix::process::{fchdir, setsid};
+use rustix::process::{Resource, Rlimit, fchdir, getrlimit, setrlimit, setsid};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::set_name;
 use zerocopy::IntoBytes;
@@ -51,6 +51,11 @@ use socket_connection::SocketName;
 /// call. The request is much closer to the start of the queue, unless a VM sends messages without
 /// end.
 const MAX_ROUNDS: usize = 1024;
+
+/// The number of open files that the server can have, if the host allows it. The server has one for
+/// each VM, and most hosts allow only 1,024 by default. A higher number would let a VM occupy more
+/// kernel memory with connections.
+const OPEN_FILES: u64 = 1 << 14;
 
 /// The size of a message, which consists of its type and the fields of this type. Unused bytes are
 /// zero.
@@ -210,6 +215,7 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     // Other programs may wait until all copies of the VM's input and output are closed.
     dup2_stdin(&socket)?;
     dup2_stdout(&socket)?;
+    raise_limit_of_open_files()?;
     let root = root_directory()?;
     fchdir(&root)?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
@@ -220,6 +226,18 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     };
     while !server.clients.is_empty() {
         server.serve_once()?;
+    }
+    Ok(())
+}
+
+/// Raises the limit of open files to [`OPEN_FILES`], or to the maximum of this process.
+fn raise_limit_of_open_files() -> io::Result<()> {
+    let limit = getrlimit(Resource::Nofile);
+    let raised = limit.maximum.unwrap_or(OPEN_FILES).min(OPEN_FILES);
+    // `None` is no limit.
+    if limit.current.is_some_and(|current| current < raised) {
+        let current = Some(raised);
+        setrlimit(Resource::Nofile, Rlimit { current, ..limit })?;
     }
     Ok(())
 }

@@ -220,9 +220,10 @@ sequenceDiagram
 
 The kernel feature is `SECCOMP_RET_USER_NOTIF`. The server is forked from the VM process before the
 guest memory exists, and has a filter of its own. It also serves all children of the VM, each over a
-connection of its own, and ends when the last of them has ended. A random token in the message and
-in the first argument connects a call with its request. If a container already has such a filter,
-the kernel refuses a second one, and new disks use synchronous system calls
+connection of its own, and ends when the last of them has ended. For these connections, the server
+raises its limit of open files to 16,384, or to the hard limit if that is lower. A random token in
+the message and in the first argument connects a call with its request. If a container already has
+such a filter, the kernel refuses a second one, and new disks use synchronous system calls
 ([0214](../../docs/decisions/0214-rings-from-another-process.md)).
 
 The server also connects to the disk server of a disk that was added to a running VM, after a
