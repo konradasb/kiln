@@ -18,7 +18,7 @@ KILN-E0505 for a snapshot.
   until an event.
 - **The check does not read the storage**, so a slow disk does not delay the API of the VM.
 - **It needs no new system call** in the seccomp filters.
-- **A child of a fork checks the files too**, because it inherits the descriptors.
+- **A child of a fork checks the files too**, because it keeps the descriptors.
 - **Files on NFS, SMB, Ceph, 9P and FUSE are not checked.** A request for their size can block for
   as long as the server does not respond, and the control thread also serves the API.
 

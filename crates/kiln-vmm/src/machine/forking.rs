@@ -223,7 +223,8 @@ impl RestingMachine {
         kept.extend(kiln_trace::recording_socket());
         kept.extend(boot_files.into_iter().flat_map(|files| files.files()));
         // File descriptors keep their numbers in the child.
-        let kept: Vec<_> = kept.iter().map(AsRawFd::as_raw_fd).collect();
+        let mut kept: Vec<_> = kept.iter().map(AsRawFd::as_raw_fd).collect();
+        kept.extend(self.memory().descriptors_to_check());
         let main = || {
             let mut span = Span::child("vm.create_child");
             span.set(

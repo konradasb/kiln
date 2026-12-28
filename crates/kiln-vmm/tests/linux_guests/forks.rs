@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_error_codes::ErrorCode;
+use kiln_snapshot::MEMORY_FILE;
 use kiln_spec::{MemoryLoad, SavedClock, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{
@@ -24,6 +25,7 @@ use rustix::process::{Pid, WaitOptions, WaitStatus, waitpid};
 
 use crate::huge_pages::mapping;
 use crate::identity::{listening, look, wait_for_reseeding};
+use crate::lazy_restore::wait_until_stopped;
 use crate::machine::{spec, spec_with_root};
 use crate::own_process::has_run_alone;
 use crate::scratch_file::ScratchFile;
@@ -295,6 +297,57 @@ fn a_fork_loads_the_missing_memory_of_the_parent() {
     .join()
     .unwrap();
     console.goes_on_from(5);
+    end(children, end_writer);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_truncated_snapshot_stops_a_fork() {
+    if has_run_alone() {
+        return;
+    }
+    let directory = Directory::new("forked-truncated");
+    let mut vm = Vm::new(counting_spec(), Some(no_console())).unwrap();
+    vm.act(Action::Start).unwrap();
+    vm.save(directory.files()).unwrap();
+    outcome(&mut vm).unwrap();
+    drop(vm);
+
+    let saved = SavedVm::open(&directory.0).unwrap();
+    let vm = saved.restore(
+        &MemoryLoad::Lazy.into(),
+        SavedClock::CatchUp,
+        Some(no_console()),
+    );
+    let mut vm = vm.unwrap();
+    let (end_reader, end_writer) = pipe().unwrap();
+    let console = no_console();
+    let children = thread::spawn(move || {
+        confine(&vm);
+        let child = Child {
+            run: Box::new(|vm, _| {
+                let mut vm = vm.unwrap();
+                vm.act(Action::Resume).unwrap();
+                wait_until_stopped(&mut vm);
+                let error = vm.stop_cause().and_then(|stop| stop.error.as_ref());
+                let code = error.map(kiln_vmm::MachineError::code);
+                u8::from(code != Some(ErrorCode::SnapshotNotRead))
+            }),
+            ..child("child", console, end_reader.into())
+        };
+        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        forked.children.into_iter().map(Result::unwrap).collect()
+    })
+    .join()
+    .unwrap();
+    let memory = File::options()
+        .write(true)
+        .open(directory.0.join(MEMORY_FILE));
+    let memory = memory.unwrap();
+    // No access needs the last byte, so only the check of the size finds the loss.
+    memory
+        .set_len(memory.metadata().unwrap().len() - 1)
+        .unwrap();
     end(children, end_writer);
 }
 

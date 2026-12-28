@@ -6,6 +6,7 @@
 
 use std::fs::File;
 use std::io;
+use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rustix::fs::{FsWord, fstat, fstatfs};
@@ -91,6 +92,14 @@ impl GuestMemory {
     #[must_use]
     pub fn has_files_to_check(&self) -> bool {
         !self.shared.sizes.files().is_empty()
+    }
+
+    /// Returns the descriptors that [`Self::check_file_sizes`] uses. A forked process that uses the
+    /// memory must not close them.
+    #[must_use]
+    pub fn descriptors_to_check(&self) -> Vec<RawFd> {
+        let files = self.shared.sizes.files();
+        files.iter().map(|file| file.file.as_raw_fd()).collect()
     }
 
     /// Checks that no file with guest memory was truncated. This check requires one system call for
