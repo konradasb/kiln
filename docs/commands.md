@@ -23,6 +23,7 @@ names, signals and exit codes.
 | [`kiln update`](#kiln-update) | Update a running VM: egress rules, metadata, rate limits and other fields. |
 | [`kiln device`](#kiln-device) | Add disks and network cards to a running VM, and remove them. |
 | [`kiln console`](#kiln-console) | Attach this terminal to the console of a VM. |
+| [`kiln attach`](#kiln-attach) | Attach this terminal to the program of a VM from a container image. |
 | [`kiln exec`](#kiln-exec) | Run a command in a guest. |
 | [`kiln cp`](#kiln-cp) | Copy files and directories between the host and a guest. |
 | [`kiln forward`](#kiln-forward) | Forward TCP ports of this host to servers in a guest. |
@@ -71,9 +72,9 @@ kiln run [OPTIONS] [IMAGE] [COMMAND]...
 | Option | Description |
 |---|---|
 | `-d`, `--detach` | Run the VM in the background and print its name. |
-| `-t`, `--terminal[=<WHEN>]` | Allocate a terminal in the guest. `auto` does so if standard input and output are a terminal. Without a value, the option means `always`. Default: `auto`. |
+| `-t`, `--terminal[=<WHEN>]` | Allocate a terminal in the guest. `auto` does so if the VM runs in the foreground, and standard input and output are a terminal. Without a value, the option means `always`. Default: `auto`. |
 | `--no-input` | Do not forward standard input to the program. |
-| `-i`, `--interactive` | Accepted for compatibility with Docker. Kiln forwards standard input by default. |
+| `-i`, `--interactive` | Keep the input of a background program open for `kiln attach`. In the foreground, Kiln always forwards standard input. |
 | `-f`, `--file <FILE>` | Spec file of the VM: JSON if the name ends in .json, otherwise TOML. Flags override its fields. |
 | `--name <NAME>` | Name of the VM. |
 | `--kernel <FILE>` | Kernel image: a vmlinux or a bzImage, or an Image on aarch64. |
@@ -143,6 +144,9 @@ kiln create [OPTIONS] [IMAGE] [COMMAND]...
 
 | Option | Description |
 |---|---|
+| `-t`, `--terminal[=<WHEN>]` | Allocate a terminal in the guest. `auto` does so if the VM runs in the foreground, and standard input and output are a terminal. Without a value, the option means `always`. Default: `auto`. |
+| `--no-input` | Do not forward standard input to the program. |
+| `-i`, `--interactive` | Keep the input of a background program open for `kiln attach`. In the foreground, Kiln always forwards standard input. |
 | `-f`, `--file <FILE>` | Spec file of the VM: JSON if the name ends in .json, otherwise TOML. Flags override its fields. |
 | `--name <NAME>` | Name of the VM. |
 | `--kernel <FILE>` | Kernel image: a vmlinux or a bzImage, or an Image on aarch64. |
@@ -512,6 +516,39 @@ kiln console web
 The console shows new output only. `kiln logs web` prints earlier output. Press Enter if the screen
 stays empty. Ctrl-] detaches from the console, and the VM keeps running.
 
+## kiln attach
+
+Attach this terminal to the program of a VM from a container image.
+
+```text
+kiln attach [OPTIONS] <VM>
+```
+
+| Argument | Description |
+|---|---|
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
+
+| Option | Description |
+|---|---|
+| `--no-input` | Do not forward standard input to the program. |
+
+```sh
+kiln run --detach --name web nginx && kiln attach web
+kiln run --detach -it --name shell alpine && kiln attach shell
+```
+
+The VM must be from a container image. The command prints the new output of its program, and `kiln
+logs` prints the earlier output. When the program ends, the exit code is that of the program, or 128
+plus the signal number if a signal terminated it. Exit code 125 means that Kiln itself failed.
+
+The program receives input if the VM was created with `--interactive` or `--terminal`. With a
+terminal, all keys go to the program except Ctrl-], which detaches. Press Enter if the screen stays
+empty. Without a terminal, Ctrl-C detaches. The program continues in both cases, and also after the
+end of the input. The exit code is then 0.
+
+One client can be attached at a time. A client that reads no output for 5 s is detached, so that it
+does not stop the program.
+
 ## kiln exec
 
 Run a command in a guest.
@@ -755,7 +792,7 @@ kiln snapshot [OPTIONS] <COMMAND>
 | [`kiln snapshot receive`](#kiln-snapshot-receive) | Store a snapshot stream as a directory. |
 | [`kiln snapshot record`](#kiln-snapshot-record) | Record the working set of a restored VM, to speed up later restores. |
 | [`kiln snapshot merge`](#kiln-snapshot-merge) | Merge a chain of incremental snapshots. |
-| [`kiln snapshot inspect`](#kiln-snapshot-inspect) | Print the metadata and the spec of a snapshot as JSON. |
+| [`kiln snapshot inspect`](#kiln-snapshot-inspect) | Print the metadata of a snapshot, its requirements for the CPU of a host, and its spec. |
 
 ```sh
 kiln snapshot create web web.snapshot
@@ -953,7 +990,7 @@ them, and no other snapshot depends on them.
 
 ### kiln snapshot inspect
 
-Print the metadata and the spec of a snapshot as JSON.
+Print the metadata of a snapshot, its requirements for the CPU of a host, and its spec.
 
 ```text
 kiln snapshot inspect [OPTIONS] <SNAPSHOT>
@@ -963,9 +1000,17 @@ kiln snapshot inspect [OPTIONS] <SNAPSHOT>
 |---|---|
 | `<SNAPSHOT>` | Directory of the snapshot, a file with a stream, or - for a stream on standard input. |
 
+| Option | Description |
+|---|---|
+| `-o`, `--output <OUTPUT>` | Output format. The table does not contain the spec. Default: `json`. |
+
 ```sh
 kiln snapshot inspect web.snapshot | jq .spec.disks
+kiln snapshot inspect web.snapshot --output table
 ```
+
+`cpu` describes the processor that a host needs to restore the snapshot, with the names of `kiln cpu
+profile`. `kiln cpu check` compares it with the processor of a host.
 
 ## kiln fork
 
@@ -1371,7 +1416,7 @@ kiln cpu [OPTIONS] <COMMAND>
 |---|---|
 | [`kiln cpu profile`](#kiln-cpu-profile) | Print the profile of this host: all features that its guests can have. |
 | [`kiln cpu common`](#kiln-cpu-common) | Print the common profile of several hosts. |
-| [`kiln cpu check`](#kiln-cpu-check) | Check whether this host supports a profile. |
+| [`kiln cpu check`](#kiln-cpu-check) | Check whether this host supports a profile, or can continue the VM in a snapshot. |
 
 ```sh
 kiln cpu common one.json two.json >fleet.json
@@ -1422,20 +1467,27 @@ model.
 
 ### kiln cpu check
 
-Check whether this host supports a profile.
+Check whether this host supports a profile, or can continue the VM in a snapshot.
 
 ```text
-kiln cpu check [OPTIONS] <FILE|LEVEL>
+kiln cpu check [OPTIONS] <FILE|LEVEL|SNAPSHOT>
 ```
 
 | Argument | Description |
 |---|---|
-| `<FILE\|LEVEL>` | Profile file, or a level of x86-64: x86-64-v2, x86-64-v3 or x86-64-v4. |
+| `<FILE\|LEVEL\|SNAPSHOT>` | Profile file, a level of x86-64 (x86-64-v2, x86-64-v3 or x86-64-v4), or a snapshot: its directory, a file with a stream, or - for a stream on standard input. |
 
 ```sh
 kiln cpu check fleet.json
 kiln cpu check x86-64-v3
+kiln cpu check web.snapshot
+ssh other kiln snapshot create web - | kiln cpu check -
 ```
+
+For a snapshot, the command compares the processor of this host with the one that the guest knows,
+exactly as a restore does. The error lists the missing features. The command does not check the
+memory, the disks and the other resources of the VM. `kiln snapshot inspect` prints all features
+that a snapshot requires.
 
 ## kiln serve
 
