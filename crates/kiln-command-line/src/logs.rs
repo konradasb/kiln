@@ -2,10 +2,12 @@
 
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::Duration;
 
 use clap::Args;
+use kiln_api::Change;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{SerialOutput, descriptor_in};
 
@@ -14,9 +16,14 @@ use crate::background::BackgroundVm;
 use crate::diagnostics::tell;
 use crate::failure::Failure;
 use crate::log_file::LogFile;
+use crate::session_threads::start_thread;
 
-/// The interval between checks for new output.
+/// The interval between checks for new output. A check is one system call on the log file, and
+/// sends no request to the process of the VM.
 const INTERVAL: Duration = Duration::from_millis(100);
+
+/// The wait before the next attempt to follow the events of a VM that still runs.
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The arguments of `kiln logs`.
 #[derive(Debug, Args)]
@@ -55,9 +62,9 @@ impl Logs {
                 return Err(not_readable(&vm, &error, detail).into());
             }
         };
+        let stop = self.follow.then(|| notice_stop(vm)).transpose()?;
+        let mut is_last = stop.is_none();
         loop {
-            // This check precedes the read, so that the last output before the stop is included.
-            let is_last = !self.follow || vm.has_stopped();
             let gone = file.print_more(output)?;
             output.flush()?;
             if gone > 0 {
@@ -68,7 +75,8 @@ impl Logs {
             if is_last {
                 return Ok(());
             }
-            thread::sleep(INTERVAL);
+            // The next read follows the stop, so it includes the last output.
+            is_last = stop.as_ref().is_none_or(has_stopped_after_wait);
         }
     }
 
@@ -91,6 +99,37 @@ impl Logs {
             SerialOutput::Fifo | SerialOutput::None => None,
         })
     }
+}
+
+/// Returns a channel that is closed as soon as the VM has stopped.
+fn notice_stop(vm: BackgroundVm) -> Result<Receiver<()>, Failure> {
+    let (running, stop) = channel();
+    start_thread("events", move || {
+        wait_for_stop(&vm);
+        drop(running);
+    })?;
+    Ok(stop)
+}
+
+/// Waits until the VM has stopped, or no longer exists.
+///
+/// The events end without a stop if the process of the VM was killed. The state of the VM is then
+/// `stopped`. If the VM still runs, only the connection was lost.
+fn wait_for_stop(vm: &BackgroundVm) {
+    while !vm.has_stopped() {
+        if let Ok(events) = vm.client().events() {
+            let mut changes = events.map_while(Result::ok).map(|event| event.change);
+            if changes.any(|change| matches!(change, Change::Stopped { .. })) {
+                return;
+            }
+        }
+        thread::sleep(RECONNECT_INTERVAL);
+    }
+}
+
+/// Waits for the next check of the log. Returns early if the VM stops, and then returns true.
+fn has_stopped_after_wait(stop: &Receiver<()>) -> bool {
+    stop.recv_timeout(INTERVAL) == Err(RecvTimeoutError::Disconnected)
 }
 
 /// Returns the error for a console log that was passed as a file descriptor.

@@ -119,6 +119,8 @@ the release page on GitHub shows this text.
   SDK can: `Client.Debugger` in Go and `Client.debugger` in the others return a connection with the
   remote protocol of GDB. See
   [debugging](https://github.com/konradasb/kiln/blob/main/docs/debugging.md#api).
+- `kiln logs --follow` learns of the end of a VM from its events, and no longer requests the state of
+  the VM ten times a second.
 
 ## Fixes
 

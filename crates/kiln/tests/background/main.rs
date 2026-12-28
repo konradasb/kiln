@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -227,6 +227,31 @@ fn followed_logs_end_with_the_vm() {
     assert_eq!(user.inspect("web")["stop"]["reason"], "rebooted");
     assert_eq!(user.kiln(&["logs", "--kiln", "web"]), "");
     assert!(user.kiln(&["ps"]).contains("stopped (rebooted)"));
+    user.kiln(&["rm", "web"]);
+    user.expect_no_vms();
+}
+
+/// The events of a killed process end without a stop.
+#[test]
+#[ignore = "needs a lab host"]
+fn followed_logs_end_with_a_killed_process() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    let mut command = user.command(&["logs", "--follow", "web"]);
+    let mut followed = command.stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = BufReader::new(followed.stdout.take().unwrap());
+    let mut line = Vec::new();
+    while !line.starts_with(b"COUNT 3") {
+        line.clear();
+        assert_ne!(output.read_until(b'\n', &mut line).unwrap(), 0);
+    }
+    kill(&user.inspect("web")["process"]["id"]);
+    let mut rest = Vec::new();
+    output.read_to_end(&mut rest).unwrap();
+    assert!(followed.wait().unwrap().success());
+    // The complete output is printed.
+    let printed = [line, rest].concat();
+    assert!(user.kiln(&["logs", "web"]).as_bytes().ends_with(&printed));
     user.kiln(&["rm", "web"]);
     user.expect_no_vms();
 }
