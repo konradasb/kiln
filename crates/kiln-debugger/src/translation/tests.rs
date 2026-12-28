@@ -111,13 +111,18 @@ fn arm_kernels_with_small_pages() {
         (0x5000_2000, 0x0060_0000_4020_0711),
         (0x5000_2000 + 8, 0x5000_3003),
         (0x5000_3000 + 3 * 8, 0x0060_0000_4567_8713),
+        // An entry that the guest has cleared, and one with a reserved type.
+        (0x5000_3000 + 4 * 8, 0x0060_0000_4567_8712),
+        (0x5000_3000 + 5 * 8, 0x0060_0000_4567_8711),
         (0x4000_0000, 0x4000_1003),
         (0x4000_1000, 0x0060_0000_8000_0711),
     ]);
     let walk = |address| walk(&registers, &tables, address);
     assert_eq!(walk(0xffff_8000_8001_0000), Some((0x4021_0000, 0x1f_0000)));
     assert_eq!(walk(0xffff_8000_8020_3008), Some((0x4567_8008, 0xff8)));
-    assert_eq!(walk(0xffff_8000_8020_4000), None);
+    for address in [0x8020_4000, 0x8020_5000, 0x8020_6000] {
+        assert_eq!(walk(0xffff_8000_0000_0000 | address), None);
+    }
     // The user half, also with a tag.
     assert_eq!(walk(0x1000), Some((0x8000_1000, 0x3fff_f000)));
     assert_eq!(
@@ -161,6 +166,8 @@ fn a_disabled_half_maps_nothing() {
     let tables = Tables::from([(0x4000_0000, 0x0000_0711)]);
     assert_eq!(walk(&arm(16 | 1 << 7), &tables, 0), None);
     assert_eq!(walk(&arm(0), &tables, 0), None);
+    // The address has no more bits than the offset in a page.
+    assert_eq!(walk(&arm(52), &tables, 0), None);
 }
 
 proptest! {

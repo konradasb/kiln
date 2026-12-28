@@ -386,6 +386,8 @@ mod tests {
                 },
             ),
             (b"qRcmd,68656c70", Command::Monitor("help".into())),
+            (b"vCont?", Command::Motions),
+            (b"T-1", Command::CheckThread(Thread::All)),
             (b"vKill;1", Command::KillWithReply),
             (b"vMustReplyEmpty", Command::Unknown),
             (b"", Command::Unknown),

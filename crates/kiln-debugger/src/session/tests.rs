@@ -5,7 +5,9 @@ use crate::hexadecimal::{decode, encode};
 use crate::{Access, HardwareBreakpoint};
 use simulated_guest::{KERNEL, SimulatedGuest};
 
+mod commands;
 mod simulated_guest;
+mod traps;
 
 /// A debugger with its session and its guest.
 struct Debugger {

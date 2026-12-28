@@ -90,11 +90,15 @@ mod tests {
     use crate::Architecture;
 
     fn entered(state: u64, syndrome: u32) -> Registers {
+        entered_with(KEEPS_PRIVILEGED_ACCESS, state, syndrome)
+    }
+
+    fn entered_with(control: u64, state: u64, syndrome: u32) -> Registers {
         let read = |name| {
             let value: u64 = match name {
                 "pc" => 0xffff_8000_8001_0000,
                 "VBAR_EL1" => 0xffff_8000_8000_0800,
-                "SCTLR_EL1" => 1 << 23,
+                "SCTLR_EL1" => control,
                 "cpsr" => state,
                 _ => 0,
             };
@@ -121,6 +125,14 @@ mod tests {
         assert_eq!(entered(0, 0xf200_0000).program_counter() & 0x7ff, 0x400);
         assert_eq!(entered(0x10, 0xf200_0000).program_counter() & 0x7ff, 0x600);
         assert_eq!(entered(4, 0xf200_0000).program_counter() & 0x7ff, 0);
+    }
+
+    #[test]
+    fn the_kernel_chooses_a_part_of_the_new_state() {
+        let state = |control| entered_with(control, 0x5, 0xf200_0000).value("cpsr");
+        assert_eq!(state(KEEPS_PRIVILEGED_ACCESS), 0x3c5);
+        assert_eq!(state(0), 0x40_03c5);
+        assert_eq!(state(DEFAULT_STORE_BYPASS), 0x40_13c5);
     }
 
     #[test]
