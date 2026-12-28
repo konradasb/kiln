@@ -337,6 +337,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 
 `kiln-bench`, `kiln-lab-files`, `kiln-test-guest` and `xtask` are tools and are not shipped. Neither
 is `fuzz/`, which has a target for everything that a guest or a client can reach (decision 0025).
+The modules `proofs` contain proofs with Kani (decision 0223), and are not compiled otherwise.
 
 Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`, `kiln-block` (disk
 I/O), `kiln-tap` and `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors),

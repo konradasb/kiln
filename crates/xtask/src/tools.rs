@@ -67,7 +67,7 @@ enum Finding {
 
 /// Docker is necessary for all checks only where the Go tests for Linux need a container.
 const DOCKER_PURPOSE: Purpose = if cfg!(target_os = "linux") {
-    Purpose::Other("the test guest and releases")
+    Purpose::Other("the test guest, proofs and releases")
 } else {
     Purpose::Check
 };

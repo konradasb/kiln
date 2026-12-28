@@ -45,7 +45,7 @@ cargo xtask doctor
 | [uv](https://docs.astral.sh/uv/) | [`sdk/python`](sdk/python) and the lint of the workflows |
 | Node.js 22.13 | [`sdk/typescript`](sdk/typescript), and the website in [`site`](site) |
 | cargo-zigbuild and zig | compile the fuzz targets on macOS, and the files of a release |
-| Docker | builds the guest; on macOS, also runs the Go tests for Linux |
+| Docker | builds the guest and runs the proofs; on macOS, also runs the Go tests for Linux |
 
 If `llvm-ar` is missing on Linux, GNU `ar` works too:
 
@@ -64,6 +64,10 @@ cargo xtask check -- go    # only the checks with `go` in their name
 `cargo xtask check` runs every check of the *Check* workflow except fuzzing: formats, lints for both
 architectures, unit tests, concurrency models, documentation and dependencies. On Linux, `cargo
 xtask fuzz --on local --seconds 10` fuzzes each target briefly.
+
+`cargo xtask prove` proves with [Kani](https://model-checking.github.io/kani/) that addresses and
+offsets from a guest stay in bounds. It runs in a container. Run it after a change of code that has
+a module `proofs`, for example `cargo xtask prove queue::proofs`.
 
 ## Tests with KVM
 

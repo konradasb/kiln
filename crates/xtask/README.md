@@ -32,6 +32,7 @@ program, so developers need no additional tool.
 | `cargo xtask readme` | the generated parts of the main README and of the benchmark documentation |
 | `cargo xtask test` | all tests, including those that need KVM |
 | `cargo xtask fuzz` | the fuzz targets |
+| `cargo xtask prove` | the [proofs with Kani](../../docs/decisions/0223-proofs-with-kani.md), in a container |
 | `cargo xtask guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
 | `cargo xtask distributions` | [Linux distributions with their own kernel](../../docs/guest-distributions.md): boot, and the features that depend on the guest |
 | `cargo xtask bench` | benchmarks, and the comparison with the published results |

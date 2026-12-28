@@ -22,6 +22,7 @@ mod kvm_tests;
 mod node_package;
 mod pinned_download;
 mod process;
+mod prove;
 mod readme;
 mod regressions;
 mod release_files;
@@ -111,6 +112,8 @@ enum Task {
         #[command(flatten)]
         options: fuzz::Options,
     },
+    /// Prove with Kani that addresses and offsets from guests stay in bounds. Requires Docker.
+    Prove(prove::Options),
     /// Boot common Linux distributions with their own kernel, and test Kiln's features with them.
     Distributions {
         /// The environment.
@@ -225,6 +228,7 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::CommandReference => command_reference::write()?,
         Task::Test { on, arguments } => kvm_tests::run(on.environment(), arguments)?,
         Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
+        Task::Prove(options) => prove::run(&options)?,
         Task::Distributions { on, options } => distributions::run(on.environment(), &options)?,
         Task::Guides { on } => guides::follow(on.environment())?,
         Task::Bench { on, arguments } => bench::run(on.environment(), arguments)?,

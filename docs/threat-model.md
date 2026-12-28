@@ -61,6 +61,8 @@ Each layer assumes that the previous one has failed.
    code is confined to a few small modules, with a justification at each use. Guest input is copied
    once and validated before use, and arithmetic on it is checked. Everything that a guest can reach
    is [fuzzed](decisions/0025-fuzzing.md), as is every external file and message.
+   [Proofs](decisions/0223-proofs-with-kani.md) cover the bounds checks of guest memory, virtqueues,
+   PCI registers and disk sectors.
 2. **The attack surface is small.** The machine has virtio devices, a serial port, a clock, a power
    button and, on x86-64, only as much of a keyboard controller as a restart requires. There is no
    VGA and no USB. A VM with [firmware](firmware.md) also has the PCI configuration ports and a

@@ -140,6 +140,8 @@ Names follow the [Rust API Guidelines](https://rust-lang.github.io/api-guideline
 - Property tests (`proptest`) for parsers and state machines.
 - `cargo-fuzz` targets for every guest-facing device path and every API or
   snapshot parser.
+- Proofs with Kani for the arithmetic on addresses and offsets from the guest, in modules named
+  `proofs`. Each has a `kani::cover!`, and names the code that guarantees each assumption.
 - `loom` or similar where lock-free code exists.
 - Miri for the `unsafe` modules that can run under it.
 

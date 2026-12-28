@@ -38,6 +38,7 @@ Read these before you change code:
 | `cargo xtask command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
 | `cargo xtask test -- FILTER` | tests that boot guests; needs KVM | minutes |
 | `cargo xtask fuzz TARGET --seconds 20` | one fuzz target | 1 minute |
+| `cargo xtask prove NAME` | the proofs with `NAME` in their name; needs Docker | 1 minute |
 
 Run `cargo fmt` and `cargo xtask check` before you report a change as finished. A test that needs
 KVM has the attribute `#[ignore]`: say so if you could not run it.
