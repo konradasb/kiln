@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kiln_units::ByteSize;
 
-use super::GuestMemory;
+use super::{AttachedFile, GuestMemory};
 use crate::MemoryError;
 
 /// The location of the content of guest memory.
@@ -93,7 +93,7 @@ impl GuestMemory {
         for region in &self.shared.regions {
             region.mapping.forget_lost_pages();
         }
-        self.shared.sizes.forget_ram();
+        self.shared.sizes.forget();
         *self.loss() = None;
         let content = &self.shared.content;
         content.is_withheld.store(false, Ordering::Release);
@@ -114,8 +114,8 @@ impl GuestMemory {
     ///
     /// Fails if content was lost.
     pub fn check_content(&self) -> Result<(), MemoryError> {
-        let mut files = self.files().iter();
-        if files.any(|file| file.mapping().has_lost_pages()) {
+        let is_lost = |file: &AttachedFile| file.mapping().has_lost_pages();
+        if self.files().with(|files| files.iter().any(is_lost)) {
             return Err(MemoryError::Lost {
                 cause: Arc::new(MemoryError::AttachedFileLost),
             });
@@ -139,12 +139,18 @@ impl GuestMemory {
         for region in &self.shared.regions {
             region.mapping.signal_losses_to(signal.as_fd());
         }
-        for file in self.files() {
-            file.mapping().signal_losses_to(signal.as_fd());
+        for file in self.attached_files() {
+            file.signal_loss_to(&signal);
         }
         let kept = self.shared.content.signal.lock();
         // Every update is a single assignment, so the value is valid even after a panic.
         *kept.unwrap_or_else(PoisonError::into_inner) = Some(signal);
+    }
+
+    /// Returns the event that [`Self::signal_losses_to`] has set.
+    pub(super) fn loss_signal(&self) -> Option<Arc<OwnedFd>> {
+        let signal = self.shared.content.signal.lock();
+        signal.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Must be called when the kernel failed to access guest memory for the guest or a device.
@@ -154,7 +160,7 @@ impl GuestMemory {
         let mut regions = self.shared.regions.iter();
         let cause = if self.is_withheld() && regions.any(|region| region.mapping.is_watched()) {
             MemoryError::FileLost
-        } else if self.files().is_empty() {
+        } else if self.files().with(<[_]>::is_empty) {
             return None;
         } else {
             MemoryError::AttachedFileLost

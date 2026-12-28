@@ -18,6 +18,7 @@ use proptest::prelude::*;
 
 use super::*;
 
+mod attached_files;
 mod clearing;
 mod direct_io;
 mod failed_writes;

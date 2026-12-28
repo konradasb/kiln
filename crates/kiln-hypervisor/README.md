@@ -156,8 +156,10 @@ synchronised.
 writes by the guest. [`kiln-memory`](../kiln-memory) records the writes by Kiln itself.
 
 **Files as memory.** `Vm::add_attached_files` gives the guest direct access to files that are mapped
-into the VM process. Writes to them are not recorded, because a snapshot does not contain the files.
-KVM forwards a write to a read-only file to a device, which ignores it.
+into the VM process. `Vm::remove_attached_file` ends this access while the guest runs. The VM owns a
+reference to each mapping, so a file stays mapped for as long as a vCPU can access it. Writes to the
+files are not recorded, because a snapshot does not contain the files. KVM forwards a write to a
+read-only file to a device, which ignores it.
 
 **Undecoded accesses (aarch64).** KVM can forward an access to a device only if the instruction
 loads or stores one general-purpose register. Other instructions, such as `stp`, SIMD and atomic

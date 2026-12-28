@@ -153,6 +153,13 @@ impl MemoryTable {
         }
         Ok(table)
     }
+
+    /// Returns the regions.
+    #[cfg(any(test, feature = "simulation"))]
+    pub(crate) fn regions(&self) -> impl Iterator<Item = &MemoryRegion> {
+        let count = usize::try_from(self.count).unwrap_or(usize::MAX);
+        self.regions.iter().take(count)
+    }
 }
 
 /// Converts an address or a size.
@@ -184,7 +191,7 @@ pub(crate) fn set_features(file: &File, features: u64) -> io::Result<()> {
 pub(crate) fn set_memory(file: &File, table: &MemoryTable) -> io::Result<()> {
     // SAFETY: The kernel reads the header and `count` regions, all of which are in the table. The
     // kernel accesses the regions like a system call of this process. `VhostNet` keeps them mapped
-    // until the file is closed.
+    // until the driver has other memory or the file is closed.
     check(unsafe { ioctl_with_ref(file, SET_MEMORY, table) })
 }
 

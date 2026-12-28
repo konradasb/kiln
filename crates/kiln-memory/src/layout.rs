@@ -1,5 +1,7 @@
 //! Layout of the RAM in the guest address space.
 
+use std::iter;
+
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::{GuestMemory, PluggableRange};
@@ -48,7 +50,7 @@ pub fn x86_64_layout(size: ByteSize) -> Vec<RamRange> {
             start: X86_64_HIGH_START,
             size,
         });
-    std::iter::once(low).chain(high).collect()
+    iter::once(low).chain(high).collect()
 }
 
 /// Returns the layout of `size` of RAM on aarch64: a single range above the devices.
@@ -93,9 +95,48 @@ pub fn pluggable_range(
 /// can use them for the file, and the file shares no memory section of Linux (128 MiB) with RAM.
 const ATTACHED_FILE_ALIGNMENT: u64 = 1 << 30;
 
+/// Returns the first range for an attached file of this size behind `ram`, which is the last range
+/// of RAM, without an overlap with the `used` ranges of other files. Returns `None` if the address
+/// space is exhausted.
+pub(crate) fn free_range(ram: RamRange, used: &[RamRange], size: ByteSize) -> Option<RamRange> {
+    let ranges = iter::once(&ram).chain(used);
+    let ranges = ranges.filter_map(|previous| range_after(*previous, size));
+    let free = ranges.filter(|range| used.iter().all(|other| are_apart(*range, *other)));
+    free.min_by_key(|range| range.start)
+}
+
+/// Returns the range for an attached file of this size at a requested address, or `None` if
+/// [`free_range`] could never return this address, or if the range overlaps another file.
+pub(crate) fn range_at(
+    ram: RamRange,
+    used: &[RamRange],
+    start: GuestAddress,
+    size: ByteSize,
+) -> Option<RamRange> {
+    let first = range_after(ram, size)?;
+    let range = RamRange {
+        start,
+        size: first.size,
+    };
+    let is_valid = start >= first.start
+        && start.as_u64().is_multiple_of(ATTACHED_FILE_ALIGNMENT)
+        && start.checked_add(range.size).is_some()
+        && used.iter().all(|other| are_apart(range, *other));
+    is_valid.then_some(range)
+}
+
+/// Returns whether there is a gap between two ranges, as between all ranges of guest memory.
+fn are_apart(one: RamRange, other: RamRange) -> bool {
+    let is_before = |first: RamRange, second: RamRange| {
+        let end = first.start.checked_add(first.size);
+        end.is_some_and(|end| end < second.start)
+    };
+    is_before(one, other) || is_before(other, one)
+}
+
 /// Returns the range for an attached file of this size behind another range. Returns `None` if the
 /// address space is exhausted.
-pub(crate) fn range_after(previous: RamRange, size: ByteSize) -> Option<RamRange> {
+fn range_after(previous: RamRange, size: ByteSize) -> Option<RamRange> {
     let end = previous.start.checked_add(previous.size)?;
     // No range of the guest is below this address, which is behind all devices.
     let end = end.max(X86_64_HIGH_START).as_u64();
@@ -171,5 +212,27 @@ mod tests {
             assert_eq!(more.range.size, ByteSize::from_gib(2));
             assert_eq!(more.range.start, GuestAddress::new(start << 30), "{more:?}");
         }
+    }
+
+    #[test]
+    fn a_file_uses_the_first_gap_that_is_large_enough() {
+        let gib = |start: u64| GuestAddress::new(start << 30);
+        let range = |start, size| RamRange {
+            start: gib(start),
+            size: ByteSize::from_gib(size),
+        };
+        let ram = range(4, 2);
+        // The gap from 7 GiB to 9 GiB is free. A file never touches the next range.
+        let used = [range(9, 1), range(12, 3)];
+        for (size, start) in [(1, 7), (2, 16), (5, 16)] {
+            let free = free_range(ram, &used, ByteSize::from_gib(size));
+            assert_eq!(free, Some(range(start, size)), "{size} GiB");
+        }
+        let small = ByteSize::from_bytes(1);
+        let first = free_range(ram, &[], small).unwrap();
+        assert_eq!((first.start, first.size), (gib(7), ByteSize::from_mib(2)));
+        assert_eq!(range_at(ram, &used, gib(7), small), Some(first));
+        assert_eq!(range_at(ram, &used, gib(8), ByteSize::from_gib(1)), None);
+        assert_eq!(free_range(ram, &[], ByteSize::from_bytes(u64::MAX)), None);
     }
 }

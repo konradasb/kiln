@@ -30,7 +30,7 @@ impl GuestMemory {
         ManuallyDrop::new(Self {
             shared: Arc::new(Shared {
                 regions: Vec::from(regions),
-                files: OnceLock::new(),
+                files: AttachedFiles::default(),
                 file: None,
                 present: OnceLock::new(),
                 content: Content::default(),

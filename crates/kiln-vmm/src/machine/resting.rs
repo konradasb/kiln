@@ -193,7 +193,7 @@ impl RestingMachine {
         let panic_target = files.panic_target.take().map(Arc::new);
         let mut empty = files.groundwork.take_vm()?;
         empty.add_memory(&memory)?;
-        empty.vm.add_attached_files(&memory)?;
+        empty.vm.add_attached_files(&memory.attached_files())?;
         let mut board = Board::new(empty, memory, &sender, &board_state)?;
         board.complete_vm()?;
         // The vCPU threads set the states in parallel with the creation of the devices.

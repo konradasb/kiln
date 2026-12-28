@@ -22,15 +22,22 @@ pub(crate) enum Driver {
 }
 
 impl Driver {
-    /// Sets the features that the guest accepted, and the memory of the guest.
-    pub(crate) fn describe_guest(&self, features: u64, memory: &MemoryTable) -> io::Result<()> {
+    /// Sets the features that the guest accepted.
+    pub(crate) fn set_features(&self, features: u64) -> io::Result<()> {
         match self {
-            Self::Kernel(file) => {
-                requests::set_features(file, features)?;
-                requests::set_memory(file, memory)
-            }
+            Self::Kernel(file) => requests::set_features(file, features),
             #[cfg(any(test, feature = "simulation"))]
             Self::Simulated(_) => Ok(()),
+        }
+    }
+
+    /// Sets the memory of the guest. The driver does not access the previous memory after this
+    /// call, even if it serves queues.
+    pub(crate) fn set_memory(&self, memory: &MemoryTable) -> io::Result<()> {
+        match self {
+            Self::Kernel(file) => requests::set_memory(file, memory),
+            #[cfg(any(test, feature = "simulation"))]
+            Self::Simulated(driver) => driver.set_memory(memory),
         }
     }
 

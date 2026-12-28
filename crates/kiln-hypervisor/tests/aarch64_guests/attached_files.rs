@@ -75,9 +75,10 @@ fn guest_with_file(access: FileAccess, code: &[&[u32]]) -> Guest {
         file: &file,
         size,
         access,
+        start: None,
     };
-    guest.memory.attach_files(&[attached]).unwrap();
-    guest.vm.add_attached_files(&guest.memory).unwrap();
+    let files = guest.memory.attach_files(&[attached]).unwrap();
+    guest.vm.add_attached_files(&files).unwrap();
     guest
 }
 
@@ -86,6 +87,22 @@ fn guest_with_file(access: FileAccess, code: &[&[u32]]) -> Guest {
 fn a_guest_accesses_a_file_through_memory() {
     let mut guest = guest_with_file(FileAccess::ReadWrite, WRITE_ONCE);
     assert_eq!(guest.run(), [write(DEVICE, 77)]);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn accesses_to_a_removed_file_are_forwarded() {
+    let mut guest = guest_with_file(FileAccess::ReadWrite, WRITE_ONCE);
+    let file = guest.memory.attached_files().remove(0);
+    guest.vm.remove_attached_file(&file).unwrap();
+    // The device returns 0x5a for each byte.
+    let value = u64::from_le_bytes([0x5a; 8]);
+    let expected = [
+        Access::Read(FILE, 8),
+        write(DEVICE, value),
+        write(FILE + 16, value),
+    ];
+    assert_eq!(guest.run(), expected);
 }
 
 #[test]

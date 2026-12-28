@@ -20,10 +20,10 @@ mod simulation;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use driver::Driver;
-use kiln_memory::GuestMemory;
+use kiln_memory::{AttachedFile, GuestMemory, MemoryError};
 use kiln_virtio::{Queue, features};
 use requests::{MemoryRegion, MemoryTable, RingState};
 use rustix::fs::{Dev, FileType, fstat, makedev};
@@ -189,7 +189,7 @@ impl VhostFile {
         }
         Ok(VhostNet {
             driver: Driver::Kernel(file),
-            memory: Mutex::new(None),
+            memory: Mutex::default(),
         })
     }
 }
@@ -213,7 +213,21 @@ pub struct VhostNet {
     driver: Driver,
     /// The memory that the driver accesses. It must outlive the file, so it is declared after it:
     /// the kernel thread ends when the file is closed.
-    memory: Mutex<Option<GuestMemory>>,
+    memory: Mutex<Option<ServedMemory>>,
+}
+
+/// The memory of the last [`VhostNet::start`] or [`VhostNet::update_memory`]. The driver accesses
+/// it by its addresses in this process, so it must stay mapped.
+#[derive(Debug)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the files only keep their mappings alive")
+)]
+struct ServedMemory {
+    /// The RAM.
+    memory: GuestMemory,
+    /// The files that were attached to it.
+    files: Vec<AttachedFile>,
 }
 
 impl VhostNet {
@@ -236,7 +250,7 @@ impl VhostNet {
         Ok(Self {
             // This device does not know the requests.
             driver: Driver::Kernel(File::open("/dev/null")?),
-            memory: Mutex::new(None),
+            memory: Mutex::default(),
         })
     }
 
@@ -247,7 +261,7 @@ impl VhostNet {
     pub fn failing_after_one_chain() -> Self {
         Self {
             driver: Driver::Simulated(SimulatedDriver::default()),
-            memory: Mutex::new(None),
+            memory: Mutex::default(),
         }
     }
 
@@ -268,15 +282,44 @@ impl VhostNet {
         tap: BorrowedFd<'_>,
         errors: &EventFd,
     ) -> Result<(), StartError> {
-        let memory = receive.queue.memory();
-        let table = table_of(memory)?;
-        self.driver
-            .describe_guest(features & FEATURES_OF_QUEUES, &table)?;
-        // A single assignment leaves the value valid even after a panic.
-        *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some(memory.clone());
+        self.driver.set_features(features & FEATURES_OF_QUEUES)?;
+        self.pass_memory(&mut self.memory(), receive.queue.memory().clone())?;
         self.driver.describe_queue(RECEIVE, receive, errors)?;
         self.driver.describe_queue(TRANSMIT, transmit, errors)?;
         self.serve(receive.notifications, transmit.notifications, tap)
+    }
+
+    /// Tells the driver which files are attached to the guest memory now. After this call, the
+    /// driver does not access a file that was detached before. It can serve the queues in the
+    /// meantime. A driver that has never served the guest needs no update.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the guest memory has too many regions, or if the kernel refuses the request. The
+    /// driver then still uses the previous files, which stay mapped.
+    pub fn update_memory(&self) -> io::Result<()> {
+        let mut served = self.memory();
+        let memory = served.as_ref().map(|served| served.memory.clone());
+        memory.map_or(Ok(()), |memory| self.pass_memory(&mut served, memory))
+    }
+
+    /// Passes the guest memory with its current files to the driver. `served` stays locked during
+    /// the call. A concurrent start would otherwise pass an earlier list of files after this one.
+    fn pass_memory(
+        &self,
+        served: &mut Option<ServedMemory>,
+        memory: GuestMemory,
+    ) -> io::Result<()> {
+        let files = memory.attached_files();
+        self.driver.set_memory(&*table_of(&memory, &files)?)?;
+        *served = Some(ServedMemory { memory, files });
+        Ok(())
+    }
+
+    /// Locks the memory that the driver accesses.
+    fn memory(&self) -> MutexGuard<'_, Option<ServedMemory>> {
+        // Every update is a single assignment, so the value is valid even after a panic.
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Attaches both queues to a queue of a tap device, and notifies the driver.
@@ -346,23 +389,33 @@ impl VhostNet {
 }
 
 /// Returns the guest memory in the format of the driver. A program of the guest can send data from
-/// an attached file without a copy, so these files are included.
+/// an attached file without a copy, so the files are included.
 ///
-/// Fails if the memory has more regions than a table can contain.
-fn table_of(memory: &GuestMemory) -> io::Result<Box<MemoryTable>> {
-    let regions = memory
-        .regions_with_files()
-        .map(|(range, host)| MemoryRegion {
+/// Fails if there are more regions than a table can contain.
+fn table_of(memory: &GuestMemory, files: &[AttachedFile]) -> io::Result<Box<MemoryTable>> {
+    let ram = memory.regions().map(Ok);
+    let files = files
+        .iter()
+        .map(|file| Ok((file.range(), file.host_range()?)));
+    let regions = ram.chain(files).map(|region| {
+        let (range, host) = region.map_err(|error: MemoryError| io::Error::other(error))?;
+        Ok(MemoryRegion {
             guest_address: range.start.as_u64(),
             size: range.size.as_u64(),
             host_address: requests::to_u64(host.as_ptr().expose_provenance()),
             padding: 0,
-        });
-    MemoryTable::new(regions)
+        })
+    });
+    let regions: Vec<_> = regions.collect::<io::Result<_>>()?;
+    MemoryTable::new(regions.into_iter())
 }
 
 #[cfg(test)]
 mod tests {
+    use kiln_memory::{Backing, FileAccess, FileToAttach, RamRange};
+    use kiln_units::{ByteSize, GuestAddress};
+    use rustix::fs::{MemfdFlags, memfd_create};
+
     use super::*;
 
     #[test]
@@ -406,5 +459,46 @@ mod tests {
         let error = refusing.error_after(&[RECEIVE], cause);
         assert!(matches!(error, StartError::NotReturned { .. }), "{error}");
         assert!(error.to_string().starts_with("the first error"), "{error}");
+    }
+
+    #[test]
+    fn the_driver_learns_of_a_change_of_the_attached_files() {
+        const RAM: u64 = 0;
+        const FILE: u64 = 5 << 30;
+        let ram = RamRange {
+            start: GuestAddress::new(RAM),
+            size: ByteSize::from_mib(1),
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        let image = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
+        image.set_len(2 << 20).unwrap();
+        let image = FileToAttach {
+            file: &image,
+            size: ByteSize::from_mib(2),
+            access: FileAccess::ReadWrite,
+            start: None,
+        };
+        let vhost = VhostNet::failing_after_one_chain();
+        let Driver::Simulated(driver) = &vhost.driver else {
+            unreachable!("the driver is a simulation");
+        };
+        // The guest has not started its driver yet.
+        vhost.update_memory().unwrap();
+        assert_eq!(driver.regions(), []);
+
+        vhost
+            .pass_memory(&mut vhost.memory(), memory.clone())
+            .unwrap();
+        assert_eq!(driver.regions(), [RAM]);
+        let attached = memory.attach_files(&[image]).unwrap();
+        vhost.update_memory().unwrap();
+        assert_eq!(driver.regions(), [RAM, FILE]);
+        memory.detach_file(&attached[0]);
+        // The driver still uses the file, so the connection keeps it.
+        let kept = |vhost: &VhostNet| vhost.memory().as_ref().unwrap().files.len();
+        assert_eq!(kept(&vhost), 1);
+        vhost.update_memory().unwrap();
+        assert_eq!(driver.regions(), [RAM]);
+        assert_eq!(kept(&vhost), 0);
     }
 }

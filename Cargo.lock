@@ -1618,6 +1618,7 @@ name = "kiln-vhost"
 version = "1.0.1"
 dependencies = [
  "kiln-memory",
+ "kiln-units",
  "kiln-virtio",
  "libc",
  "rustix",

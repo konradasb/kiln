@@ -52,7 +52,7 @@ impl AddressLimit {
     /// Fails if it cannot.
     pub(super) fn check(self, memory: &GuestMemory) -> Result<(), MachineError> {
         let pluggable = memory.pluggable().map(|pluggable| pluggable.range);
-        let files = memory.attached_files().map(|(range, _)| range);
+        let files = memory.attached_files().into_iter().map(|file| file.range());
         let ranges = memory.boot_ranges().chain(pluggable).chain(files);
         let mut ends = ranges.map(|range| range.start.as_u64().checked_add(range.size.as_u64()));
         if ends.all(|end| end.is_some_and(|end| self.contains_all_below(end))) {

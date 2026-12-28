@@ -199,7 +199,7 @@ impl PlannedMachine {
         };
         let new = BoardState::of_new(&spec, large_bars);
         memory.signal_losses_to(sender.signal());
-        empty.vm.add_attached_files(&memory)?;
+        empty.vm.add_attached_files(&memory.attached_files())?;
         files.devices.disks.iter().for_each(warn_about_format);
         let kvm = Arc::clone(&files.groundwork.kvm);
         let panic_target = files.panic_target.take().map(Arc::new);

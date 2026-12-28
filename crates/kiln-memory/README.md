@@ -107,10 +107,15 @@ kernel for the page table of the process. This takes 20 µs for a guest with 512
 memory would take 45 ms.
 
 **Attached files.** A guest can access a file as memory (virtio-pmem). `GuestMemory::attach_files`
-maps the files behind RAM and the hotplug range, at the next multiple of 1 GiB. An attached file is
-not RAM: it is not in a snapshot, and Kiln never frees its pages. Devices can still read and write
-it, because a program of the guest can use a mapped file as the buffer of a disk request. The
-virtqueues themselves must be in RAM.
+maps the files behind RAM and the hotplug range, each at the first free multiple of 1 GiB. An
+attached file is not RAM: it is not in a snapshot, and Kiln never frees its pages. Devices can still
+read and write it, because a program of the guest can use a mapped file as the buffer of a disk
+request. The virtqueues themselves must be in RAM.
+
+Files can be attached and detached while the guest runs. `GuestMemory::detach_file` removes a file
+from the guest addresses at once, but a disk request that began earlier can still transfer data.
+Each user of the mapping therefore owns a reference to it (`AttachedFile`): the list of attached
+files, the hypervisor, vhost-net and each buffer list. The last one unmaps the file.
 
 **Hotplug.** The addresses for additional memory are reserved from the start, in blocks. An access
 to an unplugged block fails like any other address outside RAM.

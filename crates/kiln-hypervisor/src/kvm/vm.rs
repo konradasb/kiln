@@ -3,7 +3,7 @@
 use std::os::fd::BorrowedFd;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use kiln_memory::{DeviceMemory, FileAccess, GuestMemory, RamRange, WrittenRange};
+use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange, WrittenRange};
 use kiln_units::GuestAddress;
 use kvm_bindings::{
     KVM_IRQ_ROUTING_IRQCHIP, KVM_IRQ_ROUTING_MSI, KvmIrqRouting, kvm_irq_routing_entry,
@@ -84,15 +84,15 @@ impl Vm for KvmVm {
         self.machine.add(memory, SlotAccess::ReadWrite)
     }
 
-    fn add_attached_files(&self, memory: &GuestMemory) -> Result<(), HypervisorError> {
+    fn add_attached_files(&self, files: &[AttachedFile]) -> Result<(), HypervisorError> {
         let mut slots = self.machine.slots();
-        memory.attached_files().try_for_each(|(range, access)| {
-            let access = match access {
-                FileAccess::ReadOnly => SlotAccess::ReadOnly,
-                FileAccess::ReadWrite => SlotAccess::File,
-            };
-            slots.add(&self.machine.file, memory, range, access)
-        })
+        let mut files = files.iter();
+        files.try_for_each(|file| slots.add_file(&self.machine.file, file))
+    }
+
+    fn remove_attached_file(&self, file: &AttachedFile) -> Result<(), HypervisorError> {
+        let start = file.range().start;
+        self.machine.slots().remove(&self.machine.file, start)
     }
 
     fn track_written_pages(&self) -> Result<(), HypervisorError> {

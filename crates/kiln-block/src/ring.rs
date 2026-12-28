@@ -431,6 +431,8 @@ impl<Request: Submission> Ring<Request> {
             slot.buffers
                 .mark_written(ByteSize::from_bytes(count.into()));
         }
+        // An idle disk must not keep an attached file mapped.
+        slot.buffers.clear();
         if let Some(direct) = &mut self.direct {
             direct.recycle(slot.bounce.take(), slot.claim.take());
             self.start_waiting();

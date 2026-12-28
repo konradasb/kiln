@@ -12,7 +12,7 @@ use std::ptr;
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::written_pages::PAGE;
-use crate::{GuestMemory, MemoryError};
+use crate::{AttachedFile, FileAccess, GuestMemory, MemoryError};
 
 /// An element without a buffer.
 const UNUSED: libc::iovec = libc::iovec {
@@ -24,8 +24,11 @@ const UNUSED: libc::iovec = libc::iovec {
 /// buffers per call.
 #[derive(Debug)]
 pub struct IoBuffers {
-    /// The memory, which remains mapped for as long as this value exists.
+    /// The memory, whose RAM remains mapped for as long as this value exists.
     memory: GuestMemory,
+    /// The attached files that contain buffers. They can be detached from the memory at any time,
+    /// and remain mapped until the list is empty.
+    files: Vec<AttachedFile>,
     /// The buffers as addresses in this process, after an unused element. The first buffers may
     /// already be removed. The element before the others is therefore always free, and holds the
     /// head in [`Self::write_after`].
@@ -37,7 +40,7 @@ pub struct IoBuffers {
 }
 
 // SAFETY: only the pointers in `vectors` prevent the automatic implementation. They are addresses
-// in `memory`, which any thread may use.
+// in `memory` and `files`, which any thread may use.
 unsafe impl Send for IoBuffers {}
 
 impl IoBuffers {
@@ -46,6 +49,7 @@ impl IoBuffers {
     pub fn new(memory: GuestMemory) -> Self {
         Self {
             memory,
+            files: Vec::new(),
             vectors: vec![UNUSED],
             addresses: Vec::new(),
             removed: 0,
@@ -56,14 +60,24 @@ impl IoBuffers {
     ///
     /// # Errors
     ///
-    /// Fails if the buffer is not entirely in RAM.
+    /// Fails if the buffer is not entirely in RAM or in an attached file.
     pub fn push(&mut self, address: GuestAddress, size: ByteSize) -> Result<(), MemoryError> {
-        let range = self.memory.host_range(address, size)?;
+        // The kernel returns an error for a write to a read-only file.
+        let place = self
+            .memory
+            .place_of_data(address, size, FileAccess::ReadOnly)?;
+        let start = place.mapping().pointer(place.offset, size.as_usize());
+        let start = start.ok_or(MemoryError::OutOfBounds { address, size })?;
         self.vectors.push(libc::iovec {
-            iov_base: range.as_ptr().cast_mut().cast(),
+            iov_base: start.as_ptr().cast(),
             iov_len: size.as_usize(),
         });
         self.addresses.push(address);
+        if let Some(file) = place.into_file()
+            && !self.files.iter().any(|known| known.is_same(&file))
+        {
+            self.files.push(file);
+        }
         Ok(())
     }
 
@@ -118,17 +132,22 @@ impl IoBuffers {
             self.addresses.drain(..self.removed);
             self.removed = 0;
         }
+        if self.vectors().is_empty() {
+            self.files.clear();
+        }
     }
 
-    /// Removes all buffers.
+    /// Removes all buffers. A list that is kept for later must be cleared after the transfer,
+    /// because its buffers can be in an attached file, which would otherwise remain mapped.
     pub fn clear(&mut self) {
         self.vectors.truncate(1);
+        self.files.clear();
         self.addresses.clear();
         self.removed = 0;
     }
 
-    /// Returns the buffers as `iovec` structures. The addresses remain valid for as long as this
-    /// list exists, even after buffers are added or removed. They must not be converted to
+    /// Returns the buffers as `iovec` structures. The addresses remain valid until the list is
+    /// empty, even after buffers are added or some are removed. They must not be converted to
     /// references, because the guest can change the content.
     #[must_use]
     pub fn vectors(&self) -> &[libc::iovec] {
@@ -154,7 +173,8 @@ impl IoBuffers {
                 break;
             }
             let written = ByteSize::from_usize(vector.iov_len).min(left);
-            // The range marks its pages on drop, which is immediate.
+            // The range marks its pages on drop, which is immediate. Writes to an attached file,
+            // for which this call fails, are not tracked.
             drop(self.memory.writable_host_range(*address, written));
             left = left.checked_sub(written).unwrap_or(ByteSize::ZERO);
         }
@@ -197,8 +217,8 @@ impl IoBuffers {
         let vector_count = vector_count.unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `vector_count` vectors. Each except the last is a validated
-        // range of guest memory, which `self.memory` keeps mapped. No reference to it exists, so
-        // the kernel may write to it. The last vector is `overflow`, which is borrowed exclusively.
+        // range of guest memory, which `self` keeps mapped. No reference to it exists, so the kernel
+        // may write to it. The last vector is `overflow`, which is borrowed exclusively.
         let result = unsafe { libc::readv(file, vectors.as_ptr(), vector_count) };
         let size = transferred(result);
         self.vectors.swap(end, last);
@@ -219,8 +239,7 @@ impl IoBuffers {
         let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `count` vectors. Each is a validated range of guest memory,
-        // which `self.memory` keeps mapped. No reference to it exists, so the kernel may write to
-        // it.
+        // which `self` keeps mapped. No reference to it exists, so the kernel may write to it.
         let result = unsafe { libc::preadv(file, vectors.as_ptr(), count, file_offset(position)?) };
         let size = transferred(result)?;
         self.mark_written(size);
@@ -351,7 +370,7 @@ impl IoBuffers {
         let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `count` vectors. The first is `head`, which is borrowed. Each
-        // other vector is a validated range of guest memory, which `self.memory` keeps mapped. The
+        // other vector is a validated range of guest memory, which `self` keeps mapped. The
         // kernel only reads the vectors, and tolerates concurrent changes by the guest.
         let result = unsafe { libc::writev(file, vectors.as_ptr(), count) };
         transferred(result)
@@ -369,7 +388,7 @@ impl IoBuffers {
         let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `count` vectors. Each is a validated range of guest memory,
-        // which `self.memory` keeps mapped. The kernel only reads them, and tolerates concurrent
+        // which `self` keeps mapped. The kernel only reads them, and tolerates concurrent
         // changes by the guest.
         let result = unsafe { libc::writev(file, vectors.as_ptr(), count) };
         transferred(result)

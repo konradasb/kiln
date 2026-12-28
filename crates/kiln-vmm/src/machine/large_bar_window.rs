@@ -67,7 +67,7 @@ impl LargeBarWindow {
     ///
     /// Fails if they do not.
     pub(super) fn check_attached_files(&self, memory: &GuestMemory) -> Result<(), MachineError> {
-        let files = memory.attached_files().map(|(range, _)| range);
+        let files = memory.attached_files().into_iter().map(|file| file.range());
         let mut ends = files.map(|range| range.start.checked_add(range.size));
         if ends.all(|end| end.is_some_and(|end| end.as_u64() <= self.start)) {
             return Ok(());

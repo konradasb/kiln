@@ -243,6 +243,18 @@ impl Network {
         self.wake_for_vhost();
     }
 
+    /// Tells the host kernel which files are attached to the guest memory now. After this call, it
+    /// does not access a file that was detached before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses the request. It may then still access the previous files, which
+    /// stay mapped.
+    pub fn update_vhost_memory(&self) -> io::Result<()> {
+        let results = self.kernel.iter().map(|service| service.update_memory());
+        results.fold(Ok(()), Result::and)
+    }
+
     /// Wakes the tasks after a change of the kernel service.
     fn wake_for_vhost(&self) {
         if !self.kernel.is_empty() {

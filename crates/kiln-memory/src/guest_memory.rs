@@ -22,8 +22,8 @@ use crate::plugged_blocks::PluggedBlocks;
 use crate::present_pages::PresentPages;
 use crate::written_pages::WrittenPages;
 use crate::{MemoryError, RamRange};
-use attached_files::AttachedFile;
-pub use attached_files::{FileAccess, FileToAttach};
+use attached_files::AttachedFiles;
+pub use attached_files::{AttachedFile, FileAccess, FileToAttach};
 use content::Content;
 pub use content::MemoryState;
 use file_sizes::FileSizes;
@@ -42,15 +42,15 @@ pub struct GuestMemory {
 struct Shared {
     /// The regions of RAM in ascending address order.
     regions: Vec<Region>,
-    /// The attached files behind the RAM, after [`GuestMemory::attach_files`].
-    files: OnceLock<Vec<AttachedFile>>,
+    /// The attached files behind the RAM.
+    files: AttachedFiles,
     /// The file that contains all regions consecutively without gaps, for file-backed memory.
     file: Option<File>,
     /// The page table reader that identifies unused pages, after [`GuestMemory::open_page_table`].
     present: OnceLock<PresentPages>,
     /// Whether the memory has its correct content.
     content: Content,
-    /// The sizes of the files that the guest accesses as memory.
+    /// The sizes of the files that contain RAM.
     sizes: FileSizes,
     /// Whether forked processes do not inherit the memory.
     stays_here: bool,
@@ -266,30 +266,30 @@ impl GuestMemory {
         })
     }
 
-    /// Copies bytes from guest memory.
+    /// Copies bytes from guest memory, including attached files.
     ///
     /// # Errors
     ///
-    /// Fails without an effect if the range is not entirely in RAM.
+    /// Fails without an effect if the range is not entirely in RAM or in a file.
     pub fn read_bytes(&self, address: GuestAddress, bytes: &mut [u8]) -> Result<(), MemoryError> {
         let size = ByteSize::from_usize(bytes.len());
-        self.access_data(address, size, FileAccess::ReadOnly, |region, offset| {
-            region.mapping.read(offset, bytes)
-        })
+        let place = self.place_of_data(address, size, FileAccess::ReadOnly)?;
+        let read = place.mapping().read(place.offset, bytes);
+        read.ok_or(MemoryError::OutOfBounds { address, size })
     }
 
-    /// Copies bytes to guest memory.
+    /// Copies bytes to guest memory, including attached files that the guest can write.
     ///
     /// # Errors
     ///
-    /// Fails without an effect if the range is not entirely in RAM.
+    /// Fails without an effect if the range is not entirely in RAM or in such a file.
     pub fn write_bytes(&self, address: GuestAddress, bytes: &[u8]) -> Result<(), MemoryError> {
         let size = ByteSize::from_usize(bytes.len());
-        self.access_data(address, size, FileAccess::ReadWrite, |region, offset| {
-            region.mapping.write(offset, bytes)?;
-            region.mark_written(offset, size);
-            Some(())
-        })
+        let place = self.place_of_data(address, size, FileAccess::ReadWrite)?;
+        let written = place.mapping().write(place.offset, bytes);
+        written.ok_or(MemoryError::OutOfBounds { address, size })?;
+        place.mark_written(size);
+        Ok(())
     }
 
     /// Copies instructions to guest memory, and makes them visible to processors that have already
@@ -304,11 +304,11 @@ impl GuestMemory {
         bytes: &[u8],
     ) -> Result<(), MemoryError> {
         let size = ByteSize::from_usize(bytes.len());
-        self.access_data(address, size, FileAccess::ReadWrite, |region, offset| {
-            region.mapping.write_instructions(offset, bytes)?;
-            region.mark_written(offset, size);
-            Some(())
-        })
+        let place = self.place_of_data(address, size, FileAccess::ReadWrite)?;
+        let written = place.mapping().write_instructions(place.offset, bytes);
+        written.ok_or(MemoryError::OutOfBounds { address, size })?;
+        place.mark_written(size);
+        Ok(())
     }
 
     /// Reads `size` from `position` of a file into guest memory.
@@ -390,7 +390,9 @@ impl GuestMemory {
         })
     }
 
-    /// Validates a range that a system call will read, and returns its location.
+    /// Validates a range of RAM that a system call will read, and returns its location. The data of
+    /// a device request can also be in an attached file, which only [`IoBuffers`](crate::IoBuffers)
+    /// supports.
     ///
     /// # Errors
     ///
@@ -400,14 +402,14 @@ impl GuestMemory {
         address: GuestAddress,
         size: ByteSize,
     ) -> Result<HostRange<'_>, MemoryError> {
-        self.access_data(address, size, FileAccess::ReadOnly, |region, offset| {
+        self.access(address, size, |region, offset| {
             HostRange::new(&region.mapping, offset, size)
         })
     }
 
-    /// Validates a range that a system call will write, and returns its location. The pages are
-    /// marked as written when the result is dropped, so it must be kept until the system call has
-    /// completed.
+    /// Validates a range of RAM that a system call will write, and returns its location. The pages
+    /// are marked as written when the result is dropped, so it must be kept until the system call
+    /// has completed.
     ///
     /// # Errors
     ///
@@ -417,7 +419,7 @@ impl GuestMemory {
         address: GuestAddress,
         size: ByteSize,
     ) -> Result<WritableHostRange<'_>, MemoryError> {
-        self.access_data(address, size, FileAccess::ReadWrite, |region, offset| {
+        self.access(address, size, |region, offset| {
             let range = HostRange::new(&region.mapping, offset, size)?;
             Some(WritableHostRange::new(range, offset, &region.written))
         })

@@ -232,7 +232,9 @@ impl Connection {
             for part in data.parts() {
                 list.push(part.address, part.size)?;
             }
-            match without_waiting(|| list.write_to(&self.stream)) {
+            let written = without_waiting(|| list.write_to(&self.stream));
+            list.clear();
+            match written {
                 Ok(written) => {
                     data.take(written)?;
                     self.count_forwarded(written);
@@ -349,23 +351,27 @@ impl Connection {
         for part in room.take(size)?.parts() {
             list.push(part.address, part.size)?;
         }
-        loop {
-            return Ok(match list.read_from(&self.stream, &mut []) {
-                Ok(ByteSize::ZERO) => {
-                    self.host_shutdown = NO_MORE_SENT;
-                    Next::Nothing
-                }
-                Ok(size) => {
-                    // The conversion cannot fail, because the credit limits the size.
-                    let size = u32::try_from(size.as_u64()).unwrap_or(0);
-                    self.sent = self.sent.wrapping_add(size);
-                    Next::Packet(Operation::Data, 0, size)
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Next::Nothing,
-                Err(_) => Next::Failed,
-            });
-        }
+        let read = loop {
+            match list.read_from(&self.stream, &mut []) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                read => break read,
+            }
+        };
+        list.clear();
+        Ok(match read {
+            Ok(ByteSize::ZERO) => {
+                self.host_shutdown = NO_MORE_SENT;
+                Next::Nothing
+            }
+            Ok(size) => {
+                // The conversion cannot fail, because the credit limits the size.
+                let size = u32::try_from(size.as_u64()).unwrap_or(0);
+                self.sent = self.sent.wrapping_add(size);
+                Next::Packet(Operation::Data, 0, size)
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Next::Nothing,
+            Err(_) => Next::Failed,
+        })
     }
 }
 

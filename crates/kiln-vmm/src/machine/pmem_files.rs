@@ -67,6 +67,7 @@ pub(super) fn attach_images(
             file: image.file(),
             size,
             access,
+            start: None,
         })
     });
     let files: Vec<_> = files.collect::<Result<_, _>>()?;
@@ -74,7 +75,8 @@ pub(super) fn attach_images(
         return Ok(());
     };
     let attached = memory.attach_files(&files);
-    attached.map_err(|error| error_of_pmem(first, PmemError::Map(error)))
+    attached.map_err(|error| error_of_pmem(first, PmemError::Map(error)))?;
+    Ok(())
 }
 
 /// Returns the error for a pmem device.

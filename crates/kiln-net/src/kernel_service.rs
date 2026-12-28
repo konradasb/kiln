@@ -175,6 +175,15 @@ impl KernelService {
         self.stop_kernel(&mut state)
     }
 
+    /// Tells the kernel which files are attached to the guest memory now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses the request. It may then still access the previous files.
+    pub(crate) fn update_memory(&self) -> io::Result<()> {
+        self.vhost.update_memory()
+    }
+
     /// Permits the kernel service again. The task must then be woken up.
     pub(crate) fn permit(&self) {
         self.lock().permission = Permission::Granted;

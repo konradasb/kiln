@@ -246,7 +246,9 @@ impl Pass<'_, '_> {
         for part in rest.parts() {
             self.buffers.push(part.address, part.size)?;
         }
-        match self.link.send(self.start.bytes_mut(), self.buffers) {
+        let sent = self.link.send(self.start.bytes_mut(), self.buffers);
+        self.buffers.clear();
+        match sent {
             Ok(()) => Ok(Outcome::Accepted),
             Err(error) => {
                 log::debug!("a frame of the guest is lost: {error}");

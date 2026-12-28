@@ -43,6 +43,7 @@ flowchart LR
 | `VhostFile::open`, `VhostFile::from_passed` | Opens the device file, or accepts one that a client has opened |
 | `VhostFile::connect` | Makes this process the owner, starts the thread of the driver, and checks the virtio features |
 | `VhostNet::start` | Describes the memory and both queues, and attaches them to a queue of a tap device |
+| `VhostNet::update_memory` | Describes the memory again after a file was attached to it or detached from it. The kernel exchanges the memory table between two requests, so the queues need no stop. The files of the previous table stay mapped until then |
 | `VhostNet::stop` | Detaches the queues, and returns their positions |
 
 **The owner.** An open device file belongs to no process until `VHOST_SET_OWNER`. A client can

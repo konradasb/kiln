@@ -3,8 +3,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
-use std::fs::File;
-use std::os::unix::fs::FileExt;
+use std::fs::{self, File};
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::Mutex;
 
 use kiln_hypervisor::{
@@ -65,6 +65,16 @@ fn file(first: u8) -> File {
     file
 }
 
+/// Returns the attachment of a file at the first free address, which is [`FILE`].
+fn to_attach(file: &File, access: FileAccess) -> FileToAttach<'_> {
+    FileToAttach {
+        file,
+        size: ByteSize::from_mib(2),
+        access,
+        start: None,
+    }
+}
+
 /// Returns 32 KiB of RAM with the code, page tables and a file. The page tables map the RAM and the
 /// file at their physical addresses.
 fn memory(file: &File, access: FileAccess) -> GuestMemory {
@@ -77,12 +87,7 @@ fn memory(file: &File, access: FileAccess) -> GuestMemory {
         size: ByteSize::from_kib(32),
     };
     let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
-    let attached = FileToAttach {
-        file,
-        size: ByteSize::from_mib(2),
-        access,
-    };
-    memory.attach_files(&[attached]).unwrap();
+    memory.attach_files(&[to_attach(file, access)]).unwrap();
     memory.write_bytes(CODE, CODE_BYTES).unwrap();
     let entries = [
         (0x3000, 0x4000 | TABLE),
@@ -102,7 +107,7 @@ fn vm(memory: &GuestMemory) -> (Box<dyn Vm>, Box<dyn Vcpu>) {
     let kvm = Kvm::open().unwrap();
     let vm = kvm.create_vm().unwrap();
     vm.add_memory(memory).unwrap();
-    vm.add_attached_files(memory).unwrap();
+    vm.add_attached_files(&memory.attached_files()).unwrap();
     let vcpu = vm.create_vcpu(0).unwrap();
     // Without this, KVM refuses long mode.
     vcpu.set_cpuid(&kvm.supported_cpuid().unwrap()).unwrap();
@@ -187,4 +192,47 @@ fn an_attached_file_remains_mapped_until_the_last_vcpu_is_dropped() {
     drop(memory);
     assert_eq!(run(&mut *vcpu), []);
     assert_eq!(written(&file), 8);
+}
+
+/// The same applies to a file that is removed while the guest runs: it can no longer reach the
+/// file, and the mapping is released.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_file_is_added_and_removed_while_a_vcpu_exists() {
+    let [first, second] = [7, 9].map(file);
+    let memory = memory(&first, FileAccess::ReadWrite);
+    let (vm, mut vcpu) = vm(&memory);
+    let attached = memory.attached_files().remove(0);
+    memory.detach_file(&attached);
+    vm.remove_attached_file(&attached).unwrap();
+    assert!(vm.remove_attached_file(&attached).is_err());
+    let inode = first.metadata().unwrap().ino().to_string();
+    let is_mapped = || {
+        let maps = fs::read_to_string("/proc/self/maps").unwrap();
+        maps.lines()
+            .any(|line| line.split_whitespace().nth(4) == Some(&inode))
+    };
+    assert!(is_mapped());
+    // This was the last user.
+    drop(attached);
+    assert!(!is_mapped());
+
+    let attached = memory.attach_files(&[to_attach(&second, FileAccess::ReadWrite)]);
+    vm.add_attached_files(&attached.unwrap()).unwrap();
+    assert_eq!(run(&mut *vcpu), []);
+    assert_eq!(memory.read::<u8>(RESULT).unwrap(), 9);
+    assert_eq!((written(&first), written(&second)), (0, 10));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn accesses_to_a_removed_file_are_forwarded() {
+    let file = file(7);
+    let memory = memory(&file, FileAccess::ReadWrite);
+    let (vm, mut vcpu) = vm(&memory);
+    let attached = memory.attached_files().remove(0);
+    vm.remove_attached_file(&attached).unwrap();
+    // The read finds no device.
+    assert_eq!(run(&mut *vcpu), [(FILE + WRITTEN, vec![1])]);
+    assert_eq!(written(&file), 0);
 }

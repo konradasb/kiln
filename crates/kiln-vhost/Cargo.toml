@@ -20,5 +20,8 @@ rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-units.workspace = true
+
 [lints]
 workspace = true

@@ -149,9 +149,9 @@ pub(super) fn of_spec(
     for device in &mut spec.vhost_user {
         assembly.add_vhost_user(device)?;
     }
-    let ranges = board.memory().attached_files().map(|(range, _)| range);
-    for ((device, image), range) in spec.pmem.iter().zip(files.pmem).zip(ranges) {
-        assembly.add_pmem(device, image, range)?;
+    let images = files.pmem.into_iter().zip(board.memory().attached_files());
+    for (device, (image, attached)) in spec.pmem.iter().zip(images) {
+        assembly.add_pmem(device, image, attached.range())?;
     }
     Ok(assembly.finish())
 }

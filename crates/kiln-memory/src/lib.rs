@@ -34,7 +34,8 @@ pub use backing::{Backing, ReservedPageSize};
 pub use device_memory::DeviceMemory;
 pub use error::MemoryError;
 pub use guest_memory::{
-    FileAccess, FilePlace, FileToAttach, GuestMemory, MemoryState, PageRun, Repair, WrittenRange,
+    AttachedFile, FileAccess, FilePlace, FileToAttach, GuestMemory, MemoryState, PageRun, Repair,
+    WrittenRange,
 };
 pub use host_range::{HostRange, WritableHostRange};
 pub use io_buffers::IoBuffers;

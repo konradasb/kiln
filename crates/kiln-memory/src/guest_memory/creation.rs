@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use kiln_units::ByteSize;
 
+use super::attached_files::AttachedFiles;
 use super::content::Content;
 use super::file_sizes::FileSizes;
 use super::{GuestMemory, Region, Shared};
@@ -84,7 +85,7 @@ impl GuestMemory {
         Ok(Self {
             shared: Arc::new(Shared {
                 regions,
-                files: OnceLock::new(),
+                files: AttachedFiles::default(),
                 present: OnceLock::new(),
                 file,
                 content: Content::default(),

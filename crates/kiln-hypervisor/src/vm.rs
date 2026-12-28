@@ -2,7 +2,7 @@
 
 use std::os::fd::BorrowedFd;
 
-use kiln_memory::{GuestMemory, WrittenRange};
+use kiln_memory::{AttachedFile, GuestMemory, WrittenRange};
 
 use crate::{
     DeviceMemoryController, DoorbellController, HypervisorError, InterruptController,
@@ -28,19 +28,29 @@ pub trait Vm:
     /// of the hypervisor.
     fn add_memory(&self, memory: &GuestMemory) -> Result<(), HypervisorError>;
 
-    /// Adds the files that are attached to guest memory. [`Self::take_written_pages`] does not
-    /// report writes to them. A write to a read-only file is forwarded to a device. On aarch64,
-    /// this is limited to instructions that store one general-purpose register. All others end
-    /// [`Vcpu::run`] with an error.
+    /// Adds files that are attached to guest memory. The VM keeps them mapped until
+    /// [`Self::remove_attached_file`] or its end. [`Self::take_written_pages`] does not report
+    /// writes to them. A write to a read-only file is forwarded to a device. On aarch64, this is
+    /// limited to instructions that store one general-purpose register. All others cause an external
+    /// abort in the guest.
     ///
-    /// The files should be added before the first vCPU is created, because later additions wait for
-    /// a grace period of the kernel.
+    /// The files of a new VM should be added before the first vCPU is created, because later
+    /// additions wait for a grace period of the kernel.
     ///
     /// # Errors
     ///
     /// Fails if an address is beyond the physical address space of the processor, or if the number
     /// of ranges exceeds the limit of the hypervisor.
-    fn add_attached_files(&self, memory: &GuestMemory) -> Result<(), HypervisorError>;
+    fn add_attached_files(&self, files: &[AttachedFile]) -> Result<(), HypervisorError>;
+
+    /// Removes an attached file. No vCPU accesses its mapping after this call, and later accesses
+    /// are forwarded to a device. This waits for a grace period of the kernel.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not have the file, or if the hypervisor rejects the request. The guest
+    /// can then still access the file, which stays mapped.
+    fn remove_attached_file(&self, file: &AttachedFile) -> Result<(), HypervisorError>;
 
     /// Starts recording the pages of RAM that the guest writes.
     ///

@@ -4,6 +4,7 @@ use std::io::{self, ErrorKind};
 use std::os::fd::RawFd;
 use std::sync::{Mutex, PoisonError};
 
+use crate::requests::MemoryTable;
 use crate::{NO_FILE, RECEIVE};
 
 /// A driver that returns one chain of the receive queue as soon as this queue is attached, and
@@ -12,9 +13,30 @@ use crate::{NO_FILE, RECEIVE};
 pub(crate) struct SimulatedDriver {
     /// The positions of the receive queue and the transmit queue.
     positions: Mutex<[u16; 2]>,
+    /// The guest addresses of the regions of the memory.
+    regions: Mutex<Vec<u64>>,
 }
 
 impl SimulatedDriver {
+    /// Sets the memory of the guest.
+    #[expect(clippy::unnecessary_wraps, reason = "a request to the kernel can fail")]
+    pub(crate) fn set_memory(&self, memory: &MemoryTable) -> io::Result<()> {
+        *self.regions.lock().unwrap_or_else(PoisonError::into_inner) = memory
+            .regions()
+            .map(|region| region.guest_address)
+            .collect();
+        Ok(())
+    }
+
+    /// Returns the guest addresses of the regions of the memory.
+    #[cfg(test)]
+    pub(crate) fn regions(&self) -> Vec<u64> {
+        self.regions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Sets the position of a queue.
     pub(crate) fn set_position(&self, index: u32, position: u16) -> io::Result<()> {
         self.with_position(index, |current| *current = position)

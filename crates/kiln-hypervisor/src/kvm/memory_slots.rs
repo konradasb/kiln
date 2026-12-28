@@ -6,7 +6,7 @@
 use std::io;
 use std::sync::Arc;
 
-use kiln_memory::{DeviceMemory, GuestMemory, RamRange, WrittenRange};
+use kiln_memory::{AttachedFile, DeviceMemory, FileAccess, GuestMemory, RamRange, WrittenRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kvm_bindings::{KVM_MEM_LOG_DIRTY_PAGES, KVM_MEM_READONLY, kvm_userspace_memory_region};
 use kvm_ioctls::VmFd;
@@ -55,6 +55,8 @@ struct Slot {
 enum SlotOwner {
     /// Guest memory that contains the range.
     Memory(GuestMemory),
+    /// An attached file.
+    File(AttachedFile),
     /// Registers of a host device.
     Device(Arc<DeviceMemory>),
 }
@@ -80,6 +82,21 @@ impl MemorySlots {
         let host = memory.host_range(range.start, range.size)?;
         let owner = SlotOwner::Memory(memory.clone());
         self.insert(vm, host.as_ptr(), range, access, owner)
+    }
+
+    /// Adds an attached file to the guest.
+    pub(super) fn add_file(
+        &mut self,
+        vm: &VmFd,
+        file: &AttachedFile,
+    ) -> Result<(), HypervisorError> {
+        let access = match file.access() {
+            FileAccess::ReadOnly => SlotAccess::ReadOnly,
+            FileAccess::ReadWrite => SlotAccess::File,
+        };
+        let host = file.host_range()?;
+        let owner = SlotOwner::File(file.clone());
+        self.insert(vm, host.as_ptr(), file.range(), access, owner)
     }
 
     /// Adds registers of a host device to the guest.
