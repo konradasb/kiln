@@ -5,6 +5,7 @@ mod memory_changes;
 mod passed_back_ends;
 mod protocol_violations;
 mod queue_pairs;
+mod state_transfers;
 mod write_logs;
 
 use std::env;

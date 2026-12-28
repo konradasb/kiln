@@ -45,9 +45,16 @@ pub(crate) mod protocol {
     pub(crate) const CONFIGURATION: u64 = 1 << 9;
     /// `INFLIGHT_SHMFD`: the back end records the requests in flight in a file, which outlives it.
     pub(crate) const REQUEST_RECORD: u64 = 1 << 12;
+    /// `DEVICE_STATE`: the back end can save and load its state.
+    pub(crate) const DEVICE_STATE: u64 = 1 << 19;
     /// All of them.
-    pub(crate) const ALL: u64 =
-        QUEUE_COUNT | WRITE_LOG | RESULTS | BACK_END_REQUESTS | CONFIGURATION | REQUEST_RECORD;
+    pub(crate) const ALL: u64 = QUEUE_COUNT
+        | WRITE_LOG
+        | RESULTS
+        | BACK_END_REQUESTS
+        | CONFIGURATION
+        | REQUEST_RECORD
+        | DEVICE_STATE;
 }
 
 /// A request of the front end.
@@ -91,6 +98,10 @@ pub(crate) enum Request {
     NewRecord,
     /// `SET_INFLIGHT_FD`: passes the record of the requests in flight.
     Record,
+    /// `SET_DEVICE_STATE_FD`: passes a file for the state of the back end, and starts the transfer.
+    StateTransfer,
+    /// `CHECK_DEVICE_STATE`: returns the result of the transfer.
+    StateCheck,
 }
 
 impl Request {
@@ -116,6 +127,8 @@ impl Request {
             Self::Configuration => 24,
             Self::NewRecord => 31,
             Self::Record => 32,
+            Self::StateTransfer => 42,
+            Self::StateCheck => 43,
         }
     }
 }
@@ -239,6 +252,39 @@ pub(crate) struct LogPlace {
     pub(crate) size: u64,
     /// The position of the log.
     pub(crate) position: u64,
+}
+
+/// The direction in which the state of a back end is transferred.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Direction {
+    /// From the back end to the front end.
+    Save,
+    /// From the front end to the back end.
+    Load,
+}
+
+/// The parameters for the transfer of the state of a back end.
+#[derive(Clone, Copy, Debug, Eq, FromBytes, Immutable, IntoBytes, KnownLayout, PartialEq)]
+#[repr(C)]
+pub(crate) struct StateTransfer {
+    /// The number of the [`Direction`].
+    direction: u32,
+    /// The phase of the migration. Zero stands for a stopped device, and other values do not exist.
+    phase: u32,
+}
+
+impl StateTransfer {
+    /// Returns the parameters for a stopped device.
+    pub(crate) fn new(direction: Direction) -> Self {
+        let direction = match direction {
+            Direction::Save => 0,
+            Direction::Load => 1,
+        };
+        Self {
+            direction,
+            phase: 0,
+        }
+    }
 }
 
 /// The start of the payload for the configuration space.

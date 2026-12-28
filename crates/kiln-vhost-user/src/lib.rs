@@ -20,6 +20,7 @@ mod back_end;
 mod back_end_socket;
 mod connection;
 mod device;
+mod device_state;
 mod error;
 mod event_descriptor;
 mod kinds;
@@ -40,7 +41,7 @@ pub use device::{MemoryUpdate, VhostUser, VhostUserSettings};
 pub use error::BackEndError;
 pub use kinds::default_queue_count;
 #[cfg(any(test, feature = "back-end"))]
-pub use test_back_end::{Service, TestBackEnd};
+pub use test_back_end::{Service, StateFault, TestBackEnd};
 
 #[cfg(test)]
 mod tests;

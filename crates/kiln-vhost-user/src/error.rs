@@ -53,6 +53,12 @@ pub enum BackEndError {
         /// The number of supported queues.
         supported: u64,
     },
+    /// The state of the back end was not transferred. The back end can continue to serve the device.
+    #[error("the state of the back end could not be transferred: {problem}")]
+    StateTransfer {
+        /// The reason.
+        problem: &'static str,
+    },
     /// A client has passed unsuitable files for a new device.
     #[error("the open files are unsuitable: {expected}")]
     Passed {

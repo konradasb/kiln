@@ -120,6 +120,11 @@ impl<'a> ServedQueues<'a> {
         }
     }
 
+    /// Returns whether there is a running queue.
+    pub(super) fn are_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+
     /// Returns the events of all running queues.
     pub(super) fn events(&self) -> impl Iterator<Item = PollFd<'_>> {
         let events = self.running.values().map(|queue| &queue.notifications);
@@ -312,8 +317,11 @@ impl<'a> ServedQueues<'a> {
         for (index, queue) in &mut running {
             let is_enabled = self.controls.enabled.lock().unwrap().contains(index);
             // A receive queue only provides buffers.
-            let is_receiving =
-                matches!(self.controls.service, Service::Network) && index.is_multiple_of(2);
+            let has_receive_queues = matches!(
+                self.controls.service,
+                Service::Network | Service::Console(_)
+            );
+            let is_receiving = has_receive_queues && index.is_multiple_of(2);
             if !is_enabled || is_receiving {
                 continue;
             }
@@ -373,6 +381,13 @@ impl<'a> ServedQueues<'a> {
                 size.try_into().unwrap()
             }
             Service::Network => 0,
+            Service::Console(text) => {
+                let mut output = chain.readable();
+                let mut bytes = vec![0; output.size().as_usize()];
+                output.read_bytes(memory, &mut bytes).unwrap();
+                text.lock().unwrap().extend(bytes);
+                0
+            }
         }
     }
 }

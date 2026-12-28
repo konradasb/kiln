@@ -13,9 +13,10 @@ use std::process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arbitrary::{Arbitrary, Unstructured};
+use kiln_units::ByteSize;
 use kiln_unix_socket::{receive_with_files, send_with_files};
 use kiln_vhost_user::{VhostUser, VhostUserSettings, default_queue_count};
 use kiln_virtio::{Device, DeviceKind, DeviceUnderTest};
@@ -31,6 +32,9 @@ const NEEDS_REPLY: u32 = 1 << 3;
 
 /// The maximum time until the device returns its queues.
 const DEADLINE: Duration = Duration::from_secs(5);
+
+/// The maximum size of the state of the back end.
+const MAX_STATE_SIZE: ByteSize = ByteSize::from_bytes(64);
 
 /// The device types.
 const KINDS: [DeviceKind; 9] = [
@@ -120,6 +124,12 @@ impl BackEnd<'_> {
             if self.input.is_empty() {
                 return None;
             }
+            if request == 42 {
+                // The state, unless the front end sends it.
+                let state = Vec::arbitrary(&mut self.input).unwrap_or_default();
+                let target = files.pop().map(UnixStream::from);
+                let _ = target.map(|mut target| target.write_all(&state));
+            }
             let (reply, file) = self.reply_to(request, &payload);
             let reply = reply.or((flags & NEEDS_REPLY != 0).then(|| vec![0; 8]));
             if let Some(reply) = reply {
@@ -139,6 +149,9 @@ impl BackEnd<'_> {
             6 => Some(Vec::new()),
             // The position of a queue, and the configuration space.
             11 | 24 => Some(payload.to_vec()),
+            // The front end keeps its own file for the state.
+            42 => number(1 << 8),
+            43 => number(0),
             31 => {
                 let file = fs::File::open("/dev/null").unwrap();
                 return (Some(payload.to_vec()), Some(file.into()));
@@ -254,6 +267,11 @@ fn use_device(device: VhostUser, refused: u64) {
         let queues = device.device.stop().wait(DEADLINE).unwrap();
         if queues.iter().any(|active| active.queue.state().is_none()) {
             return;
+        }
+        let deadline = Instant::now() + DEADLINE;
+        if let Ok(state) = device.device.save_state(MAX_STATE_SIZE, deadline) {
+            assert!(state.len() <= MAX_STATE_SIZE.as_usize());
+            let _ = device.device.load_state(&state, deadline);
         }
         device.resume(queues);
         device.notify(0);

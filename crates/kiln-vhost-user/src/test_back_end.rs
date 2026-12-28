@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod served_queues;
+mod state_transfer;
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -22,6 +23,8 @@ use crate::message::{
     RecordLayout, Request, protocol,
 };
 use served_queues::ServedQueues;
+pub use state_transfer::StateFault;
+use state_transfer::StateTransfers;
 
 /// The maximum time between two checks of the controls.
 const TURN: Duration = Duration::from_millis(5);
@@ -41,6 +44,9 @@ pub enum Service {
     Entropy(u8),
     /// A network that discards all frames, and never delivers one.
     Network,
+    /// A console that appends the output of the guest to this text, and never has input. The text is
+    /// the state of the back end.
+    Console(Arc<Mutex<Vec<u8>>>),
 }
 
 /// The settings and the state that the test can change.
@@ -68,6 +74,8 @@ struct Controls {
     connection_count: AtomicUsize,
     /// The indices of the enabled queues of the current connection.
     enabled: Mutex<BTreeSet<u32>>,
+    /// The fault in the transfer of the state, if there is one.
+    state_fault: Mutex<Option<StateFault>>,
     /// Whether the thread has to end.
     has_ended: AtomicBool,
 }
@@ -127,6 +135,7 @@ impl TestBackEnd {
             completed_count: AtomicUsize::new(0),
             connection_count: AtomicUsize::new(0),
             enabled: Mutex::default(),
+            state_fault: Mutex::default(),
             has_ended: AtomicBool::new(false),
         });
         let thread = thread::Builder::new().name("back-end".to_owned());
@@ -202,6 +211,15 @@ impl TestBackEnd {
     pub fn enabled_queues(&self) -> Vec<u32> {
         let enabled = self.controls.enabled.lock().unwrap();
         enabled.iter().copied().collect()
+    }
+
+    /// Causes a fault in each following transfer of the state, or ends this.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the thread of the back end has panicked.
+    pub fn set_state_fault(&self, fault: Option<StateFault>) {
+        *self.controls.state_fault.lock().unwrap() = fault;
     }
 
     /// Changes the size of the disk, and notifies the front end.
@@ -282,6 +300,8 @@ struct FrontEnd<'a> {
     requests: Option<UnixStream>,
     /// The memory and the queues.
     queues: ServedQueues<'a>,
+    /// The transfer of the state.
+    transfers: StateTransfers<'a>,
 }
 
 impl<'a> FrontEnd<'a> {
@@ -292,6 +312,7 @@ impl<'a> FrontEnd<'a> {
             controls,
             requests: None,
             queues: ServedQueues::new(controls),
+            transfers: StateTransfers::new(controls),
         }
     }
 
@@ -380,6 +401,13 @@ impl<'a> FrontEnd<'a> {
             file = Some(record);
         } else if is(Request::Record) {
             self.queues.record = files.pop().map(File::from);
+        } else if is(Request::StateTransfer) {
+            assert!(!self.queues.are_running(), "the device is not suspended");
+            let (result, own_file) = self.transfers.begin(&payload, files.pop().unwrap());
+            reply = Some(result.as_bytes().to_vec());
+            file = own_file.map(File::from);
+        } else if is(Request::StateCheck) {
+            reply = Some(self.transfers.result().as_bytes().to_vec());
         }
         let result = header.needs_reply().then(|| vec![0; 8]);
         if let Some(reply) = reply.or(result) {
@@ -389,6 +417,7 @@ impl<'a> FrontEnd<'a> {
             let files: Vec<_> = file.iter().map(std::os::fd::AsFd::as_fd).collect();
             send(self.socket, &message, &files, deadline, "a reply").ok()?;
         }
+        self.transfers.go_on();
         Some(())
     }
 

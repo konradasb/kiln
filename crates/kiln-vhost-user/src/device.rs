@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
 use kiln_event_loop::Worker;
+use kiln_units::ByteSize;
 use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_registers};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
@@ -16,6 +17,7 @@ use crate::BackEndError;
 use crate::back_end::{BackEnd, NO_WRITE_LOG, RequestRecord};
 use crate::back_end_socket::{BackEndSocket, PassedBackEnd};
 use crate::connection::Connection;
+use crate::device_state::NO_STATE_TRANSFER;
 use crate::kinds::{
     NETWORK_REGISTERS, default_queue_count, network_registers, registers_size, set_queue_count,
     usable_features,
@@ -77,6 +79,8 @@ pub(crate) struct Shared {
     pub(crate) memory_updates: MemoryUpdates,
     /// Whether the newest back end can log its writes to the guest memory.
     can_log_writes: AtomicBool,
+    /// Whether the newest back end can save and load its state.
+    can_transfer_state: AtomicBool,
     /// Whether the driver no longer waits for the requests of the current session.
     pub(crate) is_abandoned: AtomicBool,
     /// The event for queues without an interrupt vector, which nothing waits for.
@@ -181,6 +185,7 @@ impl VhostUser {
                 registers: Mutex::new(registers),
                 pairs,
                 can_log_writes: AtomicBool::new(back_end.can_log_writes()),
+                can_transfer_state: AtomicBool::new(back_end.can_transfer_state()),
                 resting: Mutex::new(Resting {
                     back_end: Some(back_end),
                     record: None,
@@ -233,6 +238,70 @@ impl VhostUser {
         self.pass_update()
     }
 
+    /// Checks that the back end can save and load its state.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the back end cannot do this.
+    pub fn check_state_transfer(&self) -> Result<(), BackEndError> {
+        let can_transfer = self.shared.can_transfer_state.load(Ordering::Acquire);
+        can_transfer.then_some(()).ok_or(NO_STATE_TRANSFER)
+    }
+
+    /// Returns the state of the back end while the device is at rest. Only another back end for the
+    /// same device can interpret the state.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the back end cannot save its state or was lost, if the state is larger than
+    /// `max_size`, or at the deadline. The device can continue, but with a new connection if the
+    /// back end has not replied.
+    pub fn save_state(
+        &self,
+        max_size: ByteSize,
+        deadline: Instant,
+    ) -> Result<Vec<u8>, BackEndError> {
+        self.exchange_at_rest(deadline, |back_end| back_end.save_state(max_size, deadline))
+    }
+
+    /// Passes a state from [`Self::save_state`] to the back end of a device that has not started.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the back end cannot use the state, or at the deadline.
+    pub fn load_state(&self, state: &[u8], deadline: Instant) -> Result<(), BackEndError> {
+        self.exchange_at_rest(deadline, |back_end| back_end.load_state(state, deadline))
+    }
+
+    /// Exchanges messages with the back end between two sessions, until the deadline.
+    fn exchange_at_rest<T>(
+        &self,
+        deadline: Instant,
+        exchange: impl FnOnce(&mut BackEnd) -> Result<T, BackEndError>,
+    ) -> Result<T, BackEndError> {
+        let resting = self.shared.resting.lock();
+        let mut resting = resting.unwrap_or_else(PoisonError::into_inner);
+        let back_end = resting.back_end.as_mut().ok_or(BackEndError::Closed)?;
+        back_end.connection.finish_by(Some(deadline));
+        let result = exchange(back_end);
+        back_end.connection.finish_by(None);
+        let is_usable = match &result {
+            Ok(_) => true,
+            Err(error) => matches!(
+                error,
+                BackEndError::Host(_)
+                    | BackEndError::Rejected { .. }
+                    | BackEndError::StateTransfer { .. }
+                    | BackEndError::Unsupported { .. }
+            ),
+        };
+        if !is_usable {
+            // A late reply would be mistaken for that to another request.
+            resting.back_end = None;
+        }
+        result
+    }
+
     /// Wakes the task, which passes the change to the back end.
     fn pass_update(&self) -> MemoryUpdate {
         self.runner.wake();
@@ -256,6 +325,9 @@ impl Shared {
         }
         let can_log = back_end.can_log_writes();
         self.can_log_writes.store(can_log, Ordering::Release);
+        let can_transfer = back_end.can_transfer_state();
+        self.can_transfer_state
+            .store(can_transfer, Ordering::Release);
         Ok(back_end)
     }
 

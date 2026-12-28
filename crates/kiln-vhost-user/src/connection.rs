@@ -99,12 +99,7 @@ impl Connection {
 
     /// Creates the socket for requests of the back end, and passes it.
     pub(crate) fn accept_requests(&mut self) -> Result<(), BackEndError> {
-        let sockets = || {
-            let (own, other) = UnixStream::pair()?;
-            own.set_nonblocking(true)?;
-            Ok((own, other))
-        };
-        let (own, other) = sockets().map_err(BackEndError::Connection)?;
+        let (own, other) = socket_pair().map_err(BackEndError::Connection)?;
         self.tell(Request::BackEndSocket, &[], &[other.as_fd()])?;
         self.requests = Some(Arc::new(own));
         Ok(())
@@ -155,8 +150,7 @@ impl Connection {
         payload: &[u8],
         file: BorrowedFd<'_>,
     ) -> Result<(), BackEndError> {
-        let deadline = self.send(request, Answer::NotNeeded, payload, &[file])?;
-        self.receive_reply(request, deadline)?;
+        self.exchange(request, payload, &[file])?;
         Ok(())
     }
 
@@ -166,9 +160,19 @@ impl Connection {
         request: Request,
         payload: &[u8],
     ) -> Result<(Vec<u8>, Option<OwnedFd>), BackEndError> {
-        let deadline = self.send(request, Answer::NotNeeded, payload, &[])?;
-        let mut reply = self.receive_reply(request, deadline)?;
+        let mut reply = self.exchange(request, payload, &[])?;
         Ok((reply.payload, reply.files.pop()))
+    }
+
+    /// Sends a request that has a reply, and returns the reply.
+    pub(crate) fn exchange(
+        &mut self,
+        request: Request,
+        payload: &[u8],
+        files: &[BorrowedFd<'_>],
+    ) -> Result<Message, BackEndError> {
+        let deadline = self.send(request, Answer::NotNeeded, payload, files)?;
+        self.receive_reply(request, deadline)
     }
 
     /// Waits until the back end has executed all requests, if it does not report their results.
@@ -340,16 +344,25 @@ pub(crate) fn name(request: Request) -> &'static str {
         Request::Configuration => "GET_CONFIG",
         Request::NewRecord => "GET_INFLIGHT_FD",
         Request::Record => "SET_INFLIGHT_FD",
+        Request::StateTransfer => "SET_DEVICE_STATE_FD",
+        Request::StateCheck => "CHECK_DEVICE_STATE",
     }
 }
 
+/// Returns two connected sockets: a non-blocking one for this process, and one for the back end.
+pub(crate) fn socket_pair() -> io::Result<(UnixStream, UnixStream)> {
+    let (own, other) = UnixStream::pair()?;
+    own.set_nonblocking(true)?;
+    Ok((own, other))
+}
+
 /// Returns whether an operation on a non-blocking socket can be repeated later.
-fn is_transient(error: &io::Error) -> bool {
+pub(crate) fn is_transient(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 /// Waits until one of the files is ready, or until the deadline.
-fn wait(files: &mut [PollFd<'_>], deadline: Instant) -> io::Result<()> {
+pub(crate) fn wait(files: &mut [PollFd<'_>], deadline: Instant) -> io::Result<()> {
     let left = deadline.saturating_duration_since(Instant::now());
     let timeout = Timespec::try_from(left).map_err(io::Error::other)?;
     match poll(files, Some(&timeout)) {

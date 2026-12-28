@@ -30,7 +30,7 @@ pub(crate) struct BackEnd {
     /// The features of the device.
     pub(crate) features: u64,
     /// The selected features of the protocol.
-    protocol_features: u64,
+    pub(crate) protocol_features: u64,
     /// The maximum number of queues, if the back end reports it.
     pub(crate) max_queue_count: Option<u64>,
     /// The features of the device that the back end was told to use.
@@ -350,7 +350,7 @@ fn start_queue(
 }
 
 /// Returns the number in a reply.
-fn number(reply: &[u8]) -> Result<u64, BackEndError> {
+pub(crate) fn number(reply: &[u8]) -> Result<u64, BackEndError> {
     u64::read_from_bytes(reply).map_err(|_| BackEndError::Protocol {
         problem: "a number has the wrong size",
     })
