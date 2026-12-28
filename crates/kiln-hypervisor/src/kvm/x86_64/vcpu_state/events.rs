@@ -80,6 +80,20 @@ struct SystemManagement {
     latched_reset: u8,
 }
 
+/// Sends the signal INIT to a vCPU, as another vCPU would do. The next request for the run state
+/// processes it.
+pub(super) fn signal_init(vcpu: &VcpuFd) -> Result<(), HypervisorError> {
+    let mut events = PendingEvents::read(vcpu)?;
+    // INIT remains pending in the system management mode.
+    events.system_management = SystemManagement {
+        active: 0,
+        pending: 0,
+        inside_non_maskable: 0,
+        latched_reset: 1,
+    };
+    events.write(vcpu)
+}
+
 impl PendingEvents {
     /// Reads the events of a vCPU. The caller should do this last, because other requests can
     /// change the events.

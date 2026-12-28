@@ -142,6 +142,8 @@ the release page on GitHub shows this text.
   card with several queues could stop serving the guest.
 - A VM that was killed or reached its deadline while its memory server did not respond could not be
   started again, and its overlays could lack writes that the guest had not flushed.
+- On x86_64, a restored VM could hang at its next boot if it was stopped while its first vCPU waited
+  for memory that had not been loaded yet.
 - If the host refused to remove a memory block of a guest with a passed-through PCI device, the
   device lost its access to the block, while the guest continued to use it.
 - If the host could provide only some of the memory blocks that a guest requested at once, and then

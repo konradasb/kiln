@@ -166,6 +166,13 @@ impl VcpuState {
         // would modify the new state.
         vcpu.get_mp_state().map_err(refused(action))?;
         nested_guest::leave(vcpu)?;
+        if model_registers::has_asynchronous_page_faults(vcpu) {
+            // The vCPU may be waiting for missing memory. KVM records this wait separately from the
+            // run state, and forgets the memory when the register is cleared. The vCPU would then
+            // wait forever. INIT ends the wait, and this request processes it.
+            events::signal_init(vcpu)?;
+            vcpu.get_mp_state().map_err(refused(action))?;
+        }
         let run_state = kvm_mp_state {
             mp_state: self.run_state.number(),
         };

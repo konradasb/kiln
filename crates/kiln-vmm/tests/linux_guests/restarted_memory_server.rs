@@ -301,10 +301,10 @@ fn a_vm_killed_without_its_server_keeps_its_data_and_starts_again() {
     let written = ask(saved.socket.path(), &write("written"));
     assert!(written.ends_with("exit 0\n"), "{written}");
     must_end.store(true, Ordering::Relaxed);
-    // This command gets no response, so the test does not wait for one. On aarch64, a vCPU remains
-    // blocked.
+    // These commands get no response, so the test does not wait for one. They occupy both vCPUs, so
+    // the vCPU that boots the next guest is waiting for memory. On aarch64, it remains blocked.
     let path = saved.socket.path().to_owned();
-    thread::spawn(move || ask(&path, SUM));
+    thread::spawn(move || ask(&path, &format!("{SUM} & {SUM}")));
     server.join().unwrap();
     thread::sleep(ABSENCE);
     kill_in_time(&mut vm);

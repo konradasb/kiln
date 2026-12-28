@@ -14,6 +14,17 @@ const TIME_STAMP_COUNTER: u32 = 0x10;
 /// VM.
 const HYPER_V_CLOCKS: [u32; 2] = [0x4000_0010, 0x4000_0020];
 
+/// The register `MSR_KVM_ASYNC_PF_EN`, with which the guest enables notifications about missing
+/// memory.
+const ASYNCHRONOUS_PAGE_FAULTS: u32 = 0x4b56_4d02;
+
+/// Returns whether the guest has enabled notifications about missing memory.
+pub(super) fn has_asynchronous_page_faults(vcpu: &VcpuFd) -> bool {
+    // KVM rejects the register if the processor model does not have this feature.
+    model_registers(vcpu, &[ASYNCHRONOUS_PAGE_FAULTS])
+        .is_ok_and(|registers| registers.iter().any(|register| register.value != 0))
+}
+
 /// Reads all registers that the vCPU has, except clocks.
 pub(super) fn read(vcpu: &VcpuFd, indexes: &[u32]) -> Result<Vec<ModelRegister>, HypervisorError> {
     let is_clock = |index: u32| {
