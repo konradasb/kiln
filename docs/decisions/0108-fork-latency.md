@@ -61,6 +61,23 @@ to 9.2):
 - about 1 ms from `fork` to `KVM_CREATE_VM`;
 - 2.5 to 3 ms after the creation of the vCPU, for threads, seccomp filters and device state.
 
+On an AWS `m7i.metal-24xl` (Intel), the time is spread over many short steps. The table shows a
+trace of 9 forks with the VMM on two CPUs, for an idle guest with 512 MiB (medians). The trace
+itself slows the fork down.
+
+| Step | Time, ms |
+|---|---:|
+| Kiln: pause of the VM, and its state | 0.54 |
+| Linux: `fork` | 0.26 |
+| Kiln: start of the child | 0.20 |
+| KVM: new VM | 0.13 |
+| KVM: guest memory | 0.27 |
+| KVM: vCPU, and its preparation by Kiln | 0.20 |
+| Kiln: threads, seccomp filters and devices | 0.97 |
+
+The last step contains four threads, which install one filter each in 0.08 ms. No call in it takes
+more than 0.1 ms except the waits for these threads.
+
 **A pool of paused children is the answer for clients that need less.** `kiln fork --paused` creates
 children in advance, and `kiln resume` starts the guest of one. The harness measures both forms:
 
