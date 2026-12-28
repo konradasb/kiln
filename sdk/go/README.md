@@ -38,8 +38,9 @@ forks, err := vmm.Fork(ctx, "web", []kiln.Child{
 one directory of the host.
 
 `NewRemoteClient` controls a VM on another host, over mutual TLS. Its method `Agent` runs commands
-in the guest. See [remote access](../../docs/remote-access.md). `Client.Migrate` moves a running VM
-to such a host.
+in the guest. `NewRemoteClientWithToken` does the same with VMs behind a gateway that identifies its
+clients by access tokens. See [remote access](../../docs/remote-access.md). `Client.Migrate` moves a
+running VM to such a host.
 
 `Agent.Dial` connects to a TCP server in the guest, which needs no network card. Use it as the
 `DialContext` of an `http.Transport`.

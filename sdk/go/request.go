@@ -114,7 +114,12 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 		}
 		body = bytes.NewReader(document)
 	}
-	message, err := http.NewRequestWithContext(ctx, r.method, "http://kiln"+r.path, body)
+	// The connection comes from the client, so this host is only a placeholder.
+	target := "http://kiln" + r.path
+	if c.remote != nil {
+		target = "http://kiln" + c.remote.basePath + r.path
+	}
+	message, err := http.NewRequestWithContext(ctx, r.method, target, body)
 	if err != nil {
 		return nil, fmt.Errorf("kiln: the request cannot be sent: %w", err)
 	}
@@ -124,6 +129,12 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 	message.Header.Set("Content-Type", "application/json")
 	if c.traceParent != "" {
 		message.Header.Set("Traceparent", c.traceParent)
+	}
+	if c.remote != nil {
+		message.Host = c.remote.hostHeader
+		if c.remote.token != nil {
+			message.Header.Set("Authorization", "Bearer "+*c.remote.token)
+		}
 	}
 
 	transport := http.Transport{
@@ -153,11 +164,28 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 		return response, nil
 	}
 	defer response.Body.Close()
-	problem := new(Error)
-	if err := readJSON(ctx, response, problem); err != nil {
-		return nil, err
+	return nil, errorIn(ctx, response)
+}
+
+// errorIn returns the error in the response to a request that failed.
+func errorIn(ctx context.Context, response *http.Response) error {
+	// Only a gateway sends this status. Its text is not in the error, because it
+	// could repeat the access token.
+	if response.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("kiln: the server refused the access token or the certificate of "+
+			"this client: %w", ErrAccessDenied)
 	}
-	return nil, problem
+	body, err := readBody(ctx, response)
+	if err != nil {
+		return err
+	}
+	problem := new(Error)
+	if json.Unmarshal(body, problem) != nil || problem.Code == "" {
+		// A gateway that cannot reach the VM may send a page for a browser.
+		return fmt.Errorf("%w: HTTP status %d without a Kiln error", ErrInvalidResponse,
+			response.StatusCode)
+	}
+	return problem
 }
 
 // dial opens the connection for a request.

@@ -54,6 +54,8 @@ client, err := kiln.NewRemoteClient("10.0.0.2:7443", kiln.Credentials{
 })
 ```
 
+[NewRemoteClientWithToken](#kiln.NewRemoteClientWithToken) connects to VMs behind a gateway that identifies its clients by access tokens.
+
 ### Errors
 
 Each error of Kiln has a stable code, with a constant in this package:
@@ -91,7 +93,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`CPUVendor`](#kiln.CPUVendor)
 - [`Child`](#kiln.Child)
 - [`ChildNetwork`](#kiln.ChildNetwork): [`CreateNetworks`](#kiln.CreateNetworks), [`.Close`](#kiln.ChildNetwork.Close)
-- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
+- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`NewRemoteClientWithToken`](#kiln.NewRemoteClientWithToken), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
 - [`Cmd`](#kiln.Cmd): [`.CombinedOutput`](#kiln.Cmd.CombinedOutput), [`.Output`](#kiln.Cmd.Output), [`.Resize`](#kiln.Cmd.Resize), [`.Run`](#kiln.Cmd.Run), [`.Signal`](#kiln.Cmd.Signal), [`.Start`](#kiln.Cmd.Start), [`.Wait`](#kiln.Cmd.Wait)
 - [`CreateOption`](#kiln.CreateOption)
 - [`Credentials`](#kiln.Credentials)
@@ -156,6 +158,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`Stop`](#kiln.Stop)
 - [`StopReason`](#kiln.StopReason)
 - [`TerminalSize`](#kiln.TerminalSize)
+- [`TokenCredentials`](#kiln.TokenCredentials): [`.Format`](#kiln.TokenCredentials.Format)
 - [`Update`](#kiln.Update)
 - [`VM`](#kiln.VM)
 - [`VMCPU`](#kiln.VMCPU)
@@ -854,9 +857,22 @@ func NewRemoteClient(address string, credentials Credentials) (*Client, error)
 
 NewRemoteClient returns a client of the VM that "kiln expose" serves at an address, such as "10.0.0.2:7443". It reads the credentials, but does not connect yet.
 
+The address can also be a URL with a path, such as "[https://gateway.example/team](https://gateway.example/team)", if a gateway serves several VMs. The client then sends its requests to paths such as "/team/v1/vms". The default port of a URL is 443.
+
 All paths in requests are those of the host of the VM, except for the directory of [Client.Snapshot](#kiln.Client.Snapshot). A TCP connection cannot carry open files, so [Client.Fork](#kiln.Client.Fork), [Client.RecordWorkingSet](#kiln.Client.RecordWorkingSet) and paths such as "/dev/fd/5" fail with [ErrNotPossibleRemotely](#kiln.ErrNotPossibleRemotely).
 
 If the host refuses the certificate of the client, the first request fails with [ErrInterrupted](#kiln.ErrInterrupted).
+
+<a name="kiln.NewRemoteClientWithToken"></a>
+#### func NewRemoteClientWithToken
+
+```go
+func NewRemoteClientWithToken(address string, credentials TokenCredentials) (*Client, error)
+```
+
+NewRemoteClientWithToken returns a client of VMs behind a gateway that identifies its clients by access tokens. The address has the same forms as for [NewRemoteClient](#kiln.NewRemoteClient), and the same requests are possible.
+
+The client sends the token with each request, only to the host in the address and only over TLS. It never follows a redirection. If the gateway refuses the token, a request fails with [ErrAccessDenied](#kiln.ErrAccessDenied). A client keeps its token, so create another client for a new one.
 
 <a name="kiln.Client.AddDisk"></a>
 #### func (\*Client) AddDisk
@@ -3799,6 +3815,35 @@ type TerminalSize struct {
     Columns uint16 `json:"columns"`
 }
 ```
+
+<a name="kiln.TokenCredentials"></a>
+### type TokenCredentials
+
+TokenCredentials are the credentials of a client for a gateway that identifies its clients by access tokens. Printed with the package fmt, they do not contain the token.
+
+```go
+type TokenCredentials struct {
+    // Token is the access token, which the client sends as a bearer token (RFC
+    // 6750). White space at both ends is ignored, so the content of a file can be
+    // used unchanged.
+    Token string `json:"-"`
+
+    // HostAuthority is the path of a PEM file with the certificates of the
+    // authorities that sign the certificate of the gateway. The client then trusts
+    // no other authority. If it is empty, the client trusts those of the operating
+    // system.
+    HostAuthority string
+}
+```
+
+<a name="kiln.TokenCredentials.Format"></a>
+#### func (TokenCredentials) Format
+
+```go
+func (c TokenCredentials) Format(state fmt.State, _ rune)
+```
+
+Format prints the credentials without the token.
 
 <a name="kiln.Update"></a>
 ### type Update

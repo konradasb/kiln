@@ -37,6 +37,9 @@
 //		HostAuthority: "clients.pem",
 //	})
 //
+// [NewRemoteClientWithToken] connects to VMs behind a gateway that identifies
+// its clients by access tokens.
+//
 // # Errors
 //
 // Each error of Kiln has a stable code, with a constant in this package:
