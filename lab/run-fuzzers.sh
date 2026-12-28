@@ -3,6 +3,9 @@
 # starts with the inputs in `<directory>/seeds`, if present. Inputs that reach new code are saved in
 # `<directory>/corpus` for the next run, and failing inputs in `<directory>/failures`.
 #
+# The target `machine_state` is skipped if this user has no access to KVM. In GitHub Actions, a
+# skipped target also becomes a warning of the job.
+#
 # KILN_TEST_PROCESSORS overrides the CPUs.
 #
 # usage: run-fuzzers.sh <directory> <seconds>
@@ -13,23 +16,46 @@ export SECONDS_EACH=$2
 rm -rf failures logs
 mkdir -p corpus failures logs seeds
 
+# Reports a target that cannot run, with the reason.
+report_skipped() {
+  printf '%-10s SKIPPED %s\n' "$1" "$2"
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::warning title=Fuzz target $1 skipped::$2"
+  fi
+}
+export -f report_skipped
+
+# Prints the number of inputs that a target has run. With several processes, libFuzzer prints no
+# final statistics, but the progress of all processes in lines such as `#5835: cov: 9691`.
+count_runs() {
+  awk '/number_of_executed_units/ { count = $2 }
+    /^#[0-9]+: cov/ { count = substr($1, 2, length($1) - 2) }
+    END { print count }' "$1"
+}
+export -f count_runs
+
 # Fuzzes one target. Its files are in memory, and are removed at the end.
 run_one() {
   local name=$1 temporary options=()
   temporary=$(mktemp -d /dev/shm/kiln-fuzz-XXXXXX)
   trap 'rm -rf "$temporary"' RETURN
   mkdir -p "corpus/$name" "failures/$name" "seeds/$name"
-  # libFuzzer starts with short inputs and increases their length slowly. This target is too slow to
-  # reach the length of several state changes.
   if [[ $name == machine_state ]]; then
-    options=(-len_control=0 -max_len=64)
+    if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+      report_skipped "$name" "this user has no access to /dev/kvm"
+      return
+    fi
+    # libFuzzer starts with short inputs and increases their length slowly. This target is too slow
+    # to reach the length of several state changes. It mostly waits for the kernel to release
+    # machines, so several processes run at once.
+    options=(-len_control=0 -max_len=64 -fork=4 -ignore_timeouts=0 -ignore_ooms=0)
   fi
   if TMPDIR=$temporary taskset --cpu-list "$CPUS" "programs/$name" \
     -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=1024 -print_final_stats=1 \
     -artifact_prefix="failures/$name/" "${options[@]}" \
     "corpus/$name" "seeds/$name" >"logs/$name.log" 2>&1; then
     printf '%-10s ok      %s runs, %s\n' "$name" \
-      "$(awk '/number_of_executed_units/ { print $2 }' "logs/$name.log")" \
+      "$(count_runs "logs/$name.log")" \
       "$(grep -o 'cov: [0-9]*' "logs/$name.log" | tail -1)"
   else
     printf '%-10s FAILED\n%s\n' "$name" "$(grep -v '^#' "logs/$name.log" | tail -30)"

@@ -15,11 +15,13 @@ repository.
   (`Worker::stepped`), so the same input produces the same behaviour. This also lets a target detect
   a device that stays busy indefinitely, which with a thread would only look slow.
 - **The exception is `machine_state`**, which restores a whole machine from a mutated state and lets
-  its guest run briefly. It needs KVM, so it does nothing in CI and runs on the lab host instead.
-  Throughput is about 20 inputs per second, because the kernel takes 40 ms to release a VM's event.
-  Its inputs therefore have their full length from the start: libFuzzer would take hours to grow
-  them that far. The target never mutates the spec in the state, because it runs with full
-  privileges and a spec determines which files a machine opens.
+  its guest run briefly. It needs KVM, and `lab/run-fuzzers.sh` reports it as skipped if the user
+  has no access. The kernel takes up to 40 ms to release a machine, most of it idle, so four
+  processes fuzz this target at once. In the VM of a Mac with an M4, four processes ran 1.4 to 1.8
+  times as many inputs as one, in three pairs of runs of 10 seconds. Its inputs have their full
+  length from the start, because libFuzzer would take hours to grow them that far. The target never
+  mutates the spec in the state, because it runs with full privileges and a spec determines which
+  files a machine opens.
 - **Failures are not limited to panics.** A read-only disk must not change, nothing may be written
   past the end of a disk, a saved state must be unchanged after a restore, and a spec must be
   unchanged after being written and read back. A state that Kiln accepts must be the state that the

@@ -1,5 +1,5 @@
 # Runs `cargo xtask check`, the same checks that a developer runs, and fuzzes each target briefly.
-# The tests that need KVM are in kvm.yaml. Longer fuzzing and benchmarks run on a lab host.
+# The tests that boot Linux guests are in kvm.yaml. Longer fuzzing and benchmarks run on a lab host.
 name: Check
 
 on:
@@ -63,9 +63,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-directories: target/fuzz
-      # The runner is not root, and the `kernel` target uses userfaultfd.
-      - name: Allow userfaultfd
-        run: sudo sysctl vm.unprivileged_userfaultfd=1
+      # The runner is not root. The target `kernel` uses userfaultfd, and `machine_state` uses KVM.
+      - name: Grant access to userfaultfd and KVM
+        run: |
+          sudo sysctl vm.unprivileged_userfaultfd=1
+          sudo chmod a+rw /dev/kvm
       - name: Fuzz each target briefly
         run: cargo xtask fuzz --on local --seconds 10
       - name: Upload the failing inputs
