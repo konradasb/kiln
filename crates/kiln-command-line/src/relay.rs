@@ -249,6 +249,9 @@ impl Relay {
         output.flush()?;
         let mut input = io::stdin();
         let mut piece = vec![0; PIECE_SIZE];
+        if !has_request(&input, &connection)? {
+            return Ok(());
+        }
         let size = read_some(&mut input, &mut piece)?;
         let first = piece.get(..size).unwrap_or_default();
         if !first.is_empty() {
@@ -326,6 +329,27 @@ enum RelayEvent {
     ReaderGone,
     /// Nothing has happened for some time.
     Silence,
+}
+
+/// Waits for the first input. Returns false if the caller or the VM has ended before.
+fn has_request(input: &io::Stdin, connection: &UnixStream) -> Result<bool, Failure> {
+    let output = io::stdout();
+    loop {
+        // Without a requested event, only the end of the other side is reported.
+        let mut files = [
+            PollFd::new(&output, PollFlags::empty()),
+            PollFd::new(connection, PollFlags::empty()),
+            PollFd::new(input, PollFlags::IN),
+        ];
+        wait(&mut files, None)?;
+        let events = files.map(|file| !file.revents().is_empty());
+        // A signal can also end the wait.
+        if let [has_no_reader, has_no_vm, has_input] = events
+            && (has_no_reader || has_no_vm || has_input)
+        {
+            return Ok(has_input && !has_no_reader);
+        }
+    }
 }
 
 /// Returns the next event, at the latest after the timeout.
