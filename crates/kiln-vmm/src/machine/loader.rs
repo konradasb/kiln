@@ -181,20 +181,29 @@ impl Loader {
         events: EventSender,
         start: Option<Start>,
     ) -> Result<Self, MachineError> {
-        Self::spawn(None, files, memory, events, start, |_, _, is_confined| {
-            // There is no receiver if the creation of the machine has failed.
-            let _ = is_confined.send(confine());
-        })
+        Self::spawn(
+            None,
+            files,
+            memory,
+            events,
+            start,
+            |_, gate, is_confined| {
+                drop(gate);
+                // There is no receiver if the creation of the machine has failed.
+                let _ = is_confined.send(confine());
+            },
+        )
     }
 
-    /// Starts the thread. It calls `begin` before it processes requests.
+    /// Starts the thread. It calls `begin` before it processes requests. `begin` must drop the
+    /// receiver of the gate, in which each later call of [`Self::go_on`] would leave a message.
     fn spawn(
         idle: Option<IdleThread>,
         files: Option<Arc<BootFiles>>,
         memory: GuestMemory,
         events: EventSender,
         start: Option<Start>,
-        begin: impl FnOnce(&Work, &Receiver<()>, Sender<Confined>) + Send + 'static,
+        begin: impl FnOnce(&Work, Receiver<()>, Sender<Confined>) + Send + 'static,
     ) -> Result<Self, MachineError> {
         let (requests, request_receiver) = channel();
         let (entry_sender, entry) = channel();
@@ -214,7 +223,7 @@ impl Loader {
             work.placement.of_this_thread();
             {
                 let _entered = enter(trace);
-                begin(&work, &gate, confined_sender);
+                begin(&work, gate, confined_sender);
             }
             work.serve(&request_receiver, start);
         };
@@ -392,4 +401,26 @@ type Confined = Result<(), MachineError>;
 fn has_ended() -> MachineError {
     let source = io::Error::other("the loader thread has ended");
     MachineError::exhausted("to load the kernel")(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_memory::{Backing, RamRange};
+    use kiln_units::{ByteSize, GuestAddress};
+
+    use super::*;
+    use crate::events::machine_events;
+
+    #[test]
+    fn the_gate_stores_no_messages_after_the_start() {
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size: ByteSize::from_mib(2),
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        let (events, _receiver) = machine_events().unwrap();
+        let mut loader = Loader::start_idle(None, memory, events, None).unwrap();
+        loader.wait_until_confined().unwrap();
+        loader.go_on.send(()).unwrap_err();
+    }
 }

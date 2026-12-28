@@ -52,13 +52,14 @@ impl Work {
         &self,
         vm: Arc<dyn Vm>,
         kernel_check: KernelCheck,
-        gate: &Receiver<()>,
+        gate: Receiver<()>,
         is_confined: &Sender<Confined>,
     ) {
         if gate.recv().is_err() {
             // The machine has been dropped.
             return;
         }
+        drop(gate);
         // A confined thread cannot open this file.
         self.memory.open_page_table();
         let files = self.files();
