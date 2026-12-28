@@ -274,7 +274,7 @@ flush must report.
 | `system_calls.rs` | Requests that the task executes itself |
 | `disk.rs`, `disk/opening.rs`, `disk/layering.rs`, `storage.rs`, `spare_queues.rs` | The files of a disk, and a disk with its rings |
 | `layer_files.rs` | The files of frozen layers |
-| `overlaid.rs`, `overlay_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
+| `overlaid.rs`, `overlay_file.rs`, `overlay_file/open_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
 | `settling.rs` | Durability of a layer after a fork |
 | `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
 | `disk_writer.rs` | Durability of a disk before a snapshot |

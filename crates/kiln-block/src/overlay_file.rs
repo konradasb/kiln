@@ -8,202 +8,27 @@
 //! other processes therefore receive a read-only descriptor. It is opened at the start, because a
 //! confined process cannot open files.
 
+mod open_file;
+
 use std::fs::{self, File, OpenOptions};
-use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::process;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kiln_image::{ImageAccess, ImageError, check_same, lock, once_free};
+use kiln_image::{ImageAccess, ImageError, lock};
 use kiln_overlay::{
     ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, WhenNew,
 };
-use rustix::fs::{OFlags, fcntl_getfl};
 
 use crate::DiskError;
 use crate::copy_guard::CopyGuard;
 use crate::saving::DiskCopy;
 use crate::settling::{Settler, Settling, SettlingSender};
-
-/// The mode of an overlay file. Only the owner can access the writes of the guest.
-pub(crate) const MODE: u32 = 0o600;
-
-/// The open file of a writable overlay. It is locked while it is open.
-#[derive(Debug)]
-struct OpenFile {
-    /// The descriptor for the guest's writes.
-    writable: Arc<File>,
-    /// The descriptor for the users of the layer after a freeze.
-    readable: Arc<File>,
-}
-
-impl OpenFile {
-    /// Opens the file with `options`.
-    fn open(path: &Path, options: &mut OpenOptions) -> Result<Self, DiskError> {
-        let options = options.read(true).write(true).mode(MODE);
-        let writable = options.open(path).map_err(ImageError::Open)?;
-        let readable = File::open(path).map_err(ImageError::Open)?;
-        check_same(&writable, &readable)?;
-        once_free(|| lock(&writable, ImageAccess::ReadWrite))?;
-        Ok(Self {
-            writable: Arc::new(writable),
-            readable: Arc::new(readable),
-        })
-    }
-
-    /// Checks and locks a file that another process has opened twice: once for reading and writing,
-    /// and once for reading only. This method does not wait for the lock, because a confined thread
-    /// may not sleep.
-    fn from_passed(writable: File, readable: File) -> Result<Self, DiskError> {
-        let access = |file: &File| fcntl_getfl(file).map(|flags| flags & OFlags::ACCMODE);
-        let accesses = access(&writable).and_then(|write| Ok((write, access(&readable)?)));
-        let accesses = accesses.map_err(|error| ImageError::Open(error.into()))?;
-        let metadata = writable.metadata().map_err(ImageError::Open)?;
-        if accesses != (OFlags::RDWR, OFlags::RDONLY) || !metadata.is_file() {
-            return Err(DiskError::NotAPassedOverlay);
-        }
-        check_same(&writable, &readable)?;
-        lock(&writable, ImageAccess::ReadWrite)?;
-        Ok(Self {
-            writable: Arc::new(writable),
-            readable: Arc::new(readable),
-        })
-    }
-}
-
-/// The location of an overlay, which determines its lifetime.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum OverlayLocation {
-    /// A file that persists after the end of the VM.
-    File(PathBuf),
-    /// An unnamed file on the file system of this directory. The kernel deletes it when the last
-    /// process closes it.
-    Temporary(PathBuf),
-}
-
-/// The lifetime of an overlay.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Lifetime {
-    /// The overlay persists, so flushed data must be durable.
-    Kept,
-    /// The overlay is deleted with the VM, so neither its data nor its map needs to be durable.
-    Temporary,
-}
-
-/// A new overlay for a disk of a VM that is about to be forked. The process that requests the fork
-/// creates it, because the confined VM process cannot open files.
-#[derive(Debug)]
-pub struct NewOverlay {
-    /// The location.
-    location: OverlayLocation,
-    /// The empty file.
-    file: OpenFile,
-}
-
-impl NewOverlay {
-    /// Creates the file, which must not exist. The caller must remove it if it stays unused.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the path exists or the host refuses the file.
-    pub fn create(path: &Path) -> Result<Self, DiskError> {
-        Ok(Self {
-            location: OverlayLocation::File(path.to_owned()),
-            file: OpenFile::open(path, OpenOptions::new().create_new(true))?,
-        })
-    }
-
-    /// Creates an unnamed file on the file system of this directory.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the host refuses the file.
-    pub fn create_temporary(directory: &Path) -> Result<Self, DiskError> {
-        // The file has a name for a moment, because not all file systems support `O_TMPFILE`. The
-        // random seed of a hash table makes the name unique.
-        let number = RandomState::new().hash_one(process::id());
-        let path = directory.join(format!(".kiln-overlay-{number:016x}"));
-        let file = OpenFile::open(&path, OpenOptions::new().create_new(true))?;
-        fs::remove_file(&path).map_err(ImageError::Open)?;
-        Ok(Self {
-            location: OverlayLocation::Temporary(directory.to_owned()),
-            file,
-        })
-    }
-
-    /// Returns the overlay in a new file that another process has opened twice: once for reading
-    /// and writing, and once for reading only. Children of the VM receive the second descriptor, so
-    /// they cannot change the content for others.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the descriptors do not match this description, or if the file is not empty.
-    pub fn from_files(
-        location: OverlayLocation,
-        writable: File,
-        readable: File,
-    ) -> Result<Self, DiskError> {
-        let PassedOverlay { location, file } =
-            PassedOverlay::from_files(location, writable, readable)?;
-        let metadata = file.writable.metadata().map_err(ImageError::Open)?;
-        if metadata.len() != 0 {
-            return Err(DiskError::NotANewOverlay);
-        }
-        Ok(Self { location, file })
-    }
-
-    /// Returns the writable and the read-only descriptor, to be sent to the VM process.
-    #[must_use]
-    pub fn files(&self) -> (&File, &File) {
-        (&self.file.writable, &self.file.readable)
-    }
-
-    /// Returns the location.
-    #[must_use]
-    pub fn location(&self) -> &OverlayLocation {
-        &self.location
-    }
-}
-
-/// An overlay that another process has opened, for a new disk of a confined VM process.
-#[derive(Debug)]
-pub struct PassedOverlay {
-    /// The location.
-    location: OverlayLocation,
-    /// The file, which can contain the writes of an earlier guest.
-    file: OpenFile,
-}
-
-impl PassedOverlay {
-    /// Returns the overlay in a file that is open twice: once for reading and writing, and once for
-    /// reading only.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the descriptors do not match this description, or if another VM uses the file.
-    pub fn from_files(
-        location: OverlayLocation,
-        writable: File,
-        readable: File,
-    ) -> Result<Self, DiskError> {
-        let file = OpenFile::from_passed(writable, readable)?;
-        Ok(Self { location, file })
-    }
-}
-
-impl OverlayLocation {
-    /// Returns the lifetime of an overlay at this location.
-    fn lifetime(&self) -> Lifetime {
-        match self {
-            Self::File(_) => Lifetime::Kept,
-            Self::Temporary(_) => Lifetime::Temporary,
-        }
-    }
-}
+use open_file::OpenFile;
+pub(crate) use open_file::{Lifetime, MODE};
+pub use open_file::{NewOverlay, OverlayLocation, PassedOverlay};
 
 /// The file of an overlay and the state of the overlay.
 #[derive(Debug)]
