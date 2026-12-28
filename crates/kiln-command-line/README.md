@@ -122,6 +122,10 @@ another host. The commands send the same requests, but over TLS instead of the U
 this is the only possibility: the type of a local VM has no values there, so the compiler removes
 all code for local VMs from the commands.
 
+The VM can also be behind a gateway, whose URL has a path and can end with `/v1/vms/NAME`. Without a
+name, the gateway must have exactly one VM at this path. The access token for a gateway is in a
+directory with the name of its host, so a command cannot send it to another host by mistake.
+
 ### Flags and files
 
 All flags of `kiln run` are fields of the [spec](../kiln-spec/README.md). They are inserted into the

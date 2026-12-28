@@ -1,4 +1,5 @@
-//! Tests of the commands on a host without KVM, with a simulated VM behind a real gateway.
+//! Tests of the commands on a host without KVM, with a simulated VM behind `kiln expose` or behind a
+//! simulated gateway with access tokens.
 //!
 //! On Linux, `expose.rs` tests the same commands with real guests.
 #![cfg(not(target_os = "linux"))]
@@ -17,7 +18,7 @@ use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
 use kiln_tls::TestAuthority;
-use kiln_tls_gateway::Gateway;
+use kiln_tls_gateway::{Gateway, TestRouter};
 use serde_json::{Value, json};
 
 /// The interval at which the servers look for requests.
@@ -27,6 +28,7 @@ const INTERVAL: Duration = Duration::from_micros(200);
 struct RemoteVm {
     url: String,
     directory: PathBuf,
+    authority: TestAuthority,
     is_over: Arc<AtomicBool>,
     servers: Vec<JoinHandle<()>>,
 }
@@ -70,9 +72,24 @@ impl RemoteVm {
         Self {
             url,
             directory,
+            authority,
             is_over,
             servers,
         }
+    }
+
+    /// Starts a gateway that serves the VM below the path `/team`, and writes `token` to the
+    /// credentials for it. The certificate of the client is no longer available.
+    fn start_gateway(&self, valid_token: &str, token: &str) -> TestRouter {
+        let vms = vec![("/team".to_owned(), self.directory.join("api"))];
+        let gateway = TestRouter::start(&self.authority, valid_token, vms);
+        let credentials = self.directory.join(gateway.address().to_string());
+        fs::create_dir(&credentials).unwrap();
+        let bundle = self.authority.write_bundle(&credentials);
+        fs::rename(bundle, credentials.join("authority.pem")).unwrap();
+        fs::write(credentials.join("token"), format!("{token}\n")).unwrap();
+        let _ = fs::remove_file(self.directory.join("client.pem"));
+        gateway
     }
 
     /// Runs a command. The arguments contain `VM` in place of the URL.
@@ -167,6 +184,50 @@ fn an_incomplete_snapshot_of_a_remote_vm_is_detected() {
 fn the_console_of_a_remote_vm_is_printed() {
     let vm = RemoteVm::start();
     assert!(vm.output_of(&["console", "VM"]).ends_with("hello "));
+}
+
+#[test]
+fn commands_reach_a_vm_behind_a_gateway() {
+    let vm = RemoteVm::start();
+    let gateway = vm.start_gateway("hidden", "hidden");
+    let api = format!("https://{}/team", gateway.address());
+    for url in [&api, &format!("{api}/v1/vms/web")] {
+        assert!(vm.output_of(&["inspect", url]).contains("running"));
+        assert!(vm.output_of(&["console", url]).ends_with("hello "));
+    }
+    let url = format!("{api}/v1/vms/web");
+    vm.output_of(&["stop", &url]);
+    assert!(vm.output_of(&["events", &url]).contains("stopped"));
+
+    let output = vm.run(&["inspect", &format!("{api}/v1/vms/other")]);
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("KILN-E0302"), "{message}");
+    let requests = gateway.requests();
+    assert!(requests.iter().all(|head| head.contains(" /team/v1/")));
+}
+
+#[test]
+fn a_token_is_only_for_its_host() {
+    let vm = RemoteVm::start();
+    let refusing = vm.start_gateway("other", "hidden");
+    let url = format!("https://{}/team", refusing.address());
+    let output = vm.run(&["inspect", &url]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("KILN-E1005"), "{message}");
+    assert!(!message.contains("hidden"), "{message}");
+
+    // The credentials contain a token for the first gateway only.
+    let vms = Vec::new();
+    let second = TestRouter::start(&vm.authority, "hidden", vms);
+    let output = vm.run(&["inspect", &format!("https://{}", second.address())]);
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("KILN-E1002"), "{message}");
+    assert!(
+        message.contains(&format!("{}/token", second.address())),
+        "{message}"
+    );
+    assert_eq!(second.requests(), Vec::<String>::new());
 }
 
 #[test]

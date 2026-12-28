@@ -85,7 +85,7 @@ impl BackgroundVm {
 
     /// Returns the VM with this name, or with a unique prefix of its name.
     pub(crate) fn named(name: &str) -> Result<Self, Failure> {
-        if remote_vm::address_in(name).is_some() {
+        if remote_vm::is_url(name) {
             return Err(remote_vm::not_possible(name));
         }
         RuntimeDirectory::of_user().find(name).map(Self::new)

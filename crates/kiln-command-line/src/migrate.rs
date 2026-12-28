@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::Args;
+use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::{Client, MigrationOptions};
 
@@ -80,7 +81,7 @@ impl Migrate {
         vm.remove()?;
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.
-        let arrived = destination.vms().ok().and_then(|mut vms| vms.pop());
+        let arrived = destination.vms().ok().and_then(only_one);
         let arrived = arrived.unwrap_or(migrated);
         writeln!(output, "{}", arrived.name)?;
         Ok(())
@@ -89,8 +90,8 @@ impl Migrate {
     /// Returns the client of the process at the destination.
     fn destination(&self) -> Result<Client, Failure> {
         let destination = &self.destination;
-        if let Some(address) = remote_vm::address_in(destination) {
-            return remote_vm::client_at(destination, address);
+        if remote_vm::is_url(destination) {
+            return remote_vm::client_at(destination);
         }
         // The name of a VM cannot contain a slash.
         if destination.contains('/') {
@@ -111,4 +112,10 @@ impl Migrate {
             })
         }
     }
+}
+
+/// Returns the VM of a process. A gateway at the destination may have several VMs.
+fn only_one(vms: Vec<Vm>) -> Option<Vm> {
+    let [vm] = <[Vm; 1]>::try_from(vms).ok()?;
+    Some(vm)
 }

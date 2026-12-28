@@ -1484,7 +1484,9 @@ another certificate.
 [Remote access](remote-access.md) has the commands to create all the files.
 
 A command for a remote VM reads `client.pem`, `client.key` and `authority.pem` from the directory in
-`KILN_CREDENTIALS`, or from `~/.config/kiln/credentials`.
+`KILN_CREDENTIALS`, or from `~/.config/kiln/credentials`. If this directory contains a file
+`HOST/token` for the host in the URL, the command uses this access token instead of the certificate.
+The code also covers a token that cannot be read or that contains invalid characters.
 
 ## KILN-E1003
 
@@ -1520,7 +1522,9 @@ The server at the URL has answered with the HTTP status 401, because it does not
 token or the certificate of the client. The token may have expired, or belong to another gateway.
 `kiln expose` never sends this status.
 
-Request a new token from the operator of the gateway.
+Request a new token from the operator of the gateway. Commands read it from the file `HOST/token` in
+the directory of the [credentials](#kiln-e1002). A program passes the new token to a new client of its
+SDK.
 
 ## KILN-E1101
 

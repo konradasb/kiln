@@ -32,9 +32,10 @@ pub(crate) enum NamedVm {
 impl NamedVm {
     /// Returns the VM for a name, a unique prefix of a name, or a URL.
     pub(crate) fn find(vm: &str) -> Result<Self, Failure> {
-        match remote_vm::address_in(vm) {
-            Some(address) => remote_vm::connect(vm, address).map(Self::Remote),
-            None => BackgroundVm::named(vm).map(Self::Background),
+        if remote_vm::is_url(vm) {
+            remote_vm::connect(vm).map(Self::Remote)
+        } else {
+            BackgroundVm::named(vm).map(Self::Background)
         }
     }
 
@@ -119,12 +120,12 @@ impl NamedVm {
             Self::Background(vm) => vm.has_stopped(),
             Self::Remote(client) => match client.vm(LOOK_TIMEOUT) {
                 Ok(vm) => vm.state == VmState::Stopped,
-                // `kiln expose` ends with the VM process. Other errors do not show the state of the
-                // VM, which may still be running.
+                // `kiln expose` ends with the VM process, but a gateway continues to answer. Other
+                // errors do not show the state of the VM, which may still be running.
                 Err(ClientError::HostNotReached { source, .. }) => {
                     source.kind() == ErrorKind::ConnectionRefused
                 }
-                Err(_) => false,
+                Err(error) => error.code() == Some(ErrorCode::VmNotFound),
             },
         }
     }

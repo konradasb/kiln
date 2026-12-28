@@ -58,9 +58,10 @@ enum Place {
 /// Parses a location: `web:/srv` is in a guest, and an argument without a colon before the first
 /// `/` is on the host. The URL of a remote VM can also precede the path in the guest.
 fn parse_place(text: &str) -> Result<Place, String> {
-    if remote_vm::address_in(text).is_some() {
+    if remote_vm::is_url(text) {
         let place = remote_vm::split_path(text);
-        let (url, path) = place.ok_or("expected a path in the guest: `https://HOST:PORT:/PATH`")?;
+        let (url, path) =
+            place.ok_or("expected a path in the guest, such as `https://10.0.0.2:7443:/srv`")?;
         let (name, path) = (url.to_owned(), path.to_owned());
         return Ok(Place::Guest { name, path });
     }
@@ -123,7 +124,11 @@ mod tests {
             path: "/a:b".to_owned(),
         };
         assert_eq!(parse_place("web:/a:b"), Ok(guest));
-        for name in ["https://10.0.0.2:7443", "https://[::1]:7443"] {
+        for name in [
+            "https://10.0.0.2:7443",
+            "https://[::1]:7443",
+            "https://gateway.example/team/v1/vms/web",
+        ] {
             let guest = Place::Guest {
                 name: name.to_owned(),
                 path: "/a:/b".to_owned(),
