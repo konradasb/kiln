@@ -125,7 +125,8 @@ the same volume, the storage must also reject writes of the previous owner.
   effect. The deadline itself does not depend on this.
 - **Memory servers on aarch64.** KVM cannot interrupt a vCPU that waits for missing memory. If the
   [memory server](memory-server-protocol.md) does not provide this memory within 5 s after the
-  deadline, the VM stops with the reason `failed`, also with the action `pause`.
+  deadline, the missing memory counts as lost. With the action `pause`, the VM then stops with the
+  reason `failed`. It can be started again, but not resumed.
 
 ## Related decisions
 

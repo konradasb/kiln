@@ -32,7 +32,8 @@ use crate::vcpus::PAUSE_TIMEOUT;
 use kill_timer::KillTimer;
 
 /// The time that the control thread has to halt the guest after the deadline. The pause of a vCPU
-/// that does not react fails after [`PAUSE_TIMEOUT`].
+/// that does not react fails after [`PAUSE_TIMEOUT`] and
+/// [`RELEASE_TIMEOUT`](crate::vcpus::RELEASE_TIMEOUT).
 const GRACE_PERIOD: Duration = Duration::from_secs(10);
 
 /// The fix for the errors about a deadline that has passed.

@@ -227,7 +227,11 @@ because neither the parent nor a child can open files.
 - **Lost memory.** If a snapshot file is truncated or a memory server fails while a guest depends on
   it, the VM stops. The pager withholds the affected pages until no vCPU can run, so the guest never
   reads incorrect data.
-- **vCPU that does not stop.** After five seconds, the pause fails, and the VM is dropped.
+- **vCPU or device that waits for a memory server.** A VM that is to stop does not need the missing
+  memory. After 5 s, this memory therefore counts as lost, and the pager releases it. The devices
+  come to rest, the overlays receive the writes of the guest, and the VM can be started again.
+- **vCPU that does not stop for another reason.** After 7 s, the pause fails, and the VM is dropped.
+  The devices and the overlays do not depend on the vCPU, so the overlays are completed first.
 
 ## Comparison
 

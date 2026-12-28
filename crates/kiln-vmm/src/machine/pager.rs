@@ -12,6 +12,10 @@
 //!   includes interrupted vCPUs: KVM writes to the guest memory before it enters the guest, and a
 //!   signal does not end such a wait.
 //!
+//! The control thread can also end the wait for a memory server that does not respond
+//! ([`Pager::give_up`]), because a VM that is to halt no longer needs the memory. This counts as a
+//! loss too.
+//!
 //! Before the vCPUs run again, the pager is notified, and only then is the memory checked for a
 //! loss. The pager, in turn, first declares the loss, and only then checks whether the vCPUs may
 //! run. Therefore, either the vCPUs do not run, or the pager does not release the memory.
@@ -24,9 +28,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use kiln_confinement::{Confinement, ThreadKind};
+use kiln_memory::{GuestMemory, MemoryError};
 use kiln_paging::Progress;
 use kiln_thread::thread;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+use thiserror::Error;
 
 use super::MachineError;
 use super::restored_memory::MissingMemory;
@@ -36,6 +42,11 @@ use crate::events::EventSender;
 /// The time limit for the stop of a guest whose memory cannot be read. The process can thus end
 /// even if nothing stops the guest.
 const FAILURE_PATIENCE: Duration = Duration::from_secs(10);
+
+/// The VM had to halt while a part of its memory was missing.
+#[derive(Debug, Error)]
+#[error("the VM had to halt before the memory server provided all memory")]
+struct NotAwaited;
 
 /// The handle of the pager thread. The thread ends when this handle is dropped, or when all memory
 /// has been loaded.
@@ -110,6 +121,15 @@ impl Pager {
         raise(&self.signals.guest_halted);
     }
 
+    /// Declares the missing part of `memory` as lost, and ends the thread, which releases it. No
+    /// vCPU may run guest code any more, because it could read zeros.
+    pub(super) fn give_up(&self, memory: &GuestMemory) {
+        let source = Box::new(NotAwaited);
+        // A thread that waits for the memory must find the loss when it continues.
+        memory.declare_lost(Arc::new(MemoryError::NotSupplied { source }));
+        raise(&self.signals.memory_unused);
+    }
+
     /// Reports that the vCPUs are about to run. The caller must check for a loss of memory after
     /// this call, and must not run the vCPUs if there is one.
     pub(super) fn guest_will_run(&self) {
@@ -173,4 +193,63 @@ fn confine(memory: &MissingMemory) -> Result<(), MachineError> {
     confinement
         .and_then(|confinement| confinement.apply())
         .map_err(|error| MachineError::exhausted("to confine a thread")(error.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use kiln_error_codes::ErrorCode;
+    use kiln_memory::{Backing, MemoryState, RamRange};
+    use kiln_memory_protocol::Client;
+    use kiln_paging::{ServedMemory, ServerSocket};
+    use kiln_units::{ByteSize, GuestAddress};
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+
+    use super::*;
+    use crate::events::machine_events;
+
+    /// The time limit of the server, which the test does not reach.
+    const TIMEOUT: Duration = Duration::from_secs(60);
+
+    #[test]
+    #[ignore = "needs a lab host"]
+    fn a_thread_finds_the_loss_after_the_end_of_the_wait() {
+        let ram = RamRange {
+            start: GuestAddress::new(0),
+            size: ByteSize::from_mib(2),
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        let flags = SocketFlags::CLOEXEC;
+        let pair = socketpair(AddressFamily::UNIX, SocketType::SEQPACKET, flags, None);
+        let (kiln, server) = pair.unwrap();
+        let server = thread::spawn(move || {
+            let mut client = Client::from(server);
+            client.greet().unwrap();
+            // The first request gets no response.
+            client.receive().unwrap().unwrap();
+            client
+        });
+        let socket = ServerSocket::Connection(kiln);
+        let mut withheld = ServedMemory::connect(&memory, "web", socket, TIMEOUT).unwrap();
+        withheld.withhold().unwrap();
+        let (events, _receiver) = machine_events().unwrap();
+        let pager = Pager::start(MissingMemory::Server(Box::new(withheld)), events).unwrap();
+        let reader = {
+            let memory = memory.clone();
+            thread::spawn(move || {
+                let value: u64 = memory.read(ram.start).unwrap();
+                (value, memory.check_content())
+            })
+        };
+        let _client = server.join().unwrap();
+        assert!(!reader.is_finished());
+        assert!(matches!(memory.state(), MemoryState::Restoring { .. }));
+
+        pager.give_up(&memory);
+        let (value, content) = reader.join().unwrap();
+        assert_eq!(value, 0);
+        let error = MachineError::from(content.unwrap_err());
+        assert_eq!(error.code(), ErrorCode::MemoryNotServed, "{error}");
+    }
 }

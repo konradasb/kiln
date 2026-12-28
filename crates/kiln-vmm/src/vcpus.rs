@@ -28,6 +28,10 @@ use thread::{StartingThread, VcpuThread};
 /// overloaded.
 pub(crate) const PAUSE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The additional time for the pause of vCPUs whose missing memory was released after the time
+/// limit. A longer time would exceed the time until the kernel ends the process after a deadline.
+pub(crate) const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// The time after which a pause counts as delayed.
 const PAUSE_DELAY: Duration = Duration::from_millis(100);
 

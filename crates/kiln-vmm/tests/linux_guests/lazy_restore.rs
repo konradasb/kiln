@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{MEMORY_FILE, STATE_FILE};
-use kiln_spec::{DiskSpec, MemoryLoad, SerialOutput, VsockSpec};
+use kiln_spec::{DiskSpec, MemoryLoad, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{Action, StopReason, Vm, VmState};
 
@@ -27,8 +27,6 @@ pub(crate) const SUM: &str = "busybox md5sum /tmp/file";
 /// Optionally, the guest also writes the data to its second disk.
 pub(crate) fn vm_with_file(socket: &Path, disk: &Path) -> (Vm, String) {
     let mut spec = spec_with_root();
-    spec.cpu.count = 2;
-    spec.memory.size = ByteSize::from_mib(256);
     spec.serial.output = SerialOutput::None;
     spec.boot.extra_arguments = Some("init=/sbin/init".to_owned());
     spec.disks.push(DiskSpec::new(disk));
@@ -36,6 +34,13 @@ pub(crate) fn vm_with_file(socket: &Path, disk: &Path) -> (Vm, String) {
         socket: Some(socket.to_owned()),
         ..VsockSpec::default()
     });
+    paused_with_file(spec, socket)
+}
+
+/// Does the same for a spec of a VM that runs commands.
+pub(crate) fn paused_with_file(mut spec: VmSpec, socket: &Path) -> (Vm, String) {
+    spec.cpu.count = 2;
+    spec.memory.size = ByteSize::from_mib(256);
     let mut vm = Vm::new(spec, None).unwrap();
     vm.act(Action::Start).unwrap();
     ask(

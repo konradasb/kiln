@@ -143,9 +143,34 @@ impl Parts {
 
     /// Returns the time limit of the memory server, while some of the guest memory is missing.
     pub(super) fn server_timeout(&self) -> Option<Duration> {
+        self.serving_pager().map(Pager::timeout)
+    }
+
+    /// Returns the pager, while some of the guest memory is missing and a memory server provides
+    /// it.
+    fn serving_pager(&self) -> Option<&Pager> {
         let is_restoring = matches!(self.board.memory().state(), MemoryState::Restoring { .. });
         let pager = self.pager.as_ref().filter(|_| is_restoring);
-        pager.map(Pager::timeout).filter(|limit| !limit.is_zero())
+        pager.filter(|pager| !pager.timeout().is_zero())
+    }
+
+    /// Declares the memory that a memory server has not provided yet as lost, so that no thread
+    /// waits for it any more. Returns whether there was any.
+    ///
+    /// All vCPUs must have been interrupted, and must not run again before [`Self::reset`]. The
+    /// devices detect the loss, and fail the requests that need this memory.
+    pub(super) fn give_up_missing_memory(&self) -> bool {
+        let memory = self.board.memory();
+        let Some(pager) = self.serving_pager() else {
+            return false;
+        };
+        // After an earlier loss, the pager releases the memory by itself.
+        if memory.check_content().is_err() {
+            return false;
+        }
+        log::warn!("the VM no longer waits for the memory server");
+        pager.give_up(memory);
+        true
     }
 
     /// Notifies the pager that no vCPU is running.
@@ -156,12 +181,17 @@ impl Parts {
     }
 
     /// Resets the devices after their outstanding requests, and removes those that the guest was to
-    /// release. The guest must be paused and must not
-    /// continue. Nothing accesses the guest memory afterwards, so missing pages are no longer
-    /// necessary.
+    /// release. The guest must be paused and must not continue. Nothing accesses the guest memory
+    /// afterwards, so missing pages are no longer necessary.
     pub(super) fn reset(&mut self) -> Result<(), MachineError> {
         self.remove_leaving();
-        self.board.reset()?;
+        match self.board.reset() {
+            // The device may be waiting for missing memory.
+            Err(MachineError::DeviceStuck { .. }) if self.give_up_missing_memory() => {
+                self.board.reset()?;
+            }
+            result => result?,
+        }
         self.memory_devices.reset()?;
         self.pager = None;
         self.stopped_clocks = None;
@@ -182,6 +212,19 @@ impl Parts {
         }
         self.loader.write_disks(writers);
         self.loader.wait_until_idle()
+    }
+
+    /// Writes all data of the guest to the overlays before the machine is dropped because of a vCPU
+    /// that does not pause. The vCPUs must have been interrupted, so that the guest submits no more
+    /// requests.
+    pub(super) fn rescue_disks(&mut self) {
+        if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
+            return;
+        }
+        let written = self.board.rest().and_then(|_resting| self.write_disks());
+        if let Err(error) = written {
+            log::warn!("cannot write the last data of the guest to its overlays: {error}");
+        }
     }
 
     /// Loads the boot files again, and sets the vCPUs to the entry point.

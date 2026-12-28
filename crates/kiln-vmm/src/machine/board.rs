@@ -372,8 +372,9 @@ impl Board {
     ///
     /// # Errors
     ///
-    /// Fails if a device exceeds the time limit, or if the host refuses an operation. The board is
-    /// unusable in these cases.
+    /// Fails if a device exceeds the time limit ([`MachineError::DeviceStuck`]), after which the
+    /// caller can repeat the call. Also fails if the host refuses an operation. The board is then
+    /// unusable.
     pub(super) fn reset(&mut self) -> Result<(), MachineError> {
         self.host_devices.stop()?;
         for (_, transport) in &self.transports {

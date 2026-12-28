@@ -1,7 +1,7 @@
 //! Guests whose memory server ends and is started again while memory is missing.
 
 use std::fs::{self, File};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use kiln_error_codes::ErrorCode;
 use kiln_memory_protocol::{Client, KilnMessage, MemoryIdentity, MemoryServer};
 use kiln_snapshot::MEMORY_FILE;
-use kiln_spec::{MemoryLoad, SavedMemory};
+use kiln_spec::{DeadlineAction, DeadlineSpec, MemoryLoad, SavedMemory};
 use kiln_vmm::{Action, PauseProgress, StopReason, Vm, VmState};
 
-use crate::lazy_restore::{SUM, vm_with_file, wait_until_stopped};
-use crate::memory_server::{from_server, is_restoring};
+use crate::lazy_restore::{SUM, paused_with_file, vm_with_file, wait_until_stopped};
+use crate::memory_server::{from_server, is_restoring, serve};
+use crate::overlays::{READ, empty_disk, serving, write};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore, save_paused};
 use crate::vsock::ask;
@@ -39,6 +40,8 @@ struct Saved {
     socket: ScratchFile,
     /// The second disk of the guest.
     _disk: ScratchFile,
+    /// The overlay of this disk, if it has one.
+    _overlay: Option<ScratchFile>,
     /// The socket of the memory server.
     memory_socket: ScratchFile,
     /// The snapshot.
@@ -56,6 +59,24 @@ impl Saved {
         Self {
             socket,
             _disk: disk,
+            _overlay: None,
+            memory_socket: file("memory"),
+            directory: save_paused(&mut vm, name),
+            sum,
+        }
+    }
+
+    /// Does the same with an overlay for the second disk.
+    fn with_overlay(name: &str) -> Self {
+        let file = |kind: &str| ScratchFile::new(&format!("{name}-{kind}"));
+        let (socket, overlay) = (file("socket"), file("overlay"));
+        let disk = empty_disk(&format!("{name}-disk"));
+        let spec = serving(disk.path(), overlay.path(), socket.path());
+        let (mut vm, sum) = paused_with_file(spec, socket.path());
+        Self {
+            socket,
+            _disk: disk,
+            _overlay: Some(overlay),
             memory_socket: file("memory"),
             directory: save_paused(&mut vm, name),
             sum,
@@ -268,6 +289,74 @@ fn a_vm_can_be_killed_during_a_begun_pause() {
     drop(vm);
     // A device that waits for memory can delay the end until the time limit.
     assert!(started.elapsed() < 2 * PATIENCE);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_killed_without_its_server_keeps_its_data_and_starts_again() {
+    let saved = Saved::with_overlay("killed");
+    let (server, must_end) = saved.serve();
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    let written = ask(saved.socket.path(), &write("written"));
+    assert!(written.ends_with("exit 0\n"), "{written}");
+    must_end.store(true, Ordering::Relaxed);
+    // This command gets no response, so the test does not wait for one. On aarch64, a vCPU remains
+    // blocked.
+    let path = saved.socket.path().to_owned();
+    thread::spawn(move || ask(&path, SUM));
+    server.join().unwrap();
+    thread::sleep(ABSENCE);
+    kill_in_time(&mut vm);
+    vm.act(Action::Start).unwrap();
+    assert_eq!(ask(saved.socket.path(), READ), "written\nexit 0\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_whose_devices_wait_for_memory_can_be_killed_and_started_again() {
+    let saved = Saved::with_overlay("waiting");
+    let server = serve(saved.memory_socket.path(), |mut client| {
+        client.greet().unwrap();
+        // The server never responds.
+        while client.receive().unwrap().is_some() {}
+    });
+    let mut vm = restore(&saved.directory, saved.origin());
+    // The devices read their queues, which are missing.
+    thread::sleep(ABSENCE);
+    kill_in_time(&mut vm);
+    server.join().unwrap();
+    vm.act(Action::Start).unwrap();
+    assert_eq!(
+        ask(saved.socket.path(), "echo booted"),
+        "booted\n\nexit 0\n"
+    );
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_without_its_server_stops_at_its_deadline() {
+    let saved = Saved::new("deadline");
+    // This command gets no response, so the test does not wait for one.
+    let (mut vm, _) = vm_without_server(&saved);
+    let soon = NonZeroU64::new(1).unwrap();
+    vm.change_deadline(DeadlineSpec::new(soon, DeadlineAction::Stop))
+        .unwrap();
+    thread::sleep(Duration::from_millis(10));
+    vm.take_events();
+    assert_eq!(vm.stop_cause().unwrap().reason, StopReason::Deadline);
+    vm.change_deadline(DeadlineSpec::default()).unwrap();
+    vm.act(Action::Start).unwrap();
+}
+
+/// Kills a VM, and checks that this did not take until the time limit of the server.
+fn kill_in_time(vm: &mut Vm) {
+    let started = Instant::now();
+    vm.kill();
+    let elapsed = started.elapsed();
+    println!("the end took {elapsed:?}");
+    assert_eq!(vm.state(), VmState::Stopped);
+    assert!(elapsed < PATIENCE, "{elapsed:?}");
 }
 
 #[test]

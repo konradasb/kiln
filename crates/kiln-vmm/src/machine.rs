@@ -88,6 +88,7 @@ pub use virtio_devices::new_host_network;
 use crate::VcpuActivity;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::MachineEvents;
+use crate::vcpus::RELEASE_TIMEOUT;
 use crate::{PauseProgress, PausedVcpus, RunningVcpus};
 #[cfg(target_arch = "aarch64")]
 use aarch64 as architecture;
@@ -342,19 +343,39 @@ impl RunningMachine {
     ///
     /// # Errors
     ///
-    /// Fails if a vCPU does not stop. The machine is dropped in this case.
+    /// Fails if a vCPU does not stop. The machine is dropped in this case, after the writes of the
+    /// guest have reached the overlays.
     pub fn pause(self) -> Result<PausedMachine, MachineError> {
         self.pause_within(Duration::MAX)
     }
 
-    /// Like [`Self::pause`], but waits at most for this time.
+    /// Like [`Self::pause`], but waits for the memory server at most for this time.
+    ///
+    /// The memory that is still missing then counts as lost ([`GuestMemory::check_content`]), and
+    /// its vCPUs pause. The machine cannot resume, but it can be powered off and on again. A vCPU
+    /// that is blocked for another reason has [`RELEASE_TIMEOUT`] left.
     pub(crate) fn pause_within(mut self, limit: Duration) -> Result<PausedMachine, MachineError> {
         let waited = self.vcpus.time_since_begun_pause();
         let limit = limit.min(self.parts.pause_timeout(waited.unwrap_or_default()));
-        // A slow vCPU may be waiting for memory that has been lost.
-        let vcpus = self
+        let started = Instant::now();
+        let on_delay = || {
+            // A slow vCPU may be waiting for memory that has been lost.
+            self.parts.report_halt();
+            if started.elapsed() >= limit {
+                self.parts.give_up_missing_memory();
+            }
+        };
+        let limit_with_release = limit.saturating_add(RELEASE_TIMEOUT);
+        let paused = self
             .vcpus
-            .pause_with_delay_callback(limit, || self.parts.report_halt())?;
+            .pause_with_delay_callback(limit_with_release, on_delay);
+        let vcpus = match paused {
+            Ok(vcpus) => vcpus,
+            Err(error) => {
+                self.parts.rescue_disks();
+                return Err(error.into());
+            }
+        };
         self.parts.report_halt();
         self.parts.paused_at = Some(Instant::now());
         Ok(PausedMachine {

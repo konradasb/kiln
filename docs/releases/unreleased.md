@@ -140,3 +140,5 @@ the release page on GitHub shows this text.
   lost data that it wrote to the removed blocks later.
 - After a snapshot, a fork or the removal of a device that failed with a timeout, a disk or network
   card with several queues could stop serving the guest.
+- A VM that was killed or reached its deadline while its memory server did not respond could not be
+  started again, and its overlays could lack writes that the guest had not flushed.
