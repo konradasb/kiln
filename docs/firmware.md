@@ -93,14 +93,14 @@ Several VMs can use one seed disk at the same time, because they only read it.
 | Distribution | Name in the test | Image | Kernel | Result |
 |---|---|---|---|---|
 | Debian 13 | `debian-13` | `debian-13-generic-amd64.qcow2` | 6.12.122 | all features work |
-| Ubuntu 24.04 | `ubuntu-24.04` | `ubuntu-24.04-server-cloudimg-amd64.img` | | not tested yet |
-| Ubuntu 26.04 | `ubuntu-26.04` | `ubuntu-26.04-server-cloudimg-amd64.img` | | not tested yet |
-| Fedora 44 | `fedora-44` | `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2` | | not tested yet |
-| Rocky Linux 9 | `rocky-9` | `Rocky-9-GenericCloud-Base.latest.x86_64.qcow2` | | not tested yet |
-| Rocky Linux 10 | `rocky-10` | `Rocky-10-GenericCloud-Base.latest.x86_64.qcow2` | | not tested yet |
-| Amazon Linux 2023 | `amazon-2023` | `al2023-kvm-*-kernel-6.1-x86_64.xfs.gpt.qcow2` | | not tested yet |
-| openSUSE Leap 16.1 | `opensuse-16.1` | `Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2` | | not tested yet |
-| Arch Linux | `arch` | `Arch-Linux-x86_64-cloudimg.qcow2` | | not tested yet |
+| Ubuntu 24.04 | `ubuntu-24.04` | `ubuntu-24.04-server-cloudimg-amd64.img` | 6.8.0 | all features work |
+| Ubuntu 26.04 | `ubuntu-26.04` | `ubuntu-26.04-server-cloudimg-amd64.img` | 7.0.0 | all features work |
+| Fedora 44 | `fedora-44` | `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2` | 6.19.10 | all features work |
+| Rocky Linux 9 | `rocky-9` | `Rocky-9-GenericCloud-Base.latest.x86_64.qcow2` | 5.14.0 | all features work |
+| Rocky Linux 10 | `rocky-10` | `Rocky-10-GenericCloud-Base.latest.x86_64.qcow2` | | not tested, because the test host has no CPU of the level x86-64-v3 |
+| Amazon Linux 2023 | `amazon-2023` | `al2023-kvm-*-kernel-6.1-x86_64.xfs.gpt.qcow2` | 6.1.193 | all features work except shared directories: the image has no driver for virtiofs |
+| openSUSE Leap 16.1 | `opensuse-16.1` | `Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2` | 6.12.0 | all features work |
+| Arch Linux | `arch` | `Arch-Linux-x86_64-cloudimg.qcow2` | 7.3.8 | all features work |
 
 `debian-13-nocloud-amd64.qcow2` was tested by hand on an Intel Pentium J5040 server: the network,
 hotplug of vCPUs, memory and disks, a snapshot, a restore, a reboot and a shutdown work.
