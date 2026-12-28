@@ -73,7 +73,7 @@ pub(crate) struct Exchange {
     header: ReplyHeader,
     /// The number of received bytes of the next reply, including the header.
     received: usize,
-    /// The files that are attached to the next reply.
+    /// The first file that is attached to the next reply.
     files: Vec<OwnedFd>,
 }
 
@@ -192,7 +192,11 @@ impl Exchange {
                 let room = self.header.as_mut_bytes().get_mut(self.received..);
                 let room = room.unwrap_or_default();
                 if request.wanted_file.is_some() {
-                    receive_with_available_files(socket, room, &mut self.files)
+                    let received = receive_with_available_files(socket, room, &mut self.files);
+                    // A compromised server can attach many files to each byte. They would use up
+                    // the descriptors of this process.
+                    self.files.truncate(1);
+                    received
                 } else {
                     // This is faster, and closes files that a compromised server attaches.
                     socket.read(room)
@@ -219,8 +223,7 @@ impl Exchange {
             }
         }
         self.received = 0;
-        // A compromised server can attach several files. The others are closed.
-        let file = self.files.drain(..).next();
+        let file = self.files.pop();
         let file = file.zip(self.header.grant());
         let request = self.in_flight.pop_front();
         Ok(request.map(|request| Reply {
