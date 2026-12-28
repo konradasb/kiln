@@ -15,7 +15,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
-use std::{env, process, thread};
+use std::{env, process, ptr, thread};
 
 use io_uring::IoUring;
 use kiln_confinement::{Confinement, ThreadKind};
@@ -104,6 +104,18 @@ fn the_action_of_another_process() {
         "change the scheduling" => || {
             // SAFETY: the kernel refuses the null pointer.
             unsafe { libc::syscall(libc::SYS_sched_setattr, 1, 0, 0) };
+        },
+        // The control thread does this for a deadline that a client sets.
+        "set a timer" => || {
+            // SAFETY: the call has no pointers.
+            let file = unsafe { libc::timerfd_create(libc::CLOCK_BOOTTIME, libc::TFD_CLOEXEC) };
+            // SAFETY: the kernel refuses the null pointers.
+            unsafe { libc::timerfd_settime(file, 0, ptr::null(), ptr::null_mut()) };
+            // SAFETY: the kernel refuses the null pointer to the ID, so no timer remains.
+            unsafe {
+                let no_timer = ptr::null_mut::<libc::timer_t>();
+                libc::syscall(libc::SYS_timer_create, libc::CLOCK_MONOTONIC, 0, no_timer)
+            };
         },
         "leave a CPU" => || {
             // SAFETY: the kernel refuses the null pointer.
@@ -231,6 +243,18 @@ fn only_a_loader_changes_its_own_cpus() {
     for (kind, _) in KINDS {
         let status = try_in_thread(kind, "leave a CPU");
         if ["loader", "forking"].contains(&kind) {
+            assert!(status.success(), "{status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
+}
+
+#[test]
+fn only_a_control_thread_sets_a_timer() {
+    for (kind, _) in KINDS {
+        let status = try_in_thread(kind, "set a timer");
+        if ["control", "hotplug", "forking"].contains(&kind) {
             assert!(status.success(), "{status}");
         } else {
             assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");

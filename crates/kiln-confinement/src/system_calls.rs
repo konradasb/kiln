@@ -131,6 +131,8 @@ const PAGER: &[c_long] = &[
 ///
 /// - It serves API clients, and reports the process ID to them.
 /// - It interrupts the vCPUs with timers, which reach only threads of this process.
+/// - It creates the timers for the deadline of a VM: one that it waits for as a file, and one that
+///   kills this process.
 /// - It disconnects devices, and removes their sockets.
 /// - It creates new event files when a VM restarts.
 /// - It receives the files of a snapshot from a client, and generates a random snapshot ID.
@@ -153,8 +155,11 @@ const CONTROL: &[c_long] = &[
     #[cfg(target_arch = "x86_64")]
     libc::SYS_rmdir,
     libc::SYS_sendto,
+    libc::SYS_timer_create,
     libc::SYS_timer_delete,
     libc::SYS_timer_settime,
+    libc::SYS_timerfd_create,
+    libc::SYS_timerfd_settime,
     libc::SYS_unlinkat,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_unlink,
