@@ -112,8 +112,9 @@ the size of the image. A device of 8 GiB therefore takes 128 MiB from the guest.
 
 ## Limits
 
-- **Do not truncate or overwrite an image that a VM uses.** The guest then hangs, or the VM ends
-  with [KILN-E0517](errors.md#kiln-e0517). `cp` to an existing file overwrites it.
+- **Do not truncate or overwrite an image that a VM uses.** If an image becomes smaller, the VM ends
+  within about 5 s with [KILN-E0517](errors.md#kiln-e0517). On a network file system or FUSE, the
+  guest can hang instead. `cp` to an existing file overwrites it.
 - **The devices cannot be added to a running VM**, or removed from it.
 - **`rate_limit` applies to syncs only.** Kiln does not see the reads and writes. Limit them with
   `io.max` in the cgroup of the VM.

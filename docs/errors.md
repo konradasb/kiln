@@ -1112,8 +1112,10 @@ that no wrong data leaves it.
 Restore the image, and start the VM again. Do not truncate or overwrite an image while a VM uses it.
 `cp` to an existing file truncates it first: copy to a new file, and rename that file.
 
-On x86-64, KVM usually retries the access instead of reporting it. The guest then hangs, and the VM
-continues to run without this error.
+On x86-64, KVM usually retries the access instead of reporting it, and the guest hangs. Kiln
+therefore checks the size of the image every 5 s, except on network file systems and FUSE. If a read
+error of the storage causes the hang, or the file system is one of these, the VM continues to run
+without this error.
 
 ## KILN-E0518
 

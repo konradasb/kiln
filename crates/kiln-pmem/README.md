@@ -69,7 +69,7 @@ A read-only device answers a flush immediately, and shares the worker of other d
 | The host cannot write | The waiting flushes fail, and the file system of the guest reports an I/O error |
 | Unknown request type | The request fails |
 | Request without space for the response | The device is broken until the driver resets it, and other devices continue |
-| Another process truncates the image | The guest hangs, or the VM ends with KILN-E0517. No other VM is affected, and the VM can be stopped |
+| Another process truncates the image | The VM ends with KILN-E0517, within about 5 s ([0219](../../docs/decisions/0219-size-checks-of-mapped-files.md)). On a network file system or FUSE, the guest can hang instead, and the VM can be stopped. No other VM is affected |
 
 ## Compared with Firecracker and Cloud Hypervisor
 

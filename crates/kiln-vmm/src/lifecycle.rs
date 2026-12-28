@@ -7,6 +7,7 @@
 mod activity;
 mod debugging;
 mod disk_sizes;
+mod file_checks;
 mod forking;
 mod guest_connections;
 mod guest_resources;
@@ -26,6 +27,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 use std::mem;
 use std::net::Ipv4Addr;
+use std::time::Instant;
 
 use kiln_confinement::{Confinement, ConfinementError};
 use kiln_error_codes::ErrorCode;
@@ -94,6 +96,8 @@ pub struct Vm {
     snapshot_trace: Option<TraceContext>,
     /// The attached debugger.
     debugger: Option<Box<Debugger>>,
+    /// The time of the last check of the files with guest memory.
+    files_checked: Instant,
 }
 
 /// The phases of a VM, with the machine in each phase.
@@ -275,6 +279,7 @@ impl Vm {
             panic_count: 0,
             is_memory_restored: false,
             is_panic_unreported: false,
+            files_checked: Instant::now(),
             panic_reaction: PanicReaction::default(),
             resized_memory: None,
             is_changing_vcpus: false,
@@ -566,7 +571,8 @@ impl Vm {
     }
 
     /// Returns the receiver of machine events, unless the VM has stopped. When the receiver is
-    /// readable, the caller must call [`Vm::take_events`].
+    /// readable, the caller must call [`Vm::take_events`], and also after
+    /// [`Vm::time_to_next_check`].
     #[must_use]
     pub fn events(&self) -> Option<&MachineEvents> {
         match &self.phase {

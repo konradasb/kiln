@@ -281,10 +281,10 @@ fn a_child_reads_the_image_of_its_parent() {
 }
 
 /// On x86-64, KVM retries an access to a missing page forever without returning to the VMM, unless
-/// the guest has disabled interrupts. The guest then hangs, but the VM can still be controlled.
+/// the guest has disabled interrupts. Only the check of the file sizes ends such a VM.
 #[test]
 #[ignore = "needs a lab host"]
-fn a_truncated_image_leaves_the_vm_under_control() {
+fn a_truncated_image_stops_the_vm() {
     let image = image("pmem-truncated", 4 << 20);
     let directory = Directory::new("pmem-truncated");
     let socket = directory.0.join("vsock");
@@ -295,15 +295,9 @@ fn a_truncated_image_leaves_the_vm_under_control() {
     // The guest does not respond, so the test does not wait for a response.
     thread::spawn(move || ask(&socket, "busybox cat /dev/pmem0 >/dev/null"));
     let started = Instant::now();
-    while vm.state() == VmState::Running && started.elapsed() < Duration::from_secs(3) {
+    while vm.state() == VmState::Running && started.elapsed() < Duration::from_secs(10) {
         thread::sleep(Duration::from_millis(1));
         vm.take_events();
-    }
-    if cfg!(target_arch = "x86_64") && vm.state() == VmState::Running {
-        vm.act(Action::Pause).unwrap();
-        vm.act(Action::Resume).unwrap();
-        vm.kill();
-        return;
     }
     let stop = vm.stop_cause().unwrap();
     assert_eq!(stop.reason, StopReason::Failed);

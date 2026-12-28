@@ -55,3 +55,23 @@ fn files_that_alternate_too_often_are_not_mapped() {
     assert_eq!(map_files(&memory, &files).unwrap(), Mapped::TooManyParts);
     assert_eq!(read(&memory, 0x1000), 0);
 }
+
+#[test]
+fn a_truncated_file_is_found_until_the_memory_is_cleared() {
+    for truncated in 0..2 {
+        let memory = memory();
+        let files = MemoryChain::new([increment([(4, 7)])], file());
+        map_files(&memory, &files).unwrap();
+        memory.check_file_sizes().unwrap();
+        files.files().nth(truncated).unwrap().set_len(4096).unwrap();
+        let Err(MemoryError::Lost { cause }) = memory.check_file_sizes() else {
+            unreachable!("the loss is not reported");
+        };
+        assert!(matches!(*cause, MemoryError::FileLost));
+        assert!(memory.check_content().is_err());
+        memory.clear().unwrap();
+        memory.declare_whole();
+        assert!(!memory.has_files_to_check());
+        memory.check_file_sizes().unwrap();
+    }
+}

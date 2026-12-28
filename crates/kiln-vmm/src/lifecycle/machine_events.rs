@@ -22,6 +22,7 @@ impl Vm {
         if let Some(Err(error)) = content {
             self.end(StopReason::Failed, Some(error.into()));
         }
+        self.check_files();
         // A snapshot may have postponed the removal of a device.
         self.remove_ejected();
         self.stop_for_debugger();

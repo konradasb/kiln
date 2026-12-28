@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use kiln_units::{ByteSize, GuestAddress};
 
+use super::file_sizes::FileUse;
 use super::{GuestMemory, Region};
 use crate::host_range::HostRange;
 use crate::layout::range_after;
@@ -76,6 +77,8 @@ impl GuestMemory {
             let range = previous.and_then(|previous| range_after(previous, *size));
             let range = range.ok_or_else(too_large)?;
             let mapping = Mapping::of_attached_file(file, *size, range.size, *access);
+            let sizes = &self.shared.sizes;
+            sizes.record(file, FileUse::Attached).map_err(refused)?;
             attached.push(AttachedFile {
                 region: Region {
                     range,

@@ -239,11 +239,9 @@ fn take_turn(
             .map(|(debugger, events)| PollFd::from_borrowed_fd(debugger, events)),
     );
     let is_prepared = vm.is_prepared();
-    let timeout = if is_prepared {
-        timeout
-    } else {
-        Some(timeout.map_or(IDLE_TIME, |timeout| timeout.min(IDLE_TIME)))
-    };
+    let idle_time = (!is_prepared).then_some(IDLE_TIME);
+    let timeouts = [timeout, vm.time_to_next_check(), idle_time];
+    let timeout = timeouts.into_iter().flatten().min();
     let is_idle = !wait(&mut files, timeout)?;
     drop(files);
     if is_idle && !is_prepared {

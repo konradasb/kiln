@@ -2,6 +2,7 @@
 
 mod attached_files;
 mod content;
+mod file_sizes;
 mod huge_pages;
 mod plugging;
 mod residency;
@@ -24,6 +25,7 @@ use attached_files::AttachedFile;
 pub use attached_files::{FileAccess, FileToAttach};
 use content::Content;
 pub use content::MemoryState;
+use file_sizes::FileSizes;
 pub use huge_pages::Repair;
 pub use whole_file::{FilePlace, PageRun};
 
@@ -47,6 +49,8 @@ struct Shared {
     present: OnceLock<PresentPages>,
     /// Whether the memory has its correct content.
     content: Content,
+    /// The sizes of the files that the guest accesses as memory.
+    sizes: FileSizes,
     /// Whether forked processes do not inherit the memory.
     stays_here: bool,
 }
@@ -182,6 +186,7 @@ impl GuestMemory {
                 present: OnceLock::new(),
                 file,
                 content: Content::default(),
+                sizes: FileSizes::default(),
                 stays_here,
             }),
         })

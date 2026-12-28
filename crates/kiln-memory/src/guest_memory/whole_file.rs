@@ -16,6 +16,7 @@ use kiln_units::{ByteSize, GuestAddress};
 use rustix::fs::{SeekFrom, seek};
 use rustix::io::Errno;
 
+use super::file_sizes::FileUse;
 use super::{GuestMemory, Region};
 use crate::fault_file::address_range;
 use crate::{MemoryError, RamRange};
@@ -217,6 +218,21 @@ impl GuestMemory {
             })?;
         }
         Ok(())
+    }
+
+    /// Includes a file in the checks of [`Self::check_file_sizes`] until the memory is cleared. The
+    /// caller has mapped it with [`Self::map_whole_file`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if this process has reached its limit of open files.
+    pub fn check_size_of(&self, file: &File) -> Result<(), MemoryError> {
+        let recorded = self.shared.sizes.record(file, FileUse::Ram);
+        recorded.map_err(|source| MemoryError::Host {
+            action: "keep the file of",
+            size: ByteSize::from_bytes(self.whole_file_size()),
+            source,
+        })
     }
 
     /// Returns the size of the file.

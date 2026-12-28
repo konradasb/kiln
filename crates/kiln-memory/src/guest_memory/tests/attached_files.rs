@@ -128,3 +128,20 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
     assert!(matches!(*cause, MemoryError::AttachedFileLost));
     assert_eq!(rustix::io::read(&signal, &mut [0; 8]).unwrap(), 8);
 }
+
+#[test]
+fn a_truncated_attached_file_is_found_without_an_access() {
+    let memory = memory();
+    assert!(!memory.has_files_to_check());
+    let file = file(ByteSize::from_mib(2));
+    attach(&memory, &[(&file, FileAccess::ReadWrite)]).unwrap();
+    // A reboot of the guest does not change the attached files.
+    memory.declare_whole();
+    assert!(memory.has_files_to_check());
+    memory.check_file_sizes().unwrap();
+    file.set_len(ByteSize::from_mib(2).as_u64() - 1).unwrap();
+    let Err(MemoryError::Lost { cause }) = memory.check_file_sizes() else {
+        unreachable!("the loss is not reported");
+    };
+    assert!(matches!(*cause, MemoryError::AttachedFileLost));
+}

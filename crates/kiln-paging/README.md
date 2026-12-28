@@ -146,7 +146,8 @@ leave the VM over a disk, network or vsock device.
 
 - **Mapped files:** a read past the end of a truncated file raises `SIGBUS`. The handler in
   `kiln-memory` records the loss, maps a zero page so that the faulting thread can continue, and
-  ends the VM. Firecracker lets the process die on the signal instead.
+  ends the VM. Firecracker lets the process die on the signal instead. A vCPU does not always cause
+  the signal, so the control thread also compares the sizes of the files every 5 s.
 - **Withheld memory:** `provide_until` records the loss in `GuestMemory` before it returns the
   error. Faulting threads stay suspended until the VM is torn down.
 - **Devices:** before a device sends data out of guest memory, it checks the loss flag. While no

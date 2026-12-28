@@ -112,7 +112,7 @@ affected.
 A VM with [reserved huge pages or prefaulting](memory.md#restores) is always restored with `eager`.
 
 A lazily restored VM reads the snapshot for as long as it exists, so the content of the files must
-not change. You can delete the files. If a read of them fails, the VM ends.
+not change. You can delete the files. If one of them is truncated, the VM ends.
 
 A [memory server](memory-server-protocol.md) is a program that supplies the memory on demand, for
 example from object storage. `--memory-server SOCKET` names its Unix socket. The directory of the

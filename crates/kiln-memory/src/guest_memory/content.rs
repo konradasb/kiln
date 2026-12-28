@@ -93,6 +93,7 @@ impl GuestMemory {
         for region in &self.shared.regions {
             region.mapping.forget_lost_pages();
         }
+        self.shared.sizes.forget_ram();
         *self.loss() = None;
         let content = &self.shared.content;
         content.is_withheld.store(false, Ordering::Release);

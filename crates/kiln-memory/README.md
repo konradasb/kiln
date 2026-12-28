@@ -136,6 +136,11 @@ The device could now read zeros instead of the real data. It therefore checks fo
 has read the memory and before it writes anything to a disk or a network. Wrong data never leaves
 the VM. An attached file is handled in the same way.
 
+**A vCPU does not always cause this signal.** On x86-64, KVM can repeat the access forever, and the
+guest hangs. The control thread therefore calls `check_file_sizes` every 5 s while the guest runs,
+and stops the VM if a file is smaller than at the time of its mapping
+([0219](../../docs/decisions/0219-size-checks-of-mapped-files.md)).
+
 **A host without memory** cannot be handled here. The kernel kills a process if no memory is left,
 as for any other VMM.
 
@@ -164,6 +169,7 @@ also performs checked volatile accesses.
 | `guest_memory/whole_file.rs`, `whole_file/streaming.rs`, `whole_file/page_runs.rs` | the memory as a file or a stream, without its pages of zeros |
 | `guest_memory/plugging.rs`, `plugged_blocks.rs` | hotplug |
 | `guest_memory/attached_files.rs` | files that the guest accesses as memory |
+| `guest_memory/file_sizes.rs` | the detection of truncated files without an access |
 | `guest_memory/huge_pages.rs`, `mapping/huge_pages.rs` | the repair of huge pages that a fork has split |
 | `guest_memory/residency.rs` | the amount of memory that the host has provided, and its allocation in advance |
 | `layout.rs` | the addresses of RAM on each architecture |

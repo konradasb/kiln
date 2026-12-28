@@ -48,6 +48,12 @@ impl MemoryChain {
         &self.full
     }
 
+    /// Returns all files, from the newest snapshot to the oldest.
+    pub fn files(&self) -> impl Iterator<Item = &File> {
+        let increments = self.increments.iter().map(|increment| &increment.file);
+        increments.chain([&self.full])
+    }
+
     /// Returns whether any incremental snapshot contains a page in this range of positions.
     #[must_use]
     pub fn has_changes(&self, positions: &Range<u64>) -> bool {

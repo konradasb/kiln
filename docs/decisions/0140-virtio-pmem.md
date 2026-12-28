@@ -81,9 +81,8 @@ for its page descriptors. A VM without pmem devices is unaffected.
 
 **Known limits.**
 
-- **A truncated image can block the guest instead of ending the VM.** On x86-64, KVM handles the
-  access as an asynchronous page fault and repeats it without returning to Kiln. The VM can still be
-  paused and stopped.
+- **A truncated image can block the guest for up to 5 s before the VM ends.**
+  [0219](0219-size-checks-of-mapped-files.md) describes the check.
 - **pmem devices cannot be hotplugged.**
 - **Back ends of vhost-user devices do not see the images**, because a message would have to pass
   each file to them.

@@ -178,6 +178,31 @@ fn a_truncated_snapshot_stops_the_vm() {
     assert!(ask(socket.path(), "echo booted").starts_with("booted"));
 }
 
+/// Neither a vCPU nor a device needs the missing part of the file.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_truncated_snapshot_stops_an_idle_vm() {
+    let (socket, disk) = (
+        ScratchFile::new("idle-socket"),
+        ScratchFile::new("idle-disk"),
+    );
+    fs::write(disk.path(), vec![0; 1 << 20]).unwrap();
+    let (mut vm, _) = vm_with_file(socket.path(), disk.path());
+    let saved = save_paused(&mut vm, "lazy-idle");
+    drop(vm);
+    let mut vm = restore(&saved, MemoryLoad::Lazy);
+    vm.act(Action::Resume).unwrap();
+    let memory = OpenOptions::new()
+        .write(true)
+        .open(saved.0.join(MEMORY_FILE));
+    let memory = memory.unwrap();
+    let size = memory.metadata().unwrap().len();
+    memory.set_len(size - 1).unwrap();
+    wait_until_stopped(&mut vm);
+    let error = vm.stop_cause().unwrap().error.as_ref().unwrap();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotRead, "{error}");
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_paused_vm_with_lost_memory_cannot_resume() {

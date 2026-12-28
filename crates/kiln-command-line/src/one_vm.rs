@@ -257,6 +257,15 @@ impl OneVm {
         }
     }
 
+    /// Returns the time until the next call of [`Self::take_machine_events`] that is necessary
+    /// without an event, if any.
+    pub(crate) fn time_to_next_check(&self) -> Option<Duration> {
+        match self {
+            Self::Present { vm, .. } => vm.time_to_next_check(),
+            Self::Awaited { .. } | Self::Deleted { .. } => None,
+        }
+    }
+
     /// Returns the connection of a debugger and the events to wait for, if any.
     pub(crate) fn debugger_interest(&self) -> Option<(BorrowedFd<'_>, PollFlags)> {
         match self {

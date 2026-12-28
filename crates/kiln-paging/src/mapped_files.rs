@@ -36,6 +36,9 @@ pub fn map_files(memory: &GuestMemory, files: &MemoryChain) -> Result<Mapped, Me
     for (file, positions) in parts {
         memory.map_whole_file(file, positions)?;
     }
+    for file in files.files() {
+        memory.check_size_of(file)?;
+    }
     Ok(Mapped::Whole)
 }
 
