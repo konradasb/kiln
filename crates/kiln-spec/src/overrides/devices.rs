@@ -43,6 +43,10 @@ pub struct DiskOverrides {
     /// All further files of an image that is not `raw`, such as backing files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referenced_files: Option<Vec<PathBuf>>,
+    /// Whether the disk bypasses the page cache of the host. The files of a snapshot on a tmpfs
+    /// require `false`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_io: Option<bool>,
     /// The rate limit of the disk. An empty limit removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimitSpec>,
@@ -151,6 +155,7 @@ impl DiskOverrides {
         }
         replace(&mut disk.layers, self.layers.as_ref());
         replace(&mut disk.referenced_files, self.referenced_files.as_ref());
+        replace(&mut disk.direct_io, self.direct_io.as_ref());
         replace_optional(&mut disk.rate_limit, self.rate_limit.as_ref());
         replace_optional(&mut disk.rate_limit_group, self.rate_limit_group.as_ref());
         Ok(())

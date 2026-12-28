@@ -108,6 +108,7 @@ impl VmSpec {
             disk.check()
                 .and_then(|()| disk.check_server())
                 .and_then(|()| disk.check_layer_server())
+                .and_then(|()| disk.check_direct_io())
                 .and_then(|()| disk.check_format())
                 .and_then(|()| disk.check_rate_limits(&self.rate_limits))
                 .map_err(|error| error.within(Step::Entry(position)).within_field("disks"))?;

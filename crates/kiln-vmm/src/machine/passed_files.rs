@@ -20,8 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_block::LayerFile;
+use kiln_image::{AlignmentError, ImageError, PageCache};
 use kiln_spec::PassedPath;
 use rustix::fs::{OFlags, fcntl_getfl};
+use rustix::io::Errno;
 
 use crate::regular_files::{open_regular, open_regular_in};
 
@@ -97,15 +99,23 @@ impl PassedFiles {
     ///
     /// Fails if the descriptor was not passed, if a passed file is not open for reading only, or if
     /// the file in the directory cannot be opened.
-    pub(super) fn layer(&self, path: &Path) -> io::Result<LayerFile> {
+    pub(super) fn layer(
+        &self,
+        path: &Path,
+        page_cache: PageCache,
+    ) -> Result<LayerFile, ImageError> {
         let Some(PassedPath { descriptor, file }) = PassedPath::parse(path) else {
             return Ok(LayerFile::At(path.to_owned()));
         };
-        let passed = self.get(descriptor)?;
+        let passed = self.get(descriptor).map_err(ImageError::Open)?;
         let layer = match file {
-            Some(name) => open_regular_in(passed, name)?,
-            None => open_layer(passed)?,
+            Some(name) => open_regular_in(passed, name, page_cache),
+            None => open_layer(passed, page_cache),
         };
+        let layer = layer.map_err(|error| match (page_cache, Errno::from_io_error(&error)) {
+            (PageCache::Bypassed, Some(Errno::INVAL)) => AlignmentError::NotSupported.into(),
+            _ => ImageError::Open(error),
+        })?;
         Ok(LayerFile::Open {
             path: path.to_owned(),
             file: Arc::new(layer),
@@ -141,13 +151,13 @@ impl PassedFiles {
 ///
 /// Fails if the file is not a regular one, or if the descriptor allows writes. A layer never
 /// changes, and other VMs can depend on it.
-fn open_layer(file: BorrowedFd<'_>) -> io::Result<File> {
+fn open_layer(file: BorrowedFd<'_>, page_cache: PageCache) -> io::Result<File> {
     let flags = fcntl_getfl(file)?;
     if flags & OFlags::ACCMODE != OFlags::RDONLY {
         let problem = "the descriptor of a layer must be open for reading only";
         return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
     }
-    match open_regular(&path_of(file)) {
+    match open_regular(&path_of(file), page_cache) {
         Err(error) if is_out_of_reach(&error) && !flags.contains(OFlags::PATH) => {
             Ok(file.try_clone_to_owned()?.into())
         }
@@ -221,15 +231,16 @@ mod tests {
         let directory = env::temp_dir().join(format!("kiln-passed-layers-{}", process::id()));
         fs::create_dir(&directory).unwrap();
         fs::write(directory.join("base"), "layer").unwrap();
-        let content = |files: &PassedFiles, path: &str| -> io::Result<String> {
-            let LayerFile::Open { path: named, file } = files.layer(Path::new(path))? else {
+        let content = |files: &PassedFiles, path: &str| -> Result<String, ImageError> {
+            let layer = files.layer(Path::new(path), PageCache::Used)?;
+            let LayerFile::Open { path: named, file } = layer else {
                 panic!("{path} is an ordinary path");
             };
             assert_eq!(named, Path::new(path));
             // The caller does not share the open file, and therefore not its lock.
             assert_eq!(Arc::strong_count(&file), 1);
             let mut content = String::new();
-            (&*file).read_to_string(&mut content)?;
+            (&*file).read_to_string(&mut content).unwrap();
             Ok(content)
         };
         let in_directory = passed(File::open(&directory).unwrap());
@@ -252,8 +263,33 @@ mod tests {
         let writable = options.read(true).write(true).open(directory.join("base"));
         let refused = content(&passed(writable.unwrap()), "/dev/fd/5").unwrap_err();
         assert!(refused.to_string().contains("reading only"), "{refused}");
-        let ordinary = in_directory.layer(Path::new("/base")).unwrap();
+        let ordinary = in_directory
+            .layer(Path::new("/base"), PageCache::Used)
+            .unwrap();
         assert!(matches!(ordinary, LayerFile::At(path) if path == Path::new("/base")));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_layer_of_a_disk_without_the_page_cache_is_opened_with_its_own_flags() {
+        let directory = Path::new("/var/tmp").join(format!("kiln-direct-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("base"), "layer").unwrap();
+        let base = File::open(directory.join("base")).unwrap();
+        let itself = passed(base.try_clone().unwrap());
+        let in_directory = passed(File::open(&directory).unwrap());
+        for (files, path) in [(itself, "/dev/fd/5"), (in_directory, "/dev/fd/5/base")] {
+            match files.layer(Path::new(path), PageCache::Bypassed) {
+                Ok(LayerFile::Open { file, .. }) => {
+                    assert_eq!(PageCache::of(&file), PageCache::Bypassed);
+                    assert!(!fcntl_getfl(&file).unwrap().contains(OFlags::NONBLOCK));
+                }
+                Err(ImageError::DirectIo(AlignmentError::NotSupported)) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        // The client shares this open file.
+        assert_eq!(PageCache::of(&base), PageCache::Used);
         fs::remove_dir_all(directory).unwrap();
     }
 

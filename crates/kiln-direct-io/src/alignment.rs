@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::unix::fs::OpenOptionsExt;
 
 use thiserror::Error;
 
@@ -9,7 +10,7 @@ use thiserror::Error;
 mod open_file;
 
 #[cfg(target_os = "linux")]
-use open_file::{is_direct, with_direct_flag};
+use open_file::{DIRECT_FLAG, check_support, is_direct};
 
 /// The use of the page cache of the host for the files of a disk.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -32,11 +33,33 @@ impl PageCache {
         }
     }
 
-    /// Adds the flag for this use to the options of an open.
+    /// Adds the flag for this use to the options of an open. It replaces other custom flags.
     pub fn apply_to(self, options: &mut OpenOptions) -> &mut OpenOptions {
         match self {
             Self::Used => options,
-            Self::Bypassed => with_direct_flag(options),
+            Self::Bypassed => options.custom_flags(self.custom_flags()),
+        }
+    }
+
+    /// Returns the custom flags for an open with this use.
+    #[must_use]
+    pub fn custom_flags(self) -> i32 {
+        match self {
+            Self::Used => 0,
+            Self::Bypassed => DIRECT_FLAG,
+        }
+    }
+
+    /// Checks that a file that is open for this use supports it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file must bypass the page cache, but is on a tmpfs, or if its file system or
+    /// its storage does not support direct I/O.
+    pub fn check(self, file: &File) -> Result<(), AlignmentError> {
+        match self {
+            Self::Used => Ok(()),
+            Self::Bypassed => check_support(file),
         }
     }
 }
@@ -132,10 +155,14 @@ fn is_direct(_file: &File) -> bool {
     false
 }
 
-/// Leaves the options unchanged, like [`is_direct`].
+/// No flag, because only Linux has `O_DIRECT`.
 #[cfg(not(target_os = "linux"))]
-fn with_direct_flag(options: &mut OpenOptions) -> &mut OpenOptions {
-    options
+const DIRECT_FLAG: i32 = 0;
+
+/// Returns an error, because only Linux has `O_DIRECT`.
+#[cfg(not(target_os = "linux"))]
+fn check_support(_file: &File) -> Result<(), AlignmentError> {
+    Err(AlignmentError::NotSupported)
 }
 
 #[cfg(test)]

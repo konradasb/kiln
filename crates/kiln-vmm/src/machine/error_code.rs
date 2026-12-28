@@ -9,7 +9,7 @@ use kiln_boot::BootError;
 use kiln_error_codes::ErrorCode;
 use kiln_hypervisor::HypervisorError;
 use kiln_identity::IdentityError;
-use kiln_image::ImageError;
+use kiln_image::{AlignmentError, ImageError};
 use kiln_interrupts::InterruptError;
 use kiln_memory::MemoryError;
 use kiln_spec::{PassedPath, descriptor_in};
@@ -123,6 +123,7 @@ impl MachineError {
                 source: DiskError::Server(_),
                 ..
             } => Some("check the log of the disk server".to_owned()),
+            Self::Disk { path, source, .. } => fix_of_direct_io(path, source),
             Self::Overlay { path, source, .. } => fix_of_overlay(path, source),
             Self::Hypervisor(HypervisorError::CounterFrequency { .. }) => Some(
                 "restore the VM on a host with the same counter frequency, or on an x86-64 host with \
@@ -196,6 +197,12 @@ fn fix_of_overlay(path: &Path, error: &DiskError) -> Option<String> {
             "merge the layers with `kiln disk merge --vm NAME --output FILE`, which also works \
              while the VM is running"
         }
+        DiskError::Image(ImageError::DirectIo(_)) => return fix_of_direct_io(path, error),
+        DiskError::Layer { path, source }
+            if matches!(**source, DiskError::Image(ImageError::DirectIo(_))) =>
+        {
+            return fix_of_direct_io(path, source);
+        }
         DiskError::OverlayNotNew => {
             "specify another `overlay` or a `temporary_overlay` for the disk in `overrides`"
         }
@@ -208,6 +215,31 @@ fn fix_of_overlay(path: &Path, error: &DiskError) -> Option<String> {
         _ => return None,
     };
     Some(fix.to_owned())
+}
+
+/// Returns the fix for a file that cannot bypass the page cache of the host.
+fn fix_of_direct_io(path: &Path, error: &DiskError) -> Option<String> {
+    let (path, error) = match error {
+        DiskError::Image(error) => (path, error),
+        DiskError::ReferencedFile { path, source } => (path.as_path(), &**source),
+        _ => return None,
+    };
+    match error {
+        ImageError::DirectIo(AlignmentError::NotDirect) => Some(
+            "open the file with `O_DIRECT`, or set `direct_io` of the disk to `false`".to_owned(),
+        ),
+        ImageError::DirectIo(_) => Some(format!(
+            "move {} to a file system with direct I/O, such as ext4 or XFS, or set `direct_io` of \
+             the disk to `false`",
+            path.display()
+        )),
+        ImageError::PartialBlock { block, .. } => Some(format!(
+            "extend the image with `truncate --size %{block} {}`, or set `direct_io` of the disk \
+             to `false`",
+            path.display()
+        )),
+        _ => None,
+    }
 }
 
 /// Returns the fix for a passed overlay, or for the passed directory of a temporary one, that this
@@ -295,6 +327,7 @@ fn of_image(error: &ImageError) -> ErrorCode {
         ImageError::WrongFileType => ErrorCode::NotADisk,
         ImageError::InUse => ErrorCode::DiskInUse,
         ImageError::Empty => ErrorCode::DiskEmpty,
+        ImageError::PartialBlock { .. } => ErrorCode::DiskSizeNotPossible,
         _ => ErrorCode::DiskNotOpened,
     }
 }
@@ -338,7 +371,42 @@ pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
 
 #[cfg(test)]
 mod tests {
+    use kiln_units::ByteSize;
+
     use super::*;
+
+    #[test]
+    fn a_file_without_direct_io_has_a_fix() {
+        let direct = |error: AlignmentError| DiskError::from(ImageError::from(error));
+        let disk = |source| MachineError::Disk {
+            id: "disk0".to_owned(),
+            path: "/image".into(),
+            source,
+        };
+        let in_memory = disk(direct(AlignmentError::InMemory));
+        assert_eq!(in_memory.code(), ErrorCode::DiskNotOpened);
+        assert!(in_memory.fix().unwrap().contains("move /image to"));
+        let partial = ImageError::PartialBlock {
+            size: ByteSize::from_bytes(512),
+            block: 4096,
+        };
+        let partial = disk(partial.into());
+        assert_eq!(partial.code(), ErrorCode::DiskSizeNotPossible);
+        let fix = partial.fix().unwrap();
+        assert!(fix.contains("`truncate --size %4096 /image`"), "{fix}");
+        let overlay = |source| MachineError::Overlay {
+            id: "disk0".to_owned(),
+            path: "/overlay".into(),
+            source,
+        };
+        let passed = overlay(direct(AlignmentError::NotDirect));
+        assert!(passed.fix().unwrap().contains("`O_DIRECT`"));
+        let layer = overlay(DiskError::Layer {
+            path: "/layer".into(),
+            source: Box::new(direct(AlignmentError::NotSupported)),
+        });
+        assert!(layer.fix().unwrap().contains("move /layer to"));
+    }
 
     #[test]
     fn an_inaccessible_passed_overlay_has_a_fix() {

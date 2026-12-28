@@ -56,6 +56,7 @@ const EVERYTHING: &str = r#"
     format = "qcow2"
     referenced_files = ["base.img"]
     read_only = true
+    direct_io = true
     [[networks]]
     backend = "automatic"
     queues = 2

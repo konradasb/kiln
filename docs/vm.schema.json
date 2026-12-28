@@ -339,6 +339,10 @@
       "additionalProperties": false,
       "description": "A disk.",
       "properties": {
+        "direct_io": {
+          "description": "Whether the disk bypasses the page cache of the host, for its image, its overlay and its\nlayers. The memory use of the host is then predictable, but repeated reads reach the\nstorage. The file systems must support direct I/O, which a tmpfs does not. Not available\nwith a disk server. The size of an image that the guest writes to must be a multiple of the\nblock size of the storage, at most 4096 bytes.",
+          "type": "boolean"
+        },
         "format": {
           "$ref": "#/$defs/DiskFormat",
           "default": "raw",

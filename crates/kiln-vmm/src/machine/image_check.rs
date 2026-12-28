@@ -11,6 +11,7 @@ use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use rustix::fs::{Access, access};
 
 use super::MachineError;
+use super::disk_files::page_cache_of;
 use super::passed_files::{PassedFiles, Use};
 use super::pmem_files::error_of_pmem;
 use super::virtio_devices::{error_of_disk, error_of_overlay};
@@ -50,7 +51,7 @@ fn check_disk(disk: &DiskSpec, passed: &PassedFiles) -> Result<(), MachineError>
             check(&server.socket, Use::Write, passed)
         } else if PassedPath::parse(path).is_some() {
             // This also opens a file in a passed directory.
-            passed.layer(path).map(drop).map_err(ImageError::Open)
+            passed.layer(path, page_cache_of(disk)).map(drop)
         } else {
             check(path, Use::Read, passed)
         };

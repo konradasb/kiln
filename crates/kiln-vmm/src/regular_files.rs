@@ -8,6 +8,7 @@ use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
+use kiln_image::PageCache;
 use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, fcntl_setfl, fstat, open, openat2};
 
 /// The flags of every open. Without `NONBLOCK`, the open of a FIFO would block until it has a
@@ -21,8 +22,9 @@ const FLAGS: OFlags = OFlags::RDONLY
 /// # Errors
 ///
 /// Fails if the file cannot be opened, or is not a regular file.
-pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
-    checked(open(path, FLAGS, Mode::empty())?)
+pub(crate) fn open_regular(path: &Path, page_cache: PageCache) -> io::Result<File> {
+    let lasting = lasting_flags(page_cache);
+    checked(open(path, FLAGS | lasting, Mode::empty())?, lasting)
 }
 
 /// Opens a regular file in an open directory. `name` is a relative path. No symbolic link in it can
@@ -31,9 +33,23 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
 /// # Errors
 ///
 /// Fails if the file cannot be opened, is not a regular file, or is outside the directory.
-pub(crate) fn open_regular_in(directory: impl AsFd, name: &Path) -> io::Result<File> {
-    let file = openat2(directory, name, FLAGS, Mode::empty(), ResolveFlags::BENEATH)?;
-    checked(file)
+pub(crate) fn open_regular_in(
+    directory: impl AsFd,
+    name: &Path,
+    page_cache: PageCache,
+) -> io::Result<File> {
+    let lasting = lasting_flags(page_cache);
+    let flags = FLAGS | lasting;
+    let file = openat2(directory, name, flags, Mode::empty(), ResolveFlags::BENEATH)?;
+    checked(file, lasting)
+}
+
+/// Returns the status flags that a file keeps after the open.
+fn lasting_flags(page_cache: PageCache) -> OFlags {
+    match page_cache {
+        PageCache::Used => OFlags::empty(),
+        PageCache::Bypassed => OFlags::DIRECT,
+    }
 }
 
 /// Returns the type of an open file.
@@ -41,8 +57,9 @@ pub(crate) fn file_type(file: impl AsFd) -> io::Result<FileType> {
     Ok(FileType::from_raw_mode(fstat(file)?.st_mode))
 }
 
-/// Returns the file if it is a regular one, without the flag `NONBLOCK`.
-fn checked(file: OwnedFd) -> io::Result<File> {
+/// Returns the file if it is a regular one, with only the status flags `lasting`, and therefore
+/// without `NONBLOCK`.
+fn checked(file: OwnedFd, lasting: OFlags) -> io::Result<File> {
     if file_type(&file)? != FileType::RegularFile {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
@@ -50,6 +67,6 @@ fn checked(file: OwnedFd) -> io::Result<File> {
         ));
     }
     // Otherwise io_uring would fail requests for data that is not in the page cache.
-    fcntl_setfl(&file, OFlags::empty())?;
+    fcntl_setfl(&file, lasting)?;
     Ok(File::from(file))
 }

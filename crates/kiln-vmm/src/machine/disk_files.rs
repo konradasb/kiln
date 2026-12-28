@@ -9,7 +9,7 @@ use kiln_block::{
     Disk, DiskError, ImageFormat, LayerFile, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
     PassedOverlay, ServerError, ServerFiles, ServerSettings, WhenNew,
 };
-use kiln_image::{Image, ImageAccess, ImageError, WhenInUse};
+use kiln_image::{Image, ImageAccess, ImageError, PageCache, WhenInUse};
 use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout};
 
 use super::MachineError;
@@ -78,9 +78,19 @@ fn content_in_files(
         return Disk::from_server_files(settings_of(spec, server), files, id);
     }
     let image = Image::from_file(image.into(), access_to_image(spec), WhenInUse::Refuse)?;
+    let image = image.suited_to(page_cache_of(spec))?;
     match format_of(spec) {
         None => Ok(Disk::from_image(image, id)?),
         Some(format) => Disk::from_formatted_image(image, format, &[], id),
+    }
+}
+
+/// Returns whether the files of a disk use or bypass the page cache of the host.
+pub(super) fn page_cache_of(spec: &DiskSpec) -> PageCache {
+    if spec.direct_io {
+        PageCache::Bypassed
+    } else {
+        PageCache::Used
     }
 }
 
@@ -118,8 +128,7 @@ pub(super) fn open_disk(
             let id = spec.id.as_deref().unwrap_or_default();
             Disk::from_server(settings_of(spec, server), id)
         }
-        (None, None) => open_content(spec, passed).map_err(DiskError::from),
-        (None, Some(format)) => open_formatted(spec, format, passed),
+        (None, format) => open_content(spec, format, passed),
     };
     let disk = disk.map_err(|source| error_of_disk(spec, source))?;
     if !spec.has_overlay() {
@@ -160,17 +169,27 @@ fn action_on(on_timeout: OnDiskTimeout) -> OnTimeout {
     }
 }
 
-/// Opens the image file or the block device of a disk.
-fn open_content(spec: &DiskSpec, passed: &PassedFiles) -> Result<Disk, ImageError> {
-    let id = spec.id.as_deref().unwrap_or_default();
+/// Opens the image file or the block device of a disk. An image with a `format` is not raw, and can
+/// refer to other files, which this function opens too.
+fn open_content(
+    spec: &DiskSpec,
+    format: Option<ImageFormat>,
+    passed: &PassedFiles,
+) -> Result<Disk, DiskError> {
     let access = access_to_image(spec);
-    open_or_adopt(
+    let page_cache = page_cache_of(spec);
+    let image = open_or_adopt(
         &spec.path,
         access,
         passed,
-        |path| Disk::open(path, access, id),
-        |file| Disk::from_file(file, access, id, WhenInUse::Wait),
-    )
+        |path| Image::open_with(path, access, page_cache),
+        |file| Image::from_file(file, access, WhenInUse::Wait)?.suited_to(page_cache),
+    )?;
+    let id = spec.id.as_deref().unwrap_or_default();
+    match format {
+        None => Ok(Disk::from_image(image, id)?),
+        Some(format) => Disk::from_formatted_image(image, format, &spec.referenced_files, id),
+    }
 }
 
 /// Logs a warning if a raw image starts like an image in another format.
@@ -182,24 +201,6 @@ pub(super) fn warn_about_format(disk: &Disk) {
             disk.id()
         );
     }
-}
-
-/// Opens an image that is not raw, and the files that it refers to.
-fn open_formatted(
-    spec: &DiskSpec,
-    format: ImageFormat,
-    passed: &PassedFiles,
-) -> Result<Disk, DiskError> {
-    let access = ImageAccess::ReadOnly;
-    let image = open_or_adopt(
-        &spec.path,
-        access,
-        passed,
-        |path| Image::open(path, access),
-        |file| Image::from_file(file, access, WhenInUse::Wait),
-    )?;
-    let id = spec.id.as_deref().unwrap_or_default();
-    Disk::from_formatted_image(image, format, &spec.referenced_files, id)
 }
 
 /// Opens an image with `open`. If this process cannot open it, but has received a descriptor of it,
@@ -249,9 +250,13 @@ fn with_overlay(
         return Err(OverlayError::Empty.into());
     }
     let directory = spec.temporary_overlay.as_deref().unwrap_or(Path::new("/"));
-    let overlay = NewOverlay::create_temporary(&reopenable(directory, Use::Read)?)?;
+    let directory = reopenable(directory, Use::Read)?.into_owned();
+    let page_cache = page_cache_of(spec);
+    let overlay = NewOverlay::create_with(OverlayLocation::Temporary(directory), page_cache)?;
     let saved = saved.unwrap_or_default().iter();
-    let saved: Result<Vec<_>, _> = saved.map(|path| layer_file(path, passed)).collect();
+    let saved: Result<Vec<_>, _> = saved
+        .map(|path| layer_file(path, page_cache, passed))
+        .collect();
     disk.with_new_overlay(overlay, &layers, &saved?)
 }
 
@@ -259,7 +264,7 @@ fn with_overlay(
 fn listed_layers(spec: &DiskSpec, passed: &PassedFiles) -> Result<Vec<LayerFile>, DiskError> {
     let layers = spec.layers.iter().map(|path| {
         let Some((server, image)) = spec.served_layer(path) else {
-            return layer_file(path, passed);
+            return layer_file(path, page_cache_of(spec), passed);
         };
         Ok(LayerFile::Served(ServerSettings {
             socket: server.socket.clone(),
@@ -272,9 +277,14 @@ fn listed_layers(spec: &DiskSpec, passed: &PassedFiles) -> Result<Vec<LayerFile>
 }
 
 /// Returns the file of a layer, and opens it if the path refers to a passed file.
-fn layer_file(path: &Path, passed: &PassedFiles) -> Result<LayerFile, DiskError> {
-    passed.layer(path).map_err(|error| DiskError::Layer {
+fn layer_file(
+    path: &Path,
+    page_cache: PageCache,
+    passed: &PassedFiles,
+) -> Result<LayerFile, DiskError> {
+    let layer = passed.layer(path, page_cache);
+    layer.map_err(|source| DiskError::Layer {
         path: path.to_owned(),
-        source: Box::new(ImageError::Open(error).into()),
+        source: Box::new(source.into()),
     })
 }

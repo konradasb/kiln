@@ -15,6 +15,7 @@ mod cpu;
 mod deadline;
 mod descriptors;
 mod devices;
+mod direct_io;
 mod disk_format;
 mod disk_server;
 mod error;

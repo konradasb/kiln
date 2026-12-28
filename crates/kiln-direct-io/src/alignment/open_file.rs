@@ -1,7 +1,6 @@
 //! The flag and the alignment of open files.
 
-use std::fs::{File, OpenOptions};
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs::File;
 
 use rustix::fs::{AtFlags, FileType, OFlags, StatxFlags, fcntl_getfl, fstat, fstatfs, statx};
 use rustix::io::Errno;
@@ -12,9 +11,12 @@ use crate::AlignedBuffer;
 /// `TMPFS_MAGIC`: the type of a tmpfs.
 const TMPFS: u32 = 0x0102_1994;
 
-/// Adds `O_DIRECT` to the options of an open.
-pub(super) fn with_direct_flag(options: &mut OpenOptions) -> &mut OpenOptions {
-    options.custom_flags(OFlags::DIRECT.bits().cast_signed())
+/// The flag of an open for direct I/O.
+pub(super) const DIRECT_FLAG: i32 = OFlags::DIRECT.bits().cast_signed();
+
+/// Checks that a file that is open with `O_DIRECT` supports direct I/O.
+pub(super) fn check_support(file: &File) -> Result<(), AlignmentError> {
+    Alignment::of(file).map(drop)
 }
 
 /// Returns whether a file is open with `O_DIRECT`.

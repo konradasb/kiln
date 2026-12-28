@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Step;
+use crate::overrides::is_default;
 use crate::paths::{self, PathField};
 use crate::{DiskServerSpec, LayerServerSpec, PublishedPort, RateLimitSpec, SpecError, schema};
 
@@ -54,6 +55,13 @@ pub struct DiskSpec {
     /// Whether the disk is read-only for the guest.
     #[serde(default)]
     pub read_only: bool,
+    /// Whether the disk bypasses the page cache of the host, for its image, its overlay and its
+    /// layers. The memory use of the host is then predictable, but repeated reads reach the
+    /// storage. The file systems must support direct I/O, which a tmpfs does not. Not available
+    /// with a disk server. The size of an image that the guest writes to must be a multiple of the
+    /// block size of the storage, at most 4096 bytes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub direct_io: bool,
     /// The number of queues for requests. With several queues, the vCPUs of the guest send requests
     /// in parallel, and the threads of `io.workers` serve them. Linux uses at most one for each
     /// vCPU. All queues share the rate limits.
@@ -263,6 +271,7 @@ impl DiskSpec {
             layers: Vec::new(),
             layer_server: None,
             read_only: false,
+            direct_io: false,
             queues: one(),
             format: DiskFormat::Raw,
             referenced_files: Vec::new(),

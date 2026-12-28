@@ -38,6 +38,19 @@ fn restored(overrides: Value) -> Result<VmSpec, SpecError> {
 }
 
 #[test]
+fn the_use_of_the_page_cache_can_change() {
+    let spec = restored(json!({ "disks": { "data": { "direct_io": true } } })).unwrap();
+    assert!(spec.disks[1].direct_io && !spec.disks[0].direct_io);
+    let back = json!({ "disks": { "data": { "direct_io": false } } });
+    let mut spec = spec;
+    SpecOverrides::from_value(back)
+        .unwrap()
+        .apply_to(&mut spec)
+        .unwrap();
+    assert_eq!(spec, saved());
+}
+
+#[test]
 fn all_host_resources_can_be_replaced() {
     let everything = json!({
         "name": "other",

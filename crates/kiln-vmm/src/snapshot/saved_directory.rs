@@ -14,6 +14,7 @@ use rustix::fs::FileType;
 use super::RestoreError;
 use crate::PassedFiles;
 use crate::regular_files::{file_type, open_regular, open_regular_in};
+use kiln_image::PageCache;
 
 /// A snapshot directory.
 #[derive(Debug)]
@@ -78,8 +79,8 @@ impl SavedDirectory {
     pub(super) fn open(&self, name: &str) -> Result<File, RestoreError> {
         let path = self.path_of(name);
         let opened = match &self.passed {
-            None => open_regular(&path),
-            Some(directory) => open_regular_in(directory, Path::new(name)),
+            None => open_regular(&path, PageCache::Used),
+            Some(directory) => open_regular_in(directory, Path::new(name), PageCache::Used),
         };
         opened.map_err(cannot_open(&path))
     }
