@@ -268,8 +268,8 @@ layers. The guest needs no change, and still has its own page cache.
 - **When to use it.** Use the option if predictable memory use and latency matter more than fast
   repeated reads. Keep the default for an image that many VMs share: they read it from one copy in
   the page cache.
-- **The file system must support direct I/O,** such as ext4, XFS and block devices. A tmpfs does
-  not, because its files are in the page cache. The start fails otherwise
+- **The storage must support direct I/O,** as ext4, XFS and block devices do. A tmpfs does not,
+  because its files are in the page cache. The start fails otherwise
   ([KILN-E0401](errors.md#kiln-e0401)). Some file systems accept the option, but still use the page
   cache for a part of the requests, for example btrfs for writes to files with checksums.
 - **The size of an image that the guest writes to** must be a multiple of the block size of the
