@@ -166,6 +166,13 @@ fn a_pointer_refers_only_to_an_earlier_name() {
 }
 
 #[test]
+fn a_name_has_at_most_127_labels() {
+    let name = |count: usize| vec!["a"; count].join(".");
+    assert!(Question::parse(&question(&name(127))).is_some());
+    assert_eq!(Question::parse(&question(&name(128))), None);
+}
+
+#[test]
 fn a_denial_repeats_the_question() {
     let mut asked = question("evil.example");
     let end = asked.len();

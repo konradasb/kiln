@@ -188,6 +188,9 @@ fn only_the_response_to_an_open_question_permits_an_address() {
     };
     assert!(!is_noted(&changed(32, 0x20), now));
     assert!(!is_noted(&changed(1, 5), now));
+    // Another type of frame, and a datagram that is smaller than its packet.
+    assert!(!is_noted(&changed(24, 0x86), now));
+    assert!(!is_noted(&changed(51, answer[51] - 1), now));
     // An open question is forgotten after a while.
     let later = now + Duration::from_secs(31);
     assert!(!filter.begin_reception().awaits_response(later));
@@ -272,6 +275,26 @@ fn a_guest_cannot_create_state_without_bound() {
     assert!(!answer(36));
     assert!(answer(37));
     assert_eq!(filter.resolved().len(), before);
+}
+
+#[test]
+fn a_question_that_the_filter_cannot_read_is_not_sent() {
+    let now = Instant::now();
+    let filter = filter(&["github.com"]);
+    let frame = asking("github.com");
+    assert!(filter.sends(&frame, now));
+    let changed = |index: usize, value: u8| {
+        let mut frame = frame.clone();
+        frame[index] = value;
+        filter.sends(&frame, now)
+    };
+    // Segmentation offload, the first fragment, and sizes that differ from each other.
+    assert!(!changed(1, 5));
+    assert!(!changed(32, 0x20));
+    assert!(!changed(29, frame[29] - 1));
+    assert!(!changed(51, frame[51] - 1));
+    // The name server never receives them, and the guest receives no answer.
+    assert!(!filter.has_denial());
 }
 
 #[test]
