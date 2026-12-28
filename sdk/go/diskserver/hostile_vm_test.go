@@ -2,10 +2,13 @@ package diskserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/konradasb/kiln/sdk/go/internal/callback"
 )
 
 func TestUnreadFailuresUseLimitedMemory(t *testing.T) {
@@ -43,6 +46,49 @@ func TestALongRangeIsRequestedCompletely(t *testing.T) {
 	}
 }
 
+func TestAPanicEndsOnlyItsConnection(t *testing.T) {
+	source := numbered(3)
+	source.Waited = func(index int) {
+		if index == 1 {
+			panic("a broken Waited")
+		}
+	}
+	source.Fetch = func(_ context.Context, index int) ([]byte, error) {
+		if index == 2 {
+			panic("a broken Fetch")
+		}
+		return piece(index), nil
+	}
+	image := imageOf(t, source)
+	first, second := attach(t, image), attach(t, image)
+	first.want(1, 1)
+	if err := first.End(); !errors.Is(err, callback.ErrPanic) {
+		t.Errorf("the server returned %v", err)
+	}
+	second.want(2, 1)
+	for {
+		answer := second.Hear()
+		// The piece of the first VM can arrive earlier.
+		if answer.Ready != nil {
+			continue
+		}
+		if answer.Unavailable == nil || !strings.Contains(answer.Unavailable.Message, "panicked") {
+			t.Errorf("got %+v", answer)
+		}
+		break
+	}
+	second.want(0, 1)
+	for !slices.Contains(second.hearReady(1), 0) {
+	}
+
+	broken := &Server{Open: func(context.Context, string) (*Image, error) { panic("a broken Open") }}
+	kiln := connect(t, t.Context(), broken)
+	kiln.Say(helloImage)
+	if answer := kiln.Hear(); answer.Failed == nil || answer.Failed.Message != callback.ErrPanic.Error() {
+		t.Errorf("got %+v", answer)
+	}
+}
+
 func FuzzMessages(f *testing.F) {
 	f.Add(`{"want":{"position":0,"size":8192}}`+"\n"+`{"want":{"position":4096,"size":4096}}`, true)
 	f.Add(`{"want":{"position":-4096,"size":9223372036854775807}}`, true)
@@ -58,7 +104,8 @@ func FuzzMessages(f *testing.F) {
 			kiln.Say("%s", packet)
 		}
 		kiln.Disconnect()
-		// The result depends on the messages.
-		_ = kiln.End()
+		if err := kiln.End(); errors.Is(err, callback.ErrPanic) {
+			t.Error(err)
+		}
 	})
 }

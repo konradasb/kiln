@@ -48,6 +48,9 @@
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
 //
+// A panic in Fetch fails the piece, and a panic in another function of the
+// caller ends the connection that it belongs to. Both are logged.
+//
 // The file docs/disk-server-protocol.md in the repository of Kiln describes the
 // protocol.
 package diskserver

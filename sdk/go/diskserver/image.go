@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/konradasb/kiln/sdk/go/internal/callback"
 	"github.com/konradasb/kiln/sdk/go/internal/fetchqueue"
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
 )
@@ -276,7 +277,7 @@ func (i *Image) fetch() {
 
 // store writes a piece to the cache file.
 func (i *Image) store(ctx context.Context, index int) error {
-	content, err := i.source.Fetch(ctx, index)
+	content, err := callback.Call(nil, func() ([]byte, error) { return i.source.Fetch(ctx, index) })
 	if err == nil {
 		err = ctx.Err()
 	}

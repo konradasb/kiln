@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
+
+	"github.com/konradasb/kiln/sdk/go/internal/callback"
 )
 
 // Hold calls converse with the packets of a VM, and then closes the connection.
@@ -14,12 +17,12 @@ import (
 //
 // The context of converse ends with the connection. Its cause is then the result
 // of the conversation, except that Hold returns nil if the VM has closed the
-// connection.
+// connection. A panic of converse is an error, which is logged.
 //
 // If the conversation fails, failed returns the last message for the VM. It
 // returns nil if the error is not a failure, and Hold then returns nil too.
 func Hold(
-	ctx context.Context, connection Connection,
+	ctx context.Context, connection Connection, log *slog.Logger,
 	converse func(ctx context.Context, received <-chan []byte) error, failed func(error) any,
 ) error {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -39,7 +42,7 @@ func Hold(
 			}
 		}
 	})
-	err := converse(ctx, received)
+	_, err := callback.Call(log, func() (struct{}, error) { return struct{}{}, converse(ctx, received) })
 	// Errors that result from the end of the connection, such as a cancelled
 	// fetch, are not reported.
 	if cause := context.Cause(ctx); cause != nil {

@@ -50,7 +50,7 @@ func (s *Server) serve(ctx context.Context, connection messagesocket.Connection)
 	converse := func(ctx context.Context, received <-chan []byte) error {
 		return s.converse(ctx, connection, received)
 	}
-	return messagesocket.Hold(ctx, connection, converse, func(err error) any {
+	return messagesocket.Hold(ctx, connection, s.Log, converse, func(err error) any {
 		if ctx.Err() != nil {
 			// The VM continues with the next server.
 			return nil

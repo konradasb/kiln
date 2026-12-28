@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"sync"
 
+	"github.com/konradasb/kiln/sdk/go/internal/callback"
 	"github.com/konradasb/kiln/sdk/go/internal/fetchqueue"
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
 )
@@ -16,6 +18,7 @@ import (
 // Other goroutines wait for packets and chunks, and send them to it.
 type session struct {
 	connection messagesocket.Connection
+	log        *slog.Logger
 	memory     *Memory
 	queue      *fetchqueue.Queue
 	// waited contains whether the guest has waited for each chunk.
@@ -51,7 +54,7 @@ func serve(ctx context.Context, connection messagesocket.Connection, server *Ser
 	converse := func(ctx context.Context, received <-chan []byte) error {
 		return converse(ctx, connection, server, received)
 	}
-	return messagesocket.Hold(ctx, connection, converse, func(err error) any {
+	return messagesocket.Hold(ctx, connection, server.Log, converse, func(err error) any {
 		return toKiln{Failed: messagesocket.Failure(err)}
 	})
 }
@@ -90,6 +93,7 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 	parallel, chunks := server.parallel(), memory.chunks()
 	s := session{
 		connection: connection,
+		log:        server.Log,
 		memory:     memory,
 		queue:      fetchqueue.New(chunks),
 		waited:     make([]bool, chunks),
@@ -251,7 +255,7 @@ func (s *session) fetch(ctx context.Context) {
 		}
 		s.fetching++
 		s.fetchers.Go(func() {
-			chunk, err := s.memory.Fetch(ctx, index)
+			chunk, err := callback.Call(s.log, func() (Chunk, error) { return s.memory.Fetch(ctx, index) })
 			s.fetched <- fetched{index: index, ahead: ahead, chunk: chunk, err: err}
 		})
 	}

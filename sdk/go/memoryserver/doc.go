@@ -45,6 +45,9 @@
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
 //
+// A panic in a function of the caller ends only the connection that it belongs
+// to, and is logged.
+//
 // The file docs/memory-server-protocol.md in the repository of Kiln describes
 // the protocol.
 package memoryserver
