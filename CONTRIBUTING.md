@@ -77,6 +77,9 @@ cargo xtask test -- vsock   # the tests with `vsock` in their name
 - **On another host over SSH,** copy `lab/host.example.json` to `lab/host.json` and adapt it. The
   host needs KVM, but no toolchain.
 
+`lab/soak.py` searches for leaks on a Linux host. For hours, it creates, forks, saves, restores,
+migrates and removes VMs, and compares the host before and after each round.
+
 The first run builds the guest kernel in a container, which takes several minutes. The logs are in
 `.lab/results/<environment>/test-logs`.
 
