@@ -16,6 +16,7 @@ tls = ["dep:kiln-tls", "dep:rustls", "rustix/net"]
 httparse.workspace = true
 kiln-agent-protocol.workspace = true
 kiln-api.workspace = true
+kiln-direct-io.workspace = true
 kiln-error-codes.workspace = true
 kiln-spec.workspace = true
 kiln-file-copy.workspace = true

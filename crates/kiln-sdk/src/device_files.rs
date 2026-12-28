@@ -23,12 +23,14 @@ use std::path::{Path, PathBuf, absolute};
 use std::sync::Arc;
 
 use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddShare, NewNetwork, OverlayFiles};
+use kiln_direct_io::PageCache;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, ShareSpec};
 use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
+use crate::disk_file::{create, open, page_cache_of};
 pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
-use crate::fork_files::{OVERLAY_MODE, create_overlay, open_tap, open_vhost};
+use crate::fork_files::{OVERLAY_MODE, create_overlay_for, open_readable, open_tap, open_vhost};
 use crate::{Error, OverlayLocation};
 
 /// The open files of a new disk.
@@ -64,6 +66,7 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
         });
     }
     let has_overlay = disk.has_overlay();
+    let page_cache = page_cache_of(&disk);
     let paths = [&mut disk.path].into_iter();
     let paths = paths
         .chain(&mut disk.overlay)
@@ -79,7 +82,8 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
         (files.connection, Some(files.directory))
     } else {
         let is_writable = !disk.read_only && !has_overlay;
-        let image = open_image(&disk.path, is_writable).map_err(|source| Error::Disk {
+        let image = open_image(&disk.path, is_writable, page_cache);
+        let image = image.map_err(|source| Error::Disk {
             path: disk.path.clone(),
             source,
         })?;
@@ -87,11 +91,11 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
     };
     let (overlay, new_overlay) = match (&disk.overlay, &disk.temporary_overlay) {
         (Some(path), _) => {
-            let (files, is_new) = open_overlay(path)?;
+            let (files, is_new) = open_overlay(path, page_cache)?;
             (Some(files), is_new.then(|| path.clone()))
         }
         (None, Some(directory)) => {
-            let files = create_overlay(&OverlayLocation::Temporary(directory.clone()))?;
+            let files = create_overlay_for(&disk, &OverlayLocation::Temporary(directory.clone()))?;
             let files = OverlayFiles {
                 writable: files.writable,
                 readable: files.readable,
@@ -112,7 +116,7 @@ pub fn open_disk(mut disk: DiskSpec) -> Result<OpenDisk, Error> {
 }
 
 /// Opens an image or a block device.
-fn open_image(path: &Path, is_writable: bool) -> io::Result<File> {
+fn open_image(path: &Path, is_writable: bool, page_cache: PageCache) -> io::Result<File> {
     // This checks the file type before the open, because the open of a FIFO can block forever.
     let kind = fs::metadata(path)?.file_type();
     if !kind.is_file() && !kind.is_block_device() {
@@ -121,30 +125,37 @@ fn open_image(path: &Path, is_writable: bool) -> io::Result<File> {
     }
     let mut options = OpenOptions::new();
     options.read(true).write(is_writable);
-    if is_writable && kind.is_block_device() {
-        options.custom_flags(OFlags::EXCL.bits().cast_signed());
-    }
-    options.open(path)
+    let claim = if is_writable && kind.is_block_device() {
+        OFlags::EXCL
+    } else {
+        OFlags::empty()
+    };
+    options.custom_flags(claim.bits().cast_signed() | page_cache.custom_flags());
+    open(&options, path, page_cache)
 }
 
 /// Opens an overlay, and creates it if it does not exist. Also returns whether it is new.
-fn open_overlay(path: &Path) -> Result<(OverlayFiles<OwnedFd>, bool), Error> {
+fn open_overlay(
+    path: &Path,
+    page_cache: PageCache,
+) -> Result<(OverlayFiles<OwnedFd>, bool), Error> {
     let failed = |source| Error::Overlay {
         path: path.to_owned(),
         source,
     };
     let mut options = OpenOptions::new();
     let options = options.read(true).write(true).mode(OVERLAY_MODE);
-    let (writable, is_new) = match options.clone().create_new(true).open(path) {
+    let options = page_cache.apply_to(options);
+    let (writable, is_new) = match create(options, path, page_cache) {
         Ok(file) => (file, true),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            (options.open(path).map_err(failed)?, false)
+            (open(options, path, page_cache).map_err(failed)?, false)
         }
         Err(error) => return Err(failed(error)),
     };
     let files = OverlayFiles {
         writable: writable.into(),
-        readable: File::open(path).map_err(failed)?.into(),
+        readable: open_readable(path, page_cache).map_err(failed)?.into(),
     };
     Ok((files, is_new))
 }

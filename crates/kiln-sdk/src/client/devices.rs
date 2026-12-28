@@ -17,6 +17,8 @@ use serde::Serialize;
 use super::{Client, path_of, path_step, read, to_json};
 use crate::Error;
 use crate::device_files::{OpenDisk, open_disk, open_host_device, open_network, open_share};
+use crate::disk_file::page_cache_of;
+use crate::fork_files::open_readable;
 
 /// The interval between two checks whether the guest has released a device.
 const INTERVAL: Duration = Duration::from_millis(5);
@@ -164,7 +166,14 @@ impl Client {
             source,
         };
         let path = path::absolute(merged).map_err(open)?;
-        let layer = File::open(merged).map_err(open)?;
+        let spec = self.vm(name)?.spec;
+        let disk = spec
+            .disks
+            .iter()
+            .find(|disk| disk.id.as_deref() == Some(id));
+        // The VM refuses an unknown disk.
+        let page_cache = disk.map_or_default(page_cache_of);
+        let layer = open_readable(merged, page_cache).map_err(open)?;
         let request = UseMergedLayer {
             count,
             path,

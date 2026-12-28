@@ -1396,6 +1396,7 @@ dependencies = [
  "kiln-agent-protocol",
  "kiln-api",
  "kiln-core-file",
+ "kiln-direct-io",
  "kiln-disk-protocol",
  "kiln-error-codes",
  "kiln-file-copy",

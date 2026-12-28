@@ -15,8 +15,10 @@ use std::path::{Path, PathBuf, absolute};
 use std::process;
 
 use kiln_api::{NewNetwork, NewOverlay};
-use kiln_spec::{NetworkSpec, VmSpec};
+use kiln_direct_io::PageCache;
+use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
 
+use crate::disk_file::{create, open, page_cache_of};
 use crate::{Client, Error, OverlayLocation};
 
 /// The device file of the driver vhost-net.
@@ -132,13 +134,34 @@ fn open_device(name: &str, _queues: u32) -> Result<(QueueFiles, u16), Error> {
     })
 }
 
-/// Creates an empty overlay. If this is a [file](OverlayLocation::File), the caller has to remove
-/// it if no VM uses it after all.
+/// Creates an empty overlay for a disk without `direct_io`: see [`create_overlay_for`].
 ///
 /// # Errors
 ///
 /// Fails if the file exists already or cannot be created.
 pub fn create_overlay(location: &OverlayLocation) -> Result<NewOverlay<OwnedFd>, Error> {
+    create_overlay_with(location, PageCache::Used)
+}
+
+/// Creates an empty overlay for a fork of `disk`, the disk in the spec of the parent. If this is a
+/// [file](OverlayLocation::File), the caller has to remove it if no VM uses it after all.
+///
+/// # Errors
+///
+/// Fails if the file exists already or cannot be created, or if the disk has `direct_io` and the
+/// file system does not support it.
+pub fn create_overlay_for(
+    disk: &DiskSpec,
+    location: &OverlayLocation,
+) -> Result<NewOverlay<OwnedFd>, Error> {
+    create_overlay_with(location, page_cache_of(disk))
+}
+
+/// Creates an empty overlay that uses or bypasses the page cache of the host.
+fn create_overlay_with(
+    location: &OverlayLocation,
+    page_cache: PageCache,
+) -> Result<NewOverlay<OwnedFd>, Error> {
     let (OverlayLocation::File(path) | OverlayLocation::Temporary(path)) = location;
     let failed = |source| Error::Overlay {
         path: path.clone(),
@@ -146,8 +169,8 @@ pub fn create_overlay(location: &OverlayLocation) -> Result<NewOverlay<OwnedFd>,
     };
     let path = absolute(path).map_err(failed)?;
     let (writable, readable) = match location {
-        OverlayLocation::File(_) => create_twice_opened(&path),
-        OverlayLocation::Temporary(_) => create_unnamed(&path),
+        OverlayLocation::File(_) => create_twice_opened(&path, page_cache),
+        OverlayLocation::Temporary(_) => create_unnamed(&path, page_cache),
     }
     .map_err(failed)?;
     let (overlay, temporary_overlay) = match location {
@@ -164,14 +187,11 @@ pub fn create_overlay(location: &OverlayLocation) -> Result<NewOverlay<OwnedFd>,
 
 /// Creates a file and opens it for writing and again for reading only. The overlay becomes a layer
 /// of other VMs at the next fork, and they get the second file, so that they cannot change it.
-fn create_twice_opened(path: &Path) -> io::Result<(File, File)> {
-    let writable = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(OVERLAY_MODE)
-        .open(path)?;
-    match File::open(path) {
+fn create_twice_opened(path: &Path, page_cache: PageCache) -> io::Result<(File, File)> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).mode(OVERLAY_MODE);
+    let writable = create(page_cache.apply_to(&mut options), path, page_cache)?;
+    match open_readable(path, page_cache) {
         Ok(readable) => Ok((writable, readable)),
         Err(error) => {
             fs::remove_file(path)?;
@@ -180,13 +200,20 @@ fn create_twice_opened(path: &Path) -> io::Result<(File, File)> {
     }
 }
 
+/// Opens an overlay or a layer for reading only.
+pub(crate) fn open_readable(path: &Path, page_cache: PageCache) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    open(page_cache.apply_to(&mut options), path, page_cache)
+}
+
 /// Creates a file on the file system of a directory and removes its name.
-fn create_unnamed(directory: &Path) -> io::Result<(File, File)> {
+fn create_unnamed(directory: &Path, page_cache: PageCache) -> io::Result<(File, File)> {
     // Not every file system supports `O_TMPFILE`, so the file has a name for a moment. The keys of
     // `RandomState` are random, so no other file has the same name.
     let number = RandomState::new().hash_one(process::id());
     let path = directory.join(format!(".kiln-overlay-{number:016x}"));
-    let files = create_twice_opened(&path)?;
+    let files = create_twice_opened(&path, page_cache)?;
     fs::remove_file(path)?;
     Ok(files)
 }
@@ -202,20 +229,45 @@ pub struct OverlayNames {
 }
 
 impl OverlayNames {
-    /// Creates an empty overlay beside an existing one, under the next free name. After a fork of
-    /// `web.overlay` or `web.overlay.3`, that is for example `web.overlay.4`.
+    /// Creates an empty overlay beside an existing one, for a disk without `direct_io`: see
+    /// [`Self::create_beside_for`].
     ///
     /// # Errors
     ///
     /// Fails if the file cannot be created.
     pub fn create_beside(&mut self, path: &Path) -> Result<NewOverlay<OwnedFd>, Error> {
+        self.create_next(path, PageCache::Used)
+    }
+
+    /// Creates an empty overlay for a fork of `disk` beside its existing one, `path`, under the
+    /// next free name. After a fork of `web.overlay` or `web.overlay.3`, that is for example
+    /// `web.overlay.4`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be created, or if the disk has `direct_io` and the file system does
+    /// not support it.
+    pub fn create_beside_for(
+        &mut self,
+        disk: &DiskSpec,
+        path: &Path,
+    ) -> Result<NewOverlay<OwnedFd>, Error> {
+        self.create_next(path, page_cache_of(disk))
+    }
+
+    /// Creates an empty overlay beside an existing one, under the next free name.
+    fn create_next(
+        &mut self,
+        path: &Path,
+        page_cache: PageCache,
+    ) -> Result<NewOverlay<OwnedFd>, Error> {
         let first = without_number(path);
         let last = self.last.entry(first.clone()).or_default();
         loop {
             *last = last.saturating_add(1);
             let mut name = first.clone().into_os_string();
             name.push(format!(".{last}"));
-            match create_overlay(&OverlayLocation::File(name.into())) {
+            match create_overlay_with(&OverlayLocation::File(name.into()), page_cache) {
                 Err(Error::Overlay { source, .. })
                     if source.kind() == ErrorKind::AlreadyExists && *last < u32::MAX => {}
                 result => return result,

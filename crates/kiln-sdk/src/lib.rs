@@ -38,6 +38,7 @@
 mod children;
 mod client;
 pub mod device_files;
+mod disk_file;
 mod disk_server;
 mod endpoint;
 mod error;

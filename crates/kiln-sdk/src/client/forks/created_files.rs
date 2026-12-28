@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use kiln_api::{NewChild, NewNetwork, NewOverlay, NewVsock};
 use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
 
-use crate::fork_files::{OverlayNames, create_overlay, listen, open_tap, open_vhost_of_child};
+use crate::fork_files::{OverlayNames, create_overlay_for, listen, open_tap, open_vhost_of_child};
 use crate::{Child, ChildNetwork, Error, OverlayLocation};
 
 /// The sockets and overlays that were created for a VM. They are removed when this is dropped,
@@ -104,11 +104,11 @@ impl CreatedFiles {
             let directory = disk.temporary_overlay.as_ref().filter(is_known);
             let current = disk.overlay.as_ref().filter(is_known);
             let overlay = match (chosen.get(&id), directory, current) {
-                (Some(location), _, _) => create_overlay(location)?,
+                (Some(location), _, _) => create_overlay_for(disk, location)?,
                 (None, Some(directory), _) => {
-                    create_overlay(&OverlayLocation::Temporary(directory.clone()))?
+                    create_overlay_for(disk, &OverlayLocation::Temporary(directory.clone()))?
                 }
-                (None, None, Some(path)) => names.create_beside(path)?,
+                (None, None, Some(path)) => names.create_beside_for(disk, path)?,
                 (None, None, None) => {
                     return Err(Error::InvalidRequest(format!(
                         "the overlay of the disk `{id}` was passed as a file descriptor, so the \

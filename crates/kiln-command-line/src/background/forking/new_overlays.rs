@@ -8,7 +8,7 @@ use std::path::Path;
 use kiln_api::NewOverlay as SentOverlay;
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::OverlayLocation;
-use kiln_sdk::fork_files::{OverlayNames, create_overlay};
+use kiln_sdk::fork_files::{OverlayNames, create_overlay_for};
 use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
 
 use crate::failure::Failure;
@@ -53,14 +53,14 @@ impl NewOverlays {
             let directory = temporary.or(disk.temporary_overlay.as_deref());
             let (location, new) = match (directory, &disk.overlay) {
                 (None, Some(path)) => {
-                    let new = names.create_beside(path)?;
+                    let new = names.create_beside_for(disk, path)?;
                     let path = new.overlay.clone().unwrap_or_default();
                     (OverlayLocation::File(path), new)
                 }
                 (directory, _) => {
                     let directory = directory.unwrap_or(Path::new("/"));
                     let location = OverlayLocation::Temporary(directory.to_owned());
-                    let new = create_overlay(&location)?;
+                    let new = create_overlay_for(disk, &location)?;
                     (location, new)
                 }
             };
