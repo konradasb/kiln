@@ -1996,7 +1996,7 @@
             ]
           },
           "shared": {
-            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added while\nthe VM runs.",
+            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added\nwhile the VM runs.",
             "type": [
               "boolean",
               "null"
@@ -2045,7 +2045,7 @@
             "type": "boolean"
           },
           "shared": {
-            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added while\nthe VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared\nmemory has no transparent huge pages, and a restore reads all of it before the guest runs.",
+            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added\nwhile the VM runs. The memory of a VM with such devices in `vhost_user` is always shared.\nShared memory has no transparent huge pages, and a restore reads all of it before the guest\nruns.",
             "type": "boolean"
           },
           "size": {
