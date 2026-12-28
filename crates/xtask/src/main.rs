@@ -200,9 +200,8 @@ impl Task {
 
 /// Runs a task.
 fn run(task: Task) -> Result<(), Box<dyn Error>> {
-    if task.builds() {
-        build_output::make_room()?;
-    }
+    // Another task must not remove the programs of this one before its end.
+    let _output = task.builds().then(build_output::make_room).transpose()?;
     match task {
         Task::Doctor => tools::report()?,
         Task::Check { names } => check::run(&names)?,

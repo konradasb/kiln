@@ -126,6 +126,11 @@ with the output of the failed checks, and omits that of the others.
 only their tools. The complete name of a check selects this check alone: `tests` are the Rust tests.
 An unknown name prints the list.
 
+**Disk space.** Cargo never removes outdated build output. Each task that builds therefore first
+removes the largest output directories if they exceed 10 GiB, or if the disk has less than 15 GiB of
+free space. Several tasks can run in one checkout: a task locks `.lab/build-output.lock` until its
+end, and other tasks then remove nothing, because it may still have to copy its programs to a host.
+
 **External programs.** The benchmarks and the SDK tests use programs from the internet. Their
 versions and SHA-256 checksums are part of the source code. A file with a different checksum is
 deleted and causes an error.
@@ -202,6 +207,7 @@ publication, another commit points to the new release:
 | `main.rs` | the command line |
 | `check.rs`, `check/` | the list of checks, their selection and their report |
 | `build.rs`, `architecture.rs`, `process.rs` | release builds, architectures, and execution of programs |
+| `build_output.rs` | the limits for the disk space of build output |
 | `guest.rs` | the guest kernel and root file system |
 | `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
 | `kvm_tests.rs`, `sdk_tests.rs`, `example_tests.rs` | the tests, with those of the SDKs and of the example applications |
