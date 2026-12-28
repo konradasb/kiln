@@ -105,7 +105,8 @@ impl AttachedFile {
     ///
     /// # Errors
     ///
-    /// Fails if the mapping is smaller than the range, which [`GuestMemory::attach_files`] prevents.
+    /// Fails if the mapping is smaller than the range, which [`GuestMemory::attach_files`]
+    /// prevents.
     pub fn host_range(&self) -> Result<HostRange<'_>, MemoryError> {
         let RamRange { start, size } = self.0.range;
         let outside = MemoryError::OutOfBounds {
@@ -267,6 +268,12 @@ impl GuestMemory {
     pub fn detach_file(&self, file: &AttachedFile) {
         self.files()
             .change(|files| files.retain(|attached| !attached.is_same(file)));
+    }
+
+    /// Returns whether files are attached now.
+    #[must_use]
+    pub fn has_attached_files(&self) -> bool {
+        self.files().with(|files| !files.is_empty())
     }
 
     /// Returns the attached files, in the order of their attachment.

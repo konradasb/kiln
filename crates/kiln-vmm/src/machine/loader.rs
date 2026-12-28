@@ -89,14 +89,20 @@ pub(super) struct Loader {
     _end: ThreadEnd,
 }
 
-/// Waits on drop until the thread has ended, if the guest memory consists of reserved pages. The
-/// thread owns the memory too, and the next VM may need the same pages. With other memory, nothing
-/// waits for the thread.
-struct ThreadEnd(Option<JoinHandle<()>>);
+/// Waits on drop until the thread has ended, if the next VM may need a part of the guest memory:
+/// reserved pages, or the locked images of pmem devices. The thread owns the memory too. With other
+/// memory, nothing waits for the thread.
+struct ThreadEnd {
+    /// The thread, until the drop.
+    thread: Option<JoinHandle<()>>,
+    /// The guest memory.
+    memory: GuestMemory,
+}
 
 impl Drop for ThreadEnd {
     fn drop(&mut self) {
-        if let Some(thread) = self.0.take() {
+        let is_awaited = self.memory.has_reserved_pages() || self.memory.has_attached_files();
+        if is_awaited && let Some(thread) = self.thread.take() {
             // A panic of the thread has already been reported.
             let _ = thread.join();
         }
@@ -212,12 +218,11 @@ impl Loader {
         let (entry_sender, entry) = channel();
         let (confined_sender, is_confined) = channel();
         let (go_on, gate) = channel();
-        let is_awaited = memory.has_reserved_pages();
         let placement = Arc::new(Placement::default());
         let work = Work {
             placement: Arc::clone(&placement),
             files: files.clone(),
-            memory,
+            memory: memory.clone(),
             entry: entry_sender,
             events,
         };
@@ -242,7 +247,10 @@ impl Loader {
             placement,
             is_repairing: false,
             is_confined: Some(is_confined),
-            _end: ThreadEnd(is_awaited.then_some(thread)),
+            _end: ThreadEnd {
+                thread: Some(thread),
+                memory,
+            },
         })
     }
 
