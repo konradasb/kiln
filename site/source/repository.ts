@@ -20,7 +20,7 @@ export const SLACK_URL =
   "https://join.slack.com/t/kilncommunity/shared_invite/zt-4m3kcboea-mf3Z6uUUmjODMKY8mU2g9w";
 
 /** The release that users can download. */
-export const LATEST_RELEASE = "1.0.0";
+export const LATEST_RELEASE = "1.0.1";
 
 /** Reads a text file. The path is relative to the root of the repository. */
 export function readRepositoryFile(path: string): string {

@@ -8,7 +8,7 @@ the provenance:
 ```console
 $ gh attestation verify kiln-x86_64.tar.gz --repo konradasb/kiln \
     --signer-workflow konradasb/kiln/.github/workflows/release.yaml \
-    --source-ref refs/tags/v1.0.0
+    --source-ref refs/tags/v1.0.1
 ```
 
 Verification fails if:

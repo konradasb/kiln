@@ -1,24 +1,24 @@
 class Kiln < Formula
   desc "Virtual machine monitor for KVM with snapshots and live fork"
   homepage "https://github.com/konradasb/kiln"
-  version "1.0.0"
+  version "1.0.1"
   license all_of: ["Apache-2.0", "GPL-2.0-only"]
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/konradasb/kiln/releases/download/v1.0.0/kiln-macos-aarch64.tar.gz"
-    sha256 "9f0014a36e9131f06b92cadb45fa59fce4e5353f0765757a03146081617190ce"
+    url "https://github.com/konradasb/kiln/releases/download/v1.0.1/kiln-macos-aarch64.tar.gz"
+    sha256 "74947784b655d2031dffb7e4398bea2d7ca26ccc52fcaa0125e4a833ce2589f1"
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/konradasb/kiln/releases/download/v1.0.0/kiln-x86_64.tar.gz"
-      sha256 "3460c6baeaae43cbcd1f32b31bcc30b26d4b48c8fbb47aca3ab5f2582ec0a421"
+      url "https://github.com/konradasb/kiln/releases/download/v1.0.1/kiln-x86_64.tar.gz"
+      sha256 "19082d5606d21ae8586120f3d6e2f9c8250b5a7d98b8e32abb59838979f46514"
     end
 
     on_arm do
-      url "https://github.com/konradasb/kiln/releases/download/v1.0.0/kiln-aarch64.tar.gz"
-      sha256 "ce4687ea8758907a1194eb3aad9d856442da10db349bc823ead3874ddf616aea"
+      url "https://github.com/konradasb/kiln/releases/download/v1.0.1/kiln-aarch64.tar.gz"
+      sha256 "d082f2a50270f050c3364ba2ba3419e79d21d3b4f5fd09a8a6838ea1b9c222b2"
     end
   end
 
