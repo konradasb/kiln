@@ -218,7 +218,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | File | Contents |
 |---|---|
 | `lib.rs` | `Network`: the device, its features and its registers |
-| `queue_pairs.rs` | the roles of the queues, and the commands of the control queue |
+| `queue_pairs.rs` | the number of queue pairs, and the pairs that the driver uses |
 | `link.rs` | `Link`: a tap device ([`kiln-tap`](../kiln-tap)) or a stream, behind one interface |
 | `frame_stream.rs` | frames on a stream socket, with partial reads and writes |
 | `offloads.rs` | the mapping from virtio features to tap flags |

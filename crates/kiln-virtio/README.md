@@ -188,6 +188,7 @@ already bounds the work.
 | `polling.rs` | the decision between polling a queue and waiting |
 | `active_queue.rs` | a queue with its events, as served by a device |
 | `device.rs` | the `Device` trait and the device types |
+| `network_queues.rs` | the roles of the queues of a network card, and the commands of its control queue |
 | `session_runner.rs` | the start and stop of a device in worker threads, as one task or one task for each queue |
 | `session_runner/common_end.rs` | the common end of all tasks of a session, so that a stop can be cancelled |
 | `session_runner/request_task.rs` | the task of a device that answers each request at once |

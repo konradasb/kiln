@@ -10,6 +10,7 @@ use kiln_memory::MemoryState;
 use kiln_metadata::MetadataService;
 use kiln_packet_filter::PacketFilter;
 use kiln_vhost::{PairPositions, StartError};
+use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, AdaptivePolling, DriverSignal, QueueError, Session};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -17,7 +18,7 @@ use crate::activity::NetworkCounters;
 use crate::announcement::Announcer;
 use crate::kernel_service::KernelService;
 use crate::link::{Link, LinkQueue};
-use crate::queue_pairs::{CommandQueue, QueuePairs, QueueRole, QueueRoles};
+use crate::queue_pairs::QueuePairs;
 use crate::receiver::{FrameLayout, Receiver};
 use crate::transmitter::Transmitter;
 use crate::{FEATURE_MERGEABLE_BUFFERS, NetworkLimits};
@@ -178,7 +179,7 @@ impl NetworkTask {
                     let notifications = Arc::clone(&active.notifications);
                     task.other_sources
                         .push(sources.add(notifications, COMMANDS)?);
-                    task.commands = Some(CommandQueue::new(active, Arc::clone(&task.pairs)));
+                    task.commands = Some(CommandQueue::new(active));
                 }
                 QueueRole::Unused => task.unused.push(active),
             }
@@ -299,7 +300,15 @@ impl NetworkTask {
         if matches!(wakeup, Wakeup::Ready(COMMANDS) | Wakeup::Continue)
             && let Some(commands) = &mut self.commands
         {
-            self.commanded = Progress::with(commands.serve()?);
+            let pairs = &self.pairs;
+            let has_more = commands.serve(|count| match pairs.select(count) {
+                Ok(()) => true,
+                Err(error) => {
+                    log::warn!("cannot select the queue pairs of a network: {error}");
+                    false
+                }
+            });
+            self.commanded = Progress::with(has_more?);
         }
         if matches!(wakeup, Wakeup::Ready(COMMANDS | KERNEL_ERROR)) || self.frame_sources.is_none()
         {

@@ -6,15 +6,15 @@ use std::time::{Duration, Instant};
 use kiln_rate_limit::{Rate, RateLimit};
 use kiln_vhost::VhostNet;
 use kiln_virtio::DeviceUnderTest;
+use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
 
 use super::*;
-use crate::queue_pairs::{FEATURE_CONTROL_QUEUE, FEATURE_MULTIQUEUE};
 
 /// The number of queue pairs.
 const PAIRS: usize = 3;
 
 /// The features that Linux accepts from a device with several queue pairs.
-const FEATURES: u64 = FEATURE_CONTROL_QUEUE | FEATURE_MULTIQUEUE | FEATURE_MERGEABLE_BUFFERS;
+const FEATURES: u64 = CONTROL_QUEUE | MULTIQUEUE | FEATURE_MERGEABLE_BUFFERS;
 
 /// The start of the memory for the tests.
 const DATA: u64 = DeviceUnderTest::<Network>::DATA;
@@ -145,7 +145,7 @@ fn a_driver_selects_the_number_of_pairs() {
 #[test]
 fn the_control_queue_moves_if_the_driver_uses_one_pair() {
     let (device, _far) = device(1);
-    let mut guest = DeviceUnderTest::start(device, FEATURE_CONTROL_QUEUE);
+    let mut guest = DeviceUnderTest::start(device, CONTROL_QUEUE);
     assert_eq!(command(&mut guest, 2, &[4, 0, 1, 0]), [0]);
     // The device returns the queues without a role too.
     assert_eq!(guest.stop().len(), 2 * PAIRS + 1);
