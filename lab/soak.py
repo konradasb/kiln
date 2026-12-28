@@ -59,7 +59,10 @@ class Soak:
         self.directory = directory
         self.runtime = directory / "runtime"
         self.runtime.mkdir(mode=0o700, parents=True)
-        self.environment = os.environ | {"XDG_RUNTIME_DIR": str(self.runtime)}
+        self.environment = os.environ | {
+            "XDG_RUNTIME_DIR": str(self.runtime),
+            "KILN_IMAGES": str(directory / "images"),
+        }
 
     def run(self, *arguments: str, seconds: int = 60) -> str:
         """Runs a command of Kiln, and returns its output."""

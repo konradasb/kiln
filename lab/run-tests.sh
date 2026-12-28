@@ -105,7 +105,8 @@ run_one() {
   chmod 755 "$TMPDIR"
   # These are not local variables, because the trap runs after the end of this function.
   trap clean_up EXIT
-  export XDG_RUNTIME_DIR=$runtime TMPDIR
+  # A killed background VM leaves its record in the image store.
+  export XDG_RUNTIME_DIR=$runtime KILN_IMAGES=$runtime/images TMPDIR
   # Bash makes background commands ignore SIGINT and SIGQUIT, and Kiln would then ignore them too.
   if run_with_limit env --default-signal=INT,QUIT \
     taskset --cpu-list "$KILN_TEST_PROCESSORS" "$binary" "$@" >"$log" 2>&1; then
