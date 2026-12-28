@@ -4,7 +4,9 @@ use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kiln_image::{ImageAccess, ImageError, lock, once_free};
+use kiln_image::{
+    Alignment, AlignmentError, ImageAccess, ImageError, PageCache, lock, once_free, open_file,
+};
 use kiln_overlay::{HEADER_SIZE, Layers, OverlayError};
 use kiln_served_image::{ServedImage, ServerSettings};
 use rustix::fs::{OFlags, fcntl_getfl};
@@ -37,6 +39,8 @@ pub(crate) struct OpenLayer {
     /// The disk server that writes the file, if it does so on demand. The header and the map are
     /// complete.
     pub(crate) server: Option<Arc<ServedImage>>,
+    /// The alignment of requests, if the file bypasses the page cache of the host.
+    pub(crate) alignment: Option<Alignment>,
 }
 
 impl LayerFile {
@@ -50,20 +54,23 @@ impl LayerFile {
     }
 
     /// Opens, checks and locks the layer.
-    fn open(&self) -> Result<OpenLayer, DiskError> {
+    fn open(&self, page_cache: PageCache) -> Result<OpenLayer, DiskError> {
         match self {
             Self::Served(settings) => connect(settings),
-            Self::At(_) | Self::Open { .. } => self.open_complete().map(OpenLayer::from),
+            Self::At(_) | Self::Open { .. } => self.open_complete(page_cache),
         }
     }
 
     /// Opens, checks and locks a file that contains the whole layer.
-    fn open_complete(&self) -> Result<Arc<File>, DiskError> {
-        match self {
-            Self::Served(_) => Err(DiskError::IncompleteLayer),
-            Self::At(path) => open_layer(path),
+    fn open_complete(&self, page_cache: PageCache) -> Result<OpenLayer, DiskError> {
+        let file = match self {
+            Self::Served(_) => return Err(DiskError::IncompleteLayer),
+            Self::At(path) => open_layer(path, page_cache),
             Self::Open { file, .. } => {
                 check_access(file)?;
+                if (page_cache, PageCache::of(file)) == (PageCache::Bypassed, PageCache::Used) {
+                    return Err(ImageError::from(AlignmentError::NotDirect).into());
+                }
                 if once_settled(file)? {
                     Ok(Arc::clone(file))
                 } else if Layers::is_freezing(file)? {
@@ -73,7 +80,12 @@ impl LayerFile {
                     Err(ImageError::InUse.into())
                 }
             }
-        }
+        }?;
+        let alignment = match PageCache::of(&file) {
+            PageCache::Used => None,
+            PageCache::Bypassed => Some(Alignment::of(&file).map_err(ImageError::from)?),
+        };
+        Ok(OpenLayer::new(file, alignment))
     }
 }
 
@@ -83,28 +95,39 @@ impl From<PathBuf> for LayerFile {
     }
 }
 
-impl From<Arc<File>> for OpenLayer {
-    fn from(file: Arc<File>) -> Self {
-        Self { file, server: None }
+impl OpenLayer {
+    /// Returns the layer in a complete file.
+    pub(crate) fn new(file: Arc<File>, alignment: Option<Alignment>) -> Self {
+        Self {
+            file,
+            server: None,
+            alignment,
+        }
     }
 }
 
 /// Opens frozen layers. The header and the map of each are complete.
-pub(crate) fn open_layers(layers: &[LayerFile]) -> Result<Vec<OpenLayer>, DiskError> {
-    open_each(layers, LayerFile::open)
+pub(crate) fn open_layers(
+    layers: &[LayerFile],
+    page_cache: PageCache,
+) -> Result<Vec<OpenLayer>, DiskError> {
+    open_each(layers, |layer| layer.open(page_cache))
 }
 
 /// Opens frozen layers whose content this process copies. A layer from a disk server is refused,
 /// because a copy cannot wait for missing pieces.
-pub(crate) fn open_complete_layers(layers: &[LayerFile]) -> Result<Vec<Arc<File>>, DiskError> {
-    open_each(layers, LayerFile::open_complete)
+pub(crate) fn open_complete_layers(
+    layers: &[LayerFile],
+    page_cache: PageCache,
+) -> Result<Vec<OpenLayer>, DiskError> {
+    open_each(layers, |layer| layer.open_complete(page_cache))
 }
 
 /// Opens layers with a function, whose errors then name the layer.
-fn open_each<T>(
+fn open_each(
     layers: &[LayerFile],
-    open: impl Fn(&LayerFile) -> Result<T, DiskError>,
-) -> Result<Vec<T>, DiskError> {
+    open: impl Fn(&LayerFile) -> Result<OpenLayer, DiskError>,
+) -> Result<Vec<OpenLayer>, DiskError> {
     let opened = layers.iter().map(|layer| {
         open(layer).map_err(|source| DiskError::Layer {
             path: layer.path(),
@@ -125,6 +148,8 @@ fn connect(settings: &ServerSettings) -> Result<OpenLayer, DiskError> {
     Ok(OpenLayer {
         file: Arc::new(file),
         server: Some(Arc::new(server)),
+        // The server and its other clients write the file through the page cache.
+        alignment: None,
     })
 }
 
@@ -147,9 +172,9 @@ fn check_access(file: &File) -> Result<(), DiskError> {
 }
 
 /// Opens a frozen layer.
-fn open_layer(path: &Path) -> Result<Arc<File>, DiskError> {
+fn open_layer(path: &Path, page_cache: PageCache) -> Result<Arc<File>, DiskError> {
     check_kind(path)?;
-    let file = File::open(path).map_err(ImageError::Open)?;
+    let file = open_file(OpenOptions::new().read(true), path, page_cache)?;
     if !once_settled(&file)? {
         file.unlock().map_err(ImageError::Lock)?;
         end_interrupted_freeze(path)?;

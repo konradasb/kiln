@@ -7,7 +7,13 @@
 //! large reads with the kernel, so that two threads copy at the same time. [`IoMethod`] determines
 //! whether the worker also executes requests to other files.
 //!
+//! A disk can bypass the page cache of the host. Its requests need aligned buffers: see
+//! [`direct_requests`].
+//!
 //! [`IoMethod`]: crate::IoMethod
+
+mod bounce;
+mod direct_requests;
 
 use std::collections::VecDeque;
 use std::io;
@@ -18,12 +24,14 @@ use std::time::Instant;
 
 use io_uring::types::FsyncFlags;
 use io_uring::{opcode, squeue};
+use kiln_direct_io::BlockClaim;
 use kiln_memory::{GuestMemory, IoBuffers, MemoryError};
 use kiln_overlay::MapPage;
 use kiln_units::ByteSize;
 use kiln_virtio::{Buffers, QueueError};
 use zerocopy::IntoBytes;
 
+use crate::block_order::QueueClaims;
 use crate::disk_ring::DiskFile;
 use crate::kernel_queues::KernelQueues;
 use crate::memory_files::Executor;
@@ -31,6 +39,8 @@ use crate::slow_writes::SlowWrites;
 use crate::spare_queues::SpareRing;
 use crate::storage::Storage;
 use crate::system_calls::{execute, step_of};
+use bounce::Bounce;
+use direct_requests::DirectRequests;
 
 /// The maximum number of bytes that the worker copies itself in one turn. It takes less than a
 /// millisecond, so that other tasks of the worker are not delayed.
@@ -149,6 +159,8 @@ pub(crate) struct Ring<Request> {
     copies_left: ByteSize,
     /// Decides whether the worker executes small writes.
     slow_writes: SlowWrites,
+    /// The state of the requests, if the disk bypasses the page cache of the host.
+    direct: Option<DirectRequests>,
     /// The requests in flight.
     requests: Requests<Request>,
 }
@@ -190,12 +202,24 @@ struct Slot<Request> {
     is_read: bool,
     /// Whether the request is a shared read in the kernel.
     is_shared: bool,
+    /// The transfer through an aligned buffer, if the request needs one.
+    bounce: Option<Bounce>,
+    /// The claim of the blocks that the request changes, if one is necessary.
+    claim: Option<BlockClaim>,
+}
+
+impl<Request> Requests<Request> {
+    /// Returns the next free slot and its index.
+    fn next_free(&mut self) -> Option<(usize, &mut Slot<Request>)> {
+        let index = *self.free.last()?;
+        Some((index, self.slots.get_mut(index)?))
+    }
 }
 
 impl<Request: Submission> Ring<Request> {
     /// Returns a ring for the requests to a disk. If the previous session has left a sync in
     /// flight, `earlier_sync` represents it, and [`Self::take_completed`] returns both this value
-    /// and the result.
+    /// and the result. `claims` orders the writes of all queues, if the disk needs this.
     ///
     /// # Errors
     ///
@@ -204,6 +228,7 @@ impl<Request: Submission> Ring<Request> {
         storage: Arc<Storage>,
         memory: &GuestMemory,
         earlier_sync: Request,
+        claims: Option<QueueClaims>,
     ) -> io::Result<Self> {
         let ring = storage.spare_queues.take()?;
         let size = storage.queue_size;
@@ -213,6 +238,8 @@ impl<Request: Submission> Ring<Request> {
             page: None,
             is_read: false,
             is_shared: false,
+            bounce: None,
+            claim: None,
         });
         let mut requests = Requests {
             slots: slots.collect(),
@@ -224,7 +251,9 @@ impl<Request: Submission> Ring<Request> {
             slot.request = Some(earlier_sync);
             requests.free.retain(|free| *free != index);
         }
+        let alignment = storage.disk.alignment();
         Ok(Self {
+            direct: alignment.map(|alignment| DirectRequests::new(alignment, claims)),
             storage,
             queues: ring.queues,
             own: VecDeque::new(),
@@ -285,9 +314,10 @@ impl<Request: Submission> Ring<Request> {
     }
 
     /// Returns whether requests remain for the next turn: the kernel has not accepted them yet, or
-    /// the worker has reached its limit.
+    /// the worker has reached its limit. The requests that wait for others do not count.
     pub(crate) fn has_unsubmitted(&self) -> bool {
-        !self.own.is_empty() || !self.shared.is_empty() || self.has_new_entries()
+        let has_failed = self.direct.as_ref().is_some_and(DirectRequests::has_failed);
+        !self.own.is_empty() || !self.shared.is_empty() || self.has_new_entries() || has_failed
     }
 
     /// Returns whether the kernel has not accepted all entries yet.
@@ -299,6 +329,8 @@ impl<Request: Submission> Ring<Request> {
     /// Begins a turn of the worker, with a new limit for its own copies.
     pub(crate) fn begin_turn(&mut self) {
         self.copies_left = COPIED_AT_ONCE;
+        // The task of another queue may have completed a write.
+        self.start_waiting();
     }
 
     /// Adds a request. The kernel receives it with the next [`Ring::submit`].
@@ -309,11 +341,10 @@ impl<Request: Submission> Ring<Request> {
     ///
     /// Fails if a buffer is not in RAM.
     pub(crate) fn push(&mut self, request: Request) -> Result<Result<(), Request>, QueueError> {
-        let Requests { slots, free } = &mut self.requests;
-        let Some((index, slot)) = free
-            .last()
-            .and_then(|index| Some((*index, slots.get_mut(*index)?)))
-        else {
+        if self.direct.is_some() {
+            return self.push_direct(request);
+        }
+        let Some((index, slot)) = self.requests.next_free() else {
             return Ok(Err(request));
         };
         let mut operation = request.operation()?;
@@ -352,7 +383,7 @@ impl<Request: Submission> Ring<Request> {
         }
         slot.is_read = is_read;
         slot.request = Some(request);
-        free.pop();
+        self.requests.free.pop();
         self.share_with_kernel();
         Ok(Ok(()))
     }
@@ -385,30 +416,50 @@ impl<Request: Submission> Ring<Request> {
     /// Takes a completed request with the number of bytes read or written. If the kernel has
     /// completed none, the worker executes one of its own.
     pub(crate) fn take_completed(&mut self) -> Option<(Request, io::Result<u32>)> {
-        let (index, result) = self.completed_by_kernel().or_else(|| self.execute_own())?;
+        let failed = self.direct.as_mut().and_then(DirectRequests::take_failed);
+        let failed = failed.map(|(index, error)| (index, Err(error)));
+        let completed = failed.or_else(|| self.completed_by_kernel());
+        let (index, result) = completed.or_else(|| self.execute_own())?;
         let slot = self.requests.slots.get_mut(index)?;
         let request = slot.request.take()?;
         slot.page = None;
         self.requests.free.push(index);
         if let Ok(count) = result
             && slot.is_read
+            && slot.bounce.is_none()
         {
             slot.buffers
                 .mark_written(ByteSize::from_bytes(count.into()));
+        }
+        if let Some(direct) = &mut self.direct {
+            direct.recycle(slot.bounce.take(), slot.claim.take());
+            self.start_waiting();
         }
         Some((request, result))
     }
 
     /// Returns the slot and the result of a request that the kernel has completed.
     fn completed_by_kernel(&mut self) -> Option<(usize, io::Result<u32>)> {
-        let completion = self.queues.as_mut()?.next_completion()?;
-        let index = usize::try_from(completion.user_data).ok()?;
-        let slot = self.requests.slots.get_mut(index)?;
-        if mem::take(&mut slot.is_shared) {
-            self.shared_in_kernel = self.shared_in_kernel.saturating_sub(1);
-            self.share_with_kernel();
+        loop {
+            let completion = self.queues.as_mut()?.next_completion()?;
+            let index = usize::try_from(completion.user_data).ok()?;
+            let slot = self.requests.slots.get_mut(index)?;
+            if mem::take(&mut slot.is_shared) {
+                self.shared_in_kernel = self.shared_in_kernel.saturating_sub(1);
+                self.share_with_kernel();
+                return Some((index, completion.outcome()));
+            }
+            let Some(bounce) = &mut slot.bounce else {
+                return Some((index, completion.outcome()));
+            };
+            if let Some(result) = bounce.end_stage(completion.outcome(), &slot.buffers) {
+                return Some((index, result));
+            }
+            if !pass_to_kernel(self.queues.as_mut(), &bounce.slot_entry(index)) {
+                // The queue has an entry for each slot. The caller would repeat the request.
+                return Some((index, Err(io::ErrorKind::WouldBlock.into())));
+            }
         }
-        Some((index, completion.outcome()))
     }
 
     /// Executes a request in the worker, unless it has reached its limit. Returns the slot and the
@@ -424,11 +475,14 @@ impl<Request: Submission> Ring<Request> {
         };
         // The kernel executes its share at the same time.
         self.submit();
-        let slot = self.requests.slots.get(index)?;
+        let slot = self.requests.slots.get_mut(index)?;
         let operation = slot.request.as_ref()?.operation().ok()?;
         let file = self.storage.file(operation.file())?;
         let started = may_wait.then(Instant::now);
-        let result = execute(file, &operation, &slot.buffers);
+        let result = match &mut slot.bounce {
+            Some(bounce) => bounce.execute(file, &slot.buffers),
+            None => execute(file, &operation, &slot.buffers),
+        };
         let left = self.copies_left.checked_sub(slot.buffers.size());
         self.copies_left = left.unwrap_or(ByteSize::ZERO);
         if let Some(started) = started
@@ -467,7 +521,9 @@ fn pass_to_kernel(queues: Option<&mut KernelQueues>, entry: &SlotEntry) -> bool 
     // valid until the completion: the buffers and the page of a slot with a request never change, a
     // shared page is immutable, and `Requests` keeps them if it is dropped with a request in
     // flight. The guest expects changes of a device-writable buffer, and no reference to its memory
-    // exists.
+    // exists. Alternatively, the entry contains the address of the vector in the bounce of the
+    // slot, which refers to the memory of the bounce. The same applies to both, and only the
+    // completion ends in an access to this memory.
     queues.is_some_and(|queues| unsafe { queues.push(&entry.entry) })
 }
 

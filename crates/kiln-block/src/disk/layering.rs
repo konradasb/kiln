@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use kiln_image::ImageAccess;
+use kiln_image::{Alignment, AlignmentError, ImageAccess, ImageError, PageCache};
 use kiln_overlay::{Layers, OverlayError, WhenNew};
 use kiln_served_image::ServedImage;
 
@@ -32,9 +32,11 @@ impl Disk {
         layers: &[LayerFile],
         when_new: WhenNew,
     ) -> Result<Self, DiskError> {
-        let files = open_layers(layers)?;
+        let page_cache = self.image.page_cache();
+        let files = open_layers(layers, page_cache)?;
         let layers = self.read_layers(&files)?;
-        let overlay = OverlayFile::open(overlay, self.min_sector_count, layers, when_new)?;
+        let min_sector_count = self.min_sector_count;
+        let overlay = OverlayFile::open(overlay, page_cache, min_sector_count, layers, when_new)?;
         Ok(Self {
             overlay: Some(Arc::new(overlay)),
             listed_layer_count: files.len(),
@@ -78,14 +80,12 @@ impl Disk {
         layers: &[LayerFile],
         saved: &[LayerFile],
     ) -> Result<Self, DiskError> {
-        let mut files = open_layers(layers)?;
-        files.extend(
-            open_complete_layers(saved)?
-                .into_iter()
-                .map(OpenLayer::from),
-        );
+        let page_cache = self.image.page_cache();
+        let mut files = open_layers(layers, page_cache)?;
+        files.extend(open_complete_layers(saved, page_cache)?);
         let layers = self.read_layers(&files)?;
         let overlay = OverlayFile::new(overlay, self.min_sector_count, layers, None)?;
+        self.check_page_cache(overlay.alignment())?;
         Ok(Self {
             overlay: Some(Arc::new(overlay)),
             listed_layer_count: files.len().saturating_sub(saved.len()),
@@ -103,10 +103,20 @@ impl Disk {
     pub fn with_passed_overlay(self, overlay: PassedOverlay) -> Result<Self, DiskError> {
         let layers = self.read_layers(&[])?;
         let overlay = OverlayFile::from_passed(overlay, self.min_sector_count, layers)?;
+        self.check_page_cache(overlay.alignment())?;
         Ok(Self {
             overlay: Some(Arc::new(overlay)),
             ..self
         })
+    }
+
+    /// Checks that a passed file bypasses the page cache of the host if this disk does. `alignment`
+    /// is that of the file.
+    fn check_page_cache(&self, alignment: Option<Alignment>) -> Result<(), DiskError> {
+        match (self.image.page_cache(), alignment) {
+            (PageCache::Bypassed, None) => Err(ImageError::from(AlignmentError::NotDirect).into()),
+            _ => Ok(()),
+        }
     }
 
     /// Reads the layers above the base from their files.
@@ -129,7 +139,9 @@ impl Disk {
                 own.check_on_top(&new)?;
                 let below = own.below().cloned();
                 let layers = own.layers()?;
-                Some(OverlayFile::new(new, self.sector_count(), layers, below)?)
+                let overlay = OverlayFile::new(new, self.sector_count(), layers, below)?;
+                self.check_page_cache(overlay.alignment())?;
+                Some(overlay)
             }
             (None, None) if self.image.access() == ImageAccess::ReadOnly => None,
             _ => return Err(DiskError::NotShareable),
@@ -142,6 +154,7 @@ impl Disk {
         let layers = self.layers.iter().map(|layer| OpenLayer {
             file: Arc::clone(&layer.file),
             server: share(&layer.server),
+            alignment: layer.alignment,
         });
         let layers = layers.collect();
         let shared = self.with_layers(layers, self.listed_layer_count, overlay.map(Arc::new))?;
@@ -170,11 +183,12 @@ impl Disk {
             return Ok(None);
         };
         let overlay = OverlayFile::new(new, self.sector_count(), layers, below)?;
+        self.check_page_cache(overlay.alignment())?;
         // The changes since the last snapshot stay the same, although they are in another layer
         // now.
         overlay.set_changes(own.changes());
         let mut files = self.layers.clone();
-        files.push(OpenLayer::from(file));
+        files.push(OpenLayer::new(file, own.alignment()));
         let listed_layer_count = match own.lifetime() {
             Lifetime::Kept => files.len(),
             Lifetime::Temporary => self.listed_layer_count,
@@ -212,8 +226,10 @@ impl Disk {
         }
         let overlay = self.overlay.as_ref().ok_or(DiskError::NotShareable)?;
         check_passed_layer(&merged)?;
+        let alignment = Alignment::of_passed(&merged);
+        self.check_page_cache(alignment)?;
         let layers = overlay.layers_with_merged(count, &merged)?;
-        let mut files = vec![OpenLayer::from(Arc::new(merged))];
+        let mut files = vec![OpenLayer::new(Arc::new(merged), alignment)];
         files.extend(self.layers.iter().skip(count).cloned());
         let listed_layer_count = self
             .listed_layer_count

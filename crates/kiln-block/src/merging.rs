@@ -13,6 +13,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use kiln_image::PageCache;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
@@ -57,7 +58,9 @@ pub fn write_merged_layers(
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), DiskError> {
     let files: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
-    let files = open_complete_layers(&files)?;
+    // The merge reads each layer once, so the page cache does no harm.
+    let files = open_complete_layers(&files, PageCache::Used)?;
+    let files: Vec<_> = files.into_iter().map(|layer| layer.file).collect();
     let layers = Layers::open_part(&files)?;
     Ok(copy(&layers, &files, merged, is_wanted)?)
 }

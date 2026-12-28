@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Arc;
 
-use kiln_image::{ImageAccess, ImageError, check_same, lock, once_free};
+use kiln_image::{
+    Alignment, AlignmentError, ImageAccess, ImageError, PageCache, check_same, lock, once_free,
+    open_file,
+};
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use crate::DiskError;
@@ -23,19 +26,30 @@ pub(super) struct OpenFile {
     pub(super) writable: Arc<File>,
     /// The descriptor for the users of the layer after a freeze.
     pub(super) readable: Arc<File>,
+    /// The alignment of requests, if both descriptors bypass the page cache of the host.
+    pub(super) alignment: Option<Alignment>,
 }
 
 impl OpenFile {
     /// Opens the file with `options`.
-    pub(super) fn open(path: &Path, options: &mut OpenOptions) -> Result<Self, DiskError> {
+    pub(super) fn open(
+        path: &Path,
+        options: &mut OpenOptions,
+        page_cache: PageCache,
+    ) -> Result<Self, DiskError> {
         let options = options.read(true).write(true).mode(MODE);
-        let writable = options.open(path).map_err(ImageError::Open)?;
-        let readable = File::open(path).map_err(ImageError::Open)?;
+        let writable = open_file(options, path, page_cache)?;
+        let readable = open_file(OpenOptions::new().read(true), path, page_cache)?;
         check_same(&writable, &readable)?;
         once_free(|| lock(&writable, ImageAccess::ReadWrite))?;
+        let alignment = match page_cache {
+            PageCache::Used => None,
+            PageCache::Bypassed => Some(Alignment::of(&writable).map_err(ImageError::from)?),
+        };
         Ok(Self {
             writable: Arc::new(writable),
             readable: Arc::new(readable),
+            alignment,
         })
     }
 
@@ -50,11 +64,16 @@ impl OpenFile {
         if accesses != (OFlags::RDWR, OFlags::RDONLY) || !metadata.is_file() {
             return Err(DiskError::NotAPassedOverlay);
         }
+        let alignment = Alignment::of_passed(&writable);
+        if PageCache::of(&readable) != PageCache::of(&writable) {
+            return Err(ImageError::from(AlignmentError::NotDirect).into());
+        }
         check_same(&writable, &readable)?;
         lock(&writable, ImageAccess::ReadWrite)?;
         Ok(Self {
             writable: Arc::new(writable),
             readable: Arc::new(readable),
+            alignment,
         })
     }
 }
@@ -95,10 +114,7 @@ impl NewOverlay {
     ///
     /// Fails if the path exists or the host refuses the file.
     pub fn create(path: &Path) -> Result<Self, DiskError> {
-        Ok(Self {
-            location: OverlayLocation::File(path.to_owned()),
-            file: OpenFile::open(path, OpenOptions::new().create_new(true))?,
-        })
+        Self::create_with(OverlayLocation::File(path.to_owned()), PageCache::Used)
     }
 
     /// Creates an unnamed file on the file system of this directory.
@@ -107,16 +123,38 @@ impl NewOverlay {
     ///
     /// Fails if the host refuses the file.
     pub fn create_temporary(directory: &Path) -> Result<Self, DiskError> {
-        // The file has a name for a moment, because not all file systems support `O_TMPFILE`. The
-        // random seed of a hash table makes the name unique.
-        let number = RandomState::new().hash_one(process::id());
-        let path = directory.join(format!(".kiln-overlay-{number:016x}"));
-        let file = OpenFile::open(&path, OpenOptions::new().create_new(true))?;
-        fs::remove_file(&path).map_err(ImageError::Open)?;
-        Ok(Self {
-            location: OverlayLocation::Temporary(directory.to_owned()),
-            file,
-        })
+        let location = OverlayLocation::Temporary(directory.to_owned());
+        Self::create_with(location, PageCache::Used)
+    }
+
+    /// Creates the overlay for a disk that uses or bypasses the page cache of the host.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::create`] or [`Self::create_temporary`], or if the file system does not
+    /// support direct I/O, but the disk requires it.
+    pub fn create_with(
+        location: OverlayLocation,
+        page_cache: PageCache,
+    ) -> Result<Self, DiskError> {
+        let mut options = OpenOptions::new();
+        let options = options.create_new(true);
+        let file = match &location {
+            OverlayLocation::File(path) => OpenFile::open(path, options, page_cache)?,
+            OverlayLocation::Temporary(directory) => {
+                // The file has a name for a moment, because not all file systems support
+                // `O_TMPFILE`. The random seed of a hash table makes the name unique.
+                let number = RandomState::new().hash_one(process::id());
+                let path = directory.join(format!(".kiln-overlay-{number:016x}"));
+                let file = OpenFile::open(&path, options, page_cache);
+                // The file can exist although the open has failed.
+                let removed = fs::remove_file(&path);
+                let file = file?;
+                removed.map_err(ImageError::Open)?;
+                file
+            }
+        };
+        Ok(Self { location, file })
     }
 
     /// Returns the overlay in a new file that another process has opened twice: once for reading

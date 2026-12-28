@@ -9,9 +9,9 @@
 use std::fs::File;
 use std::io;
 use std::ops::{ControlFlow, Range};
-use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
+use kiln_direct_io::AlignedBuffer;
 use kiln_overlay::{ChangesSince, Piece, Place, SECTOR_SIZE, SavedPart, SnapshotLayer};
 use thiserror::Error;
 
@@ -200,7 +200,8 @@ impl DiskCopy {
             return Ok(ControlFlow::Continue(()));
         }
         self.layer.write_metadata(&mut write)?;
-        let mut buffer = vec![0; BUFFER_SIZE];
+        // The files can be open for direct I/O.
+        let mut buffer = AlignedBuffer::with_room_for(BUFFER_SIZE);
         let outcome = self.for_each_piece(|piece| {
             if !goes_on(size_of(&piece.sectors)) {
                 return Ok(ControlFlow::Break(()));
@@ -209,10 +210,8 @@ impl DiskCopy {
             let mut target = self.layer.data_position(piece.sectors.start);
             while source.start < source.end {
                 let left = usize::try_from(source.end.saturating_sub(source.start));
-                let size = left.unwrap_or(usize::MAX).min(buffer.len());
-                let data = &mut buffer[..size];
-                file.read_exact_at(data, source.start)?;
-                write(target, data)?;
+                let size = left.unwrap_or(usize::MAX).min(BUFFER_SIZE);
+                write(target, buffer.read(file, source.start, size)?)?;
                 let size = u64::try_from(size).unwrap_or(u64::MAX);
                 source.start = source.start.saturating_add(size);
                 target = target.saturating_add(size);

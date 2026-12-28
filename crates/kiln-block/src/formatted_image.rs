@@ -8,7 +8,7 @@ use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 
-use kiln_image::{Image, ImageAccess};
+use kiln_image::{Alignment, Image, ImageAccess, PageCache};
 use kiln_image_formats::{ImageFormat, ImageMap, ReferencedFile};
 
 use crate::DiskError;
@@ -28,13 +28,16 @@ impl FormattedImage {
     ///
     /// # Errors
     ///
-    /// Fails if one of these files cannot be opened, or if the image cannot be used.
+    /// Fails if one of these files cannot be opened, or if the image cannot be used. The files must
+    /// support direct I/O if the image bypasses the page cache of the host.
     pub(crate) fn read(
         image: &Image,
         format: ImageFormat,
         referenced: &[PathBuf],
     ) -> Result<Self, DiskError> {
-        let files = referenced.iter().map(|path| open_referenced(path));
+        let files = referenced
+            .iter()
+            .map(|path| open_referenced(path, image.page_cache()));
         let files: Vec<Image> = files.collect::<Result<_, _>>()?;
         let named = referenced.iter().zip(&files);
         let named = named.map(|(path, image)| ReferencedFile {
@@ -58,6 +61,12 @@ impl FormattedImage {
         self.referenced.iter().map(|image| image.file().as_fd())
     }
 
+    /// Returns the alignment of each file that the image refers to, if it bypasses the page cache
+    /// of the host.
+    pub(crate) fn alignments(&self) -> impl Iterator<Item = Alignment> {
+        self.referenced.iter().filter_map(Image::alignment)
+    }
+
     /// Returns all files in the order of the map. `image` is the file of the image itself.
     pub(crate) fn files<'files>(&'files self, image: &'files Image) -> Vec<&'files File> {
         let images = [image].into_iter().chain(&self.referenced);
@@ -66,8 +75,9 @@ impl FormattedImage {
 }
 
 /// Opens a file that an image may refer to.
-fn open_referenced(path: &Path) -> Result<Image, DiskError> {
-    Image::open(path, ImageAccess::ReadOnly).map_err(|source| DiskError::ReferencedFile {
+fn open_referenced(path: &Path, page_cache: PageCache) -> Result<Image, DiskError> {
+    let image = Image::open_with(path, ImageAccess::ReadOnly, page_cache);
+    image.map_err(|source| DiskError::ReferencedFile {
         path: path.to_owned(),
         source: Box::new(source),
     })

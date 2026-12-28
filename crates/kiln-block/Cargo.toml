@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 kiln-confinement.workspace = true
+kiln-direct-io.workspace = true
 kiln-event-loop.workspace = true
 kiln-fork.workspace = true
 kiln-image.workspace = true

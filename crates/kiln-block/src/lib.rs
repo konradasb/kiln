@@ -13,6 +13,7 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod activity;
+mod block_order;
 mod converting;
 mod copy_guard;
 mod copying;
@@ -57,6 +58,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use activity::DiskCounters;
+use block_order::QueueClaims;
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
@@ -74,6 +76,7 @@ pub use disk_writer::DiskWriter;
 use fetching::Fetching;
 use formatted_reads::FormattedReads;
 pub use io_method::IoMethod;
+pub use kiln_image::PageCache;
 pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
 };
@@ -488,11 +491,14 @@ impl Device for Block {
                 return;
             }
         };
+        let mut claims =
+            QueueClaims::for_queues(&storage.disk, count, &self.commit_wakeups).into_iter();
         let mut fetching = self.fetch_events.iter();
         let mut counters = self.counters.iter();
         self.runner.start_each(session, |session, sources| {
             let resources = QueueResources {
                 overlaid: overlaid.next(),
+                claims: claims.next(),
                 formatted: FormattedReads::new(&storage),
                 fetching: fetching
                     .next()

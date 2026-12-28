@@ -639,6 +639,7 @@ version = "1.0.1"
 dependencies = [
  "io-uring",
  "kiln-confinement",
+ "kiln-direct-io",
  "kiln-disk-protocol",
  "kiln-event-loop",
  "kiln-fork",

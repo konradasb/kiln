@@ -2,8 +2,8 @@
 
 virtio-blk device for disk images and overlays.
 
-**Runs in** the VM process, on a worker thread · **`unsafe`** in `ring.rs` and `memory_files.rs`,
-for the addresses that the kernel receives
+**Runs in** the VM process, on a worker thread · **`unsafe`** in the modules that pass
+addresses to the kernel, such as `ring.rs`, `ring/bounce.rs` and `system_calls.rs`
 
 ## The problem
 
@@ -106,6 +106,23 @@ in io_uring. The task therefore executes writes of up to 32 KiB itself, which co
 page cache of the host. Such a write can wait for the storage, for example if the host has too many
 modified pages. The disk therefore has a worker thread that no other device uses. After a write of
 more than 5 ms, the kernel receives all writes for ten times as long, so that reads continue.
+
+**Direct I/O.** On request, a disk bypasses the page cache of the host. The kernel then transfers the
+data between the storage and guest memory, but only for aligned requests. The task passes all others
+through an aligned buffer, in steps of at most 64 KiB:
+
+```mermaid
+flowchart LR
+    request["request"] --> check{"aligned?"}
+    check -->|yes| kernel["host kernel"]
+    check -->|no| buffer["aligned buffer"]
+    buffer --> kernel
+```
+
+If the blocks of the storage are larger than a sector, a write of a part of a block first reads the
+block. Another write to the same block waits until the end of the first, also in another queue. Each
+queue has at most 16 buffers, and further unaligned requests wait for one.
+[`kiln-direct-io`](../kiln-direct-io/README.md) explains the alignment.
 
 **Hosts without io_uring.** Some hosts forbid io_uring, for example in containers. The task then
 executes every request itself, and waits for the storage. Each queue therefore has its own thread.
@@ -248,6 +265,7 @@ socket, and receives the connection
 | End of the settler process before its sync | Flushes of the parent and the children fail |
 | Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
+| Direct I/O on a file system without support for it | The VM is not created |
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
 | Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again |
@@ -262,6 +280,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | | Kiln | Firecracker 1.19.0 | Cloud Hypervisor 55.0 |
 |---|---|---|---|
 | I/O interface | io_uring, and synchronous for small writes and for small requests to a tmpfs; else synchronous, with a thread for each queue | synchronous (default), or io_uring in developer preview | io_uring, else AIO, else synchronous |
+| Page cache of the host | used by default, optional direct I/O | always used | used by default, optional direct I/O |
 | Flush support | always | off by default (`Unsafe`), optional (`Writeback`) | yes |
 | Image formats | raw; qcow2, VHD, VHDX and VMDK as read-only bases; overlays | raw | raw, qcow2, VHD, VHDX, VMDK |
 | Copy-on-write over a shared base | overlay with a sector bitmap | no | qcow2 with a backing file |
@@ -284,6 +303,8 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `converting.rs` | Conversion of such an image to a raw one |
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
 | `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
+| `ring/direct_requests.rs`, `ring/bounce.rs` | Requests to a disk with direct I/O, and transfers through an aligned buffer |
+| `block_order.rs` | The order of writes from several queues to the same block |
 | `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
 | `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
 | `ring_server/open_files.rs` | The division of the server's open files among the VMs |
@@ -332,6 +353,7 @@ and polling,
 several threads,
 [0129](../../docs/decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md) options of
 io_uring, and the page cache,
+[0238](../../docs/decisions/0238-direct-io-for-disks.md) direct I/O,
 [0130](../../docs/decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md) small writes,
 [0146](../../docs/decisions/0146-disk-batches-on-a-shared-cpu.md) batches on a shared CPU,
 [0158](../../docs/decisions/0158-disk-server-protocol.md) and

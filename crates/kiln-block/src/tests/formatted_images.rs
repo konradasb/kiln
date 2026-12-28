@@ -11,13 +11,17 @@ use crate::converting::convert_image;
 const CLUSTER: usize = 4096;
 
 /// A qcow2 image on a raw backing file. The files are deleted at the end of the test.
-struct Qcow2(Image);
+pub(super) struct Qcow2(pub(super) Image);
 
 impl Qcow2 {
     /// Creates an image with the content of [`content`]. The clusters are alternately compressed,
     /// in the image and in the backing file, and are not in order.
     fn new(method: IoMethod) -> Self {
-        let raw = Image::with_method(method);
+        Self::on(Image::with_method(method))
+    }
+
+    /// Creates the image like [`Self::new`], with `raw` as the backing file.
+    pub(super) fn on(raw: Image) -> Self {
         let image = Self(raw);
         let content = content();
         let file = File::create_new(image.path()).unwrap();
@@ -41,7 +45,7 @@ impl Qcow2 {
         image
     }
 
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         self.0.0.with_extension("qcow2")
     }
 

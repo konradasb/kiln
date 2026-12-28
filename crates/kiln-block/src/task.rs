@@ -15,6 +15,7 @@ use vmm_sys_util::eventfd::EventFd;
 
 use crate::FEATURE_FLUSH;
 use crate::activity::DiskCounters;
+use crate::block_order::QueueClaims;
 use crate::fetching::Fetching;
 use crate::formatted_reads::FormattedReads;
 use crate::overlaid::Overlaid;
@@ -40,7 +41,7 @@ const SETTLEMENT: Token = Token(2);
 /// A snapshot has copied sectors that held writes wait for.
 const COPY_PROGRESS: Token = Token(3);
 
-/// The task of another queue has ended a commit.
+/// The task of another queue has ended a commit, or a write to a block that this queue waits for.
 const COMMIT: Token = Token(4);
 
 /// A read from a disk server can continue.
@@ -50,6 +51,8 @@ const FETCHED: Token = Token(5);
 pub(crate) struct QueueResources {
     /// The overlay, if the disk has one.
     pub(crate) overlaid: Option<Overlaid>,
+    /// The order of writes to the same block, if the disk needs it.
+    pub(crate) claims: Option<QueueClaims>,
     /// The processing of reads from the base, if it is not raw.
     pub(crate) formatted: Option<FormattedReads>,
     /// The reads that wait for a disk server, if there is one.
@@ -96,7 +99,7 @@ struct QueueSources {
     _settlement: Option<Source<OwnedFd>>,
     /// A snapshot has copied sectors that held writes wait for.
     _copy_progress: Option<Source<EventFd>>,
-    /// The task of another queue has ended a commit.
+    /// The task of another queue has ended a commit, or a write that this queue waits for.
     _commits: Option<Source<Arc<EventFd>>>,
     /// A read from a disk server can continue.
     _fetched: Option<Source<Arc<EventFd>>>,
@@ -113,13 +116,9 @@ impl BlockTask {
     ) -> io::Result<Self> {
         let active = session.queues.into_iter().next();
         let active = active.ok_or_else(|| io::Error::other("the session has no queue"))?;
-        let ring = Ring::new(
-            Arc::clone(&storage),
-            active.queue.memory(),
-            Work::EarlierSync,
-        )?;
         let QueueResources {
             overlaid,
+            claims,
             formatted,
             fetching,
             counters,
@@ -129,10 +128,18 @@ impl BlockTask {
         let settlement = settlement.map(|below| sources.add(below, SETTLEMENT));
         let copy_progress = shared.map(Overlaid::copy_progress).transpose()?.flatten();
         let copy_progress = copy_progress.map(|event| sources.add(event, COPY_PROGRESS));
+        // Both refer to the same event of the queue.
         let commits = shared.and_then(Overlaid::wakeup);
+        let commits = commits.or_else(|| claims.as_ref()?.wakeup());
         let commits = commits.map(|event| sources.add(event, COMMIT));
         let fetched = fetching.as_ref().map(Fetching::event);
         let fetched = fetched.map(|event| sources.add(event, FETCHED));
+        let ring = Ring::new(
+            Arc::clone(&storage),
+            active.queue.memory(),
+            Work::EarlierSync,
+            claims,
+        )?;
         let completions = ring.completions()?;
         let completions = completions.map(|descriptor| sources.add(descriptor, COMPLETION));
         let notifications = Arc::clone(&active.notifications);

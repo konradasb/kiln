@@ -8,6 +8,7 @@ use std::io;
 use std::ops::Range;
 use std::os::unix::fs::FileExt;
 
+use kiln_direct_io::AlignedBuffer;
 use rustix::fs::copy_file_range;
 use rustix::io::Errno;
 
@@ -46,19 +47,18 @@ pub(crate) fn copy_range(
     Ok(())
 }
 
-/// Copies the range with a buffer in user space.
+/// Copies the range with a buffer in user space. The source can be open for direct I/O.
 fn copy_through_memory(
     from: &File,
     to: &File,
     mut source: Range<u64>,
     mut target: u64,
 ) -> io::Result<()> {
-    let mut buffer = vec![0; BUFFER_SIZE];
+    let mut buffer = AlignedBuffer::with_room_for(BUFFER_SIZE);
     while source.start < source.end {
         let left = source.end.saturating_sub(source.start);
         let size = usize::try_from(left).unwrap_or(BUFFER_SIZE);
-        let part = &mut buffer[..size.min(BUFFER_SIZE)];
-        from.read_exact_at(part, source.start)?;
+        let part = buffer.read(from, source.start, size.min(BUFFER_SIZE))?;
         to.write_all_at(part, target)?;
         source.start = advance(source.start, part.len());
         target = advance(target, part.len());

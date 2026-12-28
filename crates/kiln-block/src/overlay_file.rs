@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kiln_image::{ImageAccess, ImageError, lock};
+use kiln_image::{Alignment, ImageAccess, ImageError, PageCache, lock};
 use kiln_overlay::{
     ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, StepOutcome, WhenNew,
 };
@@ -61,6 +61,7 @@ impl OverlayFile {
     /// is smaller. If `when_new` permits, the overlay is created if it does not exist.
     pub(crate) fn open(
         path: &Path,
+        page_cache: PageCache,
         min_sector_count: u64,
         layers: Layers,
         when_new: WhenNew,
@@ -68,7 +69,7 @@ impl OverlayFile {
         check_kind(path)?;
         let mut options = OpenOptions::new();
         let options = options.create(when_new == WhenNew::Create).truncate(false);
-        let file = OpenFile::open(path, options)?;
+        let file = OpenFile::open(path, options, page_cache)?;
         Self::with_disk(file, Lifetime::Kept, min_sector_count, layers, when_new)
     }
 
@@ -302,6 +303,11 @@ impl OverlayFile {
             below: self.below.clone(),
             sender,
         })
+    }
+
+    /// Returns the alignment of requests, if the overlay bypasses the page cache of the host.
+    pub(crate) fn alignment(&self) -> Option<Alignment> {
+        self.file.alignment
     }
 
     /// Returns the size of the disk in sectors.

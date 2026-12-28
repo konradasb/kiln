@@ -145,6 +145,11 @@ fn decoded<'cache>(
             }
         };
         let file = storage.file(file).ok_or(ErrorKind::NotFound)?;
+        if storage.disk.alignment().is_some() {
+            return kiln_direct_io::read_exact_with(stored, block.position(), |bytes, position| {
+                Ok(preadv(file, &mut [IoSliceMut::new(bytes)], position)?)
+            });
+        }
         let (mut rest, mut position) = (stored, block.position());
         while !rest.is_empty() {
             // The seccomp filter of the worker permits this system call, but not `pread64`.

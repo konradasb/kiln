@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use kiln_image::{Image, ImageAccess, ImagePlace};
+use kiln_image::{Alignment, Image, ImageAccess, ImagePlace};
 use kiln_image_formats::ImageFormat;
 use kiln_overlay::{ChangesSince, SnapshotBasis};
 use kiln_served_image::{ServedImage, ServerError};
@@ -167,20 +167,38 @@ impl Disk {
         Some((formatted, first.saturating_add(1)))
     }
 
+    /// Returns the alignment that suits all files of the disk, if they bypass the page cache of the
+    /// host.
+    pub(crate) fn alignment(&self) -> Option<Alignment> {
+        let overlay = self
+            .overlay
+            .iter()
+            .filter_map(|overlay| overlay.alignment());
+        let layers = self.layers.iter().filter_map(|layer| layer.alignment);
+        let formatted = self.formatted.iter();
+        let referenced = formatted.flat_map(|formatted| formatted.alignments());
+        let files = self.image.alignment().into_iter().chain(overlay);
+        files
+            .chain(layers)
+            .chain(referenced)
+            .reduce(Alignment::coarser)
+    }
+
     /// Returns whether the worker has to decode parts of the image, which takes long.
     pub(crate) fn has_encoded_parts(&self) -> bool {
         let formatted = self.formatted.as_ref();
         formatted.is_some_and(|formatted| formatted.map().has_blocks())
     }
 
-    /// Returns whether the guest writes to a file whose content is not in the memory of the host.
+    /// Returns whether the guest writes to a file whose content is in the page cache and is written
+    /// to storage later.
     pub(crate) fn has_storage_for_writes(&self) -> bool {
         let written = match (&self.overlay, self.image.access()) {
             (Some(overlay), _) => overlay.as_fd(),
             (None, ImageAccess::ReadWrite) => self.image.file().as_fd(),
             (None, ImageAccess::ReadOnly) => return false,
         };
-        !is_in_memory(written)
+        self.alignment().is_none() && !is_in_memory(written)
     }
 
     /// Returns the files that disk servers write on demand.
@@ -288,6 +306,7 @@ impl Disk {
         if let Some(overlay) = self.overlay() {
             return Ok(overlay.grow(sector_count)?);
         }
+        self.image.check_blocks(size)?;
         let mut actual = match &self.formatted {
             Some(_) => self.size(),
             None => self.image.size()?,

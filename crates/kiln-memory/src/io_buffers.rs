@@ -263,6 +263,25 @@ impl IoBuffers {
         Ok(size)
     }
 
+    /// Copies the first bytes of the content to `bytes`, which is not larger than the buffers.
+    ///
+    /// # Errors
+    ///
+    /// Fails if guest memory was lost.
+    pub fn read_front(&self, mut bytes: &mut [u8]) -> Result<(), MemoryError> {
+        let addresses = self.addresses.iter().skip(self.removed);
+        for (vector, address) in self.vectors().iter().zip(addresses) {
+            let count = bytes.len().min(vector.iov_len);
+            let (front, rest) = bytes.split_at_mut(count);
+            self.memory.read_bytes(*address, front)?;
+            bytes = rest;
+            if bytes.is_empty() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Appends the content of the buffers to `bytes`, except for the first `skipped` bytes.
     ///
     /// # Errors
@@ -479,6 +498,11 @@ mod tests {
             let size = ByteSize::from_usize(skipped);
             buffers.append_to(size, &mut bytes).unwrap();
             assert_eq!(bytes[1..], b"0123456"[skipped.min(7)..]);
+        }
+        for size in 0..=7 {
+            let mut bytes = vec![0; size];
+            buffers.read_front(&mut bytes).unwrap();
+            assert_eq!(bytes, b"0123456"[..size]);
         }
         let size = buffers.fill_from(b"ab", &mut overflow).unwrap();
         assert_eq!((size, &overflow), (ByteSize::from_bytes(2), b"78"));

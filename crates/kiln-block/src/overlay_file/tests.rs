@@ -14,7 +14,14 @@ const COUNT: u64 = 256;
 fn becomes_durable(name: &str, has_failed_sync: bool) -> bool {
     let name = format!("kiln-overlay-file-{name}-{}", process::id());
     let path = env::temp_dir().join(name);
-    let file = OverlayFile::open(&path, COUNT, Layers::none(COUNT), WhenNew::Create).unwrap();
+    let file = OverlayFile::open(
+        &path,
+        PageCache::Used,
+        COUNT,
+        Layers::none(COUNT),
+        WhenNew::Create,
+    )
+    .unwrap();
     let mut overlay = file.take().unwrap();
     overlay.insert(0..8);
     file.put_back(overlay, true);

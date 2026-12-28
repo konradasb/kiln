@@ -19,6 +19,7 @@ use proptest::prelude::*;
 use super::*;
 
 mod clearing;
+mod direct_io;
 mod failed_writes;
 mod forks;
 mod formatted_images;
@@ -495,17 +496,82 @@ fn a_device_stops_when_no_request_is_in_flight() {
     }
 }
 
+/// An operation of a guest: its kind, the first sector and the number of sectors, the size of the
+/// first buffer, and the first byte of the data. See [`execute_all`].
+type Operation = (u8, usize, usize, usize, u8);
+
+/// Returns arbitrary operations.
+fn operations() -> impl Strategy<Value = Vec<Operation>> {
+    let operation = (
+        0..4_u8,
+        0..SECTOR_COUNT - 8,
+        1..8_usize,
+        1..3000_usize,
+        any::<u8>(),
+    );
+    prop::collection::vec(operation, 1..20)
+}
+
+/// Executes the operations on a disk with [`content`] and on an array, and compares the results.
+/// Returns the array.
+fn execute_all(guest: &mut Guest, operations: Vec<Operation>) -> Result<Vec<u8>, TestCaseError> {
+    let mut expected = content();
+    for (kind, sector, count, split, value) in operations {
+        if kind == 2 {
+            let first = u64::try_from(sector)?;
+            let status = clearing::clear(guest, WRITE_ZEROES, first, count, clearing::UNMAP);
+            prop_assert_eq!(status, DONE);
+            expected[sector * SECTOR..(sector + count) * SECTOR].fill(0);
+            continue;
+        }
+        if kind == 3 {
+            prop_assert_eq!(ask(guest, FLUSH, 0, 0, 0), (DONE, 1));
+            continue;
+        }
+        let is_write = kind == 1;
+        let size = count * SECTOR;
+        let split = split.min(size);
+        // The boundaries of the buffers differ from those of the header, the data and the status.
+        let header = [u32::from(is_write).to_le_bytes(), [0; 4]].concat();
+        let sector_number = u64::try_from(sector)?.to_le_bytes();
+        let before = [header, sector_number.to_vec()].concat();
+        let bytes = (value..=u8::MAX).chain(0..=u8::MAX);
+        let data: Vec<u8> = bytes.cycle().take(size).collect();
+        let range = sector * SECTOR..(sector + count) * SECTOR;
+        let far = DATA + 0x2_0000;
+        let near_size = u64::try_from(split)?;
+        let far_size = u64::try_from(size - split)?;
+        if is_write {
+            guest.write(DATA, &[&before[..], &data[..split]].concat());
+            guest.write(far, &data[split..]);
+            let readable = [(DATA, 16 + near_size), (far, far_size)];
+            guest.ask(0, &readable, &[(DATA + 0x8000, 1)]);
+            guest.answers(0, 1);
+            expected[range].copy_from_slice(&data);
+        } else {
+            guest.write(DATA, &before);
+            let near = DATA + 0x1_0000;
+            let writable = [(near, near_size), (far, far_size + 1)];
+            guest.ask(0, &[(DATA, 9), (DATA + 9, 7)], &writable);
+            guest.answers(0, 1);
+            let read = [guest.read(near, split), guest.read(far, size - split)].concat();
+            prop_assert_eq!(&read, &expected[range]);
+        }
+    }
+    prop_assert!(overlays::read_all(guest) == expected);
+    Ok(expected)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     /// Compares a disk with an array, for arbitrary divisions of the data into buffers, with and
-    /// without an overlay, and with both methods for requests to the kernel.
+    /// without an overlay, and with each method for requests to the kernel.
     #[test]
     fn a_disk_is_an_array_of_sectors(
         is_overlaid in any::<bool>(),
         method in prop::sample::select(METHODS),
-        requests in prop::collection::vec(
-            (0..4_u8, 0..SECTOR_COUNT - 8, 1..8_usize, 1..3000_usize, any::<u8>()), 1..20),
+        operations in operations(),
     ) {
         let image = Image::with_method(method);
         let mut guest = if is_overlaid {
@@ -513,48 +579,7 @@ proptest! {
         } else {
             image.start(ImageAccess::ReadWrite, FEATURE_FLUSH)
         };
-        let mut expected = content();
-        for (kind, sector, count, split, value) in requests {
-            if kind == 2 {
-                let first = u64::try_from(sector)?;
-                let status = clearing::clear(&mut guest, WRITE_ZEROES, first, count, clearing::UNMAP);
-                prop_assert_eq!(status, DONE);
-                expected[sector * SECTOR..(sector + count) * SECTOR].fill(0);
-                continue;
-            }
-            if kind == 3 {
-                prop_assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
-                continue;
-            }
-            let is_write = kind == 1;
-            let size = count * SECTOR;
-            let split = split.min(size);
-            // The boundaries of the buffers differ from those of the header, the data and the
-            // status.
-            let header = [u32::from(is_write).to_le_bytes(), [0; 4]].concat();
-            let sector_number = u64::try_from(sector)?.to_le_bytes();
-            let before = [header, sector_number.to_vec()].concat();
-            let data: Vec<u8> = (value..=u8::MAX).chain(0..=u8::MAX).cycle().take(size).collect();
-            let range = sector * SECTOR..(sector + count) * SECTOR;
-            let far = DATA + 0x2_0000;
-            let near_size = u64::try_from(split)?;
-            let far_size = u64::try_from(size - split)?;
-            if is_write {
-                guest.write(DATA, &[&before[..], &data[..split]].concat());
-                guest.write(far, &data[split..]);
-                guest.ask(0, &[(DATA, 16 + near_size), (far, far_size)], &[(DATA + 0x8000, 1)]);
-                guest.answers(0, 1);
-                expected[range].copy_from_slice(&data);
-            } else {
-                guest.write(DATA, &before);
-                let near = DATA + 0x1_0000;
-                guest.ask(0, &[(DATA, 9), (DATA + 9, 7)], &[(near, near_size), (far, far_size + 1)]);
-                guest.answers(0, 1);
-                let read = [guest.read(near, split), guest.read(far, size - split)].concat();
-                prop_assert_eq!(&read, &expected[range]);
-            }
-        }
-        prop_assert!(overlays::read_all(&mut guest) == expected);
+        let expected = execute_all(&mut guest, operations)?;
         drop(guest);
         let mut file = vec![0; expected.len()];
         File::open(&image.0)?.read_exact_at(&mut file, 0)?;
