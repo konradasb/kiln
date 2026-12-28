@@ -388,6 +388,20 @@ class Client:
         """
         return _socket_of(self._upgrade(self._connect(), _path(name, "console"), "kiln-console"))
 
+    def debugger(self, name: str) -> socket.socket:
+        """Attaches a debugger to the kernel of a guest.
+
+        The socket carries the remote protocol of GDB, which
+        https://github.com/konradasb/kiln/blob/main/docs/debugging.md describes. The VM is paused
+        until the debugger continues it. After the end of the connection, the guest continues,
+        unless the VM was paused before. The timeout of the client applies only until this method
+        returns.
+
+        If the VM already has a debugger, this raises a :class:`ProblemError` with
+        :attr:`ErrorCode.DEBUGGER_ATTACHED`.
+        """
+        return _socket_of(self._upgrade(self._connect(), _path(name, "debugger"), "kiln-debugger"))
+
     def connect_to_guest(
         self, name: str, port: int, *, timeout: float | None = None
     ) -> socket.socket:

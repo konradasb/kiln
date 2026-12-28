@@ -82,10 +82,11 @@ class TokenTest(EncryptedTest):
                 connection.recv(1)
 
         client = self.client(self.gateway(handle))
-        with client.console("web") as console:
-            console.settimeout(10)
-            console.sendall(b"hello")
-            self.assertEqual(console.recv(100), b"hello")
+        for connect in (client.console, client.debugger):
+            with connect("web") as connection:
+                connection.settimeout(10)
+                connection.sendall(b"hello")
+                self.assertEqual(connection.recv(100), b"hello")
         with client.connect_to_guest("web", 80, timeout=10) as program:
             program.sendall(b"hello")
             self.assertEqual(program.recv(100), b"hello")

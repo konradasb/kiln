@@ -54,7 +54,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`BootSpec`](#BootSpec)
 - [`Child`](#Child)
 - [`ChildNetwork`](#ChildNetwork): [`.close()`](#ChildNetwork.close)
-- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_host_device()`](#Client.remove_host_device)
+- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.debugger()`](#Client.debugger), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_host_device()`](#Client.remove_host_device)
 - [`Command`](#Command): [`.close()`](#Command.close), [`.wait()`](#Command.wait), [`.send_signal()`](#Command.send_signal), [`.resize()`](#Command.resize)
 - [`ConnectionLostError`](#ConnectionLostError)
 - [`CopyTooLargeError`](#CopyTooLargeError)
@@ -963,6 +963,24 @@ Connects to the console of a VM.
 
 The socket receives the output of the guest from now on, and sends input to the guest. The
 connection ends when the VM stops.
+
+<a name="Client.debugger"></a>
+#### Client.debugger()
+
+```python
+debugger(name: str) -> socket.socket
+```
+
+Attaches a debugger to the kernel of a guest.
+
+The socket carries the remote protocol of GDB, which
+https://github.com/konradasb/kiln/blob/main/docs/debugging.md describes. The VM is paused
+until the debugger continues it. After the end of the connection, the guest continues,
+unless the VM was paused before. The timeout of the client applies only until this method
+returns.
+
+If the VM already has a debugger, this raises a [`ProblemError`](#ProblemError) with
+[`ErrorCode.DEBUGGER_ATTACHED`](#ErrorCode.DEBUGGER_ATTACHED).
 
 <a name="Client.connect_to_guest"></a>
 #### Client.connect_to_guest()

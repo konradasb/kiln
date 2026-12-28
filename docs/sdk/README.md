@@ -419,6 +419,6 @@ disks, networks and processors.
 | Add a disk ([hotplug](../hotplug.md)) | [`Client.add_disk`](python.md#Client.add_disk) | [`Client.AddDisk`](go.md#kiln.Client.AddDisk) | [`Client.addDisk`](typescript.md#adddisk) |
 | Follow state changes | [`Client.events`](python.md#Client.events) | [`Client.Events`](go.md#kiln.Client.Events) | [`Client.events`](typescript.md#events) |
 | Use the serial console | [`Client.console`](python.md#Client.console) | [`Client.Console`](go.md#kiln.Client.Console) | [`Client.console`](typescript.md#console) |
-| Connect a [debugger](../debugging.md) to the guest kernel | – | [`Client.Debugger`](go.md#kiln.Client.Debugger) | – |
+| Connect a [debugger](../debugging.md) to the guest kernel | [`Client.debugger`](python.md#Client.debugger) | [`Client.Debugger`](go.md#kiln.Client.Debugger) | – |
 | Connect to a program in the guest over [vsock](../vsock.md) | [`connect_to_guest`](python.md#connect_to_guest) | [`DialGuest`](go.md#kiln.DialGuest) | [`connectToGuest`](typescript.md#connecttoguest-1) |
 | Read the [metrics](../metrics.md) | [`Client.metrics`](python.md#Client.metrics) | [`Client.Metrics`](go.md#kiln.Client.Metrics) | [`Client.metrics`](typescript.md#metrics) |

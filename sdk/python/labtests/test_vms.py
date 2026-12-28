@@ -186,6 +186,22 @@ class VmTest(LabTest):
         vmm.run(self.spec("web", ECHO))
         self.expect_echo(vmm, "web")
 
+    def test_a_debugger_stops_the_guest(self) -> None:
+        vmm = self.launch("web")
+        vmm.run(self.spec("web"))
+        self.agent("web").wait_until_ready()
+        with vmm.debugger("web") as debugger:
+            debugger.settimeout(PATIENCE)
+            with self.assertRaises(kiln.ProblemError) as raised:
+                vmm.debugger("web")
+            self.assertEqual(raised.exception.code, kiln.ErrorCode.DEBUGGER_ATTACHED)
+            # The packet asks for the reason of the stop, which is a trap of the first vCPU.
+            debugger.sendall(b"$?#3f")
+            expected = b"+$T05thread:1;"
+            self.assertEqual(debugger.recv(len(expected), socket.MSG_WAITALL), expected)
+        # The guest continues without a debugger.
+        self.shell("web", "true")
+
     def test_commands_run_in_the_guest(self) -> None:
         self.launch("web").run(self.spec("web"))
         agent = self.agent("web")
