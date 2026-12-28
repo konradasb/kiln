@@ -20,7 +20,7 @@ use crate::MachineEvent;
 use crate::events::EventSender;
 use crate::machine::MachineError;
 use crate::migration::UnreleasedVm;
-use crate::snapshot::Written;
+use crate::snapshot::{SnapshotJob, Written};
 
 /// The remaining work for a guest that can already run.
 struct RunnableGuest<'file> {
@@ -170,76 +170,85 @@ impl Work {
                 }
             }
             match request {
-                Ok(Request::Clear) => {
-                    if let Err(error) = self.memory.clear() {
-                        log::warn!("cannot release the memory of a stopped VM: {error}");
-                    }
-                }
-                Ok(Request::LoadAgain(vcpu_count)) => self.load_again(vcpu_count),
-                Ok(Request::Report(sender)) => {
-                    // There is no receiver if the machine has been dropped.
-                    let _ = sender.send(());
-                }
-                Ok(Request::WriteDisks(writers)) => {
-                    for writer in writers {
-                        if let Err(error) = writer.write(|| true) {
-                            log::warn!(
-                                "cannot write the last data of the guest to an overlay: {error}"
-                            );
-                        }
-                    }
-                }
-                Ok(Request::CopyMemory(pass)) => {
-                    let id = pass.id;
-                    let result = try_in_span("snapshot.copy_memory", || pass.write(&self.events));
-                    self.events.send(MachineEvent::MemoryCopied { id, result });
-                }
-                Ok(Request::Save(job)) => {
-                    let id = job.id();
-                    let mut joint_sync = JointSync::default();
-                    let written =
-                        try_in_span(job.span_name(), || job.write(&self.events, &mut joint_sync));
-                    self.events.send(match written {
-                        Ok(Written::Sent(description, vm)) => {
-                            MachineEvent::VmSent(UnreleasedVm { description, vm })
-                        }
-                        Ok(Written::Complete(saved)) => MachineEvent::SnapshotEnded {
-                            id,
-                            result: Ok(saved),
-                        },
-                        Err(error) => MachineEvent::SnapshotEnded {
-                            id,
-                            result: Err(error),
-                        },
-                    });
-                    // Nothing waits for this thread any more.
-                    drop(joint_sync);
-                }
-                Ok(Request::HandOver(UnreleasedVm { description, vm }, guest)) => {
-                    let handover = in_span("migration.hand_over", || vm.hand_over(guest));
-                    self.events.send(MachineEvent::VmHandedOver {
-                        description,
-                        handover,
-                    });
-                }
-                Ok(Request::ReadAhead(read_ahead)) => {
-                    let count = in_span("memory.read_ahead", || read_ahead.read(&self.memory));
-                    log::debug!("{count} ranges of the working set were read ahead");
-                }
-                Ok(Request::PrepareFork(sender)) => {
-                    if let Some(repair) = &mut repair {
-                        repair.suspend();
-                    }
-                    // There is no receiver if the machine has been dropped.
-                    let _ = sender.send(());
-                }
-                Ok(Request::RepairHugePages(huge_pages)) => {
-                    repair = HugePageRepair::after_fork(huge_pages, repair.take());
-                }
+                Ok(request) => self.perform(request, &mut repair),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+    }
+
+    /// Performs a request. `repair` is the repair of huge pages after a fork, if there is one.
+    fn perform(&self, request: Request, repair: &mut Option<HugePageRepair>) {
+        match request {
+            Request::Clear => {
+                if let Err(error) = self.memory.clear() {
+                    log::warn!("cannot release the memory of a stopped VM: {error}");
+                }
+            }
+            Request::LoadAgain(vcpu_count) => self.load_again(vcpu_count),
+            Request::Report(sender) => {
+                // There is no receiver if the machine has been dropped.
+                let _ = sender.send(());
+            }
+            Request::WriteDisks(writers) => {
+                for writer in writers {
+                    if let Err(error) = writer.write(|| true) {
+                        log::warn!(
+                            "cannot write the last data of the guest to an overlay: {error}"
+                        );
+                    }
+                }
+            }
+            Request::CopyMemory(pass) => {
+                let id = pass.id;
+                let result = try_in_span("snapshot.copy_memory", || pass.write(&self.events));
+                self.events.send(MachineEvent::MemoryCopied { id, result });
+            }
+            Request::Save(job) => self.save(*job),
+            Request::HandOver(UnreleasedVm { description, vm }, guest) => {
+                let handover = in_span("migration.hand_over", || vm.hand_over(guest));
+                self.events.send(MachineEvent::VmHandedOver {
+                    description,
+                    handover,
+                });
+            }
+            Request::ReadAhead(read_ahead) => {
+                let count = in_span("memory.read_ahead", || read_ahead.read(&self.memory));
+                log::debug!("{count} ranges of the working set were read ahead");
+            }
+            Request::PrepareFork(sender) => {
+                if let Some(repair) = repair {
+                    repair.suspend();
+                }
+                // There is no receiver if the machine has been dropped.
+                let _ = sender.send(());
+            }
+            Request::RepairHugePages(huge_pages) => {
+                *repair = HugePageRepair::after_fork(huge_pages, repair.take());
+            }
+        }
+    }
+
+    /// Writes a snapshot, and reports the result.
+    fn save(&self, job: SnapshotJob) {
+        let id = job.id();
+        let mut joint_sync = JointSync::default();
+        let written = try_in_span(job.span_name(), || job.write(&self.events, &mut joint_sync));
+        self.events.send(match written {
+            Ok(Written::Sent(description, vm)) => {
+                MachineEvent::VmSent(UnreleasedVm { description, vm })
+            }
+            Ok(Written::Complete(saved)) => MachineEvent::SnapshotEnded {
+                id,
+                result: Ok(saved),
+            },
+            Err(error) => MachineEvent::SnapshotEnded {
+                id,
+                result: Err(error),
+            },
+        });
+        // Nothing waits for this thread any more.
+        drop(joint_sync);
     }
 
     /// Loads all files again, and then sends the entry state. The guest cannot run during this
