@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use kiln_event_loop::Step;
 use kiln_unix_socket::send_with_files;
-use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use rustix::io::Errno;
 use rustix::net::{RecvFlags, recv};
 
@@ -26,7 +26,7 @@ const WRITE: u32 = 16;
 const RELEASE: u32 = 18;
 const INITIALIZE: u32 = 26;
 
-/// The number of the open file.
+/// The number of the first open file.
 const HANDLE: u64 = 3;
 
 /// The size of the headers of a transfer.
@@ -52,13 +52,19 @@ fn content_of(mut file: &File) -> Vec<u8> {
 struct Sharing {
     guest: DeviceUnderTest<SharedDirectory>,
     server: UnixStream,
+    /// The number of the open file for the next requests.
+    handle: u64,
 }
 
 impl Sharing {
     /// Returns a guest without open files.
     fn new() -> Self {
         let (guest, server) = shared_directory();
-        Self { guest, server }
+        Self {
+            guest,
+            server,
+            handle: HANDLE,
+        }
     }
 
     /// Returns a guest whose device has received this file with this grant.
@@ -75,7 +81,7 @@ impl Sharing {
         let mut request = vec![0; usize::try_from(HEADERS).unwrap()];
         request[4..8].copy_from_slice(&operation.to_ne_bytes());
         request[8..16].copy_from_slice(&9_u64.to_ne_bytes());
-        request[40..48].copy_from_slice(&HANDLE.to_ne_bytes());
+        request[40..48].copy_from_slice(&self.handle.to_ne_bytes());
         request[48..56].copy_from_slice(&offset.to_ne_bytes());
         request[56..60].copy_from_slice(&size.to_ne_bytes());
         self.guest.write(DATA, &request);
@@ -176,6 +182,43 @@ fn a_write_can_take_several_system_calls() {
 }
 
 #[test]
+fn an_interrupted_write_returns_the_written_size() {
+    // The first system call fills the file, and the second one fails.
+    const SIZE: u32 = 0x1_0000;
+    let sealed = memfd_create("sealed", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING);
+    let sealed = File::from(sealed.unwrap());
+    sealed.set_len(SIZE.into()).unwrap();
+    fcntl_add_seals(&sealed, SealFlags::GROW).unwrap();
+    let mut sharing = Sharing::with_file(sealed, READS_AND_WRITES);
+    sharing.send(WRITE, 0, 2 * SIZE, &[]);
+    sharing.expect_frame(KINDS[0]);
+    let mut readable = vec![(DATA, HEADERS)];
+    readable.extend([(DATA + 0x1000, 0x8000); 4]);
+    let writable = [(REPLY, 16), (REPLY + 0x1000, 8)];
+    sharing.guest.ask(REQUESTS, &readable, &writable);
+    assert_eq!(sharing.result(), (0, written(SIZE)));
+}
+
+#[test]
+fn the_number_of_open_files_is_limited() {
+    /// The maximum number of files of a device.
+    const LIMIT: u64 = 64;
+    let mut sharing = Sharing::with_file(file(b"0123"), READS);
+    for handle in HANDLE + 1..=HANDLE + LIMIT {
+        sharing.handle = handle;
+        sharing.send(READ, 0, 4, &[]);
+        sharing.pass(&file(b"4567").into(), READS);
+    }
+    // The device has closed the first file, and requests it again.
+    sharing.handle = HANDLE;
+    sharing.send(READ, 0, 4, &[]);
+    sharing.expect_frame(KINDS[1]);
+    sharing.handle = HANDLE + 1;
+    sharing.send(READ, 0, 4, &[]);
+    assert_eq!(sharing.result(), (0, b"4567".to_vec()));
+}
+
+#[test]
 fn a_failed_transfer_returns_the_error_of_the_host() {
     let read_only = File::open("/proc/self/exe").unwrap();
     let mut sharing = Sharing::with_file(read_only, READS_AND_WRITES);
@@ -234,7 +277,11 @@ fn a_stop_publishes_held_requests() {
     let worker = Arc::new(Worker::stepped().unwrap());
     let run_until_idle = || while worker.step(Duration::ZERO) != Step::Idle {};
     let (guest, server) = shared_directory_of(Arc::clone(&worker));
-    let mut sharing = Sharing { guest, server };
+    let mut sharing = Sharing {
+        guest,
+        server,
+        handle: HANDLE,
+    };
     sharing.send(READ, 0, 4096, &[]);
     run_until_idle();
     sharing.attach(&file(b"0123").into(), READS);

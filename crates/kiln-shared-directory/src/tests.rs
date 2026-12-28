@@ -181,6 +181,22 @@ fn the_device_stops_after_the_last_reply() {
 }
 
 #[test]
+fn a_cancelled_stop_keeps_the_requests_in_flight() {
+    let (mut guest, mut server) = shared_directory();
+    guest.write(DATA, &request(1, 40));
+    guest.ask(REQUESTS, &[(DATA, 40)], &[(REPLY, 64)]);
+    receive(&mut server);
+    let queues = guest.device.stop();
+    // The device does not begin this request before the cancellation.
+    guest.ask(REQUESTS, &[(DATA, 40)], &[(REPLY, 64)]);
+    guest.device.cancel_stop(queues).unwrap();
+    reply(&mut server, &[7; 16]);
+    receive(&mut server);
+    reply(&mut server, &[7; 16]);
+    guest.answers(REQUESTS, 2);
+}
+
+#[test]
 fn a_buffer_outside_ram_stops_only_the_driver() {
     let (mut guest, mut server) = shared_directory();
     guest.write(DATA, &request(1, 40));
