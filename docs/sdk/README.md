@@ -421,3 +421,6 @@ disks, networks and processors.
 | Use the serial console | [`Client.console`](python.md#Client.console) | [`Client.Console`](go.md#kiln.Client.Console) | [`Client.console`](typescript.md#console) |
 | Connect to a program in the guest over [vsock](../vsock.md) | [`connect_to_guest`](python.md#connect_to_guest) | [`DialGuest`](go.md#kiln.DialGuest) | [`connectToGuest`](typescript.md#connecttoguest-1) |
 | Read the [metrics](../metrics.md) | [`Client.metrics`](python.md#Client.metrics) | [`Client.Metrics`](go.md#kiln.Client.Metrics) | [`Client.metrics`](typescript.md#metrics) |
+
+These SDKs have no function for the [kernel debugger](../debugging.md). Use the command
+`kiln debug`, or `Client::debugger` of the Rust SDK.

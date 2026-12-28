@@ -32,5 +32,5 @@ same functionality as the Rust SDK ([decision 0026](0026-the-rust-sdk.md)), in i
 The library for memory servers followed later.
 
 **Tests.** Unit tests use a fake Kiln and a fake agent, including a malicious agent. The tests in
-`internal/labtests` run a real Kiln with real guests, wherever `cargo xtask lab test` or the KVM
+`internal/labtests` run a real Kiln with real guests, wherever `cargo xtask test` or the KVM
 workflow does.

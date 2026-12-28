@@ -7,9 +7,9 @@ processors.
 
 **Choice.**
 
-- **Same tests, built once.** `cargo xtask tests` builds what `cargo xtask lab test` runs. The
-  workflow [kvm.yaml](../../.github/workflows/kvm.yaml) packages the build with the guest, and four
-  machines each run the whole suite with the same script as the lab host. No test is left out.
+- **Same tests, built once.** `cargo xtask build --tests` builds what `cargo xtask test` runs.
+  The workflow [kvm.yaml](../../.github/workflows/kvm.yaml) packages the build with the guest, and
+  four machines each run the whole suite with the same script as the lab host. No test is left out.
 - **Four machines, because the processor cannot be chosen.** Each run reports its processor. If
   either vendor is missing from the four, the workflow warns. For a release tag, it fails.
 - **Triggers: nightly after a day with commits, on release tags and on demand.** The repository is

@@ -29,5 +29,5 @@ device tree machine.
 5. **A new random seed for each boot,** including after a reboot. Linux receives it in the device
    tree.
 
-**Tests.** `cargo xtask lab mac` runs the tests of all crates in a VM on an Apple M4, including
-those that boot Linux with disks, networks, vsock, shares and memory hotplug.
+**Tests.** `cargo xtask test --on mac` runs the tests of all crates in a VM on an Apple M4,
+including those that boot Linux with disks, networks, vsock, shares and memory hotplug.

@@ -36,7 +36,7 @@ repository.
   them. The rest of the corpus stays on the lab host, because changing a target makes most of its
   corpus worthless.
 
-CI fuzzes each target for 10 seconds. `cargo xtask lab fuzz` fuzzes for longer and resumes from the
+CI fuzzes each target for 10 seconds. `cargo xtask fuzz` fuzzes for longer and resumes from the
 existing corpus.
 
 - **Requests are nearly valid.** Random bytes rarely form a request that a device recognises, so

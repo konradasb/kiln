@@ -57,3 +57,6 @@ does Cloud Hypervisor. Neither has watchpoints, and Cloud Hypervisor has no soft
 sets for itself have no effect during a session. The floating-point registers are not available. If
 the memory of a restored guest is still missing, an access of the debugger blocks the control thread
 until the page has arrived or the pager reaches its time limit.
+
+**Later change.** Most floating-point and vector registers are now available.
+[debugging.md](../debugging.md#memory-and-registers) lists the exceptions.
