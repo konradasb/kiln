@@ -1,15 +1,17 @@
 //! Container images from untrusted registries and archives.
 
+mod archive;
+
 use std::fs::File;
 
 use arbitrary::Arbitrary;
-use kiln_oci_image::verification::{
-    ArchiveWriter, Header, MemoryDisk, MemoryImage, check_disk, docker_archive,
-};
-use kiln_oci_image::{Digest, DiskSettings, ImageArchive, Selection, write_disk};
+use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryDisk, MemoryImage, check_disk};
+use kiln_oci_image::{DiskSettings, ImageArchive, ImageError, write_disk};
 use kiln_units::ByteSize;
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::write;
+
+use archive::Archive;
 
 /// The names in paths. There are few, so that the files of the layers often meet.
 const NAMES: [&str; 8] = ["a", "b", "c", "..", ".wh.a", ".wh.b", ".wh..wh..opq", "."];
@@ -22,8 +24,8 @@ const MAX_DISK_SIZE: ByteSize = ByteSize::from_mib(256);
 struct Input<'data> {
     /// The layers.
     layers: Vec<Layer<'data>>,
-    /// The modifications of an archive with the image, or nothing for an image without an archive.
-    archive: Option<Vec<Change<'data>>>,
+    /// The archive with the image, or nothing for an image without an archive.
+    archive: Option<Archive<'data>>,
 }
 
 /// The file with a layer.
@@ -146,25 +148,30 @@ impl Layer<'_> {
     }
 }
 
+/// Reads an archive from memory.
+fn open(archive: &[u8]) -> Result<ImageArchive, ImageError> {
+    let file = memfd_create("archive", MemfdFlags::CLOEXEC).unwrap();
+    assert_eq!(write(&file, archive).unwrap(), archive.len());
+    ImageArchive::read(File::from(file))
+}
+
 /// Converts an image to a disk. The disk of an accepted image is a correct filesystem.
 pub fn oci_image(data: &[u8]) {
     let Some(input) = super::input::<Input<'_>>(data) else {
         return;
     };
     let layers: Vec<_> = input.layers.iter().map(Layer::file).collect();
-    let Some(changes) = input.archive else {
+    let Some(archive) = input.archive else {
         let _ = MemoryImage::new(&layers).convert_and_check(MAX_DISK_SIZE);
         return;
     };
-    let digests: Vec<_> = layers.iter().map(|layer| Digest::of(layer)).collect();
-    let mut archive = docker_archive("name", &layers, &digests);
-    modify(&mut archive, &changes);
-    let file = memfd_create("archive", MemfdFlags::CLOEXEC).unwrap();
-    assert_eq!(write(&file, &archive).unwrap(), archive.len());
-    let Ok(archive) = ImageArchive::read(File::from(file)) else {
+    let selection = archive.selection();
+    let mut bytes = archive.bytes(&layers);
+    modify(&mut bytes, &archive.changes);
+    let Ok(archive) = open(&bytes) else {
         return;
     };
-    let Ok(image) = archive.image(&Selection::default()) else {
+    let Ok(image) = archive.image(&selection) else {
         return;
     };
     let disk = MemoryDisk::default();
