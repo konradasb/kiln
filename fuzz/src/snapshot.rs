@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use arbitrary::Arbitrary;
+use arbitrary::{Arbitrary, Unstructured};
 #[cfg(target_arch = "aarch64")]
 use kiln_devices::PowerButtonState;
 use kiln_devices::SerialState;
@@ -16,9 +16,11 @@ use kiln_devices::SerialState;
 use kiln_hypervisor::counter_frequency;
 #[cfg(target_arch = "x86_64")]
 use kiln_interrupts::IoApicState;
+use kiln_snapshot::format::{NEWEST, OLDEST};
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, MEMORY_FILE, PAGE_SIZE, PageSet,
-    STATE_FILE, SavedDisk, SnapshotId, WorkingSet, read_description, read_state, write_state,
+    ReadError, STATE_FILE, SavedDisk, SnapshotId, WorkingSet, read_description, read_state,
+    write_state,
 };
 use kiln_spec::{MemoryLoad, SavedClock, SavedMemory};
 use kiln_vmm::{MachineState, RestoreError, SavedVm};
@@ -42,7 +44,13 @@ enum Input<'data> {
     /// Arbitrary bytes in place of the state file.
     StateFile(&'data [u8]),
     /// An arbitrary state after a valid first line. A fuzzer cannot guess checksums.
-    State(&'data [u8]),
+    State {
+        /// The format version.
+        #[arbitrary(with = supported_format)]
+        format: u32,
+        /// The state.
+        state: &'data [u8],
+    },
     /// An arbitrary page map, for a guest with this many pages.
     ChangedPages(u16, &'data [u8]),
     /// A chain of snapshots.
@@ -71,6 +79,9 @@ struct Chain {
 /// A valid or almost valid snapshot.
 #[derive(Arbitrary, Clone, Copy, Debug)]
 struct Snapshot {
+    /// The format version of the state file.
+    #[arbitrary(with = supported_format)]
+    format: u32,
     /// The parent, which can be a later snapshot or missing.
     parent: Option<u8>,
     /// The pages of an incremental snapshot.
@@ -118,7 +129,7 @@ enum Flaw {
 pub fn snapshot(data: &[u8]) {
     match crate::input(data) {
         Some(Input::StateFile(file)) => check_state_file(file),
-        Some(Input::State(state)) => check_state(state),
+        Some(Input::State { format, state }) => check_state(format, state),
         Some(Input::ChangedPages(page_count, map)) => check_map(map, page_count.into()),
         Some(Input::Chain(chain)) => chain.check(),
         Some(Input::WorkingSet(file)) => check_working_set(file),
@@ -136,17 +147,32 @@ fn check_state_file(file: &[u8]) {
     }
 }
 
-/// Parses an arbitrary machine state. A valid one is unchanged after serialization and parsing.
-fn check_state(state: &[u8]) {
-    let mut header = serde_json::to_value(description(0)).unwrap();
-    header["kiln_snapshot"] = kiln_snapshot::format::NEWEST.into();
+/// Chooses a format version that Kiln can read.
+fn supported_format(input: &mut Unstructured<'_>) -> arbitrary::Result<u32> {
+    input.int_in_range(OLDEST..=NEWEST)
+}
+
+/// Returns a state file with a valid checksum. Kiln itself writes only the newest format.
+fn state_file(format: u32, description: &Description, state: &[u8]) -> Vec<u8> {
+    let mut header = serde_json::to_value(description).unwrap();
+    header["kiln_snapshot"] = format.into();
     header["state_bytes"] = state.len().into();
     header["state_crc32"] = serde_json::to_value(Checksum::of(state)).unwrap();
-    let file = [header.to_string().as_bytes(), b"\n", state, b"\n"].concat();
-    // The checksum was valid, so the state is arbitrary JSON.
+    [header.to_string().as_bytes(), b"\n", state, b"\n"].concat()
+}
+
+/// Parses an arbitrary machine state. A valid one is unchanged after serialization and parsing.
+fn check_state(format: u32, state: &[u8]) {
+    let file = state_file(format, &description(0), state);
     let value = read_state::<Value>(&file[..]).map(|(_, value)| value);
-    let expected = serde_json::from_slice::<Value>(state);
-    assert_eq!(value.ok(), expected.ok());
+    if let Err(error) = &value {
+        // The format and the checksum are valid.
+        assert!(matches!(error, ReadError::InvalidState(_)), "{error}");
+    }
+    // A state in an older format is converted.
+    if format == NEWEST {
+        assert_eq!(value.ok(), serde_json::from_slice::<Value>(state).ok());
+    }
     if let Ok((description, state)) = read_state::<MachineState>(&file[..]) {
         let mut file = Vec::new();
         write_state(&mut file, &description, &state).unwrap();
@@ -380,8 +406,8 @@ impl Snapshot {
                 .unwrap();
             memory.write_all_at(&[number], 0).unwrap();
         }
-        let mut state = Vec::new();
-        write_state(&mut state, &description, &state_without_vcpus()).unwrap();
+        let state = state_without_vcpus().to_string();
+        let mut state = state_file(self.format, &description, state.as_bytes());
         if let Some(Flaw::StateCutOff(size)) = self.flaw {
             // At least the end of the last line is missing.
             state.truncate(usize::from(size) % state.len());
@@ -423,4 +449,21 @@ fn set_architecture_state(state: &mut Value) {
     state["clocks"] = json!({ "wall_ns": 0, "counter_hz": counter_frequency(), "vcpus": [] });
     state["board"]["power_button"] = json!(PowerButtonState::default());
     state["board"]["interrupt_controller"] = Value::Null;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_state_of_the_chains_is_valid_in_all_formats() {
+        let state = state_without_vcpus();
+        for format in OLDEST..=NEWEST {
+            let file = state_file(format, &description(0), state.to_string().as_bytes());
+            assert_eq!(read_state::<Value>(&file[..]).unwrap().1, state);
+            read_state::<MachineState>(&file[..]).unwrap();
+            check_state(format, state.to_string().as_bytes());
+            check_state(format, b"{");
+        }
+    }
 }
