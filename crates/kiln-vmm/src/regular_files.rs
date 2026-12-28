@@ -71,15 +71,25 @@ pub(crate) fn file_type(file: impl AsFd) -> io::Result<FileType> {
     Ok(FileType::from_raw_mode(fstat(file)?.st_mode))
 }
 
+/// Checks that an open file is a regular one.
+///
+/// # Errors
+///
+/// Fails if it is not.
+pub(crate) fn require_regular(file: impl AsFd) -> io::Result<()> {
+    if file_type(file)? == FileType::RegularFile {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        ErrorKind::InvalidInput,
+        "not a regular file",
+    ))
+}
+
 /// Returns the file if it is a regular one, with only the status flags `lasting`, and therefore
 /// without `NONBLOCK`.
 fn checked(file: OwnedFd, lasting: OFlags) -> io::Result<File> {
-    if file_type(&file)? != FileType::RegularFile {
-        return Err(io::Error::new(
-            ErrorKind::InvalidInput,
-            "not a regular file",
-        ));
-    }
+    require_regular(&file)?;
     // Otherwise io_uring would fail requests for data that is not in the page cache.
     fcntl_setfl(&file, lasting)?;
     Ok(File::from(file))

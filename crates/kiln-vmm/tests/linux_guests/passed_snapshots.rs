@@ -53,6 +53,64 @@ fn restore(
     saved.restore(memory, SavedClock::CatchUp, provisions)
 }
 
+/// The files of snapshots, which only the test has opened.
+struct SeparateFiles {
+    /// The files, with the paths that they replace.
+    files: Vec<(PathBuf, File)>,
+    /// The paths of the snapshots after the first one.
+    parents: Vec<PathBuf>,
+}
+
+impl SeparateFiles {
+    /// Opens the files of the snapshots in these directories. The snapshots then have the paths
+    /// `/nonexistent/0`, `/nonexistent/1` and so on.
+    fn open(directories: &[&Directory]) -> Self {
+        let snapshot = |number: usize| Path::new("/nonexistent").join(number.to_string());
+        let parents = (1..directories.len()).map(snapshot).collect();
+        let directories = directories.iter().enumerate();
+        let files = directories.flat_map(|(number, directory)| {
+            let snapshot = snapshot(number);
+            let entries = fs::read_dir(&directory.0).unwrap().map(Result::unwrap);
+            entries.map(move |entry| {
+                let file = File::open(entry.path()).unwrap();
+                (snapshot.join(entry.file_name()), file)
+            })
+        });
+        Self {
+            files: files.collect(),
+            parents,
+        }
+    }
+
+    /// Returns the path that refers to the open file with this path.
+    fn descriptor(&self, path: &str) -> PathBuf {
+        let mut paths = self.files.iter().map(|(file, _)| file);
+        let index = paths.position(|file| file == Path::new(path)).unwrap();
+        format!("/dev/fd/{}", 9000 + index).into()
+    }
+
+    /// Restores the first snapshot. The others are its ancestors.
+    fn restore(&self, memory: &SavedMemory, overrides: Value) -> Result<Vm, RestoreError> {
+        // The duplicates share the offsets of the open files with those of earlier restores.
+        let files = self.files.iter().map(|(_, file)| file.try_clone().unwrap());
+        let files: PassedFiles = (9000..).zip(files.map(OwnedFd::from)).collect();
+        let replaced = self.files.iter().map(|(path, _)| {
+            let path = path.to_str().unwrap();
+            (path.into(), self.descriptor(path))
+        });
+        let files = files.replacing(replaced.collect());
+        let saved = SavedVm::open_passed(Path::new("/nonexistent/0"), &files)?;
+        let mut saved = saved.with_parents(self.parents.clone());
+        let overrides = SpecOverrides::from_value(overrides).unwrap();
+        saved.override_spec(&overrides).unwrap();
+        let provisions = Provisions {
+            files,
+            ..Provisions::default()
+        };
+        saved.restore(memory, SavedClock::CatchUp, provisions)
+    }
+}
+
 /// Returns whether this process has a directory open.
 fn is_open(directory: &Directory) -> bool {
     let path = fs::canonicalize(&directory.0).unwrap();
@@ -85,6 +143,46 @@ fn a_chain_with_a_disk_is_restored_from_passed_directories() {
     }
     let error = restore(&[&newest], &MemoryLoad::Lazy.into(), json!({}), Vec::new()).unwrap_err();
     assert_eq!(error.code(), ErrorCode::SnapshotParentMissing, "{error}");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_chain_with_a_disk_is_restored_from_single_files() {
+    let base = empty_disk("single-files-base");
+    let files = Directory::new("single-files");
+    let socket = files.0.join("socket");
+    let mut vm = start(temporary(base.path(), &files.0, &socket));
+    change(&socket, "oldest_");
+    let (full, id, _) = save(&mut vm, "single-files-full", None);
+    change(&socket, "newest_");
+    let (newest, _, _) = save(&mut vm, "single-files-newest", Some(id));
+    vm.kill();
+    drop(vm);
+    let separate = SeparateFiles::open(&[&newest, &full]);
+    for load in [MemoryLoad::Lazy, MemoryLoad::Eager] {
+        let mut vm = separate.restore(&load.into(), json!({})).unwrap();
+        vm.act(Action::Resume).unwrap();
+        assert_eq!(content(&socket), "newest_");
+        change(&socket, "changed");
+        vm.kill();
+    }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_single_file_of_a_snapshot_becomes_a_layer() {
+    let saved = SavedDisk::new("single-layer");
+    let separate = SeparateFiles::open(&[&saved.snapshot]);
+    let overrides = json!({ "disks": { DISK: { "overlay": saved.at("second") } } });
+    let mut vm = separate
+        .restore(&MemoryLoad::Lazy.into(), overrides)
+        .unwrap();
+    let layer = separate.descriptor(&format!("/nonexistent/0/disk-{DISK}"));
+    assert_eq!(vm.spec().disks[1].layers, [layer]);
+    vm.act(Action::Resume).unwrap();
+    assert_eq!(content(&saved.at("socket")), "written");
+    change(&saved.at("socket"), "changed");
+    vm.kill();
 }
 
 /// A snapshot of a VM whose second disk, with the content "written", has an overlay.

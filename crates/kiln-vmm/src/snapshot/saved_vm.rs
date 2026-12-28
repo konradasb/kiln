@@ -50,30 +50,35 @@ impl SavedVm {
         Self::open_passed(path, &PassedFiles::default())
     }
 
-    /// Like [`Self::open`], but `path` can also refer to a directory or a stream in `passed`.
+    /// Like [`Self::open`], but `path` can also refer to a directory or a stream in `passed`, and
+    /// files in `passed` can replace those of the directory. A path at which any file is replaced
+    /// is always that of a directory.
     ///
     /// # Errors
     ///
-    /// Fails like [`Self::open`], and if the file descriptor was not passed.
+    /// Fails like [`Self::open`], and if a file descriptor was not passed.
     pub fn open_passed(path: &Path, passed: &PassedFiles) -> Result<Self, RestoreError> {
         let duplicate = passed.duplicate(path).map_err(cannot_open(path))?;
-        let (directory, stream) = match duplicate {
-            Some(file) if is_directory(&file).map_err(cannot_open(path))? => {
-                (SavedDirectory::passed(path, file), None)
-            }
-            Some(file) => (SavedDirectory::at(path), Some(File::from(file))),
-            None if path.is_dir() => (SavedDirectory::at(path), None),
-            None => {
-                let file = File::open(path).map_err(cannot_open(path))?;
-                (SavedDirectory::at(path), Some(file))
-            }
+        let has_directory = passed.replaced_in(path).next().is_some()
+            || match &duplicate {
+                Some(file) => is_directory(file).map_err(cannot_open(path))?,
+                None => path.is_dir(),
+            };
+        let (directory, stream) = if has_directory {
+            (SavedDirectory::find(path, passed)?, None)
+        } else {
+            let file = match duplicate {
+                Some(file) => File::from(file),
+                None => File::open(path).map_err(cannot_open(path))?,
+            };
+            (SavedDirectory::at(path), Some(file))
         };
         let stream = stream.map(|file| SnapshotStream::open(StreamInput(file)));
         let stream = stream.transpose()?;
         let (description, state) = if let Some(stream) = &stream {
             read_machine(stream.state(), path)?
         } else {
-            read_machine(directory.open(STATE_FILE)?, &directory.path_of(STATE_FILE))?
+            read_machine(directory.read(STATE_FILE)?, &directory.path_of(STATE_FILE))?
         };
         Ok(Self {
             description,
@@ -99,7 +104,7 @@ impl SavedVm {
 
     /// Sets the directories of the ancestors of an incremental snapshot, up to a full one. They can
     /// be in any order. Other snapshots are ignored. The paths can refer to directories among the
-    /// passed files of the restore.
+    /// passed files of the restore, which can also replace files of the directories.
     #[must_use]
     pub fn with_parents(self, parents: Vec<PathBuf>) -> Self {
         Self { parents, ..self }
@@ -205,7 +210,7 @@ impl SavedVm {
 
     /// Returns the recorded working set, if the snapshot contains one.
     fn working_set(&self) -> Option<WorkingSet> {
-        let file = self.directory.open(WORKING_SET_FILE).ok()?;
+        let file = self.directory.read(WORKING_SET_FILE).ok()?;
         let page_count = self.description.memory_bytes / PAGE_SIZE;
         WorkingSet::read(file, self.description.id, page_count)
             .inspect_err(|error| {

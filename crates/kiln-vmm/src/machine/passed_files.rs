@@ -10,9 +10,13 @@
 //!
 //! A layer can also be a file in a passed directory. The directory is untrusted: see
 //! [`open_regular_in`].
+//!
+//! The files of a snapshot have no path of their own in a request. Passed files can therefore
+//! replace the files at given paths. All of them, like layers, must be open for reading only.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
@@ -25,12 +29,17 @@ use kiln_spec::PassedPath;
 use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::io::Errno;
 
-use crate::regular_files::{open_regular, open_regular_in};
+use crate::regular_files::{open_regular, open_regular_in, require_regular};
 
 /// The passed file descriptors, by the numbers in the spec. The numbers are only names, and can
 /// differ from the actual numbers in this process.
 #[derive(Debug, Default)]
-pub struct PassedFiles(BTreeMap<u32, OwnedFd>);
+pub struct PassedFiles {
+    /// The descriptors.
+    descriptors: BTreeMap<u32, OwnedFd>,
+    /// The paths of snapshot files that passed files replace. Each value refers to a descriptor.
+    replaced: BTreeMap<PathBuf, PathBuf>,
+}
 
 /// The required access to a file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,6 +51,38 @@ pub(super) enum Use {
 }
 
 impl PassedFiles {
+    /// Replaces the files of snapshots at these paths by passed files. Each value is a path such as
+    /// `/dev/fd/5`. The other files of the snapshots are opened by their paths.
+    #[must_use]
+    pub fn replacing(self, replaced: BTreeMap<PathBuf, PathBuf>) -> Self {
+        Self { replaced, ..self }
+    }
+
+    /// Returns the passed files that replace files in this directory, by the names of the replaced
+    /// files.
+    pub(crate) fn replaced_in(&self, directory: &Path) -> impl Iterator<Item = (&OsStr, &Path)> {
+        let replaced = self.replaced.iter();
+        replaced.filter_map(move |(path, passed)| {
+            let is_inside = path.parent() == Some(directory);
+            Some((path.file_name().filter(|_| is_inside)?, &**passed))
+        })
+    }
+
+    /// Opens the passed file that `path` refers to, for reading. The file never changes, like a
+    /// layer. The offset of the returned file can be shared with the client.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `path` does not refer to a passed file, or if the file is not a regular one that is
+    /// open for reading only.
+    pub(crate) fn open_unchanging(&self, path: &Path) -> io::Result<File> {
+        let file = self.find(path)?.ok_or_else(|| {
+            let problem = format!("{} is not a passed file", path.display());
+            io::Error::new(ErrorKind::InvalidInput, problem)
+        })?;
+        open_unchanging(file, PageCache::Used)
+    }
+
     /// Returns a duplicate of the descriptor that `path` refers to, or `None` for an ordinary path.
     ///
     /// # Errors
@@ -110,7 +151,7 @@ impl PassedFiles {
         let passed = self.get(descriptor).map_err(ImageError::Open)?;
         let layer = match file {
             Some(name) => open_regular_in(passed, name, page_cache),
-            None => open_layer(passed, page_cache),
+            None => open_unchanging(passed, page_cache),
         };
         let layer = layer.map_err(|error| match (page_cache, Errno::from_io_error(&error)) {
             (PageCache::Bypassed, Some(Errno::INVAL)) => AlignmentError::NotSupported.into(),
@@ -136,7 +177,7 @@ impl PassedFiles {
 
     /// Returns the descriptor with this number.
     fn get(&self, number: u32) -> io::Result<BorrowedFd<'_>> {
-        let file = self.0.get(&number).ok_or_else(|| {
+        let file = self.descriptors.get(&number).ok_or_else(|| {
             let detail = format!("file descriptor {number} was not passed");
             io::Error::new(ErrorKind::NotFound, detail)
         })?;
@@ -144,17 +185,18 @@ impl PassedFiles {
     }
 }
 
-/// Opens the layer in a passed file again. If this process cannot open it, returns a duplicate of
-/// the descriptor.
+/// Opens the layer or the snapshot file behind a passed descriptor again. If this process cannot
+/// open it, returns a duplicate of the descriptor.
 ///
 /// # Errors
 ///
-/// Fails if the file is not a regular one, or if the descriptor allows writes. A layer never
+/// Fails if the file is not a regular one, or if the descriptor allows writes. The file never
 /// changes, and other VMs can depend on it.
-fn open_layer(file: BorrowedFd<'_>, page_cache: PageCache) -> io::Result<File> {
+fn open_unchanging(file: BorrowedFd<'_>, page_cache: PageCache) -> io::Result<File> {
+    require_regular(file)?;
     let flags = fcntl_getfl(file)?;
     if flags & OFlags::ACCMODE != OFlags::RDONLY {
-        let problem = "the descriptor of a layer must be open for reading only";
+        let problem = "the descriptor of a layer or a snapshot file must be open for reading only";
         return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
     }
     match open_regular(&path_of(file), page_cache) {
@@ -181,7 +223,10 @@ pub(super) fn is_out_of_reach(error: &io::Error) -> bool {
 
 impl FromIterator<(u32, OwnedFd)> for PassedFiles {
     fn from_iter<I: IntoIterator<Item = (u32, OwnedFd)>>(files: I) -> Self {
-        Self(files.into_iter().collect())
+        Self {
+            descriptors: files.into_iter().collect(),
+            replaced: BTreeMap::new(),
+        }
     }
 }
 
@@ -268,6 +313,25 @@ mod tests {
             .unwrap();
         assert!(matches!(ordinary, LayerFile::At(path) if path == Path::new("/base")));
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn passed_files_replace_the_files_at_their_paths() {
+        let replaced = [("/a/state", "/dev/fd/5"), ("/a/b/state", "/dev/fd/6")];
+        let replaced = replaced.map(|(path, passed)| (path.into(), passed.into()));
+        let files = passed(File::open("/proc/self/comm").unwrap()).replacing(replaced.into());
+        let names: Vec<_> = files.replaced_in(Path::new("/a")).collect();
+        assert_eq!(names, [(OsStr::new("state"), Path::new("/dev/fd/5"))]);
+        files.open_unchanging(Path::new("/dev/fd/5")).unwrap();
+        // The second file was not passed, and the third path is an ordinary one.
+        for path in ["/dev/fd/6", "/proc/self/comm"] {
+            files.open_unchanging(Path::new(path)).unwrap_err();
+        }
+        for file in ["/dev/null", "/proc/self"] {
+            let files = passed(File::open(file).unwrap());
+            let refused = files.open_unchanging(Path::new("/dev/fd/5")).unwrap_err();
+            assert!(refused.to_string().contains("regular file"), "{refused}");
+        }
     }
 
     #[test]

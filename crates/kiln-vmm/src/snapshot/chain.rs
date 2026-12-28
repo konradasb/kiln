@@ -60,7 +60,7 @@ impl<'chain> Chain<'chain> {
         parents: &'chain [SavedDirectory],
     ) -> Result<Self, RestoreError> {
         let parents = parents.iter().map(|parent| {
-            let read = read_description(parent.open(STATE_FILE)?);
+            let read = read_description(parent.read(STATE_FILE)?);
             let description = read.map_err(|source| RestoreError::State {
                 path: parent.path_of(STATE_FILE),
                 source,
@@ -199,7 +199,7 @@ impl<'chain> Chain<'chain> {
                 )
             })?;
             if contents != DiskContents::Unchanged {
-                files.push(member.directory.path_of(&SavedDisk::file_name(id)));
+                files.push(member.directory.layer_path(&SavedDisk::file_name(id)));
                 snapshots.push(member.description.id);
                 found = contents;
             }
@@ -279,7 +279,7 @@ fn read_changed_pages(
     let mut bytes = Vec::new();
     // One additional byte detects a file that is too long.
     let limit = PageSet::file_size(page_count).saturating_add(1);
-    let file = directory.open(CHANGED_PAGES_FILE)?;
+    let file = directory.read(CHANGED_PAGES_FILE)?;
     let read = file.take(limit).read_to_end(&mut bytes);
     read.map_err(cannot_open(&path))?;
     if description.changed_pages_crc32 != Some(Checksum::of(&bytes)) {
