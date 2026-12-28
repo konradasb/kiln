@@ -103,7 +103,8 @@ pub(crate) struct BlockTask {
 enum Phase {
     /// The task accepts new requests and completes those in flight.
     Serving,
-    /// The task only completes requests in flight, because the device is about to stop.
+    /// The task only completes requests in flight, because the device is about to stop. The next
+    /// session repeats those that wait for a commit of the overlay.
     Stopping,
     /// The task only waits for requests in flight, because the driver violated the protocol.
     Broken,
@@ -136,7 +137,11 @@ impl BlockTask {
     ) -> io::Result<Self> {
         let active = session.queues.into_iter().next();
         let active = active.ok_or_else(|| io::Error::other("the session has no queue"))?;
-        let ring = Ring::new(Arc::clone(&storage), active.queue.memory())?;
+        let ring = Ring::new(
+            Arc::clone(&storage),
+            active.queue.memory(),
+            Work::EarlierSync,
+        )?;
         let QueueResources {
             overlaid,
             base_reads,
@@ -199,11 +204,13 @@ impl BlockTask {
             let (disk, limits) = (&self.storage.disk, &self.limits);
             progress = queue.begin_requests(disk, self.is_write_through, limits)?;
         }
-        queue.proceed_with_commit()?;
+        // A stopping task leaves the rest of a commit to the next session.
+        let may_commit = self.phase == Phase::Serving;
+        queue.proceed_with_commit(may_commit)?;
         queue.ring.submit();
         // Data in the page cache is available immediately.
         queue.answer_completed(&self.storage.disk)?;
-        queue.proceed_with_commit()?;
+        queue.proceed_with_commit(may_commit)?;
         let is_paused = matches!(progress, Progress::Paused(_));
         let now = Instant::now();
         let hold = queue.publish(self.phase == Phase::Serving && !is_paused, now)?;
@@ -234,9 +241,13 @@ impl BlockTask {
         queue.ring.begin_turn();
         queue.ring.submit();
         while let Some((work, result)) = queue.ring.take_completed() {
-            if let (Work::Step(step), Some(overlaid)) = (work, &mut queue.overlaid) {
-                // The overlay must record a failed sync.
-                overlaid.end_step(outcome_of(&step, &result));
+            // The overlay must record a failed sync.
+            match (work, &mut queue.overlaid) {
+                (Work::Step(step), Some(overlaid)) => {
+                    overlaid.end_step(outcome_of(&step, &result));
+                }
+                (Work::EarlierSync, _) => queue.end_earlier_sync(&result, &self.storage.disk),
+                _ => {}
             }
         }
         if let Some(fetching) = queue.base_reads.as_mut().and_then(BaseReads::fetching_mut) {
@@ -284,22 +295,32 @@ impl Task for BlockTask {
 
     fn is_idle(&self) -> bool {
         let queue = &self.queue;
+        let is_broken = self.phase == Phase::Broken;
         // After a violation of the protocol, requests that wait for zeros are never completed, and
         // completed requests are not published.
-        let is_settled = self.phase == Phase::Broken
-            || queue.postponed.is_empty() && queue.active.queue.unpublished_count() == 0;
-        let is_overlay_idle = queue.overlaid.as_ref().is_none_or(Overlaid::is_idle);
+        let is_settled =
+            is_broken || queue.postponed.is_empty() && queue.active.queue.unpublished_count() == 0;
+        let overlaid = queue.overlaid.as_ref();
+        let (is_ring_idle, is_overlay_idle) = if is_broken {
+            // Nobody repeats the requests of a broken queue.
+            let is_idle = overlaid.is_none_or(Overlaid::is_idle);
+            (queue.ring.is_idle(), is_idle)
+        } else {
+            let can_withdraw = overlaid.is_none_or(Overlaid::can_withdraw);
+            (queue.ring.can_rest(), can_withdraw)
+        };
         let is_fetching = queue
             .base_reads
             .as_ref()
             .and_then(BaseReads::fetching)
             .is_some_and(|fetching| !fetching.is_idle());
-        queue.ring.is_idle() && is_settled && is_overlay_idle && !is_fetching
+        is_ring_idle && is_settled && is_overlay_idle && !is_fetching
     }
 
     fn finish(self) -> Vec<ActiveQueue> {
-        let queue = self.queue;
-        self.storage.spare_queues.put_back(queue.ring.into_queues());
+        let mut queue = self.queue;
+        queue.withdraw_durable_requests();
+        self.storage.spare_queues.put_back(queue.ring.into_spare());
         if let (Some(file), Some(overlaid)) = (self.storage.disk.overlay(), queue.overlaid) {
             overlaid.put_back(file);
         }

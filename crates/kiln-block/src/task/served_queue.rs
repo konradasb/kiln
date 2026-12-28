@@ -21,6 +21,7 @@ use crate::formatted_reads::Redirected;
 use crate::overlaid::{Next, Overlaid};
 use crate::request::{Advance, Answer, Demand, Located, Request, Status};
 use crate::ring::{Operation, Ring, Submission};
+use crate::system_calls::is_temporary;
 
 /// The maximum number of new requests in one turn, so that other tasks of the worker are not
 /// delayed.
@@ -56,13 +57,16 @@ pub(super) enum Work {
     Request(Request),
     /// A step of an overlay commit.
     Step(Step),
+    /// A sync of the overlay for a commit of an earlier session, which nothing waits for. Its
+    /// result still counts, because Linux reports a write error only once.
+    EarlierSync,
 }
 
 impl Submission for Work {
     fn operation(&self) -> Result<Operation<'_>, QueueError> {
         match self {
             Self::Request(request) => request.operation(),
-            Self::Step(Step::Sync) => Ok(Operation::Flush {
+            Self::Step(Step::Sync) | Self::EarlierSync => Ok(Operation::Flush {
                 file: DiskFile::Overlay,
             }),
             Self::Step(Step::WritePage { position, page }) => Ok(Operation::WritePage {
@@ -71,6 +75,10 @@ impl Submission for Work {
                 page,
             }),
         }
+    }
+
+    fn may_outlive_session(&self) -> bool {
+        matches!(self, Self::Step(Step::Sync) | Self::EarlierSync)
     }
 }
 
@@ -115,6 +123,10 @@ impl ServedQueue {
                 Work::Request(request) => request,
                 Work::Step(step) => {
                     self.end_step(step, &result, disk)?;
+                    continue;
+                }
+                Work::EarlierSync => {
+                    self.end_earlier_sync(&result, disk);
                     continue;
                 }
             };
@@ -267,10 +279,16 @@ impl ServedQueue {
         })
     }
 
-    /// Submits the possible steps of a commit, if a request waits for it.
-    pub(super) fn proceed_with_commit(&mut self) -> Result<(), QueueError> {
+    /// Submits the possible steps of a commit, if a request waits for it. If `may_submit` is false,
+    /// this method only completes the requests of an ended commit.
+    pub(super) fn proceed_with_commit(&mut self, may_submit: bool) -> Result<(), QueueError> {
         while let Some(overlaid) = &mut self.overlaid {
-            match overlaid.next() {
+            let next = if may_submit {
+                overlaid.next()
+            } else {
+                overlaid.next_ended()
+            };
+            match next {
                 Next::Step(step) => self.submit_step(step)?,
                 Next::Answer(requests, status) => self.answer_all(requests, status)?,
                 Next::Nothing => break,
@@ -304,6 +322,32 @@ impl ServedQueue {
         }
         self.record_outcome(outcome_of(&step, result));
         Ok(())
+    }
+
+    /// Records the result of a sync that an earlier session has left in flight.
+    pub(super) fn end_earlier_sync(&mut self, result: &io::Result<u32>, disk: &Disk) {
+        // A temporary error is not one of the storage, and the next commit begins with a sync.
+        let failure = result.as_ref().err().filter(|error| !is_temporary(error));
+        if let Some(error) = failure {
+            log::warn!("cannot write the overlay of disk {}: {error}", disk.id());
+        }
+        if let Some(overlaid) = &mut self.overlaid {
+            overlaid.end_earlier_sync(failure.is_none());
+        }
+    }
+
+    /// Returns the requests that wait for a commit to the queue, so that the next session repeats
+    /// them. The guest does not learn of this. A sync in flight continues.
+    pub(super) fn withdraw_durable_requests(&mut self) {
+        let Some(overlaid) = &mut self.overlaid else {
+            return;
+        };
+        let requests = overlaid.withdraw(self.ring.outliving().is_some());
+        let chains = requests.into_iter().map(Request::into_chain).collect();
+        if let Err(error) = self.active.queue.put_back_all(chains) {
+            // The queue is not at rest, so the device needs a reset.
+            log::warn!("cannot return the open flushes of a disk to its queue: {error}");
+        }
     }
 
     /// Records the outcome of a step of a commit.
@@ -342,12 +386,4 @@ pub(super) fn outcome_of(step: &Step, result: &io::Result<u32>) -> StepOutcome {
     } else {
         StepOutcome::Failed
     }
-}
-
-/// Returns whether a retry of the request may succeed.
-fn is_temporary(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-    )
 }

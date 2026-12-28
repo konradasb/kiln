@@ -115,6 +115,15 @@ pub(crate) struct Completion {
     flags: u32,
 }
 
+impl Completion {
+    /// Returns the number of bytes, or the error.
+    pub(crate) fn outcome(&self) -> io::Result<u32> {
+        // A negative result is an error number.
+        u32::try_from(self.result)
+            .map_err(|_| io::Error::from_raw_os_error(self.result.saturating_neg()))
+    }
+}
+
 /// The queues of a ring. A forked process does not inherit their memory.
 #[derive(Debug)]
 pub(crate) struct KernelQueues {

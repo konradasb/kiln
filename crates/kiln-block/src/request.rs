@@ -426,6 +426,11 @@ impl Request {
         matches!(self.action, Action::Flush)
     }
 
+    /// Returns the chain of a request that another session repeats.
+    pub(crate) fn into_chain(self) -> Chain {
+        self.chain
+    }
+
     /// Returns the response for a completed request.
     pub(crate) fn into_answer(self, status: Status) -> Answer {
         let (operation, data_size) = match self.action {

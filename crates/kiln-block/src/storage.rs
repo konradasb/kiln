@@ -3,6 +3,7 @@
 use std::io;
 use std::os::fd::BorrowedFd;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kiln_overlay::MAX_STEPS;
 use kiln_units::ByteSize;
@@ -13,18 +14,22 @@ use crate::memory_files::{self, Executor, is_in_memory};
 use crate::ring::Operation;
 use crate::ring_supply::RingSupply;
 use crate::spare_queues::SpareQueues;
+use crate::system_calls::is_temporary;
 use crate::{DiskError, IoMethod, QUEUE_SIZE};
 
 /// The maximum size of a write that the worker executes itself. A larger write takes longer than the
 /// switch to a thread of the kernel.
 const MAX_SMALL_WRITE: ByteSize = ByteSize::from_kib(32);
 
+/// The maximum time for a sync that a session has left in flight, if a paused guest waits for it.
+const MAX_SYNC_WAIT: Duration = Duration::from_secs(5);
+
 /// A disk with its rings, which have the same lifetime.
 ///
 /// The disk is locked while its file is open, and a ring keeps the file open. Linux destroys a ring
 /// some time after its close, possibly after the end of the process, and the next user would find
 /// the disk locked. This type therefore releases the lock explicitly, unless requests are in
-/// flight, which need it.
+/// flight, which need it. A sync does not: it changes nothing that another user could read.
 #[derive(Debug)]
 pub(crate) struct Storage {
     /// The disk.
@@ -86,6 +91,30 @@ impl Storage {
         Self::new(disk, self.method, Arc::clone(&self.rings), queue_count)
     }
 
+    /// Waits for the sync that the previous session has left in flight, if there is one. The device
+    /// must be at rest. This is necessary before another disk uses the same overlay, because only
+    /// the rings of this one receive the result.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage takes longer than [`MAX_SYNC_WAIT`].
+    pub(crate) fn finish_earlier_sync(&self) -> Result<(), DiskError> {
+        let Some(overlay) = self.disk.overlay() else {
+            return Ok(());
+        };
+        let started = Instant::now();
+        let deadline = started.checked_add(MAX_SYNC_WAIT).unwrap_or(started);
+        if let Some(result) = self.spare_queues.finish_earlier_sync(deadline) {
+            // A temporary error is not one of the storage, and the next commit begins with a sync.
+            let failure = result.err().filter(|error| !is_temporary(error));
+            overlay.end_earlier_sync(failure.is_none());
+        }
+        if overlay.has_earlier_sync() {
+            return Err(DiskError::Busy);
+        }
+        Ok(())
+    }
+
     /// Returns a file of the disk.
     pub(crate) fn file(&self, file: DiskFile) -> Option<BorrowedFd<'_>> {
         self.disk.served_files().nth(file.index())
@@ -117,7 +146,7 @@ fn is_small_write(operation: &Operation<'_>) -> bool {
 
 impl Drop for Storage {
     fn drop(&mut self) {
-        // The rings return only when no request is in flight.
+        // The rings return only when no request is in flight, except a sync.
         if !self.spare_queues.are_complete() {
             self.disk.keep_from_others();
         } else if let Err(error) = self.disk.release() {

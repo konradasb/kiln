@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kiln_image::{ImageAccess, ImageError, lock};
 use kiln_overlay::{
-    ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, WhenNew,
+    ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, StepOutcome, WhenNew,
 };
 
 use crate::DiskError;
@@ -43,6 +43,13 @@ pub(crate) struct OverlayFile {
     lifetime: Lifetime,
     /// The state of the layer below, if its freeze was not complete when this overlay was created.
     below: Option<Settling>,
+    /// Whether the last session has left a sync through the writable descriptor in flight. Linux
+    /// reports a write error once for each descriptor, so another sync through this descriptor can
+    /// succeed although data was lost.
+    has_earlier_sync: AtomicBool,
+    /// Whether a sync through the read-only descriptor has failed, so that this descriptor does not
+    /// report the error again.
+    has_failed_sync: AtomicBool,
     /// Whether the overlay is frozen, and therefore a layer.
     is_frozen: AtomicBool,
     /// Orders writes and the copy of the overlay for a snapshot.
@@ -121,6 +128,8 @@ impl OverlayFile {
             spare: Mutex::new(Some(overlay)),
             lifetime,
             below,
+            has_earlier_sync: AtomicBool::new(false),
+            has_failed_sync: AtomicBool::new(false),
             is_frozen: AtomicBool::new(false),
             guard: Mutex::new(None),
         }
@@ -262,7 +271,12 @@ impl OverlayFile {
         let overlay = spare.as_ref().ok_or(DiskError::NotShareable)?;
         let begun = overlay.begin_freeze(&self.file.writable);
         begun.map_err(|error| DiskError::Overlay(error.into()))?;
-        let overlay = spare.take().ok_or(DiskError::NotShareable)?;
+        let mut overlay = spare.take().ok_or(DiskError::NotShareable)?;
+        let has_earlier_sync = self.has_earlier_sync();
+        if has_earlier_sync && self.has_failed_sync.load(Ordering::Relaxed) {
+            // Neither descriptor may report the errors of the data so far.
+            record_failed_sync(&mut overlay);
+        }
         // Only the writable descriptor has a lock, and it will be closed.
         for file in [&self.file.writable, &self.file.readable] {
             if let Err(error) = lock(file, ImageAccess::ReadOnly) {
@@ -273,6 +287,7 @@ impl OverlayFile {
         Ok(Settler {
             overlay,
             file: Arc::clone(&self.file.writable),
+            checked: has_earlier_sync.then(|| Arc::clone(&self.file.readable)),
             below: self.below.clone(),
             sender,
         })
@@ -303,9 +318,26 @@ impl OverlayFile {
         overlay.ok_or_else(|| io::Error::other("the previous driver still has requests in flight"))
     }
 
-    /// Returns the state. No request may be in flight.
-    pub(crate) fn put_back(&self, overlay: Overlay) {
-        *self.spare() = Some(overlay);
+    /// Returns the state. No request may be in flight, except a sync if `has_earlier_sync` is true.
+    pub(crate) fn put_back(&self, overlay: Overlay, has_earlier_sync: bool) {
+        let mut spare = self.spare();
+        self.has_earlier_sync
+            .store(has_earlier_sync, Ordering::Relaxed);
+        *spare = Some(overlay);
+    }
+
+    /// Returns whether the last session has left a sync in flight.
+    pub(crate) fn has_earlier_sync(&self) -> bool {
+        self.has_earlier_sync.load(Ordering::Relaxed)
+    }
+
+    /// Records the end of the sync that the last session has left in flight. After a failure, no
+    /// commit succeeds. No driver may use the disk.
+    pub(crate) fn end_earlier_sync(&self, is_done: bool) {
+        if let (false, Some(overlay)) = (is_done, &mut *self.spare()) {
+            record_failed_sync(overlay);
+        }
+        self.has_earlier_sync.store(false, Ordering::Relaxed);
     }
 
     /// Returns the read-only descriptor for users of the layer.
@@ -352,18 +384,38 @@ impl OverlayFile {
 
     /// Makes the data and then the map durable. Stops between the two if `is_wanted` returns false.
     pub(crate) fn write_known(&self, is_wanted: impl Fn() -> bool) -> io::Result<()> {
-        // Not the writable descriptor: see `disk_writer`.
-        self.file.readable.sync_all()?;
+        self.sync_readable()?;
         match &mut *self.spare() {
-            Some(known) if is_wanted() => known.commit(&self.file.writable),
-            _ => Ok(()),
+            Some(known) if is_wanted() => known.commit(&self.file.writable)?,
+            _ => return Ok(()),
         }
+        if self.has_earlier_sync() {
+            // It may have consumed an error of the map.
+            self.sync_readable()?;
+        }
+        Ok(())
+    }
+
+    /// Makes all content of the file durable. This does not use the writable descriptor: see
+    /// `disk_writer`.
+    fn sync_readable(&self) -> io::Result<()> {
+        let synced = self.file.readable.sync_all();
+        synced.inspect_err(|_| self.has_failed_sync.store(true, Ordering::Relaxed))
     }
 }
 
 impl AsFd for OverlayFile {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.file.writable.as_fd()
+    }
+}
+
+/// Records the failure of a sync that was not a step of the current commit. No later commit
+/// succeeds, as after a failed step. No commit may be active.
+pub(crate) fn record_failed_sync(overlay: &mut Overlay) {
+    // The first step of every commit is a sync.
+    if overlay.begin_commit().is_ok() && overlay.next_step().is_some() {
+        overlay.end_step(StepOutcome::Failed);
     }
 }
 
@@ -378,3 +430,6 @@ pub(crate) fn check_kind(path: &Path) -> Result<(), DiskError> {
         _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;

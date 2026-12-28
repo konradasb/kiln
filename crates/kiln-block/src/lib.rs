@@ -317,11 +317,13 @@ impl Block {
     /// # Errors
     ///
     /// Fails without an effect if there is no overlay, if the spec of the disk has fewer layers, if
-    /// the file does not contain exactly these layers, or if a system call fails.
+    /// the file does not contain exactly these layers, if a sync of the overlay takes several
+    /// seconds, or if a system call fails.
     pub fn use_merged_layer(&self, count: usize, merged: File) -> Result<(), DiskError> {
         let current = self.storage();
         let (disk, layers) = current.disk.with_merged_layer(count, merged)?;
         let next = Arc::new(current.successor(disk)?);
+        current.finish_earlier_sync()?;
         // This is the last step that can fail.
         current.disk.hand_overlay_to(&next.disk, layers)?;
         *self.storage.lock().unwrap_or_else(PoisonError::into_inner) = next;

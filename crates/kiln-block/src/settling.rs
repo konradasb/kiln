@@ -110,6 +110,10 @@ pub struct Settler {
     pub(crate) overlay: Overlay,
     /// The file of the overlay.
     pub(crate) file: Arc<File>,
+    /// A second descriptor of the overlay, if a sync through `file` may be in flight. Linux reports
+    /// a write error once for each descriptor, so this sync can consume an error before the settler
+    /// sees it.
+    pub(crate) checked: Option<Arc<File>>,
     /// The state of the layer below, if it may not be durable either.
     pub(crate) below: Option<Settling>,
     /// Reports the end to the waiting VMs.
@@ -120,8 +124,10 @@ impl Settler {
     /// Returns the files that [`Self::run`] needs.
     pub fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let below = self.below.iter().map(AsFd::as_fd);
+        let checked = self.checked.iter().map(|file| file.as_fd());
         [self.file.as_fd(), self.sender.0.as_fd()]
             .into_iter()
+            .chain(checked)
             .chain(below)
     }
 
@@ -134,10 +140,18 @@ impl Settler {
         if let Some(below) = &self.below {
             below.wait(|| true)?;
         }
+        // First the data, so that the map never refers to lost data. Then the map and the header.
+        self.check()?;
         self.overlay.finish_freeze(&self.file)?;
+        self.check()?;
         // The waiting VMs may have ended.
         let _ = self.sender.0.write_all(&[1]);
         Ok(())
+    }
+
+    /// Syncs the overlay through the second descriptor, if there is one.
+    fn check(&self) -> io::Result<()> {
+        self.checked.as_ref().map_or(Ok(()), |file| file.sync_all())
     }
 }
 

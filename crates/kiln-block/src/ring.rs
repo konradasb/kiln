@@ -28,6 +28,7 @@ use crate::disk_ring::DiskFile;
 use crate::kernel_queues::KernelQueues;
 use crate::memory_files::Executor;
 use crate::slow_writes::SlowWrites;
+use crate::spare_queues::SpareRing;
 use crate::storage::Storage;
 use crate::system_calls::{execute, step_of};
 
@@ -113,6 +114,12 @@ impl Clearing {
 pub(crate) trait Submission {
     /// Returns the operation for the kernel.
     fn operation(&self) -> Result<Operation<'_>, QueueError>;
+
+    /// Returns whether the operation may continue after the end of the session. It must use no
+    /// memory, and the next session must process its result.
+    fn may_outlive_session(&self) -> bool {
+        false
+    }
 }
 
 impl Operation<'_> {
@@ -188,13 +195,19 @@ struct Slot<Request> {
 }
 
 impl<Request: Submission> Ring<Request> {
-    /// Returns a ring for the requests to a disk.
+    /// Returns a ring for the requests to a disk. If the previous session has left a sync in
+    /// flight, `earlier_sync` represents it, and [`Self::take_completed`] returns both this value
+    /// and the result.
     ///
     /// # Errors
     ///
     /// Fails if the previous driver of the disk still has requests in flight.
-    pub(crate) fn new(storage: Arc<Storage>, memory: &GuestMemory) -> io::Result<Self> {
-        let queues = storage.spare_queues.take()?;
+    pub(crate) fn new(
+        storage: Arc<Storage>,
+        memory: &GuestMemory,
+        earlier_sync: Request,
+    ) -> io::Result<Self> {
+        let ring = storage.spare_queues.take()?;
         let size = storage.queue_size;
         let slots = (0..size).map(|_| Slot {
             request: None,
@@ -203,13 +216,19 @@ impl<Request: Submission> Ring<Request> {
             is_read: false,
             is_shared: false,
         });
-        let requests = Requests {
+        let mut requests = Requests {
             slots: slots.collect(),
             free: (0..usize::from(size)).collect(),
         };
+        if let Some(index) = ring.earlier_sync
+            && let Some(slot) = requests.slots.get_mut(index)
+        {
+            slot.request = Some(earlier_sync);
+            requests.free.retain(|free| *free != index);
+        }
         Ok(Self {
             storage,
-            queues,
+            queues: ring.queues,
             own: VecDeque::new(),
             shared: VecDeque::new(),
             shared_in_kernel: 0,
@@ -219,11 +238,21 @@ impl<Request: Submission> Ring<Request> {
         })
     }
 
-    /// Returns the queues, or `None` if a request is in flight. The next driver would otherwise
-    /// reuse buffers that the kernel still accesses.
-    pub(crate) fn into_queues(self) -> Option<KernelQueues> {
+    /// Returns the queues for the next session. They are missing unless [`Self::can_rest`] returns
+    /// true. The next driver would otherwise reuse buffers that the kernel still accesses.
+    pub(crate) fn into_spare(mut self) -> SpareRing {
+        let earlier_sync = self.outliving();
+        if let Some(index) = earlier_sync
+            && let Some(slot) = self.requests.slots.get_mut(index)
+        {
+            slot.request = None;
+            self.requests.free.push(index);
+        }
         let is_idle = self.is_idle();
-        self.queues.filter(|_| is_idle)
+        SpareRing {
+            queues: self.queues.filter(|_| is_idle),
+            earlier_sync,
+        }
     }
 
     /// Returns a descriptor that becomes readable when the kernel completes a request, if it
@@ -237,6 +266,24 @@ impl<Request: Submission> Ring<Request> {
     /// Returns whether no request is in flight.
     pub(crate) fn is_idle(&self) -> bool {
         self.requests.free.len() == self.requests.slots.len()
+    }
+
+    /// Returns whether the session can end: no request is in flight, except one that may outlive the
+    /// session.
+    pub(crate) fn can_rest(&self) -> bool {
+        self.is_idle() || self.outliving().is_some()
+    }
+
+    /// Returns the slot of the only request in flight, if it may outlive the session.
+    pub(crate) fn outliving(&self) -> Option<usize> {
+        if self.has_unsubmitted() {
+            return None;
+        }
+        let slots = self.requests.slots.iter().enumerate();
+        let mut in_flight = slots.filter_map(|(index, slot)| Some((index, slot.request.as_ref()?)));
+        let (index, request) = in_flight.next()?;
+        let is_only_one = in_flight.next().is_none();
+        (is_only_one && request.may_outlive_session()).then_some(index)
     }
 
     /// Returns whether requests remain for the next turn: the kernel has not accepted them yet, or
@@ -363,12 +410,7 @@ impl<Request: Submission> Ring<Request> {
             self.shared_in_kernel = self.shared_in_kernel.saturating_sub(1);
             self.share_with_kernel();
         }
-        // A negative result is an error number.
-        let result = u32::try_from(completion.result).map_err(|_| {
-            let number = completion.result.saturating_neg();
-            io::Error::from_raw_os_error(number)
-        });
-        Some((index, result))
+        Some((index, completion.outcome()))
     }
 
     /// Executes a request in the worker, unless it has reached its limit. Returns the slot and the

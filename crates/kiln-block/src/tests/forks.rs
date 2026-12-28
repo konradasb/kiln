@@ -10,7 +10,7 @@ use super::*;
 const FLUSH_AT: u64 = DATA + 0x8_0000;
 
 /// Returns the initial content of the disk with other values in some sectors.
-fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
+pub(super) fn content_with(changes: &[(usize, u8)]) -> Vec<u8> {
     let mut content = content();
     for (sector, value) in changes {
         content[sector * SECTOR..(sector + 1) * SECTOR].fill(*value);
@@ -39,7 +39,7 @@ impl Image {
         self.0.with_extension(name)
     }
 
-    fn create_overlay(&self, name: &str) -> NewOverlay {
+    pub(super) fn create_overlay(&self, name: &str) -> NewOverlay {
         NewOverlay::create(&self.new_overlay(name)).unwrap()
     }
 
@@ -102,7 +102,7 @@ fn freeze(guest: &mut Guest, new: NewOverlay) -> Settler {
 }
 
 /// Returns the settler of a new layer.
-fn settler_of(outcome: FreezeOutcome) -> Settler {
+pub(super) fn settler_of(outcome: FreezeOutcome) -> Settler {
     let FreezeOutcome::Frozen {
         settler: Some(settler),
     } = outcome
@@ -113,7 +113,7 @@ fn settler_of(outcome: FreezeOutcome) -> Settler {
 }
 
 /// Submits a flush without waiting for it.
-fn begin_flush(guest: &mut Guest) {
+pub(super) fn begin_flush(guest: &mut Guest) {
     let header = [FLUSH.to_le_bytes(), [0; 4], [0; 4], [0; 4]].concat();
     guest.write(FLUSH_AT, &header);
     guest.write(FLUSH_AT + 16, &[0xff]);
@@ -121,7 +121,7 @@ fn begin_flush(guest: &mut Guest) {
 }
 
 /// Returns the status of the flush.
-fn flushed(guest: &Guest) -> u8 {
+pub(super) fn flushed(guest: &Guest) -> u8 {
     guest.read(FLUSH_AT + 16, 1)[0]
 }
 

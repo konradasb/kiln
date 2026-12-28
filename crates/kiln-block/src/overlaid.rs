@@ -9,6 +9,10 @@
 //! completed writes of all queues, and completes the waiting flushes of all of them. Flushes that
 //! arrive during a commit share the next.
 //!
+//! A session can end while requests wait for a commit. The next session repeats them, in this
+//! process or in another one. The sync of an unfinished commit continues, and no commit begins
+//! before its result is known.
+//!
 //! During the copy of the overlay for a snapshot, writes to uncopied sectors are held.
 
 use std::io;
@@ -24,7 +28,7 @@ use kiln_virtio::QueueError;
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::copy_guard::{CopyGuard, WriteOrder};
-use crate::overlay_file::{Lifetime, OverlayFile};
+use crate::overlay_file::{Lifetime, OverlayFile, record_failed_sync};
 use crate::request::{Located, Request, Status};
 use crate::settling::{Settlement, Settling};
 
@@ -59,6 +63,9 @@ struct State {
     guard: Option<CopyGuard>,
     /// The queue whose task executes the current commit.
     committer: Option<usize>,
+    /// Whether a sync of an earlier session is in flight, whose error would be missing from the
+    /// next sync.
+    has_earlier_sync: bool,
     /// The requests of each queue that depend on commits.
     queues: Vec<DurableRequests>,
 }
@@ -98,6 +105,13 @@ impl DurableRequests {
             self.ended.push((requests, status));
         }
     }
+
+    /// Returns all requests.
+    fn into_requests(self) -> Vec<Request> {
+        let ended = self.ended.into_iter().flat_map(|(requests, _)| requests);
+        let open = self.committing.into_iter().chain(self.waiting);
+        open.chain(ended).collect()
+    }
 }
 
 impl State {
@@ -105,7 +119,7 @@ impl State {
     /// of queue `index` executes it. Returns whether requests of any queue have ended instead.
     fn begin_commit(&mut self, index: usize) -> bool {
         let is_wanted = self.queues.iter().any(|queue| !queue.waiting.is_empty());
-        if self.committer.is_some() || !is_wanted {
+        if self.committer.is_some() || self.has_earlier_sync || !is_wanted {
             return false;
         }
         let settlement = self.below.as_ref().map(Settling::settlement);
@@ -124,11 +138,25 @@ impl State {
         false
     }
 
+    /// Takes requests of queue `index` whose commit has ended, with its result.
+    fn pop_ended(&mut self, index: usize) -> Option<(Vec<Request>, Status)> {
+        self.queues.get_mut(index)?.ended.pop()
+    }
+
     /// Ends the current commit with this result.
     fn end_commit(&mut self, status: Status) {
         self.committer = None;
         for queue in &mut self.queues {
             queue.end_commit(status);
+        }
+    }
+
+    /// Ends the current commit without a result. The next one completes its requests.
+    fn abandon_commit(&mut self) {
+        self.overlay.abandon_commit();
+        self.committer = None;
+        for queue in &mut self.queues {
+            queue.waiting.append(&mut queue.committing);
         }
     }
 
@@ -178,6 +206,7 @@ impl Overlaid {
             below: file.below().cloned(),
             guard: file.copy_guard(),
             committer: None,
+            has_earlier_sync: file.has_earlier_sync(),
             queues: (0..count).map(|_| DurableRequests::default()).collect(),
         };
         let shared = Arc::new(Shared {
@@ -289,14 +318,32 @@ impl Overlaid {
         if state.begin_commit(self.index) {
             self.shared.wake_others(self.index);
         }
-        let own = state.queues.get_mut(self.index);
-        if let Some((requests, status)) = own.and_then(|own| own.ended.pop()) {
+        if let Some((requests, status)) = state.pop_ended(self.index) {
             return Next::Answer(requests, status);
         }
         if state.committer != Some(self.index) {
             return Next::Nothing;
         }
         state.overlay.next_step().map_or(Next::Nothing, Next::Step)
+    }
+
+    /// Returns the next requests to complete, without a step of a commit.
+    pub(crate) fn next_ended(&mut self) -> Next {
+        let ended = self.shared.state().pop_ended(self.index);
+        ended.map_or(Next::Nothing, |(requests, status)| {
+            Next::Answer(requests, status)
+        })
+    }
+
+    /// Records the end of the sync that an earlier session has left in flight. After a failure, no
+    /// commit succeeds.
+    pub(crate) fn end_earlier_sync(&mut self, is_done: bool) {
+        let mut state = self.shared.state();
+        state.has_earlier_sync = false;
+        if !is_done {
+            record_failed_sync(&mut state.overlay);
+        }
+        self.shared.wake_others(self.index);
     }
 
     /// Records the outcome of a step. After the last step, [`Self::next`] returns the requests that
@@ -321,13 +368,29 @@ impl Overlaid {
             *own = DurableRequests::default();
         }
         if state.committer == Some(self.index) {
-            state.overlay.abandon_commit();
-            state.committer = None;
-            for queue in &mut state.queues {
-                queue.waiting.append(&mut queue.committing);
-            }
+            state.abandon_commit();
             self.shared.wake_others(self.index);
         }
+    }
+
+    /// Returns whether [`Self::withdraw`] can end the use of the overlay by this queue.
+    pub(crate) fn can_withdraw(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// Takes the requests of this queue that wait for a commit, or whose commit has just ended.
+    /// They must be repeated. If the task of this queue executes a commit, the commit ends without a
+    /// result, and its sync can still be in flight.
+    pub(crate) fn withdraw(&mut self, has_sync_in_flight: bool) -> Vec<Request> {
+        let mut state = self.shared.state();
+        // The sync can also be one of an earlier session.
+        state.has_earlier_sync |= has_sync_in_flight;
+        if state.committer == Some(self.index) {
+            state.abandon_commit();
+            self.shared.wake_others(self.index);
+        }
+        let own = state.queues.get_mut(self.index);
+        own.map_or_default(mem::take).into_requests()
     }
 
     /// Returns whether no request of this queue waits, and its task executes no commit.
@@ -343,7 +406,8 @@ impl Overlaid {
     pub(crate) fn put_back(self, file: &OverlayFile) {
         if let Some(shared) = Arc::into_inner(self.shared) {
             let state = shared.state.into_inner();
-            file.put_back(state.unwrap_or_else(PoisonError::into_inner).overlay);
+            let state = state.unwrap_or_else(PoisonError::into_inner);
+            file.put_back(state.overlay, state.has_earlier_sync);
         }
     }
 }

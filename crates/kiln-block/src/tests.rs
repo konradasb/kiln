@@ -21,6 +21,7 @@ mod clearing;
 mod forks;
 mod formatted_images;
 mod memory_files;
+mod open_flushes;
 mod overlays;
 mod passed_files;
 mod resizing;

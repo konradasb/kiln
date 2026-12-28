@@ -19,6 +19,14 @@ use crate::ring::Operation;
 /// of its size (`generic_perform_write` of Linux 6.12).
 const MAX_WRITE: ByteSize = ByteSize::from_kib(64);
 
+/// Returns whether a retry of a request may succeed.
+pub(crate) fn is_temporary(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    )
+}
+
 /// Returns the part of an operation that the worker executes at once: the first part of a large
 /// write, and otherwise the whole operation.
 ///
