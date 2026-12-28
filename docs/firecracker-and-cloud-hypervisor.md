@@ -128,6 +128,7 @@ directory. A client can also open the files outside the jail and
 | `--cpus boot=2,max=8` | `--cpus 2 --set cpu.max=8` |
 | `--memory size=1G,hotplug_method=virtio-mem,hotplug_size=3G` | `--memory 1GiB --set memory.max=4GiB` |
 | `--disk path=root.img,image_type=raw` | `--disk root.img`. The default format is `raw` |
+| `--disk path=root.img,direct=on` | `--disk path=root.img,direct_io=true` ([direct I/O](disks.md#direct-io)) |
 | `--net tap=tap0` | `--net tap0` |
 | `--fs tag=share,socket=…` with `virtiofsd` | [`shares`](shared-directories.md). Kiln serves the directory itself |
 | `--vsock cid=3,socket=vm.vsock` | `--vsock cid=3,socket=vm.vsock` |

@@ -110,7 +110,8 @@ that the host may run out of memory.
 A control group also accounts for the kernel's memory for the VM, such as page tables, and for the
 page cache of its disks. Set `memory.max` to the size of the guest plus 64 MiB. In a test, guests of
 512 MiB and 2 GiB that used all of their memory needed 11 MiB and 13 MiB of kernel memory. The page
-cache came on top, and the kernel reclaims it when the group reaches its limit.
+cache came on top, and the kernel reclaims it when the group reaches its limit. A disk with
+[`direct_io`](disks.md#direct-io) needs no page cache.
 
 **Kernel image.** Store the `vmlinux` as a sparse file. Kiln does not read its holes, so VMs start
 faster and use less CPU time. The kernel in the archive with the example guest is
@@ -151,8 +152,8 @@ restored only 420 VMs/s on the same server ([decision
 0194](decisions/0194-interrupts-without-irqfds.md)).
 
 **CPU.** Each vCPU is a thread, and so is each writable disk whose image or overlay is not on a
-tmpfs. The other devices share one more thread, or `io.workers`. vCPUs can exceed
-the number of processors. To pin VMs to processors, use the cpuset of the control group
+tmpfs, unless the disk has [`direct_io`](disks.md#direct-io). The other devices share one more
+thread, or `io.workers`. vCPUs can exceed the number of processors. To pin VMs to processors, use the cpuset of the control group
 (`AllowedCPUs=` in systemd).
 
 **Networks.** The host runs programs for each new interface, which delays the start of VMs. The deb

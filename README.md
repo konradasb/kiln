@@ -291,6 +291,7 @@ lists the tests behind each of Kiln's features.
 | Disks larger than their image, with a separate size for each VM | ✓ | — | qcow2 with a backing file |
 | Resize a disk while the guest runs | ✓ | via a new path | yes, without a backing file |
 | Discard and write-zeroes for disks | ✓ | discard, as an option with synchronous I/O | yes; discard as an option |
+| [Direct I/O for disks](docs/disks.md#direct-io), without the page cache of the host | ✓ | — | ✓ |
 | [virtio-pmem](docs/pmem.md) | ✓ | ✓ | ✓ |
 | [qcow2 images](docs/disks.md#image-formats), read-only below an overlay | ✓ | — | yes, also writable |
 | [VHD, VHDX and VMDK images](docs/disks.md#image-formats), read-only below an overlay | ✓ | — | fixed VHD and flat VMDK; VHDX, also writable |

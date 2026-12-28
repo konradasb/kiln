@@ -242,11 +242,54 @@ queues = 4
 - **`io.workers`** is independent of it: the maximum number of host threads that serve the queues.
   The default is one thread, which is sufficient for most disks. More threads need free CPUs on the
   host. Without them, the disk becomes slower. A writable disk has threads of its own, unless its
-  image or overlay is on a tmpfs. All other devices share threads.
+  image or overlay is on a tmpfs, or the disk has [`direct_io`](#direct-io). All other devices share
+  threads.
 - **The queues share one disk.** Its rate limits apply to all queues together. A flush in one queue
   also covers the completed writes of the others.
 
 The number of queues cannot change in a snapshot, but `io.workers` can.
+
+## Direct I/O
+
+By default, Linux keeps the data of disks in the page cache of the host. Repeated reads are then
+fast, but on a host with many VMs, the cache uses all free memory, and a write can wait until Linux
+has written the modified pages of other VMs. A disk with `direct_io` bypasses the page cache:
+
+```toml
+[[disks]]
+path = "rootfs.ext4"
+overlay = "web.overlay"
+direct_io = true
+```
+
+This applies to all files of the disk: the image with its `referenced_files`, the overlay and the
+layers. The guest needs no change, and still has its own page cache.
+
+- **When to use it.** Use the option if predictable memory use and latency matter more than fast
+  repeated reads. Keep the default for an image that many VMs share: they read it from one copy in
+  the page cache.
+- **The file system must support direct I/O,** such as ext4, XFS and block devices. A tmpfs does
+  not, because its files are in the page cache. The start fails otherwise
+  ([KILN-E0401](errors.md#kiln-e0401)). Some file systems accept the option, but still use the page
+  cache for a part of the requests, for example btrfs for writes to files with checksums.
+- **The size of an image that the guest writes to** must be a multiple of the block size of the
+  storage, 512 or 4096 bytes ([KILN-E0414](errors.md#kiln-e0414)). This also applies to a
+  [resize](#resize). For a disk that is added to a running VM, the block size is always 4096 bytes.
+- **Any request of the guest works.** Requests that are not aligned to the blocks of the storage
+  pass through a buffer, with at most 1 MiB for each queue. A write of a part of a block needs an
+  additional read. Linux guests rarely send such requests to a file system with blocks of 4 KiB.
+- **Flushes remain necessary.** Direct I/O does not empty the volatile cache of a drive.
+- **Not available** with a [disk server](#disk-servers), whose files are in the page cache.
+- **A snapshot** contains the option. Its files are layers of the restored disk, so they must not be
+  on a tmpfs either. To restore it with another setting, use `--disk disk0=direct_io=false`.
+- **Forks and added disks.** The new files must be open with `O_DIRECT`, which `kiln` and the SDKs
+  do. A client of the API has to do it itself. Kiln then assumes blocks of 4096 bytes, so smaller
+  writes need an additional read on every drive.
+
+`kiln disk merge`, `kiln disk convert` and the creation of a snapshot write their output through the
+page cache.
+
+[Decision 0238](decisions/0238-direct-io-for-disks.md) contains the reasons for this design.
 
 ## Rate limits
 
@@ -304,6 +347,7 @@ cause `host`. Invalid requests of the guest have the cause `guest`, and no line 
 | Crate | Content |
 |---|---|
 | [`kiln-block`](../crates/kiln-block/README.md) | the virtio-blk device |
+| [`kiln-direct-io`](../crates/kiln-direct-io/README.md) | direct I/O: alignment and buffers |
 | [`kiln-overlay`](../crates/kiln-overlay/README.md) | the format of overlays |
 | [`kiln-image-formats`](../crates/kiln-image-formats/README.md) | images in formats other than raw |
 | [`kiln-served-image`](../crates/kiln-served-image/README.md) | images of a disk server |
@@ -322,6 +366,7 @@ Decision records:
 - [0127](decisions/0127-several-queues-for-disks.md): Several queues for disks
 - [0128](decisions/0128-disk-io-without-io_uring.md): Disk I/O without io_uring
 - [0129](decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md): Default io_uring setup, and the page cache for disks
+- [0238](decisions/0238-direct-io-for-disks.md): Direct I/O for disks
 - [0130](decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md): Small disk writes in a worker of the disk
 - [0158](decisions/0158-disk-server-protocol.md): Disk server protocol with a shared cache file
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server

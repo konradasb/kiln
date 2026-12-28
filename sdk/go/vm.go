@@ -214,6 +214,7 @@ const (
 	FeatureDiskResize              Feature = "disk.resize"
 	FeatureDiskDiscard             Feature = "disk.discard"
 	FeatureDiskQueues              Feature = "disk.queues"
+	FeatureDiskDirectIO            Feature = "disk.direct-io"
 	FeatureDiskServer              Feature = "disk.server"
 	FeatureTapNetwork              Feature = "network.tap"
 	FeatureAutomaticNetwork        Feature = "network.automatic"

@@ -77,6 +77,10 @@ the release page on GitHub shows this text.
 - A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
   request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
   disk](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-disk).
+- A disk with `direct_io = true` bypasses the page cache of the host, for predictable memory use and
+  latency on hosts with many VMs. The option applies to the image, the overlay and the layers, and
+  accepts requests of the guest with any alignment. See [direct
+  I/O](https://github.com/konradasb/kiln/blob/main/docs/disks.md#direct-io).
 - With `vhost = true`, the host kernel also serves the network card of a forked VM. `kiln fork` and
   the SDKs open `/dev/vhost-net` for each child. If they cannot, Kiln serves the card itself, as
   before. A child that the kernel serves has no `kiln_network` metrics, and needs two files for each

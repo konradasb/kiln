@@ -144,6 +144,7 @@ open files with its request, as for a [snapshot](snapshots.md#api). The
   the connection is closed, and the child's standard error says why.
 - **The `disks` outside `children`** are the new overlays of the parent. The parent does not use
   them if its guest has written nothing since the last fork.
+  For a disk with [`direct_io`](disks.md#direct-io), open both files with `O_DIRECT`.
 - **`other_queues`** of a network contains the files of the other queues of the tap device, if the
   card of the parent has several [`queues`](networks.md#queues): `[{ "fd": 8 }]`.
 - **`vhost`** of a network contains an open file of `/dev/vhost-net` for each queue pair, if the

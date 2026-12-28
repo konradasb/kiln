@@ -180,4 +180,5 @@ cargo xtask prove
 - [0066](../../docs/decisions/0066-disks-in-snapshots.md): layers in snapshots
 - [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md): the disk copy during guest
   execution
+- [0238](../../docs/decisions/0238-direct-io-for-disks.md): files without the page cache of the host
 - [0120](../../docs/decisions/0120-disks-larger-than-their-image.md): disks larger than their image

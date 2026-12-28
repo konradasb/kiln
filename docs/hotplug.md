@@ -68,6 +68,8 @@ kiln device add web --disk path=/dev/vg0/data,queues=2
   `--disk path=/run/disks.sock,read_only=true,server.image=debian-13`. The command connects to the
   server, and waits for its answer for up to `timeout_ms`. The process of the VM needs access to the
   socket too, for a new connection after a restart of the server.
+- **With [`direct_io`](disks.md#direct-io)**, the size of an image that the guest writes to must be a
+  multiple of 4096 bytes. A client of the API must open all files of the disk with `O_DIRECT`.
 - **`layers` are not supported,** so a disk of a forked child cannot be added to another VM.
 - **`referenced_files` are not supported.** An [image in another format](disks.md#image-formats)
   must be a single file. `kiln disk convert` converts any other image to a raw one.

@@ -19,7 +19,8 @@ cache of the host.
   balloon or loaded lazily after a restore, and a VM would occupy its full size on the host. The
   registration saves the lookup of pages only for direct I/O.
 - *Direct I/O by default.* It is not faster on the lab host, and repeated reads do not benefit from
-  the memory of the host. As an option, it keeps the data of a disk out of the page cache.
+  the memory of the host. As an option, it keeps the data of a disk out of the page cache
+  ([0238](0238-direct-io-for-disks.md)).
 
 **Evidence.** 4 KiB random I/O of `fio` with direct I/O in a guest with one vCPU, on the lab host
 (Intel Pentium J5040, Linux 6.12, 3 CPUs for the VM), with an image of 512 MiB on ext4. The values

@@ -61,6 +61,7 @@ overlay = "web.overlay"            # gets all writes, and rootfs.ext4 stays as i
 # temporary_overlay = "/var/tmp"   # or an unnamed file there, which is deleted with the VM
 layers = ["warm.overlay"]          # overlays between the two, frozen by earlier forks
 # layer_server = { socket = "/run/disks.sock" }   # for "/run/disks.sock/warm" in layers: disks.md
+direct_io = false                  # whether to bypass the page cache of the host: disks.md
 queues = 1                         # for requests of several vCPUs at once: disks.md
 format = "raw"                     # always explicit in what Kiln prints
 rate_limit = { bandwidth = "100MiB", operations = 5000 }   # per second
@@ -465,6 +466,9 @@ names each file by a number:
 - **`/dev/fd/N/NAME` is a file in the open directory N.** Only the `layers` of a disk can be such
   files. Links cannot lead out of the directory.
 - **A layer** must be a regular file that is open for reading only.
+- **The files of a disk with [`direct_io`](disks.md#direct-io)** are opened again through `/proc`
+  too. The flags of the client's own descriptors never change. If the user of the VM process cannot
+  open an image or a layer, the client must open it with `O_DIRECT`.
 - **An overlay or the directory of a `temporary_overlay`** is opened again through `/proc`. The user
   of the VM process therefore needs read and write access to the file or directory itself, but not
   to its path. All other files need no permissions.
@@ -536,6 +540,7 @@ there. `memory_protocol` lists the supported versions of the
 | `disk.resize` | Resizing disks while the VM runs | |
 | `disk.discard` | The guest can [discard sectors](disks.md#discard) of a disk, which frees storage of the host | |
 | `disk.queues` | [Several queues](disks.md#queues) for a disk (`queues`) | |
+| `disk.direct-io` | Disks that [bypass the page cache of the host](disks.md#direct-io) (`direct_io`) | a file system with direct I/O |
 | `disk.server` | Disk images that a [disk server](disks.md#disk-servers) fetches on demand (`server`) | |
 | `network.tap` | A network card on an existing tap device | `/dev/net/tun` |
 | `network.automatic` | A network created by Kiln (`--net`) | `/dev/net/tun`, `CAP_NET_ADMIN` and `CAP_SYS_ADMIN` |

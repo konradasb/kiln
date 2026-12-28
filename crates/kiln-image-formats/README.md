@@ -211,3 +211,4 @@ cargo test -p kiln-image-formats
 
 - [0196](../../docs/decisions/0196-foreign-image-formats.md): images only as a base, the rule for
   referenced files, and rejected alternatives
+- [0238](../../docs/decisions/0238-direct-io-for-disks.md): reads without the page cache of the host

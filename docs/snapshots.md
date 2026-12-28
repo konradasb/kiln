@@ -184,6 +184,10 @@ $ kiln snapshot restore --disk disk0=overlay=web2.overlay /snapshots/web
 $ kiln snapshot restore --disk disk0=temporary_overlay=/var/tmp /snapshots/web
 ```
 
+A disk with [`direct_io`](disks.md#direct-io) also reads the files of the snapshot without the page
+cache, so they must not be on a tmpfs. `--disk disk0=direct_io=false` disables the option for the
+restored VM.
+
 ### Disks from a server
 
 The files of the disks can stay in object storage. A [disk server](disks.md#disk-servers) then

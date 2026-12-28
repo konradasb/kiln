@@ -47,6 +47,8 @@ features! {
     DiskDiscard = "disk.discard",
     /// Disks with several queues.
     DiskQueues = "disk.queues",
+    /// Disks that bypass the page cache of the host.
+    DiskDirectIo = "disk.direct-io",
     /// Disk images that a disk server fetches on demand.
     DiskServer = "disk.server",
     /// Network cards on an existing tap device.

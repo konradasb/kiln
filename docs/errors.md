@@ -389,6 +389,11 @@ Check the path and the file's owner. A relative path in a spec file is relative 
 one in a flag is relative to the current directory. If the guest does not need to write to the disk,
 use `read_only=true`.
 
+A disk with [`direct_io`](disks.md#direct-io) requires a file system with direct I/O. A tmpfs, such
+as `/dev/shm` and often `/tmp`, does not support it. Move the file, or set `direct_io` to `false`. If
+the message says that a passed file is open without `O_DIRECT`, the client has to open it with this
+flag.
+
 ## KILN-E0402
 
 **A disk is neither a file nor a block device**
@@ -604,6 +609,14 @@ Then shrink the file or block device, and ask Kiln for the new size.
 A disk with an `overlay` or a `temporary_overlay` can be larger than its image, but not smaller, and
 it can never shrink. The message gives the maximum size if the overlay does not have space for a
 larger disk. Fork the VM to give it a new overlay, which has space for at least 1 TiB.
+
+With [`direct_io`](disks.md#direct-io), the size of an image that the guest writes to must be a
+multiple of the block size of the storage. Extend the image, which does not change the file system in
+it:
+
+```
+truncate --size %4096 disk.img
+```
 
 ## KILN-E0415
 
