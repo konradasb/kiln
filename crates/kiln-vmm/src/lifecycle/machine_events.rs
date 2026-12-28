@@ -9,7 +9,7 @@ use kiln_spec::OnReboot;
 use kiln_trace::{TraceContext, enter};
 
 use super::{Phase, StopReason, Vm};
-use crate::{MachineError, MachineEvent, MachineEvents};
+use crate::{MachineError, MachineEvent, MachineEvents, PausedMachine};
 
 impl Vm {
     /// Processes all pending machine events.
@@ -36,6 +36,9 @@ impl Vm {
     /// Processes one event.
     pub(super) fn take_event(&mut self, event: MachineEvent) {
         let _entered = enter(self.trace_of(&event));
+        let Some(event) = self.defer_ending(event) else {
+            return;
+        };
         match event {
             MachineEvent::GuestPanicked => self.react_to_panic(),
             MachineEvent::VcpuTrapped { vcpu_index, trap } => self.note_trap(vcpu_index, trap),
@@ -53,23 +56,6 @@ impl Vm {
             MachineEvent::DeviceEjected => {}
             MachineEvent::VcpuReleased => self.update_vcpus(),
             MachineEvent::MemoryResized { plugged } => self.end_resize(plugged),
-            MachineEvent::Reset | MachineEvent::PowerOff | MachineEvent::VcpuShutDown { .. }
-                if self.is_copying_disks() =>
-            {
-                self.postpone(event);
-            }
-            // The debugger first receives the panic.
-            MachineEvent::Reset | MachineEvent::PowerOff | MachineEvent::VcpuShutDown { .. }
-                if self.has_due_panic() && self.has_debugger() =>
-            {
-                self.note_ending(event);
-            }
-            // The dump must contain the memory before the reset.
-            MachineEvent::Reset | MachineEvent::PowerOff | MachineEvent::VcpuShutDown { .. }
-                if self.has_due_panic() =>
-            {
-                self.dump_after_panic(Some(Box::new(event)));
-            }
             MachineEvent::Reset if self.spec.lifecycle.on_reboot == OnReboot::Restart => {
                 self.reboot();
             }
@@ -105,6 +91,30 @@ impl Vm {
                 self.end(StopReason::Failed, Some(error));
             }
         }
+    }
+
+    /// Defers the reaction to an event with which the guest stops its machine, if a snapshot, the
+    /// debugger or a crash dump precedes it. Returns the event if nothing does.
+    fn defer_ending(&mut self, event: MachineEvent) -> Option<MachineEvent> {
+        let is_ending = matches!(
+            event,
+            MachineEvent::Reset | MachineEvent::PowerOff | MachineEvent::VcpuShutDown { .. }
+        );
+        if !is_ending {
+            return Some(event);
+        }
+        if self.is_copying_disks() {
+            self.postpone(event);
+        } else if self.has_due_panic() && self.has_debugger() {
+            // The debugger first receives the panic.
+            self.note_ending(event);
+        } else if self.has_due_panic() {
+            // The dump must contain the memory before the reset.
+            self.dump_after_panic(Some(Box::new(event)));
+        } else {
+            return Some(event);
+        }
+        None
     }
 
     /// Returns the trace to which the reaction to an event belongs: that of the request for the
@@ -149,50 +159,54 @@ impl Vm {
                 return;
             }
         };
-        let result = result.and_then(|(machine, was_running)| {
-            // A guest may request a reboot in several ways, or many times. All requests count as
-            // one reboot.
-            let mut is_wanted = true;
-            let mut failure = None;
-            while let Some(event) = machine.events().take() {
-                match event {
-                    MachineEvent::EndKey => is_wanted = false,
-                    MachineEvent::MemoryRestored => self.is_memory_restored = true,
-                    // This event occurs only once.
-                    MachineEvent::DiskNotServed { .. } => failure = Some(event),
-                    _ => {}
-                }
-            }
-            if !is_wanted {
-                self.phase = Phase::Paused(Box::new(machine));
-                self.end(StopReason::Killed, None);
-                return Ok(());
-            }
-            if let Some(event) = failure {
-                self.phase = Phase::Paused(Box::new(machine));
-                self.take_event(event);
-                return Ok(());
-            }
-            // The guest boots with empty memory, so the missing memory of the snapshot is no longer
-            // necessary.
-            let was_restoring = matches!(machine.memory().state(), MemoryState::Restoring { .. });
-            let mut machine = machine.restart()?;
-            if self.has_debugger() {
-                machine.prepare_for_debugger()?;
-                self.note_stop(DebuggerStop::Reboot);
-            }
-            self.is_memory_restored |= was_restoring;
-            self.phase = if was_running && !self.has_debugger() {
-                Phase::Running(Box::new(machine.resume()?))
-            } else {
-                Phase::Paused(Box::new(machine))
-            };
-            self.reboot_count = self.reboot_count.saturating_add(1);
-            self.adopt_devices();
-            Ok(())
-        });
+        let result = result.and_then(|(machine, was_running)| self.restart(machine, was_running));
         if let Err(error) = result {
             self.end(StopReason::Failed, Some(error));
         }
+    }
+
+    /// Boots the guest of a paused machine again. The VM ends instead if another pending event
+    /// requires it.
+    fn restart(&mut self, machine: PausedMachine, was_running: bool) -> Result<(), MachineError> {
+        // A guest may request a reboot in several ways, or many times. All requests count as
+        // one reboot.
+        let mut is_wanted = true;
+        let mut failure = None;
+        while let Some(event) = machine.events().take() {
+            match event {
+                MachineEvent::EndKey => is_wanted = false,
+                MachineEvent::MemoryRestored => self.is_memory_restored = true,
+                // This event occurs only once.
+                MachineEvent::DiskNotServed { .. } => failure = Some(event),
+                _ => {}
+            }
+        }
+        if !is_wanted {
+            self.phase = Phase::Paused(Box::new(machine));
+            self.end(StopReason::Killed, None);
+            return Ok(());
+        }
+        if let Some(event) = failure {
+            self.phase = Phase::Paused(Box::new(machine));
+            self.take_event(event);
+            return Ok(());
+        }
+        // The guest boots with empty memory, so the missing memory of the snapshot is no longer
+        // necessary.
+        let was_restoring = matches!(machine.memory().state(), MemoryState::Restoring { .. });
+        let mut machine = machine.restart()?;
+        if self.has_debugger() {
+            machine.prepare_for_debugger()?;
+            self.note_stop(DebuggerStop::Reboot);
+        }
+        self.is_memory_restored |= was_restoring;
+        self.phase = if was_running && !self.has_debugger() {
+            Phase::Running(Box::new(machine.resume()?))
+        } else {
+            Phase::Paused(Box::new(machine))
+        };
+        self.reboot_count = self.reboot_count.saturating_add(1);
+        self.adopt_devices();
+        Ok(())
     }
 }
