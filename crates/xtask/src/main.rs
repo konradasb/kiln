@@ -54,7 +54,12 @@ enum Task {
     /// Check whether the tools for development are installed, and print how to install them.
     Doctor,
     /// Run all checks of CI: format, lints, tests, documentation and dependencies.
-    Check,
+    Check {
+        /// Names of checks, after `--`. A part of a name selects all checks that contain it, and an
+        /// unknown name prints the list. Without a name, all checks run.
+        #[arg(last = true)]
+        names: Vec<String>,
+    },
     /// Build a static release binary, or all tests.
     Build {
         /// Target architecture.
@@ -200,7 +205,7 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
     }
     match task {
         Task::Doctor => tools::report()?,
-        Task::Check => check::run()?,
+        Task::Check { names } => check::run(&names)?,
         Task::Build {
             architecture,
             tests: true,

@@ -3,6 +3,7 @@
 //! Without this list, a missing program appears as a command that does not start, one program at a
 //! time, and often after minutes of work.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::process::{Command, Stdio};
 
@@ -58,6 +59,13 @@ enum Finding {
 /// Docker is necessary for all checks only where the Go tests for Linux need a container.
 const DOCKER_PURPOSE: Purpose = if cfg!(target_os = "linux") {
     Purpose::Other("the test guest and releases")
+} else {
+    Purpose::Check
+};
+
+/// On a Mac, these tools also compile the C code of the fuzz targets for Linux.
+const ZIG_PURPOSE: Purpose = if cfg!(target_os = "linux") {
+    Purpose::Other("releases")
 } else {
     Purpose::Check
 };
@@ -133,7 +141,7 @@ const TOOLS: &[Tool] = &[
         variable: None,
         version_command: &["cargo-zigbuild", "--version"],
         minimum: None,
-        purpose: Purpose::Other("releases, and fuzzing on a Mac"),
+        purpose: ZIG_PURPOSE,
         on_macos: "brew install cargo-zigbuild",
         on_linux: "cargo install --locked cargo-zigbuild",
     },
@@ -142,7 +150,7 @@ const TOOLS: &[Tool] = &[
         variable: None,
         version_command: &["zig", "version"],
         minimum: None,
-        purpose: Purpose::Other("releases, and fuzzing on a Mac"),
+        purpose: ZIG_PURPOSE,
         on_macos: "brew install zig",
         on_linux: "https://ziglang.org/download/",
     },
@@ -157,9 +165,15 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
-/// Fails if a tool for `cargo xtask check` is missing or too old.
-pub(crate) fn require_for_check() -> Result<(), MissingTools> {
+/// Returns the names of the tools for `cargo xtask check`.
+pub(crate) fn required_for_all_checks() -> BTreeSet<&'static str> {
     let required = TOOLS.iter().filter(|tool| tool.purpose == Purpose::Check);
+    required.map(|tool| tool.name).collect()
+}
+
+/// Fails if one of the tools with these names is missing or too old.
+pub(crate) fn require(names: &BTreeSet<&str>) -> Result<(), MissingTools> {
+    let required = TOOLS.iter().filter(|tool| names.contains(tool.name));
     let missing: Vec<_> = required
         .filter(|tool| !matches!(tool.find(), Finding::Suitable(_)))
         .map(|tool| tool.name)
@@ -177,7 +191,7 @@ pub(crate) fn report() -> Result<(), MissingTools> {
     for tool in TOOLS {
         println!("{}", tool.line(&tool.find()));
     }
-    require_for_check()
+    require(&required_for_all_checks())
 }
 
 impl Tool {

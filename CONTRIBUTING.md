@@ -38,6 +38,7 @@ cargo xtask doctor
 | Go | [`sdk/go`](sdk/go) |
 | [uv](https://docs.astral.sh/uv/) | [`sdk/python`](sdk/python) and the lint of the workflows |
 | Node.js 22.13 | [`sdk/typescript`](sdk/typescript), and the website in [`site`](site) |
+| cargo-zigbuild and zig | compile the fuzz targets on macOS, and the files of a release |
 | Docker | builds the guest; on macOS, also runs the Go tests for Linux |
 
 If `llvm-ar` is missing on Linux, GNU `ar` works too:
@@ -51,6 +52,7 @@ export AR_x86_64_unknown_linux_musl=ar AR_aarch64_unknown_linux_musl=ar
 ```bash
 cargo fmt
 cargo xtask check
+cargo xtask check -- go    # only the checks with `go` in their name
 ```
 
 `cargo xtask check` runs every check of the *Check* workflow except fuzzing: formats, lints for both

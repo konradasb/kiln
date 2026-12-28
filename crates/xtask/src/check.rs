@@ -3,9 +3,14 @@
 //! Each check that compiles code has its own target directory. With a common directory, the checks
 //! would wait for the build lock of Cargo.
 
+mod report;
+mod selection;
+
+use std::collections::BTreeSet;
+use std::panic::resume_unwind;
 use std::process::{Command, Output};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use thiserror::Error;
 
@@ -13,6 +18,8 @@ use crate::architecture::Architecture;
 use crate::node_package::{self, ToolsError};
 use crate::process::{self, ProcessError};
 use crate::tools::{self, MissingTools};
+use report::Report;
+use selection::{all_names, select};
 
 /// The error of the checks.
 #[derive(Debug, Error)]
@@ -22,6 +29,12 @@ pub(crate) enum CheckError {
     Failed {
         /// The names of the checks.
         names: Vec<&'static str>,
+    },
+    /// No check has this name.
+    #[error("no check has `{name}` in its name. The checks are:\n  {}", all_names().join("\n  "))]
+    Unknown {
+        /// The name from the command line.
+        name: String,
     },
     /// A program for the checks is not installed.
     #[error(transparent)]
@@ -363,41 +376,31 @@ const CHECKS: &[Check] = &[
     },
 ];
 
-/// Runs all checks, and prints a report with the output of the failed checks.
-pub(crate) fn run() -> Result<(), CheckError> {
+/// Runs the checks with these names, or all checks if there are none. Prints a report, which ends
+/// with the output of the failed checks.
+pub(crate) fn run(names: &[String]) -> Result<(), CheckError> {
     debug_assert_eq!(TARGET, Architecture::X86_64.target());
-    tools::require_for_check()?;
-    let reports: Vec<_> = thread::scope(|scope| {
-        let running: Vec<_> = CHECKS
-            .iter()
-            .map(|check| (check, scope.spawn(|| run_one(check))))
+    let checks = select(names)?;
+    let required: BTreeSet<_> = checks
+        .iter()
+        .flat_map(|check| check.required_tools())
+        .copied()
+        .collect();
+    tools::require(&required)?;
+    let reports: Vec<Result<Report, CheckError>> = thread::scope(|scope| {
+        let running: Vec<_> = checks
+            .into_iter()
+            .map(|check| scope.spawn(|| run_one(check)))
             .collect();
         running
             .into_iter()
-            .map(|(check, thread)| (check, thread.join()))
+            .map(|thread| thread.join().unwrap_or_else(|panic| resume_unwind(panic)))
             .collect()
     });
-
-    let mut names = Vec::new();
-    for (check, report) in reports {
-        let Ok(report) = report else {
-            names.push(check.name);
-            continue;
-        };
-        let (output, elapsed) = report?;
-        let has_passed = check.tool.has_passed(&output);
-        let verdict = if has_passed { "ok" } else { "FAILED" };
-        println!(
-            "{:<25} {verdict} ({:.1} s)",
-            check.name,
-            elapsed.as_secs_f64()
-        );
-        if !has_passed {
-            print!("{}", String::from_utf8_lossy(&output.stdout));
-            eprint!("{}", String::from_utf8_lossy(&output.stderr));
-            names.push(check.name);
-        }
-    }
+    let reports: Vec<_> = reports.into_iter().collect::<Result<_, _>>()?;
+    print!("{}", report::text(&reports));
+    let failed = reports.iter().filter(|report| !report.has_passed);
+    let names: Vec<_> = failed.map(|report| report.name).collect();
     if names.is_empty() {
         Ok(())
     } else {
@@ -405,8 +408,8 @@ pub(crate) fn run() -> Result<(), CheckError> {
     }
 }
 
-/// Runs a check, and returns its output and duration.
-fn run_one(check: &Check) -> Result<(Output, Duration), CheckError> {
+/// Runs a check.
+fn run_one(check: &Check) -> Result<Report, CheckError> {
     let started = Instant::now();
     match check.tool {
         Tool::Npm | Tool::NpmExample => node_package::install_tools()?,
@@ -422,7 +425,12 @@ fn run_one(check: &Check) -> Result<(Output, Duration), CheckError> {
         command: process::command_line(&command),
         source,
     })?;
-    Ok((output, started.elapsed()))
+    Ok(Report {
+        name: check.name,
+        has_passed: check.tool.has_passed(&output),
+        output,
+        elapsed: started.elapsed(),
+    })
 }
 
 /// Returns the command that runs Cargo, or a program with the same interface, with these flags for the
@@ -437,6 +445,11 @@ fn cargo(program: &str, directory: &str, flags: &str) -> Command {
         // cargo-deny clones a public database over HTTPS. The Git configuration of the user may
         // replace HTTPS with SSH, which requires credentials.
         .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    // Most crates are empty on other systems, so Cargo warns about each of their dependencies. The
+    // flags turn the warnings of the compiler into errors, which this setting does not hide.
+    if !cfg!(target_os = "linux") {
+        command.env("CARGO_BUILD_WARNINGS", "allow");
+    }
     command
 }
 
@@ -468,6 +481,27 @@ fn npm(directory: &str) -> Command {
     let mut command = Command::new("npm");
     command.args(["--prefix", directory]);
     command
+}
+
+impl Check {
+    /// Returns the names of the external programs that the check needs, as in the report of
+    /// `cargo xtask doctor`.
+    fn required_tools(&self) -> &'static [&'static str] {
+        match self.tool {
+            Tool::Cargo { .. } if self.arguments.starts_with(&["fmt"]) => &[],
+            // These models use no crate with C code.
+            Tool::CargoLoom => &[],
+            Tool::Cargo { .. } if self.arguments.starts_with(&["deny"]) => &["cargo-deny"],
+            Tool::Cargo { .. } => &["clang", "llvm-ar"],
+            Tool::CargoFuzzing if cfg!(target_os = "linux") => &["clang"],
+            Tool::CargoFuzzing => &["cargo-zigbuild", "zig"],
+            Tool::Go { .. } | Tool::Gofmt => &["Go"],
+            #[cfg(not(target_os = "linux"))]
+            Tool::GoTestInContainer => &["Go", "Docker"],
+            Tool::Uv | Tool::UvExample => &["uv"],
+            Tool::Npm | Tool::NpmExample | Tool::NpmReference | Tool::NpmSite => &["Node.js"],
+        }
+    }
 }
 
 impl Tool {
@@ -513,5 +547,17 @@ impl Tool {
     fn has_passed(self, output: &Output) -> bool {
         let is_silent = output.stdout.is_empty();
         output.status.success() && (is_silent || !matches!(self, Self::Gofmt))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_checks_need_the_tools_that_doctor_requires() {
+        let needed = CHECKS.iter().flat_map(Check::required_tools).copied();
+        let needed: BTreeSet<_> = needed.collect();
+        assert_eq!(needed, tools::required_for_all_checks());
     }
 }

@@ -12,7 +12,7 @@ releases of Firecracker and Cloud Hypervisor. The SDKs for Go, Python and TypeSc
 tools.
 
 `xtask` provides one command for each of these tasks, with the same behaviour on macOS, on Linux and
-in CI. All 30 checks run in parallel (29 on Linux), and take 1 to 5 minutes.
+in CI. All 31 checks run in parallel (30 on Linux), and take 1 to 5 minutes.
 
 The name follows a convention of the Rust community: `cargo xtask` is an alias for running this
 program, so developers need no additional tool.
@@ -24,7 +24,7 @@ program, so developers need no additional tool.
 | `cargo xtask doctor` | the tools for development: versions, and how to install the missing ones |
 | `cargo xtask sdk-reference` | the reference of the SDKs, and the code of their guide, in `docs/sdk` |
 | `cargo xtask command-reference` | the reference of all commands, `docs/commands.md` |
-| `cargo xtask check` | all checks of CI: format, lints, tests, documentation, dependencies and SDKs |
+| `cargo xtask check` | all checks of CI: format, lints, tests, documentation, dependencies and SDKs; with `-- NAME`, some of them |
 | `cargo xtask build` | static release binary of `kiln`; with `--tests`, all tests as binaries for another machine |
 | `cargo xtask guest` | guest kernel and root file system, built in containers |
 | `cargo xtask release` | all files of a release |
@@ -119,8 +119,12 @@ The guard waits for the end of the pipe, which the kernel closes even after Ctrl
 host also powers off after 4 hours, in case the development machine fails.
 
 **Checks.** `cargo xtask check` starts all checks at the same time. Each check that compiles code
-has its own target directory, because Cargo locks this directory during a build. The report contains
-the output of failed checks only.
+has its own target directory, because Cargo locks this directory during a build. The report ends
+with the output of the failed checks, and omits that of the others.
+
+`cargo xtask check -- go python` runs only the checks with these words in their name, and requires
+only their tools. The complete name of a check selects this check alone: `tests` are the Rust tests.
+An unknown name prints the list.
 
 **External programs.** The benchmarks and the SDK tests use programs from the internet. Their
 versions and SHA-256 checksums are part of the source code. A file with a different checksum is
@@ -196,7 +200,7 @@ publication, another commit points to the new release:
 | File | Contents |
 |---|---|
 | `main.rs` | the command line |
-| `check.rs` | the list of checks |
+| `check.rs`, `check/` | the list of checks, their selection and their report |
 | `build.rs`, `architecture.rs`, `process.rs` | release builds, architectures, and execution of programs |
 | `guest.rs` | the guest kernel and root file system |
 | `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
