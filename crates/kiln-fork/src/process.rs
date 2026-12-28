@@ -31,6 +31,7 @@ const FIRST_OF_OTHERS: RawFd = 3;
 ///
 /// - a file that is neither a standard one nor in `kept`, because another file can have received
 ///   its number;
+/// - memory that is excluded from forks with `MADV_DONTFORK`, because it is unmapped in the child;
 /// - a value that belongs to another thread, or a lock that another thread can hold. This includes
 ///   the allocator, unless it supports forks, as those of musl and Kiln do.
 ///
