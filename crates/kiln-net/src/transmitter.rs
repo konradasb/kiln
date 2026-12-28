@@ -96,13 +96,18 @@ impl Transmitter {
         // The unsent part of the previous frame goes first.
         let can_send = Cell::new(link.can_send());
         let mut pause = None;
-        let buffers = &mut self.buffers;
         let counters = &self.counters.sent;
-        // The rules stay the same for the whole pass.
-        let rules = self.filter.as_ref().and_then(|filter| filter.rules());
         let now = Instant::now();
-        let start = &mut self.start;
-        let (lease, answer) = (self.lease, &mut self.answer);
+        let mut pass = Pass {
+            buffers: &mut self.buffers,
+            start: &mut self.start,
+            rules: self.filter.as_ref().and_then(|filter| filter.rules()),
+            lease: self.lease,
+            answer: &mut self.answer,
+            metadata,
+            link,
+            now,
+        };
         let may_go_on = || {
             pause = limits.paused_until();
             pause.is_none() && can_send.get()
@@ -112,65 +117,19 @@ impl Transmitter {
             .active
             .serve_while(FRAMES_AT_ONCE, may_go_on, |memory, chain| {
                 is_served = true;
-                buffers.clear();
-                let mut readable = chain.readable();
-                let size = size_on_network(readable.size());
+                let frame = chain.readable();
+                let size = size_on_network(frame.size());
                 if size == ByteSize::ZERO {
                     // The chain has no frame, and the driver gets it back.
                     return Ok(0);
                 }
                 limits.spend(size);
-                if let Some(lease) = lease
-                    && let Some(response) = dhcp_response(&lease, readable, memory)?
-                {
-                    counters.frames.record(size);
-                    *answer = Some(response);
-                    return Ok(0);
+                match pass.handle(frame, size, memory)? {
+                    Outcome::Accepted => counters.frames.record(size),
+                    Outcome::Lost => counters.lost.increment(),
+                    Outcome::Refused => counters.refused.increment(),
                 }
-                // The guest can change its memory after the inspection. The inspected bytes are
-                // therefore copied, and the copy is sent.
-                let is_inspected = rules.is_some() || metadata.is_some() || link.is_stream();
-                let inspected = if is_inspected { HEAD_SIZE } else { HEADER_SIZE };
-                start.clear();
-                start.extend_to(inspected, &mut readable, memory)?;
-                let header = start.bytes().first_chunk();
-                if !header.is_some_and(|header| offload_request::is_valid(header, size.as_usize()))
-                {
-                    log::debug!("a frame of the guest has an invalid virtio header");
-                    counters.lost.increment();
-                    return Ok(0);
-                }
-                if let Some(service) = metadata
-                    && start
-                        .bytes()
-                        .get(WITHOUT_HEADER)
-                        .is_some_and(MetadataService::is_for)
-                {
-                    let service = service.lock();
-                    let mut service = service.unwrap_or_else(PoisonError::into_inner);
-                    match ask(&mut service, start.bytes(), readable, memory)? {
-                        Delivery::Received => counters.frames.record(size),
-                        Delivery::TooLarge => counters.lost.increment(),
-                    }
-                    return Ok(0);
-                }
-                if let Some(rules) = &rules
-                    && !is_permitted(rules, start, &mut readable, memory, now)?
-                {
-                    counters.refused.increment();
-                    return Ok(0);
-                }
-                for part in readable.parts() {
-                    buffers.push(part.address, part.size)?;
-                }
-                match link.send(start.bytes_mut(), buffers) {
-                    Ok(()) => counters.frames.record(size),
-                    Err(error) => {
-                        log::debug!("a frame of the guest is lost: {error}");
-                        counters.lost.increment();
-                    }
-                }
-                can_send.set(link.can_send());
+                can_send.set(pass.link.can_send());
                 Ok(0)
             })?;
         if !can_send.get() && pause.is_none() {
@@ -206,6 +165,94 @@ impl Transmitter {
     /// Returns the queue.
     pub(crate) fn into_queue(self) -> ActiveQueue {
         self.active
+    }
+}
+
+/// The state of the transmitter that one pass uses for each of its frames.
+struct Pass<'pass, 'link> {
+    /// The buffers of the current frame.
+    buffers: &'pass mut IoBuffers,
+    /// The copied start of the current frame.
+    start: &'pass mut CopiedStart,
+    /// The rules of the egress filter, if there are any. They stay the same for the whole pass.
+    rules: Option<Rules<'pass>>,
+    /// The configuration that the guest can request by DHCP.
+    lease: Option<Lease>,
+    /// The response to the last DHCP request.
+    answer: &'pass mut Option<Vec<u8>>,
+    /// The metadata service, if there is one.
+    metadata: Option<&'pass Mutex<MetadataService>>,
+    /// The link.
+    link: &'pass mut LinkAccess<'link>,
+    /// The start of the pass.
+    now: Instant,
+}
+
+/// The outcome of a frame of the guest.
+enum Outcome {
+    /// The link, the DHCP server or the metadata service has received the frame.
+    Accepted,
+    /// The frame was dropped, because it is invalid or the receiver does not accept it.
+    Lost,
+    /// The egress filter rejected the frame.
+    Refused,
+}
+
+impl Pass<'_, '_> {
+    /// Passes a frame to its receiver: the DHCP server, the metadata service, or the link if the
+    /// filter permits it. `size` is the size of the frame without its virtio header.
+    fn handle(
+        &mut self,
+        mut frame: Buffers<'_>,
+        size: ByteSize,
+        memory: &GuestMemory,
+    ) -> Result<Outcome, QueueError> {
+        if let Some(lease) = &self.lease
+            && let Some(response) = dhcp_response(lease, frame, memory)?
+        {
+            *self.answer = Some(response);
+            return Ok(Outcome::Accepted);
+        }
+        // The guest can change its memory after the inspection. The inspected bytes are therefore
+        // copied, and the copy is sent.
+        let is_inspected = self.rules.is_some() || self.metadata.is_some() || self.link.is_stream();
+        let inspected = if is_inspected { HEAD_SIZE } else { HEADER_SIZE };
+        self.start.clear();
+        self.start.extend_to(inspected, &mut frame, memory)?;
+        let header = self.start.bytes().first_chunk();
+        if !header.is_some_and(|header| offload_request::is_valid(header, size.as_usize())) {
+            log::debug!("a frame of the guest has an invalid virtio header");
+            return Ok(Outcome::Lost);
+        }
+        let without_header = self.start.bytes().get(WITHOUT_HEADER);
+        if let Some(service) = self.metadata
+            && without_header.is_some_and(MetadataService::is_for)
+        {
+            let service = service.lock();
+            let mut service = service.unwrap_or_else(PoisonError::into_inner);
+            return ask(&mut service, self.start.bytes(), frame, memory);
+        }
+        if let Some(rules) = &self.rules
+            && !is_permitted(rules, self.start, &mut frame, memory, self.now)?
+        {
+            return Ok(Outcome::Refused);
+        }
+        self.send(frame)
+    }
+
+    /// Sends a frame to the link. `rest` is the part after the copied start.
+    fn send(&mut self, rest: Buffers<'_>) -> Result<Outcome, QueueError> {
+        self.buffers.clear();
+        for part in rest.parts() {
+            self.buffers.push(part.address, part.size)?;
+        }
+        match self.link.send(self.start.bytes_mut(), self.buffers) {
+            Ok(()) => Ok(Outcome::Accepted),
+            Err(error) => {
+                log::debug!("a frame of the guest is lost: {error}");
+                Ok(Outcome::Lost)
+            }
+        }
     }
 }
 
@@ -303,26 +350,18 @@ fn is_permitted(
     })
 }
 
-/// The outcome of a frame for the metadata service.
-enum Delivery {
-    /// The service has received the frame.
-    Received,
-    /// The frame exceeds the size limit and was dropped.
-    TooLarge,
-}
-
-/// Passes a frame to the metadata service. `start` is the copied start of the frame, and `rest` is
-/// still in guest memory.
+/// Passes a frame to the metadata service, unless the frame exceeds the size limit. `start` is the
+/// copied start of the frame, and `rest` is still in guest memory.
 fn ask(
     service: &mut MetadataService,
     start: &[u8],
     mut rest: Buffers<'_>,
     memory: &GuestMemory,
-) -> Result<Delivery, QueueError> {
+) -> Result<Outcome, QueueError> {
     let size = start.len().saturating_add(rest.size().as_usize());
     // The frame exceeds the receive window that the service has announced.
     if size > MAX_QUESTION_SIZE {
-        return Ok(Delivery::TooLarge);
+        return Ok(Outcome::Lost);
     }
     let mut frame = start.to_vec();
     frame.resize(size, 0);
@@ -332,7 +371,7 @@ fn ask(
         frame.get(WITHOUT_HEADER).unwrap_or_default(),
         Instant::now(),
     );
-    Ok(Delivery::Received)
+    Ok(Outcome::Accepted)
 }
 
 #[cfg(test)]
