@@ -194,13 +194,12 @@ results for shared directories and nested virtualization.
   is now 50 µs. With it, Firecracker was ahead on Graviton3 in a later series, with 4.03 ms against
   4.20 ms. Since then, Kiln opens its API socket earlier ([decision
   0217](decisions/0217-api-socket-before-the-preparation.md)), and is ahead by 2% on Graviton3. The
-  series on Intel and Graviton3 include this change, and the one on AMD does not. The guest has 512
-  MiB:
+  following series include this change. The guest has 512 MiB:
 
   | | Kiln | Firecracker | Cloud Hypervisor |
   |---|---:|---:|---:|
   | Intel | 4.49 ms (4.47 to 4.55) | 5.72 ms (5.66 to 5.82) | 10.72 ms (10.63 to 10.76) |
-  | AMD | 4.55 ms (4.45 to 4.63) | 5.33 ms (5.26 to 5.38) | 9.38 ms (9.34 to 9.40) |
+  | AMD | 4.31 ms (4.26 to 4.33) | 5.28 ms (5.22 to 5.33) | 9.45 ms (9.40 to 9.50) |
   | Graviton3 | 3.88 ms (3.84 to 3.92) | 3.98 ms (3.96 to 4.02) | 8.22 ms (8.19 to 8.28) |
 
 - **Two groups of samples on Graviton3.** In the published series, the times from VMM start to a

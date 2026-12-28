@@ -22,6 +22,7 @@ hosts with Linux 6.12, for a guest with 512 MiB. "After" includes the placement 
 | Process start to a restored guest that answers | Before | After | Firecracker, with "after" |
 |---|---:|---:|---:|
 | `m7i.metal-24xl` (Intel) | 4.95 ms (4.87 to 5.23) | 4.49 ms (4.47 to 4.55) | 5.72 ms (5.66 to 5.82) |
+| `c8a.metal-24xl` (AMD) | 4.55 ms (4.45 to 4.63) | 4.31 ms (4.26 to 4.33) | 5.28 ms (5.22 to 5.33) |
 | `c7g.metal` (Graviton3) | 4.20 ms (4.19 to 4.22) | 3.88 ms (3.84 to 3.92) | 3.98 ms (3.96 to 4.02) |
 
 On an Intel Pentium J5040 server, the first API response arrived 1.8 ms after the start of the
