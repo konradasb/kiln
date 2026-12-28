@@ -1,7 +1,7 @@
 //! The chunks to prefetch, and the record of the started fetches.
 //!
-//! Chunks that a guest waits for precede those to prefetch. Each VM has its own list of these wanted
-//! chunks, so that the VMs of an image can take turns.
+//! Chunks that a guest waits for precede those to prefetch. Each VM has its own list of these
+//! wanted chunks, so that the VMs of an image can take turns.
 
 use crate::runs::UniqueRuns;
 

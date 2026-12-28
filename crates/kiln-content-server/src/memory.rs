@@ -72,6 +72,10 @@ use crate::connection::{Connection, failure_text};
 use crate::fetch_threads::FetchThreads;
 use crate::{Cancellation, DEFAULT_PARALLEL, Listener, ServerError, SourceError};
 
+/// The default number of connections for each process. A VM has one connection, but one program can
+/// open the connections of many VMs, and pass them to Kiln.
+const DEFAULT_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(256).unwrap();
+
 /// The maximum number of chunks. The server keeps the state of each chunk.
 const MAX_CHUNKS: u64 = 1 << 26;
 
@@ -231,6 +235,8 @@ pub struct Server<Open> {
     open: Open,
     /// The number of concurrent fetches for each VM.
     parallel: NonZeroUsize,
+    /// The number of connections for each process.
+    connections: NonZeroUsize,
 }
 
 impl<Open> Server<Open>
@@ -243,6 +249,7 @@ where
         Self {
             open,
             parallel: DEFAULT_PARALLEL,
+            connections: DEFAULT_CONNECTIONS,
         }
     }
 
@@ -251,6 +258,16 @@ where
     #[must_use]
     pub fn with_parallel(mut self, fetches: NonZeroUsize) -> Self {
         self.parallel = fetches;
+        self
+    }
+
+    /// Changes the maximum number of concurrent connections for each process, which is 256 by
+    /// default. [`Self::serve`] refuses further ones, so that one VM process cannot use up the open
+    /// files of the server. A VM has one connection. If your program opens the connections of more
+    /// VMs, and passes them to Kiln, increase this number.
+    #[must_use]
+    pub fn with_connections_per_process(mut self, connections: NonZeroUsize) -> Self {
+        self.connections = connections;
         self
     }
 
@@ -264,9 +281,8 @@ where
     ///
     /// Fails if the socket cannot accept connections. The connections end in this case too.
     pub fn serve(&self, listener: Listener, stop: &Cancellation) -> io::Result<()> {
-        listener.serve_all(stop, "provide the memory of a VM", |connection, stop| {
-            self.serve_connection(connection, stop)
-        })
+        let serve = |connection, stop: &_| self.serve_connection(connection, stop);
+        listener.serve_all(stop, self.connections, "provide the memory of a VM", serve)
     }
 
     /// Provides the VM at the other end of a connection with its memory. Returns after the VM has

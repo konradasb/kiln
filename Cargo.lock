@@ -773,6 +773,7 @@ dependencies = [
  "kiln-units",
  "kiln-unix-socket",
  "log",
+ "nix",
  "proptest",
  "rustix",
  "serde",

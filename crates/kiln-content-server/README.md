@@ -69,8 +69,8 @@ flowchart LR
 - **Parts that a guest waits for precede all others.** At most half of the fetches prefetch, so a
   waiting guest finds a free thread. The order of the prefetch comes from the caller, from Kiln (for
   memory) and from the position of the last read (for disks).
-- **The VMs of an image take turns.** Each fetch for a waiting guest serves the next VM, so a VM that
-  requests the whole disk does not delay the others.
+- **The VMs of an image take turns.** Each fetch for a waiting guest serves the next VM, so a VM
+  that requests the whole disk does not delay the others.
 - **Each part is fetched once.** For memory, this applies to each VM. For a disk, it applies to all
   VMs that share the image.
 - **A `Cancellation` ends the work.** It happens for a fetch when no VM needs the result. The caller
@@ -97,12 +97,19 @@ client can do to the server and to other VMs:
 - The server processes no further messages of a client that does not receive the answers.
 - At most 64 files are open for a client, whatever window it requests.
 - Each client receives its own descriptor for reading, so it cannot change the content or the open
-  files of other VMs. This is not effective if the VM process has permission to open the file for
-  writing. Run it as another user, for example in a jail.
+  files of other VMs.
+- A process can have at most 64 connections to a disk server, and 256 to a memory server, by
+  default. One VM process can therefore not use up the open files of the server.
 - Long requests are processed in steps, between which other VMs can use the image.
 
-Names of snapshots and images come from the client. The caller must check them before using them in a
-path.
+The caller has to do the rest:
+
+- Check the names of snapshots and images before using them in a path. They come from the client.
+- Create one socket for each VM if a VM must not read the content of others. A process that can
+  connect to a socket can request every image that the server has.
+- Limit the number of processes of a forkable VM, because the limit of connections applies to each
+  process.
+- Run each VM as its own user, so that it cannot open the files of the server for writing.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -122,8 +129,9 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `memory/chunk.rs` | the content of a chunk: a file, bytes or zeros |
 | `disk.rs` | the disk server, and the conversation with one VM |
 | `disk/image.rs` | `Image`, which several VMs share, and the trait `DiskSource` |
-| `disk/client.rs` | the reports for one VM |
+| `disk/client.rs` | the requests of one VM, and the reports for it |
 | `listener.rs` | the socket, and a thread for each connection |
+| `process_limit.rs` | the limit of connections for each process |
 | `connection.rs` | the connection to one VM |
 | `read_only.rs` | the files that VM processes receive |
 | `fetch_queue.rs`, `fetch_threads.rs` | the record of the fetches, and their threads |
@@ -147,6 +155,7 @@ The tests require Linux, but neither KVM nor root. They use real sockets:
   disk server is restarted in between.
 - A simulated VM sends each kind of invalid message, disconnects, or receives nothing.
 - Property tests send arbitrary sequences of messages.
+- `tests/open_file_limit.rs` checks that a server without free descriptors continues later.
 
 ## Design decisions
 

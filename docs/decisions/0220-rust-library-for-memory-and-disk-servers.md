@@ -42,11 +42,31 @@ its resources:
   queue stores consecutive chunks as ranges, so a short message cannot allocate much memory.
 - While a client does not receive messages, the server does not process its requests. After 1024
   unsent reports, further failures have no text of their own.
+- A process can have at most 64 connections to a disk server, or 256 to a memory server, by default.
+  The next section contains the reasons.
 - The VMs of an image take turns: each has its own list of wanted pieces, and each fetch serves the
   next VM. With one common list, a VM that requests the whole disk would delay the reads of the
   others beyond their timeout.
 - A panic of the caller's function becomes the error of the fetch. Otherwise the guest would wait
   until its timeout.
+
+**Limit of connections.** Each connection uses open files of the server. Without a limit, one VM
+process could use all of them, and then the fetches for other VMs would fail too.
+
+- **The limit applies to each process,** which the kernel identifies (`SO_PEERCRED`). A process that
+  reaches the limit does not affect others. A limit for all connections together would protect the
+  fetches, but one process could use it up and lock out new VMs, with fewer connections than before.
+- **A limit for each user was rejected.** VMs that run as the same user would lock each other out.
+- **The defaults** are greater than a VM needs: it has at most 31 devices and one memory. The
+  default of the memory server is higher, because a program can open the connections of many VMs and
+  pass them to Kiln. The kernel then reports this program as the peer.
+- **A process outside the PID namespace of the server has no limit.** The kernel reports the ID 0
+  for all such processes, so they would share one limit.
+- **A process that can create others can exceed the limit.** Kiln's system call filter permits this
+  to few threads, such as the control thread of a forkable VM. The caller must limit the number of
+  processes of such a VM.
+- **The identification uses `nix`,** which Kiln already contains. `rustix` represents a process ID
+  as a number that is not zero, and thus has no valid value for a process outside the namespace.
 
 **Rejected.**
 

@@ -60,6 +60,7 @@ mod tests;
 
 use std::fmt::{self, Debug, Formatter};
 use std::io;
+use std::num::NonZeroUsize;
 use std::os::fd::{AsFd, OwnedFd};
 
 use kiln_disk_protocol::{Failure, KilnMessage, ServerMessage, VERSION};
@@ -71,6 +72,10 @@ use crate::cancellation::CancelOnDrop;
 use crate::connection::{Connection, Event, failure_text};
 use crate::{Cancellation, Listener, ServerError, SourceError};
 
+/// The default number of connections for each process. A VM has one connection for each disk, and
+/// fewer disks than this.
+const DEFAULT_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(64).unwrap();
+
 /// The connection to a VM.
 type VmConnection = Connection<ServerMessage, KilnMessage>;
 
@@ -79,6 +84,8 @@ type VmConnection = Connection<ServerMessage, KilnMessage>;
 pub struct Server<Open> {
     /// Returns the image with a name.
     open: Open,
+    /// The number of connections for each process.
+    connections: NonZeroUsize,
 }
 
 impl<Open> Server<Open>
@@ -92,7 +99,19 @@ where
     /// An error prevents the start of the VM, which reports it. The cancellation happens when the
     /// VM or the server ends.
     pub fn new(open: Open) -> Self {
-        Self { open }
+        Self {
+            open,
+            connections: DEFAULT_CONNECTIONS,
+        }
+    }
+
+    /// Changes the maximum number of concurrent connections for each process, which is 64 by
+    /// default. [`Self::serve`] refuses further ones, so that one VM process cannot use up the open
+    /// files of the server. A VM has one connection for each disk.
+    #[must_use]
+    pub fn with_connections_per_process(mut self, connections: NonZeroUsize) -> Self {
+        self.connections = connections;
+        self
     }
 
     /// Provides all connecting VMs with their disks until `stop`. Then removes the socket, and
@@ -105,9 +124,8 @@ where
     ///
     /// Fails if the socket cannot accept connections. The connections end in this case too.
     pub fn serve(&self, listener: Listener, stop: &Cancellation) -> io::Result<()> {
-        listener.serve_all(stop, "provide the disk of a VM", |connection, stop| {
-            self.serve_connection(connection, stop)
-        })
+        let serve = |connection, stop: &_| self.serve_connection(connection, stop);
+        listener.serve_all(stop, self.connections, "provide the disk of a VM", serve)
     }
 
     /// Provides the VM at the other end of a connection with a disk. Returns after the VM has ended

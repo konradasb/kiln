@@ -14,6 +14,7 @@ kiln-memory-protocol.workspace = true
 kiln-message-socket.workspace = true
 kiln-unix-socket.workspace = true
 log.workspace = true
+nix = { workspace = true, features = ["socket"] }
 rustix = { workspace = true, features = ["event", "fs", "net"] }
 serde.workspace = true
 thiserror.workspace = true
@@ -25,6 +26,7 @@ kiln-paging.workspace = true
 kiln-served-image = { workspace = true, features = ["stepped"] }
 kiln-units.workspace = true
 proptest.workspace = true
+rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 vmm-sys-util.workspace = true
 
