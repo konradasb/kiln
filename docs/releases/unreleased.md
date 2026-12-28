@@ -146,6 +146,8 @@ the release page on GitHub shows this text.
   card with several queues could stop serving the guest.
 - A VM that was killed or reached its deadline while its memory server did not respond could not be
   started again, and its overlays could lack writes that the guest had not flushed.
+- A restored VM could not be started again if Kiln noticed the loss of its snapshot or memory server
+  while it added or removed a device.
 - On x86_64, a restored VM could hang at its next boot if it was stopped while its first vCPU waited
   for memory that had not been loaded yet.
 - If the host refused to remove a memory block of a guest with a passed-through PCI device, the

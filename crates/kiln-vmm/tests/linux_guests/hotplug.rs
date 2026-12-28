@@ -88,7 +88,7 @@ impl ConfinedVm {
 }
 
 /// Returns the files of a disk without an overlay.
-fn only_image(file: File) -> DiskFiles {
+pub(crate) fn only_image(file: File) -> DiskFiles {
     DiskFiles {
         image: file.into(),
         server_directory: None,

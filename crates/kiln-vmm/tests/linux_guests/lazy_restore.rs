@@ -1,7 +1,7 @@
 //! Guests that run before their memory is loaded.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use kiln_spec::{DiskSpec, MemoryLoad, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{Action, StopReason, Vm, VmState};
 
+use crate::hotplug::only_image;
 use crate::machine::spec_with_root;
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome, restore, save_paused};
@@ -26,6 +27,11 @@ pub(crate) const SUM: &str = "busybox md5sum /tmp/file";
 /// Returns a paused VM with 40 MiB of random data in its memory, and the checksum of the data.
 /// Optionally, the guest also writes the data to its second disk.
 pub(crate) fn vm_with_file(socket: &Path, disk: &Path) -> (Vm, String) {
+    paused_with_file(spec_with_disk(socket, disk), socket)
+}
+
+/// Returns the spec of a VM that runs commands, with a second disk.
+fn spec_with_disk(socket: &Path, disk: &Path) -> VmSpec {
     let mut spec = spec_with_root();
     spec.serial.output = SerialOutput::None;
     spec.boot.extra_arguments = Some("init=/sbin/init".to_owned());
@@ -34,7 +40,7 @@ pub(crate) fn vm_with_file(socket: &Path, disk: &Path) -> (Vm, String) {
         socket: Some(socket.to_owned()),
         ..VsockSpec::default()
     });
-    paused_with_file(spec, socket)
+    spec
 }
 
 /// Does the same for a spec of a VM that runs commands.
@@ -229,6 +235,36 @@ fn a_paused_vm_with_lost_memory_cannot_resume() {
     let error = vm.act(Action::Resume).unwrap_err();
     assert_eq!(error.code(), ErrorCode::SnapshotNotRead, "{error}");
     assert_eq!(vm.state(), VmState::Stopped);
+    // A boot does not need the snapshot.
+    vm.act(Action::Start).unwrap();
+    assert!(ask(socket.path(), "echo booted").starts_with("booted"));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_that_finds_a_loss_during_hotplug_can_be_started_again() {
+    let [socket, disk, added] =
+        ["socket", "disk", "added"].map(|kind| ScratchFile::new(&format!("plugged-{kind}")));
+    for disk in [&disk, &added] {
+        fs::write(disk.path(), vec![0; 1 << 20]).unwrap();
+    }
+    let mut spec = spec_with_disk(socket.path(), disk.path());
+    spec.lifecycle.hotplug = true;
+    let (mut vm, _) = paused_with_file(spec, socket.path());
+    let saved = save_paused(&mut vm, "lazy-plugged");
+    drop(vm);
+    let mut vm = restore(&saved, MemoryLoad::Lazy);
+    vm.act(Action::Resume).unwrap();
+    want_what_is_cut_off(&saved, socket.path());
+    thread::sleep(Duration::from_millis(500));
+    // The client has not processed the events yet, so the VM learns of the loss when it resumes the
+    // vCPUs after the short pause for the new disk.
+    let file = File::options().read(true).write(true).open(added.path());
+    let spec = DiskSpec::new(added.path());
+    let _ = vm.add_disk(spec, only_image(file.unwrap()));
+    assert_eq!(vm.state(), VmState::Stopped);
+    let error = vm.stop_cause().unwrap().error.as_ref().unwrap();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotRead, "{error}");
     // A boot does not need the snapshot.
     vm.act(Action::Start).unwrap();
     assert!(ask(socket.path(), "echo booted").starts_with("booted"));

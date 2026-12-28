@@ -52,14 +52,17 @@ impl Vm {
         }
     }
 
-    /// Ends a paused VM that has lost a part of its memory. In contrast to a failed
-    /// [`PausedMachine::resume`], the machine remains, so the VM can be started again.
-    fn check_memory(&mut self) -> Result<(), ActionError> {
-        let result = match &self.phase {
-            Phase::Paused(machine) => machine.memory().check_content(),
-            _ => Ok(()),
-        };
-        result.map_err(|error| self.fail(error.into()))
+    /// Resumes a paused machine, which the caller has taken from the VM. After an error, the caller
+    /// must end the VM.
+    ///
+    /// If a part of the memory is lost, the VM gets the machine back, in contrast to a failed
+    /// [`PausedMachine::resume`]. The VM can then be started again after its end.
+    pub(super) fn resume_machine(&mut self, machine: PausedMachine) -> Result<Phase, MachineError> {
+        if let Err(error) = machine.memory().check_content() {
+            self.phase = Phase::Paused(Box::new(machine));
+            return Err(error.into());
+        }
+        Ok(Phase::Running(Box::new(machine.resume()?)))
     }
 
     /// Ends the VM after an error, and returns the error of the action.
@@ -109,15 +112,10 @@ impl Vm {
             return Err(ActionError::DeadlinePassed);
         }
         self.assemble()?;
-        if action == Action::Resume {
-            self.check_memory()?;
-        }
         let pause_limit = self.pause_limit();
         let result = match (action, self.take_phase()) {
             (Action::Start, Phase::Created(machine)) | (Action::Resume, Phase::Paused(machine)) => {
-                machine
-                    .resume()
-                    .map(|machine| Phase::Running(Box::new(machine)))
+                self.resume_machine(*machine)
             }
             (Action::Start, Phase::Stopped(_, Some(machine))) => machine
                 .turn_on()
