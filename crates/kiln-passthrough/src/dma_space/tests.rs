@@ -1,6 +1,6 @@
 //! Tests of the changes of the memory for vCPUs and devices, with simulated interfaces of the host.
 
-use kiln_memory::Backing;
+use kiln_memory::{Backing, pluggable_range, x86_64_layout};
 
 use super::*;
 
@@ -137,4 +137,61 @@ fn a_change_that_cannot_be_undone_has_its_own_error() {
     });
     let (_, unplugging) = controller(&vcpus, &devices);
     assert!(is_expected(unplugging.unplug_memory(BLOCK).unwrap_err()));
+}
+
+/// vCPUs that lose a block after the devices. A device can be attached in between.
+#[derive(Debug)]
+struct LastUser {
+    /// The memory of the devices.
+    space: Arc<DmaSpace>,
+    /// Whether the host refuses to end the access of the vCPUs.
+    refuses_unplug: bool,
+}
+
+impl PluggableMemoryController for LastUser {
+    fn plug_memory(&self, _memory: &GuestMemory, range: RamRange) -> Result<(), HypervisorError> {
+        assert!(!accessible(&self.space).contains(&range));
+        Ok(())
+    }
+
+    fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
+        assert!(!accessible(&self.space).contains(&range));
+        if self.refuses_unplug {
+            return Err(refusal());
+        }
+        Ok(())
+    }
+}
+
+/// Returns the ranges that a new device would get access to.
+fn accessible(space: &DmaSpace) -> Vec<RamRange> {
+    space.ranges(&space.state())
+}
+
+#[test]
+fn a_new_device_has_no_access_to_a_block_during_its_removal() {
+    let boot = x86_64_layout(ByteSize::from_mib(2));
+    let more = pluggable_range(&boot, ByteSize::from_mib(8), BLOCK.size).unwrap();
+    let memory = GuestMemory::with_pluggable(&boot, Some(more), Backing::Private).unwrap();
+    let block = RamRange {
+        start: more.range.start,
+        size: more.block_size,
+    };
+    memory.plug(block).unwrap();
+    // A restored VM has blocks from the start.
+    let space = Arc::new(DmaSpace::new(memory.clone()));
+    assert_eq!(accessible(&space).last(), Some(&block));
+    let controller = |refuses_unplug| {
+        let vcpus = LastUser {
+            space: Arc::clone(&space),
+            refuses_unplug,
+        };
+        DmaMemoryController::new(memory.clone(), Arc::new(vcpus), space.clone())
+    };
+    controller(true).unplug_memory(block).unwrap_err();
+    assert_eq!(accessible(&space).last(), Some(&block));
+    controller(false).unplug_memory(block).unwrap();
+    assert!(accessible(&space).into_iter().eq(boot));
+    controller(false).plug_memory(&memory, block).unwrap();
+    assert_eq!(accessible(&space).last(), Some(&block));
 }

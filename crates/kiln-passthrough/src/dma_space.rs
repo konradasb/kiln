@@ -44,6 +44,12 @@ struct State {
     kernel: Option<KernelSpace>,
     /// Whether the devices have access to the guest memory.
     is_granted: bool,
+    /// The sizes of the hotplug blocks that the devices may access, by their starts.
+    ///
+    /// The device for memory hotplug has a thread of its own, and [`GuestMemory`] still lists a
+    /// block during its removal. A device that is attached at this time must not get access to the
+    /// block, because nothing would end the access.
+    blocks: BTreeMap<GuestAddress, ByteSize>,
     /// The sizes of the accessible ranges, by their starts.
     mapped: BTreeMap<GuestAddress, ByteSize>,
     /// The registers that the guest accesses directly, by their guest addresses.
@@ -115,9 +121,14 @@ impl DmaSpace {
     /// Returns the space of a VM without devices.
     #[must_use]
     pub fn new(memory: GuestMemory) -> Self {
+        let blocks = memory.plugged_blocks();
+        let state = State {
+            blocks: blocks.map(|block| (block.start, block.size)).collect(),
+            ..State::default()
+        };
         Self {
             memory,
-            state: Mutex::default(),
+            state: Mutex::new(state),
         }
     }
 
@@ -223,12 +234,17 @@ impl DmaSpace {
 
     /// Gives the devices access to all of the guest memory, if there are any devices.
     fn map_all(&self, state: &mut State) -> Result<(), PassthroughError> {
-        let ranges = self.memory.boot_ranges();
-        let ranges = ranges.chain(self.memory.plugged_blocks());
-        for range in ranges.collect::<Vec<_>>() {
+        for range in self.ranges(state) {
             state.map(&self.memory, range)?;
         }
         Ok(())
+    }
+
+    /// Returns the ranges that the devices may access.
+    fn ranges(&self, state: &State) -> Vec<RamRange> {
+        let blocks = state.blocks.iter();
+        let blocks = blocks.map(|(&start, &size)| RamRange { start, size });
+        self.memory.boot_ranges().chain(blocks).collect()
     }
 }
 
@@ -394,26 +410,30 @@ impl KernelSpace {
 }
 
 impl PluggableMemoryController for DmaSpace {
-    /// Gives the devices access to the range, if they have access to the guest memory.
+    /// Gives the devices access to the range, now or with the access to the other guest memory.
     fn plug_memory(&self, memory: &GuestMemory, range: RamRange) -> Result<(), HypervisorError> {
         let mut state = self.state();
-        if !state.is_granted {
-            return Ok(());
+        if state.is_granted {
+            let mapped = state.map(memory, range);
+            mapped.map_err(|error| HypervisorError::Refused {
+                action: "make memory accessible to PCI devices",
+                source: io::Error::other(error),
+            })?;
         }
-        let mapped = state.map(memory, range);
-        mapped.map_err(|error| HypervisorError::Refused {
-            action: "make memory accessible to PCI devices",
-            source: io::Error::other(error),
-        })
+        state.blocks.insert(range.start, range.size);
+        Ok(())
     }
 
-    /// Ends the access of the devices to the range, if they have it.
+    /// Ends the access of the devices to the range, also for devices that are attached later.
     fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
-        let unmapped = self.state().unmap(range.start);
+        let mut state = self.state();
+        let unmapped = state.unmap(range.start);
         unmapped.map_err(|error| HypervisorError::Refused {
             action: "end the access of PCI devices to memory",
             source: io::Error::other(error),
-        })
+        })?;
+        state.blocks.remove(&range.start);
+        Ok(())
     }
 }
 
