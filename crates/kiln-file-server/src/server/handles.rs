@@ -9,6 +9,7 @@ use rustix::fs::OFlags;
 use rustix::io::Errno;
 
 use super::nodes::{MAX_NODES, Nodes, open_again};
+use crate::Access;
 use crate::saved::SavedHandle;
 
 /// The flags of `open` that remain in effect while the file is open.
@@ -154,7 +155,12 @@ impl Handles {
     /// # Errors
     ///
     /// Fails if the saved state is invalid.
-    pub(super) fn restore(&mut self, saved: &[SavedHandle], next: u64) -> Result<(), Errno> {
+    pub(super) fn restore(
+        &mut self,
+        saved: &[SavedHandle],
+        next: u64,
+        access: Access,
+    ) -> Result<(), Errno> {
         *self = Self {
             next,
             ..Self::default()
@@ -166,9 +172,14 @@ impl Handles {
             if handle.id >= next {
                 return Err(Errno::INVAL);
             }
+            let flags = OFlags::from_bits_retain(handle.flags).intersection(LASTING);
+            // A snapshot can come from an untrusted source.
+            if access == Access::ReadOnly && !(flags & OFlags::ACCMODE).is_empty() {
+                return Err(Errno::INVAL);
+            }
             let restored = Handle {
                 node: handle.node,
-                flags: OFlags::from_bits_retain(handle.flags).intersection(LASTING),
+                flags,
                 file: None,
                 has_transferred: false,
             };

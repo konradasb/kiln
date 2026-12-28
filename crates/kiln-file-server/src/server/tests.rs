@@ -436,6 +436,25 @@ fn an_invalid_state_is_refused() {
 }
 
 #[test]
+fn a_state_cannot_open_a_file_of_a_read_only_directory_for_writes() {
+    let state = |flags: OFlags| {
+        let node = r#"{"id":2,"parent":1,"name":"61","kind":32768,"lookups":1}"#;
+        let handle = format!(r#"{{"id":0,"node":2,"flags":{}}}"#, flags.bits());
+        format!(r#"{{"next_node":3,"next_handle":1,"nodes":[{node}],"handles":[{handle}]}}"#)
+    };
+    let restore = |access, flags| {
+        let mut share = Share::new(access);
+        fs::write(share.path("a"), "content").unwrap();
+        share.server.restore(state(flags).as_bytes())
+    };
+    assert_eq!(restore(Access::ReadOnly, OFlags::RDONLY), Ok(()));
+    for flags in [OFlags::RDWR, OFlags::WRONLY] {
+        assert_eq!(restore(Access::ReadOnly, flags), Err(Errno::INVAL));
+        assert_eq!(restore(Access::ReadWrite, flags), Ok(()));
+    }
+}
+
+#[test]
 fn a_cycle_of_directories_is_an_error() {
     let mut share = Share::new(Access::ReadWrite);
     let node = |id: u64, parent: u64| {

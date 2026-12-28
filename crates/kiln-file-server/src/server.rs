@@ -167,7 +167,8 @@ impl Server {
         let state: SavedFiles = serde_json::from_slice(state).map_err(|_| Errno::INVAL)?;
         self.nodes
             .restore(&state.nodes, state.next_node, state.directory)?;
-        self.handles.restore(&state.handles, state.next_handle)
+        self.handles
+            .restore(&state.handles, state.next_handle, self.access)
     }
 
     /// Returns the open file that a request uses, if the device may use it too.
@@ -184,7 +185,7 @@ impl Server {
         let is_synchronous = flags.intersects(OFlags::SYNC | OFlags::DSYNC);
         // The server has to remove the capabilities of a program before each write.
         let has_capabilities = self.extended_attributes == ExtendedAttributes::Supported;
-        let grant = if is_synchronous || has_capabilities {
+        let grant = if is_synchronous || has_capabilities || self.access == Access::ReadOnly {
             FileGrant::Reads
         } else {
             FileGrant::ReadsAndWrites
