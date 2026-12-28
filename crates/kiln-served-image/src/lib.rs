@@ -13,6 +13,7 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod connection;
+mod early_reads;
 mod error;
 mod fetching;
 mod piece_set;
@@ -23,12 +24,12 @@ use std::fs::File;
 use std::io;
 use std::ops::Range;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kiln_confinement::ThreadKind;
-use kiln_disk_protocol::Pieces;
+use kiln_disk_protocol::{Part, Pieces};
 use kiln_event_loop::{RunningTask, Worker};
 use kiln_image::{Image, ImageAccess, WhenInUse};
 use kiln_units::ByteSize;
@@ -117,6 +118,22 @@ pub(crate) struct Shared {
     ready: PieceSet,
     /// The registered reads.
     wants: Mutex<Wants>,
+}
+
+impl Shared {
+    /// Returns the pieces in the range of a message.
+    fn numbers(&self, part: Part) -> Result<Range<u64>, ServerError> {
+        let numbers = self.pieces.numbers(part);
+        numbers.ok_or(ServerError::Rule(
+            "a range is outside the disk or does not consist of whole pieces",
+        ))
+    }
+
+    /// Returns whether a piece that is in both ranges is missing.
+    fn lacks_common_piece(&self, one: &Range<u64>, other: &Range<u64>) -> bool {
+        let (start, end) = (one.start.max(other.start), one.end.min(other.end));
+        start < end && !self.ready.contains(&(start..end))
+    }
 }
 
 impl ServedImage {
@@ -255,6 +272,12 @@ impl ServedImage {
             _worker: worker,
         });
         Ok(())
+    }
+
+    /// Returns the path of the socket at which the server listens.
+    #[must_use]
+    pub fn socket(&self) -> &Path {
+        &self.shared.settings.socket
     }
 
     /// Returns whether the file contains this range, given by its positions in bytes.

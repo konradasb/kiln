@@ -15,7 +15,6 @@
 
 use std::io::{self, ErrorKind};
 use std::mem;
-use std::ops::Range;
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,7 +24,7 @@ use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_message_socket::{connect_now, displayable};
 use kiln_units::ByteSize;
 
-use crate::connection::{Connection, greet, report, welcome};
+use crate::connection::{Connection, greet, next_message, report, welcome};
 use crate::piece_set::PieceSet;
 use crate::want::{Outcome, Want};
 use crate::{OnTimeout, ServerError, Shared, SocketConnector, StopRequest, lock};
@@ -190,15 +189,14 @@ impl FetchTask {
     /// Processes the messages of the server. Returns whether more may have arrived.
     fn serve(&self, connection: &mut Connection) -> Result<bool, ServerError> {
         for _ in 0..MESSAGES_AT_ONCE {
-            let Some((message, file)) = connection.receive()? else {
+            let received = next_message(connection);
+            let has_message = received.and_then(|message| match message {
+                Some(message) => self.obey(message).map(|()| true),
+                None => Ok(false),
+            });
+            if !has_message.inspect_err(|error| report(connection, error))? {
                 return Ok(false);
-            };
-            let result = if file.is_some() {
-                Err(ServerError::Rule("a file in a message without one"))
-            } else {
-                self.obey(message)
-            };
-            result.inspect_err(|error| report(connection, error))?;
+            }
         }
         Ok(true)
     }
@@ -207,7 +205,7 @@ impl FetchTask {
     fn obey(&self, message: ServerMessage) -> Result<(), ServerError> {
         match message {
             ServerMessage::Ready(part) => {
-                let numbers = self.numbers(part)?;
+                let numbers = self.shared.numbers(part)?;
                 self.shared.ready.insert(&numbers);
                 self.asked.remove(&numbers);
                 Ok(())
@@ -217,14 +215,10 @@ impl FetchTask {
                 size,
                 message,
             } => {
-                let numbers = self.numbers(Part { position, size })?;
+                let numbers = self.shared.numbers(Part { position, size })?;
                 self.asked.remove(&numbers);
-                let ready = &self.shared.ready;
-                let is_affected = |want: &Want| {
-                    let start = want.numbers.start.max(numbers.start);
-                    let end = want.numbers.end.min(numbers.end);
-                    start < end && !ready.contains(&(start..end))
-                };
+                let is_affected =
+                    |want: &Want| self.shared.lacks_common_piece(&want.numbers, &numbers);
                 lock(&self.shared.wants)
                     .settle(|want| is_affected(want).then_some(Outcome::Failed));
                 log::warn!(
@@ -239,14 +233,6 @@ impl FetchTask {
             ServerMessage::Welcome { .. } => Err(ServerError::Rule("unexpected second `welcome`")),
             ServerMessage::Failed(Failure { message }) => Err(ServerError::failed(&message)),
         }
-    }
-
-    /// Returns the pieces in the range of a message.
-    fn numbers(&self, part: Part) -> Result<Range<u64>, ServerError> {
-        let numbers = self.shared.pieces.numbers(part);
-        numbers.ok_or(ServerError::Rule(
-            "a range is outside the disk or does not consist of whole pieces",
-        ))
     }
 
     /// Ends the wants whose pieces are ready, or that have exceeded the timeout.

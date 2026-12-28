@@ -71,6 +71,10 @@ then repeats the open wants. If all pieces are ready, it no longer needs a serve
 
 **Forks.** A forked VM starts with a copy of the bitmap, and opens its own connection to the server.
 
+**Reads before the start.** The file of an overlay layer begins with a header and a map, which the
+disk needs before the guest runs. `fetch_before_start` requests these pieces on the new connection
+and waits for them, before the thread exists.
+
 **Running VMs.** The process of a running VM can neither wait for a server nor connect to its socket.
 For a new disk, it receives a connection on which the server has already answered, and the open
 directory of the socket. `take_over` never waits. The caller supplies a function that connects to
@@ -100,6 +104,7 @@ Cloud Hypervisor #9027).
 |---|---|
 | `lib.rs` | `ServedImage`: connection, fork, start and registration of reads |
 | `connection.rs` | the handshake, and the identity of the cache file |
+| `early_reads.rs` | the reads before the thread runs |
 | `fetching.rs` | the task that requests pieces, and connects again |
 | `piece_set.rs` | the bitmap |
 | `want.rs` | the waiting reads |

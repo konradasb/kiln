@@ -1,5 +1,7 @@
 //! Tests with a server in the same thread and a worker without a thread.
 
+mod early_reads;
+
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};

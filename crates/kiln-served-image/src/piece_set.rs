@@ -51,6 +51,15 @@ impl PieceSet {
         masks.all(|(word, mask)| word.load(Ordering::Acquire) & mask == mask)
     }
 
+    /// Returns the range from the first to the last of these numbers that the set lacks, or `None`
+    /// if it contains all of them.
+    pub(crate) fn missing_in(&self, numbers: &Range<u64>) -> Option<Range<u64>> {
+        let is_missing = |number: &u64| !self.contains(&(*number..number.saturating_add(1)));
+        let first = numbers.clone().find(is_missing)?;
+        let last = numbers.clone().rev().find(is_missing).unwrap_or(first);
+        Some(first..last.saturating_add(1))
+    }
+
     /// Returns the words with these numbers, each with the mask of its numbers. Numbers beyond the
     /// end of the set are ignored.
     fn masks(&self, numbers: &Range<u64>) -> impl Iterator<Item = (&AtomicU64, u64)> {
@@ -110,6 +119,11 @@ mod tests {
                     set.contains(&numbers),
                     numbers.clone().all(|number| expected.contains(&number))
                 );
+                let mut missing = numbers.clone().filter(|number| !expected.contains(number));
+                let first = missing.next();
+                let last = missing.next_back().or(first);
+                let missing = first.zip(last).map(|(first, last)| first..last + 1);
+                prop_assert_eq!(set.missing_in(&numbers), missing);
                 let copy = set.clone();
                 for number in 0..300 {
                     let is_expected = expected.contains(&number);

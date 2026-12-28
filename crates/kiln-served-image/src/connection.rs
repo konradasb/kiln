@@ -87,6 +87,16 @@ pub(crate) fn welcome(connection: &mut Connection) -> Result<Option<Offered>, Se
         .inspect_err(|error| report(connection, error))
 }
 
+/// Returns the next message after `welcome`, if one has arrived.
+pub(crate) fn next_message(
+    connection: &mut Connection,
+) -> Result<Option<ServerMessage>, ServerError> {
+    match connection.receive()? {
+        Some((_, Some(_))) => Err(ServerError::Rule("a file in a message without one")),
+        received => Ok(received.map(|(message, _)| message)),
+    }
+}
+
 /// Reports a failure to the server, if it is still connected.
 pub(crate) fn report(connection: &mut Connection, error: &ServerError) {
     connection.queue(KilnMessage::Failed(Failure {
