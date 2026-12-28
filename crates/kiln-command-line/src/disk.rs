@@ -65,6 +65,10 @@ the spec of each VM that uses them.
 With `--vm`, the command merges all layers of a disk of this VM, and the VM then uses the new file.
 The guest continues to run during the merge, and is paused only for the replacement.
 
+A temporary overlay becomes a layer without a path. If the VM is running, the command merges such
+layers too. Keep the new file, which is then in the spec of the VM: if the VM is stopped and started
+again, its disk has the content of this file. During the merge, the VM cannot be forked or saved.
+
 If Ctrl-C interrupts the merge, no new file remains.
 
 The command does not change the old layers, and VMs can use them during the merge. Remove the old
@@ -76,7 +80,8 @@ struct Merge {
     /// Merge the layers of this VM: its name, or a unique prefix of it.
     #[arg(long, value_name = "VM", conflicts_with = "layers")]
     vm: Option<String>,
-    /// ID of the disk. Not necessary if only one disk of the VM has several layers.
+    /// ID of the disk. Not necessary if only one disk of the VM has several layers or a temporary
+    /// overlay.
     #[arg(long, value_name = "ID", requires = "vm")]
     disk: Option<String>,
     /// Consecutive layers, in the order of the spec.
@@ -93,7 +98,7 @@ impl Merge {
             // The spec of the VM requires an absolute path.
             let output = absolute(&self.output)
                 .map_err(|error| host_failure("to determine the current directory", &error))?;
-            vm.merge_disk_layers(self.disk.as_deref(), &output, || signals.are_absent())?;
+            vm.merge_disk_layers(self.disk.as_deref(), &output, &signals)?;
             return Ok(());
         }
         let merged = merge_layers(&self.layers, &self.output, || signals.are_absent());

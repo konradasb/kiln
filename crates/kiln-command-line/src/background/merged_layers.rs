@@ -2,9 +2,12 @@
 //!
 //! The confined process of the VM can neither open nor create files. This command therefore merges
 //! the layers, which never change, while the guest runs. The process only receives the result.
+//!
+//! Only the process can read layers without a path, such as former temporary overlays. It first
+//! merges them into a file that this command creates.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::Error as ClientError;
@@ -12,28 +15,35 @@ use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use kiln_vmm::merge_layers;
 
 use super::BackgroundVm;
+use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+
+/// The suffix of the file for the layers without a path, until they are merged with the others.
+const UNLISTED: &str = ".unlisted";
 
 impl BackgroundVm {
     /// Merges all layers of a disk into the new file `merged`, and makes the VM use this file. The
-    /// disk is the one with this ID, or the only one with several layers. Stops the merge once
-    /// `is_wanted` returns false. No new file remains after a failure, unless the VM may use it.
+    /// disk is the one with this ID, or the only one that can have several layers. A signal ends
+    /// the merge. No new file remains after a failure, unless the VM may use it.
     pub(crate) fn merge_disk_layers(
         &self,
         id: Option<&str>,
         merged: &Path,
-        is_wanted: impl Fn() -> bool,
+        signals: &DeferredSignals,
     ) -> Result<(), Failure> {
         let spec = self.recorded()?.spec;
-        let disk = disk_to_merge(&spec, id)?;
+        let is_running = !self.has_stopped();
+        let disk = disk_to_merge(&spec, id, is_running)?;
         check_paths(disk)?;
-        let count = disk.layers.len();
-        merge_layers(&disk.layers, merged, is_wanted).map_err(|error| Failure {
-            code: error.code(),
-            detail: error.to_string(),
-            fix: None,
-        })?;
-        if !self.has_stopped() {
+        let count = if is_running && disk.temporary_overlay.is_some() {
+            self.merge_with_unlisted(disk, merged, signals)?
+        } else {
+            merge(&disk.layers, merged, signals)?;
+            disk.layers.len()
+        };
+        // A VM that has stopped in the meantime has lost its temporary overlays, and must not start
+        // with their content. The request then fails.
+        if count > disk.layers.len() || !self.has_stopped() {
             let id = disk.id.as_deref().unwrap_or_default();
             let replaced = self.client.use_merged_layer(id, count, merged);
             if let Err(ClientError::Problem(_)) = &replaced
@@ -49,10 +59,47 @@ impl BackgroundVm {
         if let Some(now) = disks.find(|now| now.id == disk.id)
             && now.layers.starts_with(&disk.layers)
         {
-            now.layers.splice(..count, [merged.to_owned()]);
+            now.layers.splice(..disk.layers.len(), [merged.to_owned()]);
             self.directory.write_vm(&recorded)?;
         }
         Ok(())
+    }
+
+    /// Merges the layers in the spec of a disk and those that only the VM can read. Returns the
+    /// number of merged layers.
+    fn merge_with_unlisted(
+        &self,
+        disk: &DiskSpec,
+        merged: &Path,
+        signals: &DeferredSignals,
+    ) -> Result<usize, Failure> {
+        let client = self.client.cancelled_by(signals.file()?);
+        let id = disk.id.as_deref().unwrap_or_default();
+        let listed = disk.layers.len();
+        if listed == 0 {
+            let unlisted = client.merge_unlisted_layers(id, merged)?.unlisted;
+            return if unlisted == 0 {
+                Err(invalid(format!("the disk `{id}` has no layers")))
+            } else {
+                Ok(unlisted)
+            };
+        }
+        let mut upper = merged.as_os_str().to_owned();
+        upper.push(UNLISTED);
+        let upper = PathBuf::from(upper);
+        let unlisted = client.merge_unlisted_layers(id, &upper)?.unlisted;
+        if unlisted == 0 {
+            check_layer_count(disk)?;
+            merge(&disk.layers, merged, signals)?;
+            return Ok(listed);
+        }
+        let mut layers = disk.layers.clone();
+        layers.push(upper.clone());
+        let result = merge(&layers, merged, signals);
+        if let Err(error) = fs::remove_file(&upper) {
+            log::warn!("cannot remove {}: {error}", upper.display());
+        }
+        result.map(|()| listed.saturating_add(unlisted))
     }
 }
 
@@ -75,36 +122,68 @@ fn check_paths(disk: &DiskSpec) -> Result<(), Failure> {
     })
 }
 
-/// Returns the disk with this ID, or the only disk with several layers.
-fn disk_to_merge<'spec>(spec: &'spec VmSpec, id: Option<&str>) -> Result<&'spec DiskSpec, Failure> {
-    let failure = |detail: String| Failure {
+/// Merges layers into a new file, until a signal arrives.
+fn merge(layers: &[PathBuf], merged: &Path, signals: &DeferredSignals) -> Result<(), Failure> {
+    merge_layers(layers, merged, || signals.are_absent()).map_err(|error| Failure {
+        code: error.code(),
+        detail: error.to_string(),
+        fix: None,
+    })
+}
+
+/// Returns the failure for a disk whose layers cannot be merged.
+fn invalid(detail: String) -> Failure {
+    Failure {
         code: ErrorCode::InvalidValue,
         detail,
         fix: None,
+    }
+}
+
+/// Checks that the spec of a disk contains several layers.
+fn check_layer_count(disk: &DiskSpec) -> Result<(), Failure> {
+    let count = disk.layers.len();
+    if count > 1 {
+        return Ok(());
+    }
+    let id = disk.id.as_deref().unwrap_or_default();
+    Err(invalid(format!(
+        "the disk `{id}` has {count} layers in the spec of the VM, and a merge requires at least 2"
+    )))
+}
+
+/// Returns the disk with this ID, or the only disk that can have several layers. Only the process
+/// of a running VM knows the number of layers below a temporary overlay.
+fn disk_to_merge<'spec>(
+    spec: &'spec VmSpec,
+    id: Option<&str>,
+    is_running: bool,
+) -> Result<&'spec DiskSpec, Failure> {
+    let can_have_several_layers = |disk: &&DiskSpec| {
+        disk.layers.len() > 1 || (is_running && disk.temporary_overlay.is_some())
     };
-    let has_several_layers = |disk: &&DiskSpec| disk.layers.len() > 1;
     if let Some(id) = id {
         let mut disks = spec.disks.iter();
         let disk = disks.find(|disk| disk.id.as_deref() == Some(id));
         let disk = disk.ok_or_else(|| Failure {
             code: ErrorCode::DeviceNotFound,
-            ..failure(format!("the VM has no disk `{id}`"))
+            ..invalid(format!("the VM has no disk `{id}`"))
         })?;
-        return Some(disk).filter(has_several_layers).ok_or_else(|| {
-            let count = disk.layers.len();
-            failure(format!(
-                "the disk `{id}` has {count} layers in the spec of the VM, and a merge requires at \
-                 least 2"
-            ))
-        });
+        if !can_have_several_layers(&disk) {
+            check_layer_count(disk)?;
+        }
+        return Ok(disk);
     }
-    let mut candidates = spec.disks.iter().filter(has_several_layers);
+    let mut candidates = spec.disks.iter().filter(can_have_several_layers);
     match (candidates.next(), candidates.next()) {
         (Some(disk), None) => Ok(disk),
-        (None, _) => Err(failure("the VM has no disk with several layers".to_owned())),
+        (None, _) => Err(invalid("the VM has no disk with several layers".to_owned())),
         (Some(_), Some(_)) => Err(Failure {
             fix: Some("select one with `--disk ID`".to_owned()),
-            ..failure("the VM has more than one disk with several layers".to_owned())
+            ..invalid(
+                "the VM has more than one disk with several layers or a temporary overlay"
+                    .to_owned(),
+            )
         }),
     }
 }
@@ -141,7 +220,7 @@ mod tests {
     fn the_only_disk_with_several_layers_needs_no_id() {
         let chosen = |counts: &[usize], id| {
             let spec = spec(counts);
-            let disk = disk_to_merge(&spec, id).map(|disk| disk.id.clone().unwrap());
+            let disk = disk_to_merge(&spec, id, true).map(|disk| disk.id.clone().unwrap());
             disk.map_err(|failure| failure.code)
         };
         assert_eq!(chosen(&[0, 2, 1], None).unwrap(), "disk1");
@@ -153,5 +232,20 @@ mod tests {
         assert_eq!(one_layer, ErrorCode::InvalidValue);
         let absent = chosen(&[2], Some("data")).unwrap_err();
         assert_eq!(absent, ErrorCode::DeviceNotFound);
+    }
+
+    #[test]
+    fn a_temporary_overlay_can_have_other_layers_in_a_running_vm() {
+        let mut spec = spec(&[1, 0]);
+        spec.disks[1].temporary_overlay = Some("/var/tmp".into());
+        for id in [None, Some("disk1")] {
+            let disk = disk_to_merge(&spec, id, true).unwrap();
+            assert_eq!(disk.id.as_deref(), Some("disk1"));
+            let failure = disk_to_merge(&spec, id, false).unwrap_err();
+            assert_eq!(failure.code, ErrorCode::InvalidValue);
+        }
+        spec.disks[0].layers.push("/other".into());
+        let failure = disk_to_merge(&spec, None, true).unwrap_err();
+        assert_eq!(failure.fix.as_deref(), Some("select one with `--disk ID`"));
     }
 }

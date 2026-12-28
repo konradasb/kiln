@@ -51,5 +51,6 @@ number or disk, and its child still reads the original layers.
 
 **Known limits.**
 
-- A layer from a temporary overlay has no path, so the client cannot merge it.
+- A layer from a temporary overlay has no path, so the client cannot merge it. [Decision
+  0230](0230-merge-of-layers-without-a-path.md) removes this limit.
 - The merged layer needs as much storage as the data in the original layers, in addition to them.

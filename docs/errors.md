@@ -958,6 +958,10 @@ is useless.
 
 `kiln inspect` shows why the VM ended. Start it again, and take another snapshot.
 
+`kiln disk merge --vm` reports this error if the VM stops or its guest reboots during the merge of
+layers from temporary overlays. After a reboot, the VM still has its original layers: repeat the
+command.
+
 ## KILN-E0505
 
 **The snapshot cannot be read**

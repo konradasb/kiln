@@ -173,7 +173,10 @@ flush to the queue, and the parent, the child or the restored VM repeats it. The
 notice this. A sync in flight continues, and the device waits for its result before the next commit.
 
 A disk can have 16 layers. A client can merge the lowest ones into a new file while the guest runs.
-The device then replaces them with this file during a pause, after a check of its content ID.
+The device then replaces them with this file during a pause, after a check of its content ID. The
+client cannot read former temporary overlays, because they have no path, and their maps are only in
+the memory of the VM processes. A thread of the VM therefore merges these layers into a file of the
+client.
 
 **Disk servers.** A program of the user can fetch the base on demand. The task then checks before
 each read of the base whether its pieces have arrived. It sets a read of missing pieces aside, and
@@ -305,7 +308,8 @@ partial transfer.
 [0064](../../docs/decisions/0064-a-fork-does-not-wait-for-the-storage.md) forks,
 [0222](../../docs/decisions/0222-open-flushes-at-rest.md) open flushes,
 [0065](../../docs/decisions/0065-overlays-that-go-away-with-their-vm.md) temporary overlays,
-[0166](../../docs/decisions/0166-merged-layers-for-a-running-vm.md) merged layers,
+[0166](../../docs/decisions/0166-merged-layers-for-a-running-vm.md) and
+[0230](../../docs/decisions/0230-merge-of-layers-without-a-path.md) merged layers,
 [0066](../../docs/decisions/0066-disks-in-snapshots.md) and
 [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md) snapshots,
 [0085](../../docs/decisions/0085-disks-that-change-their-size.md) and

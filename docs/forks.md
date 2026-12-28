@@ -66,14 +66,31 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
   ```
 
   The guest is paused only for the replacement of the layers, not for the merge. The original layers
-  remain, because children and snapshots can refer to them. Layers from temporary overlays cannot be
-  merged. If a parent with temporary overlays is forked repeatedly, pause it after its preparation.
-  A paused guest writes nothing, so further forks add no layers.
+  remain, because children and snapshots can refer to them. A paused guest writes nothing, so
+  further forks add no layers. Layers from temporary overlays are
+  [merged differently](#merge-of-temporary-overlays).
 - **Guest addresses.** All clones have the same IP and MAC addresses. If they are to share one
   network, [give each child different addresses](guest-agent.md#host-name-and-addresses-of-a-fork).
 - **Security.** A family of forks belongs to one tenant: its members share memory, a user and a
   jail. Read [the threat model](threat-model.md#a-family-of-forks-is-one-tenant) before you run
   untrusted code in forks.
+
+## Merge of temporary overlays
+
+After a fork, a temporary overlay becomes a layer without a path, which only the processes of the
+parent and its children can read. `kiln disk merge --vm` merges such layers too, with these
+differences:
+
+- **State of the VM.** The VM must be running or paused, because its process writes the content of
+  the layers to a file of the command. Forks and snapshots fail in the meantime with
+  [`KILN-E0502`](errors.md#kiln-e0502). A reboot of the guest ends the merge.
+- **Lifetime of the merged file.** The file is not temporary. The spec of the VM contains it from
+  then on, and so do the specs of later children and snapshots. Keep the file until none of them
+  exists.
+- **Restart of the VM.** If the VM is stopped and started again, its disk has the content of the
+  merged file, without the later writes.
+
+[Decision 0230](decisions/0230-merge-of-layers-without-a-path.md) explains the design.
 
 ## Fork or snapshot
 

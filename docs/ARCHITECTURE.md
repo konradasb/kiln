@@ -206,7 +206,9 @@ the machine to rest, takes its state, and calls `fork(2)` once for each child
   ([decision 0064](decisions/0064-a-fork-does-not-wait-for-the-storage.md)). A temporary overlay
   needs neither ([decision 0065](decisions/0065-overlays-that-go-away-with-their-vm.md)). A
   client can merge the layers of a running VM into one
-  ([decision 0166](decisions/0166-merged-layers-for-a-running-vm.md)).
+  ([decision 0166](decisions/0166-merged-layers-for-a-running-vm.md)). The VM process first merges
+  former temporary overlays into a file of the client, because no other process can read them
+  ([decision 0230](decisions/0230-merge-of-layers-without-a-path.md)).
 
 The API client creates all of a child's resources and sends the open files, because neither process
 can open any ([decision 0067](decisions/0067-who-makes-what-a-child-has.md)). `kiln fork` does this

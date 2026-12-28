@@ -173,6 +173,8 @@ cargo xtask prove
 - [0063](../../docs/decisions/0063-disks-that-fork-with-their-vm.md): layers for forks
 - [0166](../../docs/decisions/0166-merged-layers-for-a-running-vm.md): merged layers for a running
   VM
+- [0230](../../docs/decisions/0230-merge-of-layers-without-a-path.md): merge of layers without a
+  path
 - [0064](../../docs/decisions/0064-a-fork-does-not-wait-for-the-storage.md): freezing without a wait
   for the storage
 - [0066](../../docs/decisions/0066-disks-in-snapshots.md): layers in snapshots

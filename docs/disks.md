@@ -302,4 +302,5 @@ Decision records:
 - [0158](decisions/0158-disk-server-protocol.md): Disk server protocol with a shared cache file
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
 - [0166](decisions/0166-merged-layers-for-a-running-vm.md): Merged layers for a running VM
+- [0230](decisions/0230-merge-of-layers-without-a-path.md): Merge of layers without a path
 - [0196](decisions/0196-foreign-image-formats.md): Foreign image formats as read-only bases

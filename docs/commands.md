@@ -1141,7 +1141,7 @@ kiln disk merge [OPTIONS] --output <FILE> [LAYER]...
 |---|---|
 | `-o`, `--output <FILE>` | File for the merged layer. It must not exist. |
 | `--vm <VM>` | Merge the layers of this VM: its name, or a unique prefix of it. |
-| `--disk <ID>` | ID of the disk. Not necessary if only one disk of the VM has several layers. |
+| `--disk <ID>` | ID of the disk. Not necessary if only one disk of the VM has several layers or a temporary overlay. |
 
 ```sh
 kiln disk merge --output warm.overlay first.overlay second.overlay
@@ -1155,6 +1155,10 @@ the spec of each VM that uses them.
 
 With `--vm`, the command merges all layers of a disk of this VM, and the VM then uses the new file.
 The guest continues to run during the merge, and is paused only for the replacement.
+
+A temporary overlay becomes a layer without a path. If the VM is running, the command merges such
+layers too. Keep the new file, which is then in the spec of the VM: if the VM is stopped and started
+again, its disk has the content of this file. During the merge, the VM cannot be forked or saved.
 
 If Ctrl-C interrupts the merge, no new file remains.
 

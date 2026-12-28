@@ -48,6 +48,11 @@ the release page on GitHub shows this text.
   layer in an open directory. A restore from a passed directory also accepts a persistent overlay.
   See [file descriptors in place of
   paths](https://github.com/konradasb/kiln/blob/main/docs/INTERFACE.md#file-descriptors-in-place-of-paths).
+- `kiln disk merge --vm` also merges the layers from temporary overlays, which have no path.
+  Previously, a VM with a temporary overlay could be forked at most 16 times with writes in between.
+  The API operation is `mergeUnlistedLayers`. Without `--disk`, the command now refuses a running VM
+  with several disks that have a temporary overlay or several layers. See [merge of temporary
+  overlays](https://github.com/konradasb/kiln/blob/main/docs/forks.md#merge-of-temporary-overlays).
 - The threads of a VM that runs as root without a jail keep only the capability `CAP_IPC_LOCK`, and
   `CAP_DAC_OVERRIDE` where they remove or connect to Unix sockets.
 - The system call filter forbids Multipath TCP.

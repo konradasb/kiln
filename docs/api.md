@@ -50,6 +50,7 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
 | `POST /v1/vms/{vm}/resume` | Resumes a paused VM | `Vm` |
 | `PUT /v1/vms/{vm}/disks/{id}` | [Adds a disk](hotplug.md#api) to a running VM | `Vm` |
 | `DELETE /v1/vms/{vm}/disks/{id}` | [Requests the guest to release](hotplug.md#removing-a-device) a disk | `Vm` |
+| `POST /v1/vms/{vm}/disks/{id}/unlisted-layers` | Merges the layers of a disk [without a path](forks.md#merge-of-temporary-overlays) into a file | `LayerCounts` |
 | `PUT /v1/vms/{vm}/disks/{id}/merged-layer` | Replaces the lowest layers of a disk with a [merged one](forks.md#shared-and-separate-state) | `Vm` |
 | `PUT /v1/vms/{vm}/networks/{id}` | [Adds a network card](hotplug.md#api) to a running VM | `Vm` |
 | `DELETE /v1/vms/{vm}/networks/{id}` | Requests the guest to release a network card | `Vm` |

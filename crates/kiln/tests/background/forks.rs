@@ -199,6 +199,65 @@ fn a_running_vm_can_be_forked_again_after_a_merge_of_its_layers() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_running_vm_can_be_forked_again_after_a_merge_of_its_temporary_overlays() {
+    let user = User::new();
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let [disk, directory, first, second] = ["disk", "overlays", "first", "second"].map(path);
+    File::create(&disk).unwrap().set_len(1 << 20).unwrap();
+    fs::create_dir(&directory).unwrap();
+    let discarded = format!("--disk=path={disk},temporary_overlay={directory}");
+    let how = ["run", "--detach", FORKABLE];
+    user.run_script_with(&how, "web", COUNT_ON_DISK, &[&discarded]);
+    let last = |kind: &str| {
+        let output = user.kiln(&["logs", "web"]);
+        let numbers = output.lines().filter_map(|line| line.strip_prefix(kind));
+        let mut numbers = numbers.filter_map(|number| number.trim().parse::<u32>().ok());
+        numbers.next_back()
+    };
+    let write_and_fork = || {
+        let before = last("COUNT ");
+        wait("it writes", || {
+            last("COUNT ") > before.map(|count| count + 2)
+        });
+        let forked = user.try_kiln(&["fork", "--name=child", "web"]);
+        if forked.code == Some(0) {
+            user.kiln(&["rm", "--force", "child"]);
+        }
+        forked.code
+    };
+    for _ in 0..16 {
+        assert_eq!(write_and_fork(), Some(0));
+    }
+    assert_ne!(write_and_fork(), Some(0));
+
+    let layers = || user.inspect("web")["spec"]["disks"][1]["layers"].take();
+    user.kiln(&["disk", "merge", "--output", &first, "--vm=web"]);
+    assert_eq!(layers(), json!([first]));
+    assert_eq!(write_and_fork(), Some(0));
+    let written = last("COUNT ");
+    assert_eq!(write_and_fork(), Some(0));
+    // The layers above the merged one have no path.
+    user.kiln(&["disk", "merge", "--output", &second, "--vm=web"]);
+    assert_eq!(layers(), json!([second]));
+    assert!(!fs::exists(format!("{second}.unlisted")).unwrap());
+    assert_eq!(
+        recorded_spec(&user, "web"),
+        user.inspect("web")["spec"].take()
+    );
+
+    // The spec contains the writes until the last merge.
+    user.kiln(&["stop", "--force", "web"]);
+    user.kiln(&["start", "web"]);
+    wait("the disk has the merged layer", || {
+        last("FOUND ") >= written
+    });
+    user.kiln(&["rm", "--force", "web"]);
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn children_have_separate_networks() {
     // This thread and its child processes have a private network namespace as their host.
     unshare(CloneFlags::CLONE_NEWNET).unwrap();

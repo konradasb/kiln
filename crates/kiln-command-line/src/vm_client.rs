@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, WorkingSet};
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, LayerCounts, WorkingSet};
 use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
 use kiln_error_codes::ErrorCode;
 #[cfg(target_os = "linux")]
@@ -247,6 +247,17 @@ impl VmClient {
     /// have the disk.
     pub(crate) fn add_disk(&self, disk: AddDisk<OwnedFd>) -> Result<Vm, ClientError> {
         self.quick().add_disk_with_files(&self.name, disk)
+    }
+
+    /// Merges the layers of a disk that its spec does not contain into a new file.
+    pub(crate) fn merge_unlisted_layers(
+        &self,
+        id: &str,
+        path: &Path,
+    ) -> Result<LayerCounts, Failure> {
+        // A failed first attempt leaves no file, so a retry is safe.
+        let result = ask(|| self.client.merge_unlisted_layers(&self.name, id, path));
+        result.map_err(|error| self.failure(error))
     }
 
     /// Replaces the lowest layers of a disk with a merged layer. The error is that of the client,
