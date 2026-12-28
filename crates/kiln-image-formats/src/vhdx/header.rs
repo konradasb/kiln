@@ -2,11 +2,11 @@
 
 use std::fs::File;
 
+use kiln_crc32c::crc32c;
 use zerocopy::little_endian::{U16, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use super::ALIGNMENT;
-use super::crc32c::crc32c;
 use crate::source_file::SourceFile;
 use crate::{FormatError, ImageFormat, Unsupported};
 

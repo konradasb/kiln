@@ -1,8 +1,8 @@
-//! CRC-32C, the checksum of the metadata of ext4.
+//! CRC-32C, the checksum of ext4 and VHDX metadata.
 //!
-//! A conversion computes it over each inode and each directory, so this implementation processes
-//! eight bytes at a time with eight tables. Unlike the common definition, the functions of Linux
-//! neither start with an inversion nor end with one.
+//! The conversion of a container image computes the checksum of each inode and each directory. This
+//! implementation therefore processes eight bytes at a time with eight tables.
+#![forbid(unsafe_code)]
 
 /// The polynomial of Castagnoli, with the bits in reverse order.
 const POLYNOMIAL: u32 = 0x82f6_3b78;
@@ -51,8 +51,16 @@ fn entry(table: &[u32; 256], byte: u8) -> u32 {
     table.get(usize::from(byte)).copied().unwrap_or(0)
 }
 
-/// Continues a checksum with `bytes`.
-pub(super) fn crc32c(checksum: u32, bytes: &[u8]) -> u32 {
+/// Returns the checksum of `bytes`.
+#[must_use]
+pub fn crc32c(bytes: &[u8]) -> u32 {
+    !continue_crc32c(u32::MAX, bytes)
+}
+
+/// Continues a checksum with `bytes`, without the inversions of the common definition at the start
+/// and at the end. The function `crc32c` of Linux does the same, and ext4 stores its results.
+#[must_use]
+pub fn continue_crc32c(checksum: u32, bytes: &[u8]) -> u32 {
     let (words, rest) = bytes.as_chunks::<8>();
     let checksum = words.iter().fold(checksum, |checksum, word| {
         let word = u64::from_le_bytes(*word) ^ u64::from(checksum);
@@ -69,12 +77,18 @@ pub(super) fn crc32c(checksum: u32, bytes: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::crc32c;
+    use super::{continue_crc32c, crc32c};
 
     #[test]
     fn the_checksum_of_the_standard_example_is_right() {
-        assert_eq!(!crc32c(u32::MAX, b"123456789"), 0xe306_9283);
-        assert_eq!(!crc32c(u32::MAX, &[0; 32]), 0x8a91_36aa);
-        assert_eq!(!crc32c(crc32c(u32::MAX, b"1234"), b"56789"), 0xe306_9283);
+        assert_eq!(crc32c(b"123456789"), 0xe306_9283);
+        assert_eq!(crc32c(&[0; 32]), 0x8a91_36aa);
+        assert_eq!(crc32c(&[]), 0);
+    }
+
+    #[test]
+    fn a_checksum_can_be_continued() {
+        let start = continue_crc32c(u32::MAX, b"1234");
+        assert_eq!(!continue_crc32c(start, b"56789"), 0xe306_9283);
     }
 }

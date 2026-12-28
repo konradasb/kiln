@@ -6,7 +6,6 @@
 mod attributes;
 mod bitmap;
 mod block_allocator;
-mod crc32c;
 mod directory;
 mod disk_file;
 mod extent_tree;

@@ -13,6 +13,7 @@ publish.workspace = true
 writer = []
 
 [dependencies]
+kiln-crc32c.workspace = true
 kiln-units.workspace = true
 miniz_oxide = { workspace = true, features = ["with-alloc"] }
 ruzstd.workspace = true

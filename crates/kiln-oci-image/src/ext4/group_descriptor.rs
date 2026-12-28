@@ -1,9 +1,9 @@
 //! Group descriptors, which contain the positions of the bitmaps and the inodes of each group.
 
+use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes};
 
-use super::crc32c::crc32c;
 use super::inode::{halves, words};
 
 /// Flag: no inode of the group is in use, and its bitmap is not written.
@@ -132,7 +132,10 @@ impl GroupDescriptor {
             inode_bitmap_checksum_high,
             reserved: U32::ZERO,
         };
-        let checksum = crc32c(crc32c(seed, &group.to_le_bytes()), descriptor.as_bytes());
+        let checksum = continue_crc32c(
+            continue_crc32c(seed, &group.to_le_bytes()),
+            descriptor.as_bytes(),
+        );
         descriptor.checksum = halves(checksum).0;
         descriptor
     }

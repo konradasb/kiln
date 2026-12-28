@@ -1,12 +1,12 @@
 //! Inodes, which contain the properties of files.
 
+use kiln_crc32c::continue_crc32c;
 use thiserror::Error;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes};
 
 use super::BLOCK_SIZE_U64;
 use super::attributes::INODE_SPACE;
-use super::crc32c::crc32c;
 use super::extent_tree::ROOT_SIZE;
 use crate::tar::Timestamp;
 
@@ -143,9 +143,9 @@ pub(super) struct Inode {
 
 /// Returns the start of the checksums for the parts of a file.
 pub(super) fn checksum_seed(filesystem_seed: u32, number: u32) -> u32 {
-    let seed = crc32c(filesystem_seed, &number.to_le_bytes());
+    let seed = continue_crc32c(filesystem_seed, &number.to_le_bytes());
     // The generation of each inode is zero.
-    crc32c(seed, &[0; 4])
+    continue_crc32c(seed, &[0; 4])
 }
 
 impl Inode {
@@ -195,7 +195,7 @@ impl Inode {
             project: U32::ZERO,
             attributes: properties.attributes,
         };
-        let (low, high) = halves(crc32c(seed, inode.as_bytes()));
+        let (low, high) = halves(continue_crc32c(seed, inode.as_bytes()));
         (inode.checksum_low, inode.checksum_high) = (low, high);
         inode
     }

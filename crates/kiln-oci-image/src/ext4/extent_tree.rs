@@ -3,10 +3,10 @@
 //! An inode has space for four extents. A file with more has a tree of blocks, and the inode contains
 //! its root.
 
+use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes};
 
-use super::crc32c::crc32c;
 use super::inode::{halves, words};
 use super::{BLOCK_SIZE_USIZE, Extent, MAX_EXTENT_LENGTH, VolumeError};
 
@@ -150,7 +150,7 @@ pub(super) fn write(
             let mut block = [0; BLOCK_SIZE_USIZE];
             write_node(&mut block, node, BLOCK_CAPACITY, depth);
             if let Some((content, end)) = block.split_last_chunk_mut::<4>() {
-                *end = crc32c(seed, content).to_le_bytes();
+                *end = continue_crc32c(seed, content).to_le_bytes();
             }
             let logical = node.first().map_or(0, |(logical, _)| *logical);
             references.push(reference(logical, write_block(&block)?));

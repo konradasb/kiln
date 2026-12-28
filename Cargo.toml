@@ -35,6 +35,7 @@ kiln-cpu = { path = "crates/kiln-cpu" }
 kiln-cpu-caches = { path = "crates/kiln-cpu-caches" }
 kiln-cpu-profile = { path = "crates/kiln-cpu-profile" }
 kiln-crash-report = { path = "crates/kiln-crash-report" }
+kiln-crc32c = { path = "crates/kiln-crc32c" }
 kiln-debugger = { path = "crates/kiln-debugger" }
 kiln-device-tree = { path = "crates/kiln-device-tree" }
 kiln-dhcp = { path = "crates/kiln-dhcp" }
@@ -222,6 +223,9 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.kiln-core-file]
+opt-level = "z"
+
+[profile.release.package.kiln-crc32c]
 opt-level = "z"
 
 [profile.release.package.kiln-debugger]

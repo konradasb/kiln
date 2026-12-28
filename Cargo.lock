@@ -805,6 +805,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-crc32c"
+version = "1.0.1"
+
+[[package]]
 name = "kiln-debugger"
 version = "1.0.1"
 dependencies = [
@@ -1048,6 +1052,7 @@ dependencies = [
 name = "kiln-image-formats"
 version = "1.0.1"
 dependencies = [
+ "kiln-crc32c",
  "kiln-units",
  "miniz_oxide",
  "proptest",
@@ -1207,6 +1212,7 @@ name = "kiln-oci-image"
 version = "1.0.1"
 dependencies = [
  "crc32fast",
+ "kiln-crc32c",
  "kiln-units",
  "miniz_oxide",
  "proptest",

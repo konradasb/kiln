@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 
-use crate::vhdx::crc32c;
+use kiln_crc32c::crc32c;
 
 /// The unit of all positions.
 const MIB: u64 = 1 << 20;

@@ -313,6 +313,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-error-codes` | Stable error codes and their explanations |
 | `kiln-thread` | Threads with stacks smaller than a huge page, and their CPU time |
 | `kiln-trace` | Trace spans for the operations of a VM, in the data model of OpenTelemetry |
+| `kiln-crc32c` | CRC-32C, the checksum of ext4 and VHDX metadata |
 | `kiln-units` | `GuestAddress`, `ByteSize` and other quantities with units |
 
 `kiln-bench`, `kiln-lab-files`, `kiln-test-guest` and `xtask` are tools and are not shipped. Neither

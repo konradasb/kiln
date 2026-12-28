@@ -4,13 +4,13 @@
 //! chosen here. The inodes are written in the order of their numbers, one after the other, and are
 //! never in memory together.
 
+use kiln_crc32c::continue_crc32c;
 use kiln_units::ByteSize;
 use zerocopy::IntoBytes;
 
 use super::attributes::{self, INODE_SPACE};
 use super::bitmap::{block_bitmap, inode_bitmap};
 use super::block_allocator::{BlockAllocator, Extent};
-use super::crc32c::crc32c;
 use super::directory::{self, DirectoryWriter, FileType};
 use super::disk_file::{BufferedWriter, DiskFile};
 use super::extent_tree::{self, ROOT_SIZE};
@@ -197,7 +197,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
             geometry,
             groups: groups.collect(),
             uuid,
-            seed: crc32c(u32::MAX, &uuid),
+            seed: continue_crc32c(u32::MAX, &uuid),
         })
     }
 
@@ -507,7 +507,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
             let is_last = group.saturating_add(1) == self.geometry.groups;
             if is_last || free_blocks != self.free_blocks_of_unused_group(group) {
                 self.write_at_block(layout.block_bitmap, &block_bitmap)?;
-                properties.block_bitmap_checksum = crc32c(self.seed, &block_bitmap);
+                properties.block_bitmap_checksum = continue_crc32c(self.seed, &block_bitmap);
             } else {
                 properties.flags |= BLOCKS_UNINITIALIZED;
             }
@@ -516,7 +516,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
                 self.write_at_block(layout.inode_bitmap, &bitmap)?;
                 let length = usize::try_from(per_group / 8).unwrap_or(usize::MAX);
                 let inodes = bitmap.get(..length).unwrap_or(&bitmap);
-                properties.inode_bitmap_checksum = crc32c(self.seed, inodes);
+                properties.inode_bitmap_checksum = continue_crc32c(self.seed, inodes);
             } else {
                 properties.flags |= INODES_UNINITIALIZED;
             }

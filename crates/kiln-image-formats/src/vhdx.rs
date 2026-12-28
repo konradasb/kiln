@@ -7,7 +7,6 @@
 //! A program that changes the tables first writes the changes to a log. This module does not read
 //! the log, and refuses an image whose log is in use.
 
-mod crc32c;
 mod header;
 mod metadata;
 
@@ -19,8 +18,6 @@ use metadata::Properties;
 use zerocopy::FromZeros;
 use zerocopy::little_endian::U64;
 
-#[cfg(any(test, feature = "writer"))]
-pub(crate) use crc32c::crc32c;
 pub(crate) use header::has_signature;
 
 use crate::image_map::{ImageMap, SECTOR_SIZE};

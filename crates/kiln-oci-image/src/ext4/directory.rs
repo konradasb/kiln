@@ -1,9 +1,9 @@
 //! The content of a directory: blocks with entries that have a name and the number of an inode.
 
+use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes, Unaligned};
 
-use super::crc32c::crc32c;
 use super::{BLOCK_SIZE_USIZE, VolumeError};
 
 /// The size of the end of a block, which contains the checksum.
@@ -172,7 +172,7 @@ where
                 length: length_field(TAIL_SIZE),
                 name_length: 0,
                 kind: 0xde,
-                checksum: U32::new(crc32c(self.seed, entries)),
+                checksum: U32::new(continue_crc32c(self.seed, entries)),
             });
         }
         (self.write_block)(&self.block)?;

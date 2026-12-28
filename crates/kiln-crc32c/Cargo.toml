@@ -1,0 +1,12 @@
+[package]
+name = "kiln-crc32c"
+description = "CRC-32C, the checksum of ext4 and VHDX metadata"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

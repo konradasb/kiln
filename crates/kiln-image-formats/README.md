@@ -182,7 +182,7 @@ cluster, and the window of a zstd frame is at most 8 MiB.
 | `format.rs` | `ImageFormat`, and `ImageOutline`, the properties in a header |
 | `qcow2.rs`, `qcow2/header.rs`, `qcow2/cluster_entry.rs` | the qcow2 format |
 | `vhd.rs` | the VHD format |
-| `vhdx.rs`, `vhdx/header.rs`, `vhdx/metadata.rs`, `vhdx/crc32c.rs` | the VHDX format |
+| `vhdx.rs`, `vhdx/header.rs`, `vhdx/metadata.rs` | the VHDX format |
 | `vmdk.rs`, `vmdk/descriptor.rs`, `vmdk/sparse.rs` | the VMDK format |
 | `references.rs` | the files that an image may refer to |
 | `source_file.rs` | reads of metadata within the bounds of a file |

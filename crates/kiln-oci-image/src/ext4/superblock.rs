@@ -1,9 +1,9 @@
 //! The superblock, which describes the whole filesystem.
 
+use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32, U64};
 use zerocopy::{FromZeros, Immutable, IntoBytes};
 
-use super::crc32c::crc32c;
 use super::extent_tree::ROOT_SIZE;
 use super::geometry::{BLOCKS_PER_GROUP, DESCRIPTOR_SIZE, Geometry};
 use super::inode::{EXTRA_SIZE, words};
@@ -243,7 +243,7 @@ impl Superblock {
         superblock.checksum_type = 1;
         superblock.overhead = U32::new(properties.overhead);
         let content = superblock.as_bytes().split_last_chunk::<4>();
-        let checksum = content.map_or(0, |(content, _)| crc32c(u32::MAX, content));
+        let checksum = content.map_or(0, |(content, _)| continue_crc32c(u32::MAX, content));
         superblock.checksum = U32::new(checksum);
         superblock
     }

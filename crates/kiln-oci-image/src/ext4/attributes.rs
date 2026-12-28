@@ -3,12 +3,12 @@
 //! ext4 stores them after the fields of an inode, where 92 bytes are free, or in a separate block.
 //! In both places, the entries with the names grow from the start, and the values from the end.
 
+use kiln_crc32c::continue_crc32c;
 use thiserror::Error;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes, Unaligned};
 
 use super::BLOCK_SIZE_USIZE;
-use super::crc32c::crc32c;
 use crate::limits::MAX_NAME_LENGTH;
 use crate::tar::ExtendedAttribute;
 
@@ -283,7 +283,7 @@ fn write_at(space: &mut [u8], position: usize, bytes: &[u8]) -> Option<()> {
 
 /// Adds the checksum to a block with attributes, which depends on the position of the block.
 pub(super) fn add_checksum(block: &mut [u8; BLOCK_SIZE_USIZE], seed: u32, position: u64) {
-    let checksum = crc32c(crc32c(seed, &position.to_le_bytes()), block);
+    let checksum = continue_crc32c(continue_crc32c(seed, &position.to_le_bytes()), block);
     // The field is always inside the block.
     let _ = write_at(block, 16, &checksum.to_le_bytes());
 }
