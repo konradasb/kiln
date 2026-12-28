@@ -2,12 +2,15 @@ use std::fs::{self, File};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::thread::JoinHandle;
+use std::time::Duration;
 use std::{env, process, thread};
 
 use io_uring::opcode;
 use kiln_confinement::ThreadKind;
 use kiln_disk_protocol::DiskServer;
 use rustix::fs::OFlags;
+use vmm_sys_util::signal::{Killable, SIGRTMIN};
 
 use super::*;
 use crate::disk_ring::DiskFile;
@@ -28,12 +31,20 @@ fn in_confined_thread(
     kind: ThreadKind,
     test: impl FnOnce(&RingSupply, &File) + Send + 'static,
 ) {
+    confined_thread(supply, kind, test).join().unwrap();
+}
+
+/// Starts a confined thread that runs a function with this supply and an open file.
+fn confined_thread(
+    supply: RingSupply,
+    kind: ThreadKind,
+    test: impl FnOnce(&RingSupply, &File) + Send + 'static,
+) -> JoinHandle<()> {
     let file = File::open("/dev/null").unwrap();
-    let thread = thread::spawn(move || {
+    thread::spawn(move || {
         supply.confine(&Confinement::new(kind).unwrap()).unwrap();
         test(&supply, &file);
-    });
-    thread.join().unwrap();
+    })
 }
 
 /// Reads from the file of a ring.
@@ -74,6 +85,37 @@ fn a_confined_thread_receives_rings_from_the_server() {
             rings.iter_mut().for_each(read);
         }
     });
+}
+
+/// The kernel restarts an interrupted system call, and the server would receive the call again. The
+/// kernel also interrupts the threads that have used a ring after the end of this ring.
+#[test]
+#[expect(
+    clippy::as_conversions,
+    reason = "the C library takes the function pointer as an integer"
+)]
+fn a_signal_does_not_affect_the_creation_of_a_ring() {
+    extern "C" fn ignore(_: libc::c_int) {}
+    let signal = SIGRTMIN();
+    // SAFETY: a zeroed `sigaction` is valid, and the handler does nothing.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = ignore as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        let result = libc::sigaction(signal, &raw const action, std::ptr::null_mut());
+        assert_eq!(result, 0);
+    }
+    let supply = supply_with_server();
+    let thread = confined_thread(supply, ThreadKind::HotplugControl, |supply, file| {
+        for _ in 0..500 {
+            supply.create(&[file.as_fd()], SIZE).unwrap();
+        }
+    });
+    while !thread.is_finished() {
+        thread.kill(signal).unwrap();
+        thread::sleep(Duration::from_micros(20));
+    }
+    thread.join().unwrap();
 }
 
 #[test]

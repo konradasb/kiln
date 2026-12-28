@@ -21,6 +21,9 @@ use crate::disk_ring;
 use crate::kernel_queues::{KernelQueues, RingDescription};
 use crate::ring_server::{self, Message, socket_connection};
 
+/// The maximum number of requests for one ring.
+const MAX_ATTEMPTS: usize = 5;
+
 /// Creates the `io_uring` instances of the disks of a VM, and connects a confined VM to the disk
 /// servers of new disks.
 #[derive(Debug)]
@@ -173,8 +176,28 @@ fn hand_over(server: &OwnedFd, confinement: &Confinement) -> Result<Source, Conf
     Ok(Source::Server)
 }
 
-/// Requests a ring from the server.
+/// Requests a ring from the server, and repeats a refused request.
+///
+/// If a signal interrupts the system call, the kernel restarts the call. The server may already
+/// have answered the first one, and then refuses the second one, because it has no request for it.
+/// The filter mostly prevents this, but not on hosts before Linux 5.19, and not if the answer and
+/// the signal arrive at the same time.
 fn request(
+    server: &OwnedFd,
+    files: &[BorrowedFd<'_>],
+    size: u16,
+) -> io::Result<(OwnedFd, RingDescription)> {
+    for _ in 1..MAX_ATTEMPTS {
+        match request_once(server, files, size) {
+            Err(error) if error.kind() == ErrorKind::InvalidInput => {}
+            result => return result,
+        }
+    }
+    request_once(server, files, size)
+}
+
+/// Requests a ring from the server.
+fn request_once(
     server: &OwnedFd,
     files: &[BorrowedFd<'_>],
     size: u16,

@@ -5,12 +5,17 @@
 //! of a decision, the filter can stop the calling thread and pass the call to another process,
 //! which answers it with a file descriptor of its own or with an error (`SECCOMP_RET_USER_NOTIF`).
 //!
+//! A signal interrupts a trapped call, which the kernel then restarts as a new one. The other
+//! process would receive the call twice, although it may already have given up what the call asks
+//! for. After the first receipt, only fatal signals can therefore interrupt a call. This requires
+//! Linux 5.19.
+//!
 //! All threads and processes that inherit the filter use the same [`TrapListener`].
 
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 
-use libc::{c_int, sock_fprog};
+use libc::{c_int, c_ulong, sock_fprog};
 use seccompiler::BpfProgram;
 
 /// Receives the trapped system calls of all threads with a filter.
@@ -50,16 +55,23 @@ impl TrapListener {
         };
         // SAFETY: the call has no pointers.
         check(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }.into())?;
-        // SAFETY: `program` describes the instructions of `filter`, which have the layout of
-        // `sock_filter`, and both outlive the call.
-        let listener = check(unsafe {
-            libc::syscall(
-                libc::SYS_seccomp,
-                libc::SECCOMP_SET_MODE_FILTER,
-                libc::SECCOMP_FILTER_FLAG_NEW_LISTENER,
-                &raw const program,
-            )
-        })?;
+        let install = |flags: c_ulong| {
+            // SAFETY: `program` describes the instructions of `filter`, which have the layout of
+            // `sock_filter`, and both outlive the call.
+            check(unsafe {
+                libc::syscall(
+                    libc::SYS_seccomp,
+                    libc::SECCOMP_SET_MODE_FILTER,
+                    libc::SECCOMP_FILTER_FLAG_NEW_LISTENER | flags,
+                    &raw const program,
+                )
+            })
+        };
+        let listener = match install(libc::SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV) {
+            // Linux before version 5.19 does not know the flag.
+            Err(error) if error.kind() == ErrorKind::InvalidInput => install(0)?,
+            installed => installed?,
+        };
         let listener = RawFd::try_from(listener).map_err(io::Error::other)?;
         // SAFETY: the call has returned a new descriptor.
         Ok(Self(unsafe { OwnedFd::from_raw_fd(listener) }))

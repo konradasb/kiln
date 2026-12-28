@@ -25,6 +25,18 @@ one after the other. It therefore receives all pending messages after each call.
 this step, and refused a few calls with `EINVAL`: 299 of 851,000 with 8 stress tests on 3 CPUs of an
 Intel Pentium J5040. With this step, all 854,000 calls succeeded.
 
+A signal can interrupt the call after the server has received it, also a signal of the kernel to a
+thread that has used a ring. The kernel restarts the call, and the server receives it again, without
+a request. Two measures prevent an error:
+
+- With the flag `SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV` (since Linux 5.19), only fatal signals
+  interrupt a received call. In a test on Linux 6.12 with a signal every 20 µs, the creation of 500
+  rings failed in all 102 runs without the flag, and in at most 1 of 800 runs with it.
+- The control thread repeats a refused request up to 4 times. If the signal arrives between the
+  transfer of the ring and the result of the call, the VM keeps an unused ring open.
+
+Further properties:
+
 - **No filter of a VM process allows `io_uring_setup` or `io_uring_register`.**
 - **One server serves a family of forks.** Children inherit the filter. Before a fork, the parent
   connects the child to the server with a new socket. The server ends when all VMs have closed their
