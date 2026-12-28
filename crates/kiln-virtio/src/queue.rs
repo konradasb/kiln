@@ -9,9 +9,9 @@
 //! 3. Request a notification with [`Queue::resume_notifications`]. If more chains have become
 //!    available in the meantime, start again.
 //!
-//! Each chain is returned exactly once, because [`Queue::complete`] and [`Queue::put_back`] consume
-//! it. A queue at rest has therefore returned as many chains as it took, and a snapshot needs only
-//! a single position.
+//! Each chain is returned exactly once, because [`Queue::complete`], [`Queue::put_back`] and
+//! [`Queue::put_back_all`] consume it. A queue at rest has therefore returned as many chains as it
+//! took, and a snapshot needs only a single position.
 
 use std::sync::atomic::Ordering;
 
@@ -221,6 +221,36 @@ impl Queue {
     pub fn put_back(&mut self, chain: Chain) {
         self.next_available = self.next_available.wrapping_sub(1);
         self.keep_list(chain);
+    }
+
+    /// Returns all chains in use unused, so that the next session of the device takes them again,
+    /// possibly in another process. `chains` must be all chains that are in use, and the completed
+    /// ones must be published. Otherwise, the queue stays as it is, and is not at rest.
+    ///
+    /// Chains that the guest made available later may already be complete, but a queue at rest has
+    /// only one position. This method therefore changes the order of the chains: it writes their
+    /// heads to the last entries of the available ring before the position, and moves the position
+    /// back. The device has taken all of these entries. The guest does not read them, and does not
+    /// reuse them before the chains are complete.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the queue is no longer in RAM.
+    pub fn put_back_all(&mut self, chains: Vec<Chain>) -> Result<(), QueueError> {
+        let in_use = self.next_available.wrapping_sub(self.next_used);
+        if usize::from(in_use) != chains.len() || self.unpublished_count() != 0 {
+            return Ok(());
+        }
+        let positions = (0..in_use).map(|number| self.next_used.wrapping_add(number));
+        for (position, chain) in positions.zip(&chains) {
+            let entry = self.layout.available_entry(position);
+            self.memory.store_release(entry, chain.head)?;
+        }
+        self.next_available = self.next_used;
+        for chain in chains {
+            self.keep_list(chain);
+        }
+        Ok(())
     }
 
     /// Returns a chain after the device wrote `written` bytes to it. The guest sees the chain after

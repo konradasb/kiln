@@ -1,5 +1,6 @@
 //! Tests of the queue with a driver, and with guests that violate the protocol.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
@@ -91,6 +92,77 @@ fn only_a_queue_at_rest_has_a_state() {
     use_one(&mut restored);
     let _ = restored.publish().unwrap();
     assert_eq!(driver.take_used().unwrap()[1], (head.into(), 0));
+}
+
+#[test]
+fn another_session_takes_open_chains_again() {
+    let (mut driver, mut queue) = queue(false);
+    let heads: Vec<u32> = (0..6)
+        .map(|number| driver.add(&[buffer(0x4000 + number, 1)], &[]).unwrap())
+        .map(u32::from)
+        .collect();
+    let mut chains: Vec<_> = (0..5).map(|_| queue.pop().unwrap().unwrap()).collect();
+    for index in [3, 1] {
+        queue.complete(chains.remove(index), 0).unwrap();
+    }
+    let _ = queue.publish().unwrap();
+    assert_eq!(driver.take_used().unwrap(), [(heads[3], 0), (heads[1], 0)]);
+    queue.put_back_all(chains).unwrap();
+    let state = queue.state().unwrap();
+    assert_eq!(state.position, 2);
+
+    // The open chains come first, and then the one that was never taken.
+    let mut next = Queue::new(queue.memory().clone(), &state).unwrap();
+    for queue in [&mut queue, &mut next] {
+        let chains: Vec<_> = (0..4).map(|_| queue.pop().unwrap().unwrap()).collect();
+        let taken: Vec<u32> = chains.iter().map(|chain| chain.head.into()).collect();
+        assert_eq!(taken, [heads[0], heads[2], heads[4], heads[5]]);
+        assert!(queue.pop().unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_queue_with_a_missing_chain_is_not_at_rest() {
+    let (mut driver, mut queue) = queue(false);
+    for address in [0x4000, 0x5000] {
+        driver.add(&[buffer(address, 1)], &[]).unwrap();
+    }
+    let first = queue.pop().unwrap().unwrap();
+    let second = queue.pop().unwrap().unwrap();
+    queue.put_back_all(vec![first]).unwrap();
+    assert!(queue.state().is_none());
+    // Neither is one with an unpublished chain.
+    queue.complete(second, 0).unwrap();
+    queue.put_back_all(Vec::new()).unwrap();
+    assert!(queue.state().is_none());
+}
+
+#[test]
+fn an_open_chain_is_validated_again() {
+    let (mut driver, mut queue) = queue(false);
+    let head = driver.add(&[buffer(0x4000, 1)], &[]).unwrap();
+    let chain = queue.pop().unwrap().unwrap();
+    queue.put_back_all(vec![chain]).unwrap();
+    let state = queue.state().unwrap();
+    let entry = state.layout.available_entry(0);
+    for invalid in [8, u16::MAX] {
+        queue.memory().store_release(entry, invalid).unwrap();
+        let mut next = Queue::new(queue.memory().clone(), &state).unwrap();
+        let error = next.pop().unwrap_err();
+        let expected =
+            matches!(error, QueueError::InvalidDescriptor { index, size: 8 } if index == invalid);
+        assert!(expected, "{error}");
+    }
+    queue.memory().store_release(entry, head).unwrap();
+    let outside = Descriptor {
+        address: 0x4000,
+        length: 1,
+        flags: Descriptor::HAS_NEXT,
+        next: 8,
+    };
+    driver.write_descriptor(head, &outside).unwrap();
+    let mut next = Queue::new(queue.memory().clone(), &state).unwrap();
+    next.pop().unwrap_err();
 }
 
 #[test]
@@ -321,6 +393,46 @@ fn no_notification_is_lost_between_driver_and_device() {
 proptest! {
     /// Writes random values to the memory of the queue. The device must finish after a bounded
     /// number of chains, all of them valid.
+    /// Sessions of random length complete random chains. The driver receives each chain once.
+    #[test]
+    fn no_chain_is_lost_or_repeated_between_sessions(
+        sessions in prop::collection::vec((0_usize..=8, 0_usize..=8, any::<u8>()), 1..60),
+        uses_event_index: bool,
+    ) {
+        let (mut driver, mut queue) = queue(uses_event_index);
+        let descriptor = Descriptor { address: 0x4000, length: 1, ..Descriptor::default() };
+        let mut waiting = BTreeSet::new();
+        for (added, taken, completed) in sessions {
+            // Chains end in any order, so the driver looks for descriptors that are not in use.
+            let free: Vec<_> = (0..8).filter(|head| !waiting.contains(head)).collect();
+            for head in free.into_iter().take(added) {
+                driver.write_descriptor(u16::try_from(head)?, &descriptor)?;
+                driver.make_available(u16::try_from(head)?)?;
+                waiting.insert(head);
+            }
+            let mut open = Vec::new();
+            for number in 0..taken {
+                let Some(chain) = queue.pop().unwrap() else { break };
+                if completed & (1 << number) == 0 {
+                    open.push(chain);
+                } else {
+                    queue.complete(chain, 0).unwrap();
+                }
+            }
+            let _ = queue.publish().unwrap();
+            for (head, _) in driver.take_used().unwrap() {
+                prop_assert!(waiting.remove(&head));
+            }
+            queue.put_back_all(open).unwrap();
+            let state = queue.state().unwrap();
+            queue = Queue::new(queue.memory().clone(), &state).unwrap();
+        }
+        while let Some(chain) = queue.pop().unwrap() {
+            prop_assert!(waiting.remove(&u32::from(chain.head)));
+        }
+        prop_assert!(waiting.is_empty());
+    }
+
     #[test]
     fn random_queue_contents_yield_only_valid_chains(
         writes in prop::collection::vec(
