@@ -4171,6 +4171,7 @@ server := memoryserver.Server{
 		return &memoryserver.Memory{
 			Size:      manifest.MemoryBytes,
 			ChunkSize: 2 << 20,
+			Identity:  manifest.Digest,
 			IsZero:    manifest.IsZero,
 			Fetch: func(ctx context.Context, index int) (memoryserver.Chunk, error) {
 				data, err := store.Get(ctx, manifest.Chunks[index])
@@ -4191,6 +4192,8 @@ The snapshot is then restored with kiln.WithMemoryServer.
 Chunks that a vCPU waits for have priority. The others are prefetched in the order that Kiln and [Memory.Ahead](#memoryserver.Memory) specify.
 
 If a chunk cannot be fetched, the VM is killed, because a guest cannot continue with a part of its memory missing. Fetch should therefore retry as long as success is possible.
+
+A server can be restarted while VMs load their memory, if [Memory.Identity](#memoryserver.Memory) is set. The VMs connect to the next server at the same path, which fetches only the chunks that they do not have. Until then, their guests wait for missing memory, but not longer than the timeout in kiln.WithMemoryServer. The next server must not change a file from which the previous one has offered chunks.
 
 VM processes are untrusted, because a guest may have taken one over. The package therefore limits what a VM process can do to the server and to other VMs:
 
@@ -4225,6 +4228,8 @@ func Listen(path string) (*net.UnixListener, error)
 ```
 
 Listen creates a socket for connections from Kiln. A process that can replace the socket controls the memory of the guests, so other users must not have write access to its directory.
+
+The path must not exist. A server that was killed leaves its socket there. Remove it before the next call, but only if no other server uses it.
 
 <a name="memoryserver.Chunk"></a>
 ### type Chunk
@@ -4281,6 +4286,16 @@ type Memory struct {
     // It must be a multiple of 4096. A multiple of 2 MiB allows huge pages, which
     // make the guest faster. A memory has at most 67,108,864 chunks.
     ChunkSize int64
+    // Identity names the content, so that VMs survive a restart of the server. They
+    // connect again, and continue only if the memory has the same identity. If it
+    // is empty, they are killed when the server ends.
+    //
+    // The guest already has a part of the content, and would be corrupted by a part
+    // of another one. The identity must therefore be different for each content. The
+    // ID of the snapshot is sufficient if the content is stored under this ID and
+    // never changes. Otherwise, use a hash. An identity has at most 256 bytes of
+    // valid UTF-8.
+    Identity string
     // Fetch returns the chunk with this index, starting with 0. It is called once
     // for each chunk, from several goroutines concurrently. Its context ends when
     // the chunk is no longer needed.
@@ -4332,7 +4347,7 @@ type Server struct {
 func (s *Server) Serve(ctx context.Context, listener *net.UnixListener) error
 ```
 
-Serve provides all connecting VMs with their memory until the context ends. It then closes the listener, and returns after all connections have ended. VMs that have not received all of their memory by then are killed.
+Serve provides all connecting VMs with their memory until the context ends. It then closes the listener, and returns after all connections have ended. VMs that have not received all of their memory by then connect to the next server at the same path, or are killed if their memory has no [Memory.Identity](#memoryserver.Memory).
 
 <a name="memoryserver.Server.ServeConnection"></a>
 #### func (\*Server) ServeConnection
@@ -4341,7 +4356,7 @@ Serve provides all connecting VMs with their memory until the context ends. It t
 func (s *Server) ServeConnection(ctx context.Context, connection *net.UnixConn) error
 ```
 
-ServeConnection provides the VM at the other end with its memory, and closes the connection. It returns nil after the VM has received all of its memory or has ended.
+ServeConnection provides the VM at the other end with its memory, and closes the connection. It returns nil after the VM has received all of its memory or has ended, or when the context has ended and the VM connects to the next server.
 
 <a name="memoryserver.VM"></a>
 ### type VM

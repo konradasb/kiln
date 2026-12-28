@@ -36,13 +36,18 @@ type Server struct {
 // Listen creates a socket for connections from Kiln. A process that can replace
 // the socket controls the memory of the guests, so other users must not have
 // write access to its directory.
+//
+// The path must not exist. A server that was killed leaves its socket there.
+// Remove it before the next call, but only if no other server uses it.
 func Listen(path string) (*net.UnixListener, error) {
 	return messagesocket.Listen(path)
 }
 
 // Serve provides all connecting VMs with their memory until the context ends.
 // It then closes the listener, and returns after all connections have ended.
-// VMs that have not received all of their memory by then are killed.
+// VMs that have not received all of their memory by then connect to the next
+// server at the same path, or are killed if their memory has no
+// [Memory.Identity].
 func (s *Server) Serve(ctx context.Context, listener *net.UnixListener) error {
 	limit := s.ConnectionsPerProcess
 	if limit <= 0 {
@@ -56,7 +61,8 @@ func (s *Server) Serve(ctx context.Context, listener *net.UnixListener) error {
 
 // ServeConnection provides the VM at the other end with its memory, and closes
 // the connection. It returns nil after the VM has received all of its memory or
-// has ended.
+// has ended, or when the context has ended and the VM connects to the next
+// server.
 func (s *Server) ServeConnection(ctx context.Context, connection *net.UnixConn) error {
 	return messagesocket.Converse(ctx, connection, func(connection messagesocket.Connection) error {
 		return serve(ctx, connection, s)

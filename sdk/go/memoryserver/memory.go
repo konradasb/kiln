@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"unicode/utf8"
 )
 
 const (
@@ -13,6 +14,8 @@ const (
 	// maxChunks is the maximum number of chunks. The server keeps the state of each
 	// chunk.
 	maxChunks = 64 << 20
+	// maxIdentity is the maximum length of an identity in bytes.
+	maxIdentity = 256
 )
 
 // VM describes a VM that requests its memory. The values come from the VM
@@ -37,6 +40,16 @@ type Memory struct {
 	// It must be a multiple of 4096. A multiple of 2 MiB allows huge pages, which
 	// make the guest faster. A memory has at most 67,108,864 chunks.
 	ChunkSize int64
+	// Identity names the content, so that VMs survive a restart of the server. They
+	// connect again, and continue only if the memory has the same identity. If it
+	// is empty, they are killed when the server ends.
+	//
+	// The guest already has a part of the content, and would be corrupted by a part
+	// of another one. The identity must therefore be different for each content. The
+	// ID of the snapshot is sufficient if the content is stored under this ID and
+	// never changes. Otherwise, use a hash. An identity has at most 256 bytes of
+	// valid UTF-8.
+	Identity string
 	// Fetch returns the chunk with this index, starting with 0. It is called once
 	// for each chunk, from several goroutines concurrently. Its context ends when
 	// the chunk is no longer needed.
@@ -67,6 +80,8 @@ func (m *Memory) check(vm VM) error {
 		return fmt.Errorf("the chunk size of %d bytes is not a multiple of %d", m.ChunkSize, pageSize)
 	case (m.Size-1)/m.ChunkSize >= maxChunks:
 		return fmt.Errorf("the memory has more than %d chunks", maxChunks)
+	case len(m.Identity) > maxIdentity || !utf8.ValidString(m.Identity):
+		return fmt.Errorf("Memory.Identity is not valid UTF-8 of at most %d bytes", maxIdentity)
 	case m.Fetch == nil:
 		return errors.New("Memory.Fetch is not set")
 	}
@@ -100,6 +115,18 @@ func (m *Memory) overlapping(part part) (chunkRange, error) {
 	}
 	last := (part.Position + part.Size - 1) / m.ChunkSize
 	return chunkRange{first: int(part.Position / m.ChunkSize), end: int(last) + 1}, nil
+}
+
+// within returns the chunks that a memory range contains completely.
+func (m *Memory) within(part part) (chunkRange, error) {
+	if err := part.check(m.Size); err != nil {
+		return chunkRange{}, err
+	}
+	first, end := (part.Position+m.ChunkSize-1)/m.ChunkSize, (part.Position+part.Size)/m.ChunkSize
+	if part.Position+part.Size == m.Size {
+		end = int64(m.chunks())
+	}
+	return chunkRange{first: int(first), end: int(end)}, nil
 }
 
 // Chunk is the content of a chunk of memory. [File], [Bytes] and [Zeros] create

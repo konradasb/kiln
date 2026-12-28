@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -128,6 +131,99 @@ func TestVMsAreServedOnASocket(t *testing.T) {
 	}
 	if lines := strings.Count(log.String(), "\n"); lines != 1 {
 		t.Errorf("the log has %d lines: %s", lines, &log)
+	}
+}
+
+// serverPath is the environment variable with the socket path of the process
+// that [startServer] starts.
+const serverPath = "KILN_TEST_MEMORY_SERVER"
+
+// TestServerProcess is not a test, but the server process of another one.
+func TestServerProcess(t *testing.T) {
+	path := os.Getenv(serverPath)
+	if path == "" {
+		t.Skip("another test starts this process")
+	}
+	listener, err := Listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Fatal(serving(named("5f")).Serve(t.Context(), listener))
+}
+
+// startServer starts a server for two pages in another process. The returned
+// function kills it.
+func startServer(t *testing.T, path string) (kill func()) {
+	t.Helper()
+	process := exec.Command(os.Args[0], "-test.run=^TestServerProcess$")
+	process.Env = append(os.Environ(), serverPath+"="+path)
+	if err := process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill = sync.OnceFunc(func() {
+		_ = process.Process.Kill()
+		_ = process.Wait()
+	})
+	t.Cleanup(kill)
+	for deadline := time.Now().Add(fakekiln.Deadline); ; time.Sleep(time.Millisecond) {
+		connection, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
+		if err == nil {
+			connection.Close()
+			return kill
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAnotherServerContinuesAfterAKill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory.sock")
+	hearWelcome := func(connection *net.UnixConn) {
+		t.Helper()
+		expected := welcome{Version: reconnectionVersion, MemoryBytes: 2 * pageSize, Identity: "5f"}
+		if message, _ := hear(t, connection); message.Welcome == nil || *message.Welcome != expected {
+			t.Fatalf("got %+v", message)
+		}
+	}
+	kill := startServer(t, path)
+	first := dial(t, path)
+	say(t, first, `{"hello":{"versions":[1,2],"snapshot":"5f","memory_bytes":8192,"window":64}}`)
+	hearWelcome(first)
+	say(t, first, `{"want":{"position":0,"size":4096}}`)
+	if message, _ := hear(t, first); message.Provide == nil || message.Provide.Position != 0 {
+		t.Fatalf("got %+v", message)
+	}
+	kill()
+	if _, err := first.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the connection is still open: %v", err)
+	}
+
+	// The socket of the killed server is still in place.
+	if _, err := Listen(path); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Errorf("got %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	startServer(t, path)
+	second := dial(t, path)
+	say(t, second, `{"hello":{"versions":[2],"snapshot":"5f","memory_bytes":8192,"window":64}}`)
+	hearWelcome(second)
+	say(t, second, `{"present":{"ranges":[{"position":0,"size":4096}]}}`)
+	say(t, second, `{"want":{"position":0,"size":8192}}`)
+	message, file := hear(t, second)
+	if message.Provide == nil || message.Provide.Position != pageSize || message.Provide.Size != pageSize {
+		t.Fatalf("got %+v", message)
+	}
+	data := make([]byte, pageSize)
+	if _, err := file.ReadAt(data, message.Provide.Offset); err != nil || !bytes.Equal(data, page(1)) {
+		t.Errorf("the file has other data: %v", err)
+	}
+	say(t, second, `{"complete":{}}`)
+	// No other message follows.
+	if _, err := second.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the connection is still open: %v", err)
 	}
 }
 

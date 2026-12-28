@@ -3,6 +3,7 @@ package memoryserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -245,15 +246,22 @@ func TestTheVMHearsWhyItGetsNoMemory(t *testing.T) {
 		"a forgotten case": {memory: fetching(Chunk{}, nil), say: []string{hello}, failure: "neither chunk 1"},
 		"too little data":  {memory: fetching(Bytes([]byte{1}), nil), say: []string{hello}, failure: "1 bytes instead of 4096"},
 		"no hello":         {say: []string{`{"complete":{}}`}, failure: "not `hello`"},
-		"a later version": {say: []string{`{"hello":{"versions":[2],"memory_bytes":4096,"window":1}}`},
-			failure: "only 1"},
-		"no window":     {say: []string{`{"hello":{"versions":[1],"memory_bytes":4096}}`}, failure: "window of 0"},
-		"no JSON":       {say: []string{`hello`}, failure: "invalid message"},
-		"two messages":  {say: []string{`{"complete":{},"taken":{"id":1}}`}, failure: "2 fields"},
-		"a new message": {say: []string{`{"goodbye":{}}`}, failure: "unknown message"},
-		"hello again":   {memory: numbered(2), say: []string{hello, hello}, failure: "second `hello`"},
-		"never offered": {memory: numbered(2), say: []string{hello, `{"taken":{"id":9}}`}, failure: "unknown offer 9"},
+		"a later version": {say: []string{`{"hello":{"versions":[3],"memory_bytes":4096,"window":1}}`},
+			failure: "only 1 and 2"},
+		"no identity": {memory: numbered(1), say: []string{`{"hello":{"versions":[2],"memory_bytes":4096,"window":1}}`},
+			failure: "its memory has no identity"},
+		"a long identity":   {memory: named(strings.Repeat("5", 257)), say: []string{hello}, failure: "at most 256 bytes"},
+		"a binary identity": {memory: named("\xff"), say: []string{hello}, failure: "valid UTF-8"},
+		"no window":         {say: []string{`{"hello":{"versions":[1],"memory_bytes":4096}}`}, failure: "window of 0"},
+		"no JSON":           {say: []string{`hello`}, failure: "invalid message"},
+		"two messages":      {say: []string{`{"complete":{},"taken":{"id":1}}`}, failure: "2 fields"},
+		"a new message":     {say: []string{`{"goodbye":{}}`}, failure: "unknown message"},
+		"hello again":       {memory: numbered(2), say: []string{hello, hello}, failure: "second `hello`"},
+		"never offered":     {memory: numbered(2), say: []string{hello, `{"taken":{"id":9}}`}, failure: "unknown offer 9"},
 		"half a page": {memory: numbered(2), say: []string{hello, `{"want":{"position":0,"size":2048}}`},
+			failure: "2048 bytes at 0 is invalid"},
+		"half a present page": {memory: numbered(2),
+			say:     []string{hello, `{"present":{"ranges":[{"position":0,"size":2048}]}}`},
 			failure: "2048 bytes at 0 is invalid"},
 		"beyond the end": {memory: numbered(2), say: []string{hello, `{"want":{"position":8192,"size":4096}}`},
 			failure: "4096 bytes at 8192 is invalid"},
@@ -293,6 +301,81 @@ func TestAServerThatStopsSaysSo(t *testing.T) {
 	if err := kiln.End(); err == nil {
 		t.Error("no error, although memory is missing")
 	}
+}
+
+// named returns a memory of two chunks with an identity.
+func named(identity string) *Memory {
+	memory := numbered(2)
+	memory.Identity = identity
+	return memory
+}
+
+func TestAnIdentitySelectsTheVersionWithReconnections(t *testing.T) {
+	for _, test := range []struct {
+		versions, identity, welcome string
+	}{
+		{"[1,2]", "5f", `{"version":2,"memory_bytes":8192,"identity":"5f"}`},
+		{"[2]", "5f", `{"version":2,"memory_bytes":8192,"identity":"5f"}`},
+		// Kiln 1.0 supports only the first version.
+		{"[1]", "5f", `{"version":1}`},
+		{"[1,2]", "", `{"version":1}`},
+	} {
+		kiln := connect(t, t.Context(), serving(named(test.identity)))
+		kiln.Say(`{"hello":{"versions":%s,"memory_bytes":8192,"window":64}}`, test.versions)
+		if welcome, err := json.Marshal(kiln.Hear().Welcome); err != nil || string(welcome) != test.welcome {
+			t.Errorf("got %s for the versions %s, want %s", welcome, test.versions, test.welcome)
+		}
+	}
+}
+
+func TestAServerThatStopsLeavesAVMWithAnIdentityToTheNextOne(t *testing.T) {
+	// The server stops while it opens the memory, or later.
+	for _, opens := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		opening := make(chan struct{})
+		kiln := connect(t, ctx, &Server{Open: func(ctx context.Context, _ VM) (*Memory, error) {
+			if !opens {
+				close(opening)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return named("5f"), nil
+		}})
+		kiln.Say(`{"hello":{"versions":[2],"memory_bytes":8192,"window":64}}`)
+		if opens {
+			kiln.Hear()
+		} else {
+			<-opening
+		}
+		cancel()
+		// A message would remain unread, and the end would report it.
+		if err := kiln.End(); err != nil {
+			t.Error(err)
+		}
+		kiln.HearNothing()
+	}
+}
+
+func TestPresentChunksAreNotFetched(t *testing.T) {
+	memory := named("5f")
+	// The last chunk has one page.
+	memory.Size, memory.ChunkSize = 9*pageSize, 2*pageSize
+	memory.Fetch = func(_ context.Context, index int) (Chunk, error) {
+		return Bytes(bytes.Repeat(page(index), 2)), nil
+	}
+	kiln := connect(t, t.Context(), serving(memory))
+	kiln.greet(memory.Size, 64)
+	// Chunks 0 and 4 are complete, and the guest has half of the chunks 1 and 3.
+	kiln.Say(`{"present":{"ranges":[{"position":0,"size":12288},{"position":28672,"size":8192}]}}`)
+	kiln.Want(0, memory.Size)
+	var got []int64
+	for range 3 {
+		got = append(got, kiln.hearOffer().Position/pageSize)
+	}
+	if slices.Sort(got); !slices.Equal(got, []int64{2, 4, 6}) {
+		t.Errorf("got the pages %v", got)
+	}
+	kiln.HearNothing()
 }
 
 func TestALongErrorIsCut(t *testing.T) {

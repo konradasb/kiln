@@ -44,7 +44,7 @@ func connect(t *testing.T, ctx context.Context, server *Server) *fakeKiln {
 func (k *fakeKiln) greet(memory int64, window int) {
 	k.t.Helper()
 	k.Say(`{"hello":{"versions":[1,2],"snapshot":"5f","memory_bytes":%d,"window":%d}}`, memory, window)
-	if answer := k.Hear(); answer.Welcome == nil || answer.Welcome.Version != version {
+	if answer := k.Hear(); answer.Welcome == nil {
 		k.t.Fatalf("got %+v, want welcome", answer)
 	}
 }

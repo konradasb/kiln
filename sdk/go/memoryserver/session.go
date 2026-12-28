@@ -61,17 +61,26 @@ type fetched struct {
 // serve provides a VM with its memory until the VM has received all of it or
 // has ended. It then closes the connection.
 func serve(ctx context.Context, connection messagesocket.Connection, server *Server) error {
-	converse := func(ctx context.Context, received <-chan []byte) error {
-		return converse(ctx, connection, server, received)
+	// returns is whether the VM connects to the next server when this one ends.
+	returns := false
+	conversation := func(ctx context.Context, received <-chan []byte) error {
+		return converse(ctx, connection, server, received, &returns)
 	}
-	return messagesocket.Hold(ctx, connection, server.Log, converse, func(err error) any {
+	return messagesocket.Hold(ctx, connection, server.Log, conversation, func(err error) any {
+		if returns && ctx.Err() != nil {
+			// After this message, the VM would not connect again.
+			return nil
+		}
 		return toKiln{Failed: messagesocket.Failure(err)}
 	})
 }
 
 // converse exchanges messages with a VM. It returns nil after the VM has
-// received all of its memory.
-func converse(ctx context.Context, connection messagesocket.Connection, server *Server, received <-chan []byte) error {
+// received all of its memory. It sets returns to whether the VM connects to the
+// next server if the conversation ends early.
+func converse(
+	ctx context.Context, connection messagesocket.Connection, server *Server, received <-chan []byte, returns *bool,
+) error {
 	message, err := messagesocket.Next[fromKiln](ctx, received)
 	if err != nil {
 		return err
@@ -82,13 +91,16 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 		return fmt.Errorf("Kiln failed: %s", message.Failed.Message)
 	case hello == nil:
 		return errors.New("the first message is not `hello`")
-	case !slices.Contains(hello.Versions, version):
-		return fmt.Errorf("the protocol versions %v are not supported, only %d", hello.Versions, version)
+	case !slices.Contains(hello.Versions, firstVersion) && !slices.Contains(hello.Versions, reconnectionVersion):
+		return fmt.Errorf("the protocol versions %v are not supported, only %d and %d",
+			hello.Versions, firstVersion, reconnectionVersion)
 	case hello.MemoryBytes <= 0 || hello.MemoryBytes%pageSize != 0:
 		return fmt.Errorf("invalid memory size of %d bytes", hello.MemoryBytes)
 	case hello.Window <= 0:
 		return fmt.Errorf("invalid window of %d offers", hello.Window)
 	}
+	// The VM may have lost another server before.
+	*returns = slices.Contains(hello.Versions, reconnectionVersion)
 	vm := VM{Snapshot: hello.Snapshot, MemoryBytes: hello.MemoryBytes}
 	memory, err := server.Open(ctx, vm)
 	if err != nil {
@@ -97,7 +109,12 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 	if err := memory.check(vm); err != nil {
 		return err
 	}
-	if err := connection.Send(toKiln{Welcome: &welcome{Version: version}}, nil); err != nil {
+	agreed, err := agree(hello.Versions, memory)
+	if err != nil {
+		return err
+	}
+	*returns = agreed.Version == reconnectionVersion
+	if err := connection.Send(toKiln{Welcome: agreed}, nil); err != nil {
 		return err
 	}
 	parallel, chunks := server.parallel(), memory.chunks()
@@ -113,6 +130,19 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 		offers:     make(map[uint64]Chunk),
 	}
 	return s.run(ctx, received)
+}
+
+// agree selects the newest possible version of the protocol. The version with
+// reconnections requires an identity.
+func agree(versions []int, memory *Memory) (*welcome, error) {
+	switch {
+	case memory.Identity != "" && slices.Contains(versions, reconnectionVersion):
+		return &welcome{Version: reconnectionVersion, MemoryBytes: memory.Size, Identity: memory.Identity}, nil
+	case slices.Contains(versions, firstVersion):
+		return &welcome{Version: firstVersion}, nil
+	default:
+		return nil, errors.New("the VM has connected again, but its memory has no identity")
+	}
 }
 
 // run processes messages after the handshake.
@@ -205,6 +235,8 @@ func (s *session) answer(message fromKiln) error {
 		return nil
 	case message.Soon != nil:
 		return s.expect(message.Soon.Ranges)
+	case message.Present != nil:
+		return s.skip(message.Present.Ranges)
 	case message.Taken != nil:
 		chunk, known := s.offers[message.Taken.ID]
 		if !known {
@@ -236,18 +268,41 @@ func (s *session) want(index int) {
 // expect gives the chunks in these ranges priority over earlier ones to
 // prefetch.
 func (s *session) expect(ranges []part) error {
-	expected := make([]chunkRange, 0, len(ranges))
-	for _, part := range ranges {
-		chunks, err := s.memory.overlapping(part)
-		if err != nil {
-			return err
-		}
-		expected = append(expected, chunks)
+	expected, err := chunksOf(ranges, s.memory.overlapping)
+	if err != nil {
+		return err
 	}
 	// Two ranges can share a chunk, but do not overlap. The limit ends the work for
 	// a message with many long ranges.
 	s.queue.Prefer(firstChunks(expected, s.memory.chunks()+len(ranges)))
 	return nil
+}
+
+// skip excludes the chunks that the guest already has completely.
+func (s *session) skip(ranges []part) error {
+	present, err := chunksOf(ranges, s.memory.within)
+	if err != nil {
+		return err
+	}
+	// The ranges do not overlap. The limit ends the work for a message in which they
+	// do.
+	for index := range firstChunks(present, s.memory.chunks()) {
+		s.queue.Skip(index)
+	}
+	return nil
+}
+
+// chunksOf returns the chunks of each range.
+func chunksOf(ranges []part, chunksOf func(part) (chunkRange, error)) ([]chunkRange, error) {
+	all := make([]chunkRange, 0, len(ranges))
+	for _, part := range ranges {
+		chunks, err := chunksOf(part)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, chunks)
+	}
+	return all, nil
 }
 
 // firstChunks returns the chunks of these ranges, up to a number of chunks.

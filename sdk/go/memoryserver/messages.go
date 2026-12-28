@@ -6,8 +6,14 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
 )
 
-// version is the version of the protocol.
-const version = 1
+const (
+	// firstVersion is the first version of the protocol. A VM does not survive the
+	// end of its server.
+	firstVersion = 1
+	// reconnectionVersion is the version in which a VM connects to the next server
+	// if the memory has an identity.
+	reconnectionVersion = 2
+)
 
 // part is a range of guest memory in bytes.
 type part struct {
@@ -28,7 +34,8 @@ func (p part) check(memory int64) error {
 type fromKiln struct {
 	Hello    *hello                `json:"hello"`
 	Want     *part                 `json:"want"`
-	Soon     *soon                 `json:"soon"`
+	Soon     *ranges               `json:"soon"`
+	Present  *ranges               `json:"present"`
 	Taken    *taken                `json:"taken"`
 	Complete *struct{}             `json:"complete"`
 	Failed   *messagesocket.Failed `json:"failed"`
@@ -42,8 +49,9 @@ type hello struct {
 	Window      int    `json:"window"`
 }
 
-// soon contains the ranges that the guest will probably access.
-type soon struct {
+// ranges contains the ranges that the guest will probably access, or those that
+// it already has.
+type ranges struct {
 	Ranges []part `json:"ranges"`
 }
 
@@ -60,9 +68,11 @@ type toKiln struct {
 	Failed  *messagesocket.Failed `json:"failed,omitempty"`
 }
 
-// welcome is the response to hello.
+// welcome is the response to hello. The first version has no other fields.
 type welcome struct {
-	Version int `json:"version"`
+	Version     int    `json:"version"`
+	MemoryBytes int64  `json:"memory_bytes,omitempty"`
+	Identity    string `json:"identity,omitempty"`
 }
 
 // provide offers content in the file that is sent with it.

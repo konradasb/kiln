@@ -29,6 +29,8 @@ func Example() {
 			return &memoryserver.Memory{
 				Size:      status.Size(),
 				ChunkSize: chunkSize,
+				// The file never changes, so the ID identifies its content.
+				Identity: vm.Snapshot,
 				Fetch: func(_ context.Context, index int) (memoryserver.Chunk, error) {
 					return memoryserver.File(file, int64(index)*chunkSize, nil), nil
 				},

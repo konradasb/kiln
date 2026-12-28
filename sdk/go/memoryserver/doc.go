@@ -15,6 +15,7 @@
 //			return &memoryserver.Memory{
 //				Size:      manifest.MemoryBytes,
 //				ChunkSize: 2 << 20,
+//				Identity:  manifest.Digest,
 //				IsZero:    manifest.IsZero,
 //				Fetch: func(ctx context.Context, index int) (memoryserver.Chunk, error) {
 //					data, err := store.Get(ctx, manifest.Chunks[index])
@@ -37,6 +38,12 @@
 // If a chunk cannot be fetched, the VM is killed, because a guest cannot
 // continue with a part of its memory missing. Fetch should therefore retry as
 // long as success is possible.
+//
+// A server can be restarted while VMs load their memory, if [Memory.Identity] is
+// set. The VMs connect to the next server at the same path, which fetches only
+// the chunks that they do not have. Until then, their guests wait for missing
+// memory, but not longer than the timeout in kiln.WithMemoryServer. The next
+// server must not change a file from which the previous one has offered chunks.
 //
 // VM processes are untrusted, because a guest may have taken one over. The
 // package therefore limits what a VM process can do to the server and to other
