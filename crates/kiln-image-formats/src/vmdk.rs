@@ -103,10 +103,14 @@ impl<'image> Contents<'image> {
         };
         // The descriptor contains the name of the file at its creation, which has no meaning.
         let descriptor = Descriptor::read(&image, position, size)?;
-        if let [extent] = descriptor.extents.as_slice()
-            && matches!(extent.kind, ExtentKind::Sparse { .. })
-        {
-        } else {
+        let is_embedded = matches!(
+            descriptor.extents.as_slice(),
+            [Extent {
+                kind: ExtentKind::Sparse { .. },
+                ..
+            }]
+        );
+        if !is_embedded {
             return Err(FormatError::InvalidField {
                 field: "number of extents",
                 value: u64::try_from(descriptor.extents.len()).unwrap_or(u64::MAX),
