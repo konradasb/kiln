@@ -72,7 +72,7 @@ impl Backing {
         match self {
             Self::Private | Self::SmallPages | Self::ReservedPages(_) | Self::Staging => Ok(None),
             Self::Memfd | Self::MemfdOfSmallPages | Self::MemfdOfReservedPages(_) => {
-                let file = create_memfd(size, pages);
+                let file = create_memfd("kiln-guest-memory", size, pages);
                 file.map(Some).map_err(|source| MemoryError::Host {
                     action: "allocate",
                     size,
@@ -100,7 +100,7 @@ impl Backing {
 
 /// Creates a memfd with a sealed size, so that no process with access to it can cause a fault in
 /// another.
-fn create_memfd(size: ByteSize, pages: Pages) -> io::Result<File> {
+pub(crate) fn create_memfd(name: &str, size: ByteSize, pages: Pages) -> io::Result<File> {
     let pages = match pages {
         Pages::Transparent | Pages::Small => MemfdFlags::empty(),
         Pages::Reserved(ReservedPageSize::TwoMebibytes) => {
@@ -111,7 +111,7 @@ fn create_memfd(size: ByteSize, pages: Pages) -> io::Result<File> {
         }
     };
     let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | pages;
-    let file = File::from(memfd_create("kiln-guest-memory", flags)?);
+    let file = File::from(memfd_create(name, flags)?);
     file.set_len(size.as_u64())?;
     fcntl_add_seals(&file, SealFlags::GROW | SealFlags::SHRINK)?;
     Ok(file)

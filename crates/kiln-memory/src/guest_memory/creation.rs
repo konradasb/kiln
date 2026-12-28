@@ -91,6 +91,7 @@ impl GuestMemory {
                 content: Content::default(),
                 sizes: FileSizes::default(),
                 stays_here,
+                write_log: OnceLock::new(),
             }),
         })
     }

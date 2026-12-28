@@ -20,7 +20,7 @@ use std::fs::File;
 use std::io;
 use std::ptr::{self, NonNull};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 
 pub(crate) use allocation::Pages;
 use file_transfer::{read_file, write_file};
@@ -406,6 +406,23 @@ impl Mapping {
     /// Stores a number with release ordering.
     pub(crate) fn store_release(&self, offset: usize, value: u16) -> Option<()> {
         self.atomic_u16(offset, |number| number.store(value, Ordering::Release))
+    }
+
+    /// Replaces the 64-bit number at `offset` by zero, and returns it. Returns `None` if the number
+    /// is outside the mapping, or if `offset` is not a multiple of its size.
+    pub(crate) fn take_u64(&self, offset: usize) -> Option<u64> {
+        let number = self.pointer(offset, size_of::<u64>())?.cast::<u64>();
+        if !number.is_aligned() {
+            return None;
+        }
+        // SAFETY: the checks above ensure that the number is aligned, and mapped for longer than
+        // the lifetime of the reference. An `AtomicU64` permits concurrent changes.
+        let number = unsafe { AtomicU64::from_ptr(number.as_ptr()) };
+        // Most numbers are zero, and a load is faster than a swap.
+        Some(match number.load(Ordering::Relaxed) {
+            0 => 0,
+            _ => number.swap(0, Ordering::Acquire),
+        })
     }
 }
 

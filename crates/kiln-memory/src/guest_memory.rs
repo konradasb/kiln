@@ -20,6 +20,7 @@ use crate::host_range::{HostRange, WritableHostRange};
 use crate::mapping::Mapping;
 use crate::plugged_blocks::PluggedBlocks;
 use crate::present_pages::PresentPages;
+use crate::shared_write_log::SharedWriteLog;
 use crate::written_pages::WrittenPages;
 use crate::{MemoryError, RamRange};
 use attached_files::AttachedFiles;
@@ -54,6 +55,8 @@ struct Shared {
     sizes: FileSizes,
     /// Whether forked processes do not inherit the memory.
     stays_here: bool,
+    /// The log for the writes of other processes, after [`GuestMemory::open_write_log`].
+    write_log: OnceLock<SharedWriteLog>,
 }
 
 /// A range of RAM and its mapping.
@@ -84,7 +87,7 @@ impl Region {
     }
 }
 
-/// The pages of a region that Kiln wrote to.
+/// The pages of a region that Kiln or another process wrote to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WrittenRange {
     /// The region.
@@ -183,14 +186,40 @@ impl GuestMemory {
         regions.any(|region| region.written.get().is_some())
     }
 
+    /// Creates the log in which other processes with access to the memory can record their writes.
+    /// Has no effect if there is one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot provide the log.
+    pub fn open_write_log(&self) -> Result<(), MemoryError> {
+        if self.shared.write_log.get().is_none() {
+            let ranges = self.shared.regions.iter().map(|region| region.range);
+            let log = SharedWriteLog::for_ranges(ranges)?;
+            // An existing log is equivalent.
+            let _ = self.shared.write_log.set(log);
+        }
+        Ok(())
+    }
+
+    /// Returns the log for the writes of other processes, after [`Self::open_write_log`].
+    #[must_use]
+    pub fn write_log(&self) -> Option<&SharedWriteLog> {
+        self.shared.write_log.get()
+    }
+
     /// Returns the pages written since the previous call, and resets them. The result is empty if
-    /// writes are not tracked.
+    /// writes are not tracked. It includes the pages in [`Self::write_log`].
     #[must_use]
     pub fn take_written_pages(&self) -> Vec<WrittenRange> {
+        let by_others = self.write_log().map(SharedWriteLog::take);
         let regions = self.shared.regions.iter();
         regions
             .filter_map(|region| {
-                let pages = region.written.get()?.take();
+                let mut pages = region.written.get()?.take();
+                if let Some(by_others) = &by_others {
+                    by_others.add_to(region.range, &mut pages);
+                }
                 Some(WrittenRange {
                     range: region.range,
                     pages,

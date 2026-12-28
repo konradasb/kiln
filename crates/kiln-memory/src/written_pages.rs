@@ -14,7 +14,7 @@ pub(crate) const PAGE: ByteSize = ByteSize::from_kib(4);
 pub(crate) const BYTES_IN_PAGE: u64 = PAGE.as_u64();
 
 /// The number of pages for each word of the bitmap.
-const PAGES_IN_WORD: u64 = 64;
+pub(crate) const PAGES_IN_WORD: u64 = 64;
 
 /// A bitmap of the pages in a region.
 #[derive(Debug)]
