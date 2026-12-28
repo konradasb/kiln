@@ -7,8 +7,8 @@ decision. [0200](0200-oci-images.md) added them, with a kernel in the archive of
 **Choice.**
 
 - **Two archives and their checksums:** `kiln-x86_64.tar.gz` with `kiln` and `kiln-agent`, 3 MB, and
-  `kiln-guest-x86_64.tar.gz` with a kernel and an image, 30 MB. `cargo xtask release` packs them in
-  a container, without the build machine's time or user.
+  `kiln-guest-x86_64.tar.gz` with a kernel and an image, 30 MB. `cargo xtask pack-release` packs
+  them in a container, without the build machine's time or user.
 - **The guest is for trying Kiln.** It is Alpine with `apk`, Python and `kiln-agent`, started by
   busybox's `init`, so that it boots immediately. Python is included because running third-party code
   is what most users come for. It has 1 GiB of space, which costs nothing until used.

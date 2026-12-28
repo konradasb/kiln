@@ -5,8 +5,8 @@ but a user had to build the client from source. The release job runs on Linux, b
 charges about ten times as much for a macOS runner, and because the job needs Docker.
 
 **Choice.** Each release contains `kiln-macos-aarch64.tar.gz` with `kiln` for Apple Silicon, 2.2 MB
-unpacked. `cargo xtask release` builds it with `cargo zigbuild`, which contains the interfaces of
-the system libraries. The build therefore needs neither a Mac nor the SDK of Apple. The Homebrew
+unpacked. `cargo xtask pack-release` builds it with `cargo zigbuild`, which contains the interfaces
+of the system libraries. The build therefore needs neither a Mac nor the SDK of Apple. The Homebrew
 formula installs the client on macOS, with its manual pages and completions.
 
 - **The tools are pinned.** `release/zig-requirements.txt` contains the versions and the checksums

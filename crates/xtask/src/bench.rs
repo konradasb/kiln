@@ -4,7 +4,7 @@ use std::error::Error;
 
 use crate::environment::{Environment, Files, Job, Program};
 use crate::regressions::{self, RegressionError};
-use crate::{build, guest, releases};
+use crate::{build, guest, other_vmms};
 
 /// The directory of the results.
 const RESULTS: &str = "benchmarks";
@@ -21,7 +21,7 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
     let harness = build::release(architecture, "kiln-bench")?;
     let kiln = build::release(architecture, "kiln")?;
     let test_guest = build::release(architecture, "kiln-test-guest")?;
-    let vmms = releases::fetch(architecture)?;
+    let vmms = other_vmms::fetch(architecture)?;
     guest::ensure_current(architecture)?;
     let mut guest = guest::files(&[
         architecture.kernel_file(),

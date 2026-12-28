@@ -5,9 +5,9 @@ without the package installed had no reference: pkg.go.dev shows only public rep
 other two packages are not published. No check found a public item without a comment.
 
 **Choice.** `docs/sdk` contains a guide, and one generated Markdown page for each SDK. GitHub
-renders the pages, even while the repository is private. `cargo xtask sdk-reference` writes them,
-and `cargo xtask check` fails if a page is out of date, if a public item has no comment, or if a
-link has no target.
+renders the pages, even while the repository is private. `cargo xtask generate-sdk-reference` writes
+them, and `cargo xtask check` fails if a page is out of date, if a public item has no comment, or if
+a link has no target.
 
 - **Go:** a program of about 300 lines with `go/doc` of the standard library.
 - **Python:** a program of about 300 lines with [griffe](https://mkdocstrings.github.io/griffe/),

@@ -22,24 +22,28 @@ program, so developers need no additional tool.
 | Command | Purpose |
 |---|---|
 | `cargo xtask doctor` | the tools for development: versions, and how to install the missing ones |
-| `cargo xtask sdk-reference` | the reference of the SDKs, and the code of their guide, in `docs/sdk` |
-| `cargo xtask command-reference` | the reference of all commands, `docs/commands.md` |
+| `cargo xtask generate-sdk-reference` | the reference of the SDKs, and the code of their guide, in `docs/sdk` |
+| `cargo xtask generate-command-reference` | the reference of all commands, `docs/commands.md` |
 | `cargo xtask check` | all checks of CI: format, lints, tests, documentation, dependencies and SDKs; with `-- NAME`, some of them |
 | `cargo xtask build` | static release binary of `kiln`; with `--tests`, all tests as binaries for another machine |
-| `cargo xtask guest` | guest kernel and root file system, built in containers |
-| `cargo xtask release` | all files of a release |
-| `cargo xtask releases` | downloads of Firecracker and Cloud Hypervisor |
-| `cargo xtask readme` | the generated parts of the main README and of the benchmark documentation |
+| `cargo xtask build-guest` | guest kernel and root file system, built in containers |
+| `cargo xtask pack-release` | all files of a release |
+| `cargo xtask download-vmms` | downloads of Firecracker and Cloud Hypervisor |
+| `cargo xtask generate-readme` | the generated parts of the main README and of the benchmark documentation |
 | `cargo xtask test` | all tests, including those that need KVM |
 | `cargo xtask fuzz` | the fuzz targets |
 | `cargo xtask prove` | the [proofs with Kani](../../docs/decisions/0223-proofs-with-kani.md), in a container |
-| `cargo xtask guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
+| `cargo xtask test-guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
 | `cargo xtask distributions` | [Linux distributions with their own kernel](../../docs/guest-distributions.md): boot, and the features that depend on the guest |
 | `cargo xtask bench` | benchmarks, and the comparison with the published results |
 | `cargo xtask regressions` | the comparison of a file of results with the published ones |
 | `cargo xtask host …` | `sync` and `check` for the permanent lab host, `list` and `stop` for the AWS hosts |
 
-`test`, `fuzz`, `guides`, `distributions` and `bench` run in an *environment*, which the option
+The earlier names `guest`, `release`, `releases`, `guides`, `readme`, `sdk-reference` and
+`command-reference` are hidden aliases of `build-guest`, `pack-release`, `download-vmms`,
+`test-guides` and the three `generate-…` tasks. Scripts can still use them.
+
+`test`, `fuzz`, `test-guides`, `distributions` and `bench` run in an *environment*, which the option
 `--on` selects:
 
 | Environment | Machine | Tasks |
@@ -146,8 +150,8 @@ that `kiln` manages the VMs of these releases, restores their snapshots and work
 ([rules](../../docs/versions-and-support.md#stored-data-and-mixed-versions)). An architecture
 without an earlier release has none of these tests.
 
-**Generated documentation.** `cargo xtask readme` generates these parts from `docs/FEATURES.md` and
-the raw data in `docs/benchmarks/`:
+**Generated documentation.** `cargo xtask generate-readme` generates these parts from
+`docs/FEATURES.md` and the raw data in `docs/benchmarks/`:
 
 - the feature tables and the benchmark chart of the main README;
 - the comparison of the hosts in `docs/BENCHMARKS.md`;
@@ -180,8 +184,8 @@ maintainer prepares the release in one commit:
 2. Rename `unreleased.md` to `VERSION.md`. Replace its comment with a summary of the release. Create
    a new `unreleased.md` with the comment only.
 3. Add the version to `RELEASES` in `src/readme/changelog.rs`, and to `RELEASE_NOTES` in
-   [`catalogue.ts`](../../site/source/documents/catalogue.ts). `cargo xtask readme` then writes
-   `CHANGELOG.md`.
+   [`catalogue.ts`](../../site/source/documents/catalogue.ts). `cargo xtask generate-readme` then
+   writes `CHANGELOG.md`.
 4. If the previous release was a minor release, add it to `RELEASES` in `src/earlier_releases.rs`,
    with the checksums of its archives. Keep only the two latest minor releases.
 
@@ -223,7 +227,7 @@ publication, another commit points to the new release:
 | `guides.rs` | the commands of the quick start, the cookbook and the comparison with other VMMs |
 | `fuzz.rs` | the fuzz targets |
 | `bench.rs`, `regressions.rs` | benchmarks, and the comparison with the published results |
-| `releases.rs`, `earlier_releases.rs`, `pinned_download.rs` | downloads of other VMMs and of earlier releases of Kiln |
+| `other_vmms.rs`, `earlier_releases.rs`, `pinned_download.rs` | downloads of other VMMs and of earlier releases of Kiln |
 | `release_files.rs`, `node_package.rs` | the files of a release, and the tools of the TypeScript SDK |
 | `readme.rs`, `readme/` | the generated parts of the main README and of the benchmark documentation |
 

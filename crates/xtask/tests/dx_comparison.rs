@@ -1,7 +1,7 @@
 //! Checks the numbers in `docs/DX-COMPARISON.md` against its commands, and that Kiln never needs
 //! more steps than another VMM.
 //!
-//! `cargo xtask guides` runs the commands themselves.
+//! `cargo xtask test-guides` runs the commands themselves.
 
 use std::fs;
 use std::path::Path;

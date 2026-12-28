@@ -20,7 +20,7 @@ func TestReferenceIsUpToDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(page, written) {
-		t.Error("docs/sdk/go.md is out of date: run cargo xtask sdk-reference")
+		t.Error("docs/sdk/go.md is out of date: run cargo xtask generate-sdk-reference")
 	}
 }
 

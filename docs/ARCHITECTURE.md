@@ -240,7 +240,7 @@ them ([decision 0197](decisions/0197-withheld-vcpus-on-aarch64.md)).
 |---|---|---|
 | Field of the VM spec | `kiln-spec`, and `kiln-vmm/src/machine`, which creates the parts of the machine | `docs/vm.schema.json`, `docs/openapi.json`, [INTERFACE.md](INTERFACE.md), the SDKs |
 | Request of the API | `kiln-api/src/routes/table.rs` and `vm_service.rs`; `kiln-command-line/src/one_vm` implements it | `docs/openapi.json`, [api.md](api.md), the SDKs |
-| Command or option | `kiln-command-line/src`, with one file for most commands | `cargo xtask command-reference` |
+| Command or option | `kiln-command-line/src`, with one file for most commands | `cargo xtask generate-command-reference` |
 | Error code | `kiln-error-codes` | [errors.md](errors.md), the SDKs |
 | Metric | `kiln-command-line/src/one_vm/metrics` | [metrics.md](metrics.md) |
 | System call of a thread | the thread, and `kiln-confinement/src/system_calls.rs` | the reason, in a comment |

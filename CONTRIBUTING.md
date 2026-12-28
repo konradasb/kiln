@@ -109,9 +109,9 @@ The [code standard](docs/code-standard.md) has all rules. The most important rul
 - **Dependencies are few.** Explain a new dependency in the pull request.
 - **The website publishes the documentation.** List a new guide or decision record as
   [its README](site/README.md#pages) explains.
-- **Generated files are not edited.** `cargo xtask readme` writes the tables of the README. The
-  READMEs of the [Python](sdk/python/README.md) and [TypeScript](sdk/typescript/README.md) SDKs name
-  their generators.
+- **Generated files are not edited.** `cargo xtask generate-readme` writes the tables of the README.
+  The READMEs of the [Python](sdk/python/README.md) and [TypeScript](sdk/typescript/README.md) SDKs
+  name their generators.
 
 The [architecture](docs/ARCHITECTURE.md) explains the crates, and each crate has a README with the
 background. The [decision records](docs/decisions) explain the reasons for the design. A change that

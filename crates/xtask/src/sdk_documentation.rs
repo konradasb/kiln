@@ -78,7 +78,7 @@ mod tests {
         let expected = guide::fill(&page, read).unwrap();
         assert!(
             page == expected,
-            "{GUIDE} is out of date: run cargo xtask sdk-reference"
+            "{GUIDE} is out of date: run cargo xtask generate-sdk-reference"
         );
     }
 }

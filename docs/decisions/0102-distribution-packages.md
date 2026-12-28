@@ -5,7 +5,7 @@ package that installs the manual pages and completions too, and that the package
 Firecracker has no packages (#5344). Cloud Hypervisor has deb and rpm packages from the Open Build
 Service.
 
-**Choice.** Each release contains these files, which `cargo xtask release` makes:
+**Choice.** Each release contains these files, which `cargo xtask pack-release` makes:
 
 - **`kiln-ARCH.deb` and `kiln-ARCH.rpm`** for x86_64 and aarch64, 3.5 MB each: `kiln`,
   its manual pages, and completions for bash, zsh and fish. The packages have no dependencies,
@@ -42,9 +42,9 @@ reached it.
 **Known limits.**
 
 - Only `kiln` itself can write its manual pages, so one of the packed architectures must be that of
-  the machine. `cargo xtask release` therefore packs both architectures by default, and the packages
-  of both contain the pages of one build. With `--architecture` for the other architecture, the
-  command omits the packages and prints a message.
+  the machine. `cargo xtask pack-release` therefore packs both architectures by default, and the
+  packages of both contain the pages of one build. With `--architecture` for the other architecture,
+  the command omits the packages and prints a message.
 - The runners of GitHub test only the packages for x86-64. Those for aarch64 are tested on a Mac, in
   arm64 containers.
 - The packages are not signed, for the reason in [decision 0078](0078-signed-releases.md).

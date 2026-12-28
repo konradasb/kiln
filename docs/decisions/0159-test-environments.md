@@ -36,7 +36,7 @@ AWS host fits none of these.
   | `bench --host …` | `bench --on …` |
   | `lab test`, `lab mac` | `test --on …` |
   | `lab fuzz`, `lab mac --fuzz`, `fuzz` | `fuzz --on …` |
-  | `lab guides`, `lab mac --guides` | `guides --on …` |
+  | `lab guides`, `lab mac --guides` | `guides --on …`, now `test-guides --on …` |
   | `lab sync`, `lab health` | `host sync`, `host check` |
   | `tests` | `build --tests` |
   | | `host list`, `host stop` |

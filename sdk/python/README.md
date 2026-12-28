@@ -70,6 +70,6 @@ The [examples](examples) are complete programs. The following documents are in t
 ## Development
 
 `python3 sdk/python/generate.py` generates the models in `src/kiln/_models.py` from
-`docs/openapi.json`. Run it after any API change. `cargo xtask sdk-reference` generates the
+`docs/openapi.json`. Run it after any API change. `cargo xtask generate-sdk-reference` generates the
 reference. `cargo xtask check` runs all the checks, and `cargo xtask test` runs `labtests` with real
 guests.

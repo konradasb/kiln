@@ -13,7 +13,7 @@ import (
 )
 
 // The following functions contain the code of the guide in docs/sdk/README.md.
-// "cargo xtask sdk-reference" copies each part between the comments "guide:" and
+// "cargo xtask generate-sdk-reference" copies each part between the comments "guide:" and
 // "end" to the page. TestTheGuideWorks runs the functions in order.
 
 func describe(images, run string) kiln.Spec {

@@ -1,8 +1,8 @@
 /**
  * The code of the guide in `docs/sdk/README.md`.
  *
- * `cargo xtask sdk-reference` copies each part between the comments `guide:` and `end` to the page.
- * A test runs the functions in order.
+ * `cargo xtask generate-sdk-reference` copies each part between the comments `guide:` and `end` to
+ * the page. A test runs the functions in order.
  */
 
 import { Client, ErrorCode, launch, ProblemError, type Process, type VmSpec } from "kiln-vmm";

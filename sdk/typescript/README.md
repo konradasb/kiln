@@ -78,6 +78,6 @@ The [examples](examples) are complete programs. The following documents are in t
 ## Development
 
 `npm run generate` generates `src/documents.ts` and `src/shapes.ts` from `docs/openapi.json`. Run it
-after any API change. `cargo xtask sdk-reference` generates the reference. `npm run lint` and `npm
-test` are the checks, which `cargo xtask check` also runs. `cargo xtask test` runs `labtests` with
-real guests.
+after any API change. `cargo xtask generate-sdk-reference` generates the reference. `npm run lint`
+and `npm test` are the checks, which `cargo xtask check` also runs. `cargo xtask test` runs
+`labtests` with real guests.

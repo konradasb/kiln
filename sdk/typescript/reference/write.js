@@ -1,9 +1,9 @@
 /**
  * Writes the reference documentation of this package, as one Markdown page.
  *
- * Run it after a change of the public API: `cargo xtask sdk-reference`. With `--check`, it fails if
- * the page is out of date. In both cases, it fails if a public item has no comment, or if a link in
- * a comment has no target.
+ * Run it after a change of the public API: `cargo xtask generate-sdk-reference`. With `--check`,
+ * it fails if the page is out of date. In both cases, it fails if a public item has no comment, or
+ * if a link in a comment has no target.
  *
  * This is a package of its own, because TypeDoc requires an older version of the TypeScript
  * compiler than the SDK.
@@ -31,7 +31,7 @@ const page = await generate();
 if (!process.argv.includes("--check")) {
   await writeFile(PAGE, page);
 } else if ((await readFile(PAGE, "utf8")) !== page) {
-  console.error("docs/sdk/typescript.md is out of date: run cargo xtask sdk-reference");
+  console.error("docs/sdk/typescript.md is out of date: run cargo xtask generate-sdk-reference");
   process.exitCode = 1;
 }
 

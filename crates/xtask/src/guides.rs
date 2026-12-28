@@ -5,7 +5,7 @@ use std::error::Error;
 
 use crate::environment::{Environment, Files, Job, Program};
 use crate::release_files::{self, RELEASE_DIRECTORY};
-use crate::{process, releases};
+use crate::{other_vmms, process};
 
 /// The guides, relative to the workspace root, with their file names.
 const GUIDES: [(&str, &str); 3] = [
@@ -19,7 +19,7 @@ pub(crate) fn follow(environment: Environment) -> Result<(), Box<dyn Error>> {
     environment.check_tests()?;
     let architecture = environment.architecture()?;
     release_files::pack_for(architecture)?;
-    let vmms = releases::fetch(architecture)?;
+    let vmms = other_vmms::fetch(architecture)?;
     let root = process::workspace_root();
     let jobs = GUIDES.map(|(guide, name)| Job {
         files: vec![

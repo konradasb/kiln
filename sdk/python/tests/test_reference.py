@@ -9,7 +9,7 @@ import document
 
 class ReferenceTests(unittest.TestCase):
     def test_the_page_is_up_to_date(self) -> None:
-        written = "Run cargo xtask sdk-reference"
+        written = "Run cargo xtask generate-sdk-reference"
         self.assertEqual(document.PAGE.read_text(), document.generate(), written)
 
     def test_each_link_has_a_target(self) -> None:

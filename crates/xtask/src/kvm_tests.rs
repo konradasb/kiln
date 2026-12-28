@@ -19,8 +19,8 @@ use crate::environment::{Environment, Files, Job, Program};
 use crate::example_tests;
 use crate::firmware;
 use crate::guest;
+use crate::other_vmms;
 use crate::process;
-use crate::releases;
 use crate::sdk_tests;
 
 /// The directory for the tests, relative to the workspace root. It has a subdirectory for each
@@ -73,7 +73,7 @@ pub(crate) fn build(architecture: Architecture) -> Result<PathBuf, Box<dyn Error
     earlier_releases::install(architecture, &programs.join("earlier-releases"))?;
     example_tests::build(architecture, &tests)?;
     // The tests of the benchmark harness start each VMM.
-    let mut vmms = files_in(&releases::fetch(architecture)?)?;
+    let mut vmms = files_in(&other_vmms::fetch(architecture)?)?;
     vmms.push(programs.join("kiln"));
     gather(&vmms, &directory.join("vmms"))?;
     let firmware = files_in(&firmware::fetch(architecture)?)?;

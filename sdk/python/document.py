@@ -1,6 +1,7 @@
 """Writes the reference documentation of this package, as one Markdown page.
 
-Run it after a change of the public API: ``cargo xtask sdk-reference``. A test fails until then.
+Run it after a change of the public API: ``cargo xtask generate-sdk-reference``. A test fails
+until then.
 """
 
 import re

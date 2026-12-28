@@ -82,13 +82,13 @@ jobs:
             .lab/guest/config-aarch64
             .lab/guest/linux-*.tar.xz
           key: guest-kernels-${{ hashFiles('guest/kernel/**') }}
-      # `cargo xtask guest` builds a kernel that is older than its sources, and
+      # `cargo xtask build-guest` builds a kernel that is older than its sources, and
       # a checkout gives all sources the current time.
       - name: Update the times of the cached kernels
         if: steps.kernel.outputs.cache-hit == 'true'
         run: touch .lab/guest/*
       - name: Build the guest
-        run: cargo xtask guest
+        run: cargo xtask build-guest
       - name: Build the tests
         run: cargo xtask build --tests
       - name: Package the tests
@@ -112,7 +112,7 @@ jobs:
             release/zig-requirements.txt
           echo "$RUNNER_TEMP/zig/bin" >>"$GITHUB_PATH"
       - name: Package the release
-        run: cargo xtask release
+        run: cargo xtask pack-release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release

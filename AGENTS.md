@@ -33,9 +33,9 @@ Read these before you change code:
 | `cargo test -p CRATE` | unit tests of one crate; on a Mac, some crates have none | seconds |
 | `cargo xtask check` | everything that CI checks | 1 to 5 minutes |
 | `cargo xtask check -- NAME` | the checks with this name: `go`, `python` or `typescript` for an SDK, `website` for `site` | seconds |
-| `cargo xtask readme` | the changelog, the generated parts of the README and the benchmark pages | seconds |
-| `cargo xtask sdk-reference` | the pages in `docs/sdk`, after a change of an SDK | seconds |
-| `cargo xtask command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
+| `cargo xtask generate-readme` | the changelog, the generated parts of the README and the benchmark pages | seconds |
+| `cargo xtask generate-sdk-reference` | the pages in `docs/sdk`, after a change of an SDK | seconds |
+| `cargo xtask generate-command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
 | `cargo xtask test -- FILTER` | tests that boot guests; needs KVM | minutes |
 | `cargo xtask fuzz TARGET --seconds 20` | one fuzz target | 1 minute |
 | `cargo xtask prove NAME` | the proofs with `NAME` in their name; needs Docker | 1 minute |

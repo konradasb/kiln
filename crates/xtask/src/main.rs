@@ -20,13 +20,13 @@ mod guest;
 mod guides;
 mod kvm_tests;
 mod node_package;
+mod other_vmms;
 mod pinned_download;
 mod process;
 mod prove;
 mod readme;
 mod regressions;
 mod release_files;
-mod releases;
 mod sdk_documentation;
 mod sdk_tests;
 mod tools;
@@ -49,7 +49,7 @@ struct Arguments {
     task: Task,
 }
 
-/// The available tasks.
+/// The available tasks. The aliases are earlier names, which `--help` does not list.
 #[derive(Debug, Subcommand)]
 enum Task {
     /// Check whether the tools for development are installed, and print how to install them.
@@ -71,29 +71,36 @@ enum Task {
         tests: bool,
     },
     /// Build the guest kernel and root file system for tests and benchmarks.
-    Guest {
+    #[command(alias = "guest")]
+    BuildGuest {
         /// Target architecture.
         #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
         architecture: Architecture,
     },
     /// Build the files of a release: programs, client for macOS, example guest, packages and SDKs.
-    Release {
+    #[command(alias = "release")]
+    PackRelease {
         /// Architecture of the files. The default is both, and the client for macOS.
         #[arg(long, value_enum)]
         architecture: Option<Architecture>,
     },
     /// Download the pinned releases of Firecracker and Cloud Hypervisor.
-    Releases {
+    #[command(alias = "releases")]
+    DownloadVmms {
         /// Architecture of the releases.
         #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
         architecture: Architecture,
     },
-    /// Generate the README's feature tables and benchmark chart from `docs/`.
-    Readme,
+    /// Generate the feature tables and benchmark chart of the README, the changelog and the
+    /// benchmark pages from `docs/`.
+    #[command(alias = "readme")]
+    GenerateReadme,
     /// Generate the reference documentation of the SDKs and the code of their guide in `docs/sdk`.
-    SdkReference,
+    #[command(alias = "sdk-reference")]
+    GenerateSdkReference,
     /// Generate the reference of all commands and flags in `docs/commands.md`.
-    CommandReference,
+    #[command(alias = "command-reference")]
+    GenerateCommandReference,
     /// Run all tests, including those that require KVM.
     Test {
         /// The environment.
@@ -124,7 +131,8 @@ enum Task {
         options: distributions::Options,
     },
     /// Build a release, and run the commands of the guides.
-    Guides {
+    #[command(alias = "guides")]
+    TestGuides {
         /// The environment.
         #[command(flatten)]
         on: Selection,
@@ -191,10 +199,10 @@ impl Task {
     fn builds(&self) -> bool {
         match self {
             Self::Doctor
-            | Self::Readme
-            | Self::SdkReference
+            | Self::GenerateReadme
+            | Self::GenerateSdkReference
             | Self::Regressions { .. }
-            | Self::Releases { .. } => false,
+            | Self::DownloadVmms { .. } => false,
             Self::Host(task) => matches!(task, HostTask::Sync { .. }),
             _ => true,
         }
@@ -215,22 +223,25 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::Build { architecture, .. } => {
             println!("built {}", build::release(architecture, "kiln")?.display());
         }
-        Task::Guest { architecture } => guest::build(architecture)?,
-        Task::Release { architecture: None } => release_files::pack_all()?,
-        Task::Release {
+        Task::BuildGuest { architecture } => guest::build(architecture)?,
+        Task::PackRelease { architecture: None } => release_files::pack_all()?,
+        Task::PackRelease {
             architecture: Some(one),
         } => release_files::pack_for(one)?,
-        Task::Releases { architecture } => {
-            println!("downloaded to {}", releases::fetch(architecture)?.display());
+        Task::DownloadVmms { architecture } => {
+            println!(
+                "downloaded to {}",
+                other_vmms::fetch(architecture)?.display()
+            );
         }
-        Task::Readme => readme::write()?,
-        Task::SdkReference => sdk_documentation::write()?,
-        Task::CommandReference => command_reference::write()?,
+        Task::GenerateReadme => readme::write()?,
+        Task::GenerateSdkReference => sdk_documentation::write()?,
+        Task::GenerateCommandReference => command_reference::write()?,
         Task::Test { on, arguments } => kvm_tests::run(on.environment(), arguments)?,
         Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
         Task::Prove(options) => prove::run(&options)?,
         Task::Distributions { on, options } => distributions::run(on.environment(), &options)?,
-        Task::Guides { on } => guides::follow(on.environment())?,
+        Task::TestGuides { on } => guides::follow(on.environment())?,
         Task::Bench { on, arguments } => bench::run(on.environment(), arguments)?,
         Task::Regressions { file } => regressions::check(&file)?,
         Task::Host(HostTask::Sync { on }) => {
@@ -247,4 +258,29 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::Host(HostTask::Guard { token }) => environment::guard(&token)?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn earlier_names_select_the_same_tasks() {
+        let command = Arguments::command();
+        for (earlier, name) in [
+            ("guest", "build-guest"),
+            ("release", "pack-release"),
+            ("releases", "download-vmms"),
+            ("readme", "generate-readme"),
+            ("sdk-reference", "generate-sdk-reference"),
+            ("command-reference", "generate-command-reference"),
+            ("guides", "test-guides"),
+        ] {
+            let task = command.find_subcommand(earlier).unwrap();
+            assert_eq!(task.get_name(), name);
+            assert_eq!(task.get_visible_aliases().count(), 0);
+        }
+    }
 }

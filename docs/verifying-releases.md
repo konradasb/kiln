@@ -36,5 +36,5 @@ replace `SHA256SUMS`.
   images and sources whose checksums are in the repository. The exception is the Alpine and Debian
   packages: they are the newest in their respective distribution release and are signed by those
   projects. The `packages` file beside the guest lists the packages it contains.
-- **Builds are reproducible.** `cargo xtask release` produces the same archives and packages from
-  the same binaries.
+- **Builds are reproducible.** `cargo xtask pack-release` produces the same archives and packages
+  from the same binaries.

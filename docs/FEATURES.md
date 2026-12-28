@@ -1,9 +1,9 @@
 # Feature comparison
 
 <!-- For maintainers: the rows come from the capabilities in decision 0013, requests from the issue
-trackers of Firecracker and Cloud Hypervisor. Each section is a topic of the comparison in the README, which `cargo xtask readme`
-generates from this file. To add a feature, add a row in the section of its topic, and run that
-command. -->
+trackers of Firecracker and Cloud Hypervisor. Each section is a topic of the comparison in the
+README, which `cargo xtask generate-readme` generates from this file. To add a feature, add a row in
+the section of its topic, and run that command. -->
 
 Features of Kiln, Firecracker 1.19.0 and Cloud Hypervisor 55.0. The columns of the other two VMMs
 are based on their source. Numbers such as #5795 are issues of the project that the column
