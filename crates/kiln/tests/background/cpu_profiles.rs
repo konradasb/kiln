@@ -104,7 +104,7 @@ fn a_host_can_check_a_snapshot_before_the_restore() {
     check.stdin(File::open(&stream).unwrap());
     assert!(check.stdout(Stdio::null()).status().unwrap().success());
 
-    user.expect_failure(&["cpu", "check", &path("absent")], 1, "KILN-E0207");
+    user.expect_failure(&["cpu", "check", &path("absent")], 2, "KILN-E0207");
 }
 
 /// Restores the VM `web` from a snapshot, and reboots it. The guest must have these features each
