@@ -1930,9 +1930,11 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a name="ErrorCode.PROGRAM_NOT_STARTED"></a>`PROGRAM_NOT_STARTED` | `'KILN-E0911'` | The program of a container image could not start, or its guest failed. |
 | <a name="ErrorCode.ADDRESS_NOT_USABLE"></a>`ADDRESS_NOT_USABLE` | `'KILN-E1001'` | Kiln cannot listen on an address. |
 | <a name="ErrorCode.CERTIFICATE_NOT_USABLE"></a>`CERTIFICATE_NOT_USABLE` | `'KILN-E1002'` | A certificate or key cannot be used. |
-| <a name="ErrorCode.HOST_NOT_REACHED"></a>`HOST_NOT_REACHED` | `'KILN-E1003'` | The host of a remote VM cannot be reached, or the TLS handshake failed. |
+| <a name="ErrorCode.HOST_NOT_REACHED"></a>`HOST_NOT_REACHED` | `'KILN-E1003'` | The host of a remote VM cannot be reached, or cannot run `kiln` over SSH. |
 | <a name="ErrorCode.NOT_POSSIBLE_REMOTELY"></a>`NOT_POSSIBLE_REMOTELY` | `'KILN-E1004'` | The operation works only on the host of the VM. |
 | <a name="ErrorCode.ACCESS_DENIED"></a>`ACCESS_DENIED` | `'KILN-E1005'` | The server of a remote VM refused the access token or the certificate of the client. |
+| <a name="ErrorCode.HOST_NOT_FOUND"></a>`HOST_NOT_FOUND` | `'KILN-E1006'` | The user has not added a host with this name. |
+| <a name="ErrorCode.HOST_LIST_NOT_USABLE"></a>`HOST_LIST_NOT_USABLE` | `'KILN-E1007'` | The list of hosts cannot be read or written. |
 | <a name="ErrorCode.CONTAINER_IMAGE_NOT_FOUND"></a>`CONTAINER_IMAGE_NOT_FOUND` | `'KILN-E1101'` | The store has no such container image. |
 | <a name="ErrorCode.CONTAINER_IMAGE_NOT_USABLE"></a>`CONTAINER_IMAGE_NOT_USABLE` | `'KILN-E1102'` | A container image is invalid, or Kiln does not support it. |
 | <a name="ErrorCode.IMAGE_STORE_NOT_USABLE"></a>`IMAGE_STORE_NOT_USABLE` | `'KILN-E1103'` | The store for container images cannot be read or written. |

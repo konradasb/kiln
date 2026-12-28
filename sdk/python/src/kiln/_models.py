@@ -340,13 +340,19 @@ class ErrorCode(Word):
     """A certificate or key cannot be used."""
 
     HOST_NOT_REACHED = "KILN-E1003"
-    """The host of a remote VM cannot be reached, or the TLS handshake failed."""
+    """The host of a remote VM cannot be reached, or cannot run ``kiln`` over SSH."""
 
     NOT_POSSIBLE_REMOTELY = "KILN-E1004"
     """The operation works only on the host of the VM."""
 
     ACCESS_DENIED = "KILN-E1005"
     """The server of a remote VM refused the access token or the certificate of the client."""
+
+    HOST_NOT_FOUND = "KILN-E1006"
+    """The user has not added a host with this name."""
+
+    HOST_LIST_NOT_USABLE = "KILN-E1007"
+    """The list of hosts cannot be read or written."""
 
     CONTAINER_IMAGE_NOT_FOUND = "KILN-E1101"
     """The store has no such container image."""

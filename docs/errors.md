@@ -1592,7 +1592,7 @@ The code also covers a token that cannot be read or that contains invalid charac
 
 **The host of a remote VM cannot be reached**
 
-There is no TLS connection to the address of a remote VM. The message gives the reason:
+For a VM with a URL, there is no TLS connection to the address. The message gives the reason:
 
 - `Connection refused`: `kiln expose` does not run there. It exits when the process of its VM exits.
 - `timed out` or `No route to host`: a firewall or the network blocks the connection.
@@ -1600,6 +1600,20 @@ There is no TLS connection to the address of a remote VM. The message gives the 
   `authority.pem`, has expired, or is not valid for the name or IP address in the URL.
 
 `openssl s_client -connect <address>:<port>` shows the certificate of the host.
+
+For a host of `kiln host`, the command could not run `kiln` there over SSH. `kiln --host <host>
+version` runs the shortest command on the host, with all messages of `ssh`:
+
+- **`ssh` cannot connect.** The message is that of `ssh`, such as `Permission denied` or `Host key
+  verification failed`. Commands that query several hosts at the same time ask no questions, so a
+  password, a passphrase or an unknown host key also leads to this error. Connect once with
+  `kiln --host <host> version`, or add the key to the SSH agent.
+- **Kiln is not installed on the host**, or its directory is not in the `PATH` of commands over SSH.
+  This `PATH` is often shorter than that of a login: `ssh <destination> 'echo $PATH'` prints it.
+  `/usr/local/bin` is a suitable directory.
+- **Kiln on the host is too old** and does not know the command. Install the version of the client on
+  the host, or a later one.
+- **The host did not answer in time.**
 
 ## KILN-E1004
 
@@ -1614,6 +1628,10 @@ of the host are not part of the API. Therefore these commands do not work with a
 
 Run the command on the host of the VM, for example with `ssh`.
 
+For a VM `HOST/VM` on a host of `kiln host`, the same commands except `logs` have this restriction,
+and also `expose`. `kiln --host HOST` runs them on the host, for example `kiln --host fra1 fork web
+web-1`. All paths then refer to files of the host.
+
 ## KILN-E1005
 
 **Access to a remote VM denied**
@@ -1625,6 +1643,35 @@ token or the certificate of the client. The token may have expired, or belong to
 Request a new token from the operator of the gateway. Commands read it from the file `HOST/token` in
 the directory of the [credentials](#kiln-e1002). A program passes the new token to a new client of
 its SDK. See [access tokens](remote-access.md#access-tokens).
+
+## KILN-E1006
+
+**No such host**
+
+The list of the user has no host with the name before the slash in `HOST/VM`, or with the name after
+`--host`. Unlike names of VMs, names of hosts cannot be shortened. `kiln host ls` shows all hosts, and
+`kiln host add fra1 root@10.0.0.2` adds one.
+
+A path with one slash looks like `HOST/VM` to a command that expects the name of a VM. Such a command
+accepts no path.
+
+## KILN-E1007
+
+**The list of hosts cannot be used**
+
+`kiln host` keeps the hosts in `~/.config/kiln/hosts.json`, or in `$XDG_CONFIG_HOME/kiln/hosts.json`.
+The message says why the file cannot be read or written: for example, it is not valid JSON, has an
+unknown field, or belongs to another user. A valid file:
+
+```json
+{
+  "hosts": {
+    "fra1": { "destination": "root@10.0.0.2" }
+  }
+}
+```
+
+Correct the file, or remove it and add the hosts again.
 
 ## KILN-E1101
 

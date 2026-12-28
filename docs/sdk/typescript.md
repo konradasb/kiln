@@ -3651,7 +3651,9 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a id="property-hostdevicenotready"></a> `HostDeviceNotReady` | `"KILN-E0427"` | `"KILN-E0427"` | The host still uses a PCI device, or has no IOMMU for it. |
 | <a id="property-hostdevicenotusable"></a> `HostDeviceNotUsable` | `"KILN-E0428"` | `"KILN-E0428"` | A PCI device of the host cannot be passed through. |
 | <a id="property-hostexhausted"></a> `HostExhausted` | `"KILN-E0104"` | `"KILN-E0104"` | The host has reached a limit for memory, threads or open files. |
-| <a id="property-hostnotreached"></a> `HostNotReached` | `"KILN-E1003"` | `"KILN-E1003"` | The host of a remote VM cannot be reached, or the TLS handshake failed. |
+| <a id="property-hostlistnotusable"></a> `HostListNotUsable` | `"KILN-E1007"` | `"KILN-E1007"` | The list of hosts cannot be read or written. |
+| <a id="property-hostnotfound"></a> `HostNotFound` | `"KILN-E1006"` | `"KILN-E1006"` | The user has not added a host with this name. |
+| <a id="property-hostnotreached"></a> `HostNotReached` | `"KILN-E1003"` | `"KILN-E1003"` | The host of a remote VM cannot be reached, or cannot run `kiln` over SSH. |
 | <a id="property-hostpagesize"></a> `HostPageSize` | `"KILN-E0109"` | `"KILN-E0109"` | The kernel of the host has pages of another size than 4 KiB. |
 | <a id="property-imagelost"></a> `ImageLost` | `"KILN-E0517"` | `"KILN-E0517"` | The image of a pmem device can no longer be read. |
 | <a id="property-imagenotusable"></a> `ImageNotUsable` | `"KILN-E0425"` | `"KILN-E0425"` | The image of a disk is invalid in its format, or needs an unsupported feature. |
