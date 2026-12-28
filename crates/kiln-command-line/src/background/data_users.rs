@@ -11,7 +11,7 @@ use kiln_error_codes::ErrorCode;
 use super::BackgroundVm;
 use crate::diagnostics::tell;
 use crate::failure::Failure;
-use crate::image_vm::VmData;
+use crate::image_vm::VmFiles;
 use crate::runtime_directory::{LostVm, RuntimeDirectory};
 
 /// A VM that prevents the removal of files. Its text is the start of a sentence.
@@ -43,39 +43,39 @@ impl Display for DataUser {
 
 impl DataUser {
     /// Finds a VM that needs these files, or may need them.
-    fn of(data: &VmData) -> Result<Option<Self>, Failure> {
-        let store = data.store();
+    fn of(files: &VmFiles) -> Result<Option<Self>, Failure> {
+        let store = files.store();
         let runtime_directory = RuntimeDirectory::of_user().with_store(Some(store.clone()));
         let user = runtime_directory.vms()?.into_iter().find(|directory| {
             let vm = directory.read_vm();
-            vm.is_ok_and(|vm| VmData::needed_by(&vm.spec, store).contains(data))
+            vm.is_ok_and(|vm| VmFiles::needed_by(&vm.spec, store).contains(files))
         });
         if let Some(user) = user {
             return Ok(Some(Self::Vm(user.name().to_owned())));
         }
         let mut lost = runtime_directory.restore_all()?.into_iter();
-        Ok(lost.find(|lost| lost.name != data.name()).map(Self::Lost))
+        Ok(lost.find(|lost| lost.name != files.name()).map(Self::Lost))
     }
 }
 
 /// Removes the files of a removed VM. The last VM that needs them removes them.
-pub(super) fn remove_unless_needed(data: &VmData) -> Result<(), Failure> {
-    let user = DataUser::of(data)?;
+pub(super) fn remove_unless_needed(files: &VmFiles) -> Result<(), Failure> {
+    let user = DataUser::of(files)?;
     if let Some(user @ DataUser::Lost(_)) = &user {
-        let name = data.name();
+        let name = files.name();
         tell(format_args!(
             "warning: the data of the VM `{name}` remains, because {user} it; repeat \
              `kiln rm {name}` later"
         ));
     }
-    user.map_or_else(|| data.remove(), |_| Ok(()))
+    user.map_or_else(|| files.remove(), |_| Ok(()))
 }
 
 impl BackgroundVm {
     /// Removes the files of a VM that does not exist, and returns whether there were any. They
     /// remain if the record of the VM is damaged, or if a command was killed.
     pub(crate) fn remove_data_left_behind(name: &str) -> Result<bool, Failure> {
-        let Some(data) = VmData::left_behind(name) else {
+        let Some(files) = VmFiles::left_behind(name) else {
             return Ok(false);
         };
         let directory = RuntimeDirectory::of_user().vm(name);
@@ -86,8 +86,8 @@ impl BackgroundVm {
         if directory.has_vm() {
             return Ok(false);
         }
-        let user = DataUser::of(&data)?;
-        let user = user.or_else(|| data.is_locked().then_some(DataUser::Elsewhere));
+        let user = DataUser::of(&files)?;
+        let user = user.or_else(|| files.is_locked().then_some(DataUser::Elsewhere));
         if let Some(user) = user {
             let is_lost = matches!(user, DataUser::Lost(_));
             // `kiln rm` cannot remove either of two VMs with damaged records first.
@@ -99,6 +99,6 @@ impl BackgroundVm {
             });
         }
         directory.remove_record()?;
-        data.remove().map(|()| true)
+        files.remove().map(|()| true)
     }
 }

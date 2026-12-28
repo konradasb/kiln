@@ -73,11 +73,11 @@ pub(crate) fn run_attached(
     // From now on, a signal does not end this process before the VM is removed.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
-    let data = vm.data()?;
+    let files = vm.files()?;
     let vm = RemovedOnDrop(NamedVm::Background(vm.create()?));
     vm.0.start()?;
     // The process of the VM has opened them. If this process is killed, no file remains.
-    data.remove()?;
+    files.remove()?;
     let Some(command) = attach(&vm.0, streams.terminal_size(), &signals)? else {
         return Err(killed());
     };

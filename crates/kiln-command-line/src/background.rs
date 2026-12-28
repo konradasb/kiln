@@ -26,7 +26,7 @@ use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
 use crate::diagnostics::{self, message_of_line, tell};
 use crate::failure::{Failure, host_failure};
-use crate::image_vm::{RestoredFiles, VmData};
+use crate::image_vm::{RestoredFiles, VmFiles};
 use crate::inherited_files::check_inherited;
 use crate::remote_vm;
 use crate::runtime_directory::{Lock, LostVm, RuntimeDirectory, VmDirectory};
@@ -385,8 +385,8 @@ impl BackgroundVm {
     /// VM.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
         let _signals = DeferredSignals::block()?;
-        let data = match (self.directory.store()?, self.directory.read_vm()) {
-            (Some(store), Ok(vm)) => VmData::needed_by(&vm.spec, &store),
+        let files = match (self.directory.store()?, self.directory.read_vm()) {
+            (Some(store), Ok(vm)) => VmFiles::needed_by(&vm.spec, &store),
             _ => Vec::new(),
         };
         if self.is_waiting() {
@@ -401,7 +401,7 @@ impl BackgroundVm {
             self.directory.remove(lock)?;
         }
         // The last VM that needs the files removes them.
-        data.iter().try_for_each(remove_unless_needed)
+        files.iter().try_for_each(remove_unless_needed)
     }
 }
 

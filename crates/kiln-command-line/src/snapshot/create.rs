@@ -19,7 +19,7 @@ use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 #[cfg(target_os = "linux")]
-use crate::image_vm::{VmData, save_initramfs};
+use crate::image_vm::{VmFiles, save_initramfs};
 use crate::named_vm::NamedVm;
 
 /// The arguments of `kiln snapshot create`.
@@ -78,7 +78,7 @@ impl Create {
         let store = store_of(&vm)?;
         #[cfg(target_os = "linux")]
         let default = SnapshotDisks::Named(match &store {
-            Some(store) => VmData::disks_in(&spec, store),
+            Some(store) => VmFiles::disks_in(&spec, store),
             None => Vec::new(),
         });
         #[cfg(not(target_os = "linux"))]

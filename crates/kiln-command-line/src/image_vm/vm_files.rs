@@ -25,14 +25,14 @@ const OVERLAY: &str = "root.overlay";
 
 /// The files of a VM.
 #[derive(Debug, Eq, PartialEq)]
-pub(crate) struct VmData {
+pub(crate) struct VmFiles {
     /// The image store that contains the files.
     store: ImageStore,
     /// The name of the VM, which is that of its directory.
     name: String,
 }
 
-impl VmData {
+impl VmFiles {
     /// Returns the files of the VM with this name in a store.
     pub(crate) fn of(store: ImageStore, name: &str) -> Self {
         Self {
@@ -53,9 +53,9 @@ impl VmData {
                 continue;
             };
             if let Some(Component::Normal(name)) = inner.components().next() {
-                let data = Self::of(store.clone(), &name.to_string_lossy());
-                if !all.contains(&data) {
-                    all.push(data);
+                let files = Self::of(store.clone(), &name.to_string_lossy());
+                if !all.contains(&files) {
+                    all.push(files);
                 }
             }
         }
@@ -79,8 +79,8 @@ impl VmData {
     ) -> Option<&'spec Path> {
         let path = spec.boot.initramfs.as_deref()?;
         let name = path.parent()?.file_name()?.to_str()?;
-        let data = Self::of(store.clone(), name);
-        (data.initramfs() == path).then_some(path)
+        let files = Self::of(store.clone(), name);
+        (files.initramfs() == path).then_some(path)
     }
 
     /// Returns the files in the directory of the VM with this name, if there is one. Without a VM,
@@ -89,8 +89,8 @@ impl VmData {
         // The name of a directory has one component. Another text must not lead to other files.
         let mut components = Path::new(name).components();
         let is_name = matches!(components.next(), Some(Component::Normal(_)));
-        let data = Self::of(image::store_of_user().ok()?, name);
-        (is_name && components.next().is_none() && data.directory().is_dir()).then_some(data)
+        let files = Self::of(image::store_of_user().ok()?, name);
+        (is_name && components.next().is_none() && files.directory().is_dir()).then_some(files)
     }
 
     /// Returns the name of the VM.
@@ -129,7 +129,8 @@ impl VmData {
         self.directory().join(OVERLAY)
     }
 
-    /// Creates the directory, with the initramfs if there is one. The caller has reserved the name of the VM.
+    /// Creates the directory, with the initramfs if there is one. The caller has reserved the
+    /// name of the VM.
     ///
     /// The directory of an earlier VM can remain, for example if a command was killed. It is
     /// replaced, unless it contains data or the record of a VM in another runtime directory.
@@ -229,58 +230,58 @@ mod tests {
 
     #[test]
     fn data_is_never_replaced() {
-        let store = std::env::temp_dir().join(format!("kiln-vm-data-{}", std::process::id()));
-        let data = VmData::of(ImageStore::new(store.clone()), "db");
-        data.write(Some(b"one")).unwrap();
+        let store = std::env::temp_dir().join(format!("kiln-vm-files-{}", std::process::id()));
+        let files = VmFiles::of(ImageStore::new(store.clone()), "db");
+        files.write(Some(b"one")).unwrap();
         // Without an overlay, the files are only the rest of an interrupted command.
-        data.write(Some(b"two")).unwrap();
-        assert_eq!(fs::read(data.initramfs()).unwrap(), b"two");
-        fs::write(data.overlay(), "rows").unwrap();
+        files.write(Some(b"two")).unwrap();
+        assert_eq!(fs::read(files.initramfs()).unwrap(), b"two");
+        fs::write(files.overlay(), "rows").unwrap();
         assert_eq!(
-            data.write(Some(b"three")).unwrap_err().code,
+            files.write(Some(b"three")).unwrap_err().code,
             ErrorCode::NameTaken
         );
-        assert_eq!(fs::read(data.initramfs()).unwrap(), b"two");
+        assert_eq!(fs::read(files.initramfs()).unwrap(), b"two");
 
         // The record is that of a VM without such files, which stays.
-        let record = data.directory().join(RECORD);
+        let record = files.directory().join(RECORD);
         fs::write(&record, "{}").unwrap();
-        data.remove().unwrap();
-        assert!(!data.overlay().exists());
+        files.remove().unwrap();
+        assert!(!files.overlay().exists());
         assert_eq!(
-            data.write(Some(b"three")).unwrap_err().code,
+            files.write(Some(b"three")).unwrap_err().code,
             ErrorCode::NameTaken
         );
         fs::remove_file(record).unwrap();
-        data.remove().unwrap();
-        data.remove().unwrap();
-        assert!(!data.directory().exists());
+        files.remove().unwrap();
+        files.remove().unwrap();
+        assert!(!files.directory().exists());
         fs::remove_dir_all(store).unwrap();
     }
 
     #[test]
     fn a_child_needs_the_files_of_its_parent() {
         let store = ImageStore::new("/store".into());
-        let parent = VmData::of(store.clone(), "web");
+        let parent = VmFiles::of(store.clone(), "web");
         let mut spec = VmSpec::default();
-        assert_eq!(VmData::needed_by(&spec, &store), []);
+        assert_eq!(VmFiles::needed_by(&spec, &store), []);
         spec.boot.initramfs = Some(parent.initramfs());
         let mut disk = kiln_spec::DiskSpec::new("/image");
-        disk.overlay = Some(VmData::of(store.clone(), "web-1").overlay());
+        disk.overlay = Some(VmFiles::of(store.clone(), "web-1").overlay());
         disk.layers = vec![parent.overlay(), "/other/root.overlay".into()];
         spec.disks.push(disk);
-        let needed = VmData::needed_by(&spec, &store);
-        let names: Vec<_> = needed.iter().map(|data| &*data.name).collect();
+        let needed = VmFiles::needed_by(&spec, &store);
+        let names: Vec<_> = needed.iter().map(|files| &*files.name).collect();
         assert_eq!(names, ["web", "web-1"]);
         assert_eq!(needed[0], parent);
         let other = ImageStore::new("/other".into());
-        assert_eq!(VmData::needed_by(&spec, &other), []);
+        assert_eq!(VmFiles::needed_by(&spec, &other), []);
     }
 
     #[test]
     fn a_path_is_not_a_name() {
         for name in ["", ".", "..", "/", "a/b", "../images"] {
-            assert!(VmData::left_behind(name).is_none(), "{name}");
+            assert!(VmFiles::left_behind(name).is_none(), "{name}");
         }
     }
 }

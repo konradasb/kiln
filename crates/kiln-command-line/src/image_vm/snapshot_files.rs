@@ -14,8 +14,8 @@ use kiln_image_store::ImageStore;
 use kiln_spec::{SpecOverrides, VmSpec};
 use rustix::fs::OFlags;
 
-use super::VmData;
-use super::vm_data::write_private;
+use super::VmFiles;
+use super::vm_files::write_private;
 use crate::failure::{Failure, host_failure};
 use crate::image;
 
@@ -30,7 +30,7 @@ const MAX_INITRAMFS: u64 = 64 << 20;
 #[derive(Debug)]
 pub(crate) struct RestoredFiles {
     /// The place of the files.
-    data: VmData,
+    files: VmFiles,
     /// The content of the initramfs, if it still exists.
     initramfs: Option<Vec<u8>>,
 }
@@ -49,41 +49,41 @@ impl RestoredFiles {
         overrides: &mut SpecOverrides,
     ) -> Result<Option<Self>, Failure> {
         let store = image::store_of_user()?;
-        let data = VmData::of(store.clone(), name);
+        let files = VmFiles::of(store.clone(), name);
         let mut is_needed = false;
-        for id in VmData::disks_in(saved, &store) {
+        for id in VmFiles::disks_in(saved, &store) {
             // Without the content of the disk, only the original overlay is suitable.
             if disks.contains(&id) {
                 let disk = overrides.disks.entry(id).or_default();
                 if disk.overlay.is_none() && disk.temporary_overlay.is_none() {
-                    disk.overlay = Some(data.overlay());
+                    disk.overlay = Some(files.overlay());
                     is_needed = true;
                 }
             }
         }
         let mut initramfs = None;
-        if let Some(original) = VmData::initramfs_in(saved, &store)
+        if let Some(original) = VmFiles::initramfs_in(saved, &store)
             && overrides.boot.initramfs.is_none()
         {
             let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
             let mut sources = copy.iter().map(|copy| &**copy).chain([original]);
             initramfs = sources.find_map(|path| read(path).ok());
             if initramfs.is_some() {
-                overrides.boot.initramfs = Some(data.initramfs());
+                overrides.boot.initramfs = Some(files.initramfs());
                 is_needed = true;
             }
         }
-        Ok(is_needed.then_some(Self { data, initramfs }))
+        Ok(is_needed.then_some(Self { files, initramfs }))
     }
 
     /// Writes the files. The caller has reserved the name of the VM.
     pub(crate) fn write(&self) -> Result<(), Failure> {
-        self.data.write(self.initramfs.as_deref())
+        self.files.write(self.initramfs.as_deref())
     }
 
     /// Removes the files, if the VM was not created.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
-        self.data.remove()
+        self.files.remove()
     }
 }
 
@@ -93,7 +93,7 @@ pub(crate) fn save_initramfs(
     store: &ImageStore,
     directory: &Path,
 ) -> Result<(), Failure> {
-    let Some(original) = VmData::initramfs_in(spec, store) else {
+    let Some(original) = VmFiles::initramfs_in(spec, store) else {
         return Ok(());
     };
     copy(original, directory)
@@ -143,10 +143,10 @@ mod tests {
 
     /// Returns the spec of a VM `web` from an image, with a disk of the user.
     fn spec() -> VmSpec {
-        let data = VmData::of(image::store_of_user().unwrap(), "web");
+        let files = VmFiles::of(image::store_of_user().unwrap(), "web");
         let mut spec = VmSpec::default();
-        spec.boot.initramfs = Some(data.initramfs());
-        for (id, overlay) in [("root", data.overlay()), ("own", "/own.overlay".into())] {
+        spec.boot.initramfs = Some(files.initramfs());
+        for (id, overlay) in [("root", files.overlay()), ("own", "/own.overlay".into())] {
             let mut disk = DiskSpec::new("/image");
             disk.id = Some(id.to_owned());
             disk.overlay = Some(overlay);
@@ -179,10 +179,10 @@ mod tests {
         fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
         let mut overrides = SpecOverrides::default();
         let files = plan(&["root", "own"], Some(&directory), &mut overrides).unwrap();
-        let data = VmData::of(image::store_of_user().unwrap(), "web2");
+        let vm_files = VmFiles::of(image::store_of_user().unwrap(), "web2");
         assert_eq!(files.initramfs.as_deref(), Some(&b"agent"[..]));
-        assert_eq!(overrides.boot.initramfs, Some(data.initramfs()));
-        assert_eq!(overrides.disks["root"].overlay, Some(data.overlay()));
+        assert_eq!(overrides.boot.initramfs, Some(vm_files.initramfs()));
+        assert_eq!(overrides.disks["root"].overlay, Some(vm_files.overlay()));
         // The user chooses the place of the other disk.
         assert!(!overrides.disks.contains_key("own"));
         fs::remove_dir_all(directory).unwrap();

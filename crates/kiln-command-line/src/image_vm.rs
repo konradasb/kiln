@@ -10,7 +10,7 @@ mod boot_files;
 mod initramfs;
 mod main_program;
 mod snapshot_files;
-mod vm_data;
+mod vm_files;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ pub(crate) use attached::run_attached;
 pub(crate) use boot_files::BootFiles;
 use main_program::ProgramFlags;
 pub(crate) use snapshot_files::{RestoredFiles, copy_saved_initramfs, save_initramfs};
-pub(crate) use vm_data::VmData;
+pub(crate) use vm_files::VmFiles;
 
 /// The ID of the root disk in the spec.
 const ROOT_DISK: &str = "root";
@@ -195,8 +195,8 @@ impl ImageArguments {
             network: network_of(&spec),
         };
         let initramfs = initramfs::archive(&files.agent, &guest)?;
-        let data = VmData::of(image::store_of_user()?, &name);
-        put_image_into(&mut spec, &image.disk, &data, purpose);
+        let vm_files = VmFiles::of(image::store_of_user()?, &name);
+        put_image_into(&mut spec, &image.disk, &vm_files, purpose);
         spec.boot.kernel = Some(files.kernel);
         Ok(ImageVm {
             spec,
@@ -242,18 +242,18 @@ impl ImageArguments {
 }
 
 /// Adds the root disk, the initramfs and the vsock device to a spec.
-fn put_image_into(spec: &mut VmSpec, image: &Path, data: &VmData, purpose: Purpose) {
+fn put_image_into(spec: &mut VmSpec, image: &Path, files: &VmFiles, purpose: Purpose) {
     let mut disk = DiskSpec::new(image);
     disk.id = Some(ROOT_DISK.to_owned());
     match purpose {
-        Purpose::Background(_) => disk.overlay = Some(data.overlay()),
+        Purpose::Background(_) => disk.overlay = Some(files.overlay()),
         Purpose::Foreground(_) | Purpose::Export => {
-            disk.temporary_overlay = Some(data.parent());
+            disk.temporary_overlay = Some(files.parent());
         }
     }
     // The init process expects the root disk as the first one.
     spec.disks.insert(0, disk);
-    spec.boot.initramfs = Some(data.initramfs());
+    spec.boot.initramfs = Some(files.initramfs());
     let arguments = spec.boot.extra_arguments.take();
     let arguments = arguments.map(|own| format!("{KERNEL_ARGUMENTS} {own}"));
     spec.boot.extra_arguments = Some(arguments.unwrap_or_else(|| KERNEL_ARGUMENTS.to_owned()));
@@ -274,22 +274,22 @@ fn network_of(spec: &VmSpec) -> Option<NetworkConfiguration> {
 
 impl ImageVm {
     /// Returns the files of the VM.
-    fn data(&self) -> Result<VmData, Failure> {
+    fn files(&self) -> Result<VmFiles, Failure> {
         let name = self.spec.name.as_deref().unwrap_or_default();
-        Ok(VmData::of(image::store_of_user()?, name))
+        Ok(VmFiles::of(image::store_of_user()?, name))
     }
 
     /// Writes the files of the VM, and creates it as a background VM without starting it.
     pub(crate) fn create(self) -> Result<BackgroundVm, Failure> {
-        let data = self.data()?;
+        let files = self.files()?;
         let mut has_files = false;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
-            data.write(Some(&self.initramfs))?;
+            files.write(Some(&self.initramfs))?;
             has_files = true;
             Ok(())
         });
         if created.is_err() && has_files {
-            data.remove()?;
+            files.remove()?;
         }
         created
     }
@@ -297,10 +297,10 @@ impl ImageVm {
     /// Writes the initramfs to a new file of the user, and returns the spec that refers to it. The
     /// vsock socket is next to the file, because a client of the API must specify its path.
     pub(crate) fn export(mut self, initramfs: &Path) -> Result<VmSpec, Failure> {
-        VmData::create_parent()?;
+        VmFiles::create_parent()?;
         let path = std::path::absolute(initramfs);
         let path: io::Result<PathBuf> =
-            path.and_then(|path| vm_data::write_private(&path, &self.initramfs).map(|()| path));
+            path.and_then(|path| vm_files::write_private(&path, &self.initramfs).map(|()| path));
         let failed = |error| host_failure(&format!("to write {}", initramfs.display()), &error);
         let path = path.map_err(failed)?;
         if let Some(vsock) = &mut self.spec.vsock {
