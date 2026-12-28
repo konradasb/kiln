@@ -189,7 +189,7 @@ impl Layers {
 
     /// Returns the size of the header and the map at the start of a layer, in bytes. If the file
     /// does not contain the rest of the layer yet, the rest must be a hole for [`Self::open`]. This
-    /// function reads only the first [`HEADER_SIZE`] bytes.
+    /// function reads only the first [`HEADER_SIZE`](crate::HEADER_SIZE) bytes.
     ///
     /// # Errors
     ///
