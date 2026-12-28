@@ -41,6 +41,10 @@ Further properties:
 - **One server serves a family of forks.** Children inherit the filter. Before a fork, the parent
   connects the child to the server with a new socket. The server ends when all VMs have closed their
   connections.
+- **No VM can use up the open files of the server.** Each connection is an open file, and so is each
+  file of a pending request. A child of the first VM shares a limit with its own descendants: as
+  many files as remain for all other VMs. A fixed limit would have to allow thousands of children
+  for each VM, so two or three VMs could still use up everything.
 - **A random token connects a call with its request.** It is in the message, and is the first
   argument of the call.
 - **Only VMs that are forkable or have hotplug have a server.** The rings of the first disks still

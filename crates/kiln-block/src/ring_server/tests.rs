@@ -7,13 +7,33 @@ use super::*;
 
 /// Returns a server with one client, and the socket of the client.
 fn server() -> (Server, UnixStream) {
+    server_with_limit(1024)
+}
+
+/// Returns a server that divides this number of open files, with one client, and the socket of the
+/// client.
+fn server_with_limit(limit: usize) -> (Server, UnixStream) {
     let (client, socket) = UnixStream::pair().unwrap();
-    let server = Server {
-        clients: vec![Client::new(socket.into())],
-        listener: None,
-        root: root_directory().unwrap(),
-    };
+    let root = root_directory().unwrap();
+    let server = Server::new(socket.into(), OpenFiles::new(limit), root);
     (server, client)
+}
+
+/// Receives all messages.
+fn receive_all(server: &mut Server) {
+    while server.has_message().unwrap() {
+        server.receive_messages(None).unwrap();
+    }
+}
+
+/// Returns whether the server keeps a request of this client with `count` files.
+fn is_served(server: &mut Server, client: &UnixStream, count: usize) -> bool {
+    let token = u64::MAX;
+    let message = Message::Ring { token, size: 8 }.to_bytes();
+    let file = File::open("/dev/null").unwrap();
+    // The server has closed a refused connection.
+    send_with_files(client, &message, &vec![file.as_fd(); count + 1]).is_ok()
+        && server.request_of(token).unwrap().is_some()
 }
 
 /// Sends a message with one file.
@@ -87,13 +107,88 @@ fn a_vm_cannot_affect_the_requests_of_others() {
     assert_eq!(server.request_of(1).unwrap().unwrap().size, 8);
     // An incomplete message ends only the connection of its sender.
     (&client).write_all(&[1]).unwrap();
-    while server.has_message().unwrap() {
-        server.receive_messages(None).unwrap();
-    }
+    receive_all(&mut server);
     assert_eq!(server.clients.len(), 1);
     request(&victim, 1, 32);
     assert_eq!(server.request_of(1).unwrap().unwrap().size, 32);
     drop(victim);
     assert!(server.request_of(1).unwrap().is_none());
     assert!(server.clients.is_empty());
+}
+
+#[test]
+fn the_first_vm_can_use_almost_all_open_files() {
+    let (mut server, client) = server_with_limit(100);
+    let children: Vec<_> = (0..40).map(|_| connect(&client)).collect();
+    receive_all(&mut server);
+    // A quarter of a low limit is for connections, and the first VM has one too.
+    let (accepted, refused) = children.split_at(24);
+    assert!(
+        refused
+            .iter()
+            .all(|child| !is_served(&mut server, child, 1))
+    );
+    // Other files remain for requests.
+    assert!(
+        accepted
+            .iter()
+            .all(|child| is_served(&mut server, child, 2))
+    );
+    assert!(is_served(&mut server, &client, 2));
+}
+
+#[test]
+fn a_vm_cannot_use_up_the_connections_of_others() {
+    let (mut server, client) = server_with_limit(100);
+    let greedy = connect(&client);
+    let sibling = connect(&client);
+    receive_all(&mut server);
+    // Each new connection introduces the next one, so that no client introduces many.
+    let mut descendants = vec![greedy];
+    for _ in 0..100 {
+        let next = connect(descendants.last().unwrap());
+        receive_all(&mut server);
+        if !is_served(&mut server, &next, 1) {
+            break;
+        }
+        descendants.push(next);
+    }
+    // Two connections belong to others. 11 of the 25 remain for them.
+    assert_eq!(descendants.len(), 12);
+    for parent in [&client, &sibling] {
+        let child = connect(parent);
+        receive_all(&mut server);
+        assert!(is_served(&mut server, &child, 1));
+    }
+    // The end of its connections gives the VM new ones.
+    descendants.truncate(10);
+    receive_all(&mut server);
+    let next = connect(descendants.last().unwrap());
+    receive_all(&mut server);
+    assert!(is_served(&mut server, &next, 1));
+}
+
+#[test]
+fn a_vm_cannot_use_up_the_open_files_with_requests() {
+    let (mut server, client) = server_with_limit(100);
+    let greedy = connect(&client);
+    let sibling = connect(&client);
+    receive_all(&mut server);
+    let descendants: Vec<_> = (0..5).map(|_| connect(&greedy)).collect();
+    receive_all(&mut server);
+    let file = File::open("/dev/null").unwrap();
+    for (token, descendant) in (0..).zip(&descendants) {
+        let message = Message::Ring { token, size: 8 }.to_bytes();
+        send_with_files(descendant, &message, &[file.as_fd(); 10]).unwrap();
+    }
+    receive_all(&mut server);
+    assert!(is_served(&mut server, &sibling, 5));
+    assert!(is_served(&mut server, &client, 5));
+    // The connections of the greedy VM still exist.
+    assert_eq!(server.clients.len(), 8);
+    let kept = server
+        .clients
+        .iter()
+        .filter(|client| client.request.is_some());
+    assert_eq!(kept.count(), 2);
 }

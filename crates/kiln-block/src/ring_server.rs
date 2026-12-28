@@ -25,11 +25,12 @@
 //!   the call of another one.
 //! - Each connection has at most one pending request, and an invalid message ends only its own
 //!   connection.
+//! - A VM and its descendants cannot [use up the open files](open_files) of the server.
 
+mod open_files;
 pub(crate) mod socket_connection;
 
 use std::io::{self, ErrorKind};
-use std::mem;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
@@ -39,23 +40,19 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendFlags, send};
-use rustix::process::{Resource, Rlimit, fchdir, getrlimit, setrlimit, setsid};
+use rustix::process::{fchdir, setsid};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
+use open_files::{Branch, OpenFiles, Purpose};
 use socket_connection::SocketName;
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
 /// call. The request is much closer to the start of the queue, unless a VM sends messages without
 /// end.
 const MAX_ROUNDS: usize = 1024;
-
-/// The number of open files that the server can have, if the host allows it. The server has one for
-/// each VM, and most hosts allow only 1,024 by default. A higher number would let a VM occupy more
-/// kernel memory with connections.
-const OPEN_FILES: u64 = 1 << 14;
 
 /// The size of a message, which consists of its type and the fields of this type. Unused bytes are
 /// zero.
@@ -140,34 +137,60 @@ struct Request {
 struct Client {
     /// The socket for messages.
     socket: OwnedFd,
+    /// The branch of the VM, or `None` for the first VM.
+    branch: Option<Branch>,
     /// The request whose system call has not arrived yet. A VM creates one ring at a time.
     request: Option<Request>,
 }
 
+/// The result of an attempt to receive a message.
+enum Received {
+    /// A message with its files.
+    Message(Message, Vec<OwnedFd>),
+    /// A message whose files the server could not open. The VM notices that the server has closed
+    /// them, or repeats its request.
+    WithoutFiles,
+    /// The connection must end.
+    End,
+}
+
 impl Client {
     /// Creates a client without a request.
-    fn new(socket: OwnedFd) -> Self {
+    fn new(socket: OwnedFd, branch: Option<Branch>) -> Self {
         Self {
             socket,
+            branch,
             request: None,
         }
     }
 
-    /// Receives a message with its files. Returns `None` if the connection must end.
-    fn receive(&self) -> Option<(Message, Vec<OwnedFd>)> {
+    /// Returns the number of files that the server has open for this client.
+    fn open_files(&self) -> usize {
+        let request = self.request.as_ref();
+        // The socket for messages, and the one for the answer.
+        request.map_or(1, |request| request.files.len().saturating_add(2))
+    }
+
+    /// Receives a message with its files.
+    fn receive(&self) -> Received {
         let mut bytes = [0; MESSAGE_SIZE];
         let mut files = Vec::new();
         // The sender writes each message at once, so a partial message is invalid.
         match receive_with_files(&self.socket, &mut bytes, &mut files) {
-            Ok(MESSAGE_SIZE) => Some((Message::from_bytes(&bytes)?, files)),
-            Ok(0) => None,
+            Ok(MESSAGE_SIZE) => Message::from_bytes(&bytes)
+                .map_or(Received::End, |message| Received::Message(message, files)),
+            Ok(0) => Received::End,
             Ok(_) => {
                 log::debug!("the ring server has received an incomplete message");
-                None
+                Received::End
+            }
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                log::debug!("the ring server ignores a message: {error}");
+                Received::WithoutFiles
             }
             Err(error) => {
                 log::debug!("the ring server cannot receive a message: {error}");
-                None
+                Received::End
             }
         }
     }
@@ -177,6 +200,10 @@ impl Client {
 struct Server {
     /// The connections to the VMs.
     clients: Vec<Client>,
+    /// The open files that the VMs share.
+    open_files: OpenFiles,
+    /// The number of the next branch.
+    next_branch: u64,
     /// The listener for the system calls, once it has been received.
     listener: Option<TrapListener>,
     /// The working directory of this process.
@@ -215,29 +242,13 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     // Other programs may wait until all copies of the VM's input and output are closed.
     dup2_stdin(&socket)?;
     dup2_stdout(&socket)?;
-    raise_limit_of_open_files()?;
+    let open_files = OpenFiles::raise_limit()?;
     let root = root_directory()?;
     fchdir(&root)?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
-    let mut server = Server {
-        clients: vec![Client::new(socket)],
-        listener: None,
-        root,
-    };
+    let mut server = Server::new(socket, open_files, root);
     while !server.clients.is_empty() {
         server.serve_once()?;
-    }
-    Ok(())
-}
-
-/// Raises the limit of open files to [`OPEN_FILES`], or to the maximum of this process.
-fn raise_limit_of_open_files() -> io::Result<()> {
-    let limit = getrlimit(Resource::Nofile);
-    let raised = limit.maximum.unwrap_or(OPEN_FILES).min(OPEN_FILES);
-    // `None` is no limit.
-    if limit.current.is_some_and(|current| current < raised) {
-        let current = Some(raised);
-        setrlimit(Resource::Nofile, Rlimit { current, ..limit })?;
     }
     Ok(())
 }
@@ -249,6 +260,17 @@ fn root_directory() -> io::Result<OwnedFd> {
 }
 
 impl Server {
+    /// Creates a server for the first VM with the connection `socket`.
+    fn new(socket: OwnedFd, open_files: OpenFiles, root: OwnedFd) -> Self {
+        Self {
+            clients: vec![Client::new(socket, None)],
+            open_files,
+            next_branch: 0,
+            listener: None,
+            root,
+        }
+    }
+
     /// Waits for messages or a system call, and handles them.
     fn serve_once(&mut self) -> io::Result<()> {
         let calls = self.receive_messages(None)?;
@@ -316,36 +338,43 @@ impl Server {
         }
         let events: Vec<_> = files.iter().map(PollFd::revents).collect();
         let (of_clients, of_listener) = events.split_at(self.clients.len());
-        // New connections are added to the empty list.
-        for (mut client, events) in mem::take(&mut self.clients).into_iter().zip(of_clients) {
+        // In descending order, neither a new connection nor the removal of an ended one changes the
+        // index of a client that follows in this loop.
+        for (index, events) in of_clients.iter().enumerate().rev() {
             if !events.is_empty() {
-                let Some((message, files)) = client.receive() else {
-                    continue;
-                };
-                self.handle(message, files, &mut client);
+                self.receive_from(index);
             }
-            self.clients.push(client);
         }
         Ok(of_listener.first().copied().unwrap_or(PollFlags::empty()))
     }
 
-    /// Handles a message of a VM.
-    fn handle(&mut self, message: Message, files: Vec<OwnedFd>, client: &mut Client) {
+    /// Receives and handles one message of the client with this index. Removes the client if its
+    /// connection must end, and moves the last client to its index.
+    fn receive_from(&mut self, index: usize) {
+        match self.clients.get(index).map(Client::receive) {
+            Some(Received::Message(message, files)) => self.handle(message, files, index),
+            Some(Received::End) => drop(self.clients.swap_remove(index)),
+            Some(Received::WithoutFiles) | None => {}
+        }
+    }
+
+    /// Handles a message of the client with this index.
+    fn handle(&mut self, message: Message, files: Vec<OwnedFd>, index: usize) {
         let mut files = files.into_iter();
         match (message, files.next()) {
             // A second listener would come from a thread that the guest has taken over.
             (Message::Listener, Some(file)) if self.listener.is_none() => {
                 self.listener = Some(file.into());
             }
-            (Message::Connection, Some(socket)) => self.clients.push(Client::new(socket)),
-            // An earlier request has failed before its system call.
+            (Message::Connection, Some(socket)) => self.connect(socket, index),
             (Message::Ring { token, size }, Some(answer)) => {
-                client.request = Some(Request {
+                let request = Request {
                     token,
                     size,
                     answer,
                     files: files.collect(),
-                });
+                };
+                self.keep(request, index);
             }
             (Message::Socket(name), Some(answer)) => {
                 if let Some(directory) = files.next() {
@@ -353,6 +382,47 @@ impl Server {
                 }
             }
             _ => log::debug!("the ring server ignores an invalid message"),
+        }
+    }
+
+    /// Adds the connection of a new VM, which the client with this index has introduced. A refused
+    /// connection is closed.
+    fn connect(&mut self, socket: OwnedFd, index: usize) {
+        let Some(parent) = self.clients.get(index).map(|client| client.branch) else {
+            return;
+        };
+        if !self
+            .open_files
+            .allow(&self.clients, parent, 1, Purpose::Connection)
+        {
+            log::debug!("the ring server refuses a connection, because too many files are open");
+            return;
+        }
+        let branch = parent.unwrap_or(Branch(self.next_branch));
+        self.next_branch = self.next_branch.wrapping_add(1);
+        self.clients.push(Client::new(socket, Some(branch)));
+    }
+
+    /// Keeps a request of the client with this index until its system call arrives. The call of a
+    /// refused request fails.
+    fn keep(&mut self, request: Request, index: usize) {
+        let Some(client) = self.clients.get_mut(index) else {
+            return;
+        };
+        // An earlier request has failed before its system call.
+        client.request = None;
+        let branch = client.branch;
+        // The socket for the answer is a file too.
+        let count = request.files.len().saturating_add(1);
+        if !self
+            .open_files
+            .allow(&self.clients, branch, count, Purpose::Request)
+        {
+            log::debug!("the ring server refuses a request, because too many files are open");
+            return;
+        }
+        if let Some(client) = self.clients.get_mut(index) {
+            client.request = Some(request);
         }
     }
 }

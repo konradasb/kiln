@@ -221,7 +221,9 @@ sequenceDiagram
 The kernel feature is `SECCOMP_RET_USER_NOTIF`. The server is forked from the VM process before the
 guest memory exists, and has a filter of its own. It also serves all children of the VM, each over a
 connection of its own, and ends when the last of them has ended. For these connections, the server
-raises its limit of open files to 16,384, or to the hard limit if that is lower. A random token in
+raises its limit of open files to 16,384, or to the hard limit if that is lower. It reserves up to
+384 of them for messages and requests. A child of the first VM can use at most half of the others,
+together with its own descendants, so that it cannot exclude the other children. A random token in
 the message and in the first argument connects a call with its request. If a container already has
 such a filter, the kernel refuses a second one, and new disks use synchronous system calls
 ([0214](../../docs/decisions/0214-rings-from-another-process.md)).
@@ -249,6 +251,7 @@ socket, and receives the connection
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
 | Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again |
+| Ring server with too many open files | It closes the connection of the new child, whose fork fails if it has disks. Other VMs continue |
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
 through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
@@ -283,6 +286,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
 | `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
 | `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
+| `ring_server/open_files.rs` | The division of the server's open files among the VMs |
 | `ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
