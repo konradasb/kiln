@@ -10,10 +10,11 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, FileAccess, PathRulesSupport, ThreadKind, path_rules_support};
+use kiln_fork::SharedOpenFiles;
 use rustix::fs::Mode;
 use rustix::io::Errno;
 use rustix::process::{
-    Resource, Rlimit, chroot, fchdir, geteuid, getrlimit, setrlimit, setsid, umask,
+    Pid, Resource, Rlimit, chroot, fchdir, geteuid, getrlimit, setrlimit, setsid, umask,
 };
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::{CapabilitySet, CapabilitySets, capabilities, set_capabilities, set_name};
@@ -78,7 +79,7 @@ impl Barrier {
 
 /// Starts a server for a directory in a new process, which exits when the other end of the socket
 /// is closed. `detached` contains the privileges of this process if it is already detached from the
-/// VM.
+/// VM. Returns the ID of the process.
 ///
 /// The caller must check that a [`Barrier`] exists, and that the process can be forked with
 /// [`kiln_fork::check_threads`].
@@ -92,7 +93,7 @@ pub(crate) fn start(
     extended_attributes: ExtendedAttributes,
     socket: &UnixStream,
     detached: Option<Privileges>,
-) -> io::Result<()> {
+) -> io::Result<Pid> {
     let kept = [directory.as_raw_fd(), socket.as_raw_fd()];
     let main = || {
         let serve = || -> io::Result<()> {
@@ -107,8 +108,7 @@ pub(crate) fn start(
     };
     // SAFETY: the child uses only the two descriptors in `kept`, and no value of another thread. It
     // also allocates memory and writes to the log, which is possible after the check of the caller.
-    unsafe { kiln_fork::fork(&kept, main) }?;
-    Ok(())
+    unsafe { kiln_fork::fork(&kept, main) }
 }
 
 /// Starts the starter in a new process, which exits when the other end of the socket is closed.
@@ -126,11 +126,12 @@ pub(crate) fn start_starter(socket: UnixStream, barrier: Barrier) -> io::Result<
             // The servers inherit the name.
             set_name(c"kiln-shares")?;
             let privileges = detach()?;
+            let open_files = SharedOpenFiles::raise_limit()?;
             let (unconnected, _) = UnixStream::pair()?;
             replace_input_and_output(&unconnected)?;
             drop_capabilities(NEEDED.union(CapabilitySet::SYS_CHROOT))?;
             Confinement::new(ThreadKind::FileServerStarter)?.apply()?;
-            starter::serve(socket, barrier, privileges)
+            starter::serve(socket, barrier, privileges, open_files)
         };
         exit_code(serve())
     };

@@ -27,7 +27,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 35 |
 | `FileServer` | serves a shared directory in a separate process | 61 |
-| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 72 |
+| `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 32 |
 | `ImageDownloader` | downloads a container image; no guest in the process | 49 |
@@ -152,7 +152,8 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   shared directory that a client adds. The file servers inherit its filter, and Landlock rules
   would apply to them too, so it has the permissions of a file server, no Landlock rules, and
   `CAP_SYS_CHROOT`. It has no access to guest memory, and serves only directories that a client has
-  opened ([the starter](../kiln-file-server/README.md#directories-for-a-running-vm)).
+  opened. It also calls `pidfd_open`, to count the file servers that run ([the
+  starter](../kiln-file-server/README.md#directories-for-a-running-vm)).
 - **`TraceExporter`.** This process receives spans from the VM process and connects to a collector
   ([tracing](../../docs/tracing.md)). The filter allows only stream sockets, and Landlock only the
   TCP port of the collector.

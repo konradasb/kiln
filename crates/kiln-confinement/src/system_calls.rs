@@ -233,10 +233,10 @@ const FILE_SERVER: &[c_long] = &[
     libc::SYS_utimensat,
 ];
 
-/// Additional system calls of a file server starter. It waits for requests. Each process that it
-/// forks inherits its filter, and confines itself to a shared directory: it replaces its standard
-/// streams, changes its root directory, drops capabilities, and applies the narrower rules of a
-/// file server.
+/// Additional system calls of a file server starter. It waits for requests, and for the exit of the
+/// processes that it forks. Each of them inherits its filter, and confines itself to a shared
+/// directory: it replaces its standard streams, changes its root directory, drops capabilities, and
+/// applies the narrower rules of a file server.
 const FILE_SERVER_STARTER: &[c_long] = &[
     libc::SYS_capget,
     libc::SYS_capset,
@@ -248,6 +248,7 @@ const FILE_SERVER_STARTER: &[c_long] = &[
     libc::SYS_landlock_add_rule,
     libc::SYS_landlock_create_ruleset,
     libc::SYS_landlock_restrict_self,
+    libc::SYS_pidfd_open,
     libc::SYS_ppoll,
     libc::SYS_seccomp,
 ];

@@ -22,16 +22,24 @@ forks and `kiln start` need no other code. A forked VM gets a connection of its 
 of its parent. The starter exits with the last VM that uses it.
 
 - **The VM process needs no additional system call,** and other VMs have no additional process.
-- **The starter has no guest memory.** Its filter allows the system calls of a file server, and the
-  11 that confine one. It has no Landlock rules, because its file servers would inherit them. A
-  file server could then not move files between directories, whatever its own rules allow. A starter
-  of root keeps `CAP_SYS_CHROOT` in addition to the capabilities of a file server.
+- **The starter has no guest memory.** Its filter allows the system calls of a file server, the 11
+  that confine one, and `pidfd_open` to notice its exit. It has no Landlock rules, because its
+  file servers would inherit them. A file server could then not move files between directories,
+  whatever its own rules allow. A starter of root keeps `CAP_SYS_CHROOT` in addition to the
+  capabilities of a file server.
 - **The client decides on the access of the guest, and not the VM process.** A guest may have taken
   over the VM process. If the guest may write, the client opens the directory with `O_APPEND`,
   which has no effect on a directory. The filter of the VM process does not allow `F_SETFL`, so
   the process cannot add the flag. The starter compares it with the request.
 - **The starter refuses a directory that is open with `O_PATH`.** The VM process has such
   directories for the [connections to disk servers](0228-hotplug-of-served-disks.md).
+- **A forked VM cannot use up the starter.** Each connection is an open file of the starter, and so
+  is a *pidfd* for each file server that runs. The starter divides them like the open files of the
+  ring server ([0214](0214-rings-from-another-process.md)): a child of the first VM, with all of its
+  descendants, can have as many as remain for the other VMs. The starter allows 16,120 in total, or
+  fewer if the hard limit of open files is lower than 16,384. Further connections and file servers
+  are refused, and the other VMs can still add directories. Only the first VM can use all files that
+  remain.
 - **The tag of an added directory is unique among the IDs of all removable devices.** `kiln device
   rm` and the clients then need no kind of device. In a spec, a tag can still be the same as an ID.
   The command then removes the device with the ID first.
@@ -41,9 +49,10 @@ of its parent. The starter exits with the last VM that uses it.
 - *A compromised VM process can have any directory served read-only that a client has passed to it
   open for reading.* The documentation of the API therefore asks for `O_PATH` for
   `server_directory`.
-- *Kiln does not limit the number of file servers.* A compromised VM process could already request
-  any number of them from an existing file server, for forks. `pids.max` of a [jail](../jail.md)
-  limits all processes of a VM.
+- *Kiln does not limit the forks of a file server.* A file server forks for each child of its VM,
+  and does not know the other file servers of the family. A compromised VM process can therefore
+  still create any number of processes. `pids.max` of a [jail](../jail.md) limits the processes of
+  the whole family, but does not divide them among its VMs.
 - *A directory cannot be added over a network,* because the client passes an open file.
 
 **No hotplug of the vsock device.** Cloud Hypervisor has it, but it is not simple in Kiln. The

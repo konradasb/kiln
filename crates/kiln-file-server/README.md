@@ -165,8 +165,14 @@ that a client has shared read-only stays read-only.
 The starter and its servers inherit nothing from the guest, because the starter is older than the
 guest memory. The starter has no Landlock rules: a server would inherit them, and could not allow
 itself more. Its [system call filter](../kiln-confinement/README.md) is that of a file server plus
-the calls that confine one. As root, it also keeps `CAP_SYS_CHROOT`. A forked VM shares the starter
-of its parent, over a connection of its own.
+the calls that confine one, and `pidfd_open`. As root, it also keeps `CAP_SYS_CHROOT`. A forked VM
+shares the starter of its parent, over a connection of its own.
+
+A forked VM cannot use up the starter for the others. Each connection is an open file, and so is a
+*pidfd*, the descriptor with which the starter notices the exit of a file server. The starter
+[divides these files](../kiln-fork/README.md#servers-for-a-family-of-vms) among the VMs, and thereby
+also the file servers that it starts. Only the first VM can use all files that remain. The copies
+that file servers make of themselves for [forks](#forks-of-a-vm) do not count.
 
 ### Extended attributes
 
@@ -215,6 +221,8 @@ and child have the same files open and use the same directory.
   with `EIO`, and the VM continues.
 - **The starter cannot start a server**, for example at a limit of processes: it logs the reason and
   closes the socket, so the request for the directory fails. The VM continues.
+- **A forked VM and its own forks have used their share of the starter**: the starter refuses
+  further connections and servers. The other VMs of the family can still add directories.
 - **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s. After `Save` and
   `Fork`, the guest continues to use the directory. Its requests wait until the server has handled
   the earlier frames.
@@ -269,7 +277,7 @@ cargo test -p kiln-file-server     # on Linux
 - Unit tests send FUSE requests to a server in the same process, including hostile names, links and
   states.
 - `tests/starter.rs` starts servers from a confined thread, and with directories that the starter
-  must refuse.
+  must refuse. `tests/limited_files.rs` uses up the share of a VM under a low limit of open files.
 - A property test changes names between restores, and compares each open file with a model.
 - The fuzz target `fuzz/src/file_server.rs` sends arbitrary requests, moves the state between
   servers, and checks that no file outside the directory changes.
