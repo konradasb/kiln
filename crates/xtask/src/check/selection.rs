@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use super::{CHECKS, Check, CheckError};
+use super::CheckError;
+use super::list::{CHECKS, Check};
 
 /// Returns the checks with these names, or all checks if there are none. A name selects the check
 /// that has exactly this name, or else all checks whose names contain it.
