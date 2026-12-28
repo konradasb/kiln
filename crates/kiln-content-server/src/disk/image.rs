@@ -3,7 +3,6 @@
 //! Any number of VMs use an image concurrently, so a lock protects its state. The lock is held
 //! neither during a fetch nor while a message is sent.
 
-use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::fs::File;
 use std::io;
@@ -139,11 +138,12 @@ struct Shared {
 
 /// The changing state of an image.
 struct State {
-    /// The VMs that use the image.
-    clients: HashMap<u64, Client>,
-    /// The number of the last client.
+    /// The VMs that use the image, with their numbers. A VM moves to the end when the fetch of a
+    /// piece starts for it.
+    clients: Vec<(u64, Client)>,
+    /// The number of the last VM that arrived.
     last_client: u64,
-    /// The pieces to fetch.
+    /// The pieces to prefetch.
     queue: FetchQueue,
     /// The state of each piece.
     progress: Vec<PieceProgress>,
@@ -241,7 +241,7 @@ impl Image {
             source,
             threads: FetchThreads::new(settings.parallel),
             state: Mutex::new(State {
-                clients: HashMap::new(),
+                clients: Vec::new(),
                 last_client: 0,
                 queue,
                 progress,
@@ -277,7 +277,7 @@ impl Image {
         }
         let number = state.last_client.wrapping_add(1);
         state.last_client = number;
-        state.clients.insert(number, client);
+        state.clients.push((number, client));
         self.0.fetch(&mut state);
         Ok(Attachment {
             image: Arc::clone(&self.0),
@@ -318,7 +318,7 @@ impl Attachment {
     /// Removes the next report for the VM, and returns its message.
     pub(super) fn next_report(&self) -> Option<ServerMessage> {
         let mut state = lock(&self.image.state);
-        let client = state.clients.get_mut(&self.client)?;
+        let client = state.client(self.client)?;
         client.next_report(&self.image.pieces)
     }
 }
@@ -327,7 +327,7 @@ impl Attachment {
 impl Drop for Attachment {
     fn drop(&mut self) {
         let mut state = lock(&self.image.state);
-        state.clients.remove(&self.client);
+        state.clients.retain(|(number, _)| *number != self.client);
         if state.clients.is_empty() {
             if let Some(in_use) = state.in_use.take() {
                 in_use.cancel();
@@ -338,9 +338,16 @@ impl Drop for Attachment {
 }
 
 impl State {
+    /// Returns the client with a number.
+    fn client(&mut self, number: u64) -> Option<&mut Client> {
+        let mut clients = self.clients.iter_mut();
+        clients.find_map(|(other, client)| (*other == number).then_some(client))
+    }
+
     /// Requests the missing pieces of a range for a client.
     fn want(&mut self, client: u64, pieces: Range<u64>, source: &dyn DiskSource) {
-        let Some(client) = self.clients.get_mut(&client) else {
+        let mut clients = self.clients.iter_mut();
+        let Some((_, client)) = clients.find(|(number, _)| *number == client) else {
             return;
         };
         for piece in pieces {
@@ -352,13 +359,26 @@ impl State {
             if progress.is_ready {
                 continue;
             }
-            client.wait_for(piece);
-            self.queue.want(piece);
+            client.want(piece);
             if !progress.was_waited_for {
                 progress.was_waited_for = true;
                 source.waited(piece);
             }
         }
+    }
+
+    /// Returns the next piece that a guest waits for. The VMs take turns, so that a VM with many
+    /// requests does not delay the others.
+    fn next_wanted(&mut self) -> Option<u64> {
+        let mut clients = self.clients.iter_mut().enumerate();
+        let (place, piece) = clients.find_map(|(place, (_, client))| {
+            let piece = self.queue.next_wanted(|| client.next_wanted())?;
+            Some((place, piece))
+        })?;
+        if let Some(clients) = self.clients.get_mut(place..) {
+            clients.rotate_left(1);
+        }
+        Some(piece)
     }
 
     /// Returns the next piece to fetch, if the limit of concurrent fetches allows it. At most half
@@ -368,7 +388,7 @@ impl State {
         if self.fetching >= parallel {
             return None;
         }
-        let (piece, is_ahead) = if let Some(piece) = self.queue.next_wanted() {
+        let (piece, is_ahead) = if let Some(piece) = self.next_wanted() {
             (piece, false)
         } else if self.ahead < parallel.div_ceil(2) {
             (self.queue.next_expected()?, true)
@@ -396,7 +416,7 @@ impl State {
             if let Some(progress) = index.and_then(|index| self.progress.get_mut(index)) {
                 progress.is_ready = true;
             }
-            for client in self.clients.values_mut() {
+            for (_, client) in &mut self.clients {
                 client.report_ready(piece);
             }
             return;
@@ -404,13 +424,13 @@ impl State {
         self.queue.reset(piece);
         let is_cancelled = fetch.cancellation.is_cancelled();
         let message = failure_text(&format_args!("piece {piece}: {error}"));
-        for client in self.clients.values_mut() {
+        for (_, client) in &mut self.clients {
             if !client.is_waiting_for(piece) {
                 continue;
             }
             if is_cancelled {
                 // This client arrived after the cancellation of the fetch.
-                self.queue.want(piece);
+                client.want(piece);
             } else {
                 client.report_failure(piece, message.clone());
             }

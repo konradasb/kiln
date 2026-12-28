@@ -69,6 +69,8 @@ flowchart LR
 - **Parts that a guest waits for precede all others.** At most half of the fetches prefetch, so a
   waiting guest finds a free thread. The order of the prefetch comes from the caller, from Kiln (for
   memory) and from the position of the last read (for disks).
+- **The VMs of an image take turns.** Each fetch for a waiting guest serves the next VM, so a VM that
+  requests the whole disk does not delay the others.
 - **Each part is fetched once.** For memory, this applies to each VM. For a disk, it applies to all
   VMs that share the image.
 - **A `Cancellation` ends the work.** It happens for a fetch when no VM needs the result. The caller
@@ -124,7 +126,7 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `listener.rs` | the socket, and a thread for each connection |
 | `connection.rs` | the connection to one VM |
 | `read_only.rs` | the files that VM processes receive |
-| `fetch_queue.rs`, `fetch_threads.rs` | the order of the fetches, and their threads |
+| `fetch_queue.rs`, `fetch_threads.rs` | the record of the fetches, and their threads |
 | `runs.rs` | lists that store consecutive chunks as ranges |
 | `cancellation.rs`, `signal.rs` | the end of the work, and a signal for `poll` |
 | `error.rs` | the errors of a connection |

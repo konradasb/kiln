@@ -18,6 +18,7 @@ use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
 use crate::fetch_threads::FetchThreads;
 use crate::read_only::{is_writable, reopen};
+use crate::runs::Runs;
 use crate::{Cancellation, ServerError, SourceError};
 
 /// The connection to a VM.
@@ -33,10 +34,12 @@ struct Session<'server> {
     threads: &'server FetchThreads,
     /// The end of the fetches.
     cancellation: &'server Cancellation,
-    /// The chunks to fetch.
-    queue: FetchQueue,
-    /// The chunks that the guest has waited for.
+    /// The chunks that the guest waits for, oldest first, with some that are already being fetched.
+    wanted: Runs,
+    /// Whether the guest has waited for each chunk.
     waited: Vec<bool>,
+    /// The chunks to prefetch.
+    queue: FetchQueue,
     /// The maximum number of concurrent fetches.
     parallel: usize,
     /// The maximum number of chunks that are being fetched or offered.
@@ -94,8 +97,9 @@ where
         memory,
         threads,
         cancellation,
-        queue: FetchQueue::new(count),
+        wanted: Runs::default(),
         waited: vec![false; count],
+        queue: FetchQueue::new(count),
         parallel: server.parallel.get(),
         window,
         sender,
@@ -212,11 +216,12 @@ impl Session<'_> {
     fn want(&mut self, chunk: u64) {
         let index = usize::try_from(chunk).ok();
         let waited = index.and_then(|index| self.waited.get_mut(index));
+        // Each chunk is fetched once, so a later request changes nothing.
         if let Some(waited @ false) = waited {
             *waited = true;
             self.memory.source.waited(chunk);
+            self.wanted.push(chunk);
         }
-        self.queue.want(chunk);
     }
 
     /// Gives the chunks in these ranges priority over earlier ones to prefetch.
@@ -240,13 +245,14 @@ impl Session<'_> {
             }
             let has_room_ahead =
                 self.ahead < self.parallel.div_ceil(2) && used < self.window.div_ceil(2);
-            let (chunk, is_ahead) = if let Some(chunk) = self.queue.next_wanted() {
-                (chunk, false)
-            } else if has_room_ahead && let Some(chunk) = self.queue.next_expected() {
-                (chunk, true)
-            } else {
-                return Ok(());
-            };
+            let (chunk, is_ahead) =
+                if let Some(chunk) = self.queue.next_wanted(|| self.wanted.pop()) {
+                    (chunk, false)
+                } else if has_room_ahead && let Some(chunk) = self.queue.next_expected() {
+                    (chunk, true)
+                } else {
+                    return Ok(());
+                };
             let source = Arc::clone(&self.memory.source);
             let cancellation = self.cancellation.clone();
             let (sender, signal) = (self.sender.clone(), self.connection.signal());

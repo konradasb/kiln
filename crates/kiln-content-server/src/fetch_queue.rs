@@ -1,4 +1,7 @@
-//! The order of fetches. Chunks that a guest waits for precede those to prefetch.
+//! The chunks to prefetch, and the record of the started fetches.
+//!
+//! Chunks that a guest waits for precede those to prefetch. Each VM has its own list of these wanted
+//! chunks, so that the VMs of an image can take turns.
 
 use crate::runs::UniqueRuns;
 
@@ -7,9 +10,7 @@ use crate::runs::UniqueRuns;
 pub(crate) struct FetchQueue {
     /// Whether each chunk is being fetched, or does not need to be fetched.
     has_started: Vec<bool>,
-    /// The chunks that a guest waits for, oldest first. Started chunks are obsolete here.
-    wanted: UniqueRuns,
-    /// The chunks to prefetch, in descending order of priority, with obsolete ones.
+    /// The chunks to prefetch, in descending order of priority. Started chunks are obsolete here.
     expected: UniqueRuns,
 }
 
@@ -18,7 +19,6 @@ impl FetchQueue {
     pub(crate) fn new(chunks: usize) -> Self {
         Self {
             has_started: vec![false; chunks],
-            wanted: UniqueRuns::new(chunks),
             expected: UniqueRuns::new(chunks),
         }
     }
@@ -26,13 +26,6 @@ impl FetchQueue {
     /// Returns the record of a chunk, which is true after its start.
     fn started_mut(&mut self, chunk: u64) -> Option<&mut bool> {
         self.has_started.get_mut(usize::try_from(chunk).ok()?)
-    }
-
-    /// Appends a chunk that a guest waits for.
-    pub(crate) fn want(&mut self, chunk: u64) {
-        if let Some(false) = self.started_mut(chunk) {
-            self.wanted.push(chunk);
-        }
     }
 
     /// Appends a chunk to prefetch.
@@ -71,9 +64,10 @@ impl FetchQueue {
         }
     }
 
-    /// Removes the next chunk that a guest waits for.
-    pub(crate) fn next_wanted(&mut self) -> Option<u64> {
-        while let Some(chunk) = self.wanted.pop() {
+    /// Returns the first chunk to fetch from a list of chunks that a guest waits for. `pop` removes
+    /// the first chunk of the list.
+    pub(crate) fn next_wanted(&mut self, mut pop: impl FnMut() -> Option<u64>) -> Option<u64> {
+        while let Some(chunk) = pop() {
             if self.start(chunk) {
                 return Some(chunk);
             }
@@ -99,25 +93,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wanted_chunks_precede_expected_ones() {
+    fn each_chunk_starts_once() {
         let mut queue = FetchQueue::new(8);
         for chunk in [5, 6, 7] {
             queue.expect(chunk);
         }
-        queue.want(2);
-        queue.want(6);
-        queue.want(2);
-        queue.want(8);
+        let mut wanted = [2, 6, 2, 8].into_iter();
         queue.prefer([1, 7, 2].into_iter());
         queue.skip(5);
-        let wanted: Vec<_> = from_fn(|| queue.next_wanted()).collect();
-        assert_eq!(wanted, [2, 6]);
+        let started: Vec<_> = from_fn(|| queue.next_wanted(|| wanted.next())).collect();
+        assert_eq!(started, [2, 6]);
         let expected: Vec<_> = from_fn(|| queue.next_expected()).collect();
         assert_eq!(expected, [1, 7]);
-        queue.want(1);
-        assert_eq!(queue.next_wanted(), None);
+        let mut again = [1, 1].into_iter();
+        assert_eq!(queue.next_wanted(|| again.next()), None);
         queue.reset(1);
-        queue.want(1);
-        assert_eq!(queue.next_wanted(), Some(1));
+        let mut again = [1, 1].into_iter();
+        assert_eq!(queue.next_wanted(|| again.next()), Some(1));
     }
 }

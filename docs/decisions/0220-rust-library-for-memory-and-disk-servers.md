@@ -42,6 +42,9 @@ its resources:
   queue stores consecutive chunks as ranges, so a short message cannot allocate much memory.
 - While a client does not receive messages, the server does not process its requests. After 1024
   unsent reports, further failures have no text of their own.
+- The VMs of an image take turns: each has its own list of wanted pieces, and each fetch serves the
+  next VM. With one common list, a VM that requests the whole disk would delay the reads of the
+  others beyond their timeout.
 - A panic of the caller's function becomes the error of the fetch. Otherwise the guest would wait
   until its timeout.
 

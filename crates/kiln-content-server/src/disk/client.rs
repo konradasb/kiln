@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use kiln_disk_protocol::{Part, Pieces, ServerMessage};
 
+use crate::runs::UniqueRuns;
 use crate::signal::Signal;
 
 /// The number of unsent reports from which on a failure has no text of its own.
@@ -24,6 +25,8 @@ const OMITTED_TEXT: &str = "the piece cannot be fetched";
 pub(super) struct Client {
     /// Whether the guest waits for each piece.
     waiting: Vec<bool>,
+    /// The pieces that the guest waits for, oldest first. Some can be obsolete.
+    wanted: UniqueRuns,
     /// The unsent reports, oldest first.
     reports: VecDeque<Report>,
     /// Interrupts the thread of the connection after a new report.
@@ -44,16 +47,28 @@ impl Client {
     pub(super) fn new(count: usize, signal: Arc<Signal>) -> Self {
         Self {
             waiting: vec![false; count],
+            wanted: UniqueRuns::new(count),
             reports: VecDeque::new(),
             signal,
         }
     }
 
-    /// Records that the guest waits for a piece.
-    pub(super) fn wait_for(&mut self, piece: u64) {
+    /// Requests a piece that the guest waits for.
+    pub(super) fn want(&mut self, piece: u64) {
         if let Some(waiting) = self.waiting_mut(piece) {
             *waiting = true;
+            self.wanted.push(piece);
         }
+    }
+
+    /// Removes the next piece that the guest waits for from the requests.
+    pub(super) fn next_wanted(&mut self) -> Option<u64> {
+        while let Some(piece) = self.wanted.pop() {
+            if self.is_waiting_for(piece) {
+                return Some(piece);
+            }
+        }
+        None
     }
 
     /// Returns whether the guest waits for a piece.
