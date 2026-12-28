@@ -154,6 +154,7 @@ Neither can fork a VM, or include disks in a snapshot.
 
 ```bash
 cargo test -p kiln-overlay
+cargo xtask prove
 ```
 
 - `overlay/crashes.rs` simulates crashes of the host. After random writes, flushes and resizes, an
@@ -161,6 +162,8 @@ cargo test -p kiln-overlay
   flush.
 - Further property tests compare the map with a simple set, and restored chains with the original
   disk.
+- `layout/proofs.rs` proves with Kani, for every layout and every sector, that the data of a sector
+  overlaps neither the map nor another sector, and ends within the file.
 - The fuzz target `overlay` reads arbitrary files as overlays and layers.
 - `crates/kiln-vmm/tests/linux_guests/overlays.rs` boots Linux from an overlay.
 

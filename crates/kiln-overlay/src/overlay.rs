@@ -1,5 +1,7 @@
 //! The interface of an overlay for the disk device.
 
+#[cfg(kani)]
+mod proofs;
 pub(crate) mod saving;
 pub(crate) mod size;
 pub(crate) mod uncopied;
