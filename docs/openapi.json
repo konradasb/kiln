@@ -135,6 +135,25 @@
         ],
         "type": "object"
       },
+      "AddShare": {
+        "additionalProperties": false,
+        "description": "A request to add a shared directory to a running VM.",
+        "properties": {
+          "directory": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The directory, open with `O_RDONLY`. If the guest may write to it, the directory is also\nopen with `O_APPEND`, and otherwise without. The flag has no other effect on a directory.\nThe process that serves the directory derives the access of the guest from it."
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareSpec",
+            "description": "The shared directory. The `path` must be absolute, and the `tag` is the one in the path of\nthe request."
+          }
+        },
+        "required": [
+          "share",
+          "directory"
+        ],
+        "type": "object"
+      },
       "BalloonOverrides": {
         "additionalProperties": false,
         "description": "Changed settings of the balloon.",
@@ -1184,6 +1203,42 @@
             "required": [
               "type",
               "network"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A shared directory was added to the running VM.",
+            "properties": {
+              "share": {
+                "description": "The tag of the share.",
+                "type": "string"
+              },
+              "type": {
+                "const": "share-added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "share"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a shared directory, and the VM no longer has it.",
+            "properties": {
+              "share": {
+                "description": "The tag of the share.",
+                "type": "string"
+              },
+              "type": {
+                "const": "share-removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "share"
             ],
             "type": "object"
           },
@@ -5214,6 +5269,122 @@
           }
         },
         "summary": "Resume a VM"
+      }
+    },
+    "/v1/vms/{vm}/shares/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the shared directory, and does not wait for the guest, which may take its time. The files on the host remain. The guest should unmount the directory first. The event `share-removed` reports the end, after which the spec no longer contains the share. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removeShare",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a shared directory from a running VM"
+      },
+      "put": {
+        "description": "The guest detects the device without a rescan, but has to mount the directory by its tag, which is the ID in the path. The client opens the directory and sends it with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` in its spec, which contains the share from then on. The request is idempotent: if the VM already has the same share, the response is the VM.",
+        "operationId": "addShare",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddShare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a shared directory to a running VM"
       }
     },
     "/v1/vms/{vm}/shutdown": {

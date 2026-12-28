@@ -69,6 +69,8 @@ features! {
     SharedDirectory = "share",
     /// Extended attributes in shared directories.
     ShareExtendedAttributes = "share.extended-attributes",
+    /// Addition and removal of shared directories of a running VM.
+    ShareHotplug = "share.hotplug",
     /// Virtio devices that other processes implement (vhost-user).
     VhostUser = "vhost-user",
     /// Images that the guest accesses as persistent memory (virtio-pmem).

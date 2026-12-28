@@ -86,6 +86,11 @@ the release page on GitHub shows this text.
   [vhost-net](https://github.com/konradasb/kiln/blob/main/docs/networks.md#vhost-net).
 - A network card with `vhost = true` can be added to a running VM, with `kiln device add` and all
   SDKs. The request `AddNetwork` of the API has the new field `vhost`.
+- A shared directory can be added to a running VM with `lifecycle.hotplug`, and removed from it, with
+  `kiln device add --share`, `kiln device rm` and all SDKs. New are the API operations `addShare` and
+  `removeShare`, the events `share-added` and `share-removed`, and the feature `share.hotplug`. A VM
+  with `lifecycle.hotplug` has another idle process for this. See [adding a shared
+  directory](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-shared-directory).
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

@@ -3,14 +3,15 @@
 //! Each shared directory has a file server in a separate process (`kiln-file-server`), which is
 //! forked from this one. The servers are started before the allocation of the guest memory, or
 //! while the memory is excluded from forks. Otherwise the memory would become copy-on-write, and
-//! the first write of the guest to each page would cause a page fault.
+//! the first write of the guest to each page would cause a page fault. The server of a directory
+//! that is added to a running machine is a fork of another process, the starter.
 
 use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
-use kiln_file_server::{Access, Connection, ExtendedAttributes, SavedFiles};
+use kiln_file_server::{Access, Connection, ExtendedAttributes, SavedFiles, ServerStarter};
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{ShareSpec, VmSpec};
 use kiln_units::ByteSize;
@@ -39,21 +40,33 @@ pub(super) fn start_servers(
 ) -> Result<Vec<Connection>, MachineError> {
     let servers = spec.shares.iter().map(|share| {
         let directory = open_directory(share, passed);
-        let access = if share.read_only {
-            Access::ReadOnly
-        } else {
-            Access::ReadWrite
-        };
-        let extended_attributes = if share.extended_attributes {
-            ExtendedAttributes::Supported
-        } else {
-            ExtendedAttributes::Unsupported
-        };
+        let (access, attributes) = permissions(share);
         directory
-            .and_then(|directory| Connection::start_server(&directory, access, extended_attributes))
+            .and_then(|directory| Connection::start_server(&directory, access, attributes))
             .map_err(|source| error_of(share, source))
     });
     servers.collect()
+}
+
+/// Starts a file server for a directory that a client has opened, and waits until the server is
+/// ready. The machine may be running.
+///
+/// # Errors
+///
+/// Fails if the client has opened the directory for another access than that in the spec, or if the
+/// host cannot create or confine a process.
+pub(super) fn start_added_server(
+    share: &ShareSpec,
+    directory: &OwnedFd,
+    starter: &ServerStarter,
+) -> Result<Connection, MachineError> {
+    let (access, attributes) = permissions(share);
+    let start = || {
+        let server = starter.start_server(directory, access, attributes)?;
+        server.restore(None)?;
+        Ok(server)
+    };
+    start().map_err(|source| error_of(share, source))
 }
 
 /// Restores the open files of the guest in each server, and waits until all servers are ready. For
@@ -122,6 +135,21 @@ pub(super) fn for_each<T>(
         result.map_err(|source| error_of(share, source))
     });
     results.collect()
+}
+
+/// Returns what the guest may do with a shared directory.
+fn permissions(share: &ShareSpec) -> (Access, ExtendedAttributes) {
+    let access = if share.read_only {
+        Access::ReadOnly
+    } else {
+        Access::ReadWrite
+    };
+    let extended_attributes = if share.extended_attributes {
+        ExtendedAttributes::Supported
+    } else {
+        ExtendedAttributes::Unsupported
+    };
+    (access, extended_attributes)
 }
 
 /// Opens a directory for its file server.

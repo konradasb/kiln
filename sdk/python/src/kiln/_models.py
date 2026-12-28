@@ -499,6 +499,12 @@ class EventType(Word):
     NETWORK_REMOVED = "network-removed"
     """The guest has released a network card, and the VM no longer has it."""
 
+    SHARE_ADDED = "share-added"
+    """A shared directory was added to the running VM."""
+
+    SHARE_REMOVED = "share-removed"
+    """The guest has released a shared directory, and the VM no longer has it."""
+
     HOST_DEVICE_ADDED = "host-device-added"
     """A PCI device of the host was added to the running VM."""
 
@@ -1111,6 +1117,50 @@ class AddNetwork:
     """Open files of ``/dev/vhost-net``, one for each of the ``queues``, if the card has ``vhost``.
 
     No other process may use them, and the client must close them after the request.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class ShareSpec:
+    """A host directory that the guest can mount over virtio-fs."""
+
+    extended_attributes: bool = False
+    """Whether the guest can use extended attributes, for example for file capabilities or an
+    overlay file system.
+
+    The guest then sends more requests, which makes writes to many small files slower.
+    """
+
+    path: str
+    """The directory on the host. Forks and restored VMs share the same directory, not a copy."""
+
+    read_only: bool = False
+    """Whether the guest can only read the files."""
+
+    tag: str | None = None
+    """The name by which the guest mounts the directory, as in ``mount -t virtiofs share0 /mnt``: at
+    most 36 letters, digits, ``-``, ``_`` and ``.``.
+
+    The default is ``share0`` for the first share.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class AddShare:
+    """A request to add a shared directory to a running VM."""
+
+    directory: PassedFile
+    """The directory, open with ``O_RDONLY``.
+
+    If the guest may write to it, the directory is also open with ``O_APPEND``, and otherwise
+    without. The flag has no other effect on a directory. The process that serves the directory
+    derives the access of the guest from it.
+    """
+
+    share: ShareSpec
+    """The shared directory.
+
+    The ``path`` must be absolute, and the ``tag`` is the one in the path of the request.
     """
 
 
@@ -2110,31 +2160,6 @@ class SerialSpec:
 
 
 @dataclass(kw_only=True, slots=True)
-class ShareSpec:
-    """A host directory that the guest can mount over virtio-fs."""
-
-    extended_attributes: bool = False
-    """Whether the guest can use extended attributes, for example for file capabilities or an
-    overlay file system.
-
-    The guest then sends more requests, which makes writes to many small files slower.
-    """
-
-    path: str
-    """The directory on the host. Forks and restored VMs share the same directory, not a copy."""
-
-    read_only: bool = False
-    """Whether the guest can only read the files."""
-
-    tag: str | None = None
-    """The name by which the guest mounts the directory, as in ``mount -t virtiofs share0 /mnt``: at
-    most 36 letters, digits, ``-``, ``_`` and ``.``.
-
-    The default is ``share0`` for the first share.
-    """
-
-
-@dataclass(kw_only=True, slots=True)
 class VhostUserSpec:
     """A virtio device that another process implements, the back end.
 
@@ -2381,6 +2406,9 @@ class Event:
 
     network: str | None = None
     """The ID of the network card."""
+
+    share: str | None = None
+    """The tag of the share."""
 
     host_device: str | None = None
     """The ID of the device."""

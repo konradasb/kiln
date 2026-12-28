@@ -432,22 +432,23 @@ kiln device [OPTIONS] <COMMAND>
 
 | Command | Description |
 |---|---|
-| [`kiln device add`](#kiln-device-add) | Add disks, network cards and PCI devices of the host to a running VM. |
-| [`kiln device rm`](#kiln-device-rm) | Remove disks, network cards and PCI devices of the host from a running VM. |
+| [`kiln device add`](#kiln-device-add) | Add disks, network cards, shared directories and PCI devices of the host to a running VM. |
+| [`kiln device rm`](#kiln-device-rm) | Remove disks, network cards, shared directories and PCI devices of the host from a running VM. |
 
 ```sh
 kiln run --detach --name web --set lifecycle.hotplug=true -f vm.toml
 kiln device add web --disk data.img                       # disk1
 kiln device add web --net tap1                            # net1
+kiln device add web --share /src                          # share0
 kiln device add web --host-device 0000:01:00.0            # host0
-kiln device rm web disk1 net1 host0
+kiln device rm web disk1 net1 share0 host0
 ```
 
 The spec of the VM must have `lifecycle.hotplug = true`.
 
 ### kiln device add
 
-Add disks, network cards and PCI devices of the host to a running VM.
+Add disks, network cards, shared directories and PCI devices of the host to a running VM.
 
 ```text
 kiln device add [OPTIONS] <VM>
@@ -461,6 +462,7 @@ kiln device add [OPTIONS] <VM>
 |---|---|
 | `--disk <PATH\|FIELDS>` | Add a disk: a path, or fields as in `kiln run --disk`. Can be repeated. |
 | `--net [<TAP\|FIELDS>]` | Add a network card: a tap device, or fields as in `kiln run --net`. Without a value, Kiln creates a network, which requires root. Can be repeated. |
+| `--share <PATH\|FIELDS>` | Add a shared directory: a path, or fields as in `kiln run --share`. The guest mounts the directory with `mount -t virtiofs TAG /mnt`. Can be repeated. |
 | `--host-device <ADDRESS\|FIELDS>` | Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as in `kiln run --host-device`. Can be repeated. |
 
 ```sh
@@ -468,15 +470,17 @@ kiln device add web --disk data.img
 kiln device add web --disk id=data,path=data.img,overlay=web-data.overlay
 kiln device add web --net tap1
 kiln device add web --net                                 # a network that Kiln creates
+kiln device add web --share path=/src,read_only=true      # a shared directory
 kiln device add web --host-device 0000:01:00.0            # a PCI device of the host
 ```
 
-The command prints the IDs of the new devices. The guest detects the devices without a rescan. It
-has to mount the file system of a disk, and to configure the address of a network card, itself.
+The command prints the IDs of the new devices. The ID of a shared directory is its tag. The guest
+detects the devices without a rescan. It has to mount the file system of a disk and a shared
+directory, and to configure the address of a network card, itself.
 
 ### kiln device rm
 
-Remove disks, network cards and PCI devices of the host from a running VM.
+Remove disks, network cards, shared directories and PCI devices of the host from a running VM.
 
 ```text
 kiln device rm [OPTIONS] <VM> <ID>...
@@ -485,7 +489,7 @@ kiln device rm [OPTIONS] <VM> <ID>...
 | Argument | Description |
 |---|---|
 | `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
-| `<ID>...` | IDs of the devices. `kiln inspect` prints them. |
+| `<ID>...` | IDs of the devices, and tags of the shared directories. `kiln inspect` prints them. |
 
 | Option | Description |
 |---|---|
@@ -496,8 +500,9 @@ kiln device rm web disk1
 kiln device rm web disk1 net1 --timeout 60
 ```
 
-Unmount the file systems of a disk in the guest first. The command requests the guest to release the
-devices, and waits until it has done so. After the time limit, the request stays in effect.
+Unmount the file systems of a disk and a shared directory in the guest first. The command requests
+the guest to release the devices, and waits until it has done so. After the time limit, the request
+stays in effect.
 
 ## kiln console
 

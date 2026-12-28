@@ -67,10 +67,10 @@ pub use kiln_agent_protocol::{
     TerminalSize,
 };
 pub use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CpuUpdate, CreateForks, CreateVm,
-    DiskUpdate, Dump, Event, Feature, ForkedChild, Forks, GuestMemoryUse, HostProcess, LayerCounts,
-    LifecycleUpdate, MemoryState, MemoryUpdate, NetworkUpdate, NewChild, NewNetwork, NewOverlay,
-    NewVsock, OverlayFiles, Problem, ReclaimedMemory, SavedVm, SerialUpdate, Snapshot,
+    AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, Change, CpuUpdate, CreateForks,
+    CreateVm, DiskUpdate, Dump, Event, Feature, ForkedChild, Forks, GuestMemoryUse, HostProcess,
+    LayerCounts, LifecycleUpdate, MemoryState, MemoryUpdate, NetworkUpdate, NewChild, NewNetwork,
+    NewOverlay, NewVsock, OverlayFiles, Problem, ReclaimedMemory, SavedVm, SerialUpdate, Snapshot,
     SnapshotFormats, Stop, StopReason, UpdateVm, UseMergedLayer, Version, Vm, VmCpu, VmDeadline,
     VmDisk, VmMemory, VmOrigin, VmState, WorkingSet,
 };

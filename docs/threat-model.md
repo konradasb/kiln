@@ -49,7 +49,7 @@ The guest is hostile. It can run arbitrary code in its kernel, and it knows Kiln
 | Queues of a [vhost-user device](vhost-user.md) | the back end, a process that you provide | the entire queue and its descriptors |
 | [PCI devices of the host](pci-passthrough.md) | the device and its firmware, the IOMMU and `vfio-pci` in the host kernel, and the vCPU thread | the registers of the device, its configuration space and its interrupts |
 | vsock connections | the worker, and programs on the host | the host port, and all data |
-| Shared directories | one confined file server process per directory | all requests, and all names and contents in a writable directory |
+| Shared directories, also [added ones](decisions/0237-hotplug-of-shared-directories.md) | one confined file server process per directory | all requests, and all names and contents in a writable directory |
 | The console | the worker, and whoever reads it | all bytes |
 | `kiln exec`, `kiln attach`, `kiln cp` and `kiln forward` | the command's process, with its user's rights | everything that appears to come from the agent |
 

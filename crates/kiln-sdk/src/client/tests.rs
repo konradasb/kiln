@@ -24,11 +24,13 @@ use kiln_api::{
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{
     BalloonOverrides, BalloonSpec, BootSpec, DiskServerSpec, DiskSpec, HostDeviceSpec,
-    NetworkBackend, NetworkSpec, VmSpec,
+    NetworkBackend, NetworkSpec, ShareSpec, VmSpec,
 };
 use kiln_units::ByteSize;
+use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
+use crate::device_files::open_share;
 use crate::exchange::Framing;
 use crate::timed_stream::{Limits, TimedStream};
 use crate::{AgentError, Refusal, SnapshotDisks, SnapshotOptions, VsockError};
@@ -349,6 +351,43 @@ fn an_open_network_can_be_added_and_removed() {
     assert_eq!(id, "lan");
     client.remove_network("web", "lan").unwrap();
     client.wait_for_removal("web", "lan", LONG).unwrap();
+}
+
+#[test]
+fn a_shared_directory_can_be_added_and_removed() {
+    let served = Served::start();
+    let client = &served.client;
+    client.create(&request("/vmlinux")).unwrap();
+    let directory = std::env::temp_dir();
+    let share = |read_only| ShareSpec {
+        tag: None,
+        path: directory.clone(),
+        read_only,
+        extended_attributes: false,
+    };
+    client.add_share("web", share(true)).unwrap();
+    let vm = client.add_share("web", share(false)).unwrap();
+    let tags = vm.spec.shares.iter().map(|share| share.tag.as_deref());
+    assert!(tags.eq([Some("share0"), Some("share1")]));
+    client.remove_share("web", "share0").unwrap();
+    client
+        .wait_for_share_removal("web", "share0", LONG)
+        .unwrap();
+    let remaining = client.wait_for_share_removal("web", "share1", Duration::ZERO);
+    assert!(matches!(remaining, Err(Error::TimedOut)));
+
+    // The access of the guest is in the flags of the directory.
+    for read_only in [true, false] {
+        let opened = open_share(share(read_only)).unwrap();
+        let flags = fcntl_getfl(&opened.directory).unwrap();
+        assert_eq!(flags.contains(OFlags::APPEND), !read_only);
+    }
+    let missing = ShareSpec {
+        path: "/nothing".into(),
+        ..share(true)
+    };
+    let error = client.add_share("web", missing).unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::ShareNotServed), "{error}");
 }
 
 #[test]

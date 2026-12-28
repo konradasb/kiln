@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -154,6 +155,34 @@ func TestAnOpenNetworkIsAdded(t *testing.T) {
 		"device":{"fd":0},"other_queues":[{"fd":1}],"vhost":[{"fd":2},{"fd":3}],"mtu":9000}`)
 	_, err = client.AddNetwork(t.Context(), "web", Network{ID: "lan"}, ChildNetwork{})
 	if !errors.Is(err, fs.ErrInvalid) {
+		t.Error(err)
+	}
+}
+
+func TestASharedDirectoryIsAdded(t *testing.T) {
+	directory := scratch(t)
+	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		return 201, vmDocument("[]")
+	})
+	for _, isReadOnly := range []bool{false, true} {
+		share := Share{Path: directory, ReadOnly: isReadOnly}
+		if _, err := client.AddShare(t.Context(), "web", share); err != nil {
+			t.Fatal(err)
+		}
+		request := requests()[len(requests())-1]
+		if request.line != "PUT /v1/vms/web/shares/share0" || len(request.files) != 1 {
+			t.Error(request.line, len(request.files))
+		}
+		flags, _, err := syscall.Syscall(syscall.SYS_FCNTL, request.files[0].Fd(), syscall.F_GETFL, 0)
+		if err != 0 || (flags&syscall.O_APPEND == 0) != isReadOnly {
+			t.Error(flags, err)
+		}
+	}
+	missing := Share{Tag: "src", Path: filepath.Join(directory, "none")}
+	if _, err := client.AddShare(t.Context(), "web", missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Error(err)
+	}
+	if err := client.RemoveShare(t.Context(), "web", "share0"); err != nil {
 		t.Error(err)
 	}
 }

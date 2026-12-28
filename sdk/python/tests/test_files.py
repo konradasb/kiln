@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import signal
@@ -301,6 +302,28 @@ class DeviceTest(FakeTest):
         )
         with self.assertRaises(ValueError):
             client.add_network("web", kiln.NetworkSpec(id="lan"))
+
+    def test_a_shared_directory_is_added(self) -> None:
+        flags: list[int] = []
+
+        def respond(request: Request) -> Answer:
+            flags.extend(fcntl.fcntl(file, fcntl.F_GETFL) for file in request.files)
+            return 200, vm_document()
+
+        client = self.kiln(respond)
+        path = str(self.directory)
+        client.add_share("web", kiln.ShareSpec(tag="src", path=path))
+        client.add_share("web", kiln.ShareSpec(path=path, read_only=True))
+        added = self.requests[0], self.requests[2]
+        lines = [request.line for request in added]
+        self.assertEqual(lines, [f"PUT /v1/vms/web/shares/{tag}" for tag in ("src", "share0")])
+        expected = {"share": {"tag": "src", "path": path}, "directory": {"fd": 0}}
+        self.assertEqual(added[0].body, expected)
+        self.assertEqual([flag & os.O_APPEND for flag in flags], [os.O_APPEND, 0])
+        client.remove_share("web", "src")
+        self.assertEqual(self.requests[3].line, "DELETE /v1/vms/web/shares/src")
+        with self.assertRaises(FileNotFoundError):
+            client.add_share("web", kiln.ShareSpec(tag="src", path=f"{path}/none"))
 
     def test_the_files_of_a_host_device_are_found(self) -> None:
         device = self.directory / "sys/bus/pci/devices/0000:01:00.0"

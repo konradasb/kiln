@@ -1,15 +1,18 @@
 //! The files of devices that are added to a running VM.
 //!
 //! The process of a VM can open no files, so the client opens them. [`Client::add_disk`],
-//! [`Client::add_network`] and [`Client::add_host_device`] do this by themselves. These functions
-//! are for programs that build the requests for [`Client::add_disk_with_files`],
-//! [`Client::add_network_with_files`] and [`Client::add_host_device_with_files`].
+//! [`Client::add_network`], [`Client::add_share`] and [`Client::add_host_device`] do this by
+//! themselves. These functions are for programs that build the requests for
+//! [`Client::add_disk_with_files`], [`Client::add_network_with_files`],
+//! [`Client::add_share_with_files`] and [`Client::add_host_device_with_files`].
 //!
 //! [`Client::add_disk`]: crate::Client::add_disk
 //! [`Client::add_network`]: crate::Client::add_network
+//! [`Client::add_share`]: crate::Client::add_share
 //! [`Client::add_host_device`]: crate::Client::add_host_device
 //! [`Client::add_disk_with_files`]: crate::Client::add_disk_with_files
 //! [`Client::add_network_with_files`]: crate::Client::add_network_with_files
+//! [`Client::add_share_with_files`]: crate::Client::add_share_with_files
 //! [`Client::add_host_device_with_files`]: crate::Client::add_host_device_with_files
 
 use std::fs::{self, File, OpenOptions};
@@ -19,8 +22,8 @@ use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf, absolute};
 use std::sync::Arc;
 
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, NewNetwork, OverlayFiles};
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec};
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddShare, NewNetwork, OverlayFiles};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, ShareSpec};
 use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
@@ -189,6 +192,34 @@ pub fn with_files(network: NetworkSpec, files: NewNetwork<OwnedFd>) -> AddNetwor
         address,
         vhost,
     }
+}
+
+/// Opens a shared directory with the flags that give the guest the access in the spec: `O_APPEND`
+/// lets the guest write. The path in the request is absolute.
+///
+/// # Errors
+///
+/// Fails if the path is not a directory that this user can read.
+pub fn open_share(mut share: ShareSpec) -> Result<AddShare<OwnedFd>, Error> {
+    let mut flags = OFlags::DIRECTORY;
+    if !share.read_only {
+        flags |= OFlags::APPEND;
+    }
+    let open = || {
+        let path = absolute(&share.path)?;
+        let mut options = OpenOptions::new();
+        let options = options.read(true).custom_flags(flags.bits().cast_signed());
+        Ok((options.open(&path)?, path))
+    };
+    let (directory, path) = open().map_err(|source| Error::Share {
+        path: share.path.clone(),
+        source,
+    })?;
+    share.path = path;
+    Ok(AddShare {
+        share,
+        directory: directory.into(),
+    })
 }
 
 /// Opens the VFIO files of a PCI device of the host.

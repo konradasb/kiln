@@ -211,6 +211,16 @@ pub enum Change {
         /// The ID of the network card.
         network: String,
     },
+    /// A shared directory was added to the running VM.
+    ShareAdded {
+        /// The tag of the share.
+        share: String,
+    },
+    /// The guest has released a shared directory, and the VM no longer has it.
+    ShareRemoved {
+        /// The tag of the share.
+        share: String,
+    },
     /// A PCI device of the host was added to the running VM.
     HostDeviceAdded {
         /// The ID of the device.

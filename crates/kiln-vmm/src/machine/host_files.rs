@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use kiln_block::{Disk, RingSupply};
 use kiln_dhcp::Lease;
-use kiln_file_server::Connection;
+use kiln_file_server::{Connection, ServerStarter};
 use kiln_host_network::{HostNetwork, HostRules};
 use kiln_image::Image;
 use kiln_net::{FrameStream, Link, Tap};
@@ -69,6 +69,9 @@ pub(super) struct DeviceFiles {
     pub(super) networks: Vec<OpenNetwork>,
     /// The connections to the file servers of shared directories, in the order of the spec.
     pub(super) shares: Vec<Connection>,
+    /// The starter of the file servers of directories that are added to the running VM, if it
+    /// supports hotplug.
+    pub(super) starter: Option<ServerStarter>,
     /// The Unix socket of the vsock device, if there is one.
     pub(super) vsock: Option<VsockSocket>,
     /// The images of the pmem devices, in the order of the spec.
@@ -84,6 +87,9 @@ pub(super) struct DeviceFiles {
 pub(super) struct Servers {
     /// The file servers of the shared directories, in the order of the spec.
     pub(super) files: Vec<Connection>,
+    /// The starter of the file servers of directories that are added to the running VM, if it
+    /// supports hotplug.
+    pub(super) starter: Option<ServerStarter>,
     /// The source of the `io_uring` instances of the disks, and of new connections to the disk
     /// servers of disks that were added to the running VM.
     pub(super) rings: Arc<RingSupply>,
@@ -101,8 +107,11 @@ impl Servers {
         } else {
             RingSupply::until_confinement()
         };
+        let starter = spec.lifecycle.hotplug.then(ServerStarter::start);
+        let starter = starter.transpose();
         Ok(Self {
             files: shares::start_servers(spec, passed)?,
+            starter: starter.map_err(MachineError::exhausted("to start a process"))?,
             rings: Arc::new(rings),
         })
     }
@@ -250,6 +259,7 @@ impl HostFiles {
                     .collect::<Result<_, _>>()?,
                 rings: servers.rings,
                 shares: servers.files,
+                starter: servers.starter,
                 vsock: vsock_path
                     .map(|path| vsock_socket(path, passed, unbound))
                     .transpose()?,
@@ -342,6 +352,7 @@ impl DeviceFiles {
             .chain(rules.map(AsFd::as_fd))
             .chain(vhost_files.map(AsFd::as_fd))
             .chain(self.shares.iter().map(AsFd::as_fd))
+            .chain(self.starter.iter().map(AsFd::as_fd))
             .chain(vsock)
             .chain(self.pmem.iter().flat_map(Image::files))
             .chain(self.host_devices.iter().flat_map(HostDeviceFiles::files))

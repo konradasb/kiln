@@ -393,9 +393,9 @@ fn start_servers(
     if !Servers::are_needed_by(spec) {
         return start();
     }
-    // SAFETY: the new processes are the file servers and the ring server. Each of them runs one
-    // function that uses only its own files and sockets, and exits without dropping the values of
-    // this process.
+    // SAFETY: the new processes are the file servers, their starter and the ring server. Each of
+    // them runs one function that uses only its own files and sockets, and exits without dropping
+    // the values of this process.
     unsafe { memory.exclude_from_forks(start) }?
 }
 

@@ -19,9 +19,10 @@ use crate::event_stream::{self, EventStream};
 use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, CreateDump, CreateForks, CreateSnapshot, CreateVm,
-    Creation, MergeUnlistedLayers, MigrateVm, PauseProgress, Problem, ReceiveVm, RecordWorkingSet,
-    SavedVm, UseMergedLayer, Version, VmList, VmOrigin, VmService, openapi, request_span,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddShare, CreateDump, CreateForks, CreateSnapshot,
+    CreateVm, Creation, MergeUnlistedLayers, MigrateVm, PauseProgress, Problem, ReceiveVm,
+    RecordWorkingSet, SavedVm, UseMergedLayer, Version, Vm, VmList, VmOrigin, VmService, openapi,
+    request_span,
 };
 
 pub(crate) use table::ROUTES;
@@ -80,6 +81,19 @@ pub(crate) struct Answer {
 /// A function that returns the schema of a document.
 pub(crate) type SchemaOf = fn(&mut SchemaGenerator) -> Schema;
 
+/// A kind of device that a client can add to a running VM and remove from it.
+#[derive(Clone, Copy, Debug)]
+enum Device {
+    /// A disk.
+    Disk,
+    /// A network card.
+    Network,
+    /// A shared directory.
+    Share,
+    /// A PCI device of the host.
+    Host,
+}
+
 /// The operations.
 #[derive(Clone, Copy, Debug)]
 enum Operation {
@@ -91,22 +105,14 @@ enum Operation {
     Read,
     /// Change a running VM.
     Update,
-    /// Add a disk to a running VM.
-    AddDisk,
-    /// Remove a disk from a running VM.
-    RemoveDisk,
+    /// Add a device to a running VM.
+    Add(Device),
+    /// Remove a device from a running VM.
+    Remove(Device),
     /// Merge the layers of a disk that its spec does not contain.
     MergeUnlistedLayers,
     /// Replace the lowest layers of a disk.
     UseMergedLayer,
-    /// Add a network card to a running VM.
-    AddNetwork,
-    /// Remove a network card from a running VM.
-    RemoveNetwork,
-    /// Add a PCI device of the host to a running VM.
-    AddHostDevice,
-    /// Remove a PCI device of the host from a running VM.
-    RemoveHostDevice,
     /// Return the balloon of a VM.
     ReadBalloon,
     /// Reclaim the free memory of a guest.
@@ -143,11 +149,9 @@ impl Operation {
         matches!(
             self,
             Self::Create
-                | Self::AddDisk
+                | Self::Add(_)
                 | Self::MergeUnlistedLayers
                 | Self::UseMergedLayer
-                | Self::AddNetwork
-                | Self::AddHostDevice
                 | Self::Save
                 | Self::Dump
                 | Self::Migrate
@@ -161,9 +165,7 @@ impl Operation {
     fn pauses_guest(self, body: &[u8]) -> bool {
         match self {
             Self::Act(Action::Pause)
-            | Self::AddDisk
-            | Self::AddNetwork
-            | Self::AddHostDevice
+            | Self::Add(_)
             | Self::MergeUnlistedLayers
             | Self::UseMergedLayer
             | Self::Dump
@@ -365,10 +367,8 @@ fn perform(
             Response::json(200, &vm.ok_or_else(|| Problem::no_vm(name))?)
         }
         Operation::Update => Response::json(200, &service.update(name, read(body)?)?),
-        Operation::AddDisk => {
-            let disk: AddDisk = read(body)?;
-            created(&service.add_disk(name, disk.files(id, line.files)?)?)
-        }
+        Operation::Add(device) => created(&add(service, device, names, body, line.files)?),
+        Operation::Remove(device) => Response::json(202, &remove(service, device, names)?),
         Operation::MergeUnlistedLayers => {
             let request: MergeUnlistedLayers = read(body)?;
             service.merge_unlisted_layers(name, id, request.file(line.files)?)?;
@@ -385,17 +385,6 @@ fn perform(
                 &service.use_merged_layer(name, id, merged.files(line.files)?)?,
             )
         }
-        Operation::AddNetwork => {
-            let network: AddNetwork = read(body)?;
-            created(&service.add_network(name, network.files(id, line.files)?)?)
-        }
-        Operation::AddHostDevice => {
-            let device: AddHostDevice = read(body)?;
-            created(&service.add_host_device(name, device.files(id, line.files)?)?)
-        }
-        Operation::RemoveDisk => Response::json(202, &service.remove_disk(name, id)?),
-        Operation::RemoveNetwork => Response::json(202, &service.remove_network(name, id)?),
-        Operation::RemoveHostDevice => Response::json(202, &service.remove_host_device(name, id)?),
         Operation::ReadBalloon => Response::json(200, &service.balloon(name)?),
         Operation::Reclaim => Response::json(200, &service.reclaim_memory(name)?),
         Operation::Delete => {
@@ -536,6 +525,51 @@ fn require_absolute_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
         .check()
         .and_then(|()| server.require_absolute_paths());
     checked.map_err(within("/snapshot/disk_server"))
+}
+
+/// Adds a device to a VM. `files` arrived with the request.
+fn add(
+    service: &mut dyn VmService,
+    device: Device,
+    names: PathNames<'_>,
+    body: &[u8],
+    files: Vec<OwnedFd>,
+) -> Result<Creation, Box<Problem>> {
+    let PathNames { vm, device: id } = names;
+    match device {
+        Device::Disk => {
+            let disk: AddDisk = read(body)?;
+            service.add_disk(vm, disk.files(id, files)?)
+        }
+        Device::Network => {
+            let network: AddNetwork = read(body)?;
+            service.add_network(vm, network.files(id, files)?)
+        }
+        Device::Share => {
+            let share: AddShare = read(body)?;
+            require_absolute(&share.share.path, || "/share/path".to_owned())?;
+            service.add_share(vm, share.files(id, files)?)
+        }
+        Device::Host => {
+            let device: AddHostDevice = read(body)?;
+            service.add_host_device(vm, device.files(id, files)?)
+        }
+    }
+}
+
+/// Requests the guest to release a device.
+fn remove(
+    service: &mut dyn VmService,
+    device: Device,
+    names: PathNames<'_>,
+) -> Result<Vm, Box<Problem>> {
+    let PathNames { vm, device: id } = names;
+    match device {
+        Device::Disk => service.remove_disk(vm, id),
+        Device::Network => service.remove_network(vm, id),
+        Device::Share => service.remove_share(vm, id),
+        Device::Host => service.remove_host_device(vm, id),
+    }
 }
 
 /// Returns the response to the creation of a device.

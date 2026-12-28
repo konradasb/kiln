@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, LayerCounts, WorkingSet};
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddShare, LayerCounts, WorkingSet};
 use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
 use kiln_error_codes::ErrorCode;
 #[cfg(target_os = "linux")]
@@ -115,7 +115,7 @@ impl VmClient {
     }
 
     /// Requests the guest to release a device in the spec of the VM. An unknown ID is reported by
-    /// the VM.
+    /// the VM. An ID takes precedence over the same tag of a shared directory.
     pub(crate) fn request_removal(&self, id: &str, spec: &VmSpec) -> Result<(), Failure> {
         let is_it = |other: &Option<String>| other.as_deref() == Some(id);
         let removed = self.request(|client, name| {
@@ -123,6 +123,8 @@ impl VmClient {
                 client.remove_network(name, id)
             } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
                 client.remove_host_device(name, id)
+            } else if is_share(id, spec) {
+                client.remove_share(name, id)
             } else {
                 client.remove_disk(name, id)
             }
@@ -130,13 +132,20 @@ impl VmClient {
         removed.map(drop)
     }
 
-    /// Waits until the guest has released a device. The error contains the ID.
+    /// Waits until the guest has released a device. `spec` is the one before the request. The error
+    /// contains the ID.
     pub(crate) fn wait_for_removal(
         &self,
         id: &str,
+        spec: &VmSpec,
         timeout: Duration,
     ) -> Result<(), (String, ClientError)> {
-        let released = self.quick().wait_for_removal(&self.name, id, timeout);
+        let client = self.quick();
+        let released = if is_share(id, spec) {
+            client.wait_for_share_removal(&self.name, id, timeout)
+        } else {
+            client.wait_for_removal(&self.name, id, timeout)
+        };
         released.map_err(|error| (id.to_owned(), error))
     }
 
@@ -234,6 +243,16 @@ impl VmClient {
     }
 }
 
+/// Returns whether an ID is the tag of a shared directory, and not the ID of a disk, network card
+/// or PCI device.
+fn is_share(id: &str, spec: &VmSpec) -> bool {
+    let is_it = |other: &Option<String>| other.as_deref() == Some(id);
+    spec.shares.iter().any(|share| is_it(&share.tag))
+        && !spec.disks.iter().any(|disk| is_it(&disk.id))
+        && !spec.networks.iter().any(|card| is_it(&card.id))
+        && !spec.host_devices.iter().any(|device| is_it(&device.id))
+}
+
 /// Requests with files of this host, for its own VMs.
 #[cfg(target_os = "linux")]
 impl VmClient {
@@ -274,6 +293,11 @@ impl VmClient {
     /// Adds a network card with open files.
     pub(crate) fn add_network(&self, network: AddNetwork<OwnedFd>) -> Result<Vm, ClientError> {
         self.quick().add_network_with_files(&self.name, network)
+    }
+
+    /// Adds an open shared directory.
+    pub(crate) fn add_share(&self, share: AddShare<OwnedFd>) -> Result<Vm, ClientError> {
+        self.quick().add_share_with_files(&self.name, share)
     }
 
     /// Adds a PCI device of the host with open files. There is no time limit, because the kernel

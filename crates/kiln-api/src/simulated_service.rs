@@ -11,11 +11,11 @@ use kiln_spec::{DeadlineSpec, VmSpec};
 use kiln_units::ByteSize;
 
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CreateForks, CreateVm,
-    Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess, LayerCounts,
-    MigrationTarget, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved, Snapshot,
-    SnapshotTarget, Stop, StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm,
-    VmCpu, VmDeadline, VmDisk, VmOrigin, VmService, VmState, WorkingSet,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, Change, CreateForks,
+    CreateVm, Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess,
+    LayerCounts, MigrationTarget, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved,
+    Snapshot, SnapshotTarget, Stop, StopReason, UpdateVm, UpgradedConnection, UseMergedLayer,
+    Version, Vm, VmCpu, VmDeadline, VmDisk, VmOrigin, VmService, VmState, WorkingSet,
 };
 
 /// A service with at most one VM, whose state changes immediately on request.
@@ -231,6 +231,23 @@ impl VmService for SimulatedService {
         Ok(Creation::New(vm.clone()))
     }
 
+    /// Ignores the directory.
+    fn add_share(&mut self, name: &str, new: AddShare<OwnedFd>) -> Result<Creation, Box<Problem>> {
+        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
+        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
+        if vm.spec.shares.contains(&new.share) {
+            return Ok(Creation::Existing(vm.clone()));
+        }
+        let mut shares = vm.spec.shares.iter();
+        if shares.any(|other| other.tag == new.share.tag) {
+            return Err(another_device());
+        }
+        let share = new.share.tag.clone().unwrap_or_default();
+        vm.spec.shares.push(new.share);
+        self.events.record(Change::ShareAdded { share });
+        Ok(Creation::New(vm.clone()))
+    }
+
     /// Writes the ID of the device into its file.
     fn add_host_device(
         &mut self,
@@ -280,6 +297,21 @@ impl VmService for SimulatedService {
         }
         let network = id.to_owned();
         self.events.record(Change::NetworkRemoved { network });
+        Ok(before)
+    }
+
+    /// The simulated guest releases the directory at once.
+    fn remove_share(&mut self, name: &str, tag: &str) -> Result<Vm, Box<Problem>> {
+        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
+        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
+        let before = vm.clone();
+        let shares = &mut vm.spec.shares;
+        shares.retain(|share| share.tag.as_deref() != Some(tag));
+        if shares.len() == before.spec.shares.len() {
+            return Err(no_device());
+        }
+        let share = tag.to_owned();
+        self.events.record(Change::ShareRemoved { share });
         Ok(before)
     }
 

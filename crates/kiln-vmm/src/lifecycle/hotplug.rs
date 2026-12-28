@@ -1,10 +1,11 @@
-//! Hotplug of disks, network cards and PCI devices of the host.
+//! Hotplug of disks, network cards, shared directories and PCI devices of the host.
 
 use std::collections::BTreeSet;
 use std::mem;
+use std::os::fd::OwnedFd;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, SpecError, VmSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, SpecError, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
 use thiserror::Error;
 
@@ -92,6 +93,8 @@ pub enum DeviceKind {
     Disk,
     /// A network card.
     Network,
+    /// A shared directory, whose ID is its tag.
+    Share,
     /// A PCI device of the host.
     Host,
 }
@@ -248,6 +251,50 @@ impl Vm {
         Ok(parts.request_network_removal(index)?)
     }
 
+    /// Adds a shared directory to the running guest, which detects it without a rescan, and has to
+    /// mount it by its tag. The spec of the VM contains the share from then on.
+    ///
+    /// `directory` must be open for reading. If the guest may write to the directory, it must also
+    /// be open with `O_APPEND`, and otherwise without: the process that serves the directory takes
+    /// the access of the guest from this flag.
+    ///
+    /// This method waits up to 5 s for the file server. The guest runs in the meantime, and is
+    /// paused while the device is connected.
+    ///
+    /// # Errors
+    ///
+    /// Fails without any change if the VM does not support hotplug, is neither running nor paused,
+    /// or has no free PCI slot, if another device has the tag as its ID, if the spec of the share
+    /// is invalid, and if the directory cannot be served.
+    pub fn add_share(&mut self, share: ShareSpec, directory: &OwnedFd) -> Result<(), HotplugError> {
+        self.check_hotplug()?;
+        let mut spec = self.spec.clone();
+        check_tag(&spec, share.tag.as_deref())?;
+        spec.shares.push(share);
+        spec.name_devices();
+        spec.validate()?;
+        let share = spec.shares.pop().ok_or(HotplugError::Ended)?;
+        let parts = self.parts_mut().ok_or(HotplugError::Ended)?;
+        let device = parts.create_share(spec, share, directory)?;
+        self.plug(device)
+    }
+
+    /// Requests the guest to release a shared directory, like [`Self::request_disk_removal`]. The
+    /// file server exits after the guest has released the directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not support hotplug, is neither running nor paused, or has no share
+    /// with this tag.
+    pub fn request_share_removal(&mut self, tag: &str) -> Result<(), HotplugError> {
+        self.check_hotplug()?;
+        let shares = self.spec.shares.iter();
+        let tags = shares.map(|share| share.tag.as_deref().unwrap_or_default());
+        let index = find("shared directory", tag, tags)?;
+        let parts = self.parts().ok_or(HotplugError::Ended)?;
+        Ok(parts.request_share_removal(index)?)
+    }
+
     /// Adds a PCI device of the host to the running guest, which detects it without a rescan. The
     /// spec of the VM contains the device from then on. `files` are the open files of the device.
     ///
@@ -402,6 +449,12 @@ fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
             .filter_map(|card| card.id.clone())
             .collect()
     };
+    let shares = |spec: &VmSpec| {
+        spec.shares
+            .iter()
+            .filter_map(|share| share.tag.clone())
+            .collect()
+    };
     let hosts = |spec: &VmSpec| {
         spec.host_devices
             .iter()
@@ -420,11 +473,13 @@ fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
     };
     compare(disks(before), disks(after), DeviceKind::Disk);
     compare(networks(before), networks(after), DeviceKind::Network);
+    compare(shares(before), shares(after), DeviceKind::Share);
     compare(hosts(before), hosts(after), DeviceKind::Host);
     changes
 }
 
-/// Checks that no removable device has the explicit ID of a new device.
+/// Checks that no removable device has the explicit ID of a new device. The tag of a shared
+/// directory may be the same.
 fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
     let disks = spec.disks.iter().map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().map(|card| card.id.as_deref());
@@ -433,6 +488,19 @@ fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
     match id {
         Some(id) if ids.any(|known| known == Some(id)) => {
             Err(HotplugError::Exists { id: id.to_owned() })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Checks that no removable device has the explicit tag of a new shared directory. The ID of
+/// another device counts too, because `kiln device rm` accepts both.
+fn check_tag(spec: &VmSpec, tag: Option<&str>) -> Result<(), HotplugError> {
+    check_id(spec, tag)?;
+    let mut shares = spec.shares.iter();
+    match tag {
+        Some(tag) if shares.any(|share| share.tag.as_deref() == Some(tag)) => {
+            Err(HotplugError::Exists { id: tag.to_owned() })
         }
         _ => Ok(()),
     }

@@ -2,11 +2,11 @@
 
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 
-use super::{Answer, Operation, Route, SchemaOf};
+use super::{Answer, Device, Operation, Route, SchemaOf};
 use crate::snapshots::STREAM_CONTENT_TYPE;
 use crate::upgraded_connection::Protocol;
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, CreateDump, CreateForks,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, CreateDump, CreateForks,
     CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, LayerCounts,
     MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet, Snapshot,
     UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
@@ -110,7 +110,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: "PUT",
         path: "/v1/vms/{vm}/disks/{id}",
-        operation: Operation::AddDisk,
+        operation: Operation::Add(Device::Disk),
         id: "addDisk",
         summary: "Add a disk to a running VM",
         description: "The guest detects the disk without a rescan. The client opens the files of \
@@ -124,7 +124,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: "DELETE",
         path: "/v1/vms/{vm}/disks/{id}",
-        operation: Operation::RemoveDisk,
+        operation: Operation::Remove(Device::Disk),
         id: "removeDisk",
         summary: "Remove a disk from a running VM",
         description: "Requests the guest to release the disk, and does not wait for the guest, \
@@ -180,7 +180,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: "PUT",
         path: "/v1/vms/{vm}/networks/{id}",
-        operation: Operation::AddNetwork,
+        operation: Operation::Add(Device::Network),
         id: "addNetwork",
         summary: "Add a network card to a running VM",
         description: "The guest detects the card without a rescan, but has to configure its \
@@ -195,7 +195,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: "DELETE",
         path: "/v1/vms/{vm}/networks/{id}",
-        operation: Operation::RemoveNetwork,
+        operation: Operation::Remove(Device::Network),
         id: "removeNetwork",
         summary: "Remove a network card from a running VM",
         description: "Requests the guest to release the network card, and does not wait for the \
@@ -207,8 +207,37 @@ pub(crate) const ROUTES: &[Route] = &[
     },
     Route {
         method: "PUT",
+        path: "/v1/vms/{vm}/shares/{id}",
+        operation: Operation::Add(Device::Share),
+        id: "addShare",
+        summary: "Add a shared directory to a running VM",
+        description: "The guest detects the device without a rescan, but has to mount the directory \
+                      by its tag, which is the ID in the path. The client opens the directory and \
+                      sends it with the request, so this is not possible over a network. The VM must \
+                      be running or paused, and needs `lifecycle.hotplug` in its spec, which \
+                      contains the share from then on. The request is idempotent: if the VM already \
+                      has the same share, the response is the VM.",
+        body: Some(schema_of::<AddShare>),
+        answers: NEW_DEVICE,
+    },
+    Route {
+        method: "DELETE",
+        path: "/v1/vms/{vm}/shares/{id}",
+        operation: Operation::Remove(Device::Share),
+        id: "removeShare",
+        summary: "Remove a shared directory from a running VM",
+        description: "Requests the guest to release the shared directory, and does not wait for the \
+                      guest, which may take its time. The files on the host remain. The guest should \
+                      unmount the directory first. The event `share-removed` reports the end, after \
+                      which the spec no longer contains the share. A repeated request notifies the \
+                      guest again. A reboot of the guest completes the removal too.",
+        body: None,
+        answers: LEAVING_DEVICE,
+    },
+    Route {
+        method: "PUT",
         path: "/v1/vms/{vm}/host-devices/{id}",
-        operation: Operation::AddHostDevice,
+        operation: Operation::Add(Device::Host),
         id: "addHostDevice",
         summary: "Add a PCI device of the host to a running VM",
         description: "The guest detects the device without a rescan. The client opens the VFIO files \
@@ -224,7 +253,7 @@ pub(crate) const ROUTES: &[Route] = &[
     Route {
         method: "DELETE",
         path: "/v1/vms/{vm}/host-devices/{id}",
-        operation: Operation::RemoveHostDevice,
+        operation: Operation::Remove(Device::Host),
         id: "removeHostDevice",
         summary: "Remove a PCI device of the host from a running VM",
         description: "Requests the guest to release the device, and does not wait for the guest, \

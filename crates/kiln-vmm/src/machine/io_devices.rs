@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kiln_block::{Block, RingSupply};
+use kiln_file_server::ServerStarter;
 use kiln_net::Network;
 use kiln_packet_filter::{PacketFilter, ResolvedAddress};
 use kiln_pmem::Pmem;
@@ -22,6 +23,9 @@ pub(crate) struct IoDevices {
     pub(crate) networks: Vec<Arc<Network>>,
     /// The shared directories, in the order of the spec.
     pub(crate) shares: Vec<Arc<SharedDirectory>>,
+    /// The starter of the file servers of further shared directories, if the machine supports
+    /// hotplug.
+    pub(super) starter: Option<ServerStarter>,
     /// The vsock device.
     pub(crate) vsock: Option<Arc<Vsock>>,
     /// The pmem devices, in the order of the spec.
@@ -39,6 +43,7 @@ impl IoDevices {
             disks: Vec::new(),
             networks: Vec::new(),
             shares: Vec::new(),
+            starter: None,
             vsock: None,
             pmem: Vec::new(),
             limiters,

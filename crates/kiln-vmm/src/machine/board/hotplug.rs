@@ -81,6 +81,11 @@ impl Board {
         Ok(())
     }
 
+    /// Returns the number of virtio devices.
+    pub(in crate::machine) fn virtio_count(&self) -> usize {
+        self.transports.len()
+    }
+
     /// Requests the guest to release a device. A repeated request notifies the guest again.
     ///
     /// # Errors

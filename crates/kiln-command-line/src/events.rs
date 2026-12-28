@@ -71,6 +71,10 @@ fn write_line(output: &mut dyn Write, event: &Event) -> io::Result<()> {
         Change::NetworkRemoved { network } => {
             format!("the guest has released the network card `{network}`")
         }
+        Change::ShareAdded { share } => format!("the shared directory `{share}` was added"),
+        Change::ShareRemoved { share } => {
+            format!("the guest has released the shared directory `{share}`")
+        }
         Change::HostDeviceAdded { host_device } => {
             format!("the PCI device `{host_device}` of the host was added")
         }

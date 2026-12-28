@@ -419,9 +419,11 @@ const OTHER_OPERATIONS: &[&str] = &[
     "addDisk",
     "addHostDevice",
     "addNetwork",
+    "addShare",
     "removeDisk",
     "removeHostDevice",
     "removeNetwork",
+    "removeShare",
 ];
 
 /// Creates an empty disk image, and returns its path.

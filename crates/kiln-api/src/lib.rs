@@ -50,7 +50,7 @@ pub use live_changes::{
 };
 pub use migrations::{MigrateVm, MigrationTarget, ReceiveVm};
 pub use new_devices::{
-    AddDisk, AddHostDevice, AddNetwork, LayerCounts, MergeUnlistedLayers, OverlayFiles,
+    AddDisk, AddHostDevice, AddNetwork, AddShare, LayerCounts, MergeUnlistedLayers, OverlayFiles,
     UseMergedLayer,
 };
 pub use openapi::document as openapi_document;

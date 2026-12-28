@@ -14,7 +14,7 @@ pub(crate) const WRITE_ROUNDS: &str = "busybox mount -t virtiofs share0 /mnt; i=
      busybox usleep 20000; done";
 
 /// Creates a directory for a user, and returns its path and the argument for the command line.
-fn directory(user: &User, name: &str) -> (PathBuf, String) {
+pub(crate) fn directory(user: &User, name: &str) -> (PathBuf, String) {
     let path = user.directory.join(name);
     fs::create_dir(&path).unwrap();
     let text = path.to_str().unwrap().to_owned();
@@ -22,7 +22,7 @@ fn directory(user: &User, name: &str) -> (PathBuf, String) {
 }
 
 /// Waits until the guest has written two more rounds.
-fn wait_for_rounds(directory: &Path) {
+pub(crate) fn wait_for_rounds(directory: &Path) {
     let round = || {
         let text = fs::read_to_string(directory.join("round")).unwrap_or_default();
         text.trim().parse::<u32>().unwrap_or(0)

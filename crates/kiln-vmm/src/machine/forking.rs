@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_block::{DiskError, FreezeOutcome, NewOverlay, Settler};
+use kiln_file_server::ServerStarter;
 use kiln_memory::MemoryError;
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{Metadata, OnStop, SavedClock, SerialOutput, SerialSpec, VmSpec};
@@ -300,6 +301,8 @@ impl RestingMachine {
             Ok(shared)
         });
         let rings = self.parts.io_devices.rings.for_child();
+        let starter = self.parts.io_devices.starter.as_ref();
+        let starter = starter.map(ServerStarter::for_child).transpose();
         // The child inherits the mappings of the images with the guest memory.
         let images = self.parts.io_devices.pmem.iter().zip(&self.parts.spec.pmem);
         let images = images.map(|(device, spec)| {
@@ -319,6 +322,7 @@ impl RestingMachine {
                     &self.parts.io_devices.shares,
                     SharedDirectory::fork_server,
                 )?,
+                starter: starter.map_err(MachineError::exhausted("to connect a child"))?,
                 vsock: None,
                 pmem: images.collect::<Result<_, MachineError>>()?,
                 // A forkable machine has none.

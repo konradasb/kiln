@@ -63,6 +63,13 @@ const (
 	// contains its ID.
 	EventNetworkRemoved EventType = "network-removed"
 
+	// EventShareAdded: a shared directory was added. [Event.Share] contains its tag.
+	EventShareAdded EventType = "share-added"
+
+	// EventShareRemoved: the guest has released a shared directory. [Event.Share]
+	// contains its tag.
+	EventShareRemoved EventType = "share-removed"
+
 	// EventHostDeviceAdded: a PCI device of the host was added. [Event.HostDevice]
 	// contains its ID.
 	EventHostDeviceAdded EventType = "host-device-added"
@@ -134,6 +141,10 @@ type Event struct {
 	// Network is the ID of the network card, for EventNetworkAdded and
 	// EventNetworkRemoved.
 	Network string `json:"network,omitempty"`
+
+	// Share is the tag of the shared directory, for EventShareAdded and
+	// EventShareRemoved.
+	Share string `json:"share,omitempty"`
 
 	// HostDevice is the ID of the PCI device of the host, for EventHostDeviceAdded
 	// and EventHostDeviceRemoved.

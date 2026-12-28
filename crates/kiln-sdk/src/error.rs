@@ -115,6 +115,14 @@ pub enum Error {
     /// The host does not offer vhost-net to this process.
     #[error("cannot open {VHOST_NET}: {0}")]
     Vhost(#[source] io::Error),
+    /// The directory of a new share cannot be opened.
+    #[error("cannot open the shared directory {}: {source}", path.display())]
+    Share {
+        /// The path of the directory.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// The files of a PCI device of the host cannot be opened.
     #[error(transparent)]
     HostDevice(#[from] VfioFilesError),
@@ -188,6 +196,7 @@ impl Error {
             Self::Overlay { .. } => Some(ErrorCode::OverlayNotUsable),
             Self::Tap { code, .. } => Some(*code),
             Self::Vhost(_) => Some(ErrorCode::VhostNotOffered),
+            Self::Share { .. } => Some(ErrorCode::ShareNotServed),
             Self::HostDevice(error) => Some(error.code()),
             Self::HostNotReached { .. } => Some(ErrorCode::HostNotReached),
             Self::AccessDenied => Some(ErrorCode::AccessDenied),

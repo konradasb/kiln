@@ -44,6 +44,7 @@ import type {
   NetworkSpec,
   ReclaimedMemory,
   SavedVm,
+  ShareSpec,
   Snapshot,
   Stop,
   UpdateVm,
@@ -65,7 +66,7 @@ import { Forking } from "./forking.js";
 import type { Child, ChildNetwork, Forks } from "./forks.js";
 import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from "./guest.js";
 import { connectToDestination } from "./migration.js";
-import { freeId, hasDevice, NewDevice } from "./new-device.js";
+import { freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
 import type { PassedFile } from "./relay.js";
 import {
@@ -762,6 +763,27 @@ export class Client {
   }
 
   /**
+   * Adds a shared directory to a running VM, and returns the VM.
+   *
+   * The guest detects the device without a rescan, and has to mount the directory by its tag. The
+   * spec of the VM requires `lifecycle.hotplug`. A share without a tag gets the first free one, such
+   * as `share0`.
+   */
+  async addShare(name: string, share: ShareSpec, options?: RequestOptions): Promise<Vm> {
+    socketOf(this.#target());
+    const tag = share.tag ?? freeId(await this.vm(name, options), "share");
+    const device = new NewDevice();
+    try {
+      const document = await device.share({ ...share, tag });
+      const path = pathOf(name, "shares", encodeURIComponent(tag));
+      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
+      return await this.#fetch<Vm>("Vm", request, options);
+    } finally {
+      await device.close();
+    }
+  }
+
+  /**
    * Adds a PCI device of the host to a running VM, and returns the VM.
    *
    * The guest detects the device without a rescan. The device must be bound to `vfio-pci`, and the
@@ -806,6 +828,14 @@ export class Client {
   }
 
   /**
+   * Requests the guest to release the shared directory with this tag, and waits like
+   * {@link removeDisk}. Unmount the directory in the guest first. The files on the host remain.
+   */
+  removeShare(name: string, tag: string, options?: RequestOptions): Promise<void> {
+    return this.#removeDevice(name, "shares", tag, options);
+  }
+
+  /**
    * Requests the guest to release a PCI device of the host, and waits like {@link removeDisk}. The
    * host can use the device again afterwards.
    */
@@ -821,7 +851,9 @@ export class Client {
   ): Promise<void> {
     const path = pathOf(name, kind, encodeURIComponent(id));
     let vm = await this.#fetch<Vm>("Vm", { method: "DELETE", path }, options);
-    while (vm.state !== "stopped" && hasDevice(vm, id)) {
+    // A tag can be the same as the ID of another device.
+    const isPresent = kind === "shares" ? hasShare : hasDevice;
+    while (vm.state !== "stopped" && isPresent(vm, id)) {
       await sleep(this.#intervalMs(), undefined, options?.signal ? { signal: options.signal } : {});
       vm = await this.vm(name, options);
     }

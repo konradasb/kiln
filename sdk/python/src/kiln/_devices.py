@@ -93,6 +93,16 @@ class NewDevice:
             vhost=[self._pass(connection) for connection in vhost],
         )
 
+    def share(self, share: models.ShareSpec) -> models.AddShare:
+        """Opens a shared directory.
+
+        The process that serves the directory lets the guest write only with ``O_APPEND``, which has
+        no other effect on a directory.
+        """
+        share = dataclasses.replace(share, path=os.path.abspath(share.path))
+        flags = os.O_RDONLY | os.O_DIRECTORY | (0 if share.read_only else os.O_APPEND)
+        return models.AddShare(share=share, directory=self._open(share.path, flags))
+
     def host_device(self, device: models.HostDeviceSpec) -> models.AddHostDevice:
         """Opens the files of a PCI device of the host."""
         files = find_vfio_files(device.address)
@@ -131,8 +141,13 @@ class NewDevice:
         return models.PassedFile(fd=len(self.files) - 1)
 
 
+def has_share(vm: models.Vm, tag: str) -> bool:
+    """Returns whether a shared directory has this tag."""
+    return any(share.tag == tag for share in vm.spec.shares)
+
+
 def has_device(vm: models.Vm, device: str) -> bool:
-    """Returns whether a removable device has this ID."""
+    """Returns whether a disk, a network card or a PCI device of the host has this ID."""
     disks = (disk.id for disk in vm.spec.disks)
     networks = (network.id for network in vm.spec.networks)
     hosts = (host.id for host in vm.spec.host_devices)
@@ -141,7 +156,8 @@ def has_device(vm: models.Vm, device: str) -> bool:
 
 def free_id(vm: models.Vm, prefix: str) -> str:
     """Returns the first ID with this prefix that no device of the VM has."""
-    return next(name for n in count() if not has_device(vm, name := f"{prefix}{n}"))
+    names = (f"{prefix}{number}" for number in count())
+    return next(name for name in names if not has_device(vm, name) and not has_share(vm, name))
 
 
 def _flags_of_image(path: str, is_read_only: bool | None) -> int:

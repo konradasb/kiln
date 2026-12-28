@@ -330,6 +330,21 @@ export interface AddNetwork {
   vhost?: PassedFile[];
 }
 
+/** A request to add a shared directory to a running VM. */
+export interface AddShare {
+  /**
+   * The directory, open with `O_RDONLY`. If the guest may write to it, the directory is also open
+   * with `O_APPEND`, and otherwise without. The flag has no other effect on a directory. The
+   * process that serves the directory derives the access of the guest from it.
+   */
+  directory: PassedFile;
+  /**
+   * The shared directory. The `path` must be absolute, and the `tag` is the one in the path of the
+   * request.
+   */
+  share: ShareSpec;
+}
+
 /** Changed settings of the balloon. */
 export interface BalloonOverrides {
   /** The new target size of the balloon. */
@@ -851,6 +866,18 @@ export type Event = {
       type: "network-removed";
       /** The ID of the network card. */
       network: string;
+    }
+  | {
+      /** A shared directory was added to the running VM. */
+      type: "share-added";
+      /** The tag of the share. */
+      share: string;
+    }
+  | {
+      /** The guest has released a shared directory, and the VM no longer has it. */
+      type: "share-removed";
+      /** The tag of the share. */
+      share: string;
     }
   | {
       /** A PCI device of the host was added to the running VM. */

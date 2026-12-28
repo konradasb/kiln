@@ -679,6 +679,9 @@ server for it cannot be started. The message gives the tag of the share, the pat
 - **The host has no Landlock**: Kiln cannot confine the file server to the directory. Enable
   Landlock in the kernel of the host, for example with the kernel argument `lsm=landlock,...`. `kiln
   doctor` reports its state.
+- **The directory was opened with other flags**: a program that passes the open directory in a
+  request to [add it to a running VM](hotplug.md#api) has to open it with `O_RDONLY | O_APPEND`, or
+  without `O_APPEND` if the share is `read_only`. `kiln device add` and the SDKs do this.
 - **The file server has exited**: its log message precedes this one, on the standard error of the VM
   process or in the journal.
 

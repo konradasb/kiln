@@ -29,6 +29,9 @@ read_only = true
 
 The reference lists the [fields of a shared directory](vm.schema.json#shares).
 
+If the spec has `lifecycle.hotplug = true`, `kiln device add` and `kiln device rm` [add and remove
+directories](hotplug.md#adding-a-shared-directory) while the VM runs.
+
 ## Requirements
 
 - **The guest needs** Linux 5.4 or later with `CONFIG_VIRTIO_FS`.
@@ -157,3 +160,4 @@ Decision records:
 - [0147](decisions/0147-extended-attributes-in-shared-directories.md): Extended attributes in shared
   directories
 - [0148](decisions/0148-direct-access-to-shared-files.md): Direct access to shared files
+- [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories

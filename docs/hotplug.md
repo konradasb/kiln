@@ -1,8 +1,8 @@
 # Hotplug
 
-vCPUs, disks, network cards and PCI devices of the host can be added to a running VM, and removed
-from it. The guest detects each change by itself, without a rescan of the PCI bus. [Memory
-hotplug](memory.md#memory-hotplug) has its own guide.
+vCPUs, disks, network cards, shared directories and PCI devices of the host can be added to a
+running VM, and removed from it. The guest detects each change by itself, without a rescan of the PCI
+bus. [Memory hotplug](memory.md#memory-hotplug) has its own guide.
 
 ```console
 $ kiln run --detach --name web --set lifecycle.hotplug=true --set cpu.max=8 -f vm.toml
@@ -18,7 +18,7 @@ The spec must contain these settings when the VM is created:
 
 | Field | Allows |
 |---|---|
-| [`lifecycle.hotplug`](vm.schema.json#lifecycle) | adding and removing [disks, network cards and PCI devices of the host](#devices) |
+| [`lifecycle.hotplug`](vm.schema.json#lifecycle) | adding and removing [disks, network cards, shared directories and PCI devices of the host](#devices) |
 | [`cpu.max`](vm.schema.json#cpu) | adding and removing [vCPUs](#vcpus), up to this number |
 | [`memory.max`](vm.schema.json#memory) | adding and removing [memory](memory.md#memory-hotplug), up to this size |
 
@@ -33,7 +33,9 @@ aarch64.
 
 - **The spec must have `lifecycle.hotplug = true`** when the VM is created. The option is off by
   default, because the process of the VM then needs [more system
-  calls](../crates/kiln-confinement/README.md).
+  calls](../crates/kiln-confinement/README.md), and two idle processes for new
+  [disks](decisions/0214-rings-from-another-process.md) and [shared
+  directories](decisions/0237-hotplug-of-shared-directories.md).
 - **The guest needs** `CONFIG_HOTPLUG_PCI` and `CONFIG_HOTPLUG_PCI_ACPI`, and on aarch64 also
   `CONFIG_EFI` and `CONFIG_ACPI_BUTTON`. The kernels of common distributions have all of them.
 
@@ -96,6 +98,27 @@ kiln device add web --net ports=8080:80
 - **With [`vhost`](networks.md#vhost-net),** the client of the request opens `/dev/vhost-net`, and
   needs access to it: `kiln device add web --net tap=tap1,vhost=true`.
 
+### Adding a shared directory
+
+`--share` takes the path of a directory, or the fields of a [shared
+directory](shared-directories.md):
+
+```console
+$ kiln device add web --share src
+share0
+$ kiln device add web --share path=/srv/models,tag=models,read_only=true
+models
+$ kiln exec web -- mount -t virtiofs models /mnt
+```
+
+- **The ID is the tag,** by which the guest mounts the directory.
+- **The user of the command must be able to read the directory.** The process of the VM needs access
+  to its path only for a restart or a restore.
+- **Unmount the directory in the guest before you remove it.** The files on the host remain.
+
+The vsock device cannot be added to a running VM. Declare it in the spec. A device without a
+`socket` allows [connections over the API](vsock.md#connections-over-the-api).
+
 ### Adding a PCI device of the host
 
 `--host-device` takes the PCI address of a device that is bound to `vfio-pci`, or the fields of a
@@ -121,8 +144,8 @@ kiln device add web --host-device 0000:01:00.0
 
 A removal is a request to the guest, which releases the device when its driver is ready.
 
-1. Unmount the file systems of a disk in the guest first. Linux removes a mounted disk too, and
-   later accesses to its file system fail.
+1. Unmount the file systems of a disk and a shared directory in the guest first. Linux removes a
+   mounted disk too, and later accesses to its file system fail.
 2. Run `kiln device rm`. It waits for the guest for 10 s, or for `--timeout`. If the guest takes
    longer, the command fails with [KILN-E0908](errors.md#kiln-e0908), and the request stays in
    effect.
@@ -132,8 +155,8 @@ A guest that is still booting can miss the request. Repeat the command, which no
 again. A reboot or a stop of the VM completes the removal in any case. Kiln has no forced removal: a
 driver that loses its device during a request can crash the guest.
 
-A guest can also eject a device by itself. The events `disk-removed`, `network-removed` and
-`host-device-removed` report each removal, whoever started it.
+A guest can also eject a device by itself. The events `disk-removed`, `network-removed`,
+`share-removed` and `host-device-removed` report each removal, whoever started it.
 
 ## vCPUs
 
@@ -196,9 +219,11 @@ and `DELETE` requests its removal:
 |---|---|---|
 | `PUT /v1/vms/{vm}/disks/{id}` | `AddDisk` | `Vm`, with status 201, or 200 if the VM has the same disk already |
 | `PUT /v1/vms/{vm}/networks/{id}` | `AddNetwork` | the same |
+| `PUT /v1/vms/{vm}/shares/{id}` | `AddShare` | the same |
 | `PUT /v1/vms/{vm}/host-devices/{id}` | `AddHostDevice` | the same |
 | `DELETE /v1/vms/{vm}/disks/{id}` | none | `Vm`, with status 202 |
 | `DELETE /v1/vms/{vm}/networks/{id}` | none | the same |
+| `DELETE /v1/vms/{vm}/shares/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/host-devices/{id}` | none | the same |
 
 The process of a VM cannot open files, so the client opens them and passes their descriptors with
@@ -216,14 +241,20 @@ the first of them:
 - **The paths are absolute.** Kiln only records them in the spec.
 - **`overlay`** has two descriptors of the same file. The second one is read-only, for a later fork.
 - **For a disk with a `server`,** `image` is a connection to the server, and `server_directory` is
-  the directory of its socket, open with `O_PATH` or for reading. The client creates a non-blocking
-  socket of type `SOCK_SEQPACKET`, connects, sends
+  the directory of its socket, open with `O_PATH`. It can also be open for reading, but a guest that
+  takes over the process of the VM could then read the files in the directory. The client creates a
+  non-blocking socket of type `SOCK_SEQPACKET`, connects, sends
   [`hello`](disk-server-protocol.md#from-kiln), and waits until the socket is readable. It must not
   read the answer. If no answer has arrived, the request fails immediately with
   [KILN-E0205](errors.md#kiln-e0205).
 - **For a network card,** `device` is the tap device, `other_queues` has its other queues, and `mtu`
   is its MTU. If the card has `vhost`, the list `vhost` has an open file of `/dev/vhost-net` for
   each queue pair. Close them after the request, as for a [fork](forks.md#api).
+- **For a shared directory,** `{id}` is the tag, and `directory` is the directory, open with
+  `O_RDONLY | O_APPEND`. For a share with `read_only`, omit `O_APPEND`. The flag has no effect on a
+  directory. It proves to the file server that the client permits writes, so that a guest cannot
+  obtain more access. Other flags fail with [KILN-E0418](errors.md#kiln-e0418). The feature
+  `share.hotplug` in `GET /v1/version` shows whether the process supports the request.
 - **For a PCI device of the host,** `device` is its file in `/dev/vfio/devices`, and `memory` is
   `/dev/iommu`. If the kernel has no iommufd, `device` is the file of the IOMMU group in
   `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.
@@ -253,3 +284,4 @@ Decision records:
 - [0137](decisions/0137-vcpu-hotplug.md): vCPU hotplug
 - [0197](decisions/0197-withheld-vcpus-on-aarch64.md): Withheld vCPUs on aarch64
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
+- [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories

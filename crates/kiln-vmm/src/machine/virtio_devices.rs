@@ -19,8 +19,9 @@ use std::sync::Arc;
 
 use kiln_block::RingSupply;
 use kiln_entropy::Entropy;
+use kiln_file_server::Connection;
 use kiln_host_network::HostRules;
-use kiln_spec::VmSpec;
+use kiln_spec::{ShareSpec, VmSpec};
 use kiln_virtio::{Device, TransportError};
 use serde_json::Value;
 
@@ -142,10 +143,9 @@ pub(super) fn of_spec(
     }
     assembly.add_memory_growth(spec)?;
     for (share, server) in spec.shares.iter().zip(files.shares) {
-        let directory = shares::device(share, server, assembly.done.workers.of_share()?);
-        let directory = assembly.add(directory, DeviceSubject::Other);
-        assembly.done.io_devices.shares.push(directory);
+        assembly.add_share(share, server)?;
     }
+    assembly.done.io_devices.starter = files.starter;
     for device in &mut spec.vhost_user {
         assembly.add_vhost_user(device)?;
     }
@@ -180,6 +180,18 @@ impl<'a> DeviceAssembly<'a> {
                 addresses: BTreeMap::new(),
             },
         }
+    }
+
+    /// Adds the device of a shared directory with this file server.
+    pub(super) fn add_share(
+        &mut self,
+        share: &ShareSpec,
+        server: Connection,
+    ) -> Result<(), MachineError> {
+        let directory = shares::device(share, server, self.done.workers.of_share()?);
+        let directory = self.add(directory, DeviceSubject::Other);
+        self.done.io_devices.shares.push(directory);
+        Ok(())
     }
 
     /// Returns the devices.

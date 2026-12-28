@@ -1,4 +1,5 @@
-//! Disks, network cards and PCI devices of the host that are added to a machine or removed from it.
+//! Disks, network cards, shared directories and PCI devices of the host that are added to a machine
+//! or removed from it.
 //!
 //! The machine creates a device before it pauses the guest, and connects it during the pause. It
 //! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk,
@@ -6,15 +7,17 @@
 
 use std::mem;
 use std::num::NonZeroUsize;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use kiln_block::{Block, DiskWriter};
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, VmSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
 
 use super::board::{SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
 use super::host_files::OpenNetwork;
+use super::shares::start_added_server;
 use super::virtio_devices::{DeviceAssembly, VirtioDevices};
 use super::{ChildNetwork, MachineError, Parts};
 
@@ -55,6 +58,8 @@ enum RemovableDevice {
     Disk(usize),
     /// The network card with this index.
     Network(usize),
+    /// The shared directory with this index.
+    Share(usize),
     /// The PCI device of the host with this index.
     Host(usize),
 }
@@ -106,6 +111,32 @@ impl Parts {
         }
         let devices = self.create(|assembly| assembly.add_network(&mut card, network))?;
         spec.networks.push(card);
+        Ok(UnpluggedDevice {
+            devices,
+            spec,
+            position,
+        })
+    }
+
+    /// Starts a file server for an open directory, and creates the device for the directory. `spec`
+    /// is the spec of the machine without the directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the client has opened the directory for another access than that in the spec, or if
+    /// the host cannot provide the resources of the device.
+    pub(crate) fn create_share(
+        &mut self,
+        mut spec: VmSpec,
+        share: ShareSpec,
+        directory: &OwnedFd,
+    ) -> Result<UnpluggedDevice, MachineError> {
+        let starter = self.io_devices.starter.as_ref();
+        let starter = starter.ok_or(MachineError::NotHotpluggable)?;
+        let server = start_added_server(&share, directory, starter)?;
+        let position = self.first_share().saturating_add(spec.shares.len());
+        let devices = self.create(|assembly| assembly.add_share(&share, server))?;
+        spec.shares.push(share);
         Ok(UnpluggedDevice {
             devices,
             spec,
@@ -181,6 +212,7 @@ impl Parts {
         }
         self.io_devices.disks.extend(devices.io_devices.disks);
         self.io_devices.networks.extend(devices.io_devices.networks);
+        self.io_devices.shares.extend(devices.io_devices.shares);
         // The host kernel does not report its writes to an active log.
         if self.changes.is_some()
             && let Err(error) = self.io_devices.suspend_vhost()
@@ -203,6 +235,12 @@ impl Parts {
     /// Requests the guest to release a network card.
     pub(crate) fn request_network_removal(&self, index: usize) -> Result<(), MachineError> {
         let position = self.spec.disks.len().saturating_add(index);
+        self.board.request_removal(SlotDevice::Virtio(position))
+    }
+
+    /// Requests the guest to release a shared directory.
+    pub(crate) fn request_share_removal(&self, index: usize) -> Result<(), MachineError> {
+        let position = self.first_share().saturating_add(index);
         self.board.request_removal(SlotDevice::Virtio(position))
     }
 
@@ -300,12 +338,24 @@ impl Parts {
                 return exists.then_some(RemovableDevice::Host(index));
             }
         };
-        match position.checked_sub(self.spec.disks.len()) {
-            None => Some(RemovableDevice::Disk(position)),
-            Some(index) => {
-                (index < self.spec.networks.len()).then_some(RemovableDevice::Network(index))
-            }
+        let Some(index) = position.checked_sub(self.spec.disks.len()) else {
+            return Some(RemovableDevice::Disk(position));
+        };
+        if index < self.spec.networks.len() {
+            return Some(RemovableDevice::Network(index));
         }
+        let index = position.checked_sub(self.first_share())?;
+        (index < self.spec.shares.len()).then_some(RemovableDevice::Share(index))
+    }
+
+    /// Returns the position of the first shared directory in the order of the spec, or that of a
+    /// new one. The number of devices before it depends on several settings, but only vhost-user
+    /// and pmem devices follow the shared directories.
+    fn first_share(&self) -> usize {
+        let following = [self.spec.vhost_user.len(), self.spec.pmem.len()];
+        let since = following.into_iter().sum::<usize>();
+        let since = since.saturating_add(self.spec.shares.len());
+        self.board.virtio_count().saturating_sub(since)
     }
 
     /// Removes a device from the spec, and releases its host resources. The files of a disk remain
@@ -326,6 +376,11 @@ impl Parts {
                 let id = card.id.unwrap_or_default();
                 self.host_rules.remove(&id);
                 self.addresses.remove(&id);
+            }
+            RemovableDevice::Share(index) => {
+                self.spec.shares.remove(index);
+                // The file server exits when its connection is closed.
+                drop(self.io_devices.shares.remove(index));
             }
             RemovableDevice::Host(index) => {
                 self.spec.host_devices.remove(index);

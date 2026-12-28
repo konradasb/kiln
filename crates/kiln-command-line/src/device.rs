@@ -23,8 +23,9 @@ Examples:
   kiln run --detach --name web --set lifecycle.hotplug=true -f vm.toml
   kiln device add web --disk data.img                       # disk1
   kiln device add web --net tap1                            # net1
+  kiln device add web --share /src                          # share0
   kiln device add web --host-device 0000:01:00.0            # host0
-  kiln device rm web disk1 net1 host0
+  kiln device rm web disk1 net1 share0 host0
 
 The spec of the VM must have `lifecycle.hotplug = true`.")]
 pub(crate) struct Devices {
@@ -36,10 +37,11 @@ pub(crate) struct Devices {
 /// The subcommands of `kiln device`.
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Add disks, network cards and PCI devices of the host to a running VM.
+    /// Add disks, network cards, shared directories and PCI devices of the host to a running VM.
     #[cfg(target_os = "linux")]
     Add(Add),
-    /// Remove disks, network cards and PCI devices of the host from a running VM.
+    /// Remove disks, network cards, shared directories and PCI devices of the host from a running
+    /// VM.
     #[command(name = "rm")]
     Remove(Remove),
 }
@@ -66,13 +68,14 @@ Examples:
   kiln device rm web disk1
   kiln device rm web disk1 net1 --timeout 60
 
-Unmount the file systems of a disk in the guest first. The command requests the guest to release the
-devices, and waits until it has done so. After the time limit, the request stays in effect.")]
+Unmount the file systems of a disk and a shared directory in the guest first. The command requests
+the guest to release the devices, and waits until it has done so. After the time limit, the request
+stays in effect.")]
 struct Remove {
     /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
-    /// IDs of the devices. `kiln inspect` prints them.
+    /// IDs of the devices, and tags of the shared directories. `kiln inspect` prints them.
     #[arg(required = true, value_name = "ID")]
     ids: Vec<String>,
     /// Time limit for the guest, in seconds.
@@ -91,7 +94,7 @@ impl Remove {
         let timeout = Duration::from_secs(self.timeout.into());
         let mut released = Ok(());
         for id in &self.ids {
-            released = vm.client().wait_for_removal(id, timeout);
+            released = vm.client().wait_for_removal(id, &spec, timeout);
             if released.is_err() {
                 break;
             }

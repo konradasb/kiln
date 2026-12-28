@@ -16,7 +16,7 @@ from urllib.parse import quote
 from . import _dumps, _snapshot_stream, _snapshots
 from ._connection import Connection, Deadline, read_body, read_document
 from ._descriptors import descriptors
-from ._devices import NewDevice, free_id, has_device
+from ._devices import NewDevice, free_id, has_device, has_share
 from ._documents import from_json, to_json
 from ._forking import Forking
 from ._models import (
@@ -43,6 +43,7 @@ from ._models import (
     SavedClock,
     SavedMemory,
     SavedVm,
+    ShareSpec,
     Snapshot,
     SpecOverrides,
     Stop,
@@ -764,6 +765,21 @@ class Client:
             path = _path(name, "networks", network.id or "")
             return self._ask("PUT", path, Vm, body, device.files)
 
+    def add_share(self, name: str, share: ShareSpec) -> Vm:
+        """Adds a shared directory to a running VM, and returns the VM.
+
+        The guest detects the device without a rescan, and has to mount the directory by its tag.
+        The spec of the VM requires ``lifecycle.hotplug``. A share without a tag gets the first free
+        one, such as ``share0``.
+        """
+        self._require_local()
+        if share.tag is None:
+            share = dataclasses.replace(share, tag=free_id(self.vm(name), "share"))
+        with NewDevice() as device:
+            body = to_json(device.share(share))
+            path = _path(name, "shares", share.tag or "")
+            return self._ask("PUT", path, Vm, body, device.files)
+
     def add_host_device(self, name: str, device: HostDeviceSpec) -> Vm:
         """Adds a PCI device of the host to a running VM, and returns the VM.
 
@@ -795,6 +811,14 @@ class Client:
         """Requests the guest to release a network card, and waits like :meth:`remove_disk`."""
         self._remove_device(name, "networks", network, timeout)
 
+    def remove_share(self, name: str, tag: str, *, timeout: float | None = 10) -> None:
+        """Requests the guest to release a shared directory.
+
+        This waits like :meth:`remove_disk`. Unmount the directory in the guest first. The files on
+        the host remain.
+        """
+        self._remove_device(name, "shares", tag, timeout)
+
     def remove_host_device(self, name: str, device: str, *, timeout: float | None = 10) -> None:
         """Requests the guest to release a PCI device of the host.
 
@@ -804,8 +828,10 @@ class Client:
 
     def _remove_device(self, name: str, kind: str, device: str, timeout: float | None) -> None:
         vm = self._ask("DELETE", _path(name, kind, device), Vm)
+        # A tag can be the same as the ID of another device.
+        is_present = has_share if kind == "shares" else has_device
         started = time.monotonic()
-        while vm.state != VmState.STOPPED and has_device(vm, device):
+        while vm.state != VmState.STOPPED and is_present(vm, device):
             if timeout is not None and time.monotonic() - started >= timeout:
                 raise TimeoutError(f"the guest has not released {device} within {timeout} s")
             time.sleep(_INTERVAL)

@@ -147,6 +147,18 @@ fn devices_can_be_added_and_removed() {
     assert_eq!(vm["spec"]["networks"][0]["id"], "lan");
     assert_eq!(vm["spec"]["disks"][0]["id"], "data");
 
+    let share = r#"{ "share": { "path": "/src" }, "directory": { "fd": 0 } }"#;
+    let target = "/v1/vms/web/shares/src";
+    for status in [201, 200] {
+        let (answer, _, vm) = send_with(service, "PUT", target, share, files(1));
+        assert_eq!(
+            (answer, &vm["spec"]["shares"][0]["tag"]),
+            (status, &json!("src"))
+        );
+    }
+    assert_eq!(send(service, "DELETE", target, "").0, 202);
+    assert_eq!(send(service, "DELETE", target, "").0, 404);
+
     // The response contains the device, because the guest may take its time.
     let (status, _, vm) = send(service, "DELETE", disk, "");
     assert_eq!(
@@ -218,6 +230,16 @@ fn an_invalid_device_has_a_pointer() {
     let target = "/v1/vms/web/networks/lan";
     for (count, pointer) in [(2, "/other_queues/1/fd"), (3, "/vhost/0/fd")] {
         let (_, _, problem) = send_with(service, "PUT", target, network, files(count));
+        assert_eq!(problem["pointer"], pointer);
+    }
+    for (share, count, pointer) in [
+        (r#"{ "path": "src" }"#, 1, "/share/path"),
+        (r#"{ "path": "/src", "tag": "b" }"#, 1, "/share/tag"),
+        (r#"{ "path": "/src" }"#, 0, "/directory/fd"),
+    ] {
+        let body = format!(r#"{{ "share": {share}, "directory": {{ "fd": 0 }} }}"#);
+        let target = "/v1/vms/web/shares/a";
+        let (_, _, problem) = send_with(service, "PUT", target, &body, files(count));
         assert_eq!(problem["pointer"], pointer);
     }
 }

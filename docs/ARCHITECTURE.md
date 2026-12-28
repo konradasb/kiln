@@ -15,7 +15,9 @@ shared host directory also has a process of its own, a confined fork of the VM p
 the files for the guest ([decision 0099](decisions/0099-shared-host-directories.md)). A forkable VM
 and a VM with hotplug have one that creates the `io_uring` instances of new disks ([decision
 0214](decisions/0214-rings-from-another-process.md)), and connects to their [disk
-servers](decisions/0228-hotplug-of-served-disks.md). If
+servers](decisions/0228-hotplug-of-served-disks.md). A VM with hotplug has another one that starts
+the file servers of new shared directories ([decision
+0237](decisions/0237-hotplug-of-shared-directories.md)). If
 [tracing](tracing.md) is on, another confined fork sends the spans to a collector, so that no thread
 of the VM process needs the network ([decision 0189](decisions/0189-opentelemetry-tracing.md)).
 
@@ -229,7 +231,7 @@ the vCPUs are paused.
 
 `Vm::add_host_device` does the same with a PCI device of the host. Before the pause, it allocates
 the guest memory and maps it in the IOMMU, which can take seconds for a large guest. The guest runs
-in the meantime.
+in the meantime. `Vm::add_share` first obtains a file server from the process that starts them.
 
 The number of vCPUs changes between 1 and `cpu.max`
 ([decision 0137](decisions/0137-vcpu-hotplug.md)). All possible vCPUs exist from the start. The

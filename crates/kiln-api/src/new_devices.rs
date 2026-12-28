@@ -1,5 +1,5 @@
-//! Requests to add a disk, a network card or a PCI device of the host to a running VM, and to merge
-//! the layers of its disks.
+//! Requests to add a disk, a network card, a shared directory or a PCI device of the host to a
+//! running VM, and to merge the layers of its disks.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
 //! device with the request. The documents are generic over the type of a file, like those of a
@@ -11,7 +11,7 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +112,20 @@ pub struct AddNetwork<F = PassedFile> {
     /// other process may use them, and the client must close them after the request.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vhost: Vec<F>,
+}
+
+/// A request to add a shared directory to a running VM.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddShare")]
+pub struct AddShare<F = PassedFile> {
+    /// The shared directory. The `path` must be absolute, and the `tag` is the one in the path of
+    /// the request.
+    pub share: ShareSpec,
+    /// The directory, open with `O_RDONLY`. If the guest may write to it, the directory is also
+    /// open with `O_APPEND`, and otherwise without. The flag has no other effect on a directory.
+    /// The process that serves the directory derives the access of the guest from it.
+    pub directory: F,
 }
 
 /// A request to add a PCI device of the host to a running VM.
@@ -245,6 +259,38 @@ impl AddNetwork {
         passed: Vec<OwnedFd>,
     ) -> Result<AddNetwork<OwnedFd>, Box<Problem>> {
         set_id(&mut self.network.id, id, "/network/id")?;
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+impl<F> AddShare<F> {
+    /// Converts the file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        convert: impl FnOnce(F, &str) -> Result<G, E>,
+    ) -> Result<AddShare<G>, E> {
+        Ok(AddShare {
+            share: self.share,
+            directory: convert(self.directory, "/directory/fd")?,
+        })
+    }
+}
+
+impl AddShare {
+    /// Sets the tag of the share, and replaces the position by the directory that arrived with the
+    /// request.
+    pub(crate) fn files(
+        mut self,
+        tag: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddShare<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.share.tag, tag, "/share/tag")?;
         let mut passed = PassedFiles::new(passed);
         self.try_map_files(|file, pointer| passed.take(file, pointer))
     }

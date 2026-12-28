@@ -261,6 +261,21 @@ describe("devices", () => {
     });
   });
 
+  test("a shared directory is added", async (t) => {
+    const directory = await newDirectory(t);
+    const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
+    await client.addShare("web", { path: directory, read_only: true });
+    assert.equal(requests[1]?.line, "PUT /v1/vms/web/shares/share0");
+    assert.deepEqual(requests[1]?.body, {
+      share: { tag: "share0", path: directory, read_only: true },
+      directory: { fd: 0 },
+    });
+    await client.removeShare("web", "share0");
+    assert.equal(requests[2]?.line, "DELETE /v1/vms/web/shares/share0");
+    const missing = { tag: "src", path: join(directory, "none") };
+    await assert.rejects(client.addShare("web", missing), { code: "ENOENT" });
+  });
+
   test("the files of a PCI device of the host are found", async (t) => {
     const root = await newDirectory(t);
     const device = join(root, "sys/bus/pci/devices/0000:01:00.0");

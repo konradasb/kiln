@@ -9,7 +9,12 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"syscall"
 )
+
+// kindShares is the kind of shared directories in the paths of the API.
+const kindShares = "shares"
 
 // The documents of the requests to add a device.
 type (
@@ -31,6 +36,10 @@ type (
 		Rules       *passedFile  `json:"rules,omitempty"`
 		Address     netip.Addr   `json:"address,omitzero"`
 		Vhost       []passedFile `json:"vhost,omitempty"`
+	}
+	addShare struct {
+		Share     Share      `json:"share"`
+		Directory passedFile `json:"directory"`
 	}
 	addHostDevice struct {
 		HostDevice HostDevice `json:"host_device"`
@@ -216,6 +225,45 @@ func (c *Client) AddNetwork(
 	})
 }
 
+// AddShare adds a shared directory to a running VM, and returns the VM. The guest
+// detects the device without a rescan, and has to mount the directory by its tag.
+// The spec of the VM requires [Lifecycle.Hotplug]. A share without a tag gets the
+// first free one, such as "share0".
+func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if share.Tag == "" {
+		tag, err := c.freeID(ctx, name, "share")
+		if err != nil {
+			return nil, err
+		}
+		share.Tag = tag
+	}
+	path, err := filepath.Abs(share.Path)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: shared directory %s: %w", share.Tag, err)
+	}
+	share.Path = path
+	// The process that serves the directory lets the guest write only with
+	// O_APPEND, which has no other effect on a directory.
+	flags := os.O_RDONLY | syscall.O_DIRECTORY
+	if !share.ReadOnly {
+		flags |= os.O_APPEND
+	}
+	directory, err := os.OpenFile(path, flags, 0)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: shared directory %s: %w", share.Tag, err)
+	}
+	defer directory.Close()
+	var passed passedFiles
+	body := addShare{Share: share, Directory: passed.add(directory)}
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, kindShares, share.Tag), body: body,
+		files: passed,
+	})
+}
+
 // AddHostDevice adds a PCI device of the host to a running VM, and returns the
 // VM. The guest detects the device without a rescan. The device must be bound to
 // vfio-pci, and the spec of the VM requires [Lifecycle.Hotplug].
@@ -263,6 +311,13 @@ func (c *Client) RemoveNetwork(ctx context.Context, name, id string) error {
 	return c.removeDevice(ctx, name, "networks", id)
 }
 
+// RemoveShare requests the guest to release the shared directory with this tag,
+// and waits like [Client.RemoveDisk]. Unmount the directory in the guest first.
+// The files on the host remain.
+func (c *Client) RemoveShare(ctx context.Context, name, tag string) error {
+	return c.removeDevice(ctx, name, kindShares, tag)
+}
+
 // RemoveHostDevice requests the guest to release a PCI device of the host, and
 // waits like [Client.RemoveDisk]. The host can use the device again afterwards.
 func (c *Client) RemoveHostDevice(ctx context.Context, name, id string) error {
@@ -276,7 +331,7 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 	if err != nil {
 		return err
 	}
-	if !vm.hasDevice(id) {
+	if !vm.has(kind, id) {
 		return nil
 	}
 	for event, err := range c.Events(ctx, name, 0) {
@@ -284,7 +339,8 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 			return err
 		}
 		switch event.Type {
-		case EventDiskRemoved, EventNetworkRemoved, EventHostDeviceRemoved, EventStopped:
+		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventHostDeviceRemoved,
+			EventStopped:
 		default:
 			continue
 		}
@@ -293,14 +349,29 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 		if err != nil {
 			return err
 		}
-		if !vm.hasDevice(id) || vm.State == StateStopped {
+		if !vm.has(kind, id) || vm.State == StateStopped {
 			return nil
 		}
 	}
 	return fmt.Errorf("%w: the VM no longer exists", ErrInterrupted)
 }
 
-// hasDevice returns whether a removable device has this ID.
+// has returns whether a device has this ID. The tag of a shared directory can be
+// the same as the ID of another device.
+func (v *VM) has(kind, id string) bool {
+	if kind == kindShares {
+		return v.hasShare(id)
+	}
+	return v.hasDevice(id)
+}
+
+// hasShare returns whether a shared directory has this tag.
+func (v *VM) hasShare(tag string) bool {
+	return slices.ContainsFunc(v.Spec.Shares, func(share Share) bool { return share.Tag == tag })
+}
+
+// hasDevice returns whether a disk, a network card or a PCI device of the host
+// has this ID.
 func (v *VM) hasDevice(id string) bool {
 	for _, disk := range v.Spec.Disks {
 		if disk.ID == id {
@@ -327,7 +398,7 @@ func (c *Client) freeID(ctx context.Context, name, prefix string) (string, error
 		return "", err
 	}
 	for number := 0; ; number++ {
-		if id := fmt.Sprintf("%s%d", prefix, number); !vm.hasDevice(id) {
+		if id := fmt.Sprintf("%s%d", prefix, number); !vm.hasDevice(id) && !vm.hasShare(id) {
 			return id, nil
 		}
 	}

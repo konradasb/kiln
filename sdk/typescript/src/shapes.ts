@@ -309,6 +309,26 @@ export const SHAPES: Record<string, DocumentShape> = {
           "type": "string"
         }
       },
+      "share-added": {
+        "required": [
+          "type",
+          "share"
+        ],
+        "fields": {
+          "share": "string",
+          "type": "string"
+        }
+      },
+      "share-removed": {
+        "required": [
+          "type",
+          "share"
+        ],
+        "fields": {
+          "share": "string",
+          "type": "string"
+        }
+      },
       "host-device-added": {
         "required": [
           "type",

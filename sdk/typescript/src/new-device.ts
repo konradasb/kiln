@@ -13,10 +13,12 @@ import type {
   AddDisk,
   AddHostDevice,
   AddNetwork,
+  AddShare,
   DiskSpec,
   HostDeviceSpec,
   NetworkSpec,
   OverlayFiles,
+  ShareSpec,
   Vm,
 } from "./documents.js";
 import type { ChildNetwork } from "./forks.js";
@@ -116,6 +118,17 @@ export class NewDevice {
     return handles.map(({ fd }) => fd);
   }
 
+  /**
+   * Opens a shared directory. The process that serves the directory lets the guest write only with
+   * `O_APPEND`, which has no other effect on a directory.
+   */
+  async share(given: ShareSpec): Promise<AddShare> {
+    const share = { ...given, path: resolve(given.path) };
+    const { O_RDONLY, O_DIRECTORY, O_APPEND } = constants;
+    const flags = O_RDONLY | O_DIRECTORY | (share.read_only ? 0 : O_APPEND);
+    return { share, directory: await this.#open(share.path, flags) };
+  }
+
   /** Opens the files of a PCI device of the host. */
   async hostDevice(host_device: HostDeviceSpec): Promise<AddHostDevice> {
     const { device, memory, group } = await findVfioFiles(host_device.address);
@@ -189,7 +202,12 @@ export class NewDevice {
   }
 }
 
-/** Returns whether a removable device has this ID. */
+/** Returns whether a shared directory has this tag. */
+export function hasShare({ spec }: Vm, tag: string): boolean {
+  return (spec.shares ?? []).some((share) => share.tag === tag);
+}
+
+/** Returns whether a disk, a network card or a PCI device of the host has this ID. */
 export function hasDevice({ spec }: Vm, id: string): boolean {
   const devices = [...(spec.disks ?? []), ...(spec.networks ?? []), ...(spec.host_devices ?? [])];
   return devices.some((device) => device.id === id);
@@ -199,7 +217,7 @@ export function hasDevice({ spec }: Vm, id: string): boolean {
 export function freeId(vm: Vm, prefix: string): string {
   for (let number = 0; ; number += 1) {
     const id = `${prefix}${number}`;
-    if (!hasDevice(vm, id)) {
+    if (!hasDevice(vm, id) && !hasShare(vm, id)) {
       return id;
     }
   }

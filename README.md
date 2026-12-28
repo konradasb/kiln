@@ -413,6 +413,7 @@ lists the tests behind each of Kiln's features.
 | Multiqueue network | ✓ | — | ✓ |
 | [Generic vhost-user](docs/vhost-user.md) | ✓ | disks only | ✓ |
 | [PCI device hotplug](docs/hotplug.md) | ✓ | ✓ | ✓ |
+| [Host directories added to a running VM](docs/hotplug.md#adding-a-shared-directory) | ✓ | — | with `virtiofsd` |
 | [PCI passthrough (VFIO)](docs/pci-passthrough.md) | ✓ | developer preview | ✓ |
 | Vsock connections survive a pause | partial | ✓ | ✓ |
 | Packed virtqueues | on&nbsp;request | — | — |

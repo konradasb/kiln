@@ -225,6 +225,7 @@ const (
 	FeatureNetworkReachNames       Feature = "network.reach-names"
 	FeatureSharedDirectory         Feature = "share"
 	FeatureShareExtendedAttributes Feature = "share.extended-attributes"
+	FeatureShareHotplug            Feature = "share.hotplug"
 	FeatureVhostUser               Feature = "vhost-user"
 	FeatureHostDevice              Feature = "host-device"
 	FeaturePmem                    Feature = "pmem"

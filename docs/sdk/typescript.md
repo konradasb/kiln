@@ -38,7 +38,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
-- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
+- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
 - [`Command`](#command): [`[asyncDispose]()`](#asyncdispose), [`close()`](#close), [`kill()`](#kill), [`resize()`](#resize), [`wait()`](#wait-1)
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
@@ -557,6 +557,28 @@ network card, or a new network if the backend in its spec is `automatic` or `use
 
 `Promise`\<[`Vm`](#vm-1)\>
 
+##### addShare()
+
+> **addShare**(`name`, `share`, `options?`): `Promise`\<[`Vm`](#vm-1)\>
+
+Adds a shared directory to a running VM, and returns the VM.
+
+The guest detects the device without a rescan, and has to mount the directory by its tag. The
+spec of the VM requires `lifecycle.hotplug`. A share without a tag gets the first free one, such
+as `share0`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `share` | [`ShareSpec`](#sharespec) |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<[`Vm`](#vm-1)\>
+
 ##### agent()
 
 > **agent**(`name`, `options?`): [`Agent`](#agent)
@@ -948,6 +970,25 @@ Requests the guest to release a network card, and waits like [removeDisk](#remov
 | ------ | ------ |
 | `name` | `string` |
 | `id` | `string` |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### removeShare()
+
+> **removeShare**(`name`, `tag`, `options?`): `Promise`\<`void`\>
+
+Requests the guest to release the shared directory with this tag, and waits like
+[removeDisk](#removedisk). Unmount the directory in the guest first. The files on the host remain.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `tag` | `string` |
 | `options?` | [`RequestOptions`](#requestoptions) |
 
 ###### Returns
@@ -3195,7 +3236,7 @@ One of the error codes.
 
 ### Event
 
-> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
+> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `share`: `string`; `type`: `"share-added"`; \} \| \{ `share`: `string`; `type`: `"share-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
 
 An event in the life of a VM.
 
