@@ -70,6 +70,12 @@ $ kiln resize web --memory 4GiB
   (`adding memory failed: -12` in its log), or panic although other memory is free. Shrink a guest
   only as far as its boot memory keeps free space: in a test with 256 MiB of boot memory, a guest
   with 100 MiB in use never failed, and guests with 200 MiB or more sometimes did.
+- **A resize during the boot of the guest can crash its kernel.** Linux seems to have a race between
+  the addition of memory and the protection of its own code at the end of the boot. The log then
+  shows `BUG: unable to handle page fault` in `free_reserved_area`. This was seen with Linux 6.18 on
+  2 of 8 virtual hosts under a stress test, and never in 1,327 resizes on an Intel Pentium J5040.
+  Resize a guest only after its init process has started. A guest that reboots with more than its
+  boot memory receives the rest during the boot, and has the same risk.
 - **The limit is enforced.** Memory above the target size is not usable by the guest, whatever it
   does.
 - **The step** is 2 MiB for a `max` of up to 1 GiB. For a larger `max`, it is a 512th of it, rounded

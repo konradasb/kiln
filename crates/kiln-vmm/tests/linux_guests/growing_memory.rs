@@ -169,6 +169,8 @@ fn the_memory_of_a_guest_grows_and_shrinks() {
     assert_eq!(vm.memory_size(), ByteSize::from_mib(256));
     vm.act(Action::Start).unwrap();
     wait_for_size(&mut vm, 384);
+    // The kernel can crash if it adds memory at the end of its boot, so the init process runs first.
+    total(&socket);
     resize(&mut vm, 768);
     resize(&mut vm, 256);
     // Linux cannot free all blocks, because some contain unmovable pages.
@@ -328,7 +330,7 @@ fn a_child_has_the_hotplug_memory_of_its_parent() {
     let (end_reader, end_writer) = pipe().unwrap();
     let (mut of_child, child_files) = Console::new();
     let (children, vm) = thread::spawn(move || {
-        confine();
+        confine(&vm);
         let child = child("child", child_files, end_reader.into());
         let forked = vm.fork(vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
