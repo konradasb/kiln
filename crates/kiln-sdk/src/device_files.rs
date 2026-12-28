@@ -172,6 +172,7 @@ pub fn with_files(network: NetworkSpec, files: NewNetwork<OwnedFd>) -> AddNetwor
         mtu,
         rules,
         address,
+        vhost: _,
         tap: _,
         ports: _,
     } = files;

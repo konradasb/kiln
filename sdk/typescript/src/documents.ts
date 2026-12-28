@@ -1367,6 +1367,12 @@ export interface NewNetwork {
    * the network is treated like one that Kiln created, and uses the same addresses.
    */
   tap?: string | null;
+  /**
+   * Open files of `/dev/vhost-net`, one for each of the `queues`, if the card of the parent has
+   * `vhost`. No other process may use them, and the client must close them after the request.
+   * Without them, Kiln serves the card of the child itself, and its `vhost` is `false`.
+   */
+  vhost?: PassedFile[];
 }
 
 /**

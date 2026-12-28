@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 
-use kiln_api::{HostProcess, NewChild, NewVsock, Vm};
-use kiln_sdk::fork_files::{OverlayNames, listen};
+use kiln_api::{HostProcess, NewChild, NewNetwork, NewVsock, Vm};
+use kiln_sdk::fork_files::{OverlayNames, listen, open_vhost_of_child};
 use kiln_spec::{NetworkBackend, OnStop, SerialOutput, SerialSpec, VmSpec};
 
 use kiln_vmm::start_passt;
@@ -57,7 +57,10 @@ impl NewVm {
             let id = card.id.clone().unwrap_or_default();
             let chosen = options.networks.get(&id);
             let network = match chosen.and_then(|chosen| chosen.tap(index)) {
-                Some(tap) => open_tap(&id, tap, card.queues)?,
+                Some(tap) => NewNetwork {
+                    vhost: open_vhost_of_child(card),
+                    ..open_tap(&id, tap, card.queues)?
+                },
                 // The parent still publishes the ports of the spec.
                 None if card.backend == NetworkBackend::User => {
                     let ports = chosen.map_or(&[][..], |chosen| chosen.ports(index));

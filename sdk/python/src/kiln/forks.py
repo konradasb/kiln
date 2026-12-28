@@ -64,6 +64,14 @@ class ChildNetwork:
     ports: Sequence[str] = ()
     """The ports of the host that passt forwards to the guest."""
 
+    vhost: Sequence[int] = ()
+    """Open files of ``/dev/vhost-net``, one for each queue of ``device``, if the network card has
+    ``vhost``. Without them, Kiln serves the card of a child itself. The fork opens these files for
+    the device in ``tap``.
+
+    Such a file keeps the memory of the child allocated, so close it after the fork, and use it for
+    only one VM."""
+
     def __post_init__(self) -> None:
         if self.device is None and self.tap is None:
             raise ValueError("a network requires a tap device or an open device")
@@ -72,10 +80,10 @@ class ChildNetwork:
 
     def close(self) -> None:
         """Closes all files of the network. VMs that use the network keep it."""
-        for file in (self.device, self.rules, *self.other_queues):
+        for file in (self.device, self.rules, *self.other_queues, *self.vhost):
             if file is not None:
                 os.close(file)
-        self.device, self.rules, self.other_queues = None, None, ()
+        self.device, self.rules, self.other_queues, self.vhost = None, None, (), ()
 
 
 @dataclass(slots=True)

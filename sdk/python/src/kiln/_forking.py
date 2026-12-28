@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from . import _models as models
 from ._tap import open_tap
+from ._vhost import open_vhost
 from .errors import InvalidResponseError, KilnError, ProblemError
 from .forks import Child, ChildNetwork, ForkedChild, Forks, Overlay
 
@@ -173,11 +174,17 @@ class Forking:
 
     def _network(self, card: str, network: ChildNetwork) -> models.NewNetwork:
         device, others, mtu = network.device, list(network.other_queues), network.mtu
+        vhost = list(network.vhost)
         if device is None:
-            queues = [spec.queues or 1 for spec in self._vm.spec.networks if spec.id == card]
-            opened, mtu = open_tap(network.tap or "", next(iter(queues), 1))
+            cards = (spec for spec in self._vm.spec.networks if spec.id == card)
+            parent = next(cards, models.NetworkSpec())
+            opened, mtu = open_tap(network.tap or "", parent.queues or 1)
             self._opened.extend(opened)
             device, *others = opened
+            # Without these files, Kiln serves the card itself.
+            with contextlib.suppress(OSError):
+                vhost = open_vhost(parent)
+                self._opened.extend(vhost)
         return models.NewNetwork(
             device=self._pass(device),
             other_queues=[self._pass(queue) for queue in others],
@@ -186,6 +193,7 @@ class Forking:
             address=network.address,
             rules=self._pass_optional(network.rules),
             ports=list(network.ports),
+            vhost=[self._pass(connection) for connection in vhost],
         )
 
     def _overlays(self, chosen: Mapping[str, Overlay]) -> dict[str, models.NewOverlay]:

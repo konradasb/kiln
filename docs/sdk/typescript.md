@@ -3091,7 +3091,7 @@ The options of [Agent.writeFile](#writefile).
 
 ### ChildNetwork
 
-> **ChildNetwork** = (\{ `tap`: `string`; \} \| \{ `device`: `number`; `mtu`: `number`; `otherQueues?`: `number`[]; `tap?`: `string`; \} \| \{ `create`: `true`; \}) & `object`
+> **ChildNetwork** = (\{ `tap`: `string`; \} \| \{ `device`: `number`; `mtu`: `number`; `otherQueues?`: `number`[]; `tap?`: `string`; `vhost?`: `number`[]; \} \| \{ `create`: `true`; \}) & `object`
 
 The network that a network card of a child is connected to.
 

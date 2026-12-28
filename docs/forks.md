@@ -38,7 +38,7 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
 | Memory | Shared with the parent until one of them writes to a page |
 | Disks | A new overlay. Data written before the fork is a layer that all of them read |
 | Network created by Kiln | A new network. The guest keeps its addresses, and the host reaches it at another address, listed in the VM's `addresses` |
-| Network card on a tap device | The device given with `--net net0=tap1,tap2`. Kiln serves the card of the child, also if [the host kernel](networks.md#vhost-net) serves that of the parent |
+| Network card on a tap device | The device given with `--net net0=tap1,tap2`. With [`vhost`](networks.md#vhost-net), the host kernel serves the card of the child too, if the client of the fork can open `/dev/vhost-net` |
 | Userspace network | A new `passt` process, also if the parent uses a `socket`. The published ports remain with the parent. `--net net0=ports=8081:80,8082:80` publishes others, one for each child |
 | Network connections | Broken. Those of the parent persist |
 | vsock | A new socket. The guest's connections are closed |
@@ -56,8 +56,9 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
   not translate. Specify the new overlays of the parent and of each child in the fork request.
 - **Files of a child.** Kiln passes at most 253 open files to the VM with one request, and
   `kiln fork` sends several requests if necessary. The files of a single child must fit into one.
-  Each queue of a network card requires a file, so a VM with four automatic networks of 64
-  [`queues`](networks.md#queues) cannot be forked.
+  Each queue of a network card requires a file, and a second one with
+  [`vhost`](networks.md#vhost-net). A VM with four automatic networks of 64
+  [`queues`](networks.md#queues) therefore cannot be forked.
 - **Number of forks.** Each fork adds a layer to a disk if the guest has written to it since the
   previous fork, and a disk can have 16 layers. Merge them while the VM is running:
 
@@ -133,6 +134,10 @@ open files with its request, as for a [snapshot](snapshots.md#api). The
   them if its guest has written nothing since the last fork.
 - **`other_queues`** of a network contains the files of the other queues of the tap device, if the
   card of the parent has several [`queues`](networks.md#queues): `[{ "fd": 8 }]`.
+- **`vhost`** of a network contains an open file of `/dev/vhost-net` for each queue pair, if the
+  card of the parent has [`vhost`](networks.md#vhost-net): `[{ "fd": 9 }]`. Open the device anew for
+  each file, and close the files after the request. Otherwise, they keep the memory of the child
+  allocated after its end. Without `vhost`, Kiln serves the card of the child itself.
 - **The response** contains the current state of the parent in `vm`. In `children` it contains the
   `process` of each child, or a `problem` if the host refused to create one. The other children are
   still created.

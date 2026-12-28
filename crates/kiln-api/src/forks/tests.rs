@@ -23,22 +23,28 @@ fn complete_request() -> Value {
                     "rules": { "fd": 5 },
                     "address": "198.18.0.5",
                 },
-                "net1": { "device": { "fd": 6 }, "mtu": 9000, "tap": "tap7" },
+                "net1": {
+                    "device": { "fd": 6 },
+                    "other_queues": [{ "fd": 7 }],
+                    "mtu": 9000,
+                    "tap": "tap7",
+                    "vhost": [{ "fd": 8 }, { "fd": 9 }],
+                },
             },
-            "vsock": { "listener": { "fd": 7 }, "socket": "/web-1.vsock", "cid": 5 },
+            "vsock": { "listener": { "fd": 10 }, "socket": "/web-1.vsock", "cid": 5 },
             "disks": {
                 "a/~": {
                     "temporary_overlay": "/tmp",
-                    "writable": { "fd": 8 },
-                    "readable": { "fd": 9 },
+                    "writable": { "fd": 11 },
+                    "readable": { "fd": 12 },
                 },
             },
         }],
         "disks": {
             "disk0": {
                 "overlay": "/web.overlay",
-                "writable": { "fd": 10 },
-                "readable": { "fd": 11 },
+                "writable": { "fd": 13 },
+                "readable": { "fd": 14 },
             },
         },
         "start": true,
@@ -57,7 +63,7 @@ fn every_file_is_converted_once_with_its_pointer() {
         serde_json::to_value(same.unwrap()).unwrap(),
         complete_request()
     );
-    assert_eq!(places.len(), 12);
+    assert_eq!(places.len(), 15);
     for (fd, place) in places {
         // The document contains this position at the pointer.
         assert_eq!(
@@ -90,8 +96,8 @@ fn a_missing_file_is_reported_with_its_pointer() {
         let request: CreateForks = serde_json::from_value(complete_request()).unwrap();
         request.files(files.collect())
     };
-    files(12).unwrap();
-    let problem = files(9).unwrap_err();
+    files(15).unwrap();
+    let problem = files(12).unwrap_err();
     let pointer = problem.pointer.as_deref();
     assert_eq!(pointer, Some("/children/0/disks/a~1~0/readable/fd"));
 }

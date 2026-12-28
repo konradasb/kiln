@@ -26,7 +26,8 @@ check whether memory was lost before it sends a frame
 - **Each queue pair has a connection of its own** to `/dev/vhost-net`. The process opens them before
   it confines itself. Threads of Kiln may issue only the requests that they need.
 - **The child of a fork uses Kiln's back end**, and its spec says so. A connection belongs to the
-  address space of the process that opened it.
+  address space of the process that opened it. [Decision
+  0234](0234-vhost-net-in-children-and-for-added-cards.md) gives a child connections of its own.
 - **The metrics omit the card.** The kernel counts frames only at the tap device.
 
 **Rejected.**

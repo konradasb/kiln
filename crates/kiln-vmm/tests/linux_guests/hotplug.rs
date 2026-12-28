@@ -214,6 +214,7 @@ fn a_guest_uses_a_network_card_while_it_has_it() {
         let network = ChildNetwork::Tap {
             name: "tap0".to_owned(),
             tap,
+            vhost: Vec::new(),
         };
         let card = NetworkSpec {
             id: Some("extra".to_owned()),

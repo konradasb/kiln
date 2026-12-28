@@ -618,6 +618,7 @@ ChildNetwork(
     address: str | None = None,
     rules: int | None = None,
     ports: Sequence[str] = (),
+    vhost: Sequence[int] = (),
 )
 ```
 
@@ -634,6 +635,7 @@ The guest keeps its addresses, so this must be another network than that of the 
 | <a name="ChildNetwork.address"></a>`address` | `str \| None` | The address of the guest as seen from the host, if there is one. |
 | <a name="ChildNetwork.rules"></a>`rules` | `int \| None` | A file that the child keeps open as long as it uses the network, such as the socket that owns the packet filter rules of the host. |
 | <a name="ChildNetwork.ports"></a>`ports` | `Sequence[str]` | The ports of the host that passt forwards to the guest. |
+| <a name="ChildNetwork.vhost"></a>`vhost` | `Sequence[int]` | Open files of `/dev/vhost-net`, one for each queue of `device`, if the network card has `vhost`. Without them, Kiln serves the card of a child itself. The fork opens these files for the device in `tap`. Such a file keeps the memory of the child allocated, so close it after the fork, and use it for only one VM. |
 
 <a name="ChildNetwork.close"></a>
 #### ChildNetwork.close()

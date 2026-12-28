@@ -1,5 +1,6 @@
 //! Forks of VMs with a network.
 
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write, pipe};
 use std::net::{SocketAddr, TcpStream};
 use std::thread;
@@ -7,7 +8,9 @@ use std::time::Duration;
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{NetworkSpec, VmSpec};
-use kiln_vmm::{Action, Child, ChildNetwork, HostNetwork, MachineError, Tap, Vm, new_host_network};
+use kiln_vmm::{
+    Action, Child, ChildNetwork, HostNetwork, MachineError, Tap, VhostFile, Vm, new_host_network,
+};
 
 use crate::automatic_network::{
     ANSWER, HOST, Outside, PORT, guest_address, spec, wait_for_answer, wait_until_nothing_is_left,
@@ -133,7 +136,7 @@ fn a_child_cannot_have_a_different_type_of_network() {
         return;
     }
     enter_with_tap("parent", "10.99.0.1/24");
-    for (name, mtu) in [("same", MTU), ("larger", "1500")] {
+    for (name, mtu) in [("same", MTU), ("larger", "1500"), ("refused", MTU)] {
         ip(&["tuntap", "add", name, "mode", "tap", "vnet_hdr"]);
         ip(&["link", "set", name, "mtu", mtu, "up"]);
     }
@@ -141,7 +144,6 @@ fn a_child_cannot_have_a_different_type_of_network() {
     spec.lifecycle.forkable = true;
     spec.networks.push(NetworkSpec {
         tap: Some("parent".to_owned()),
-        // The child cannot use the connection of its parent to vhost-net.
         vhost: true,
         ..NetworkSpec::default()
     });
@@ -150,12 +152,19 @@ fn a_child_cannot_have_a_different_type_of_network() {
     let mut vm = Vm::new(spec, Some(files)).unwrap();
     vm.act(Action::Start).unwrap();
     console.after("UP");
-    let taps = ["same", "larger"].map(|name| (name, Tap::open(name, 1).unwrap()));
+    let taps = ["same", "larger", "refused"].map(|name| (name, Tap::open(name, 1).unwrap()));
+    // The driver refuses a second owner.
+    let mut options = File::options();
+    let options = options.read(true).write(true);
+    let owned = options.open("/dev/vhost-net").unwrap();
+    let copy = VhostFile::from_passed(owned.try_clone().unwrap().into()).unwrap();
+    let _connection = copy.connect().unwrap();
+    let owned = VhostFile::from_passed(owned.into()).unwrap();
     let (end_reader, end_writer) = pipe().unwrap();
-    let ends = [(); 3].map(|()| end_reader.try_clone().unwrap());
+    let ends = [(); 4].map(|()| end_reader.try_clone().unwrap());
     let forking = thread::spawn(move || {
         confine(&vm);
-        let [same_end, larger_end, unused_end] = ends;
+        let [same_end, larger_end, refused_end, unused_end] = ends;
         let without = |name, end| Child {
             metadata: None,
             console: None,
@@ -172,10 +181,14 @@ fn a_child_cannot_have_a_different_type_of_network() {
             vec![without("cut-off", unused_end.into())],
             Vec::new(),
         );
-        let [same, larger] = taps.map(|(name, tap)| ChildNetwork::Tap {
+        let [same, larger, mut served_by_kiln] = taps.map(|(name, tap)| ChildNetwork::Tap {
             name: name.to_owned(),
             tap,
+            vhost: Vec::new(),
         });
+        if let ChildNetwork::Tap { vhost, .. } = &mut served_by_kiln {
+            vhost.push(owned);
+        }
         let children = vec![
             Child {
                 networks: vec![same],
@@ -191,6 +204,11 @@ fn a_child_cannot_have_a_different_type_of_network() {
                     u8::from(!matches!(vm, Err(MachineError::NetworkChanged { .. })))
                 }),
                 ..without("larger", larger_end.into())
+            },
+            Child {
+                networks: vec![served_by_kiln],
+                run: Box::new(|vm, _| u8::from(vm.unwrap().spec().networks[0].vhost)),
+                ..without("refused", refused_end.into())
             },
         ];
         let forked = fork(&mut vm, children, Vec::new()).unwrap();

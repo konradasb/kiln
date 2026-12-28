@@ -39,7 +39,9 @@ func TestAForkGetsSocketsAndOverlays(t *testing.T) {
 	defer device.Close()
 	forks, err := client.Fork(t.Context(), "web", []Child{
 		{Name: "a", Socket: in("a.sock"), VsockSocket: in("a.vsock"), Stdout: device,
-			Networks: map[string]ChildNetwork{"net0": {Device: device, OtherQueues: []*os.File{device}, MTU: 1500}}},
+			Networks: map[string]ChildNetwork{"net0": {
+				Device: device, OtherQueues: []*os.File{device}, MTU: 1500, Vhost: []*os.File{device, device},
+			}}},
 		{Name: "b", Socket: in("b.sock"), VsockSocket: in("b.vsock"), CID: 9,
 			Disks: map[string]NewOverlay{"disk0": {Path: in("b.o")}}},
 	}, Paused())
@@ -63,7 +65,7 @@ func TestAForkGetsSocketsAndOverlays(t *testing.T) {
 	}
 
 	request := requests()[1]
-	if len(request.files) != 19 {
+	if len(request.files) != 21 {
 		t.Errorf("got %d files", len(request.files))
 	}
 	expectJSON(t, strings.ReplaceAll(request.body, directory, "D"), `{
@@ -73,21 +75,22 @@ func TestAForkGetsSocketsAndOverlays(t *testing.T) {
 		"children":[
 			{"name":"a","stdout":{"fd":4},"listener":{"fd":5},
 				"vsock":{"listener":{"fd":6},"socket":"D/a.vsock"},
-				"networks":{"net0":{"device":{"fd":7},"other_queues":[{"fd":8}],"mtu":1500}},
+				"networks":{"net0":{"device":{"fd":7},"other_queues":[{"fd":8}],"mtu":1500,
+					"vhost":[{"fd":9},{"fd":10}]}},
 				"disks":{
-					"disk0":{"overlay":"D/web.o.3","writable":{"fd":9},"readable":{"fd":10}},
-					"disk1":{"temporary_overlay":"D","writable":{"fd":11},"readable":{"fd":12}}}},
-			{"name":"b","listener":{"fd":13},
-				"vsock":{"listener":{"fd":14},"socket":"D/b.vsock","cid":9},
+					"disk0":{"overlay":"D/web.o.3","writable":{"fd":11},"readable":{"fd":12}},
+					"disk1":{"temporary_overlay":"D","writable":{"fd":13},"readable":{"fd":14}}}},
+			{"name":"b","listener":{"fd":15},
+				"vsock":{"listener":{"fd":16},"socket":"D/b.vsock","cid":9},
 				"disks":{
-					"disk0":{"overlay":"D/b.o","writable":{"fd":15},"readable":{"fd":16}},
-					"disk1":{"temporary_overlay":"D","writable":{"fd":17},"readable":{"fd":18}}}}]}`)
-	if _, err := request.files[10].Write([]byte("x")); err == nil {
+					"disk0":{"overlay":"D/b.o","writable":{"fd":17},"readable":{"fd":18}},
+					"disk1":{"temporary_overlay":"D","writable":{"fd":19},"readable":{"fd":20}}}}]}`)
+	if _, err := request.files[12].Write([]byte("x")); err == nil {
 		t.Error("a layer is writable")
 	}
 	// Both descriptors refer to the same file.
-	io.WriteString(request.files[11], "x")
-	if content, _ := io.ReadAll(request.files[12]); string(content) != "x" {
+	io.WriteString(request.files[13], "x")
+	if content, _ := io.ReadAll(request.files[14]); string(content) != "x" {
 		t.Errorf("got %q", content)
 	}
 }

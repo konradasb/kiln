@@ -26,6 +26,7 @@ use kiln_spec::{
 };
 use kiln_trace::Span;
 use kiln_units::ByteSize;
+use kiln_vhost::VhostFile;
 use kiln_vsock::{GuestCid, VsockSocket};
 use rustix::process::Pid;
 use rustix::rand::{GetRandomFlags, getrandom};
@@ -95,6 +96,10 @@ pub enum ChildNetwork {
         name: String,
         /// The tap device.
         tap: Tap,
+        /// The files with which the host kernel serves the network card: none, or one for each
+        /// queue pair. They must not have an owner yet. The card must have `vhost` in its spec.
+        /// Without files, Kiln serves the card of a child.
+        vhost: Vec<VhostFile>,
     },
     /// A userspace network from [`start_passt`](crate::start_passt). The parent must have a
     /// userspace network too, because a guest cannot give up the offloads of a tap device while it
@@ -117,21 +122,32 @@ impl ChildNetwork {
         }
     }
 
+    /// Returns the number of files for vhost-net.
+    pub(crate) fn vhost_file_count(&self) -> usize {
+        match self {
+            Self::Tap { vhost, .. } => vhost.len(),
+            Self::Automatic(_) | Self::User { .. } => 0,
+        }
+    }
+
     /// Returns the files, and describes the network in the spec.
     pub(super) fn open(self, spec: &mut NetworkSpec) -> OpenNetwork {
         spec.ports.clear();
         // The connection belongs to the parent.
         spec.socket = None;
-        // A child cannot use the connection of its parent to vhost-net, so Kiln serves its card.
-        spec.vhost = false;
+        // A child cannot use the connections of its parent to vhost-net.
+        spec.vhost = self.vhost_file_count() != 0;
         match self {
             Self::Automatic(network) => {
                 (spec.backend, spec.tap) = (NetworkBackend::Automatic, None);
                 network.into()
             }
-            Self::Tap { name, tap } => {
+            Self::Tap { name, tap, vhost } => {
                 (spec.backend, spec.tap) = (NetworkBackend::Tap, Some(name));
-                tap.into()
+                OpenNetwork {
+                    vhost_files: vhost,
+                    ..tap.into()
+                }
             }
             Self::User { stream, ports } => {
                 (spec.backend, spec.tap) = (NetworkBackend::User, None);
@@ -245,6 +261,8 @@ impl RestingMachine {
             );
             let vm = {
                 let _entered = span.enter();
+                let (mut state, mut files) = (state, files);
+                connect_to_vhost(&mut state.spec.networks, &mut files.devices.networks);
                 let machine = RestingMachine::from_origin(Origin {
                     state,
                     memory: RestoredMemory::from(self.memory().clone()),
@@ -449,6 +467,19 @@ pub(crate) fn settle(settlers: Vec<Settler>) -> u8 {
         }
     }
     code
+}
+
+/// Connects the network cards of a child to vhost-net. The connections belong to the calling
+/// process, which must therefore be that of the child. If the host refuses a connection, for
+/// example because of a limit on the number of threads, Kiln serves the card.
+fn connect_to_vhost(cards: &mut [NetworkSpec], networks: &mut [OpenNetwork]) {
+    for (card, network) in cards.iter_mut().zip(networks) {
+        if let Err(error) = network.connect_to_vhost() {
+            let id = card.id.as_deref().unwrap_or_default();
+            log::warn!("Kiln serves the network card `{id}` itself: {error}");
+            card.vhost = false;
+        }
+    }
 }
 
 /// Returns the console settings for the spec of a child.

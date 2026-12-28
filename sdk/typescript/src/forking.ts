@@ -22,6 +22,7 @@ import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
 import { descriptorCount, type PassedFile } from "./relay.js";
 import { mtuOf } from "./tap.js";
+import { openVhost } from "./vhost.js";
 
 const PATIENCE_MS = 5000;
 
@@ -162,9 +163,16 @@ export class Forking {
     return Array.from({ length: queues }, (_, queue) => ({ fd: first + queue }));
   }
 
-  /** Returns the number of queue pairs of a network card of the parent. */
-  #queuesOf(card: string): number {
-    return this.#plan.vm.spec.networks?.find(({ id }) => id === card)?.queues ?? 1;
+  /** Returns a network card of the parent. The VM refuses an unknown one. */
+  #cardOf(card: string): NetworkSpec {
+    return this.#plan.vm.spec.networks?.find(({ id }) => id === card) ?? {};
+  }
+
+  /** Opens the files of vhost-net for a card. Without them, Kiln serves the card itself. */
+  async #openVhost(card: string): Promise<number[]> {
+    const handles = (await ignoreFailure(openVhost(this.#cardOf(card)))) ?? [];
+    this.#handles.push(...handles);
+    return handles.map(({ fd }) => fd);
   }
 
   /** Adds a listening socket, which the relay creates. */
@@ -222,8 +230,9 @@ export class Forking {
       ? [network.device, ...(network.otherQueues ?? [])].map((file) =>
           this.#pass({ descriptor: file }),
         )
-      : this.#passTap(network.tap, this.#queuesOf(card));
+      : this.#passTap(network.tap, this.#cardOf(card).queues ?? 1);
     const [device, ...otherQueues] = queues;
+    const vhost = isOpen ? (network.vhost ?? []) : await this.#openVhost(card);
     return {
       mtu: isOpen ? network.mtu : await mtuOf(network.tap),
       device,
@@ -232,6 +241,7 @@ export class Forking {
       address: network.address,
       rules: this.#passDescriptor(network.rules),
       ports: network.ports ?? [],
+      ...(vhost.length ? { vhost: vhost.map((descriptor) => this.#pass({ descriptor })) } : {}),
     } as NewNetwork;
   }
 

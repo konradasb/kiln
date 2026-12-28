@@ -15,8 +15,12 @@ use std::path::{Path, PathBuf, absolute};
 use std::process;
 
 use kiln_api::{NewNetwork, NewOverlay};
+use kiln_spec::NetworkSpec;
 
 use crate::{Error, OverlayLocation};
+
+/// The device file of the driver vhost-net.
+pub(crate) const VHOST_NET: &str = "/dev/vhost-net";
 
 /// The permissions of an overlay. Only the user who runs the VM can read what a guest wrote.
 pub(crate) const OVERLAY_MODE: u32 = 0o600;
@@ -50,6 +54,35 @@ pub fn open_tap(name: &str, queues: u32) -> Result<NewNetwork<OwnedFd>, Error> {
         rules: None,
         address: None,
         ports: Vec::new(),
+        vhost: Vec::new(),
+    })
+}
+
+/// Opens the files with which the host kernel serves a network card with `vhost`. `queues` is its
+/// number of queue pairs. They belong in [`NewNetwork::vhost`]. Without them, Kiln serves the card
+/// of a child itself.
+///
+/// # Errors
+///
+/// Fails if the host has no vhost-net, or refuses access to it.
+pub fn open_vhost(queues: u32) -> Result<Vec<OwnedFd>, Error> {
+    let open = |_| {
+        let file = OpenOptions::new().read(true).write(true).open(VHOST_NET);
+        file.map(OwnedFd::from).map_err(Error::Vhost)
+    };
+    (0..queues).map(open).collect()
+}
+
+/// Opens the files of [`open_vhost`] for a child of the network card `parent`. There are none if
+/// the card does not have `vhost`, or if the host does not offer vhost-net to this process.
+#[must_use]
+pub fn open_vhost_of_child(parent: &NetworkSpec) -> Vec<OwnedFd> {
+    if !parent.vhost {
+        return Vec::new();
+    }
+    open_vhost(parent.queues).unwrap_or_else(|error| {
+        log::warn!("Kiln serves the network card of a child itself: {error}");
+        Vec::new()
     })
 }
 

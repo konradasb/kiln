@@ -114,6 +114,7 @@ impl OneVm {
             rules,
             address,
             ports: card.ports.clone(),
+            vhost: Vec::new(),
         };
         let network = network(resources, card.backend);
         let network = network.map_err(|detail| problem_at("/network", &detail))?;

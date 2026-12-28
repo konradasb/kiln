@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -93,7 +94,7 @@ func CreateNetworks(
 // Close closes all files of the network. VMs that use the network keep it.
 func (n ChildNetwork) Close() error {
 	var err error
-	for _, file := range append([]*os.File{n.Device, n.Rules}, n.OtherQueues...) {
+	for _, file := range slices.Concat([]*os.File{n.Device, n.Rules}, n.OtherQueues, n.Vhost) {
 		if file != nil {
 			err = errors.Join(err, file.Close())
 		}

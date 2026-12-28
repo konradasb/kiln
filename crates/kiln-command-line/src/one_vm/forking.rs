@@ -19,7 +19,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{NetworkBackend, NetworkSpec, OnStop, SerialOutput, SerialSpec, VmSpec};
 use kiln_vmm::{
     Action, Child, ChildNetwork, ChildVsock, ConsoleFiles, ConsoleOutput, ForkError, FrameStream,
-    GuestCid, HostNetwork, MachineError, NewOverlay, OverlayLocation, Tap, Vm,
+    GuestCid, HostNetwork, MachineError, NewOverlay, OverlayLocation, Tap, VhostFile, Vm,
 };
 use rustix::process::setsid;
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
@@ -258,7 +258,8 @@ pub(super) fn network(
     let is_plain = new.tap.is_none()
         && new.rules.is_none()
         && new.address.is_none()
-        && new.other_queues.is_empty();
+        && new.other_queues.is_empty()
+        && new.vhost.is_empty();
     if backend == NetworkBackend::User && is_plain {
         let stream = FrameStream::new(UnixStream::from(new.device));
         let stream = stream.map_err(|error| format!("cannot use the socket: {error}"))?;
@@ -273,8 +274,14 @@ pub(super) fn network(
     let queues = [new.device].into_iter().chain(new.other_queues).collect();
     let tap = Tap::from_files(queues, new.mtu)
         .map_err(|error| format!("cannot use the file as a tap device: {error}"))?;
+    let vhost = new.vhost.into_iter().map(VhostFile::from_passed);
+    let vhost = vhost.collect::<Result<Vec<_>, _>>();
+    let vhost = vhost.map_err(|error| format!("cannot use `vhost`: {error}"))?;
+    if new.tap.is_none() && !vhost.is_empty() {
+        return Err("`vhost` requires the name of the tap device in `tap`".to_owned());
+    }
     match (new.tap, new.rules, new.address) {
-        (Some(name), None, None) => Ok(ChildNetwork::Tap { name, tap }),
+        (Some(name), None, None) => Ok(ChildNetwork::Tap { name, tap, vhost }),
         (None, Some(rules), Some(address)) => Ok(ChildNetwork::Automatic(HostNetwork {
             tap,
             rules: rules.into(),
@@ -460,6 +467,7 @@ mod tests {
             rules: None,
             address: None,
             ports: Vec::new(),
+            vhost: Vec::new(),
         };
         let new = [("net0".to_owned(), new)].into();
         assert_eq!(network(new), "/children/0/networks/net0");

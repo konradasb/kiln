@@ -34,6 +34,15 @@ export type ChildNetwork = (
       device: number;
       /** The descriptors of its other queues, if the network card has several `queues`. */
       otherQueues?: number[];
+      /**
+       * The descriptors of open files of `/dev/vhost-net`, one for each queue, if the network card
+       * has `vhost`. Without them, Kiln serves the card of a child itself. For a device in `tap`,
+       * the fork opens these files.
+       *
+       * Such a file keeps the memory of the child allocated, so close it after the fork, and use it
+       * for only one VM.
+       */
+      vhost?: number[];
       /** The MTU of the device, in bytes. It is the same as that of the parent. */
       mtu: number;
       /** The name of the device, if the VM can open it again. */

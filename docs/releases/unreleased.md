@@ -77,6 +77,13 @@ the release page on GitHub shows this text.
 - A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
   request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
   disk](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-disk).
+- With `vhost = true`, the host kernel also serves the network card of a forked VM. `kiln fork` and
+  the SDKs open `/dev/vhost-net` for each child. If they cannot, Kiln serves the card itself, as
+  before. A child that the kernel serves has no `kiln_network` metrics, and needs two files for each
+  queue pair of the card, so a program with an SDK can fork fewer children with one request. The
+  networks of a fork request in the API have the new field `vhost`, which Kiln 1.0 refuses: a VM
+  with `vhost = true` that Kiln 1.0 has started cannot be forked with the new commands and SDKs. See
+  [vhost-net](https://github.com/konradasb/kiln/blob/main/docs/networks.md#vhost-net).
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

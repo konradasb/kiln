@@ -39,9 +39,16 @@ flowchart LR
 
 | Function | Purpose |
 |---|---|
-| `VhostNet::open` | Opens the driver, starts its thread, and checks the virtio features |
+| `VhostNet::open` | Opens the driver, and connects this process to it |
+| `VhostFile::open`, `VhostFile::from_passed` | Opens the device file, or accepts one that a client has opened |
+| `VhostFile::connect` | Makes this process the owner, starts the thread of the driver, and checks the virtio features |
 | `VhostNet::start` | Describes the memory and both queues, and attaches them to a queue of a tap device |
 | `VhostNet::stop` | Detaches the queues, and returns their positions |
+
+**The owner.** An open device file belongs to no process until `VHOST_SET_OWNER`. A client can
+therefore open it for a confined process that cannot, such as the child of a fork. The owner is the
+process that calls `VhostFile::connect` ([decision
+0234](../../docs/decisions/0234-vhost-net-in-children-and-for-added-cards.md)).
 
 **The positions** are the whole state of a queue pair. vhost-net returns every chain that it has
 taken before it stops, so another implementation of the device can continue at the same position.
@@ -50,9 +57,8 @@ taken before it stops, so another implementation of the device can continue at t
 
 **Polling.** After each event, the driver polls the queues and the tap device for up to 20 µs before
 it sleeps. An answer within this time needs no wakeup. This reduced the median time of a TCP request
-and its response from 48.2 to 37.0 µs (8 runs, Intel Pentium J5040). `VhostNet::open` sets the time,
-before the process confines itself ([decision
-0216](../../docs/decisions/0216-polling-by-vhost-net.md)).
+and its response from 48.2 to 37.0 µs (8 runs, Intel Pentium J5040). `VhostFile::connect` sets the
+time ([decision 0216](../../docs/decisions/0216-polling-by-vhost-net.md)).
 
 **Features.** The driver learns only the features that change the format of the queues: mergeable
 receive buffers, indirect descriptors, event indexes and version 1. The offloads are a matter of the
@@ -70,7 +76,9 @@ signals an error event if one is invalid. This crate validates the addresses of 
   `kiln-net` logs a warning, and serves the pair itself.
 - **The process forks.** The connection belongs to the address space of the parent, so the kernel
   refuses requests of the child. The child must also close the file, which would keep the memory of
-  the parent allocated.
+  the parent allocated. It needs a file of its own, without an owner.
+- **The file has another owner already.** The kernel refuses the connection. The child of a fork
+  then serves the card with `kiln-net`.
 
 The driver has two limits that the caller must handle: it does not report which pages it writes, and
 it cannot check whether memory is present. [Decision
@@ -86,7 +94,7 @@ the queues.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `VhostNet`: starts and stops the service of a queue pair |
+| `lib.rs` | `VhostFile`: an open device file without an owner. `VhostNet`: starts and stops the service of a queue pair |
 | `requests.rs` | the ioctls and their structures |
 
 ## Tests
@@ -96,11 +104,13 @@ The driver needs root and a tap device, so all tests run on the lab host (`cargo
 - `crates/kiln-net/tests/vhost_service.rs`: changes between Kiln and the kernel, a pause, and an
   invalid descriptor;
 - `crates/kiln-vmm/tests/linux_guests/vhost_network.rs`: a Linux guest with two queue pairs, its
-  snapshots and restores;
+  snapshots, restores and forks;
 - `forked_networks.rs` in the same directory, and `crates/kiln/tests/jail/main.rs`.
 
 ## Design decisions
 
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net as an option
 - [0216](../../docs/decisions/0216-polling-by-vhost-net.md): polling by vhost-net
+- [0234](../../docs/decisions/0234-vhost-net-in-children-and-for-added-cards.md): vhost-net in
+  children and for added cards
 - [0131](../../docs/decisions/0131-several-queue-pairs-for-networks.md): several queue pairs

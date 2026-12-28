@@ -2255,6 +2255,13 @@
               "string",
               "null"
             ]
+          },
+          "vhost": {
+            "description": "Open files of `/dev/vhost-net`, one for each of the `queues`, if the card of the parent has\n`vhost`. No other process may use them, and the client must close them after the request.\nWithout them, Kiln serves the card of the child itself, and its `vhost` is `false`.",
+            "items": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "type": "array"
           }
         },
         "required": [

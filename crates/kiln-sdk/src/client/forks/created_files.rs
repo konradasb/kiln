@@ -6,10 +6,10 @@ use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf, absolute};
 
-use kiln_api::{NewChild, NewOverlay, NewVsock};
+use kiln_api::{NewChild, NewNetwork, NewOverlay, NewVsock};
 use kiln_spec::{DiskSpec, VmSpec, descriptor_in};
 
-use crate::fork_files::{OverlayNames, create_overlay, listen, open_tap};
+use crate::fork_files::{OverlayNames, create_overlay, listen, open_tap, open_vhost_of_child};
 use crate::{Child, ChildNetwork, Error, OverlayLocation};
 
 /// The sockets and overlays that were created for a VM. They are removed when this is dropped,
@@ -38,14 +38,19 @@ impl CreatedFiles {
             })
         });
         let vsock = vsock.transpose()?;
-        let queues_of = |id: &str| {
+        let card_of = |id: &str| {
             let mut cards = parent.networks.iter();
-            let card = cards.find(|card| card.id.as_deref() == Some(id));
-            card.map_or(1, |card| card.queues)
+            cards.find(|card| card.id.as_deref() == Some(id))
         };
         let networks = child.networks.into_iter().map(|(id, network)| {
             let network = match network {
-                ChildNetwork::Tap(name) => open_tap(&name, queues_of(&id))?,
+                ChildNetwork::Tap(name) => {
+                    let card = card_of(&id);
+                    NewNetwork {
+                        vhost: card.map_or_default(open_vhost_of_child),
+                        ..open_tap(&name, card.map_or(1, |card| card.queues))?
+                    }
+                }
                 ChildNetwork::Open(network) => network,
             };
             Ok((id, network))

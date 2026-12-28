@@ -80,6 +80,21 @@ pub enum ForkError {
         /// The number of queue pairs of the new network.
         given: usize,
     },
+    /// The network of a child has a wrong number of files for vhost-net.
+    #[error(
+        "the network card `{card}` requires {expected} open files of vhost-net, if any, but the \
+         network for it of the child `{child}` has {given}"
+    )]
+    Vhost {
+        /// The name of the child.
+        child: String,
+        /// The ID of the network card.
+        card: String,
+        /// The number of queue pairs, or 0 if the card does not have `vhost`.
+        expected: usize,
+        /// The number of files.
+        given: usize,
+    },
     /// The number of new overlays differs from the number of disks with an overlay.
     #[error(
         "`{name}` requires {expected} new overlays, one for each disk with an overlay, but has \
@@ -144,6 +159,7 @@ impl ForkError {
             Self::Vsock { .. }
             | Self::Networks { .. }
             | Self::Queues { .. }
+            | Self::Vhost { .. }
             | Self::RulesLost { .. }
             | Self::Overlays { .. }
             | Self::KeptOverlay { .. } => ErrorCode::InvalidValue,
@@ -265,37 +281,50 @@ fn fits(child: &Child<'_>, spec: &VmSpec) -> Result<(), ForkError> {
     if child.vsock.is_some() != spec.vsock.is_some() {
         return Err(ForkError::Vsock { child: name() });
     }
-    let (expected, given) = (spec.networks.len(), child.networks.len());
-    if expected != given {
-        return Err(ForkError::Networks {
-            child: name(),
-            expected,
-            given,
-        });
-    }
-    let mut cards = spec.networks.iter().zip(&child.networks);
-    let is_unguarded = |(card, network): &(&NetworkSpec, &ChildNetwork)| {
-        card.has_rules() && matches!(network, ChildNetwork::Tap { .. })
-    };
-    if let Some((card, _)) = cards.find(is_unguarded) {
-        return Err(ForkError::RulesLost {
-            child: name(),
-            card: card.id.clone().unwrap_or_default(),
-        });
-    }
-    let mut cards = spec.networks.iter().zip(&child.networks);
-    let has_other_queues = |(card, network): &(&NetworkSpec, &ChildNetwork)| {
-        usize::try_from(card.queues) != Ok(network.queue_count())
-    };
-    if let Some((card, network)) = cards.find(has_other_queues) {
-        return Err(ForkError::Queues {
-            child: name(),
-            card: card.id.clone().unwrap_or_default(),
-            expected: card.queues,
-            given: network.queue_count(),
-        });
-    }
+    check_networks(&child.name, &child.networks, &spec.networks)?;
     check_overlays(&child.name, &child.overlays, spec)
+}
+
+/// Checks that a child has a suitable network for each network card.
+fn check_networks(
+    name: &str,
+    networks: &[ChildNetwork],
+    cards: &[NetworkSpec],
+) -> Result<(), ForkError> {
+    if cards.len() != networks.len() {
+        return Err(ForkError::Networks {
+            child: name.to_owned(),
+            expected: cards.len(),
+            given: networks.len(),
+        });
+    }
+    for (card, network) in cards.iter().zip(networks) {
+        let child = name.to_owned();
+        let id = card.id.clone().unwrap_or_default();
+        if card.has_rules() && matches!(network, ChildNetwork::Tap { .. }) {
+            return Err(ForkError::RulesLost { child, card: id });
+        }
+        let queue_count = network.queue_count();
+        if usize::try_from(card.queues) != Ok(queue_count) {
+            return Err(ForkError::Queues {
+                child,
+                card: id,
+                expected: card.queues,
+                given: queue_count,
+            });
+        }
+        let expected = if card.vhost { queue_count } else { 0 };
+        let given = network.vhost_file_count();
+        if given != 0 && given != expected {
+            return Err(ForkError::Vhost {
+                child,
+                card: id,
+                expected,
+                given,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Checks that there is a new overlay for each disk with an overlay, and that no persistent overlay

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::mem;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
@@ -21,7 +22,7 @@ use kiln_packet_filter::Surroundings;
 use kiln_passthrough::PassthroughError;
 use kiln_spec::{NetworkSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
-use kiln_vhost::VhostNet;
+use kiln_vhost::{VhostError, VhostFile, VhostNet};
 use kiln_vsock::{UnboundSocket, VsockSocket};
 
 use super::connected_console::{console_worker, open_console};
@@ -125,6 +126,9 @@ pub(super) struct OpenNetwork {
     /// The connections to vhost-net, one for each queue pair, if the host kernel is to serve the
     /// card.
     pub(super) vhost: Vec<VhostNet>,
+    /// The files for these connections, if a client has passed them. [`Self::connect_to_vhost`]
+    /// uses them.
+    pub(super) vhost_files: Vec<VhostFile>,
     /// The firewall rules of an automatic network.
     pub(super) rules: Option<HostRules>,
     /// The address at which the host reaches the guest.
@@ -136,11 +140,27 @@ pub(super) struct OpenNetwork {
     pub(super) surroundings: Option<Surroundings>,
 }
 
+impl OpenNetwork {
+    /// Connects this process to vhost-net with the passed files. The kernel then accesses the
+    /// memory of this process, so the child of a fork must call this method itself.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host refuses a connection. The network then has no connections.
+    pub(super) fn connect_to_vhost(&mut self) -> Result<(), VhostError> {
+        let files = mem::take(&mut self.vhost_files).into_iter();
+        let connections = files.map(VhostFile::connect).collect::<Result<_, _>>()?;
+        self.vhost = connections;
+        Ok(())
+    }
+}
+
 impl From<Tap> for OpenNetwork {
     fn from(tap: Tap) -> Self {
         Self {
             link: tap.into(),
             vhost: Vec::new(),
+            vhost_files: Vec::new(),
             rules: None,
             address: None,
             lease: None,
@@ -154,6 +174,7 @@ impl From<FrameStream> for OpenNetwork {
         Self {
             link: stream.into(),
             vhost: Vec::new(),
+            vhost_files: Vec::new(),
             rules: None,
             address: None,
             lease: None,
@@ -171,6 +192,7 @@ impl From<HostNetwork> for OpenNetwork {
         Self {
             link: network.tap.into(),
             vhost: Vec::new(),
+            vhost_files: Vec::new(),
             rules: Some(network.rules),
             address: Some(network.address),
             lease: Some(Lease {
@@ -309,11 +331,16 @@ impl DeviceFiles {
             .networks
             .iter()
             .filter_map(|network| network.rules.as_ref());
+        let vhost_files = self
+            .networks
+            .iter()
+            .flat_map(|network| &network.vhost_files);
         let vsock = self.vsock.iter().map(AsFd::as_fd);
         disks
             .chain(self.rings.socket())
             .chain(links)
             .chain(rules.map(AsFd::as_fd))
+            .chain(vhost_files.map(AsFd::as_fd))
             .chain(self.shares.iter().map(AsFd::as_fd))
             .chain(vsock)
             .chain(self.pmem.iter().flat_map(Image::files))

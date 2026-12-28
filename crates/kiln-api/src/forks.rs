@@ -109,6 +109,11 @@ pub struct NewNetwork<F = PassedFile> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<String>")]
     pub ports: Vec<PublishedPort>,
+    /// Open files of `/dev/vhost-net`, one for each of the `queues`, if the card of the parent has
+    /// `vhost`. No other process may use them, and the client must close them after the request.
+    /// Without them, Kiln serves the card of the child itself, and its `vhost` is `false`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vhost: Vec<F>,
 }
 
 /// The vsock device of a child.
@@ -258,8 +263,8 @@ impl<F> NewChild<F> {
 }
 
 impl NewNetwork<OwnedFd> {
-    /// Appends the open files to `files`: the device, its other queues and the rules, in this
-    /// order. Returns the document that refers to them by index.
+    /// Appends the open files to `files`: the device, its other queues, the rules and those of
+    /// vhost-net, in this order. Returns the document that refers to them by index.
     #[must_use]
     pub fn with_indices(self, files: &mut Vec<OwnedFd>) -> NewNetwork {
         let mut append = |file| {
@@ -273,9 +278,10 @@ impl NewNetwork<OwnedFd> {
             other_queues: self.other_queues.into_iter().map(&mut append).collect(),
             mtu: self.mtu,
             tap: self.tap,
-            rules: self.rules.map(append),
+            rules: self.rules.map(&mut append),
             address: self.address,
             ports: self.ports,
+            vhost: self.vhost.into_iter().map(append).collect(),
         }
     }
 }
@@ -316,6 +322,7 @@ impl<F: AsRawFd> NewNetwork<F> {
             rules: self.rules.as_ref().map(number),
             address: self.address,
             ports: self.ports.clone(),
+            vhost: self.vhost.iter().map(number).collect(),
         }
     }
 }
@@ -339,7 +346,8 @@ impl<F> NewNetwork<F> {
     /// Returns all files of the network.
     pub(crate) fn files(&self) -> impl Iterator<Item = &F> {
         let device = [&self.device].into_iter();
-        device.chain(&self.other_queues).chain(&self.rules)
+        let network = device.chain(&self.other_queues).chain(&self.rules);
+        network.chain(&self.vhost)
     }
 
     /// Converts the files of the network, which is at `place` in the document.
@@ -349,11 +357,7 @@ impl<F> NewNetwork<F> {
         convert: &mut impl FnMut(F, &str) -> Result<G, E>,
     ) -> Result<NewNetwork<G>, E> {
         let device = convert(self.device, &format!("{place}/device/fd"))?;
-        let queues = self.other_queues.into_iter().enumerate();
-        let queues = queues.map(|(position, queue)| {
-            convert(queue, &format!("{place}/other_queues/{position}/fd"))
-        });
-        let other_queues = queues.collect::<Result<_, _>>()?;
+        let other_queues = map_list(self.other_queues, &format!("{place}/other_queues"), convert)?;
         let rules = self.rules;
         let rules = rules.map(|rules| convert(rules, &format!("{place}/rules/fd")));
         Ok(NewNetwork {
@@ -364,8 +368,21 @@ impl<F> NewNetwork<F> {
             rules: rules.transpose()?,
             address: self.address,
             ports: self.ports,
+            vhost: map_list(self.vhost, &format!("{place}/vhost"), convert)?,
         })
     }
+}
+
+/// Converts the files of a list, which is at `place` in the document.
+pub(crate) fn map_list<F, G, E>(
+    files: Vec<F>,
+    place: &str,
+    convert: &mut impl FnMut(F, &str) -> Result<G, E>,
+) -> Result<Vec<G>, E> {
+    let files = files.into_iter().enumerate();
+    files
+        .map(|(position, file)| convert(file, &format!("{place}/{position}/fd")))
+        .collect()
 }
 
 /// Returns the paths of overlays, whose map is within `place` in the document.

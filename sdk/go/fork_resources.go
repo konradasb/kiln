@@ -118,10 +118,15 @@ func (r *resources) child(parent Spec, child Child) (newChild, error) {
 		sent.Vsock = &newVsock{Listener: listener, Socket: child.VsockSocket, CID: child.CID}
 	}
 	for id, network := range child.Networks {
+		card := networkCard(parent, id)
+		if network.Device == nil {
+			// Without these files, Kiln serves the card itself.
+			network.Vhost, _ = r.vhost(card)
+		}
 		if sent.Networks == nil {
 			sent.Networks = make(map[string]newNetwork)
 		}
-		if sent.Networks[id], err = r.network(parent, id, network); err != nil {
+		if sent.Networks[id], err = r.network(card, network); err != nil {
 			return sent, fmt.Errorf("network card %s: %w", id, err)
 		}
 	}
@@ -157,16 +162,21 @@ func (r *resources) listen(path string) (passedFile, error) {
 	return r.passed.add(file), nil
 }
 
-// network opens the backend of the network card with this ID.
-func (r *resources) network(parent Spec, id string, network ChildNetwork) (newNetwork, error) {
-	if network.Device == nil {
-		queues := 1
-		for _, card := range parent.Networks {
-			if card.ID == id {
-				queues = max(queues, card.Queues)
-			}
+// networkCard returns the network card with this ID. The VM refuses an unknown
+// one.
+func networkCard(parent Spec, id string) Network {
+	for _, card := range parent.Networks {
+		if card.ID == id {
+			return card
 		}
-		files, mtu, err := openTap(network.Tap, queues)
+	}
+	return Network{ID: id}
+}
+
+// network opens the tap device of a network card, unless it is open.
+func (r *resources) network(card Network, network ChildNetwork) (newNetwork, error) {
+	if network.Device == nil {
+		files, mtu, err := openTap(network.Tap, max(card.Queues, 1))
 		if err != nil {
 			return newNetwork{}, err
 		}

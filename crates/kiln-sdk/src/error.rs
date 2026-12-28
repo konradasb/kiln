@@ -10,6 +10,7 @@ use kiln_unix_socket::ListenError;
 use kiln_vfio_files::VfioFilesError;
 use thiserror::Error;
 
+use crate::fork_files::VHOST_NET;
 use crate::timed_stream::is_cancellation;
 
 /// Error of a request.
@@ -111,6 +112,9 @@ pub enum Error {
         /// The cause.
         source: io::Error,
     },
+    /// The host does not offer vhost-net to this process.
+    #[error("cannot open {VHOST_NET}: {0}")]
+    Vhost(#[source] io::Error),
     /// The files of a PCI device of the host cannot be opened.
     #[error(transparent)]
     HostDevice(#[from] VfioFilesError),
@@ -183,6 +187,7 @@ impl Error {
             Self::DiskServer { .. } => Some(ErrorCode::DiskNotServed),
             Self::Overlay { .. } => Some(ErrorCode::OverlayNotUsable),
             Self::Tap { code, .. } => Some(*code),
+            Self::Vhost(_) => Some(ErrorCode::VhostNotOffered),
             Self::HostDevice(error) => Some(error.code()),
             Self::HostNotReached { .. } => Some(ErrorCode::HostNotReached),
             Self::AccessDenied => Some(ErrorCode::AccessDenied),

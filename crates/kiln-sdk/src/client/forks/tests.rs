@@ -94,6 +94,7 @@ fn a_fork_creates_the_files_of_its_children() {
         rules: None,
         address: None,
         ports: Vec::new(),
+        vhost: Vec::new(),
     };
     let chosen = OverlayLocation::File(directory.path("chosen"));
     let children = vec![

@@ -193,7 +193,7 @@ func (c *Client) AddNetwork(
 	}
 	var making resources
 	defer making.closeFiles()
-	files, err := making.network(Spec{Networks: []Network{card}}, card.ID, backend)
+	files, err := making.network(card, backend)
 	if err != nil {
 		return nil, fmt.Errorf("kiln: network card %s: %w", card.ID, err)
 	}

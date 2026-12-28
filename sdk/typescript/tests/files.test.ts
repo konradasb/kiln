@@ -350,6 +350,7 @@ describe("forks", () => {
     ]);
     const device = await open(path("tap"), "w+");
     t.after(() => device.close());
+    const file = device.fd;
     const forks = await client.fork(
       "web",
       [
@@ -357,8 +358,8 @@ describe("forks", () => {
           name: "a",
           socket: path("a.s"),
           vsock: path("a.v"),
-          stdout: device.fd,
-          networks: { net0: { device: device.fd, otherQueues: [device.fd], mtu: 1500 } },
+          stdout: file,
+          networks: { net0: { device: file, otherQueues: [file], vhost: [file, file], mtu: 1500 } },
         },
         {
           name: "b",
@@ -384,7 +385,9 @@ describe("forks", () => {
     assert.equal(body.disks.disk1.temporary_overlay, directory);
     assert.equal(a.disks.disk0.overlay, path("web.o.3"));
     assert.equal(a.networks.net0.mtu, 1500);
-    assert.deepEqual(a.networks.net0.other_queues, [{ fd: a.networks.net0.device.fd + 1 }]);
+    const { device: firstQueue, other_queues, vhost } = a.networks.net0;
+    const later = [1, 2, 3].map((offset) => ({ fd: firstQueue.fd + offset }));
+    assert.deepEqual([...other_queues, ...vhost], later);
     assert.deepEqual([b.vsock.socket, b.vsock.cid], [path("b.v"), 9]);
     assert.equal(b.disks.disk0.overlay, path("b.o"));
     // Only one of the two descriptors can be written to.

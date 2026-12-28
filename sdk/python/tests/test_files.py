@@ -400,7 +400,8 @@ class ForkTest(FakeTest):
         client = self.forkable((201, {"vm": self.vm, "children": children}))
         device = os.open(self.path("tap"), os.O_RDWR | os.O_CREAT)
         self.addCleanup(os.close, device)
-        network = kiln.ChildNetwork(device=device, other_queues=[device], mtu=1500)
+        files = [device, device]
+        network = kiln.ChildNetwork(device=device, other_queues=[device], vhost=files, mtu=1500)
         path = self.path
         forks = client.fork(
             "web",
@@ -435,10 +436,11 @@ class ForkTest(FakeTest):
         self.assertEqual(a["disks"]["disk0"]["overlay"], path("web.o.3"))
         network = a["networks"]["net0"]
         self.assertEqual(network["mtu"], 1500)
-        self.assertEqual(network["other_queues"], [{"fd": network["device"]["fd"] + 1}])
+        later = [{"fd": network["device"]["fd"] + offset} for offset in (1, 2, 3)]
+        self.assertEqual([*network["other_queues"], *network["vhost"]], later)
         self.assertEqual((b["vsock"]["socket"], b["vsock"]["cid"]), (path("b.v"), 9))
         self.assertEqual(b["disks"]["disk0"]["overlay"], path("b.o"))
-        self.assertEqual(len(self.requests[1].files), 19)
+        self.assertEqual(len(self.requests[1].files), 21)
 
     def test_a_fork_needs_a_place_for_the_overlay_of_a_passed_one(self) -> None:
         for field in ("overlay", "temporary_overlay"):

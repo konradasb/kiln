@@ -780,6 +780,15 @@ type ChildNetwork struct {
     // card has several [Network.Queues]. Fork does not close them.
     OtherQueues []*os.File
 
+    // Vhost contains open files of /dev/vhost-net, one for each queue of Device, if
+    // the network card has [Network.Vhost]. Without them, Kiln serves the card of a
+    // child itself. Fork opens these files for the device in Tap, and does not close
+    // those of the caller.
+    //
+    // Such a file keeps the memory of the child allocated, so close it after the
+    // fork, and use it for only one VM.
+    Vhost []*os.File
+
     // MTU is the MTU of Device in bytes. It must equal that of the parent.
     MTU int
 

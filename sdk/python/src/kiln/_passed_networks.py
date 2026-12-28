@@ -36,5 +36,6 @@ def pass_networks(
             address=network.address,
             rules=add(network.rules),
             ports=list(network.ports),
+            vhost=[add(connection) for connection in network.vhost],
         )
     return passed, [*files, *added]

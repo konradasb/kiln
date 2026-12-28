@@ -84,5 +84,10 @@ func (f *passedFiles) addNetwork(network ChildNetwork, first int) newNetwork {
 		passed.Position += first
 		sent.OtherQueues = append(sent.OtherQueues, passed)
 	}
+	for _, connection := range network.Vhost {
+		passed := f.add(connection)
+		passed.Position += first
+		sent.Vhost = append(sent.Vhost, passed)
+	}
 	return sent
 }

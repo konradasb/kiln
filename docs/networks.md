@@ -284,7 +284,7 @@ the other end of the tap device:
   packets per second, this takes about 4% of a CPU. Do not pin the VM to a single CPU: the kernel
   thread would then delay the vCPU.
 - **The host** needs `/dev/vhost-net` (`modprobe vhost_net`), and the user that runs Kiln needs
-  access to it.
+  access to it. For a [fork](forks.md), this is the user that runs the command or the SDK.
 - **Only for the backend `tap`.** vhost-net cannot be combined with rate limits for the card, the
   [metadata service](metadata.md) or `memory.max`. Use `tc` on the tap device to limit the traffic.
 - **Kiln takes over** while it must observe the memory of the guest. The connections continue, at
@@ -292,7 +292,8 @@ the other end of the tap device:
   - during a snapshot of a running VM;
   - from the first snapshot on with `memory.track_changes = true`;
   - after a restore that loads memory on demand. A restore with `--load eager` avoids this;
-  - in the child of a fork.
+  - in the child of a fork, if the client that forks the VM cannot open `/dev/vhost-net`. `vhost` is
+    then `false` in the spec of the child.
 - **Metrics** do not include the card. Its tap device has counters: `ip -s link show tap0`.
 
 ## API
@@ -330,3 +331,5 @@ Decision records:
 - [0144](decisions/0144-connection-to-a-running-passt.md): Connection to a running passt
 - [0186](decisions/0186-dhcp-for-automatic-networks.md): DHCP for automatic networks
 - [0216](decisions/0216-polling-by-vhost-net.md): Polling by vhost-net
+- [0234](decisions/0234-vhost-net-in-children-and-for-added-cards.md): vhost-net in children and for
+  added cards

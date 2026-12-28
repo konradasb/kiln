@@ -36,6 +36,7 @@ pub(super) fn open_tap(id: &str, name: &str, queues: u32) -> Result<NewNetwork<O
         rules: None,
         address: None,
         ports: Vec::new(),
+        vhost: Vec::new(),
     })
 }
 
@@ -55,6 +56,7 @@ pub(crate) fn create_network(id: &str, card: &NetworkSpec) -> Result<NewNetwork<
         rules: Some(network.rules.into()),
         address: Some(network.address),
         ports: Vec::new(),
+        vhost: Vec::new(),
     })
 }
 
@@ -92,6 +94,7 @@ pub(crate) fn user_network(
         rules: None,
         address: None,
         ports: ports.to_vec(),
+        vhost: Vec::new(),
     })
 }
 

@@ -253,6 +253,8 @@ fn children_at_once(spec: &VmSpec) -> Result<usize, Failure> {
 fn descriptors_of(card: &NetworkSpec) -> usize {
     let queues = usize::try_from(card.queues).unwrap_or(usize::MAX);
     match card.backend {
+        // Each queue pair has a file of the tap device, and possibly one of vhost-net.
+        NetworkBackend::Tap if card.vhost => queues.saturating_mul(2),
         NetworkBackend::Tap => queues,
         // The netlink socket that owns the packet filter rules.
         NetworkBackend::Automatic => queues.saturating_add(1),

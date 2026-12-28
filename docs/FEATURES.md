@@ -86,7 +86,7 @@ The Kiln column has one of these values:
 | [Egress rules](networks.md) | no | no | works | A guest reaches only certain addresses, ports and the name server, still answers the host, and the rules change while it runs; random frames | Intel |
 | [Domain names in egress rules](networks.md#domain-names) | no | no | works | A guest reaches a site only after it has looked up the permitted name, also after a restore; other queries and private addresses are refused; arbitrary DNS messages | Intel |
 | [Rootless networking (passt)](networks.md#userspace-networking) | no | no | works | A guest of an unprivileged user reaches other hosts and answers on a published port, also after a restart; restores, forks and rules for what the guest may reach; a passt process outside the jail of the VM ([0144](decisions/0144-connection-to-a-running-passt.md)); an arbitrary byte stream in place of passt | Intel, arm64 |
-| [vhost-net](networks.md#vhost-net) | no (#3707) | no | works | Linux exchanges data over two queue pairs before, during and after a snapshot, and after a restore; 50 changes between Kiln and the kernel, each with recorded writes; an invalid descriptor; a fork; a jail | Intel |
+| [vhost-net](networks.md#vhost-net) | no (#3707) | no | works | Linux exchanges data over two queue pairs before, during and after a snapshot, and after a restore; 50 changes between Kiln and the kernel, each with recorded writes; an invalid descriptor; a child that the kernel serves, and one for which it refuses; a jail | Intel |
 | macvtap | no (#1933) | yes | deferred | | |
 | vDPA | no | yes | not planned | | |
 

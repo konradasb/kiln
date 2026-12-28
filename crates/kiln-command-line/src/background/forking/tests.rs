@@ -32,6 +32,7 @@ fn each_queue_of_a_network_card_requires_a_file() {
         (json!({ "backend": "automatic", "queues": 4 }), 4 + 5),
         (json!({ "backend": "automatic", "queues": 64 }), 4 + 65),
         (json!({ "tap": "tap0", "queues": 4 }), 4 + 4),
+        (json!({ "tap": "tap0", "queues": 4, "vhost": true }), 4 + 8),
         (json!({ "backend": "user" }), 4 + 1),
     ] {
         let count = children_at_once(&spec(json!({ "networks": [network] }))).unwrap();
