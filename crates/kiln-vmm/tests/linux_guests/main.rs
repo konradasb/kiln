@@ -51,6 +51,7 @@ mod nested_virtualization;
 mod open_flushes;
 mod overlays;
 mod own_process;
+mod panic_snapshots;
 mod panics;
 mod passed_files;
 mod passed_snapshots;

@@ -1,4 +1,4 @@
-//! Opens files that the caller does not trust, for reading.
+//! Opens files that the caller does not trust, for reading, and creates files next to them.
 //!
 //! A path can be that of a FIFO, whose open would block, and a directory can contain symbolic links
 //! that lead out of it. Snapshots and the files of disks have both problems.
@@ -9,7 +9,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
 use kiln_image::PageCache;
-use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, fcntl_setfl, fstat, open, openat2};
+use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, fcntl_setfl, fstat, open, openat, openat2};
 
 /// The flags of every open. Without `NONBLOCK`, the open of a FIFO would block until it has a
 /// writer.
@@ -42,6 +42,20 @@ pub(crate) fn open_regular_in(
     let flags = FLAGS | lasting;
     let file = openat2(directory, name, flags, Mode::empty(), ResolveFlags::BENEATH)?;
     checked(file, lasting)
+}
+
+/// Opens a regular file in an open directory for reading and writing, and creates it if it does not
+/// exist. Only the current user has access to a new file. `name` is a file name, which must not be
+/// that of a symbolic link.
+///
+/// # Errors
+///
+/// Fails if the file cannot be opened or created, or is not a regular file.
+pub(crate) fn create_regular_in(directory: impl AsFd, name: &Path) -> io::Result<File> {
+    let flags =
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = openat(directory, name, flags, Mode::RUSR | Mode::WUSR)?;
+    checked(file, OFlags::empty())
 }
 
 /// Returns the status flags that a file keeps after the open.

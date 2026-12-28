@@ -5,7 +5,6 @@
 //! from its parent.
 
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::mem;
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -27,7 +26,7 @@ use kiln_vsock::{UnboundSocket, VsockSocket};
 
 use super::connected_console::{console_worker, open_console};
 use super::disk_files::open_disk;
-use super::panic_dump_file::open_panic_dump;
+use super::panic_target::open_panic_target;
 use super::passed_files::PassedFiles;
 use super::pmem_files::open_pmem;
 use super::provisions::Groundwork;
@@ -36,6 +35,7 @@ use super::virtio_devices::open_network;
 use super::workers::first_worker;
 use super::{MachineError, RestoredDisks};
 use crate::console::ConsoleFiles;
+use crate::snapshot::SnapshotTarget;
 
 /// The origin of the disk contents.
 pub(super) enum DiskOrigin {
@@ -52,8 +52,9 @@ pub(super) struct HostFiles {
     pub(super) groundwork: Groundwork,
     /// The console files, if any.
     pub(super) console: Option<ConsoleFiles>,
-    /// The file for the crash dump after a panic of the guest, if there is one.
-    pub(super) panic_dump: Option<File>,
+    /// The files for a crash dump or a snapshot after a panic of the guest, if there are any. No
+    /// child inherits them.
+    pub(super) panic_target: Option<SnapshotTarget>,
     /// The files of the virtio devices.
     pub(super) devices: DeviceFiles,
 }
@@ -245,7 +246,7 @@ impl HostFiles {
         Ok(Self {
             groundwork,
             console: open_console(&spec.serial, terminal, passed)?,
-            panic_dump: open_panic_dump(&spec.lifecycle, passed)?,
+            panic_target: open_panic_target(spec, passed)?,
             devices: DeviceFiles {
                 disks: spec
                     .disks
@@ -291,11 +292,10 @@ impl HostFiles {
         Ok(())
     }
 
-    /// Returns all file descriptors.
+    /// Returns the file descriptors that a child keeps.
     pub(super) fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let console = self.console.iter().flat_map(ConsoleFiles::files);
         console
-            .chain(self.panic_dump.iter().map(File::as_fd))
             .chain(self.devices.files())
             .chain([self.groundwork.as_fd()])
     }

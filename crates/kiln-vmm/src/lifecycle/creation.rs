@@ -9,7 +9,7 @@ use kiln_trace::try_in_span;
 use rustix::rand::{GetRandomFlags, getrandom};
 
 use super::deadline::Deadline;
-use super::panic_dump::PanicReaction;
+use super::panic_reaction::PanicReaction;
 use super::{Phase, Vm};
 use crate::{
     MachineError, MachineState, PausedMachine, PlannedMachine, Provisions, RestingMachine,

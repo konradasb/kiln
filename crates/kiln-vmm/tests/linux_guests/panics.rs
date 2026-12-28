@@ -40,7 +40,7 @@ fn start(output: &Path, on_panic: OnPanic) -> Vm {
 }
 
 /// Waits until the VM reports the panic.
-fn wait_for_panic(vm: &mut Vm) {
+pub(crate) fn wait_for_panic(vm: &mut Vm) {
     let deadline = Instant::now() + DEADLINE;
     while !vm.take_panic() {
         assert!(Instant::now() < deadline, "no panic is reported");
@@ -96,7 +96,7 @@ fn a_vm_can_stop_at_a_panic() {
 }
 
 /// Checks that this file has the complete dump of a kernel after its panic, and empties the file.
-fn take_dump(path: &Path) {
+pub(crate) fn take_dump(path: &Path) {
     let core = CoreFile(fs::read(path).unwrap());
     let (kernel, counters) = core.notes();
     assert!(kernel.is_some());
@@ -113,7 +113,7 @@ fn take_dump(path: &Path) {
 }
 
 /// Waits until the VM is in this state after its dump.
-fn wait_for_state(vm: &mut Vm, state: VmState) {
+pub(crate) fn wait_for_state(vm: &mut Vm, state: VmState) {
     let deadline = Instant::now() + DEADLINE;
     while vm.state() != state {
         assert!(Instant::now() < deadline, "the VM is {:?}", vm.state());

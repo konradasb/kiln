@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::File;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +26,7 @@ use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
 use crate::PausedVcpus;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::{EventSender, MachineEvents};
+use crate::snapshot::SnapshotTarget;
 use crate::vcpus::PAUSE_TIMEOUT;
 
 /// The parts of a machine except the vCPUs. They do not depend on the state of the vCPUs.
@@ -61,8 +61,9 @@ pub(crate) struct Parts {
     pub(super) addresses: BTreeMap<String, Ipv4Addr>,
     /// The console, if there is one.
     pub(super) console: Option<ConnectedConsole>,
-    /// The file for the crash dump after a panic of the guest, if there is one.
-    pub(super) panic_dump: Option<File>,
+    /// The files for a crash dump or a snapshot after a panic of the guest, if there are any. They
+    /// are closed after a complete snapshot.
+    pub(super) panic_target: Option<Arc<SnapshotTarget>>,
     /// The tracking of changed memory pages since a snapshot, if enabled.
     pub(super) changes: Option<MemoryChanges>,
     /// The changed blocks of each disk before a failed snapshot. They are added to the later

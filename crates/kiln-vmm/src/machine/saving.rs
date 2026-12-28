@@ -130,6 +130,10 @@ impl RestingMachine {
         let mut state = self.state()?;
         state.time_to_deadline_ms = time_to_deadline
             .map(|time_left| u64::try_from(time_left.as_millis()).unwrap_or(u64::MAX));
+        if self.parts.is_panic_target(&target) {
+            // The directory may not exist where the snapshot is restored.
+            state.spec.lifecycle.panic_snapshot = None;
+        }
         let (changes, live_copy) = self.collect_changes(live_copy)?;
         let memory = self.memory().clone();
         let mut contents = SavedContents {

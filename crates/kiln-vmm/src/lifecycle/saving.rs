@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kiln_snapshot::SnapshotId;
 use kiln_trace::{Span, enter};
 
-use super::panic_dump::PanicReaction;
+use super::panic_reaction::PanicReaction;
 use super::{Action, ActionError, Phase, StopReason, Vm, VmState};
 use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine};
 use crate::snapshot::{Saved, SnapshotError, SnapshotProgress, SnapshotTarget};
@@ -118,18 +118,8 @@ impl Vm {
         let target = target.into();
         target.check()?;
         target.check_disks(&self.spec.disks)?;
-        if !target.is_dump()
-            && let Some(device) = self.spec.host_devices.first()
-        {
-            let device = device.id.clone().unwrap_or_default();
-            return Err(SnapshotError::StateInHostDevice { device });
-        }
-        let mut others = self.spec.vhost_user.iter();
-        if !target.is_dump()
-            && let Some(device) = others.find(|device| !device.kind.is_stateless())
-        {
-            let device = device.id.clone().unwrap_or_default();
-            return Err(SnapshotError::StateInBackEnd { device });
+        if !target.is_dump() {
+            self.check_state_outside()?;
         }
         if self.has_debugger() {
             return Err(SnapshotError::DebuggerAttached);
@@ -153,6 +143,20 @@ impl Vm {
             return Ok(());
         }
         self.halt_and_save(target, None)
+    }
+
+    /// Checks that no device has state outside this process, which a snapshot cannot contain.
+    pub(super) fn check_state_outside(&self) -> Result<(), SnapshotError> {
+        if let Some(device) = self.spec.host_devices.first() {
+            let device = device.id.clone().unwrap_or_default();
+            return Err(SnapshotError::StateInHostDevice { device });
+        }
+        let mut others = self.spec.vhost_user.iter();
+        if let Some(device) = others.find(|device| !device.kind.is_stateless()) {
+            let device = device.id.clone().unwrap_or_default();
+            return Err(SnapshotError::StateInBackEnd { device });
+        }
+        Ok(())
     }
 
     /// Continues a snapshot after a copy pass over the memory.
@@ -258,7 +262,7 @@ impl Vm {
         if self.is_released() {
             return;
         }
-        if self.is_dumping_after_panic() {
+        if self.is_saving_after_panic() {
             // The panic has already interrupted the snapshot of the client.
             self.snapshot_outcome = None;
             return;
@@ -296,7 +300,7 @@ impl Vm {
         match self.take_phase() {
             Phase::Saving(saving) => {
                 self.phase = Phase::Paused(Box::new(saving.machine.wake()));
-                if self.is_dumping_after_panic() {
+                if self.is_saving_after_panic() {
                     // No client expects a result.
                     self.panic_reaction = PanicReaction::Complete;
                 } else {
@@ -321,7 +325,7 @@ impl Vm {
     pub(super) fn note_progress(&mut self, progress: SnapshotProgress) {
         let unfinished = self.unfinished_snapshot.as_ref();
         let is_unfinished = unfinished.is_some_and(|unfinished| unfinished.id() == progress.id);
-        let is_paused_for = self.halts_for(progress.id) && !self.is_dumping_after_panic();
+        let is_paused_for = self.halts_for(progress.id) && !self.is_saving_after_panic();
         if is_unfinished || is_paused_for {
             self.snapshot_progress = Some(progress);
         }
@@ -329,8 +333,8 @@ impl Vm {
 
     /// Resumes the VM, because the snapshot is complete except for the disks.
     pub(super) fn go_on_during_copy(&mut self, id: SnapshotId) {
-        // A panicked guest is paused until its dump is complete.
-        if !self.halts_for(id) || self.is_dumping_after_panic() {
+        // A panicked guest is paused until its dump or snapshot is complete.
+        if !self.halts_for(id) || self.is_saving_after_panic() {
             return;
         }
         match self.take_phase() {
@@ -385,11 +389,11 @@ impl Vm {
         if let Some(postponed) = postponed {
             let Postponed { event, afterwards } = *postponed;
             match event {
-                MachineEvent::GuestPanicked => self.dump_after_panic(None),
+                MachineEvent::GuestPanicked => self.save_after_panic(None),
                 event => self.take_event(event),
             }
             if let Phase::Saving(saving) = &mut self.phase {
-                // The guest has panicked, and continues after the crash dump.
+                // The guest has panicked, and continues after the crash dump or the snapshot.
                 saving.afterwards = afterwards;
             }
             // The guest has rebooted, unless the VM has stopped.
@@ -439,7 +443,7 @@ impl Vm {
 
     /// Records the result of a snapshot, and resumes the VM if it is still paused.
     pub(super) fn end_snapshot(&mut self, id: SnapshotId, result: Result<Saved, SnapshotError>) {
-        let Some(result) = self.end_panic_dump(id, result) else {
+        let Some(result) = self.end_panic_snapshot(id, result) else {
             return;
         };
         if self.halts_for(id) {

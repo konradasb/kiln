@@ -104,7 +104,7 @@ pub(crate) fn no_console() -> ConsoleFiles {
 }
 
 /// A guest with two vCPUs that counts.
-fn counting_spec() -> VmSpec {
+pub(crate) fn counting_spec() -> VmSpec {
     let mut spec = spec_with_root();
     spec.cpu.count = 2;
     spec.memory.size = ByteSize::from_mib(128);

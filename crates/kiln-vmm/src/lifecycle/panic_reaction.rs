@@ -1,10 +1,10 @@
-//! The reaction to a panic of the guest kernel: a crash dump, a stop of the VM, or both.
+//! The reaction to a panic of the guest kernel: a crash dump or a snapshot, a stop of the VM, or
+//! both.
 //!
-//! The VM is paused from the report of the panic until the dump is complete. A kernel often resets
-//! the machine directly after the report. This reset takes effect after the dump.
+//! The VM is paused from the report of the panic until the dump or the snapshot is complete. A
+//! kernel often resets the machine directly after the report. This reset takes effect afterwards.
 
 use std::mem;
-use std::sync::Arc;
 
 use kiln_debugger::Stop as DebuggerStop;
 use kiln_snapshot::SnapshotId;
@@ -13,7 +13,8 @@ use kiln_trace::Span;
 
 use super::saving::{Afterwards, Owner, Saving};
 use super::{Action, Phase, StopReason, Vm};
-use crate::snapshot::{DumpTarget, Saved, SnapshotError, SnapshotTarget};
+use crate::machine::Parts;
+use crate::snapshot::{Saved, SnapshotError};
 use crate::{MachineError, MachineEvent, MachineEvents};
 
 /// The event with which a guest has stopped its machine after a panic, if any.
@@ -27,10 +28,10 @@ pub(super) enum PanicReaction {
     Complete,
     /// The guest has panicked, and the reaction has not started.
     Due,
-    /// The crash dump is being written.
-    Dumping {
-        /// The ID of the dump.
-        dump: SnapshotId,
+    /// The crash dump or the snapshot is being written.
+    Saving {
+        /// The ID of the dump or the snapshot.
+        snapshot: SnapshotId,
         /// The event with which the guest has stopped its machine after the panic, if any.
         ending: Ending,
     },
@@ -42,8 +43,7 @@ impl Vm {
         self.is_panic_unreported = true;
         self.panic_count = self.panic_count.saturating_add(1);
         self.note_stop(DebuggerStop::Panic);
-        let lifecycle = &self.spec.lifecycle;
-        if lifecycle.on_panic == OnPanic::Continue && lifecycle.panic_dump.is_none() {
+        if self.spec.lifecycle.on_panic == OnPanic::Continue && !self.has_panic_target() {
             return;
         }
         self.panic_reaction = PanicReaction::Due;
@@ -51,7 +51,7 @@ impl Vm {
             self.postpone(MachineEvent::GuestPanicked);
         } else if !self.has_debugger() {
             // With a debugger, the guest must first get its original instructions back.
-            self.dump_after_panic(None);
+            self.save_after_panic(None);
         }
     }
 
@@ -60,16 +60,22 @@ impl Vm {
         matches!(self.panic_reaction, PanicReaction::Due)
     }
 
-    /// Returns whether the VM is paused for the crash dump of a panic.
-    pub(super) fn is_dumping_after_panic(&self) -> bool {
-        matches!(self.panic_reaction, PanicReaction::Dumping { .. })
+    /// Returns whether a panic is saved in a crash dump or a snapshot.
+    fn has_panic_target(&self) -> bool {
+        self.parts().is_some_and(Parts::has_panic_target)
     }
 
-    /// Starts the crash dump if the spec has a file for it, or else completes the reaction.
-    /// `ending` is the event with which the guest has stopped its machine after the panic, if any.
-    pub(super) fn dump_after_panic(&mut self, mut ending: Ending) {
+    /// Returns whether the VM is paused for the crash dump or the snapshot of a panic.
+    pub(super) fn is_saving_after_panic(&self) -> bool {
+        matches!(self.panic_reaction, PanicReaction::Saving { .. })
+    }
+
+    /// Starts the crash dump or the snapshot if there are files for it, or else completes the
+    /// reaction. `ending` is the event with which the guest has stopped its machine after the
+    /// panic, if any.
+    pub(super) fn save_after_panic(&mut self, mut ending: Ending) {
         self.panic_reaction = PanicReaction::Complete;
-        if self.spec.lifecycle.panic_dump.is_none() {
+        if !self.has_panic_target() {
             self.end_panic_reaction(ending, Afterwards::StayPaused);
             return;
         }
@@ -79,7 +85,7 @@ impl Vm {
             Phase::Running(_) => Afterwards::Run,
             _ => Afterwards::StayPaused,
         };
-        // On failure the VM has stopped, which the start of the dump detects.
+        // On failure the VM has stopped, which the start of the snapshot detects.
         let _ = self.perform(Action::Pause);
         while let Some(event) = self.events().and_then(MachineEvents::take) {
             match event {
@@ -91,8 +97,8 @@ impl Vm {
                 event => self.take_event(event),
             }
         }
-        match self.begin_panic_dump(afterwards) {
-            Ok(dump) => self.panic_reaction = PanicReaction::Dumping { dump, ending },
+        match self.begin_panic_snapshot(afterwards) {
+            Ok(snapshot) => self.panic_reaction = PanicReaction::Saving { snapshot, ending },
             Err(error) => {
                 warn_of_failure(&error);
                 self.end_panic_reaction(ending, afterwards);
@@ -100,16 +106,24 @@ impl Vm {
         }
     }
 
-    /// Starts to write the crash dump of the paused VM, and returns its ID.
-    fn begin_panic_dump(&mut self, afterwards: Afterwards) -> Result<SnapshotId, SnapshotError> {
-        let file = match self.parts() {
-            Some(parts) => parts.empty_panic_dump()?,
+    /// Starts to write the crash dump or the snapshot of the paused VM, and returns its ID.
+    fn begin_panic_snapshot(
+        &mut self,
+        afterwards: Afterwards,
+    ) -> Result<SnapshotId, SnapshotError> {
+        let target = match self.parts() {
+            Some(parts) => parts.empty_panic_target()?,
             None => {
                 return Err(SnapshotError::NothingToSave {
                     state: self.state(),
                 });
             }
         };
+        if !target.is_dump() {
+            // The VM may have other devices than at its creation.
+            self.check_state_outside()?;
+            target.check_temporary_disks(&self.spec.disks)?;
+        }
         let machine = match self.take_phase() {
             Phase::Paused(machine) => machine,
             phase => {
@@ -126,17 +140,16 @@ impl Vm {
                 return Err(error.into());
             }
         };
-        let target = SnapshotTarget::Dump(DumpTarget::File(file));
-        match machine.save(Arc::new(target), None, None) {
+        match machine.save(target, None, None) {
             Ok(machine) => {
-                let dump = machine.snapshot();
+                let snapshot = machine.snapshot();
                 self.phase = Phase::Saving(Box::new(Saving {
                     machine,
                     afterwards,
                     owner: Owner::Here,
                     capture: Span::none(),
                 }));
-                Ok(dump)
+                Ok(snapshot)
             }
             Err((machine, error)) => {
                 self.phase = Phase::Paused(machine);
@@ -145,22 +158,27 @@ impl Vm {
         }
     }
 
-    /// Completes the reaction to a panic if this snapshot is its crash dump. Otherwise returns the
-    /// result of the snapshot.
-    pub(super) fn end_panic_dump(
+    /// Completes the reaction to a panic if this is its crash dump or its snapshot. Otherwise
+    /// returns the result.
+    pub(super) fn end_panic_snapshot(
         &mut self,
         id: SnapshotId,
         result: Result<Saved, SnapshotError>,
     ) -> Option<Result<Saved, SnapshotError>> {
         let ending = match mem::take(&mut self.panic_reaction) {
-            PanicReaction::Dumping { dump, ending } if dump == id => ending,
+            PanicReaction::Saving { snapshot, ending } if snapshot == id => ending,
             reaction => {
                 self.panic_reaction = reaction;
                 return Some(result);
             }
         };
-        if let Err(error) = result {
-            warn_of_failure(&error);
+        match result {
+            Ok(_) => {
+                if let Some(parts) = self.parts_mut() {
+                    parts.close_panic_snapshot();
+                }
+            }
+            Err(error) => warn_of_failure(&error),
         }
         let afterwards = match self.take_phase() {
             Phase::Saving(saving) => {
@@ -199,7 +217,7 @@ impl Vm {
     }
 }
 
-/// Logs the reason why there is no crash dump.
+/// Logs the reason why there is no crash dump or snapshot.
 fn warn_of_failure(error: &SnapshotError) {
-    log::warn!("cannot write the crash dump of the panicked guest: {error}");
+    log::warn!("cannot save the panicked guest: {error}");
 }

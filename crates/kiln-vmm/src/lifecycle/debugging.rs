@@ -19,7 +19,7 @@ use kiln_spec::OnPanic;
 use rustix::event::PollFlags;
 use thiserror::Error;
 
-use super::panic_dump::Ending;
+use super::panic_reaction::Ending;
 use super::saving::Afterwards;
 use super::{Action, ActionError, Phase, StopReason, Vm, VmState};
 use crate::MachineError;
@@ -292,7 +292,7 @@ impl Vm {
                 }
             }
             Phase::Saving(_) => {
-                // The guest has panicked just before. The session ends after the crash dump.
+                // The guest has panicked just before. The session ends when it has been saved.
                 debugger.connection.close();
                 self.debugger = Some(debugger);
                 return;

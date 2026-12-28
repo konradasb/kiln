@@ -240,6 +240,14 @@ pub enum MachineError {
         /// The cause.
         source: io::Error,
     },
+    /// The files for the snapshot after a panic cannot be opened.
+    #[error("cannot use {} for the snapshot after a panic: {source}", path.display())]
+    OpenPanicSnapshot {
+        /// The path of the directory.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// The result of a migration is unknown, so the machine must not be used until the VM resumes.
     #[error("the VM may run on the destination of its migration")]
     OwnerUnknown,

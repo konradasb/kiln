@@ -80,6 +80,39 @@ fn a_panic_of_a_background_vm_leaves_a_crash_dump() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_panic_of_a_background_vm_leaves_a_snapshot() {
+    let user = User::new();
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let (snapshot, dump) = (path("web.panic"), path("web.core"));
+    let flag = format!("--set=lifecycle.panic_snapshot={snapshot}");
+    run(&user, &[&flag, "--set=lifecycle.on_panic=stop"]);
+    user.wait_for_state("web", "stopped");
+    let expected = ["created", "started", "panicked", "paused", "stopped"];
+    assert_eq!(events(&user), expected);
+    let state = fs::read(format!("{snapshot}/state")).unwrap();
+    for file in fs::read_dir(&snapshot).unwrap() {
+        let mode = file.unwrap().metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // The guest is examined at the panic.
+    user.kiln(&["snapshot", "restore", "--paused", "--name=copy", &snapshot]);
+    assert_eq!(user.inspect("copy")["panicked"], true);
+    user.kiln(&["dump", "copy", &dump]);
+    assert!(fs::read(&dump).unwrap().starts_with(ELF));
+    user.kiln(&["rm", "--force", "copy"]);
+
+    // The new process of the VM keeps the snapshot.
+    user.kiln(&["start", "web"]);
+    wait("the VM panics again", || {
+        user.inspect("web")["stop"]["reason"] == "crashed"
+    });
+    assert_eq!(fs::read(format!("{snapshot}/state")).unwrap(), state);
+    user.kiln(&["rm", "web"]);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_running_vm_can_be_dumped() {
     let user = User::new();
     user.run_script(&["create"], "web", COUNT);

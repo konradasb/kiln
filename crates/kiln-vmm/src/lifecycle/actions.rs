@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use kiln_spec::OnStop;
 use kiln_trace::{enter, try_in_span};
 
-use super::panic_dump::PanicReaction;
+use super::panic_reaction::PanicReaction;
 use super::{Action, ActionError, Phase, Stop, StopReason, Vm, VmState};
 use crate::vcpus::PAUSE_TIMEOUT;
 use crate::{MachineError, PausedMachine};

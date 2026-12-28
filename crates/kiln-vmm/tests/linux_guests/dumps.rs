@@ -97,7 +97,7 @@ fn outcome(vm: &mut Vm) -> Result<SavedDump, SnapshotError> {
 }
 
 /// Writes a dump to a new file.
-fn dump(vm: &mut Vm, path: &Path) -> (CoreFile, SavedDump) {
+pub(crate) fn dump(vm: &mut Vm, path: &Path) -> (CoreFile, SavedDump) {
     let started = Instant::now();
     vm.save(DumpTarget::File(File::create(path).unwrap()))
         .unwrap();

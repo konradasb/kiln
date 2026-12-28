@@ -74,6 +74,7 @@ impl MachineError {
             Self::Vsock(_) | Self::VsockDescriptor { .. } => ErrorCode::VsockSocketNotMade,
             Self::OpenConsole { .. } => ErrorCode::ConsoleNotOpened,
             Self::OpenPanicDump { .. } => ErrorCode::PanicDumpNotOpened,
+            Self::OpenPanicSnapshot { .. } => ErrorCode::PanicSnapshotNotOpened,
             Self::OwnerUnknown => ErrorCode::MigrationOutcomeUnknown,
             Self::Memory(_)
             | Self::Identity(IdentityError::Memory(_))

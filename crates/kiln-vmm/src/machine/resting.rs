@@ -190,7 +190,7 @@ impl RestingMachine {
         let is_forked = start.is_none();
         let mut loader = Loader::start_idle(boot_files, memory.clone(), sender.clone(), start)?;
         let kvm = Arc::clone(&files.groundwork.kvm);
-        let panic_dump = files.panic_dump.take();
+        let panic_target = files.panic_target.take().map(Arc::new);
         let mut empty = files.groundwork.take_vm()?;
         empty.add_memory(&memory)?;
         empty.vm.add_attached_files(&memory)?;
@@ -238,7 +238,7 @@ impl RestingMachine {
                 host_rules: assembly.host_rules,
                 addresses: assembly.addresses,
                 console: assembly.console,
-                panic_dump,
+                panic_target,
                 changes,
                 earlier_disk_changes: Vec::new(),
                 pager,

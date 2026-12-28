@@ -98,7 +98,8 @@ impl Vm {
     }
 
     /// Defers the reaction to an event with which the guest stops its machine, if a snapshot, the
-    /// debugger or a crash dump precedes it. Returns the event if nothing does.
+    /// debugger, or the crash dump or snapshot of a panic precedes it. Returns the event if nothing
+    /// does.
     fn defer_ending(&mut self, event: MachineEvent) -> Option<MachineEvent> {
         let is_ending = matches!(
             event,
@@ -113,8 +114,8 @@ impl Vm {
             // The debugger first receives the panic.
             self.note_ending(event);
         } else if self.has_due_panic() {
-            // The dump must contain the memory before the reset.
-            self.dump_after_panic(Some(Box::new(event)));
+            // The dump or snapshot must contain the memory before the reset.
+            self.save_after_panic(Some(Box::new(event)));
         } else {
             return Some(event);
         }
@@ -131,7 +132,7 @@ impl Vm {
             | MachineEvent::SnapshotEnded { .. }
             | MachineEvent::VmSent(_)
             | MachineEvent::VmHandedOver { .. }
-                if !self.is_dumping_after_panic() =>
+                if !self.is_saving_after_panic() =>
             {
                 self.snapshot_trace
             }

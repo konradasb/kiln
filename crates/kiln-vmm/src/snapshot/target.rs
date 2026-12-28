@@ -148,6 +148,20 @@ impl SnapshotTarget {
         }
     }
 
+    /// Removes the content of all files. The target must not be a stream or a migration.
+    pub(crate) fn clear(&self) -> Result<(), SnapshotError> {
+        match self {
+            Self::Files(files) => files.clear(),
+            Self::Dump(DumpTarget::File(file)) => {
+                file.set_len(0).map_err(|source| SnapshotError::NotWritten {
+                    file: SnapshotFile::Dump,
+                    source,
+                })
+            }
+            Self::Stream(_) | Self::Migration(_) | Self::Dump(DumpTarget::Stream { .. }) => Ok(()),
+        }
+    }
+
     /// Checks that the snapshot contains all required disks of the VM, and only valid ones.
     pub(crate) fn check_disks(&self, disks: &[DiskSpec]) -> Result<(), SnapshotError> {
         if self.is_dump() {
@@ -164,9 +178,20 @@ impl SnapshotTarget {
                 Some(_) => {}
             }
         }
+        self.check_temporary_disks(disks)
+    }
+
+    /// Checks that the snapshot contains all disks with a temporary overlay, whose content would
+    /// otherwise be lost.
+    pub(crate) fn check_temporary_disks(&self, disks: &[DiskSpec]) -> Result<(), SnapshotError> {
+        if self.is_dump() {
+            return Ok(());
+        }
         let mut temporary = disks.iter().filter(|disk| disk.temporary_overlay.is_some());
         match temporary.find(|disk| !self.has_disk(disk)) {
-            Some(disk) => Err(SnapshotError::NoFileForDisk { disk: id_of(disk) }),
+            Some(disk) => Err(SnapshotError::NoFileForDisk {
+                disk: disk.id.clone().unwrap_or_default(),
+            }),
             None => Ok(()),
         }
     }

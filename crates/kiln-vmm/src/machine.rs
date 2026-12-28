@@ -27,7 +27,7 @@ mod memory_changes;
 mod memory_devices;
 mod memory_layout;
 mod pager;
-mod panic_dump_file;
+mod panic_target;
 mod parts;
 mod passed_files;
 mod planned;

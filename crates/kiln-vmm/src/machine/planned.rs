@@ -202,7 +202,7 @@ impl PlannedMachine {
         empty.vm.add_attached_files(&memory)?;
         files.devices.disks.iter().for_each(warn_about_format);
         let kvm = Arc::clone(&files.groundwork.kvm);
-        let panic_dump = files.panic_dump.take();
+        let panic_target = files.panic_target.take().map(Arc::new);
         let host = files.groundwork.take_host_processor()?;
         let vcpu_thread = files.groundwork.vcpu_thread.take();
         let board = Board::new(empty, memory, &sender, &new)?;
@@ -246,7 +246,7 @@ impl PlannedMachine {
             host_rules: assembly.host_rules,
             addresses: assembly.addresses,
             console: assembly.console,
-            panic_dump,
+            panic_target,
             changes: None,
             earlier_disk_changes: Vec::new(),
             pager: None,

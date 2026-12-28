@@ -9,7 +9,7 @@ use std::mem;
 use kiln_debugger::{Request, Stop, Trap};
 
 use crate::events::{MachineEvent, MachineEvents};
-use crate::lifecycle::panic_dump::Ending;
+use crate::lifecycle::panic_reaction::Ending;
 use crate::lifecycle::{Action, Phase, Vm};
 use crate::machine::DebuggedGuest;
 
@@ -108,7 +108,7 @@ impl Vm {
         let request = debugger.session.stopped(&mut guest, stop, &pending.traps);
         if self.has_due_panic() {
             // The memory contains no breakpoints now.
-            self.dump_after_panic(pending.ending);
+            self.save_after_panic(pending.ending);
         }
         request
     }

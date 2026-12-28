@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{DiskContents, SnapshotId};
-use kiln_spec::{OnReboot, OnStop};
+use kiln_spec::{OnReboot, OnStop, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{Action, ActionError, StopReason, Vm, VmState};
 use serde_json::json;
@@ -30,9 +30,9 @@ const MAX_FILL_MIB: u32 = FILL_MIB << 3;
 const MAX_ATTEMPTS: u32 = 20;
 
 /// A VM with much data on its second disk.
-struct Filled {
-    vm: Vm,
-    socket: PathBuf,
+pub(crate) struct Filled {
+    pub(crate) vm: Vm,
+    pub(crate) socket: PathBuf,
     /// The directory of the overlay and the socket. It is dropped after the VM.
     _directory: Directory,
     _base: ScratchFile,
@@ -40,6 +40,11 @@ struct Filled {
 
 impl Filled {
     fn new(name: &str) -> Self {
+        Self::with(name, |_| {})
+    }
+
+    /// Returns such a VM, whose spec is changed by this function.
+    pub(crate) fn with(name: &str, change_spec: impl FnOnce(&mut VmSpec)) -> Self {
         let base = ScratchFile::new(&format!("{name}-base"));
         let file = File::create(base.path()).unwrap();
         file.set_len(u64::from(MAX_FILL_MIB + 1) << 20).unwrap();
@@ -48,6 +53,7 @@ impl Filled {
         let mut spec = temporary(base.path(), &directory.0, &socket);
         spec.lifecycle.on_stop = Some(OnStop::Stay);
         spec.lifecycle.on_reboot = OnReboot::Restart;
+        change_spec(&mut spec);
         let vm = start(spec);
         change(&socket, "before_");
         let filled = Self {
@@ -61,7 +67,7 @@ impl Filled {
     }
 
     /// Starts a snapshot, and returns when the guest has resumed. The disk is not copied yet.
-    fn begin(&mut self, name: &str, parent: Option<SnapshotId>) -> Directory {
+    pub(crate) fn begin(&mut self, name: &str, parent: Option<SnapshotId>) -> Directory {
         let directory = Directory::on_storage(name);
         // A paused VM can be resumed only after the snapshot contains its memory.
         self.vm.act(Action::Pause).unwrap();

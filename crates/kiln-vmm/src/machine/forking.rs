@@ -121,8 +121,9 @@ impl RestingMachine {
             let mut state = state.clone();
             state.spec.name = Some(child.name);
             state.spec.lifecycle.on_stop = child.on_stop;
-            // Two VMs cannot write to the same file.
+            // Two VMs cannot write to the same files.
             state.spec.lifecycle.panic_dump = None;
+            state.spec.lifecycle.panic_snapshot = None;
             if child.metadata.is_some() {
                 state.spec.metadata = child.metadata;
             }
@@ -312,7 +313,7 @@ impl RestingMachine {
         Ok(HostFiles {
             groundwork: Groundwork::for_child(Arc::clone(&self.parts.kvm)),
             console,
-            panic_dump: None,
+            panic_target: None,
             devices: DeviceFiles {
                 disks: disks.collect::<Result<_, MachineError>>()?,
                 rings: Arc::new(rings.map_err(MachineError::exhausted("to connect a child"))?),
