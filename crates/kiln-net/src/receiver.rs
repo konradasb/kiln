@@ -121,6 +121,17 @@ struct WaitingFrame {
     full_chains: usize,
 }
 
+/// What a pass does after it has handled the waiting frame.
+#[derive(Clone, Copy, Debug)]
+enum NextStep {
+    /// The waiting frame was delivered, and the next frame may already wait.
+    ContinuePass,
+    /// The receiver needs further chains from the driver.
+    AwaitChains,
+    /// No frame waits, so the link can supply one.
+    ReceiveFrame,
+}
+
 impl Receiver {
     /// Returns a receiver for this queue.
     pub(crate) fn new(
@@ -184,20 +195,14 @@ impl Receiver {
                 self.waiting = self.take_answer(metadata);
             }
             self.prepare_chains()?;
-            let lacks_room = self.waiting.is_some_and(|frame| self.room < frame.size);
-            if lacks_room && self.has_enough_chains() {
-                // The driver cannot supply enough room for this frame, even with the whole queue.
-                self.waiting = None;
-                self.counters.received.lost.increment();
-            } else if lacks_room || self.chains.is_empty() {
-                self.active.publish()?;
-                let has_more = self.active.queue.resume_notifications()?;
-                return Ok(Progress::with(has_more));
-            }
-            if let Some(frame) = self.waiting.take() {
-                self.write_rest(frame)?;
-                self.deliver(frame.size)?;
-                continue;
+            match self.deliver_waiting()? {
+                NextStep::ContinuePass => continue,
+                NextStep::AwaitChains => {
+                    self.active.publish()?;
+                    let has_more = self.active.queue.resume_notifications()?;
+                    return Ok(Progress::with(has_more));
+                }
+                NextStep::ReceiveFrame => {}
             }
             // Further frames stay with the host. A tap device drops frames once its own queue is
             // full.
@@ -205,23 +210,18 @@ impl Receiver {
                 self.active.publish()?;
                 return Ok(Progress::Paused(time));
             }
-            let offer = self.offer(link);
-            let buffers = if awaits_response {
-                &mut self.no_buffers
-            } else {
-                &mut self.buffers
-            };
-            match link.receive(buffers, offer.buffers, &mut self.overflow) {
+            let offer = (!awaits_response).then(|| self.offer(link));
+            match self.receive(link, offer) {
                 Ok(size) => {
                     if turn == 0 {
                         polling.record_requests(now);
                     }
                     limits.spend(size_on_network(size));
-                    if awaits_response {
+                    if let Some(offer) = offer {
+                        self.place(size, offer)?;
+                    } else {
                         self.inspect(size, now);
                         awaits_response = reception.as_ref().is_some_and(expects);
-                    } else {
-                        self.place(size, offer)?;
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -236,6 +236,34 @@ impl Receiver {
         }
         self.active.publish()?;
         Ok(Progress::More)
+    }
+
+    /// Delivers the waiting frame, if there is one and the prepared chains have room for it. The
+    /// frame is dropped if the driver cannot supply enough room.
+    fn deliver_waiting(&mut self) -> Result<NextStep, QueueError> {
+        let lacks_room = self.waiting.is_some_and(|frame| self.room < frame.size);
+        if lacks_room && self.has_enough_chains() {
+            // Even the whole queue has too little room for this frame.
+            self.waiting = None;
+            self.counters.received.lost.increment();
+        } else if lacks_room || self.chains.is_empty() {
+            return Ok(NextStep::AwaitChains);
+        }
+        let Some(frame) = self.waiting.take() else {
+            return Ok(NextStep::ReceiveFrame);
+        };
+        self.write_rest(frame)?;
+        self.deliver(frame.size)?;
+        Ok(NextStep::ContinuePass)
+    }
+
+    /// Reads a frame from the link into the offered chains, or entirely into the overflow buffer if
+    /// no chains are offered. Returns the size of the frame.
+    fn receive(&mut self, link: &mut LinkAccess<'_>, offer: Option<Offer>) -> io::Result<ByteSize> {
+        match offer {
+            Some(offer) => link.receive(&mut self.buffers, offer.buffers, &mut self.overflow),
+            None => link.receive(&mut self.no_buffers, 0, &mut self.overflow),
+        }
     }
 
     /// Passes a frame to the egress filter that is entirely in the overflow buffer, and has the
