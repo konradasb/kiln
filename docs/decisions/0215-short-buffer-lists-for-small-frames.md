@@ -39,7 +39,11 @@ The two series ran on different instances of the same type:
 | Kiln 1.0.0 | 41.11 (40.99 to 41.23) | 42.29 (41.90 to 42.44) |
 | With this change | 41.82 (41.49 to 42.00) | 41.67 (41.33 to 41.94) |
 
-The intervals of the second series overlap, so neither VMM is faster. On the Pentium J5040, the
+The intervals of the second series overlap, so neither VMM is faster on Intel. On AWS AMD, Kiln is
+now ahead: 72.80 Gbit/s (72.38 to 73.14) against 71.59 (71.20 to 72.10). Kiln 1.0.0 sent 69.4 Gbit/s
+there, and Firecracker 71.9.
+
+On the Pentium J5040, the
 thread used 120.0 instead of 130.6 million cycles in user space for each GB, and 2,097 instead of
 2,128 million in the kernel (medians of 10 runs). The throughput was 13.44 instead of 13.25 Gbit/s,
 with overlapping ranges.
