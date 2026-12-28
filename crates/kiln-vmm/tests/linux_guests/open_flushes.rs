@@ -146,6 +146,8 @@ fn a_fork_does_not_wait_for_a_flush() {
         };
         (
             name,
+            // A confined thread cannot open files.
+            no_console(),
             vsock,
             overlay(name),
             overlay(&format!("parent-{name}")),
@@ -154,11 +156,11 @@ fn a_fork_does_not_wait_for_a_flush() {
     let (processes, vm) = thread::spawn(move || {
         confine(&vm);
         let mut processes = Vec::new();
-        for (name, vsock, of_child, of_parent) in forks {
+        for (name, console, vsock, of_child, of_parent) in forks {
             let child = Child {
                 vsock: Some(vsock),
                 overlays: vec![of_child],
-                ..child(name, no_console(), end_reader.try_clone().unwrap().into())
+                ..child(name, console, end_reader.try_clone().unwrap().into())
             };
             // A device that does not come to rest would fail the fork.
             let forked = fork(&mut vm, vec![child], vec![of_parent]).unwrap();
