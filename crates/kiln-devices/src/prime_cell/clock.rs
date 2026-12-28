@@ -92,6 +92,14 @@ mod tests {
     }
 
     #[test]
+    fn the_other_registers_are_zero() {
+        // The alarm, the interrupts, and offsets without a register.
+        for offset in [0x04, 0x08, 0x10, 0x18, 0x02, 0x400, 0x1000, u64::MAX] {
+            assert_eq!(register(offset), 0, "{offset:#x}");
+        }
+    }
+
+    #[test]
     fn an_access_can_have_any_width() {
         let clock = PrimeCellClock::default();
         let mut wide = [0xff; 8];

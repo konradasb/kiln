@@ -295,4 +295,18 @@ mod tests {
         }
         assert_eq!(register(&button, 0xfe0), 0x61);
     }
+
+    #[test]
+    fn offsets_without_a_register_have_no_effect() {
+        let (button, interrupts) = button();
+        button.write(ENABLE, &[BUTTON]);
+        let state = button.state();
+        for offset in [0x401, 0x41d, 0x420, 0xfe0, SIZE, u64::MAX] {
+            button.write(offset, &[0xff; 4]);
+            assert_eq!(button.state(), state, "{offset:#x}");
+        }
+        assert_eq!(register(&button, 0x420), 0);
+        assert_eq!(register(&button, u64::MAX), 0);
+        assert_eq!(interrupts.load(Ordering::Relaxed), 0);
+    }
 }
