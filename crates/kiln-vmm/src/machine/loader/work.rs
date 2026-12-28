@@ -13,6 +13,7 @@ use kiln_trace::{TraceContext, enter, in_span, try_in_span};
 
 use super::boot_files::{Allocation, BootFiles, withhold};
 use super::huge_page_repair::HugePageRepair;
+use super::placement::Placement;
 use super::start::{Start, release_program_memory};
 use super::{Confined, KernelCheck, Request};
 use crate::MachineEvent;
@@ -35,6 +36,8 @@ pub(super) struct Work {
     pub(super) files: Option<Arc<BootFiles>>,
     /// The guest memory.
     pub(super) memory: GuestMemory,
+    /// The CPU on which this thread wakes up.
+    pub(super) placement: Arc<Placement>,
     /// The channel for the entry state.
     pub(super) entry: Sender<Result<EntryState, MachineError>>,
     /// The receiver of errors after the guest can run.
@@ -153,6 +156,7 @@ impl Work {
                 Ok((trace, request)) => (trace, Ok(request)),
                 Err(error) => (None, Err(error)),
             };
+            self.placement.release();
             let _entered = enter(trace);
             if request.is_err() {
                 let now = Instant::now();

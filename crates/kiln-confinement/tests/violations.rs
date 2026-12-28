@@ -105,6 +105,14 @@ fn the_action_of_another_process() {
             // SAFETY: the kernel refuses the null pointer.
             unsafe { libc::syscall(libc::SYS_sched_setattr, 1, 0, 0) };
         },
+        "leave a CPU" => || {
+            // SAFETY: the kernel refuses the null pointer.
+            unsafe { libc::syscall(libc::SYS_sched_setaffinity, 0, 0, 0) };
+        },
+        "move another thread" => || {
+            // SAFETY: the kernel refuses the null pointer.
+            unsafe { libc::syscall(libc::SYS_sched_setaffinity, 1, 0, 0) };
+        },
         "use a socket of this host" | "use a permitted socket" => {
             || drop(UnixStream::connect("/nowhere"))
         }
@@ -184,6 +192,7 @@ fn anything_else_ends_the_process() {
         "use the network",
         "send a signal",
         "change the scheduling",
+        "move another thread",
     ];
     for (kind, _) in KINDS {
         for action in violations {
@@ -206,6 +215,20 @@ fn anything_else_ends_the_process() {
                 Some(libc::SIGSYS),
                 "{kind}: {action}: {status}"
             );
+        }
+    }
+}
+
+/// The threads of a forked VM inherit the filter of the control thread, so this filter allows what
+/// the loader needs.
+#[test]
+fn only_a_loader_changes_its_own_cpus() {
+    for (kind, _) in KINDS {
+        let status = try_in_thread(kind, "leave a CPU");
+        if ["loader", "forking"].contains(&kind) {
+            assert!(status.success(), "{status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
         }
     }
 }

@@ -22,6 +22,7 @@
 
 mod boot_files;
 mod huge_page_repair;
+mod placement;
 mod start;
 mod work;
 
@@ -48,6 +49,7 @@ use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
 use crate::prepared_threads::start_thread;
 use crate::snapshot::{MemoryPass, SnapshotJob};
+use placement::Placement;
 use work::{Work, confine};
 
 /// The thread that checks the kernel before the first load.
@@ -75,6 +77,8 @@ pub(super) struct Loader {
     files: Option<Arc<BootFiles>>,
     /// The pages to read ahead for a restored guest, until the next request.
     read_ahead: Option<Arc<ReadAhead>>,
+    /// The CPU on which the thread wakes up.
+    placement: Arc<Placement>,
     /// Whether the thread may be repairing huge pages after a fork.
     is_repairing: bool,
     /// The channel for the result of the confinement, until it has succeeded.
@@ -197,7 +201,9 @@ impl Loader {
         let (confined_sender, is_confined) = channel();
         let (go_on, gate) = channel();
         let is_awaited = memory.has_reserved_pages();
+        let placement = Arc::new(Placement::default());
         let work = Work {
+            placement: Arc::clone(&placement),
             files: files.clone(),
             memory,
             entry: entry_sender,
@@ -205,6 +211,7 @@ impl Loader {
         };
         let trace = kiln_trace::current();
         let work = move || {
+            work.placement.of_this_thread();
             {
                 let _entered = enter(trace);
                 begin(&work, &gate, confined_sender);
@@ -220,6 +227,7 @@ impl Loader {
             entry,
             files,
             read_ahead: None,
+            placement,
             is_repairing: false,
             is_confined: Some(is_confined),
             _end: ThreadEnd(is_awaited.then_some(thread)),
@@ -268,6 +276,12 @@ impl Loader {
         // After a failure, the receiver stays, so later calls fail too.
         self.is_confined = None;
         Ok(())
+    }
+
+    /// Lets the thread wake up for the next request on the CPU of the calling thread, which should
+    /// go to sleep soon after that request. The calling thread must not be confined.
+    pub(super) fn wake_up_here(&self) {
+        self.placement.keep_here();
     }
 
     /// Returns the boot files, unless they do not exist on this host.

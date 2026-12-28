@@ -143,7 +143,12 @@ sequenceDiagram
   0071](../../docs/decisions/0071-a-server-makes-ready-what-every-vm-needs.md), [decision
   0207](../../docs/decisions/0207-less-work-before-the-create-response.md)). For a migration, it
   also adds the RAM before the guest is paused ([decision
-  0179](../../docs/decisions/0179-vm-creation-before-the-migration-pause.md)).
+  0179](../../docs/decisions/0179-vm-creation-before-the-migration-pause.md)). The API socket is
+  open during this work ([decision
+  0217](../../docs/decisions/0217-api-socket-before-the-preparation.md)).
+- **The loader and the first vCPU of a restored guest use different CPUs.** Otherwise, the guest
+  waits for the thread that reads its working set ([decision
+  0218](../../docs/decisions/0218-loader-placement-after-a-restore.md)).
 - **Creation reports all errors.** A missing file or an invalid value makes the creation fail, not
   the later start ([decision
   0095](../../docs/decisions/0095-work-deferred-until-after-the-create-response.md)).

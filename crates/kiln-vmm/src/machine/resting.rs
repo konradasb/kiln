@@ -191,6 +191,7 @@ impl RestingMachine {
         // it sends them.
         let read_ahead = pager.is_none().then(|| early_use.read_ahead(&memory));
         let read_ahead = read_ahead.flatten().map(Arc::new);
+        let is_forked = start.is_none();
         let mut loader = Loader::start_idle(boot_files, memory.clone(), sender.clone(), start)?;
         let kvm = Arc::clone(&files.groundwork.kvm);
         let panic_dump = files.panic_dump.take();
@@ -223,6 +224,10 @@ impl RestingMachine {
         let vcpus = vcpus.wait()?;
         assembly.board.restore_interrupts(&board_state)?;
         loader.wait_until_confined()?;
+        // The control thread of a forked VM is confined already.
+        if read_ahead.is_some() && !is_forked {
+            loader.wake_up_here();
+        }
         Ok(Self {
             vcpus,
             devices,

@@ -426,6 +426,8 @@ fn of(kind: ThreadKind) -> Rules {
         // For restoring the mode of a pipe after writing a snapshot to it.
         let mode = one_of(Argument::Second, &[libc::F_GETFL.cast_unsigned()]);
         allow_also(&mut rules, Rules::from([(libc::SYS_fcntl, mode)]));
+        // For returning to its usual CPUs. Zero is the calling thread.
+        rules.insert(libc::SYS_sched_setaffinity, one_of(Argument::First, &[0]));
     }
     // A crash report contains the name of the thread.
     let name = [libc::PR_GET_NAME.cast_unsigned()];

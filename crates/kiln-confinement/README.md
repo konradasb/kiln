@@ -20,10 +20,10 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 32 |
 | `Pager` | loads the memory of a restored guest | 30 |
 | `Worker` | processes the queues of devices | 42 |
-| `Loader` | loads boot images, writes snapshots | 45 |
+| `Loader` | loads boot images, writes snapshots | 46 |
 | `Control` | handles events, serves the API | 45 |
 | `HotplugControl` | the same, for a VM with hotplug | 63 |
-| `ForkingControl` | the same, for a VM that can fork | 83 |
+| `ForkingControl` | the same, for a VM that can fork | 84 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
 | `RingServer` | creates the rings of a confined VM in a separate process | 31 |
 | `FileServer` | serves a shared directory in a separate process | 60 |
@@ -217,5 +217,7 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - [0135](../../docs/decisions/0135-pci-hotplug.md): the rules of a VM with hotplug
 - [0212](../../docs/decisions/0212-signals-from-timers.md): no signals to other processes
 - [0214](../../docs/decisions/0214-rings-from-another-process.md): rings from another process
+- [0218](../../docs/decisions/0218-loader-placement-after-a-restore.md): a loader that changes its
+  own CPUs
 - [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
   filters
