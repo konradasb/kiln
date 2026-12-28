@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use kiln_confinement::ThreadKind;
 use kiln_event_loop::Worker;
+use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_registers};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
@@ -16,6 +17,7 @@ use crate::kinds::{
     NETWORK_REGISTERS, default_queue_count, network_registers, registers_size, set_queue_count,
     usable_features,
 };
+use crate::queue_pairs::QueuePairs;
 use crate::session::SessionTask;
 
 /// The settings of a device.
@@ -27,7 +29,9 @@ pub struct VhostUserSettings {
     pub socket: PathBuf,
     /// The device type, which the back end must implement.
     pub kind: DeviceKind,
-    /// The number of queues, at least [`default_queue_count`].
+    /// The number of queues that the back end serves, at least [`default_queue_count`]. A network
+    /// card has two for each pair. If it has several pairs, it also has a control queue, which this
+    /// number does not include.
     pub queue_count: u16,
     /// The maximum size of each queue, a power of two.
     pub queue_size: u16,
@@ -55,6 +59,8 @@ pub(crate) struct Shared {
     offered: u64,
     /// The registers.
     registers: Mutex<Vec<u8>>,
+    /// The queue pairs, if the device is a network card.
+    pub(crate) pairs: Option<QueuePairs>,
     /// The back end between two sessions.
     pub(crate) resting: Mutex<Resting>,
     /// Whether the driver no longer waits for the requests of the current session.
@@ -82,21 +88,30 @@ impl VhostUser {
         let mut back_end = BackEnd::connect(&settings.socket)?;
         check(&back_end, &settings)?;
         let registers = registers_of(&mut back_end, &settings)?;
+        let pairs = match settings.kind {
+            DeviceKind::Network => Some(QueuePairs::new(settings.queue_count)),
+            _ => None,
+        };
+        let of_pairs = pairs.as_ref().map_or(0, QueuePairs::features);
         let of_front_end = match settings.kind {
-            DeviceKind::Network => NETWORK_REGISTERS,
+            DeviceKind::Network => NETWORK_REGISTERS | of_pairs,
             _ => 0,
         };
+        let queue_count = usize::from(settings.queue_count);
+        let has_control_queue = of_pairs & CONTROL_QUEUE != 0;
+        let queue_count = queue_count.saturating_add(has_control_queue.into());
         let resources = || {
             let worker = Worker::start_with_host_sockets(ThreadKind::DeviceClient, "vhost-user")?;
             Ok::<_, io::Error>((worker, Arc::new(EventFd::new(EFD_NONBLOCK)?)))
         };
         let (worker, no_interrupt) = resources().map_err(BackEndError::Host)?;
         Ok(Self {
-            queue_sizes: vec![settings.queue_size; settings.queue_count.into()],
+            queue_sizes: vec![settings.queue_size; queue_count],
             shared: Arc::new(Shared {
                 offered: usable_features(settings.kind, back_end.features) | of_front_end,
                 settings,
                 registers: Mutex::new(registers),
+                pairs,
                 resting: Mutex::new(Resting {
                     back_end: Some(back_end),
                     record: None,
@@ -115,20 +130,28 @@ impl Shared {
     pub(crate) fn connect_again(&self, accepted: u64) -> Result<BackEnd, BackEndError> {
         let back_end = BackEnd::connect(&self.settings.socket)?;
         check(&back_end, &self.settings)?;
-        let missing = self.features_of_back_end(accepted) & !back_end.features;
+        // The check of the queues shows whether the back end supports as many pairs.
+        let needed = self.features_of_back_end(accepted) & !MULTIQUEUE;
+        let missing = needed & !back_end.features;
         if missing != 0 {
             return Err(BackEndError::Features { missing });
         }
         Ok(back_end)
     }
 
-    /// Returns the part of these features that the back end implements. The front end implements
-    /// the others.
+    /// Returns the part of these features that concerns the back end. The front end implements the
+    /// others. DPDK serves only one queue pair without `VIRTIO_NET_F_MQ`.
     pub(crate) fn features_of_back_end(&self, features: u64) -> u64 {
         match self.settings.kind {
-            DeviceKind::Network => features & !NETWORK_REGISTERS,
+            DeviceKind::Network => features & !(NETWORK_REGISTERS | CONTROL_QUEUE),
             _ => features,
         }
+    }
+
+    /// Returns whether the driver uses the queue with this index.
+    pub(crate) fn is_selected(&self, queue: usize) -> bool {
+        let pairs = self.pairs.as_ref();
+        pairs.is_none_or(|pairs| pairs.is_selected(queue))
     }
 
     /// Reads the registers from the back end again. Returns whether they have changed.
@@ -184,12 +207,34 @@ impl Device for VhostUser {
         }
         let shared = Arc::clone(&self.shared);
         self.runner.start(session, |session, sources| {
-            Ok(SessionTask::new(session, shared, sources.clone()))
+            SessionTask::new(session, shared, sources.clone())
         });
+    }
+
+    fn commanded_settings(&self) -> Vec<u8> {
+        let selected = self.shared.pairs.as_ref().map(QueuePairs::selected);
+        // One pair is the default.
+        let several = selected.filter(|&count| count > 1);
+        several.map_or_else(Vec::new, |count| count.to_le_bytes().into())
+    }
+
+    fn restore_commanded_settings(&self, saved: &[u8]) -> bool {
+        match (&self.shared.pairs, saved) {
+            (Some(pairs), []) => pairs.select(1),
+            (Some(pairs), [low, high]) => pairs.select(u16::from_le_bytes([*low, *high])),
+            (Some(_), _) => false,
+            (None, saved) => saved.is_empty(),
+        }
     }
 
     fn abandon_requests(&self) {
         self.shared.is_abandoned.store(true, Ordering::Release);
+    }
+
+    fn forget_driver(&self) {
+        if let Some(pairs) = &self.shared.pairs {
+            pairs.select(1);
+        }
     }
 }
 
@@ -199,9 +244,13 @@ fn check(back_end: &BackEnd, settings: &VhostUserSettings) -> Result<(), BackEnd
         let what = "version 1 of the virtio specification";
         return Err(BackEndError::Unsupported { what });
     }
-    // A back end for networks may count pairs of queues.
+    // A back end for networks may count queue pairs, as DPDK does. One without support for several
+    // pairs can only count queues.
+    let is_multiqueue = back_end.features & MULTIQUEUE != 0;
     let needed = match settings.kind {
-        DeviceKind::Network => 1,
+        DeviceKind::Network if is_multiqueue || settings.queue_count == 2 => {
+            settings.queue_count / 2
+        }
         _ => settings.queue_count,
     };
     let default = default_queue_count(settings.kind);
@@ -219,7 +268,8 @@ fn registers_of(
     settings: &VhostUserSettings,
 ) -> Result<Vec<u8>, BackEndError> {
     if settings.kind == DeviceKind::Network {
-        return Ok(network_registers(settings.mac_address));
+        let pair_count = settings.queue_count / 2;
+        return Ok(network_registers(settings.mac_address, pair_count));
     }
     let size = registers_size(settings.kind);
     if size == 0 {

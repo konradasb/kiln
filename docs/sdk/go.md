@@ -4329,8 +4329,10 @@ type VhostUser struct {
     Socket string `json:"socket"`
 
     // Queues is the number of queues, including those that are not for requests. The
-    // default is the minimum for the type. Only VhostUserBlock, VhostUserFileSystem
-    // and VhostUserSCSI support more.
+    // default is the minimum for the type. Only VhostUserBlock, VhostUserNetwork,
+    // VhostUserFileSystem and VhostUserSCSI support more. A VhostUserNetwork device
+    // has two queues for each queue pair. Its control queue, which Kiln serves, is
+    // not included.
     Queues int `json:"queues,omitempty"`
 
     // QueueSize is the maximum number of descriptors in each queue: a power of two

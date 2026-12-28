@@ -88,8 +88,9 @@ copy of the memory takes. A VM without these devices is unaffected.
 - **The back end is trusted with the guest.** It can read and change the whole guest memory. It is
   not trusted with Kiln: every reply is validated and has a time limit, and the fuzz target
   `vhost_user` covers them.
-- **A network card has one queue pair**, no control queue, and no `reach`, metadata service or
-  published ports. The guest's frames do not pass through Kiln.
+- **A network card has no `reach`, metadata service or published ports.** The guest's frames do not
+  pass through Kiln. Several queue pairs are the subject of
+  [0248](0248-queue-pairs-of-vhost-user-network-cards.md).
 - **vhost-user devices cannot be hotplugged.**
 - **The dirty log (`LOG_SHMFD`) and the transfer of device state (`DEVICE_STATE`) are not used.**
   They would lift the limits on snapshots.

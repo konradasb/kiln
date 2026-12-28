@@ -50,7 +50,7 @@ const KINDS: [DeviceKind; 9] = [
 struct Setup {
     /// The device type.
     kind: u8,
-    /// The number of queues beyond the default.
+    /// The number of queues beyond the default, or of queue pairs for a network card.
     more_queues: u8,
     /// The features that the back end lacks.
     missing_features: u64,
@@ -195,6 +195,8 @@ pub fn vhost_user(data: &[u8]) {
     let listener = UnixListener::bind(&path).unwrap();
     let has_ended = Arc::new(AtomicBool::new(false));
     let kind = KINDS[usize::from(setup.kind) % KINDS.len()];
+    let queues_at_once = if kind == DeviceKind::Network { 2 } else { 1 };
+    let more_queues = u16::from(setup.more_queues % 3) * queues_at_once;
     thread::scope(|scope| {
         let ends = Arc::clone(&has_ended);
         let mut back_end = BackEnd {
@@ -216,7 +218,7 @@ pub fn vhost_user(data: &[u8]) {
             name: "fuzz".to_owned(),
             socket: path.clone(),
             kind,
-            queue_count: default_queue_count(kind) + u16::from(setup.more_queues % 3),
+            queue_count: default_queue_count(kind) + more_queues,
             queue_size: 16,
             mac_address: [2, 0, 0, 0, 0, 1],
         };
@@ -233,9 +235,13 @@ pub fn vhost_user(data: &[u8]) {
 /// Performs the actions of a driver, and pauses the VM in between.
 fn use_device(device: VhostUser, refused: u64) {
     let accepted = device.features() & !refused;
+    let last_queue = device.queue_sizes().len() - 1;
     let mut device = DeviceUnderTest::start(device, accepted);
     let start = DeviceUnderTest::<VhostUser>::DATA;
     device.ask(0, &[(start, 16)], &[(start + 0x1000, 513)]);
+    // Selects two queue pairs, if this is the control queue of a network card.
+    device.write(start + 0x2000, &[4, 0, 2, 0]);
+    device.ask(last_queue, &[(start + 0x2000, 4)], &[(start + 0x3000, 1)]);
     for _ in 0..2 {
         device.device.read_configuration(0, &mut [0; 64]);
         // Otherwise a request in flight would wait for the next back end.

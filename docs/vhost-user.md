@@ -45,9 +45,13 @@ refuses it.
 | `type` | `block`, `network`, `file-system`, `scsi`, `entropy`, `console`, `sound`, `i2c` or `gpio` |
 | `socket` | The Unix socket on which the back end listens. A file descriptor is not possible, because Kiln connects again after a restart of the back end |
 | `id` | The name of the device for commands and messages. The default is `vhost0` for the first device |
-| `queues` | The number of queues. The default is the minimum for the type. `block`, `file-system` and `scsi` support up to 64 |
+| `queues` | The number of queues. The default is the minimum for the type. `block`, `network`, `file-system` and `scsi` support up to 64 |
 | `queue_size` | The maximum number of descriptors in a queue, a power of two from 16 to 1024. The default is 256 |
 | `mac` | The MAC address of a `network` device. The default is a generated address |
+
+**A network card with several queue pairs** has two queues for each pair, such as `queues = 8` for
+4 pairs. Linux uses one pair for each vCPU. Kiln serves the control queue of the card itself, so
+`queues` does not include it, and the back end does not need to support one.
 
 [Types and ranges of the fields](vm.schema.json#vhost_user) are in the reference. The guest finds
 the devices after all others: a `block` device is `/dev/vdb` in a VM with one disk.
@@ -136,3 +140,5 @@ replaces the file.
 Decision records:
 
 - [0139](decisions/0139-vhost-user-devices.md): vhost-user devices
+- [0248](decisions/0248-queue-pairs-of-vhost-user-network-cards.md): queue pairs of vhost-user
+  network cards

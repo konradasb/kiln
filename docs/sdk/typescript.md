@@ -3070,7 +3070,7 @@ vhost-user protocol. The back end has access to the whole memory of the guest.
 | <a id="property-id-6"></a> `id?` | `string` \| `null` | The ID of the device. The default is `vhost0` for the first device. |
 | <a id="property-mac-1"></a> `mac?` | `string` | The MAC address of a device of the type `network`. The default is a generated address. |
 | <a id="property-queue_size"></a> `queue_size?` | `number` | The maximum number of descriptors in each queue: a power of two from 16 to 1024. |
-| <a id="property-queues-3"></a> `queues?` | `number` \| `null` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `file-system` and `scsi` support more. |
+| <a id="property-queues-3"></a> `queues?` | `number` \| `null` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network` device has two queues for each queue pair. Its control queue, which Kiln serves, is not included. |
 | <a id="property-socket-6"></a> `socket` | `string` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
 | <a id="property-type-1"></a> `type` | [`VhostUserType`](#vhostusertype) | The device type. |
 

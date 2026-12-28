@@ -2043,7 +2043,8 @@ export interface VhostUserSpec {
   queue_size?: number;
   /**
    * The number of queues, including those that are not for requests. The default is the minimum for
-   * the type. Only `block`, `file-system` and `scsi` support more.
+   * the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network` device
+   * has two queues for each queue pair. Its control queue, which Kiln serves, is not included.
    */
   queues?: number | null;
   /**

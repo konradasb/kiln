@@ -31,7 +31,9 @@ pub struct VhostUserSpec {
     /// before the VM is created, and can be restarted while the VM runs.
     pub socket: PathBuf,
     /// The number of queues, including those that are not for requests. The default is the minimum
-    /// for the type. Only `block`, `file-system` and `scsi` support more.
+    /// for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network`
+    /// device has two queues for each queue pair. Its control queue, which Kiln serves, is not
+    /// included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 64))]
     pub queues: Option<u32>,
@@ -109,7 +111,10 @@ impl VhostUserType {
 
     /// Returns whether a device of this type can have more queues than the minimum.
     fn supports_more_queues(self) -> bool {
-        matches!(self, Self::Block | Self::FileSystem | Self::Scsi)
+        matches!(
+            self,
+            Self::Block | Self::Network | Self::FileSystem | Self::Scsi
+        )
     }
 
     /// Returns whether the guest memory contains all state of a device of this type, so that a
@@ -162,10 +167,13 @@ impl VhostUserSpec {
     fn check_queues(&self) -> Result<(), SpecError> {
         let (count, min) = (self.queue_count(), self.kind.min_queues());
         let problem = if self.kind.supports_more_queues() {
-            if (min..=MAX_QUEUES).contains(&count) {
+            if !(min..=MAX_QUEUES).contains(&count) {
+                format!("{count} is invalid: must be from {min} to {MAX_QUEUES} for this `type`")
+            } else if self.kind == VhostUserType::Network && !count.is_multiple_of(2) {
+                format!("{count} is invalid: a device of this `type` has two for each queue pair")
+            } else {
                 return Ok(());
             }
-            format!("{count} is invalid: must be from {min} to {MAX_QUEUES} for this `type`")
         } else if count == min {
             return Ok(());
         } else {
@@ -240,12 +248,28 @@ mod tests {
     }
 
     #[test]
+    fn some_types_support_more_queues() {
+        for (name, count) in [
+            ("block", 64),
+            ("network", 64),
+            ("file-system", 3),
+            ("scsi", 4),
+        ] {
+            let device = json!({ "type": name, "socket": "/s", "queues": count });
+            let spec = check(&json!({ "vhost_user": [device] })).unwrap();
+            assert_eq!(spec.vhost_user[0].queue_count(), count, "{name}");
+        }
+    }
+
+    #[test]
     fn an_invalid_device_is_refused() {
         for (device, pointer) in [
             (json!({ "queues": 0 }), "queues"),
             (json!({ "queues": 65 }), "queues"),
             (json!({ "type": "entropy", "queues": 2 }), "queues"),
             (json!({ "type": "scsi", "queues": 2 }), "queues"),
+            (json!({ "type": "network", "queues": 3 }), "queues"),
+            (json!({ "type": "network", "queues": 66 }), "queues"),
             (json!({ "queue_size": 8 }), "queue_size"),
             (json!({ "queue_size": 100 }), "queue_size"),
             (json!({ "queue_size": 2048 }), "queue_size"),

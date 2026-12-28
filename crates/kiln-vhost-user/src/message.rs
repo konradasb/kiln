@@ -70,7 +70,7 @@ pub(crate) enum Request {
     AcceptProtocolFeatures,
     /// `GET_QUEUE_NUM`: returns the maximum number of queues.
     QueueCount,
-    /// `SET_VRING_ENABLE`: enables a queue.
+    /// `SET_VRING_ENABLE`: enables or disables a queue.
     EnableQueue,
     /// `SET_BACKEND_REQ_FD`: passes the socket for requests of the back end.
     BackEndSocket,

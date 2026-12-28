@@ -4,6 +4,7 @@
 
 mod served_queues;
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -65,8 +66,8 @@ struct Controls {
     completed_count: AtomicUsize,
     /// The number of connections so far.
     connection_count: AtomicUsize,
-    /// The number of enabled queues so far.
-    enabled_count: AtomicUsize,
+    /// The indices of the enabled queues of the current connection.
+    enabled: Mutex<BTreeSet<u32>>,
     /// Whether the thread has to end.
     has_ended: AtomicBool,
 }
@@ -125,7 +126,7 @@ impl TestBackEnd {
             held_count: AtomicUsize::new(0),
             completed_count: AtomicUsize::new(0),
             connection_count: AtomicUsize::new(0),
-            enabled_count: AtomicUsize::new(0),
+            enabled: Mutex::default(),
             has_ended: AtomicBool::new(false),
         });
         let thread = thread::Builder::new().name("back-end".to_owned());
@@ -176,13 +177,25 @@ impl TestBackEnd {
         wait_until(|| self.controls.connection_count.load(Ordering::SeqCst) >= count);
     }
 
-    /// Waits until a front end has enabled a queue.
+    /// Waits until a front end has enabled exactly the first `count` queues.
     ///
     /// # Panics
     ///
     /// Panics after a timeout.
-    pub fn wait_for_queue(&self) {
-        wait_until(|| self.controls.enabled_count.load(Ordering::SeqCst) > 0);
+    pub fn wait_for_queues(&self, count: u32) {
+        let expected: BTreeSet<_> = (0..count).collect();
+        wait_until(|| *self.controls.enabled.lock().unwrap() == expected);
+    }
+
+    /// Returns the indices of the enabled queues of the current connection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the thread of the back end has panicked.
+    #[must_use]
+    pub fn enabled_queues(&self) -> Vec<u32> {
+        let enabled = self.controls.enabled.lock().unwrap();
+        enabled.iter().copied().collect()
     }
 
     /// Changes the size of the disk, and notifies the front end.
@@ -237,6 +250,7 @@ fn accept(listener: &UnixListener, controls: &Controls) {
         if let Ok((socket, _)) = listener.accept() {
             socket.set_nonblocking(true).unwrap();
             controls.connection_count.fetch_add(1, Ordering::SeqCst);
+            controls.enabled.lock().unwrap().clear();
             let mut connection = FrontEnd::new(&socket, controls);
             let mut is_connected = true;
             while is_connected && !controls.has_ended.load(Ordering::SeqCst) {
@@ -332,7 +346,13 @@ impl<'a> FrontEnd<'a> {
         } else if is(Request::StartQueue) {
             self.queues.start(&payload, files.pop().unwrap());
         } else if is(Request::EnableQueue) {
-            controls.enabled_count.fetch_add(1, Ordering::SeqCst);
+            let QueueNumber { index, number } = number(&payload);
+            let mut enabled = controls.enabled.lock().unwrap();
+            if number == 1 {
+                enabled.insert(index);
+            } else {
+                enabled.remove(&index);
+            }
         } else if is(Request::StopQueue) {
             let QueueNumber { index, .. } = number(&payload);
             let number = self.queues.stop(index).into();

@@ -3358,7 +3358,7 @@ the guest.
 | <a name="VhostUserSpec.id"></a>`id` | `str \| None` | The ID of the device. The default is `vhost0` for the first device. |
 | <a name="VhostUserSpec.mac"></a>`mac` | `str \| None` | The MAC address of a device of the type `network`. The default is a generated address. |
 | <a name="VhostUserSpec.queue_size"></a>`queue_size` | `int \| None` | The maximum number of descriptors in each queue: a power of two from 16 to 1024. |
-| <a name="VhostUserSpec.queues"></a>`queues` | `int \| None` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `file-system` and `scsi` support more. |
+| <a name="VhostUserSpec.queues"></a>`queues` | `int \| None` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network` device has two queues for each queue pair. Its control queue, which Kiln serves, is not included. |
 | <a name="VhostUserSpec.socket"></a>`socket` | `str` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
 | <a name="VhostUserSpec.type"></a>`type` | `VhostUserType` | The device type. |
 

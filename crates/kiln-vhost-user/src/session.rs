@@ -15,12 +15,14 @@
 //! new back end needs the record of the requests in flight, which outlives the old one. Without the
 //! record, some requests would be lost or executed twice, so the device reports an error instead.
 
+use std::io;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -39,6 +41,9 @@ const CONNECTION: Token = Token(0);
 /// The token of the socket for requests of the back end.
 const REQUESTS: Token = Token(1);
 
+/// The token for new commands in the control queue.
+const COMMANDS: Token = Token(2);
+
 /// The task that supervises the back end during a session.
 #[derive(Debug)]
 pub(crate) struct SessionTask {
@@ -46,8 +51,14 @@ pub(crate) struct SessionTask {
     shared: Arc<Shared>,
     /// The registration of the sockets.
     sources: Sources,
-    /// The enabled queues.
+    /// The queues for the back end.
     queues: Vec<ActiveQueue>,
+    /// The control queue of a network card, which the front end serves.
+    commands: Option<CommandQueue>,
+    /// The notifications of the control queue.
+    _notifications: Option<Source<Arc<EventFd>>>,
+    /// The queues that nothing serves with the features that the driver has accepted.
+    unused: Vec<ActiveQueue>,
     /// The features that the driver has accepted.
     features: u64,
     /// The signal to the driver.
@@ -97,11 +108,31 @@ enum Discontinuity {
 
 impl SessionTask {
     /// Returns a task for this session.
-    pub(crate) fn new(session: Session, shared: Arc<Shared>, sources: Sources) -> Self {
-        Self {
+    pub(crate) fn new(session: Session, shared: Arc<Shared>, sources: Sources) -> io::Result<Self> {
+        let pairs = shared.pairs.as_ref();
+        let roles = pairs.map(|pairs| QueueRoles::new(pairs.count(), session.features));
+        let mut queues = Vec::new();
+        let mut unused = Vec::new();
+        let mut commands = None;
+        let mut notifications = None;
+        for active in session.queues {
+            match roles.map(|roles| roles.role_of(active.index)) {
+                None | Some(QueueRole::Receive | QueueRole::Transmit) => queues.push(active),
+                Some(QueueRole::Control) => {
+                    let event = Arc::clone(&active.notifications);
+                    notifications = Some(sources.add(event, COMMANDS)?);
+                    commands = Some(CommandQueue::new(active));
+                }
+                Some(QueueRole::Unused) => unused.push(active),
+            }
+        }
+        Ok(Self {
             shared,
             sources,
-            queues: session.queues,
+            queues,
+            commands,
+            _notifications: notifications,
+            unused,
             features: session.features,
             signal: session.signal,
             origin: Some(session.origin),
@@ -111,7 +142,7 @@ impl SessionTask {
             record: None,
             sockets: Vec::new(),
             is_loss_logged: false,
-        }
+        })
     }
 
     /// Takes over the back end from the previous session.
@@ -191,7 +222,7 @@ impl SessionTask {
         });
         let interrupts: Result<Vec<_>, _> = interrupts.collect();
         let interrupts = interrupts.map_err(BackEndError::Host)?;
-        let served = served_queues(&self.queues, &interrupts);
+        let served = served_queues(&self.queues, &interrupts, &self.shared);
         let features = self.shared.features_of_back_end(self.features);
         back_end.start(features, memory, self.record.as_ref(), &served)?;
         self.phase = Phase::Serving;
@@ -260,6 +291,61 @@ impl SessionTask {
         Ok(progress)
     }
 
+    /// Executes a bounded number of commands of the driver. The driver does not wait for a lost
+    /// back end, because the next one starts with the selected queue pairs.
+    fn serve_commands(&mut self) -> Progress {
+        let Some(commands) = &mut self.commands else {
+            return Progress::Waiting;
+        };
+        let (shared, queues) = (&self.shared, &self.queues);
+        let mut serving = match self.phase {
+            Phase::Serving => self.back_end.as_mut(),
+            Phase::Resting | Phase::Lost | Phase::Broken => None,
+        };
+        let mut failure = None;
+        let result = commands.serve(|count| {
+            let Some(pairs) = &shared.pairs else {
+                return false;
+            };
+            let previous = pairs.selected();
+            if !pairs.select(count) {
+                return false;
+            }
+            if previous != count
+                && let Some(back_end) = &mut serving
+            {
+                let unchanged = previous.min(count);
+                let changed = queues.iter().filter_map(|queue| {
+                    let index = u32::try_from(queue.index).ok()?;
+                    let is_changed = index / 2 >= unchanged.into();
+                    is_changed.then_some((index, pairs.is_selected(queue.index)))
+                });
+                if let Err(error) = back_end.enable(changed) {
+                    failure = Some(error);
+                    serving = None;
+                }
+            }
+            true
+        });
+        if let Some(error) = failure {
+            self.lose(&error);
+            // The next run connects again.
+            return Progress::More;
+        }
+        match result {
+            Ok(has_more) => Progress::with(has_more),
+            Err(error) => {
+                let name = &self.shared.settings.name;
+                log::warn!("the driver of `{name}` violated the virtio protocol: {error}");
+                self.signal.report_broken();
+                // The back end continues with its queues until the driver resets the device.
+                let commands = self.commands.take().map(CommandQueue::into_queue);
+                self.unused.extend(commands);
+                Progress::Waiting
+            }
+        }
+    }
+
     /// Stops the back end. If that fails, or if the back end is already lost, the queues come to
     /// rest only if this loses no request.
     fn come_to_rest(&mut self) {
@@ -295,6 +381,7 @@ impl SessionTask {
 fn served_queues<'queue>(
     queues: &'queue [ActiveQueue],
     interrupts: &'queue [Arc<EventFd>],
+    shared: &Shared,
 ) -> Vec<ServedQueue<'queue>> {
     let queues = queues.iter().zip(interrupts);
     let served = queues.filter_map(|(active, interrupt)| {
@@ -305,6 +392,7 @@ fn served_queues<'queue>(
             position: state.position,
             notifications: &active.notifications,
             interrupt,
+            is_enabled: shared.is_selected(active.index),
         })
     });
     served.collect()
@@ -347,8 +435,9 @@ impl Task for SessionTask {
         };
         if self.is_stopping {
             self.come_to_rest();
+            return progress;
         }
-        progress
+        progress.and(self.serve_commands())
     }
 
     fn begin_stop(&mut self) {
@@ -374,6 +463,8 @@ impl Task for SessionTask {
             resting.back_end = self.back_end;
             resting.record = self.record;
         }
-        self.queues
+        let commands = self.commands.map(CommandQueue::into_queue);
+        let others = commands.into_iter().chain(self.unused);
+        self.queues.into_iter().chain(others).collect()
     }
 }

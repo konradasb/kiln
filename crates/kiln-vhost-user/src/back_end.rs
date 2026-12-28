@@ -57,6 +57,8 @@ pub(crate) struct ServedQueue<'a> {
     pub(crate) notifications: &'a EventFd,
     /// Interrupts the guest.
     pub(crate) interrupt: &'a EventFd,
+    /// Whether the driver uses the queue.
+    pub(crate) is_enabled: bool,
 }
 
 impl BackEnd {
@@ -179,14 +181,25 @@ impl BackEnd {
         for queue in queues {
             start_queue(connection, queue)?;
         }
-        for queue in queues {
+        let queues = queues.iter();
+        self.enable(queues.map(|queue| (queue.index, queue.is_enabled)))
+    }
+
+    /// Enables or disables queues that the back end serves. It takes no requests from a disabled
+    /// queue.
+    pub(crate) fn enable(
+        &mut self,
+        queues: impl Iterator<Item = (u32, bool)>,
+    ) -> Result<(), BackEndError> {
+        for (index, is_enabled) in queues {
             let enable = QueueNumber {
-                index: queue.index,
-                number: 1,
+                index,
+                number: is_enabled.into(),
             };
-            connection.tell(Request::EnableQueue, enable.as_bytes(), &[])?;
+            let request = Request::EnableQueue;
+            self.connection.tell(request, enable.as_bytes(), &[])?;
         }
-        connection.settle()
+        self.connection.settle()
     }
 
     /// Stops to serve these queues, after the completion of all requests in flight. Returns the

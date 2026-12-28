@@ -17,7 +17,7 @@ fn a_new_back_end_continues_an_idle_disk() {
     drop(back_end);
     let back_end = TestBackEnd::start_without(missing, &path, service, FEATURES);
     // Before that, the device could not tell a new request from one in flight.
-    back_end.wait_for_queue();
+    back_end.wait_for_queues(1);
     read_sector(&mut device, 1, 2);
     device.answers(0, 1);
     assert_sector(&device, 1, 2);

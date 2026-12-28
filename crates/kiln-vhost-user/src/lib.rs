@@ -24,6 +24,7 @@ mod event_descriptor;
 mod kinds;
 mod memory_table;
 mod message;
+mod queue_pairs;
 mod session;
 #[cfg(any(test, feature = "back-end"))]
 #[cfg_attr(

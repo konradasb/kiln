@@ -2,6 +2,7 @@
 
 mod lost_back_ends;
 mod protocol_violations;
+mod queue_pairs;
 
 use std::env;
 use std::path::PathBuf;
@@ -203,7 +204,7 @@ fn registers_state_the_queues_of_the_guest() {
 
 #[test]
 fn registers_of_other_devices_count_only_the_queues_for_requests() {
-    let path = socket("other-registers");
+    let path = socket("registers-of-types");
     let _back_end = TestBackEnd::start(&path, Service::Network, FEATURES);
     let counts = [
         (DeviceKind::FileSystem, 40, Some(36..40)),

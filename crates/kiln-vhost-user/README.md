@@ -58,7 +58,7 @@ sequenceDiagram
     K->>B: SET_FEATURES, SET_MEM_TABLE (memfd)
     K->>B: SET_INFLIGHT_FD (record of the requests in flight)
     K->>B: for each queue: size, position, addresses, both events
-    K->>B: SET_VRING_ENABLE
+    K->>B: SET_VRING_ENABLE, for the queues that the driver uses
     Note over B: serves the queues
     Note over K,B: pause, reset or stop
     K->>B: GET_VRING_BASE
@@ -77,6 +77,11 @@ Kiln's address space.
 **Features.** The guest is offered what the back end supports, except for features that need the
 front end, such as writes to the configuration space. Kiln itself provides the configuration space
 of a network card, because most back ends for networks have none.
+
+**Queue pairs of a network card.** With several pairs, the card has a *control queue*, in which the
+driver selects the number of pairs that it uses. The back end does not know this queue. The worker
+executes the commands, and enables or disables the queues of the pairs in the back end. While the
+back end is lost, the worker stores the selection for the next one, so the driver does not wait.
 
 **Reconnection.** The worker watches the socket. After the end of the connection, it connects every
 100 ms, and repeats all messages above. What the old back end had done is known as follows:
@@ -114,6 +119,7 @@ completed all requests, and must not delay other devices.
 | Device reset by the guest | yes | no | yes |
 | Snapshots | disks, network cards, entropy | no | yes; the back end saves its state itself |
 | Back end learns addresses of the VMM | no | yes | yes |
+| Queue pairs of a network card | up to 32 | — | yes |
 | Hotplug | no | yes | yes |
 | Live migration with a dirty log | no | no | yes |
 
@@ -126,6 +132,7 @@ completed all requests, and must not delay other devices.
 | `back_end.rs` | the sequences of messages for the handshake, the start and the stop |
 | `connection.rs` | sockets, time limits and results |
 | `message.rs` | the layout of each message |
+| `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
 | `memory_table.rs` | the guest memory as the protocol describes it |
 | `kinds.rs` | what differs between the device types |
 | `event_descriptor.rs` | borrows the descriptor of an event |
@@ -148,5 +155,7 @@ cargo xtask fuzz vhost_user
 ## Design decisions
 
 - [0139](../../docs/decisions/0139-vhost-user-devices.md): vhost-user devices
+- [0248](../../docs/decisions/0248-queue-pairs-of-vhost-user-network-cards.md): queue pairs of
+  network cards
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net, the same division of work
   with the host kernel

@@ -217,8 +217,11 @@ impl<'a> ServedQueues<'a> {
     pub(super) fn serve(&mut self) {
         let mut running = std::mem::take(&mut self.running);
         for (index, queue) in &mut running {
-            if matches!(self.controls.service, Service::Network) && *index == 0 {
-                // The receive queue only provides buffers.
+            let is_enabled = self.controls.enabled.lock().unwrap().contains(index);
+            // A receive queue only provides buffers.
+            let is_receiving =
+                matches!(self.controls.service, Service::Network) && index.is_multiple_of(2);
+            if !is_enabled || is_receiving {
                 continue;
             }
             // A read resets the event, and fails if there was none.

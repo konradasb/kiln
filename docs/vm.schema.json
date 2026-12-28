@@ -1004,7 +1004,7 @@
           "type": "integer"
         },
         "queues": {
-          "description": "The number of queues, including those that are not for requests. The default is the minimum\nfor the type. Only `block`, `file-system` and `scsi` support more.",
+          "description": "The number of queues, including those that are not for requests. The default is the minimum\nfor the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network`\ndevice has two queues for each queue pair. Its control queue, which Kiln serves, is not\nincluded.",
           "format": "uint32",
           "maximum": 64,
           "minimum": 1,

@@ -58,6 +58,7 @@ fn unsupported_features(kind: DeviceKind) -> u64 {
         DeviceKind::Block => 1 << 11 | 1 << 0 | 1 << 7 | 1 << 17,
         // `VIRTIO_NET_F_MTU` needs a register that is unknown here. The others need a control
         // queue: guest offloads, the control queue itself, its commands and several queue pairs.
+        // The front end offers the control queue and several pairs itself.
         DeviceKind::Network => 1 << 3 | 1 << 2 | 0b111_1111 << 17,
         // Writes to the emergency register.
         DeviceKind::Console => 1 << 2,
@@ -90,10 +91,13 @@ pub(crate) fn registers_size(kind: DeviceKind) -> usize {
     }
 }
 
-/// Returns the registers of a network card with this MAC address.
-pub(crate) fn network_registers(mac_address: [u8; 6]) -> Vec<u8> {
+/// Returns the registers of a network card with this MAC address and number of queue pairs. The
+/// register for the pairs is zero if the card has only one, and does not offer `VIRTIO_NET_F_MQ`.
+pub(crate) fn network_registers(mac_address: [u8; 6], pair_count: u16) -> Vec<u8> {
     let mut registers = mac_address.to_vec();
     registers.extend(LINK_IS_UP.to_le_bytes());
+    let several = if pair_count > 1 { pair_count } else { 0 };
+    registers.extend(several.to_le_bytes());
     registers.resize(NETWORK_REGISTERS_SIZE, 0);
     registers
 }

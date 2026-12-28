@@ -220,6 +220,40 @@ fn a_device_with_state_prevents_a_snapshot() {
     assert_eq!(vm.state(), VmState::Running);
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_uses_several_queue_pairs_of_another_process() {
+    /// The features for disks, and `VIRTIO_NET_F_MQ`.
+    const SEVERAL_PAIRS: u64 = FEATURES | 1 << 22;
+    let files = Directory::new("vhost-user-pairs");
+    let path = files.0.join("network");
+    let back_end = TestBackEnd::start(&path, Service::Network, SEVERAL_PAIRS);
+    let mut card = device("network", &path);
+    card.queues = Some(4);
+    let (mut spec, socket) = spec(&files, card);
+    spec.cpu.count = 2;
+    let mut vm = start(spec);
+    let queues = "busybox ifconfig eth0 198.18.0.2 up; busybox ls /sys/class/net/eth0/queues";
+    let both_pairs = "rx-0\nrx-1\ntx-0\ntx-1\n\nexit 0\n";
+    assert_eq!(ask(&socket, queues), both_pairs);
+    // Linux selects a pair for each vCPU.
+    back_end.wait_for_queues(4);
+    // Nothing answers, so the guest repeats its ARP request.
+    let send = "busybox ping -c 2 -W 1 198.18.0.1 >/dev/null";
+    ask(&socket, send);
+    assert!(back_end.completed_count() > 0);
+
+    let saved = save_paused(&mut vm, "vhost-user-pairs-saved");
+    vm.kill();
+    drop((vm, back_end));
+    let back_end = TestBackEnd::start(&path, Service::Network, SEVERAL_PAIRS);
+    let mut vm = restore_with(&saved, json!({})).unwrap();
+    vm.act(Action::Resume).unwrap();
+    back_end.wait_for_queues(4);
+    ask(&socket, send);
+    assert!(back_end.completed_count() > 0);
+}
+
 /// Returns whether a process accepts connections at this path. A connection would disturb passt,
 /// which serves one client at a time.
 fn is_listening(socket: &Path) -> bool {
