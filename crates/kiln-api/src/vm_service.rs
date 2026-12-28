@@ -17,6 +17,22 @@ pub trait VmService {
     /// calls this method before every request, because another client can send one immediately.
     fn finish_creation(&mut self) {}
 
+    /// Begins a pause of the guest, for an operation that requires one. If the pause has to wait,
+    /// the server answers other requests, and repeats the call after
+    /// [`Server::time_to_repetition`].
+    ///
+    /// The server performs the operation as soon as the pause is complete, and then calls
+    /// [`Self::end_unused_pause`]. If the VM does not exist or needs no pause, the pause is
+    /// complete, and the operation returns the error.
+    ///
+    /// [`Server::time_to_repetition`]: crate::Server::time_to_repetition
+    fn begin_pause(&mut self, _name: &str) -> PauseProgress {
+        PauseProgress::Complete
+    }
+
+    /// Lets the guest continue if the operation after [`Self::begin_pause`] has not used the pause.
+    fn end_unused_pause(&mut self, _name: &str) {}
+
     /// Creates a VM, and starts it if requested. `files` are the open files that the request refers
     /// to as `/dev/fd/N`, with these numbers.
     ///
@@ -273,6 +289,15 @@ pub enum Creation {
     New(Vm),
     /// An identical VM or device already existed.
     Existing(Vm),
+}
+
+/// The progress of a pause of the guest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PauseProgress {
+    /// An operation that pauses the guest does not wait.
+    Complete,
+    /// The guest is still waiting for missing memory, and cannot be paused yet.
+    Waiting,
 }
 
 /// The state changes of a VM.

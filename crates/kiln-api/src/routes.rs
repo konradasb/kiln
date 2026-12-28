@@ -20,8 +20,8 @@ use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, CreateDump, CreateForks, CreateSnapshot, CreateVm,
-    Creation, MergeUnlistedLayers, MigrateVm, Problem, ReceiveVm, RecordWorkingSet, SavedVm,
-    UseMergedLayer, Version, VmList, VmOrigin, VmService, openapi, request_span,
+    Creation, MergeUnlistedLayers, MigrateVm, PauseProgress, Problem, ReceiveVm, RecordWorkingSet,
+    SavedVm, UseMergedLayer, Version, VmList, VmOrigin, VmService, openapi, request_span,
 };
 
 pub(crate) use table::ROUTES;
@@ -156,6 +156,25 @@ impl Operation {
         )
     }
 
+    /// Returns whether the operation pauses the guest before it returns. Other snapshots first copy
+    /// the memory of the running guest.
+    fn pauses_guest(self, body: &[u8]) -> bool {
+        match self {
+            Self::Act(Action::Pause)
+            | Self::AddDisk
+            | Self::AddNetwork
+            | Self::AddHostDevice
+            | Self::MergeUnlistedLayers
+            | Self::UseMergedLayer
+            | Self::Dump
+            | Self::Fork
+            | Self::Upgrade(Protocol::Debugger) => true,
+            Self::Save => read::<CreateSnapshot>(body)
+                .is_ok_and(|request| request.response() == SnapshotResponse::Stream),
+            _ => false,
+        }
+    }
+
     /// Returns whether the operation has parameters in the body of the request.
     fn takes_body(self) -> bool {
         self.takes_files() || matches!(self, Self::Update | Self::Upgrade(Protocol::Migration))
@@ -188,6 +207,9 @@ pub(crate) enum Outcome {
     AwaitingSnapshot(AwaitedSnapshot),
     /// The server sends events from now on.
     Following(EventStream),
+    /// The server repeats the request later, because the guest cannot be paused yet. These are the
+    /// files that arrived with the request.
+    Postponed(Vec<OwnedFd>),
 }
 
 /// A snapshot in progress.
@@ -237,11 +259,18 @@ pub(crate) fn answer(
         Ok(found) => found,
         Err(response) => return Outcome::Answered(response),
     };
+    let pauses_guest = route.operation.pauses_guest(&request.body);
+    if pauses_guest && service.begin_pause(names.vm) == PauseProgress::Waiting {
+        return Outcome::Postponed(line.files);
+    }
     let span = request_span::begin(route.method, route.path, names.vm, request.trace_parent);
     let outcome = {
         let _entered = span.enter();
         perform(service, version, route.operation, names, request, line)
     };
+    if pauses_guest {
+        service.end_unused_pause(names.vm);
+    }
     let outcome = outcome.unwrap_or_else(|problem| Outcome::Answered(Response::problem(&problem)));
     match outcome {
         Outcome::Answered(response) => {
@@ -251,7 +280,7 @@ pub(crate) fn answer(
         Outcome::AwaitingSnapshot(awaited) => {
             Outcome::AwaitingSnapshot(AwaitedSnapshot { span, ..awaited })
         }
-        Outcome::HandedOver | Outcome::Following(_) => outcome,
+        Outcome::HandedOver | Outcome::Following(_) | Outcome::Postponed(_) => outcome,
     }
 }
 

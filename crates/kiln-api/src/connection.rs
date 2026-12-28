@@ -39,6 +39,8 @@ pub(crate) struct Connection {
     /// The snapshot that the client waits for, if it has requested one. The next request is read
     /// after the snapshot is complete.
     awaited_snapshot: Option<AwaitedSnapshot>,
+    /// Whether the next request was postponed, because the guest cannot be paused yet.
+    is_postponed: bool,
 }
 
 /// Whether a connection remains open.
@@ -60,6 +62,8 @@ enum Next {
     Answer,
     /// Receive more of the request.
     Request,
+    /// Repeat the request later.
+    Repetition,
     /// Drop the connection, which another owner now uses.
     Nothing,
 }
@@ -77,6 +81,7 @@ impl Connection {
             was_told_to_continue: false,
             events: None,
             awaited_snapshot: None,
+            is_postponed: false,
         })
     }
 
@@ -99,7 +104,15 @@ impl Connection {
     /// Returns whether a response is outstanding. Event streams do not count, because their clients
     /// may never read.
     pub(crate) fn has_answer(&self) -> bool {
-        self.awaited_snapshot.is_some() || self.has_output() && self.events.is_none()
+        self.is_postponed
+            || self.awaited_snapshot.is_some()
+            || self.has_output() && self.events.is_none()
+    }
+
+    /// Returns whether a request was postponed. The request is executed even if the client leaves,
+    /// like all requests that were received completely, so there is no event to poll for.
+    pub(crate) fn is_postponed(&self) -> bool {
+        self.is_postponed
     }
 
     /// Makes as much progress as possible without blocking. `answer` executes the requests.
@@ -124,6 +137,7 @@ impl Connection {
             match self.answer_next(answer) {
                 Next::Answer => continue,
                 Next::Request => {}
+                Next::Repetition => return Ok(Liveness::Open),
                 // The connection has another owner.
                 Next::Nothing => return Ok(Liveness::Over),
             }
@@ -245,15 +259,19 @@ impl Connection {
     fn answer_next(&mut self, answer: &mut Answer<'_>) -> Next {
         match http::parse(&self.incoming) {
             Ok(Parsed::Request { request, length }) => {
-                self.incoming.drain(..length);
-                self.was_told_to_continue = false;
-                self.persistence = request.persistence;
                 let line = Line {
                     stream: &self.stream,
-                    received: &self.incoming,
+                    received: self.incoming.get(length..).unwrap_or_default(),
                     files: mem::take(&mut self.files),
                 };
-                match answer(&request, line) {
+                let outcome = answer(&request, line);
+                self.is_postponed = matches!(outcome, Outcome::Postponed(_));
+                if !self.is_postponed {
+                    self.incoming.drain(..length);
+                    self.was_told_to_continue = false;
+                    self.persistence = request.persistence;
+                }
+                match outcome {
                     Outcome::Answered(response) => {
                         self.outgoing = response.to_bytes(self.persistence);
                     }
@@ -262,6 +280,10 @@ impl Connection {
                     Outcome::Following(events) => {
                         self.events = Some(events);
                         self.outgoing = Response::beginning_of(CONTENT_TYPE);
+                    }
+                    Outcome::Postponed(files) => {
+                        self.files = files;
+                        return Next::Repetition;
                     }
                 }
             }

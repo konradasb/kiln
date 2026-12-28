@@ -64,9 +64,10 @@ the guest.
   still be reading this file when the predecessor has ended.
 - A server cannot be downgraded to version 1 while VMs load their memory.
 - On `x86_64`, a pause of the VM works during the interruption. KVM on aarch64 cannot interrupt a
-  vCPU that waits for missing memory, so the pause and other requests to this VM wait for the new
-  server, up to the time limit. The end of a VM can wait for a device that
-  accesses missing memory, up to the time limit, as with a server that does not respond.
+  vCPU that waits for missing memory, so the pause waits for the new server, up to the time limit.
+  [0235](0235-pauses-that-wait-for-memory.md) describes the other requests in this time. The end of
+  a VM can wait for a device that accesses missing memory, up to the time limit, as with a server
+  that does not respond.
 
 **Tests.** Kiln's client loads a memory from several servers in turn: with unread offers, another
 identity or size, repeated crashes and no return. The libraries for Go and Rust are tested with a

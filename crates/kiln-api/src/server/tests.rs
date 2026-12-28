@@ -1,6 +1,7 @@
 //! Tests of the server with real sockets.
 
 mod migration;
+mod postponed;
 mod tracing;
 
 use std::fs;

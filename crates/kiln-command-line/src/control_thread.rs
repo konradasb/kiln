@@ -227,6 +227,9 @@ fn take_turn(
     vm: &mut OneVm,
     timeout: Option<Duration>,
 ) -> Result<Option<EndRequest>, Failure> {
+    let time_to_repetition = server
+        .as_ref()
+        .and_then(|server| server.time_to_repetition());
     let clients = server.iter().flat_map(|server| server.files());
     let mut files: Vec<_> = clients.collect();
     files.push(PollFd::new(signals, PollFlags::IN));
@@ -244,7 +247,8 @@ fn take_turn(
     );
     let is_prepared = vm.is_prepared();
     let idle_time = (!is_prepared).then_some(IDLE_TIME);
-    let timeouts = [timeout, vm.time_to_next_check(), idle_time];
+    let time_to_check = vm.time_to_next_check();
+    let timeouts = [timeout, time_to_check, time_to_repetition, idle_time];
     let timeout = timeouts.into_iter().flatten().min();
     let is_idle = !wait(&mut files, timeout)?;
     drop(files);

@@ -262,6 +262,7 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/machine/hotplug.rs`, `board/hotplug.rs` | Devices that are added and removed while the VM runs |
 | `src/machine/processor_hotplug.rs` | vCPUs that the guest receives and releases while the VM runs |
 | `src/lifecycle/debugging.rs`, `debugging/`, `src/machine/debugging.rs` | The session of a debugger, and its access to the machine |
+| `src/lifecycle/begun_pause.rs`, `src/vcpus/begun_pause.rs` | Pauses that wait for a memory server while the control thread serves its clients |
 | `src/lifecycle/deadline.rs`, `deadline/` | The deadline of a VM, and the timer that kills a process without a reaction |
 | `src/snapshot.rs`, `src/snapshot/` | The snapshot files and streams, crash dumps, chains of snapshots, and their merge |
 | `src/migration.rs`, `src/migration/`, `src/machine/handover.rs` | Both sides of a live migration |
@@ -294,4 +295,5 @@ be able to restore. Two fuzz targets cover this crate: `machine_state` restores 
 volumes), [0112](../../docs/decisions/0112-architecture-specific-modules.md) (architecture-specific
 modules), [0115](../../docs/decisions/0115-aarch64-machine.md) (devices of the aarch64 machine),
 [0227](../../docs/decisions/0227-vm-deadlines.md) (deadlines),
-[0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md) (disks from open files).
+[0231](../../docs/decisions/0231-snapshots-with-disks-as-open-files.md) (disks from open files),
+[0235](../../docs/decisions/0235-pauses-that-wait-for-memory.md) (pauses that wait for memory).

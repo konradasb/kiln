@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_memory_protocol::{KilnMessage, MemoryServer};
 
@@ -62,5 +62,54 @@ fn a_memory_server_provides_the_memory() {
         .filter(|said| matches!(said, KilnMessage::Want(_)));
     assert!(wants.count() > 0, "{said:?}");
     user.kiln(&["rm", "--force", "web"]);
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_answers_while_a_pause_waits_for_the_memory_server() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.wait_for_output("web", "COUNT 20\r\n");
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let (snapshot, socket) = (path("snapshot"), path("memory.sock"));
+    user.kiln(&["snapshot", "create", "web", &snapshot]);
+    user.kiln(&["rm", "--force", "web"]);
+    let memory = File::open(format!("{snapshot}/memory")).unwrap();
+    let server = MemoryServer::listen(socket.as_ref()).unwrap();
+    let server = thread::spawn(move || {
+        // The first requests get responses, and the guest waits for the memory of the next one.
+        let mut answers = 0..2;
+        let mut client = server.accept().unwrap();
+        client
+            .serve_while(|| answers.next().is_some(), &memory)
+            .unwrap();
+        // The connection stays open until the VM closes it.
+        while client.receive().is_ok_and(|message| message.is_some()) {}
+    });
+    user.kiln(&[
+        "snapshot",
+        "restore",
+        "--memory-server",
+        &socket,
+        "--memory-timeout=15",
+        &snapshot,
+    ]);
+    thread::sleep(Duration::from_millis(500));
+    thread::scope(|scope| {
+        // On x86_64, the pause does not wait. On aarch64, the end of the VM ends the wait.
+        let pause = scope.spawn(|| user.try_kiln(&["pause", "web"]));
+        thread::sleep(Duration::from_millis(500));
+        let started = Instant::now();
+        let state = user.inspect("web")["state"].clone();
+        println!("the VM is {state} during the pause");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        user.kiln(&["rm", "--force", "web"]);
+        // A device that waits for memory can delay the end until the time limit.
+        assert!(started.elapsed() < Duration::from_secs(30));
+        let pause = pause.join().unwrap();
+        println!("the pause: {pause:?}");
+    });
+    server.join().unwrap();
     user.expect_no_vms();
 }

@@ -13,9 +13,9 @@ use kiln_units::ByteSize;
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CreateForks, CreateVm,
     Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess, LayerCounts,
-    MigrationTarget, Problem, ReceiveVm, ReclaimedMemory, Saved, Snapshot, SnapshotTarget, Stop,
-    StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, VmCpu, VmDeadline,
-    VmDisk, VmOrigin, VmService, VmState, WorkingSet,
+    MigrationTarget, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved, Snapshot,
+    SnapshotTarget, Stop, StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm,
+    VmCpu, VmDeadline, VmDisk, VmOrigin, VmService, VmState, WorkingSet,
 };
 
 /// A service with at most one VM, whose state changes immediately on request.
@@ -29,6 +29,10 @@ pub struct SimulatedService {
     pub saving: SavingState,
     /// The result of the operation in progress, if it is a merge of layers and not a snapshot.
     pub merged: Option<LayerCounts>,
+    /// The number of further checks after which a pause of the guest no longer waits.
+    pub checks_until_pause: u32,
+    /// Whether a pause was begun, and its operation has not ended yet.
+    pub is_pausing: bool,
 }
 
 /// The progress of a snapshot in a [`SimulatedService`].
@@ -44,6 +48,21 @@ pub enum SavingState {
 }
 
 impl VmService for SimulatedService {
+    fn begin_pause(&mut self, _name: &str) -> PauseProgress {
+        self.is_pausing = true;
+        match self.checks_until_pause.checked_sub(1) {
+            Some(rest) => {
+                self.checks_until_pause = rest;
+                PauseProgress::Waiting
+            }
+            None => PauseProgress::Complete,
+        }
+    }
+
+    fn end_unused_pause(&mut self, _name: &str) {
+        self.is_pausing = false;
+    }
+
     fn create(
         &mut self,
         request: CreateVm,

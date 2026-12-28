@@ -6,7 +6,7 @@ use std::os::fd::OwnedFd;
 
 use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, BalloonStatus, CreateForks, CreateVm, Creation, EventLog,
-    Forks, Problem, ReceiveVm, ReclaimedMemory, Saved, UpdateVm, UpgradedConnection,
+    Forks, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved, UpdateVm, UpgradedConnection,
     UseMergedLayer, Version, VmOrigin, VmService, WorkingSet,
 };
 use kiln_error_codes::ErrorCode;
@@ -28,6 +28,23 @@ impl VmService for OneVm {
         // that client also needs the devices.
         if let Err(error) = self.prepare_to_run() {
             log::warn!("cannot prepare the start of the guest: {error}");
+        }
+    }
+
+    fn begin_pause(&mut self, name: &str) -> PauseProgress {
+        match self {
+            Self::Present { vm, .. } if vm.name() == name => match vm.begin_pause() {
+                kiln_vmm::PauseProgress::Complete => PauseProgress::Complete,
+                kiln_vmm::PauseProgress::Waiting => PauseProgress::Waiting,
+            },
+            // The operation returns the error.
+            _ => PauseProgress::Complete,
+        }
+    }
+
+    fn end_unused_pause(&mut self, name: &str) {
+        if self.named(name).is_ok() {
+            self.change(Vm::end_unused_pause);
         }
     }
 

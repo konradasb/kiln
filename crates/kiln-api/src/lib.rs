@@ -67,4 +67,4 @@ pub use snapshots::{
 pub use upgraded_connection::{
     CONSOLE_PROTOCOL, DEBUGGER_PROTOCOL, MIGRATION_PROTOCOL, UpgradedConnection, VSOCK_PROTOCOL,
 };
-pub use vm_service::{Action, Creation, VmService};
+pub use vm_service::{Action, Creation, PauseProgress, VmService};

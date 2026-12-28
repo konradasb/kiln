@@ -218,8 +218,9 @@ new memory for its range restarts it. A server that crashes repeatedly therefore
 error. While nothing waits for memory, Kiln connects again without a time limit.
 
 **A pause can wait too.** KVM on aarch64 cannot interrupt a vCPU that waits for missing memory. A
-pause or a snapshot of such a VM is complete when the new server has provided this memory, and the VM
-answers no other requests until then. On `x86_64`, the pause does not wait.
+pause, a fork or a new device for such a VM therefore waits until the new server has provided this
+memory. The VM answers other requests in the meantime, such as `GET` and a stop. Its state remains
+`running`, but the other vCPUs already stand still. On `x86_64`, the pause usually does not wait.
 
 **The new server must not change a file from which its predecessor has sent a `provide`.** Kiln may
 still be reading the file, because the end of the connection reaches it later. Create new files

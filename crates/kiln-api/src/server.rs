@@ -3,6 +3,7 @@
 use std::io::{self, ErrorKind};
 use std::os::unix::net::UnixListener;
 use std::path::Path;
+use std::time::Duration;
 
 use kiln_unix_socket::{ListenError, SocketPath, listen};
 use rustix::event::{PollFd, PollFlags};
@@ -14,6 +15,10 @@ use crate::{Version, VmService};
 
 /// The maximum number of connections. Further clients wait until a connection ends.
 const MAX_CONNECTIONS: usize = 64;
+
+/// The time between two attempts at a postponed request. Only a slow or absent memory server delays
+/// a pause, so this time is insignificant in comparison.
+const REPETITION_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A server for the API on a Unix socket, which is removed on drop.
 #[derive(Debug)]
@@ -68,12 +73,22 @@ impl Server {
         let has_room = self.connections.len() < MAX_CONNECTIONS;
         let listener = has_room.then(|| PollFd::new(&self.listener, PollFlags::IN));
         let connections = self.connections.iter();
+        let connections = connections.filter(|connection| !connection.is_postponed());
         let connections =
             connections.map(|connection| PollFd::new(&connection.stream, connection.awaited()));
         listener.into_iter().chain(connections)
     }
 
-    /// Handles all pending requests without blocking.
+    /// Returns the time after which [`Self::serve`] must be called even if no file is ready. There
+    /// is one while a request is postponed.
+    #[must_use]
+    pub fn time_to_repetition(&self) -> Option<Duration> {
+        let is_postponed = self.connections.iter().any(Connection::is_postponed);
+        is_postponed.then_some(REPETITION_INTERVAL)
+    }
+
+    /// Handles all pending requests without blocking. Also repeats those that were postponed until
+    /// the guest is paused, whose connections are not among [`Self::files`].
     pub fn serve(&mut self, service: &mut dyn VmService) {
         let mut index = 0;
         while index < self.connections.len() {
@@ -143,7 +158,8 @@ impl Server {
                     // The process has probably reached its limit of open files. Disconnected
                     // clients can connect again.
                     log::warn!("cannot accept a connection: {error}");
-                    self.connections.clear();
+                    // The guest is halted for a postponed request, and continues only after it.
+                    self.connections.retain(Connection::is_postponed);
                     return;
                 }
             }

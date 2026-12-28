@@ -107,7 +107,8 @@ the release page on GitHub shows this text.
   Previously, the guest was paused until the storage had finished, and the request failed with
   `KILN-E0903` after 5 s.
 - On aarch64, a pause, a snapshot, a fork or a new device ended a VM that waited for more than 5 s
-  for a memory server. The request now waits up to the `timeout_ms` of the server.
+  for a memory server. The request now waits up to the `timeout_ms` of the server, and the VM
+  answers other requests in the meantime.
 - On x86-64, a guest hung if a file that is mapped as its memory was truncated, such as the image of
   a pmem device or the memory of a snapshot. The VM now ends within about 5 s with `KILN-E0517` or
   `KILN-E0505`, except on network file systems and FUSE.

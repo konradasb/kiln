@@ -75,6 +75,10 @@ sends them with the request. The JSON document refers to each file by its positi
   output of the guest's serial port. Connections to the vsock device of the guest and connections of
   a debugger are handed over in the same way.
 
+**Postponed requests.** A request that pauses the guest can have to wait for a slow memory server.
+The server then keeps the request, answers the other clients, and repeats the request until the
+guest is paused. See [0235](../../docs/decisions/0235-pauses-that-wait-for-memory.md).
+
 The program with the VM implements the trait `VmService`. The crate itself has no knowledge of KVM,
 so its tests and those of the SDK run on any platform with a simulated service.
 
