@@ -79,6 +79,10 @@ const COMMON_DISK_REGISTERS: usize = 2 * 36;
 /// CID. After a restore, that is the CID in the spec and not the one in the state.
 const VSOCK_REGISTERS: &str = "/board/virtio/2/transport/device_registers";
 
+/// The power button of an aarch64 machine with a device tree. This machine has ACPI tables instead,
+/// so Kiln ignores the registers in the state, and saves their initial values.
+const POWER_BUTTON: &str = "/board/power_button";
+
 /// The configuration space of the memory device, which is the last device. It describes the actual
 /// memory, and not the one in the state.
 const MEMORY_REGISTERS: &str = "/board/virtio/4/transport/device_registers";
@@ -147,8 +151,10 @@ fn restore(saved: &Saved, input: &Input) -> Result<(), String> {
         SavedClock::CatchUp
     };
     let mut expected = serde_json::to_value(&state).unwrap();
-    if let Some(registers) = expected.pointer_mut(VSOCK_REGISTERS) {
-        *registers = saved.state.pointer(VSOCK_REGISTERS).unwrap().clone();
+    for ignored in [VSOCK_REGISTERS, POWER_BUTTON] {
+        if let Some(value) = expected.pointer_mut(ignored) {
+            *value = saved.state.pointer(ignored).unwrap().clone();
+        }
     }
     for registers in DISK_REGISTERS {
         let actual = saved.state.pointer(registers).and_then(Value::as_str);
@@ -400,6 +406,15 @@ mod tests {
     fn registers_of_an_unused_disk_feature_describe_the_actual_disk() {
         machine_state(include_bytes!(
             "../regressions/machine_state/registers-of-an-unused-disk-feature"
+        ));
+    }
+
+    /// The restored machine has the initial registers. The input was found on aarch64.
+    #[test]
+    #[ignore = "needs a lab host"]
+    fn registers_of_an_unused_power_button_are_ignored() {
+        machine_state(include_bytes!(
+            "../regressions/machine_state/power-button-of-a-machine-with-acpi"
         ));
     }
 }
