@@ -1,26 +1,26 @@
 //! The content of a disk: a file or block device, optionally with an overlay for the writes.
 
+mod layering;
+mod opening;
+
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use kiln_image::{Image, ImageAccess, ImageError, ImagePlace, WhenInUse};
+use kiln_image::{Image, ImageAccess, ImagePlace};
 use kiln_image_formats::ImageFormat;
-use kiln_overlay::{ChangesSince, Layers, OverlayError, SnapshotBasis, WhenNew};
-use kiln_served_image::{ServedImage, ServerSettings, StopRequest};
+use kiln_overlay::{ChangesSince, SnapshotBasis};
+use kiln_served_image::{ServedImage, StopRequest};
 use kiln_units::ByteSize;
 
 use crate::disk_error::DiskError;
 use crate::disk_writer::{DiskWriter, WrittenTo};
 use crate::formatted_image::FormattedImage;
-use crate::layer_files::{check_passed_layer, open_layers};
 use crate::memory_files::is_in_memory;
-use crate::overlay_file::{Lifetime, NewOverlay, OverlayFile, PassedOverlay};
+use crate::overlay_file::{Lifetime, OverlayFile};
 use crate::saving::DiskCopy;
-use crate::settling::Settling;
 
 /// The size of a sector. Requests use sectors as their unit.
 pub(crate) const SECTOR_SIZE: u64 = kiln_overlay::SECTOR_SIZE;
@@ -57,68 +57,6 @@ pub struct Disk {
 }
 
 impl Disk {
-    /// Opens a disk. Its serial number consists of the first 20 bytes of `id`.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the file cannot be opened or is not a disk, or if another VM uses it and at least
-    /// one of the two writes to it.
-    pub fn open(path: &Path, access: ImageAccess, id: &str) -> Result<Self, ImageError> {
-        Self::from_image(Image::open(path, access)?, id)
-    }
-
-    /// Returns the disk in a passed file, for a process that cannot open it. The file has the
-    /// restrictions of [`Image::from_file`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the file is not a disk, if its access mode does not allow `access`, or if another
-    /// VM uses it and at least one of the two writes to it.
-    pub fn from_file(
-        file: File,
-        access: ImageAccess,
-        id: &str,
-        when_in_use: WhenInUse,
-    ) -> Result<Self, ImageError> {
-        Self::from_image(Image::from_file(file, access, when_in_use)?, id)
-    }
-
-    /// Returns the disk in an image that is not raw. The guest can write to the disk only with an
-    /// overlay. `referenced` contains the files that the image may refer to, for example its backing
-    /// files.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a referenced file cannot be opened, if another VM writes to it, or if the image
-    /// cannot be used: see [`FormatError`](kiln_image_formats::FormatError).
-    pub fn from_formatted_image(
-        image: Image,
-        format: ImageFormat,
-        referenced: &[PathBuf],
-        id: &str,
-    ) -> Result<Self, DiskError> {
-        let formatted = FormattedImage::read(&image, format, referenced)?;
-        let sector_count = formatted.map().sector_count();
-        Ok(Self {
-            formatted: Some(Arc::new(formatted)),
-            ..Self::with_sectors(image, sector_count, id)?
-        })
-    }
-
-    /// Returns the disk whose image a disk server fetches on demand. The guest can write to the
-    /// disk only with an overlay. [`Self::start_fetching`] must be called before the first read.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the server does not provide the image, or if its file cannot be used.
-    pub fn from_server(settings: ServerSettings, id: &str) -> Result<Self, DiskError> {
-        let (server, image) = ServedImage::connect(settings)?;
-        Ok(Self {
-            server: Some(Arc::new(server)),
-            ..Self::from_image(image, id)?
-        })
-    }
-
     /// Starts the thread that maintains the connection to the disk server, if there is one.
     /// `stop_vm` is called if a read exceeds the timeout, and the settings of the server require a
     /// stop of the VM.
@@ -131,283 +69,6 @@ impl Disk {
             Some(server) => server.start(stop_vm).map_err(DiskError::ServerThread),
             None => Ok(()),
         }
-    }
-
-    /// Returns the disk in a raw image.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the image does not contain a sector.
-    pub fn from_image(image: Image, id: &str) -> Result<Self, ImageError> {
-        let base_sector_count = image.size()?.as_u64() / SECTOR_SIZE;
-        Self::with_sectors(image, base_sector_count, id)
-    }
-
-    /// Returns the disk with this number of sectors in an image.
-    fn with_sectors(image: Image, base_sector_count: u64, id: &str) -> Result<Self, ImageError> {
-        if base_sector_count == 0 {
-            return Err(ImageError::Empty);
-        }
-        Ok(Self {
-            image,
-            formatted: None,
-            server: None,
-            overlay: None,
-            layers: Vec::new(),
-            listed_layer_count: 0,
-            base_sector_count: AtomicU64::new(base_sector_count),
-            min_sector_count: base_sector_count,
-            id: id.to_owned(),
-            is_shared: AtomicBool::new(false),
-            has_passed_overlay_on: AtomicBool::new(false),
-        })
-    }
-
-    /// Sets the minimum size of the disk with an overlay, which is added afterwards. The sectors
-    /// beyond the end of the base initially contain zeros. The disk is larger if its overlay or its
-    /// layers are.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the size is not a multiple of the sector size, or if the base is larger.
-    pub fn with_min_size(self, size: ByteSize) -> Result<Self, DiskError> {
-        let min_sector_count = whole_sectors(size)?;
-        if min_sector_count < self.min_sector_count {
-            return Err(DiskError::LargerImage {
-                place: self.image.place(),
-                actual: self.size(),
-                wanted: size,
-            });
-        }
-        Ok(Self {
-            min_sector_count,
-            ..self
-        })
-    }
-
-    /// Adds an overlay, so that the guest can write to the disk without a change to its base. The
-    /// overlay at `overlay` belongs to this disk alone. `layers` are the frozen overlays between
-    /// the two, the lowest first.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a file cannot be used, or if the layers do not match.
-    pub fn with_overlay(
-        self,
-        overlay: &Path,
-        layers: &[PathBuf],
-        when_new: WhenNew,
-    ) -> Result<Self, DiskError> {
-        let files = open_layers(layers)?;
-        let layers = self.read_layers(&files)?;
-        let overlay = OverlayFile::open(overlay, self.min_sector_count, layers, when_new)?;
-        Ok(Self {
-            overlay: Some(Arc::new(overlay)),
-            listed_layer_count: files.len(),
-            layers: files,
-            ..self
-        })
-    }
-
-    /// Adds an empty overlay for a guest whose snapshot contains all its writes, in `layers`. The
-    /// overlay is created if it does not exist. It must be empty, because the restored guest would
-    /// not know its content.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the overlay is not empty, if a file cannot be used, or if the layers do not match.
-    pub fn with_unwritten_overlay(
-        self,
-        overlay: &Path,
-        layers: &[PathBuf],
-    ) -> Result<Self, DiskError> {
-        match self.with_overlay(overlay, layers, WhenNew::Create) {
-            Ok(disk) if disk.overlay().is_none_or(OverlayFile::is_empty) => Ok(disk),
-            // This may be the overlay of the saved VM.
-            Ok(_) | Err(DiskError::Overlay(OverlayError::OtherLayers | OverlayError::Frozen)) => {
-                Err(DiskError::OverlayNotNew)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Adds an overlay in a new file, such as a temporary one. `saved` are the layers of a
-    /// snapshot, above the other layers.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a layer cannot be used, or if the layers do not match.
-    pub fn with_new_overlay(
-        self,
-        overlay: NewOverlay,
-        layers: &[PathBuf],
-        saved: &[PathBuf],
-    ) -> Result<Self, DiskError> {
-        let mut files = open_layers(layers)?;
-        files.extend(open_layers(saved)?);
-        let layers = self.read_layers(&files)?;
-        let overlay = OverlayFile::new(overlay, self.min_sector_count, layers, None)?;
-        Ok(Self {
-            overlay: Some(Arc::new(overlay)),
-            listed_layer_count: files.len().saturating_sub(saved.len()),
-            layers: files,
-            ..self
-        })
-    }
-
-    /// Adds an overlay that another process has opened. Unlike a [`NewOverlay`], the overlay can
-    /// contain earlier writes to this disk, but only without layers in between.
-    ///
-    /// # Errors
-    ///
-    /// Fails if another VM uses the overlay, or if it does not match the disk.
-    pub fn with_passed_overlay(self, overlay: PassedOverlay) -> Result<Self, DiskError> {
-        let layers = self.read_layers(&[])?;
-        let overlay = OverlayFile::from_passed(overlay, self.min_sector_count, layers)?;
-        Ok(Self {
-            overlay: Some(Arc::new(overlay)),
-            ..self
-        })
-    }
-
-    /// Reads the layers above the base from their files.
-    fn read_layers(&self, files: &[Arc<File>]) -> Result<Layers, OverlayError> {
-        let base_sector_count = self.base_sector_count.load(Ordering::Relaxed);
-        Layers::open(files.iter().map(Arc::as_ref), base_sector_count)
-    }
-
-    /// Returns a disk with the same content, for a process that is about to be forked. The files
-    /// stay locked until both processes and their rings have closed them. If this disk has an
-    /// overlay, the overlay must be empty, and the new disk requires one too: see [`Self::on_top`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the guest writes to the base, because two writers would destroy its content, or if
-    /// this process has too many open files.
-    pub(crate) fn share(&self, overlay: Option<NewOverlay>) -> Result<Self, DiskError> {
-        let overlay = match (&self.overlay, overlay) {
-            (Some(own), Some(new)) => {
-                own.check_on_top(&new)?;
-                let below = own.below().cloned();
-                let layers = own.layers()?;
-                Some(OverlayFile::new(new, self.sector_count(), layers, below)?)
-            }
-            (None, None) if self.image.access() == ImageAccess::ReadOnly => None,
-            _ => return Err(DiskError::NotShareable),
-        };
-        let shared = self.with_layers(
-            self.layers.clone(),
-            self.listed_layer_count,
-            overlay.map(Arc::new),
-        )?;
-        Ok(Self {
-            // The other process needs a connection of its own.
-            server: self.server.as_ref().map(|server| Arc::new(server.share())),
-            ..shared
-        })
-    }
-
-    /// Returns a disk with the same content and a new overlay. The current overlay becomes its
-    /// highest layer, and must be frozen before any use of the new one. `below` reports when that
-    /// layer is durable. Returns nothing if the current overlay is empty, because other VMs can
-    /// then use the layers unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Fails if there is no overlay, if there are too many layers, or if a system call fails.
-    pub(crate) fn on_top(
-        &self,
-        new: NewOverlay,
-        below: Option<Settling>,
-    ) -> Result<Option<Self>, DiskError> {
-        let own = self.overlay().ok_or(DiskError::NotShareable)?;
-        own.check_on_top(&new)?;
-        let Some((layers, file)) = own.as_layer()? else {
-            return Ok(None);
-        };
-        let overlay = OverlayFile::new(new, self.sector_count(), layers, below)?;
-        // The changes since the last snapshot stay the same, although they are in another layer
-        // now.
-        overlay.set_changes(own.changes());
-        let mut files = self.layers.clone();
-        files.push(file);
-        let listed_layer_count = match own.lifetime() {
-            Lifetime::Kept => files.len(),
-            Lifetime::Temporary => self.listed_layer_count,
-        };
-        self.with_layers(files, listed_layer_count, Some(Arc::new(overlay)))
-            .map(Some)
-    }
-
-    /// Returns the same disk with the lowest `count` layers replaced by a merged layer, and the
-    /// layers for its overlay. The caller must then either pass both to
-    /// [`Self::hand_overlay_to`], or drop them.
-    ///
-    /// # Errors
-    ///
-    /// Fails if there is no overlay, if the spec does not have this number of layers, or if the file does not contain
-    /// exactly these layers.
-    pub(crate) fn with_merged_layer(
-        &self,
-        count: usize,
-        merged: File,
-    ) -> Result<(Self, Layers), DiskError> {
-        if count == 0 || count > self.listed_layer_count {
-            return Err(DiskError::MergedLayerCount {
-                listed: self.listed_layer_count,
-                count,
-            });
-        }
-        let overlay = self.overlay.as_ref().ok_or(DiskError::NotShareable)?;
-        check_passed_layer(&merged)?;
-        let layers = overlay.layers_with_merged(count, &merged)?;
-        let mut files = vec![Arc::new(merged)];
-        files.extend(self.layers.iter().skip(count).cloned());
-        let listed_layer_count = self
-            .listed_layer_count
-            .saturating_sub(count)
-            .saturating_add(1);
-        let disk = self.with_layers(files, listed_layer_count, Some(Arc::clone(overlay)))?;
-        // Until the overlay is handed over, the current disk is responsible for its lock.
-        disk.has_passed_overlay_on.store(true, Ordering::Relaxed);
-        Ok((disk, layers))
-    }
-
-    /// Makes a disk of [`Self::with_merged_layer`] the user of the overlay.
-    ///
-    /// # Errors
-    ///
-    /// Fails without an effect if a driver uses the disk.
-    pub(crate) fn hand_overlay_to(&self, next: &Self, layers: Layers) -> Result<(), DiskError> {
-        let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
-        overlay.replace_layers(layers)?;
-        next.has_passed_overlay_on.store(false, Ordering::Relaxed);
-        self.has_passed_overlay_on.store(true, Ordering::Relaxed);
-        Ok(())
-    }
-
-    /// Returns the same disk with other overlays, for this or another process. Both use the same
-    /// connection to a disk server.
-    fn with_layers(
-        &self,
-        layers: Vec<Arc<File>>,
-        listed_layer_count: usize,
-        overlay: Option<Arc<OverlayFile>>,
-    ) -> Result<Self, DiskError> {
-        self.is_shared.store(true, Ordering::Relaxed);
-        Ok(Self {
-            image: self.image.share()?,
-            formatted: self.formatted.clone(),
-            server: self.server.clone(),
-            overlay,
-            layers,
-            listed_layer_count,
-            base_sector_count: AtomicU64::new(self.base_sector_count.load(Ordering::Relaxed)),
-            min_sector_count: self.min_sector_count,
-            id: self.id.clone(),
-            is_shared: AtomicBool::new(true),
-            has_passed_overlay_on: AtomicBool::new(false),
-        })
     }
 
     /// Unlocks the disk for other VMs, although a ring may keep its file open for a while.

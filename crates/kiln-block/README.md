@@ -272,7 +272,7 @@ flush must report.
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
 | `slow_writes.rs` | The reaction to writes that wait for the storage |
 | `system_calls.rs` | Requests that the task executes itself |
-| `disk.rs`, `storage.rs`, `spare_queues.rs` | The files of a disk, and a disk with its rings |
+| `disk.rs`, `disk/opening.rs`, `disk/layering.rs`, `storage.rs`, `spare_queues.rs` | The files of a disk, and a disk with its rings |
 | `layer_files.rs` | The files of frozen layers |
 | `overlaid.rs`, `overlay_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
 | `settling.rs` | Durability of a layer after a fork |
