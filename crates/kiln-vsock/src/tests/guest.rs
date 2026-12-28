@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{env, fs, process};
 
+use kiln_confinement::ThreadKind;
 use kiln_units::GuestAddress;
 use kiln_virtio::{DeviceUnderTest, SessionOrigin};
 
@@ -147,7 +148,7 @@ impl Guest {
     }
 
     pub(super) fn start_as(origin: SessionOrigin, directory: &Directory) -> Self {
-        let worker = Arc::new(Worker::start("test").unwrap());
+        let worker = Arc::new(Worker::start_with_host_sockets(ThreadKind::Worker, "test").unwrap());
         let vsock = Vsock::new(worker, directory.listen().unwrap(), directory.settings());
         let vsock = vsock.unwrap();
         let mut guest = Self {
