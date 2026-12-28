@@ -168,6 +168,10 @@ sequenceDiagram
 The sync can take a long time on a slow disk, so a separate process does it. Only flushes wait for
 it.
 
+**Open flushes.** A flush of an overlay does not delay a fork or a snapshot. The device returns the
+flush to the queue, and the parent, the child or the restored VM repeats it. The guest does not
+notice this. A sync in flight continues, and the device waits for its result before the next commit.
+
 A disk can have 16 layers. A client can merge the lowest ones into a new file while the guest runs.
 The device then replaces them with this file during a pause, after a check of its content ID.
 
@@ -227,7 +231,7 @@ the kernel refuses a second one, and new disks use synchronous system calls
 | I/O error of the host | I/O error in the guest, and a warning in the log |
 | Server of a network block device disconnects | I/O errors in the guest, and the VM continues to run |
 | Another process truncates the image | I/O error for requests beyond the new end |
-| Failed sync of an overlay | All later flushes fail, because data may be lost |
+| Failed sync of an overlay | All later flushes fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
 | End of the settler process before its sync | Flushes of the parent and the children fail |
 | Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
@@ -237,7 +241,7 @@ the kernel refuses a second one, and new disks use synchronous system calls
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
 through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
-flush must report.
+flush must report. The settler uses this descriptor too, if a sync was in flight during the fork.
 
 ## Comparison
 
@@ -290,6 +294,7 @@ with io_uring. Tests with real guests are in `crates/kiln-vmm/tests/linux_guests
 [0062](../../docs/decisions/0062-overlays-for-disks.md) overlays,
 [0063](../../docs/decisions/0063-disks-that-fork-with-their-vm.md) and
 [0064](../../docs/decisions/0064-a-fork-does-not-wait-for-the-storage.md) forks,
+[0222](../../docs/decisions/0222-open-flushes-at-rest.md) open flushes,
 [0065](../../docs/decisions/0065-overlays-that-go-away-with-their-vm.md) temporary overlays,
 [0166](../../docs/decisions/0166-merged-layers-for-a-running-vm.md) merged layers,
 [0066](../../docs/decisions/0066-disks-in-snapshots.md) and

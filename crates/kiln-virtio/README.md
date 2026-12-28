@@ -102,7 +102,10 @@ saves a device with requests in flight does not compile.
 ```
 
 The state of a queue at rest is a single number, its position. All chains before this position are
-complete.
+complete. A back end can also return open chains that the next session repeats, such as the flushes
+of a disk. The queue then writes their heads to the last entries of the available ring before its
+position, and moves the position before them
+([0222](../../docs/decisions/0222-open-flushes-at-rest.md)).
 
 **Resets.** A request in flight can take a long time, so no vCPU waits until the end of a reset. The
 status register instead keeps its value until the back end has returned the queues. The driver polls

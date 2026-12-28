@@ -391,8 +391,6 @@ fn no_notification_is_lost_between_driver_and_device() {
 }
 
 proptest! {
-    /// Writes random values to the memory of the queue. The device must finish after a bounded
-    /// number of chains, all of them valid.
     /// Sessions of random length complete random chains. The driver receives each chain once.
     #[test]
     fn no_chain_is_lost_or_repeated_between_sessions(
@@ -433,6 +431,8 @@ proptest! {
         prop_assert!(waiting.is_empty());
     }
 
+    /// Writes random values to the memory of the queue. The device must finish after a bounded
+    /// number of chains, all of them valid.
     #[test]
     fn random_queue_contents_yield_only_valid_chains(
         writes in prop::collection::vec(

@@ -62,6 +62,6 @@ confinement as its parent.
 **Known limits.**
 
 - If the settler is killed, all flushes on top of its layer fail until the VMs are restarted.
-- A pending flush prevents the device from quiescing. A second fork or a snapshot during that time
-  waits for the storage as before, for at most 5 seconds
-  ([0072](0072-devices-that-do-not-come-to-rest.md)).
+- A pending flush prevented the device from quiescing, so a second fork or a snapshot during that
+  time waited for the storage. This limit no longer applies to disks with overlays
+  ([0222](0222-open-flushes-at-rest.md)).

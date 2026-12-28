@@ -29,7 +29,8 @@ VM.
 - *Completing a flush later,* from a list of pending flushes that is saved with the device. A
   reissued flush is as good as the original, so a fork would not have to wait for the storage at
   all. This is worthwhile but not simple: Linux reports a flush failure only once, so a failure of
-  the original flush must not be lost either.
+  the original flush must not be lost either. Disks with overlays now do this, without such a list
+  ([0222](0222-open-flushes-at-rest.md)).
 
 **Evidence.** The tests withhold the responses of a network block device while Linux flushes to it.
 A snapshot fails after 5 seconds, the guest responds immediately, its flush succeeds when the
