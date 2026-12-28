@@ -38,6 +38,10 @@ WARM_UP_ROUNDS = 5
 PAUSE_S = 4
 """The pause after each round, in seconds."""
 
+PAUSES = 50
+"""The pauses of the long-lived VM in each round. A small leak for each request becomes visible only
+after many requests."""
+
 MAX_GROWTH_KIB = 4096
 """The maximum growth of the long-lived process: the median of the last rounds minus the first."""
 
@@ -170,7 +174,7 @@ def play_round(soak: Soak, number: int) -> None:
 
 
 def use_long_lived(soak: Soak, number: int) -> None:
-    """Forks and saves the long-lived VM, which must continue."""
+    """Forks, saves and pauses the long-lived VM, which must continue."""
     files = soak.directory / "resident-round"
     files.mkdir()
     before = float(soak.in_guest(LONG_LIVED, "cut -d ' ' -f 1 /proc/uptime"))
@@ -179,8 +183,9 @@ def use_long_lived(soak: Soak, number: int) -> None:
     soak.run("snapshot", "create", child, str(files / "child"))
     soak.run("rm", "--force", child)
     soak.run("snapshot", "create", LONG_LIVED, str(files / "resident"))
-    soak.run("pause", LONG_LIVED)
-    soak.run("resume", LONG_LIVED)
+    for _ in range(PAUSES):
+        soak.run("pause", LONG_LIVED)
+        soak.run("resume", LONG_LIVED)
     after = float(soak.in_guest(LONG_LIVED, "cut -d ' ' -f 1 /proc/uptime"))
     if after <= before:
         raise SoakError(f"the uptime of the long-lived VM went from {before} to {after} s")
