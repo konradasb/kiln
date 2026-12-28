@@ -13,7 +13,7 @@ use super::vcpu_clock::{self, CounterScale};
 use super::vcpu_state::{self, VcpuState};
 use crate::{
     ClockReading, CpuidLeaf, ExtendedRegisters, GeneralRegisters, HypervisorError, ModelRegister,
-    SystemRegisters, VcpuClock, VcpuRegisters, declares_hyper_v,
+    SystemRegisters, VcpuAvailability, VcpuClock, VcpuRegisters, declares_hyper_v,
 };
 
 /// The part of a KVM vCPU that depends on the architecture.
@@ -58,16 +58,17 @@ impl KvmVcpu {
         state.write(&self.file)
     }
 
-    /// Lets a vCPU that is no longer withheld wait for a start by the guest.
+    /// Withholds the vCPU from the guest, which needs no action, or lets it wait for a start by the
+    /// guest.
     #[expect(
         clippy::needless_pass_by_ref_mut,
         reason = "the method for aarch64 changes the vCPU, and has the same signature"
     )]
-    pub(in crate::kvm) fn set_withheld(
+    pub(in crate::kvm) fn change_availability(
         &mut self,
-        is_withheld: bool,
+        availability: VcpuAvailability,
     ) -> Result<(), HypervisorError> {
-        if is_withheld {
+        if availability == VcpuAvailability::Withheld {
             return Ok(());
         }
         let action = "make a vCPU available to the guest";

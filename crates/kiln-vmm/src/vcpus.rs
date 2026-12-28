@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_debugger::Trap;
-use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState};
+use kiln_hypervisor::{ClockReading, VcpuAvailability, VcpuClock, VcpuState};
 use kiln_hypervisor::{HypervisorError, Statistic, Vcpu};
 use kiln_thread::IdleThread;
 
@@ -484,12 +484,17 @@ fn withhold_except(
 ) -> Result<(), VcpuThreadError> {
     let mut changing = Vec::new();
     for (index, thread) in threads.iter_mut().enumerate() {
-        if !thread.is_resumed() && thread.request_withholding(!is_available(index))? {
+        let availability = if is_available(index) {
+            VcpuAvailability::Available
+        } else {
+            VcpuAvailability::Withheld
+        };
+        if !thread.is_resumed() && thread.request_availability(availability)? {
             changing.push(&*thread);
         }
     }
     // The threads work in parallel.
     changing
         .into_iter()
-        .try_for_each(VcpuThread::wait_until_withheld)
+        .try_for_each(VcpuThread::wait_for_availability)
 }

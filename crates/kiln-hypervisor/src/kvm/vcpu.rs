@@ -15,8 +15,8 @@ use super::interruption::{self, VcpuInterrupter};
 use super::statistics::StatisticsFile;
 use super::vm::Machine;
 use crate::{
-    ClockReading, Debugging, DeviceAccess, HypervisorError, StatisticsSource, Vcpu, VcpuClock,
-    VcpuState, VcpuStop,
+    ClockReading, Debugging, DeviceAccess, HypervisorError, StatisticsSource, Vcpu,
+    VcpuAvailability, VcpuClock, VcpuState, VcpuStop,
 };
 
 /// A KVM vCPU.
@@ -237,8 +237,8 @@ impl Vcpu for KvmVcpu {
         self.write_state(state)
     }
 
-    fn withhold(&mut self, is_withheld: bool) -> Result<(), HypervisorError> {
-        self.set_withheld(is_withheld)
+    fn set_availability(&mut self, availability: VcpuAvailability) -> Result<(), HypervisorError> {
+        self.change_availability(availability)
     }
 
     fn clock(&self, at: &ClockReading) -> Result<VcpuClock, HypervisorError> {

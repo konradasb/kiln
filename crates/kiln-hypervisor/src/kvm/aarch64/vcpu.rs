@@ -7,7 +7,9 @@ use kvm_ioctls::VcpuFd;
 
 use super::super::refused;
 use super::super::vcpu::KvmVcpu;
-use crate::{FloatingPointRegister, HypervisorError, RegisterId, VcpuRegisters, VcpuStart};
+use crate::{
+    FloatingPointRegister, HypervisorError, RegisterId, VcpuAvailability, VcpuRegisters, VcpuStart,
+};
 
 /// The size of a scalable vector register in the interface of KVM, in bytes.
 const SCALABLE_VECTOR_SIZE: usize = 256;
@@ -15,8 +17,8 @@ const SCALABLE_VECTOR_SIZE: usize = 256;
 /// The part of a KVM vCPU that depends on the architecture.
 #[derive(Debug, Default)]
 pub(in crate::kvm) struct VcpuDetails {
-    /// Whether the guest may not use the vCPU.
-    pub(super) is_withheld: bool,
+    /// Whether the guest can use the vCPU.
+    pub(super) availability: VcpuAvailability,
 }
 
 /// Informs the guest that the vCPU was paused. KVM has no such notification on aarch64.

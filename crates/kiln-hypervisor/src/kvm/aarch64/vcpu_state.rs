@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::super::refused;
 use super::super::vcpu::KvmVcpu;
 use super::vcpu::{unusable, write_register};
-use crate::{HypervisorError, RegisterId};
+use crate::{HypervisorError, RegisterId, VcpuAvailability};
 
 /// The size of the largest register that KVM supports, in bytes.
 const MAX_REGISTER_SIZE: usize = 256;
@@ -100,7 +100,9 @@ impl KvmVcpu {
             .map(|id| Register::read(vcpu, id));
         Ok(VcpuState {
             run_state: match run_state.mp_state {
-                _ if self.details.is_withheld => RunState::PoweredOff,
+                _ if self.details.availability == VcpuAvailability::Withheld => {
+                    RunState::PoweredOff
+                }
                 KVM_MP_STATE_RUNNABLE => RunState::Running,
                 KVM_MP_STATE_STOPPED => RunState::PoweredOff,
                 _ => return Err(HypervisorError::InvalidState { part: "run state" }),
@@ -122,11 +124,10 @@ impl KvmVcpu {
         }
         vcpu.set_vcpu_events(&SystemError::to_kvm(state.system_error))
             .map_err(refused("write the pending events of a vCPU"))?;
-        if self.details.is_withheld {
-            self.write_run_state(RunState::Running)
-        } else {
-            self.write_run_state(state.run_state)
-        }
+        self.write_run_state(match self.details.availability {
+            VcpuAvailability::Withheld => RunState::Running,
+            VcpuAvailability::Available => state.run_state,
+        })
     }
 
     /// Withholds the vCPU from the guest, or makes it available again.
@@ -134,16 +135,15 @@ impl KvmVcpu {
     /// The response of KVM to the PSCI call `CPU_ON` depends only on the run state. For a vCPU that
     /// is already running, the response is the error `ALREADY_ON`, without any change of the vCPU.
     /// KVM sets the registers when the guest starts the vCPU, so only the run state matters here.
-    pub(in crate::kvm) fn set_withheld(
+    pub(in crate::kvm) fn change_availability(
         &mut self,
-        is_withheld: bool,
+        availability: VcpuAvailability,
     ) -> Result<(), HypervisorError> {
-        self.write_run_state(if is_withheld {
-            RunState::Running
-        } else {
-            RunState::PoweredOff
+        self.write_run_state(match availability {
+            VcpuAvailability::Withheld => RunState::Running,
+            VcpuAvailability::Available => RunState::PoweredOff,
         })?;
-        self.details.is_withheld = is_withheld;
+        self.details.availability = availability;
         Ok(())
     }
 

@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kiln_confinement::Confinement;
-use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState};
+use kiln_hypervisor::{ClockReading, VcpuAvailability, VcpuClock, VcpuState};
 use kiln_hypervisor::{HypervisorError, StatisticsSource, Vcpu, VcpuInterrupter, VcpuStop};
 use kiln_thread::{IdleThread, processor_time_of_thread};
 
@@ -33,7 +33,7 @@ enum Request {
     /// Restore this state, and respond.
     Restore(Box<VcpuState>),
     /// Withhold the vCPU from the guest, or make it available again, and respond.
-    Withhold(bool),
+    SetAvailability(VcpuAvailability),
     /// Set the clock to the value that it had at this time, and respond.
     SetClock(VcpuClock, ClockReading),
     /// Call this function with the vCPU.
@@ -75,8 +75,8 @@ pub(super) struct VcpuThread {
     statistics: Option<Box<dyn StatisticsSource>>,
     /// Whether the vCPU was resumed since the last pause.
     is_resumed: bool,
-    /// Whether the vCPU is withheld from the guest ([`Vcpu::withhold`]).
-    is_withheld: bool,
+    /// Whether the guest can use the vCPU.
+    availability: VcpuAvailability,
     /// The thread, if it was started and is responsive.
     handle: Option<JoinHandle<()>>,
     /// The devices of the guest. The thread must not own the last reference to them: some devices
@@ -146,7 +146,7 @@ impl StartingThread {
             start: Some(Box::new(start)),
             statistics,
             is_resumed: false,
-            is_withheld: false,
+            availability: VcpuAvailability::default(),
             handle: None,
             _devices: devices,
         })
@@ -335,21 +335,21 @@ impl VcpuThread {
 
     /// Withholds a paused vCPU from the guest, or makes it available again, without waiting for it.
     /// Returns whether this is a change, for which the caller must then wait.
-    pub(super) fn request_withholding(
+    pub(super) fn request_availability(
         &mut self,
-        is_withheld: bool,
+        availability: VcpuAvailability,
     ) -> Result<bool, VcpuThreadError> {
-        if self.is_withheld == is_withheld {
+        if self.availability == availability {
             return Ok(false);
         }
         self.wait_until_ready()?;
-        self.ask(Request::Withhold(is_withheld))?;
-        self.is_withheld = is_withheld;
+        self.ask(Request::SetAvailability(availability))?;
+        self.availability = availability;
         Ok(true)
     }
 
     /// Waits for the requested change of the availability.
-    pub(super) fn wait_until_withheld(&self) -> Result<(), VcpuThreadError> {
+    pub(super) fn wait_for_availability(&self) -> Result<(), VcpuThreadError> {
         let response = self.responses.recv().map_err(|_| self.unresponsive())?;
         response.map_err(|source| VcpuThreadError::Withhold {
             vcpu_index: self.vcpu_index,
@@ -469,7 +469,9 @@ impl VcpuLoop {
                     continue;
                 }
                 Request::Restore(state) => Pause::Requested(self.vcpu.set_state(&state)),
-                Request::Withhold(is_withheld) => Pause::Requested(self.vcpu.withhold(is_withheld)),
+                Request::SetAvailability(availability) => {
+                    Pause::Requested(self.vcpu.set_availability(availability))
+                }
                 Request::SetClock(clock, at) => Pause::Requested(self.vcpu.set_clock(&clock, &at)),
             };
             match pause {

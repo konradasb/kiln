@@ -95,11 +95,18 @@ impl PluggedBlocks {
         there.map(move |(number, _)| (ByteSize::from_bytes(number << self.offset_bits), size))
     }
 
-    /// Plugs or unplugs blocks. Returns `None` without an effect if these are not whole blocks of
-    /// the range.
-    pub(crate) fn set_all(&self, offset: usize, size: ByteSize, is_there: bool) -> Option<()> {
+    /// Plugs blocks. Returns `None` without an effect if these are not whole blocks of the range.
+    pub(crate) fn plug(&self, offset: usize, size: ByteSize) -> Option<()> {
         for block in self.whole_blocks(offset, size)? {
-            block.store(is_there, Ordering::Relaxed);
+            block.store(true, Ordering::Relaxed);
+        }
+        Some(())
+    }
+
+    /// Unplugs blocks. Returns `None` without an effect if these are not whole blocks of the range.
+    pub(crate) fn unplug(&self, offset: usize, size: ByteSize) -> Option<()> {
+        for block in self.whole_blocks(offset, size)? {
+            block.store(false, Ordering::Relaxed);
         }
         Some(())
     }
@@ -139,7 +146,7 @@ mod tests {
         });
         let two = ByteSize::from_bytes(2);
         assert!(!blocks.has_all(0, two));
-        blocks.set_all(BLOCK, ByteSize::from_mib(4), true).unwrap();
+        blocks.plug(BLOCK, ByteSize::from_mib(4)).unwrap();
         let expected = [
             (BLOCK - 1, false),
             (BLOCK, true),
@@ -150,7 +157,7 @@ mod tests {
         for (offset, is_there) in expected {
             assert_eq!(blocks.has_all(offset, two), is_there, "{offset:#x}");
         }
-        blocks.set_all(BLOCK, ByteSize::from_mib(2), false).unwrap();
+        blocks.unplug(BLOCK, ByteSize::from_mib(2)).unwrap();
         assert!(!blocks.has_all(2 * BLOCK - 1, two));
         assert!(blocks.has_all(2 * BLOCK, two));
         let there: Vec<_> = blocks
@@ -170,11 +177,7 @@ mod tests {
         assert_eq!(blocks.state_of(0, ByteSize::from_mib(3)), None);
         assert_eq!(blocks.state_of(1 << 20, ByteSize::from_mib(2)), None);
         // There are no blocks beyond the end.
-        assert!(
-            blocks
-                .set_all(3 * BLOCK, ByteSize::from_mib(4), true)
-                .is_none()
-        );
+        assert!(blocks.plug(3 * BLOCK, ByteSize::from_mib(4)).is_none());
         assert!(!blocks.has_all(3 * BLOCK, two));
         assert!(!blocks.has_all(usize::MAX, two));
     }

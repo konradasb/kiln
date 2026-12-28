@@ -46,9 +46,9 @@ many exits itself, and passes the others to the VMM:
 On aarch64, the interrupt controller is a *GIC* (generic interrupt controller), and KVM emulates all
 of it. Its *interrupt translation service* (ITS) receives the message-signalled interrupts of PCI
 devices. *PSCI* is the firmware interface through which a guest starts vCPUs and powers off. KVM
-implements PSCI too, and passes only power-off and reset to the VMM. `Vcpu::withhold` makes KVM
-refuse the start of a vCPU that the guest may not use. On x86-64, KVM stores such a start until the
-vCPU runs, and `Vcpu::withhold` discards it.
+implements PSCI too, and passes only power-off and reset to the VMM. With `Vcpu::set_availability`,
+the VMM withholds a vCPU from the guest, and KVM refuses to start it. On x86-64, KVM stores such a
+start until the vCPU runs, and `Vcpu::set_availability` discards it.
 
 Four mechanisms avoid exits to the VMM:
 

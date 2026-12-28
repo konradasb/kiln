@@ -38,9 +38,9 @@ ports.
 a broadcast (INIT and SIPI). KVM keeps these interrupts for a vCPU that the guest may not use yet.
 When the host added this vCPU later, it executed code at the address from the broadcast. The guest
 had used this memory for something else since then, and the VM ended with a triple fault.
-`Vcpu::withhold` now also has an effect on x86-64: a vCPU that becomes available discards these
-interrupts, before the guest is notified ([0197](0197-withheld-vcpus-on-aarch64.md) has the same
-order).
+`Vcpu::set_availability` now also has an effect on x86-64: a vCPU that becomes available discards
+these interrupts, before the guest is notified ([0197](0197-withheld-vcpus-on-aarch64.md) has the
+same order).
 
 **Verified** on an Intel Pentium J5040 server:
 

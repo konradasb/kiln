@@ -47,7 +47,7 @@ pub use signals::{
     Doorbell, DoorbellAddress, DoorbellValue, Gsi, InterruptMessage, InterruptRoute,
 };
 pub use statistics::{Statistic, StatisticValue, StatisticsSource};
-pub use vcpu::{DeviceAccess, Vcpu, VcpuStop};
+pub use vcpu::{DeviceAccess, Vcpu, VcpuAvailability, VcpuStop};
 pub use vm::Vm;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{

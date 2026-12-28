@@ -12,7 +12,9 @@ impl GuestMemory {
     ///
     /// Fails without an effect if the range does not consist of hotplug blocks.
     pub fn plug(&self, range: RamRange) -> Result<(), MemoryError> {
-        self.set_plugged(range, true)
+        self.access_any(range.start, range.size, |region, offset| {
+            region.plugged.as_ref()?.plug(offset, range.size)
+        })
     }
 
     /// Unplugs blocks, and returns their memory to the host. A concurrent access by a device is
@@ -22,7 +24,9 @@ impl GuestMemory {
     ///
     /// Fails without an effect if the range does not consist of hotplug blocks.
     pub fn unplug(&self, range: RamRange) -> Result<(), MemoryError> {
-        self.set_plugged(range, false)?;
+        self.access_any(range.start, range.size, |region, offset| {
+            region.plugged.as_ref()?.unplug(offset, range.size)
+        })?;
         self.access_any(range.start, range.size, |region, offset| {
             region.mapping.forget(offset, range.size.as_usize())
         })
@@ -71,14 +75,6 @@ impl GuestMemory {
     pub(crate) fn mapped_range(&self, range: RamRange) -> Result<HostRange<'_>, MemoryError> {
         self.access_any(range.start, range.size, |region, offset| {
             HostRange::new(&region.mapping, offset, range.size)
-        })
-    }
-
-    /// Records that blocks are plugged or unplugged.
-    fn set_plugged(&self, range: RamRange, is_there: bool) -> Result<(), MemoryError> {
-        self.access_any(range.start, range.size, |region, offset| {
-            let blocks = region.plugged.as_ref()?;
-            blocks.set_all(offset, range.size, is_there)
         })
     }
 }

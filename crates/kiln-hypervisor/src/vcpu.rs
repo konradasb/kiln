@@ -45,8 +45,8 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// undefined.
     fn set_state(&self, state: &VcpuState) -> Result<(), HypervisorError>;
 
-    /// Withholds the vCPU from the guest, or makes it available again. The vCPU must not run while it
-    /// is withheld.
+    /// Withholds the vCPU from the guest, or makes it available again. A new vCPU is available. The
+    /// vCPU must not run while it is withheld.
     ///
     /// On aarch64, KVM starts a powered-off vCPU at the request of the guest, without the VMM. The
     /// guest would then wait for a vCPU that never runs. A withheld vCPU therefore counts as
@@ -61,7 +61,7 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// # Errors
     ///
     /// Fails if the hypervisor rejects the request.
-    fn withhold(&mut self, is_withheld: bool) -> Result<(), HypervisorError>;
+    fn set_availability(&mut self, availability: VcpuAvailability) -> Result<(), HypervisorError>;
 
     /// Returns the clock of the vCPU at the instant `at`.
     ///
@@ -94,6 +94,16 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// Informs the guest that the vCPU was paused, if the guest uses the paravirtual clock. The
     /// watchdogs of the guest then ignore the pause.
     fn report_pause(&self);
+}
+
+/// Whether the guest can use a vCPU.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum VcpuAvailability {
+    /// The guest can start and use the vCPU.
+    #[default]
+    Available,
+    /// The guest cannot start the vCPU, which does not run.
+    Withheld,
 }
 
 /// The reason for the stop of a vCPU.
