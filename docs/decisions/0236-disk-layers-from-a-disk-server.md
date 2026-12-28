@@ -23,9 +23,10 @@ layers of forks.
   the snapshot. Layers from an earlier server keep the names of their images.
 - **The files become `layers` in the spec** of the restored VM. Every later operation refers to them
   by name, and needs only the data that the guest reads.
-- **Kiln fetches the header and the map of each layer before the VM exists,** within `timeout_ms`.
-  They are 8 KiB for a disk of up to 16 MiB, and 4 KiB more for each further 16 MiB, rounded up to
-  whole pieces. The data follows when the guest reads it.
+- **Kiln fetches the header and the map of each layer before the VM exists.** They are 8 KiB for a
+  disk of up to 16 MiB, and 4 KiB more for each further 16 MiB, rounded up to whole pieces. The
+  connection and each of the two reads have the limit `timeout_ms`, and the restore fails with
+  `KILN-E0423` after it. The data follows when the guest reads it.
 
 The operations of the VM behave as follows:
 
