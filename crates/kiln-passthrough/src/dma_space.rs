@@ -82,13 +82,15 @@ pub struct AttachedDevice {
     group: Option<u32>,
 }
 
-/// Plugs memory for the vCPUs and for the devices.
+/// Plugs memory for the vCPUs and for the devices, or for neither.
 #[derive(Debug)]
 pub struct DmaMemoryController {
+    /// The guest memory.
+    memory: GuestMemory,
     /// Plugs memory for the vCPUs.
     vcpus: Arc<dyn PluggableMemoryController>,
-    /// Plugs memory for the devices.
-    devices: Arc<DmaSpace>,
+    /// Plugs memory for the devices, which is a [`DmaSpace`] except in tests.
+    devices: Arc<dyn PluggableMemoryController>,
 }
 
 impl AsFd for AttachedDevice {
@@ -391,36 +393,73 @@ impl KernelSpace {
     }
 }
 
+impl PluggableMemoryController for DmaSpace {
+    /// Gives the devices access to the range, if they have access to the guest memory.
+    fn plug_memory(&self, memory: &GuestMemory, range: RamRange) -> Result<(), HypervisorError> {
+        let mut state = self.state();
+        if !state.is_granted {
+            return Ok(());
+        }
+        let mapped = state.map(memory, range);
+        mapped.map_err(|error| HypervisorError::Refused {
+            action: "make memory accessible to PCI devices",
+            source: io::Error::other(error),
+        })
+    }
+
+    /// Ends the access of the devices to the range, if they have it.
+    fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
+        let unmapped = self.state().unmap(range.start);
+        unmapped.map_err(|error| HypervisorError::Refused {
+            action: "end the access of PCI devices to memory",
+            source: io::Error::other(error),
+        })
+    }
+}
+
 impl DmaMemoryController {
-    /// Returns a controller for a VM with this space.
+    /// Returns a controller for a VM with this memory.
     #[must_use]
-    pub fn new(vcpus: Arc<dyn PluggableMemoryController>, devices: Arc<DmaSpace>) -> Self {
-        Self { vcpus, devices }
+    pub fn new(
+        memory: GuestMemory,
+        vcpus: Arc<dyn PluggableMemoryController>,
+        devices: Arc<dyn PluggableMemoryController>,
+    ) -> Self {
+        Self {
+            memory,
+            vcpus,
+            devices,
+        }
     }
 }
 
 impl PluggableMemoryController for DmaMemoryController {
     fn plug_memory(&self, memory: &GuestMemory, range: RamRange) -> Result<(), HypervisorError> {
         self.vcpus.plug_memory(memory, range)?;
-        let mut state = self.devices.state();
-        if !state.is_granted {
-            return Ok(());
-        }
-        state.map(memory, range).or_else(|error| {
-            self.vcpus.unplug_memory(range)?;
-            Err(HypervisorError::Refused {
-                action: "make memory accessible to PCI devices",
-                source: io::Error::other(error),
-            })
-        })
+        let plugged = self.devices.plug_memory(memory, range);
+        plugged.map_err(|error| error_after(self.vcpus.unplug_memory(range), error))
     }
 
     fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
-        let unmapped = self.devices.state().unmap(range.start);
-        unmapped.map_err(|error| HypervisorError::Refused {
-            action: "end the access of PCI devices to memory",
-            source: io::Error::other(error),
-        })?;
-        self.vcpus.unplug_memory(range)
+        // The devices lose their access first, because the host may only take back pages that no
+        // device can write to.
+        self.devices.unplug_memory(range)?;
+        let unplugged = self.vcpus.unplug_memory(range);
+        unplugged.map_err(|error| error_after(self.devices.plug_memory(&self.memory, range), error))
     }
 }
+
+/// Returns the error for a change that failed with `source`, after an attempt to undo its first
+/// half.
+fn error_after(undone: Result<(), HypervisorError>, source: HypervisorError) -> HypervisorError {
+    match undone {
+        Ok(()) => source,
+        Err(refusal) => HypervisorError::MemoryNotRestored {
+            source: Box::new(source),
+            refusal: Box::new(refusal),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests;

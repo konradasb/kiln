@@ -199,8 +199,11 @@ impl Board {
 
     /// Returns the controller for memory hotplug, which includes the devices of the host.
     pub(in crate::machine) fn memory_controller(&self) -> Arc<DmaMemoryController> {
-        let memory = Arc::clone(&self.host_devices.memory);
-        Arc::new(DmaMemoryController::new(self.vm.clone(), memory))
+        Arc::new(DmaMemoryController::new(
+            self.memory().clone(),
+            self.vm.clone(),
+            self.host_devices.memory.clone(),
+        ))
     }
 
     /// Puts the devices of the host into their initial state for a new guest, after

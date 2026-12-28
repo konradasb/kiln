@@ -258,9 +258,9 @@ fn of_hypervisor(error: &HypervisorError) -> ErrorCode {
         HypervisorError::Open { .. } => ErrorCode::NoKvm,
         HypervisorError::MissingCapability { .. } => ErrorCode::KvmTooOld,
         HypervisorError::PageSize { .. } => ErrorCode::HostPageSize,
-        HypervisorError::Refused { .. } | HypervisorError::MemoryFault { .. } => {
-            ErrorCode::HostExhausted
-        }
+        HypervisorError::Refused { .. }
+        | HypervisorError::MemoryNotRestored { .. }
+        | HypervisorError::MemoryFault { .. } => ErrorCode::HostExhausted,
         HypervisorError::EntryRefused { .. } | HypervisorError::NotEmulated { .. } => {
             ErrorCode::GuestStuck
         }

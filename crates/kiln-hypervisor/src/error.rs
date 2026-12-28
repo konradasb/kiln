@@ -42,6 +42,15 @@ pub enum HypervisorError {
     /// The number of memory ranges exceeds the limit of the hypervisor.
     #[error("the guest has too many memory ranges")]
     TooManyMemoryRanges,
+    /// A change of the guest memory failed halfway, and the host could not undo the first half. The
+    /// vCPUs and the devices of the host no longer access the same memory, so the VM must end.
+    #[error("{source}, and the host cannot undo the change of the guest memory: {refusal}")]
+    MemoryNotRestored {
+        /// The reason why the change failed.
+        source: Box<HypervisorError>,
+        /// The reason why the host could not undo it.
+        refusal: Box<HypervisorError>,
+    },
     /// The number of `cpuid` leaves exceeds the limit of the hypervisor.
     #[error("{count} CPUID leaves exceed the limit of KVM")]
     TooManyCpuidLeaves {

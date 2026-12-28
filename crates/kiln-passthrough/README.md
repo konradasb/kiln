@@ -132,6 +132,7 @@ someone else. Therefore the order is fixed:
 | The guest disables the BARs, and then accesses them | Reads return ones, and writes have no effect. Without the removal of the mapping, the access would end the VM with a bus error |
 | The guest puts the device to sleep | The guest reads the new power state. The device stays awake, because an access to a sleeping device would also be a bus error |
 | The device or its firmware returns invalid capabilities | The capability is hidden. A loop in the list ends |
+| The host cannot plug or unplug memory for both the vCPUs and the devices | The first half of the change is undone. If this fails too, the VM ends with KILN-E0104 |
 | DMA to an address outside the guest memory | The IOMMU refuses it, and the host kernel logs a fault |
 
 ## Compared with Firecracker and Cloud Hypervisor
@@ -166,7 +167,8 @@ someone else. Therefore the order is fixed:
 [`kiln-vfio-files`](../kiln-vfio-files/README.md) finds and opens the files of a device, and
 explains what is missing.
 
-**Tests.** `cargo test -p kiln-passthrough` runs the guest side with a simulated device on Linux.
+**Tests.** `cargo test -p kiln-passthrough` runs the guest side with a simulated device on Linux,
+and the hotplug of memory with simulated failures of the host.
 The fuzz target `passthrough` gives a guest devices with arbitrary configuration spaces and BARs. It
 checks that no mapping of registers remains while the device has disabled its BARs, and that no
 write to a register of Kiln reaches the device. The tests with a real device are in

@@ -8,6 +8,8 @@ use crate::HypervisorError;
 
 /// Adds and removes blocks of guest memory at run time. This trait is separate from
 /// [`Vm`](crate::Vm), so that the virtio-mem device can be tested without a hypervisor.
+///
+/// A failed method changes nothing, unless the error is [`HypervisorError::MemoryNotRestored`].
 pub trait PluggableMemoryController: Debug + Send + Sync {
     /// Makes blocks available to the guest that were plugged with [`GuestMemory::plug`]. The range
     /// can be removed only as a whole.
