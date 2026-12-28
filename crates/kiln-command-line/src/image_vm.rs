@@ -16,7 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use kiln_agent_protocol::{GuestConfiguration, NetworkConfiguration, Start};
+use kiln_agent_protocol::{GuestConfiguration, NetworkConfiguration, ProgramInput, Start};
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::{ImageSource, ImageStore, StoredImage};
 use kiln_oci_image::{Architecture, Selection};
@@ -85,8 +85,8 @@ pub(crate) struct ImageArguments {
 #[derive(Debug, Args)]
 #[command(next_help_heading = "Container image options")]
 pub(crate) struct StreamArguments {
-    /// Allocate a terminal in the guest. `auto` does so if standard input and output are a
-    /// terminal. Without a value, the option means `always`.
+    /// Allocate a terminal in the guest. `auto` does so if the VM runs in the foreground, and
+    /// standard input and output are a terminal. Without a value, the option means `always`.
     #[arg(
         short,
         long,
@@ -102,7 +102,8 @@ pub(crate) struct StreamArguments {
     /// Do not forward standard input to the program.
     #[arg(long, requires = "image")]
     no_input: bool,
-    /// Accepted for compatibility with Docker. Kiln forwards standard input by default.
+    /// Keep the input of a background program open for `kiln attach`. In the foreground, Kiln
+    /// always forwards standard input.
     #[arg(short, long, requires = "image", conflicts_with = "no_input")]
     interactive: bool,
 }
@@ -111,6 +112,17 @@ impl StreamArguments {
     /// Returns the streams of the program.
     pub(crate) fn streams(&self) -> Streams {
         Streams::new(self.terminal, self.no_input)
+    }
+
+    /// Returns the input of a program in the background, which has no streams.
+    pub(crate) fn background_input(&self) -> ProgramInput {
+        if self.terminal == WhenTerminal::Always {
+            ProgramInput::Terminal
+        } else if self.interactive {
+            ProgramInput::Pipe
+        } else {
+            ProgramInput::Closed
+        }
     }
 }
 
@@ -128,9 +140,10 @@ pub(crate) struct ImageVm {
 /// The purpose of a VM.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Purpose {
-    /// The program starts with the VM, and writes to the console. The changes of the root disk remain
-    /// until the VM is removed, so that it can be stopped and started again.
-    Background,
+    /// The program starts with the VM, and writes to the console. The changes of the root disk
+    /// remain until the VM is removed, so that it can be stopped and started again. Clients can
+    /// attach to the program, and use this input.
+    Background(ProgramInput),
     /// The program waits for this process, and has a connection to these streams. The changes of the
     /// root disk are discarded.
     Foreground(Streams),
@@ -163,17 +176,21 @@ impl ImageArguments {
         let name = spec.name.clone().unwrap_or_default();
         let mut program = self.program.apply_to(&image.configuration, &self.command)?;
         let (start, lifetime) = match purpose {
-            Purpose::Foreground(streams) => {
-                if streams.has_terminal {
-                    main_program::add_terminal_kind(&mut program);
-                }
-                (Start::WhenAttached, Lifetime::OfParent)
-            }
-            Purpose::Background | Purpose::Export => (Start::Immediately, Lifetime::OfVm),
+            Purpose::Foreground(_) => (Start::WhenAttached, Lifetime::OfParent),
+            Purpose::Background(_) | Purpose::Export => (Start::Immediately, Lifetime::OfVm),
         };
+        let (has_terminal, input) = match purpose {
+            Purpose::Foreground(streams) => (streams.has_terminal, ProgramInput::Closed),
+            Purpose::Background(input) => (input == ProgramInput::Terminal, input),
+            Purpose::Export => (false, ProgramInput::Closed),
+        };
+        if has_terminal {
+            main_program::add_terminal_kind(&mut program);
+        }
         let guest = GuestConfiguration {
             program,
             start,
+            input,
             host_name: self.host_name(&name)?,
             network: network_of(&spec),
         };
@@ -229,7 +246,7 @@ fn put_image_into(spec: &mut VmSpec, image: &Path, data: &VmData, purpose: Purpo
     let mut disk = DiskSpec::new(image);
     disk.id = Some(ROOT_DISK.to_owned());
     match purpose {
-        Purpose::Background => disk.overlay = Some(data.overlay()),
+        Purpose::Background(_) => disk.overlay = Some(data.overlay()),
         Purpose::Foreground(_) | Purpose::Export => {
             disk.temporary_overlay = Some(data.parent());
         }

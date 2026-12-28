@@ -6,6 +6,7 @@
 // Messages must have the format that the user requested. The module `diagnostics` writes them.
 #![deny(clippy::print_stderr)]
 
+mod attach;
 #[cfg_attr(not(target_os = "linux"), path = "background/absent.rs")]
 mod background;
 mod balloon;
@@ -110,6 +111,7 @@ use clap::{Parser, Subcommand};
 use log::LevelFilter;
 
 use crate::{
+    attach::Attach,
     balloon::ShowBalloon,
     change_state::{Names, Remove},
     command_trace::CommandTrace,
@@ -243,6 +245,8 @@ enum Command {
     Device(Deferred<Devices>),
     /// Attach this terminal to the console of a VM.
     Console(Deferred<Console>),
+    /// Attach this terminal to the program of a VM from a container image.
+    Attach(Deferred<Attach>),
     /// Run a command in a guest.
     Exec(Deferred<Exec>),
     /// Copy files and directories between the host and a guest.
@@ -446,6 +450,7 @@ impl Command {
             Self::Update(update) => update.run()?,
             Self::Device(devices) => devices.run(output)?,
             Self::Console(console) => console.run(output)?,
+            Self::Attach(attach) => attach.run(output)?,
             Self::Exec(exec) => exec.run(output)?,
             Self::CopyFiles(copy) => copy.run()?,
             Self::Forward(forward) => forward.run(output)?,

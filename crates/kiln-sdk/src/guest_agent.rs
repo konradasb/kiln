@@ -8,8 +8,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use kiln_agent_protocol::{
-    Command, Control, Ending, Entry, EntryKind, FromGuest, FromHost, MAX_CONTENT_SIZE, PORT,
-    ProtocolError, Refusal, Request, TerminalSize,
+    AttachedProgram, Command, Control, Ending, Entry, EntryKind, FromGuest, FromHost,
+    MAX_CONTENT_SIZE, PORT, ProtocolError, Reason, Refusal, Request, TerminalSize,
 };
 use kiln_file_copy::{CopyError, Destination, Piece};
 use kiln_units::ByteSize;
@@ -245,6 +245,52 @@ impl GuestAgent {
         let connection = self.open()?;
         FromHost::Request(Request::Attach { terminal }).write(&mut &connection)?;
         Ok(RunningCommand { connection })
+    }
+
+    /// Attaches to the program of a VM from a container image while the program is running. Also
+    /// returns whether the program has a terminal and accepts input. The first event is the next
+    /// output, and the console log of the VM contains the earlier output.
+    ///
+    /// The program accepts one client at a time. If the connection ends, the program continues. The
+    /// guest also closes the connection of a client that reads no output for several seconds.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the agent does not answer within the time limit, and with [`AgentError::TooOld`] if
+    /// it does not support the request. The reason of a refusal is [`Reason::NoProgram`] if the VM
+    /// is not from a container image, and [`Reason::Busy`] if another client is attached.
+    pub fn attach_running(
+        &self,
+        terminal: Option<TerminalSize>,
+    ) -> Result<(AttachedProgram, RunningCommand), AgentError> {
+        let connection = self.open()?;
+        let limit = |timeout| {
+            let limited = connection.set_read_timeout(timeout);
+            limited.map_err(VsockError::Interrupted)
+        };
+        // A limit of zero is invalid.
+        limit(Some(self.timeout.max(Duration::from_millis(1))))?;
+        FromHost::Request(Request::AttachRunning { terminal }).write(&mut &connection)?;
+        let answer = FromGuest::read(&mut &connection).map_err(|error| match error {
+            ProtocolError::Interrupted(error) if error.kind() == ErrorKind::WouldBlock => {
+                VsockError::TimedOut.into()
+            }
+            error => AgentError::from(error),
+        })?;
+        match answer {
+            Some(FromGuest::Attached(program)) => {
+                limit(None)?;
+                Ok((program, RunningCommand { connection }))
+            }
+            Some(FromGuest::Refused(refusal)) if refusal.reason == Reason::InvalidRequest => {
+                Err(AgentError::TooOld {
+                    operation: "clients of a running program",
+                    version: "1.1",
+                })
+            }
+            Some(FromGuest::Refused(refusal)) => Err(AgentError::Refused(refusal)),
+            _ => Err(AgentError::UnexpectedMessage),
+        }
     }
 
     /// Copies a file or directory tree into the guest. If `to` is an existing directory, the copy

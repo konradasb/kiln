@@ -138,8 +138,8 @@ user. The commands therefore take precautions:
   write access, the process could make Kiln open any file of the user.
 - **All waits have a time limit.** An unresponsive VM does not block `kiln ps`.
 
-Only the console of a guest is not escaped, as with a serial cable: `kiln run`, `kiln console` and
-`kiln logs` print it unchanged.
+The output of a guest is not escaped, as with a serial cable: `kiln run`, `kiln console`,
+`kiln logs`, `kiln exec` and `kiln attach` print it unchanged.
 
 ## How it fails
 
@@ -174,6 +174,7 @@ $ echo $?
 | Background VMs | `--detach` | left to the user | left to the user |
 | Interactive console | `run`, `console` | in the foreground process | in the foreground process, or on a PTY |
 | Commands and file copies in a guest | `exec`, `cp` | no | no |
+| Terminal of a running program | `attach` | no | no |
 | Connections to servers in a guest | `forward` | no | no |
 | Error codes with explanations | yes | no | no |
 | Check of the host | `doctor` | no | no |
@@ -219,5 +220,6 @@ with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simul
 [0155](../../docs/decisions/0155-deferred-command-options.md) deferred options,
 [0167](../../docs/decisions/0167-networks-for-forks-from-the-sdks.md) networks for the SDKs,
 [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports,
-[0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs.
+[0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs,
+[0225](../../docs/decisions/0225-clients-of-a-running-program.md) `attach`.
 [`docs/INTERFACE.md`](../../docs/INTERFACE.md) specifies the commands and the exit codes.

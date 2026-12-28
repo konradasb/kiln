@@ -9,6 +9,11 @@ the release page on GitHub shows this text.
 - VMs of `kiln run --detach` still exist after a restart of the host. `kiln ps` lists them as
   stopped, and `kiln start` boots them again. See [restart of the
   host](https://github.com/konradasb/kiln/blob/main/docs/operations.md#restart-of-the-host).
+- `kiln attach` attaches the terminal to the program of a background VM from a container image, and
+  Ctrl-] detaches without ending the program. `kiln run --detach` and `kiln create` keep a terminal
+  or an input for it with `-t` and `-i`. VMs that were created by Kiln 1.0 do not support the
+  command. See
+  [background programs](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#background-programs).
 - A new Rust crate,
   [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
   is a library for memory servers and disk servers. It has the features of the Go libraries.

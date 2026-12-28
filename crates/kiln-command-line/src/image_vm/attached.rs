@@ -7,7 +7,6 @@
 
 use std::fs;
 use std::io::Write;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
@@ -18,7 +17,7 @@ use crate::Error;
 use crate::background::BackgroundVm;
 use crate::command_trace::CommandTrace;
 use crate::diagnostics::tell;
-use crate::exec::session::{End, OnSignal, Session};
+use crate::exec::session::{End, OnInputEnd, OnSignal, Session};
 use crate::exec::{NOT_EXECUTED, Streams, result_of};
 use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
@@ -38,9 +37,6 @@ const POWER_OFF_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The time between the end of a connection and that of a guest that has failed.
 const SETTLING_TIME: Duration = Duration::from_secs(1);
-
-/// The interval between two checks whether the guest has stopped.
-const INTERVAL: Duration = Duration::from_millis(1);
 
 /// The exit code if the user has killed the VM: 128 plus the number of `SIGKILL`.
 const KILLED: u8 = 137;
@@ -88,12 +84,19 @@ pub(crate) fn run_attached(
     trace.end();
     let end = {
         let _terminal = streams.open_terminal()?;
-        Session::new(command, streams.input, signals, OnSignal::Forward)?.run(output)?
+        Session::new(
+            command,
+            streams.input,
+            OnInputEnd::Forward,
+            signals,
+            OnSignal::Forward,
+        )?
+        .run(output)?
     };
     match end {
         End::Command(ending) => {
             // The disks and shared directories of the user are complete afterwards.
-            if !has_stopped_within(&vm.0, POWER_OFF_TIMEOUT) {
+            if !vm.0.has_stopped_within(POWER_OFF_TIMEOUT) {
                 tell(format_args!(
                     "warning: the guest has not powered off, and was killed"
                 ));
@@ -169,22 +172,10 @@ fn not_started(refusal: &AgentRefusal) -> Error {
 /// Returns the failure for a broken connection. The guest may be the cause, and then stops at the same
 /// time.
 fn connection_lost(vm: &NamedVm, error: AgentError) -> Failure {
-    if has_stopped_within(vm, SETTLING_TIME) {
+    if vm.has_stopped_within(SETTLING_TIME) {
         return guest_failed(vm, "the guest stopped before its program ended");
     }
     error.into()
-}
-
-/// Returns whether the guest stops within this time.
-fn has_stopped_within(vm: &NamedVm, timeout: Duration) -> bool {
-    let started = Instant::now();
-    while !vm.has_stopped() {
-        if started.elapsed() > timeout {
-            return false;
-        }
-        thread::sleep(INTERVAL);
-    }
-    true
 }
 
 /// Returns the failure for a guest that failed. Its console contains the cause.

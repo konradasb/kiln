@@ -94,7 +94,7 @@ impl Run {
             return result.map_err(distinguished);
         }
         if self.detach {
-            let vm = create_background_vm(spec, &self.image)?;
+            let vm = create_background_vm(spec, &self.image, &self.streams)?;
             vm.start()?;
             writeln!(output, "{}", vm.directory().name())?;
             return Ok(());
@@ -108,9 +108,11 @@ impl Run {
 pub(crate) fn create_background_vm(
     spec: VmSpec,
     image: &ImageArguments,
+    streams: &StreamArguments,
 ) -> Result<BackgroundVm, Failure> {
     if image.has_image() {
-        image.plan(spec, Purpose::Background)?.create()
+        let purpose = Purpose::Background(streams.background_input());
+        image.plan(spec, purpose)?.create()
     } else {
         check_that_it_can_boot(&spec)?;
         BackgroundVm::create(spec)

@@ -12,7 +12,7 @@ use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use crate::user::{COUNT, User};
 
 /// Opens a terminal, and returns the controlling side and the side for programs.
-fn open_terminal() -> (File, OwnedFd) {
+pub(crate) fn open_terminal() -> (File, OwnedFd) {
     let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
     let person = openpt(flags).unwrap();
     grantpt(&person).unwrap();

@@ -16,7 +16,7 @@ use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
 use crate::signals::EndSignals;
 use crate::terminal::{self, Terminal};
-use session::{End, Input, OnSignal, Session};
+use session::{End, Input, OnInputEnd, OnSignal, Session};
 
 /// The environment variable for the type of the terminal.
 const TERMINAL_KIND: &str = "TERM";
@@ -155,7 +155,14 @@ impl Exec {
         let _terminal = streams.open_terminal()?;
         let signals = EndSignals::block();
         let signals = signals.map_err(|error| host_failure("to receive signals", &error))?;
-        Session::new(command, streams.input, signals, OnSignal::End)?.run(output)
+        Session::new(
+            command,
+            streams.input,
+            OnInputEnd::Forward,
+            signals,
+            OnSignal::End,
+        )?
+        .run(output)
     }
 
     /// Returns the command in the format of the guest agent.

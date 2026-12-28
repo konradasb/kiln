@@ -26,6 +26,7 @@ Options that `docker run` also has mean the same:
 | `--entrypoint` | replaces the entrypoint of the image |
 | `--hostname`, `--stop-signal` | replace the host name and the stop signal |
 | `-d`, `--detach`, `--name` | start a background VM, and name it |
+| `-i`, `--interactive`, `-t`, `--terminal` | keep an input or a terminal for [`kiln attach`](#background-programs) |
 | `--pull missing`, `--pull always`, `--pull never` | decide when Kiln asks the registry |
 
 All options for the VM work too, such as `--memory 2GiB`, `--cpus 4`, `--net` and
@@ -34,13 +35,41 @@ to the program. [`kiln run`](commands.md#kiln-run) has the complete list.
 
 - **In the foreground**, the program uses the standard files of the command. It has a terminal if
   standard input and output are one. The VM and its data are removed at the end.
-- **In the background**, `kiln logs` shows the output. The data remain until `kiln rm`, so the VM
-  can be stopped and started again.
+- **In the background**, `kiln logs` shows the output, and `kiln attach` attaches to the program.
+  The data remain until `kiln rm`, so the VM can be stopped and started again.
 - **The exit code** is that of the program. If a signal ends it, the code is 128 plus the number of
   the signal. 125 means that Kiln has failed, 126 that the program cannot be executed, and 127 that
   it does not exist.
 - **Signals.** The first `SIGTERM`, `SIGINT`, `SIGHUP` or `SIGQUIT` goes to the program, and the
   second one kills the VM. `kiln stop` sends the stop signal of the image.
+
+## Background programs
+
+`kiln attach` connects the terminal to the program of a background VM:
+
+```console
+$ kiln run --detach -it --name shell alpine
+shell
+$ kiln attach shell
+attached to the program of `shell`; press Ctrl-] to detach
+/ #
+```
+
+- **Detaching does not end the program.** With `--terminal`, all keys go to the program except
+  Ctrl-], which detaches. Without it, Ctrl-C detaches. Then `kiln attach` can be used again.
+- **Input needs `--interactive` or `--terminal`** in `kiln run --detach` or `kiln create`. Without
+  them, the program reads the end of its input at its start, and `kiln attach` only shows the
+  output.
+- **The end of the input of `kiln attach` is not that of the program.**
+  `echo reload | kiln attach web` sends a line, and continues to show the output.
+- **Only new output is shown.** `kiln logs` prints the earlier output, and also contains the output
+  that an attached client has received.
+- **The exit code** of `kiln attach` is that of the program, or 0 after it was detached.
+- **One client can be attached at a time.** `kiln logs --follow` has no such limit. A client that
+  reads no output for 5 s is detached, so that it does not stop the program.
+- **Snapshots and forks.** Connections do not survive them, but clients can attach to the new VM.
+- **An older VM.** The guest agent of a VM stays the same until the VM is created again. That of
+  Kiln 1.0 does not support `kiln attach` ([KILN-E0909](errors.md#kiln-e0909)).
 
 ## Names of images
 
@@ -248,4 +277,7 @@ must be able to open them. Use a new initramfs for each VM if their options diff
 | [`kiln-image-store`](../crates/kiln-image-store/README.md) | the store, and the confined processes |
 | [`kiln-agent`](../crates/kiln-agent/README.md) | the init process in the guest |
 
-Decision record: [0200](decisions/0200-oci-images.md), OCI images as root disks.
+Decision records:
+
+- [0200](decisions/0200-oci-images.md): OCI images as root disks
+- [0225](decisions/0225-clients-of-a-running-program.md): Clients of a running program

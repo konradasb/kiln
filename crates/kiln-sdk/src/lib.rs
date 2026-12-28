@@ -62,7 +62,8 @@ pub use guest_agent::{
     AgentError, CommandEvent, CommandResult, GuestAgent, GuestConnection, RunningCommand,
 };
 pub use kiln_agent_protocol::{
-    Command as GuestCommand, Control, Ending, Reason, Refusal as AgentRefusal, TerminalSize,
+    AttachedProgram, Command as GuestCommand, Control, Ending, Reason, Refusal as AgentRefusal,
+    TerminalSize,
 };
 pub use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CpuUpdate, CreateForks, CreateVm,

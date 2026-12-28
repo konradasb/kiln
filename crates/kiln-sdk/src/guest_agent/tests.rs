@@ -6,8 +6,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process, thread};
 
-use kiln_agent_protocol::{Entry, EntryKind, Reason};
-
 use super::*;
 
 /// Runs a client against a guest that replies to the first request with `answers`. Returns the
@@ -123,6 +121,49 @@ fn a_refusal_and_a_closed_connection_are_errors() {
     assert!(matches!(result, Err(AgentError::Refused(reason)) if reason == refusal));
     let (result, _) = run_client(Vec::new(), |agent| agent.run(&Command::default()));
     assert!(matches!(result, Err(AgentError::UnexpectedMessage)));
+}
+
+#[test]
+fn a_client_attaches_to_a_running_program() {
+    let program = AttachedProgram {
+        has_terminal: false,
+        accepts_input: true,
+    };
+    let answers = vec![
+        FromGuest::Attached(program),
+        FromGuest::Output(b"text".to_vec()),
+    ];
+    let ((attached, event), said) = run_client(answers, |agent| {
+        let (attached, running) = agent.attach_running(None).unwrap();
+        (attached, running.next_event().unwrap())
+    });
+    assert_eq!(attached, program);
+    assert_eq!(event, CommandEvent::Output(b"text".to_vec()));
+    let request = Request::AttachRunning { terminal: None };
+    assert_eq!(said, [FromHost::Request(request)]);
+}
+
+#[test]
+fn a_client_learns_why_it_cannot_attach() {
+    let attach = |reason| {
+        let message = "no".to_owned();
+        let answers = vec![FromGuest::Refused(Refusal { reason, message })];
+        run_client(answers, |agent| agent.attach_running(None))
+            .0
+            .unwrap_err()
+    };
+    let error = attach(Reason::InvalidRequest);
+    assert!(matches!(error, AgentError::TooOld { .. }), "{error}");
+    for reason in [Reason::NoProgram, Reason::Busy] {
+        let error = attach(reason);
+        let is_reason = matches!(&error, AgentError::Refused(refusal) if refusal.reason == reason);
+        assert!(is_reason, "{error}");
+    }
+    let output = vec![FromGuest::Output(b"text".to_vec())];
+    let error = run_client(output, |agent| agent.attach_running(None))
+        .0
+        .unwrap_err();
+    assert!(matches!(error, AgentError::UnexpectedMessage), "{error}");
 }
 
 #[test]

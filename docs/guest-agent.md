@@ -193,11 +193,13 @@ sides then exchange messages:
 | 7 | guest | Exit status: `{"exited": 0}` or `{"signalled": 9}` |
 | 8 | guest | Refusal: `{"reason": "not-found", "message": "…"}` |
 | 9 | guest | The connection to a TCP port is established: `{}` |
+| 10 | guest | The properties of the running program: `{"terminal": true, "input": true}` |
 
 A message of kind 7 or 8 is the last one. The guest then discards further input for up to 10 s,
 until the host closes the connection. The refusal reasons are `not-found`, `not-permitted`,
-`invalid-request`, `port-closed`, `connection-reset` and `failed`. Treat any other reason as
-`failed`. If the host closes the connection before that message, the agent terminates the command.
+`invalid-request`, `port-closed`, `connection-reset`, `no-program`, `busy` and `failed`. Treat any
+other reason as `failed`. If the host closes the connection before that message, the agent
+terminates the command.
 
 A connection's request is one of the following. All fields except `program` are optional:
 
@@ -222,6 +224,10 @@ A connection's request is one of the following. All fields except `program` are 
 { "attach": { "terminal": { "rows": 24, "columns": 80 } } }
 ```
 
+```json
+{ "attach_running": { "terminal": { "rows": 24, "columns": 80 } } }
+```
+
 `name` is the name given to the copy if `path` is a directory. If `name` is empty, the agent refuses
 a directory as `path`. The root of the copy is an entry with no names in its `path`, and the
 contents of a directory follow the directory's entry:
@@ -238,6 +244,15 @@ The request `attach` connects to the main program of a VM from a container image
 with this request, and the messages are those of `run`. The agent accepts it once, and only if the
 initramfs requires the program to wait for a client. If the connection ends, the program continues, and
 its output goes to the serial console.
+
+The request `attach_running` connects to the same program while it is running. The agent answers
+with a message of kind 10, and the messages of `run` follow:
+
+- `terminal` in the answer is true if the program has a terminal, and `input` if it accepts input.
+- If the connection ends, the program continues, and another client can attach.
+- The agent refuses the request with `busy` if another client is attached, and with `no-program` if
+  the VM is not from a container image. An older agent refuses it with `invalid-request`.
+- The agent closes the connection of a client that reads no output for 5 s.
 
 The agent answers the request `connect` with a message of kind 9, or refuses it with `port-closed`.
 An older agent refuses it with `invalid-request`. After that:
@@ -262,3 +277,4 @@ Decision records:
 - [0198](decisions/0198-connections-to-tcp-ports-of-the-guest.md): Connections to TCP ports of the
   guest
 - [0199](decisions/0199-size-limits-for-guest-data.md): Size limits for guest data
+- [0225](decisions/0225-clients-of-a-running-program.md): Clients of a running program

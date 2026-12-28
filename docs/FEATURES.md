@@ -151,7 +151,7 @@ The Kiln column has one of these values:
 | Guest reboot without ending the VM | no | yes | works | Linux with two vCPUs reboots twice and finds all devices | Intel |
 | Console to a file | yes | yes | works | `kiln run` with a spec that requests it | Intel |
 | A single command that runs a VM from flags, a file or both | a JSON file | flags | works | The binary itself boots Linux | Intel |
-| [VMs from container images](oci-images.md), without Docker or root | no | no | works | An unprivileged user runs the program of an image; user, environment, signals, terminal and exit codes; a background VM is stopped, started again, saved and forked; `e2fsck` checks the disks; arbitrary layers are fuzzed | Intel |
+| [VMs from container images](oci-images.md), without Docker or root | no | no | works | An unprivileged user runs the program of an image; user, environment, signals, terminal and exit codes; a background VM is stopped, started again, saved and forked; clients attach to a running program and detach; `e2fsck` checks the disks; arbitrary layers are fuzzed | Intel |
 | Container images from registries, with the credentials of `docker login` or `podman login` | no | no | works | A registry in the test process, which refuses tokens, redirects requests, interrupts downloads and changes content; a credential helper; arbitrary responses are fuzzed; images of Docker Hub and GHCR | Intel |
 | Commands for managing many VMs, without a daemon | no | no; `ch-remote` for one socket | works | The binary itself, with a Linux guest, including kills | Intel |
 | Attach to and detach from a VM's console | no | socket | works | Programs and a pseudo-terminal, with a Linux guest | Intel |

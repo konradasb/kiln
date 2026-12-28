@@ -175,8 +175,8 @@ The client for registries, the confined downloads and `kiln image pull` add 153 
   thousand files is slower than after `mke2fs`.
 - A real-time signal cannot be the stop signal of a program. Such images need `systemd` as process 1,
   which this init process does not replace.
-- `kiln run` can attach to a program once, at its start. Later, `kiln logs` shows the output of a
-  background VM.
+- `kiln run` can attach to a program once, at its start. `kiln attach` attaches to a running program
+  of a background VM ([0225](0225-clients-of-a-running-program.md)).
 - Kiln configures only the first automatic or userspace network, not tap devices.
 - Certificates of the client are not supported, and neither are SOCKS proxies.
 - A registry on a loopback address cannot use TLS.

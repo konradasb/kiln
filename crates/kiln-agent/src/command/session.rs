@@ -5,13 +5,14 @@
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, ExitStatus};
+use std::process::{self, Child, ExitStatus};
 use std::time::Duration;
 
 use kiln_agent_protocol::{
-    Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError, Reason,
+    AttachedProgram, Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError, Reason,
+    TerminalSize,
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
@@ -47,13 +48,15 @@ pub(crate) enum Role {
     },
 }
 
-/// The side that receives the output of a command.
-#[derive(Debug)]
-pub(crate) enum Peer<'a> {
-    /// The host, which also sends input and signals over this connection.
-    Host(&'a File),
+/// The receivers of the output of a command, and the sources of its events.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Peers<'a> {
+    /// The connection to the host, which also sends input and signals.
+    pub(crate) host: Option<&'a File>,
     /// The serial console, for output only.
-    Console(&'a File),
+    pub(crate) console: Option<&'a File>,
+    /// A file that is readable when a client wants to attach to the command.
+    pub(crate) arrivals: Option<BorrowedFd<'a>>,
 }
 
 /// A running command.
@@ -97,6 +100,8 @@ enum Event {
     Output,
     /// Standard error is available.
     ErrorOutput,
+    /// A client wants to attach to the command.
+    Arrival,
     /// The input device with this index has events.
     Device(usize),
     /// The command has exited.
@@ -106,11 +111,20 @@ enum Event {
 impl Session {
     /// Starts a command.
     pub(crate) fn start(launch: &Launch<'_>, role: Role) -> Result<Self, ServiceError> {
+        Self::of_process(launch.process(), launch.command.terminal, role)
+    }
+
+    /// Starts a process, and connects its input and output.
+    pub(crate) fn of_process(
+        mut process: process::Command,
+        terminal: Option<TerminalSize>,
+        role: Role,
+    ) -> Result<Self, ServiceError> {
         let start = || {
-            let mut process = launch.process();
-            let streams = Streams::new(&mut process, launch.command.terminal)?;
+            let streams = Streams::new(&mut process, terminal)?;
             let child = process.spawn()?;
             // Dropping `process` closes the ends of the pipes that belong to the command.
+            drop(process);
             Ok((child, streams))
         };
         let refused = |error: io::Error| ServiceError::refused("start a process", &error);
@@ -134,11 +148,36 @@ impl Session {
     /// Transfers input and output until the command exits. If the host disconnects, the command is
     /// terminated.
     pub(crate) fn serve(mut self, connection: &File) -> Result<Ending, ServiceError> {
-        let result = self.exchange(&Peer::Host(connection));
+        let peers = Peers {
+            host: Some(connection),
+            console: None,
+            arrivals: None,
+        };
+        let result = loop {
+            // No client can arrive, so the first result is the only one.
+            if let Some(result) = self.exchange(peers).transpose() {
+                break result;
+            }
+        };
         if result.is_err() {
             self.end();
         }
         result
+    }
+
+    /// Returns the properties of the command for a client that attaches to it.
+    pub(crate) fn properties(&self) -> AttachedProgram {
+        AttachedProgram {
+            has_terminal: self.streams.terminal.is_some(),
+            accepts_input: self.streams.input.is_some() && self.input == InputState::Open,
+        }
+    }
+
+    /// Changes the size of the terminal, if the command has one.
+    pub(crate) fn resize(&self, size: TerminalSize) -> Result<(), ServiceError> {
+        let terminal = self.streams.terminal.as_ref();
+        let resized = terminal.map_or(Ok(()), |terminal| resize(terminal, size));
+        resized.map_err(|error| ServiceError::refused("resize the terminal", &error))
     }
 
     /// Discards the pending input, and closes the standard input of the command.
@@ -147,11 +186,12 @@ impl Session {
         self.streams.input = None;
     }
 
-    /// Transfers input and output until the command exits. After an error, the command continues.
-    pub(crate) fn exchange(&mut self, peer: &Peer<'_>) -> Result<Ending, ServiceError> {
+    /// Transfers input and output until the command exits. Returns `None` earlier if a client wants
+    /// to attach to the command. After an error, the command continues.
+    pub(crate) fn exchange(&mut self, peers: Peers<'_>) -> Result<Option<Ending>, ServiceError> {
         loop {
             let events = self
-                .wait(peer)
+                .wait(peers)
                 .map_err(|error| ServiceError::refused("wait for the command", &error))?;
             for event in events {
                 match event {
@@ -160,27 +200,28 @@ impl Session {
                         return Err(ProtocolError::Interrupted(gone).into());
                     }
                     Event::Message => {
-                        if let Peer::Host(connection) = peer {
+                        if let Some(connection) = peers.host {
                             self.receive(connection)?;
                         }
                     }
                     Event::Input => self.feed(),
                     Event::Output => {
-                        forward(&mut self.streams.output, FromGuest::Output, peer)?;
+                        forward(&mut self.streams.output, FromGuest::Output, peers)?;
                     }
                     Event::ErrorOutput => {
                         let stream = &mut self.streams.error_output;
-                        forward(stream, FromGuest::ErrorOutput, peer)?;
+                        forward(stream, FromGuest::ErrorOutput, peers)?;
                     }
+                    Event::Arrival => return Ok(None),
                     Event::Device(index) => self.read_device(index),
-                    Event::Ended => return self.conclude(peer),
+                    Event::Ended => return self.conclude(peers).map(Some),
                 }
             }
         }
     }
 
     /// Waits for events.
-    fn wait(&self, peer: &Peer<'_>) -> io::Result<Vec<Event>> {
+    fn wait(&self, peers: Peers<'_>) -> io::Result<Vec<Event>> {
         // A closed connection is detected even while no messages are read.
         let mut awaited = PollFlags::RDHUP;
         if self.waiting.is_empty() {
@@ -191,9 +232,15 @@ impl Session {
         let output = self.streams.output.as_ref();
         let error_output = self.streams.error_output.as_ref();
         let mut sources = Vec::new();
-        if let Peer::Host(connection) = peer {
-            sources.push((Event::Message, PollFd::new(*connection, awaited)));
-        }
+        let host = peers.host;
+        sources.extend(host.map(|file| (Event::Message, PollFd::new(file, awaited))));
+        let arrivals = peers.arrivals;
+        sources.extend(arrivals.map(|file| {
+            (
+                Event::Arrival,
+                PollFd::from_borrowed_fd(file, PollFlags::IN),
+            )
+        }));
         sources.extend(output.map(|file| (Event::Output, PollFd::new(file, PollFlags::IN))));
         sources.extend(
             error_output.map(|file| (Event::ErrorOutput, PollFd::new(file, PollFlags::IN))),
@@ -241,13 +288,7 @@ impl Session {
                 self.feed();
             }
             Some(FromHost::Control(Control::Signal(number))) => self.signal(number)?,
-            Some(FromHost::Control(Control::Resize(size))) => {
-                if let Some(terminal) = &self.streams.terminal {
-                    let resized = resize(terminal, size);
-                    resized
-                        .map_err(|error| ServiceError::refused("resize the terminal", &error))?;
-                }
-            }
+            Some(FromHost::Control(Control::Resize(size))) => self.resize(size)?,
             Some(_) => {
                 let message = "unexpected message for a running command";
                 return Err(ServiceError::new(Reason::InvalidRequest, message));
@@ -317,12 +358,12 @@ impl Session {
     }
 
     /// Transfers the remaining output, and returns the result of the command.
-    fn conclude(&mut self, peer: &Peer<'_>) -> Result<Ending, ServiceError> {
+    fn conclude(&mut self, peers: Peers<'_>) -> Result<Ending, ServiceError> {
         for _ in 0..MAX_LAST_MESSAGES {
             let streams = &mut self.streams;
-            let output = forward(&mut streams.output, FromGuest::Output, peer)?;
+            let output = forward(&mut streams.output, FromGuest::Output, peers)?;
             let stream = &mut streams.error_output;
-            let error_output = forward(stream, FromGuest::ErrorOutput, peer)?;
+            let error_output = forward(stream, FromGuest::ErrorOutput, peers)?;
             if (output, error_output) == (Forwarded::Nothing, Forwarded::Nothing) {
                 break;
             }
@@ -356,12 +397,12 @@ enum Forwarded {
     Nothing,
 }
 
-/// Sends the available output of a stream to the other side, up to the maximum message size. Closes
+/// Sends the available output of a stream to the receivers, up to the maximum message size. Closes
 /// the stream at its end.
 fn forward(
     stream: &mut Option<File>,
     message: impl FnOnce(Vec<u8>) -> FromGuest,
-    peer: &Peer<'_>,
+    peers: Peers<'_>,
 ) -> Result<Forwarded, ServiceError> {
     let Some(file) = stream else {
         return Ok(Forwarded::Nothing);
@@ -370,12 +411,12 @@ fn forward(
     match file.read(&mut bytes) {
         Ok(count) if count > 0 => {
             bytes.truncate(count);
-            match peer {
-                Peer::Host(connection) => message(bytes).write(&mut &**connection)?,
-                Peer::Console(console) => {
-                    // The command continues without a console too.
-                    let _ = (&**console).write_all(&bytes);
-                }
+            if let Some(mut console) = peers.console {
+                // The command continues without a console too.
+                let _ = console.write_all(&bytes);
+            }
+            if let Some(mut connection) = peers.host {
+                message(bytes).write(&mut connection)?;
             }
             Ok(Forwarded::Some)
         }

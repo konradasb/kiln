@@ -1,7 +1,8 @@
 //! The VM that a command refers to, on this or another host.
 
 use std::io::ErrorKind;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_api::{Vm, VmState};
 use kiln_error_codes::ErrorCode;
@@ -15,6 +16,9 @@ use crate::vm_client::VmClient;
 
 /// The time limit for each check whether a remote VM has stopped.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The interval between two checks whether a VM has stopped.
+const INTERVAL: Duration = Duration::from_millis(1);
 
 /// The VM that a command refers to.
 #[derive(Debug)]
@@ -123,6 +127,18 @@ impl NamedVm {
                 Err(_) => false,
             },
         }
+    }
+
+    /// Returns whether the VM stops within this time.
+    pub(crate) fn has_stopped_within(&self, timeout: Duration) -> bool {
+        let started = Instant::now();
+        while !self.has_stopped() {
+            if started.elapsed() > timeout {
+                return false;
+            }
+            thread::sleep(INTERVAL);
+        }
+        true
     }
 
     /// Kills the VM and removes its files on this host.

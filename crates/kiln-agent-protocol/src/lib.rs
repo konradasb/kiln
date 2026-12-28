@@ -13,12 +13,12 @@ mod messages;
 
 pub use configuration::{
     CONFIGURATION_PATH, FIRST_EXIT_PORT, GuestConfiguration, MainProgram, NetworkConfiguration,
-    Start,
+    ProgramInput, Start,
 };
 pub use frame::{MAX_CONTENT_SIZE, ProtocolError};
 pub use messages::{
-    Command, Control, Ending, Entry, EntryKind, FromGuest, FromHost, MessageReader, Reason,
-    Refusal, Request, TerminalSize,
+    AttachedProgram, Command, Control, Ending, Entry, EntryKind, FromGuest, FromHost,
+    MessageReader, Reason, Refusal, Request, TerminalSize,
 };
 
 /// The vsock port of the agent. In the guest, only root can listen on ports below 1024.

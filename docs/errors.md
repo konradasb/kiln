@@ -1341,8 +1341,8 @@ network file system, or storage with much data to write when the guest requests 
 
 **The guest agent does not respond**
 
-`kiln exec`, `kiln cp` and `kiln forward` need `kiln-agent`, a program that runs in the guest and
-listens on vsock port 1023. Nothing else in Kiln needs it.
+`kiln exec`, `kiln cp`, `kiln forward` and `kiln attach` need `kiln-agent`, a program that runs in
+the guest and listens on vsock port 1023. Nothing else in Kiln needs it.
 
 - If the message says that no program is listening on the port, the guest is running but has not
   started the agent. Configure the guest to start it like any other service. A guest that is still
@@ -1361,6 +1361,10 @@ The agent is running and understood the request, but the program, file, director
 exist in the guest, or the guest denies the operation. The message includes the reason as reported
 by the guest. For a TCP port, the reason can also be that no program in the guest listens on its
 loopback address.
+
+`kiln attach` needs the program of a [container image](oci-images.md), which other VMs do not have.
+`kiln console` attaches to the console of any VM. The program accepts one client at a time:
+detach the other one, or follow the output with `kiln logs --follow`.
 
 Commands are not run through a shell. For pipes, variables or `*`, invoke a shell explicitly:
 `kiln exec web -- sh -c 'ls /srv | wc -l'`.
@@ -1421,6 +1425,9 @@ Replace the program `kiln-agent` in the image of the guest with the one of your 
 restart the guest. `kiln cp` can also replace the program in a running guest: copy the new program
 next to the old one, rename it with `kiln exec`, and restart the agent. A restored or forked VM
 continues to run the agent from its snapshot.
+
+In a VM from a [container image](oci-images.md), the agent is the init process, and cannot be
+replaced. Create the VM again with your release of Kiln.
 
 ## KILN-E0910
 

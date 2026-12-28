@@ -12,6 +12,7 @@
 //! When the supervisor exits, the init process kills all remaining processes, reports the exit code
 //! to the host, unmounts the disks and powers the guest off.
 
+pub(crate) mod clients;
 mod end;
 mod network;
 pub(crate) mod power_button;

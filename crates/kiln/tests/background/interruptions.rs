@@ -18,7 +18,7 @@ const SIGTERM: i32 = 15;
 const MAX_ATTEMPTS: u32 = 10;
 
 /// Sends a signal, such as `-TERM`, to a command.
-fn send(signal: &str, command: &Child) {
+pub(crate) fn send(signal: &str, command: &Child) {
     let mut kill = Command::new("kill");
     kill.args([signal, &command.id().to_string()]);
     assert!(kill.status().unwrap().success());

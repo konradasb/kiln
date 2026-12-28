@@ -26,6 +26,10 @@ pub struct GuestConfiguration {
     pub program: MainProgram,
     /// When the program starts.
     pub start: Start,
+    /// The input of a program that starts immediately. Older agents do not know this field, so the
+    /// default is omitted.
+    #[serde(default, skip_serializing_if = "ProgramInput::is_closed")]
+    pub input: ProgramInput,
     /// The host name.
     pub host_name: String,
     /// The network interface to configure, if any.
@@ -62,6 +66,30 @@ pub enum Start {
     /// After a client has sent [`Request::Attach`](crate::Request::Attach), so that it receives
     /// the complete output.
     WhenAttached,
+}
+
+/// The standard input of a program that starts without a client.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgramInput {
+    /// The program reads the end of the input immediately.
+    #[default]
+    Closed,
+    /// A pipe, which stays open for clients that attach to the program.
+    Pipe,
+    /// A terminal, which is also the output. Its size is that of the last client.
+    Terminal,
+}
+
+impl ProgramInput {
+    /// Returns whether the program has no input. `serde` requires a reference.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes a reference"
+    )]
+    fn is_closed(&self) -> bool {
+        *self == Self::Closed
+    }
 }
 
 /// The IPv4 configuration of a network interface.

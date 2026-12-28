@@ -28,8 +28,17 @@ pub(crate) enum Input {
     None,
     /// The standard input of this process.
     Bytes,
-    /// A terminal, with a key that ends the command.
+    /// A terminal, with a key that ends the session.
     Keys,
+}
+
+/// The effect of the end of the input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OnInputEnd {
+    /// The command receives the end of its input.
+    Forward,
+    /// None. The input of the command stays open for later clients.
+    Ignore,
 }
 
 /// The side that ended a command.
@@ -73,6 +82,8 @@ pub(crate) struct Session {
     command: Arc<RunningCommand>,
     /// The source of its input.
     input: Input,
+    /// The effect of the end of this source.
+    on_input_end: OnInputEnd,
     /// The signals that request the end of this process.
     end_signals: EndSignals,
     /// The effect of these signals.
@@ -87,6 +98,7 @@ impl Session {
     pub(crate) fn new(
         command: RunningCommand,
         input: Input,
+        on_input_end: OnInputEnd,
         end_signals: EndSignals,
         on_signal: OnSignal,
     ) -> Result<Self, Failure> {
@@ -94,6 +106,7 @@ impl Session {
         Ok(Self {
             command: Arc::new(command),
             input,
+            on_input_end,
             end_signals,
             on_signal,
             size_changes: size_changes
@@ -122,6 +135,8 @@ impl Session {
         start("input", move || {
             if send_input(&command, self.input).is_break() {
                 let _ = sender.send(Event::User);
+            } else if self.on_input_end == OnInputEnd::Forward {
+                let _ = command.end_input();
             }
         })?;
         start("signals", move || {
@@ -193,10 +208,9 @@ fn follow_output(command: &RunningCommand, events: &SyncSender<Event>) {
     }
 }
 
-/// Sends the input until its end. Breaks if the user has pressed the key that ends the command.
+/// Sends the input until its end. Breaks if the user has pressed the key that ends the session.
 fn send_input(command: &RunningCommand, input: Input) -> ControlFlow<()> {
     if input == Input::None {
-        let _ = command.end_input();
         return Continue(());
     }
     let mut bytes = vec![0; READ_SIZE];
@@ -217,6 +231,5 @@ fn send_input(command: &RunningCommand, input: Input) -> ControlFlow<()> {
             return Continue(());
         }
     }
-    let _ = command.end_input();
     Continue(())
 }

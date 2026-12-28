@@ -26,6 +26,8 @@ const ENDED: u8 = 7;
 const REFUSED: u8 = 8;
 /// The number of [`FromGuest::Connected`].
 const CONNECTED: u8 = 9;
+/// The number of [`FromGuest::Attached`].
+const ATTACHED: u8 = 10;
 
 /// A message from the host.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,6 +95,8 @@ pub enum FromGuest {
     Refused(Refusal),
     /// The server has accepted the connection. Its data follows as output.
     Connected,
+    /// The connection is attached to the running program. The output of the program follows.
+    Attached(AttachedProgram),
 }
 
 impl FromGuest {
@@ -115,6 +119,7 @@ impl FromGuest {
             REFUSED => Self::Refused(parse(&frame)?),
             // Later versions can add fields, so the content is not checked.
             CONNECTED => Self::Connected,
+            ATTACHED => Self::Attached(parse(&frame)?),
             kind => return Err(ProtocolError::UnknownKind { kind }),
         })
     }
@@ -132,6 +137,7 @@ impl FromGuest {
             Self::Ended(ending) => write_json(sink, ENDED, ending),
             Self::Refused(refusal) => write_json(sink, REFUSED, refusal),
             Self::Connected => frame::write(sink, CONNECTED, b"{}"),
+            Self::Attached(program) => write_json(sink, ATTACHED, program),
         }
     }
 }
@@ -193,6 +199,16 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal: Option<TerminalSize>,
     },
+    /// Attaches to the program in the guest's configuration while it is running. The agent answers
+    /// with [`FromGuest::Attached`], and transfers input and output like [`Self::Run`]. The output
+    /// also goes to the serial console. If the connection ends, the program continues, and accepts
+    /// another client. Older agents refuse the request as invalid.
+    AttachRunning {
+        /// The size of the client's terminal, or `None` without one. A program without a terminal
+        /// ignores the size.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<TerminalSize>,
+    },
 }
 
 /// A program to run in the guest.
@@ -226,6 +242,18 @@ pub struct TerminalSize {
     pub rows: u16,
     /// The number of characters per line.
     pub columns: u16,
+}
+
+/// The properties of a running program that determine what an attached client can do. Later
+/// versions can add fields.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AttachedProgram {
+    /// Whether the program has a terminal.
+    #[serde(rename = "terminal")]
+    pub has_terminal: bool,
+    /// Whether the program can receive input.
+    #[serde(rename = "input")]
+    pub accepts_input: bool,
 }
 
 /// An event for a running command.
@@ -302,6 +330,10 @@ pub enum Reason {
     PortClosed,
     /// The server has aborted the connection.
     ConnectionReset,
+    /// The guest was not started from a container image, so it has no program to attach to.
+    NoProgram,
+    /// Another client is attached to the program.
+    Busy,
     /// Any other error, including categories of newer agents.
     #[serde(other)]
     Failed,

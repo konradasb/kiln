@@ -4,15 +4,14 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
-use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use kiln_agent_protocol::PORT;
 use vsock::{VMADDR_CID_ANY, VMADDR_CID_HOST, VsockListener, VsockStream};
 
-use crate::init::supervisor::Attachment;
+use crate::init::clients::Entrance;
 use crate::service;
 
 /// The maximum number of simultaneous connections. Each has a thread, and possibly a process.
@@ -26,9 +25,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 pub(crate) struct Services {
     /// The environment variables of all commands, in addition to those that the agent sets.
     pub(crate) environment: BTreeMap<String, String>,
-    /// The receiver of the client that attaches to the program of the guest, until a client has
-    /// attached. It is `None` if no program waits for a client.
-    pub(crate) attachments: Option<Mutex<Option<Sender<Attachment>>>>,
+    /// The entrance for clients of the program, if the guest is from a container image.
+    pub(crate) clients: Option<Entrance>,
 }
 
 /// Runs the agent as a service of the guest. Returns only after an error.

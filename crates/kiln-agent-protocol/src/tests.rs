@@ -197,13 +197,27 @@ fn a_configuration_survives_the_file() {
             directory: None,
             stop_signal: 15,
         },
-        start: Start::WhenAttached,
+        start: Start::Immediately,
+        input: ProgramInput::Closed,
         host_name: "web".to_owned(),
         network: None,
     };
-    let bytes = configuration.to_bytes().unwrap();
-    let read = GuestConfiguration::read(bytes.as_slice()).unwrap();
-    assert_eq!(read, configuration);
+    for input in [
+        ProgramInput::Closed,
+        ProgramInput::Pipe,
+        ProgramInput::Terminal,
+    ] {
+        let configuration = GuestConfiguration {
+            input,
+            ..configuration.clone()
+        };
+        let bytes = configuration.to_bytes().unwrap();
+        let read = GuestConfiguration::read(bytes.as_slice()).unwrap();
+        assert_eq!(read, configuration);
+        // An older agent refuses fields that it does not know.
+        let text = String::from_utf8(bytes).unwrap();
+        assert_eq!(text.contains(r#""input""#), input != ProgramInput::Closed);
+    }
     GuestConfiguration::read(&b"{}"[..]).unwrap_err();
 }
 
@@ -219,4 +233,27 @@ fn a_client_can_attach_with_and_without_a_terminal() {
         attach(Some(size)),
         r#"{"attach":{"terminal":{"rows":24,"columns":80}}}"#
     );
+}
+
+#[test]
+fn a_client_learns_the_properties_of_a_running_program() {
+    let request = FromHost::Request(Request::AttachRunning { terminal: None });
+    assert_eq!(json(&request), r#"{"attach_running":{}}"#);
+    let program = AttachedProgram {
+        has_terminal: true,
+        accepts_input: false,
+    };
+    let mut bytes = Vec::new();
+    FromGuest::Attached(program).write(&mut bytes).unwrap();
+    let content = br#"{"terminal":true,"input":false}"#;
+    assert_eq!(bytes[..5], [10, 31, 0, 0, 0]);
+    assert_eq!(bytes[5..], *content);
+    let later = br#"{"terminal":true,"input":false,"new":1}"#;
+    let mut bytes = vec![10, u8::try_from(later.len()).unwrap(), 0, 0, 0];
+    bytes.extend_from_slice(later);
+    let read = FromGuest::read(&mut bytes.as_slice()).unwrap();
+    assert_eq!(read, Some(FromGuest::Attached(program)));
+    let refusal = r#"{"reason":"no-program","message":"no"}"#;
+    let refusal: Refusal = serde_json::from_str(refusal).unwrap();
+    assert_eq!(refusal.reason, Reason::NoProgram);
 }

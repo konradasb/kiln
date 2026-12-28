@@ -81,6 +81,9 @@ fn the_host_learns_why_something_is_refused() {
     };
     assert_eq!(read("/nowhere"), Reason::NotFound);
     assert_eq!(read("/dev/null"), Reason::Failed);
+    let attach = Request::AttachRunning { terminal: None };
+    let attached = exchange(vec![FromHost::Request(attach)]);
+    assert_eq!(reason(&attached), Reason::NoProgram);
     let first = exchange(vec![FromHost::Input(Vec::new())]);
     assert_eq!(reason(&first), Reason::InvalidRequest);
 }

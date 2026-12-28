@@ -241,6 +241,7 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 
 | Command | What it does |
 |---|---|
+| `attach` | Attaches the terminal to the running program of a [container image](oci-images.md#background-programs) |
 | `exec`, `cp` | Run a command in the guest, or copy files. Both need the [guest agent](guest-agent.md) |
 | `forward` | Makes [TCP servers in the guest](guest-agent.md#tcp-ports-of-the-guest) available on the loopback address of the host, without a network card. It needs the guest agent |
 
@@ -331,7 +332,7 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | 4 | No such VM, device, snapshot or container image, or the prefix of a name is ambiguous |
 | 5 | The VM's state does not allow the operation, or a VM uses the container image |
 | 10 | For `run`: the guest crashed |
-| 125 | For `exec` and `run IMAGE`: Kiln failed. Any other code is that of the command in the guest |
+| 125 | For `exec`, `attach` and `run IMAGE`: Kiln failed. Any other code is that of the command in the guest, or 0 after `attach` was detached |
 | 126, 127 | For `run IMAGE`: the program cannot be executed, or does not exist |
 | 134 | Kiln itself crashed, and standard error shows where |
 | 128 + n | Signal n terminated Kiln, following shell convention |
@@ -350,6 +351,9 @@ the others, report the error for each, and exit with the code of the first failu
 - **An image is one disk**, a read-only file with an ext4 file system. `image list --output json`
   contains its path. The same image gives the same disk, byte for byte. A later version of Kiln can
   create disks in another format, under another path, and leaves the existing ones as they are.
+- **`kiln attach` never ends the program by itself.** Neither a signal nor the end of the input of
+  the command reaches the program. Ctrl-] detaches if the program has a terminal, and Ctrl-C
+  otherwise.
 - **The exit code is that of the program.** For a background VM, `kiln ps` and the field
   `stop.exit_code` of `kiln inspect` contain it.
 - **Kiln never removes an image by itself**, and `image remove` refuses if a VM of the current user has

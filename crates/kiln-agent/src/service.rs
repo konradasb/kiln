@@ -4,19 +4,17 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::time::{Duration, Instant};
 
-use kiln_agent_protocol::{
-    Ending, FromGuest, FromHost, ProtocolError, Reason, Refusal, Request, TerminalSize,
-};
+use kiln_agent_protocol::{Ending, FromGuest, FromHost, ProtocolError, Reason, Refusal, Request};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::net::{Shutdown, shutdown};
 use thiserror::Error;
 
-use crate::init::supervisor::Attachment;
+use crate::init::clients::Entrance;
 use crate::server::Services;
 use crate::{command, files, tunnel};
 
 /// The time for the host to close a connection after the last message.
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Error while processing a request.
 #[derive(Debug, Error)]
@@ -61,14 +59,12 @@ pub(crate) fn reason_of(error: &io::Error) -> Reason {
 /// Fails if the result cannot be sent to the host.
 pub(crate) fn serve(connection: &File, services: &Services) -> io::Result<()> {
     let result = match FromHost::read(&mut &*connection) {
-        Ok(Some(FromHost::Request(Request::Attach { terminal }))) => {
-            match attach(connection, terminal, services) {
-                // The supervisor sends the result.
-                Ok(()) => return Ok(()),
-                Err(error) => Err(error),
-            }
-        }
-        Ok(Some(FromHost::Request(request))) => fulfil(&request, connection, services),
+        Ok(Some(FromHost::Request(request))) => match fulfil(&request, connection, services) {
+            // The supervisor continues with the connection, and sends the result.
+            Ok(None) => return Ok(()),
+            Ok(Some(ending)) => Ok(ending),
+            Err(error) => Err(error),
+        },
         // The host has only checked whether the agent is listening.
         Ok(None) => return Ok(()),
         Ok(Some(_)) => Err(ServiceError::new(
@@ -80,15 +76,20 @@ pub(crate) fn serve(connection: &File, services: &Services) -> io::Result<()> {
         }
         Err(error) => Err(error.into()),
     };
-    finish(connection, result)
+    finish(connection, result, CLOSE_TIMEOUT)
 }
 
-/// Sends the result of an operation to the host, and closes the connection.
+/// Sends the result of an operation to the host, and closes the connection after this time at the
+/// latest.
 ///
 /// # Errors
 ///
 /// Fails if the result cannot be sent.
-pub(crate) fn finish(connection: &File, result: Result<Ending, ServiceError>) -> io::Result<()> {
+pub(crate) fn finish(
+    connection: &File,
+    result: Result<Ending, ServiceError>,
+    timeout: Duration,
+) -> io::Result<()> {
     let last = match result {
         Ok(ending) => FromGuest::Ended(ending),
         Err(ServiceError::Refused(refusal)) => FromGuest::Refused(refusal),
@@ -96,7 +97,7 @@ pub(crate) fn finish(connection: &File, result: Result<Ending, ServiceError>) ->
         Err(ServiceError::HostGone) => return Ok(()),
     };
     last.write(&mut &*connection).map_err(io::Error::other)?;
-    close(connection, CLOSE_TIMEOUT)
+    close(connection, timeout)
 }
 
 /// Closes a connection after the last message.
@@ -129,48 +130,42 @@ fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
     }
 }
 
-/// Connects the host to the program of the guest, which starts now.
-fn attach(
-    connection: &File,
-    terminal: Option<TerminalSize>,
-    services: &Services,
-) -> Result<(), ServiceError> {
-    let attachments = services.attachments.as_ref().ok_or_else(|| {
-        let message = "no program in the guest waits for a client";
-        ServiceError::new(Reason::InvalidRequest, message)
-    })?;
-    let sender = attachments.lock().ok().and_then(|mut sender| sender.take());
-    let sender = sender.ok_or_else(|| {
-        let message = "another client has already attached to the program";
-        ServiceError::new(Reason::InvalidRequest, message)
-    })?;
-    let failed = |error: &io::Error| ServiceError::refused("attach to the program", error);
-    let connection = connection.try_clone().map_err(|error| failed(&error))?;
-    let attachment = Attachment {
-        connection,
-        terminal,
-    };
-    sender
-        .send(attachment)
-        .map_err(|_| failed(&ErrorKind::BrokenPipe.into()))
-}
-
-/// Executes a request.
+/// Executes a request, and returns its result. Returns `None` for a client of the program of the
+/// guest, whose connection now belongs to the supervisor.
 fn fulfil(
     request: &Request,
     connection: &File,
     services: &Services,
-) -> Result<Ending, ServiceError> {
-    match request {
-        Request::Run(command) => command::run(command, connection, &services.environment),
-        Request::WriteFiles { path, name } => files::receive(path, name, connection),
-        Request::ReadFiles { path } => files::send(path, connection),
-        Request::Connect { port } => tunnel::run(*port, connection),
-        _ => Err(ServiceError::new(
-            Reason::InvalidRequest,
-            "this version of the agent does not support the request",
-        )),
-    }
+) -> Result<Option<Ending>, ServiceError> {
+    let ending = match request {
+        Request::Run(command) => command::run(command, connection, &services.environment)?,
+        Request::WriteFiles { path, name } => files::receive(path, name, connection)?,
+        Request::ReadFiles { path } => files::send(path, connection)?,
+        Request::Connect { port } => tunnel::run(*port, connection)?,
+        Request::Attach { terminal } => {
+            entrance_of(services)?.start_program(connection, *terminal)?;
+            return Ok(None);
+        }
+        Request::AttachRunning { terminal } => {
+            entrance_of(services)?.attach(connection, *terminal)?;
+            return Ok(None);
+        }
+        _ => {
+            return Err(ServiceError::new(
+                Reason::InvalidRequest,
+                "this version of the agent does not support the request",
+            ));
+        }
+    };
+    Ok(Some(ending))
+}
+
+/// Returns the entrance for clients of the program of the guest.
+fn entrance_of(services: &Services) -> Result<&Entrance, ServiceError> {
+    services.clients.as_ref().ok_or_else(|| {
+        let message = "the guest was not started from a container image";
+        ServiceError::new(Reason::NoProgram, message)
+    })
 }
 
 #[cfg(test)]

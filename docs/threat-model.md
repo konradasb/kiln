@@ -51,7 +51,7 @@ The guest is hostile. It can run arbitrary code in its kernel, and it knows Kiln
 | vsock connections | the worker, and programs on the host | the host port, and all data |
 | Shared directories | one confined file server process per directory | all requests, and all names and contents in a writable directory |
 | The console | the worker, and whoever reads it | all bytes |
-| `kiln exec`, `kiln cp` and `kiln forward` | the command's process, with its user's rights | everything that appears to come from the agent |
+| `kiln exec`, `kiln attach`, `kiln cp` and `kiln forward` | the command's process, with its user's rights | everything that appears to come from the agent |
 
 ### Defences
 
@@ -375,8 +375,8 @@ For untrusted guests, do all of the following. For your own guests, apply what y
    lacks.
 6. **Protect snapshots as you protect the secrets in them,** even after the VM is gone.
 7. **Treat all guest output as hostile:** its console, its files, and its vsock and network traffic.
-   `kiln ps` and similar commands show names without control characters. `kiln console` and
-   `kiln exec` pass through everything that the guest writes, which can control your terminal.
+   `kiln ps` and similar commands show names without control characters. `kiln console`, `kiln exec`
+   and `kiln attach` pass through everything that the guest writes, which can control your terminal.
    `kiln cp` from a guest writes only to the destination that you name, but links may lead anywhere
    once you follow them.
 8. **Limit the size of guest data.** A copy from a guest is unlimited by default, and can fill the

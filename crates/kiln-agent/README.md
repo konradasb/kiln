@@ -91,6 +91,7 @@ flowchart LR
   only for its own children. In a single process, one of the two waits could take the exit status that
   the other one needs.
 - **Input and output** go to `kiln run` over vsock, or to the serial console of a background VM.
+  Later clients, such as `kiln attach`, receive a copy of the output, one client at a time.
 - **The power button** makes the supervisor send the stop signal of the image to the program.
 - **The end.** After the program has exited, the init process kills the remaining processes, writes all
   data to the disks, unmounts them, and powers the guest off. It reports the exit code to the host with
@@ -115,6 +116,8 @@ separate arguments, and never to a shell.
   new VM.
 - **The program of an image cannot start, or the kernel lacks a driver:** the console contains the
   cause, and the guest powers off with the exit code 126 or 127.
+- **A client of a running program reads no output for 5 s:** the agent closes its connection, and
+  the program continues.
 - **The program ignores its stop signal:** the host kills the VM after its time limit.
 - **`/sys` is not mounted:** the agent does not bring additional vCPUs online.
 - **An aarch64 guest has no real-time clock, or `/sys` is not mounted:** the agent does not correct
@@ -141,7 +144,8 @@ image.
 | `init/root.rs` | the root disk and the virtual filesystems |
 | `init/system_files.rs` | the host name, `/etc/hosts` and `/etc/resolv.conf` |
 | `init/network.rs` | the address of the network card |
-| `init/supervisor.rs` | the program of the image, and its client |
+| `init/supervisor.rs` | the program of the image, and the transfer of its data |
+| `init/clients.rs` | the clients of the program, one at a time |
 | `init/power_button.rs` | the power button |
 | `init/end.rs` | the end of all processes, the unmount and the report of the exit code |
 | `accounts.rs` | the lookup of users in `/etc/passwd` and `/etc/group` |
@@ -162,6 +166,7 @@ cargo test -p kiln-agent               # on Linux
 - `crates/kiln/tests/background/agent.rs` runs `kiln exec` and `kiln cp` with a real guest.
 - `crates/kiln/tests/background/container_programs.rs` and `container_vms.rs` check the init process with
   images: exit codes, signals, terminals, orphans, and the disk after a stop.
+- `crates/kiln/tests/background/attached_programs.rs` attaches clients to running programs.
 - `crates/kiln/tests/background/forward.rs` transfers 20 MB in both directions with `kiln forward`.
 - `crates/kiln/tests/background/resize.rs` changes the number of vCPUs of a guest with the agent.
 - `crates/kiln/tests/background/guest_clock.rs` checks the wall clock after a pause of 16 s.
@@ -171,6 +176,8 @@ cargo test -p kiln-agent               # on Linux
 - [0074](../../docs/decisions/0074-the-guest-agent.md): the agent, its access control, and rejected
   alternatives
 - [0200](../../docs/decisions/0200-oci-images.md): the init process for container images
+- [0225](../../docs/decisions/0225-clients-of-a-running-program.md): the clients of a running
+  program
 - [0116](../../docs/decisions/0116-aarch64-restore.md): the time of a restored aarch64 guest
 - [0137](../../docs/decisions/0137-vcpu-hotplug.md): vCPU hotplug
 - [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md): connections to TCP ports

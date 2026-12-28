@@ -92,3 +92,5 @@ cargo test -p kiln-agent-protocol
 - [0074](../../docs/decisions/0074-the-guest-agent.md): the agent, the protocol, and rejected
   alternatives such as SSH
 - [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md): connections to TCP ports
+- [0225](../../docs/decisions/0225-clients-of-a-running-program.md): the clients of a running
+  program
