@@ -189,6 +189,7 @@ already bounds the work.
 | `active_queue.rs` | a queue with its events, as served by a device |
 | `device.rs` | the `Device` trait and the device types |
 | `session_runner.rs` | the start and stop of a device in worker threads, as one task or one task for each queue |
+| `session_runner/common_end.rs` | the common end of all tasks of a session, so that a stop can be cancelled |
 | `session_runner/request_task.rs` | the task of a device that answers each request at once |
 | `returning_queues.rs` | the queues that a stopping device returns |
 | `front_end.rs`, `front_end/registers.rs` | the ownership of the queues, and the common registers |

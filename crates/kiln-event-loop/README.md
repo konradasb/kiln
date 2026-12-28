@@ -88,7 +88,8 @@ sequenceDiagram
 
 A pause, a snapshot and a fork stop all tasks in this way, and get the queues of each device in a
 consistent state. The stop can be cancelled until the task is idle. Kiln does that when a device
-does not become idle in time.
+does not become idle in time. A device with several tasks reports each of them as idle only when all
+are, so that a cancelled stop finds all of them.
 
 **The path of a wakeup is short.** A guest that exchanges small messages with its host wakes up the
 worker twice for each round trip. After each sleep, little of the worker's code is still in the CPU

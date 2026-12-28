@@ -208,7 +208,7 @@ pub trait Device: Debug + Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails if the device has already returned a queue. The other queues then arrive too.
+    /// Fails if the device has no requests in flight any more. It then returns all queues soon.
     fn cancel_stop(&self, queues: ReturningQueues) -> Result<(), ReturningQueues> {
         self.runner().cancel_stop(queues)
     }

@@ -16,6 +16,9 @@ VM.
   starting new requests, and reports whether the session still exists. If the session has just
   ended, the queues are still available, and a new session starts. No request is therefore lost or
   executed twice, whenever the revocation happens.
+- **The tasks of a device with several queues end together.** A task without outstanding requests
+  keeps its queues until the other tasks have none either. A stop can therefore be revoked for all
+  queues of the device or for none.
 - **Only a guest reboot still ends in an error.** The next boot cannot be given the disk while
   requests from the previous boot may still write to guest memory.
 

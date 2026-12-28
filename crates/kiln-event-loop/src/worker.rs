@@ -230,7 +230,16 @@ pub struct RunningTask<Output> {
 impl<Output> RunningTask<Output> {
     /// Makes the task check all its sources soon, even during a pause.
     pub fn wake(&self) {
-        self.stop.commands.send(Command::Wake(self.stop.id));
+        self.waker().wake();
+    }
+
+    /// Returns a handle that wakes the task, for other threads and tasks.
+    #[must_use]
+    pub fn waker(&self) -> TaskWaker {
+        TaskWaker {
+            id: self.stop.id,
+            commands: Arc::clone(&self.stop.commands),
+        }
     }
 
     /// Asks the task to stop. The returned channel receives its output once no operation is in
@@ -250,6 +259,23 @@ impl<Output> RunningTask<Output> {
         };
         drop(stop);
         (stopping, output)
+    }
+}
+
+/// A handle that wakes a task. It does not keep the task running.
+#[derive(Debug)]
+pub struct TaskWaker {
+    /// The identifier of the task.
+    id: TaskId,
+    /// The channel to its worker.
+    commands: Arc<Commands>,
+}
+
+impl TaskWaker {
+    /// Makes the task check all its sources soon, even during a pause. If the task is stopping, its
+    /// worker also checks whether the task is idle. This has no effect if the task has ended.
+    pub fn wake(&self) {
+        self.commands.send(Command::Wake(self.id));
     }
 }
 

@@ -1,5 +1,6 @@
 //! Runs a device in workers, with one or more tasks per session.
 
+mod common_end;
 mod request_task;
 
 use std::collections::BTreeMap;
@@ -12,6 +13,7 @@ use kiln_memory::GuestMemory;
 
 use crate::{ActiveQueue, Chain, DeviceKind, QueueError, ReturningQueues, Session};
 
+use common_end::CommonEnd;
 use request_task::RequestTask;
 
 /// Runs the tasks for each session of a device: one for all queues, or one for each. Most devices
@@ -19,19 +21,52 @@ use request_task::RequestTask;
 /// [`Device::cancel_stop`](crate::Device::cancel_stop) with it.
 #[derive(Debug)]
 pub struct SessionRunner {
+    /// The tasks that own the queues during a session. This field is dropped before the workers, so
+    /// that they still finish the tasks.
+    tasks: Mutex<SessionTasks>,
     /// The worker for the task of all queues, or the worker for each queue.
     workers: Vec<Arc<Worker>>,
-    /// The tasks that own the queues during a session.
-    tasks: Mutex<SessionTasks>,
+}
+
+/// The tasks of a session.
+#[derive(Debug, Default)]
+struct SessionTasks {
+    /// The state of the tasks.
+    stage: Stage,
+    /// Lets the tasks end together.
+    end: Arc<CommonEnd>,
 }
 
 /// State of the tasks of a session.
 #[derive(Debug)]
-enum SessionTasks {
+enum Stage {
     /// The tasks serve the driver.
     Running(Vec<RunningTask<Vec<ActiveQueue>>>),
     /// The tasks were requested to stop.
     Stopping(Vec<StoppingTask>),
+}
+
+impl Default for Stage {
+    fn default() -> Self {
+        Self::Running(Vec::new())
+    }
+}
+
+impl SessionTasks {
+    /// Returns running tasks, which belong to `end`.
+    fn running(tasks: Vec<RunningTask<Vec<ActiveQueue>>>, end: Arc<CommonEnd>) -> Self {
+        end.set_wakers(tasks.iter().map(RunningTask::waker).collect());
+        Self {
+            stage: Stage::Running(tasks),
+            end,
+        }
+    }
+}
+
+impl Drop for SessionTasks {
+    fn drop(&mut self) {
+        self.end.release();
+    }
 }
 
 impl SessionRunner {
@@ -45,8 +80,10 @@ impl SessionRunner {
     /// worker with the same index.
     #[must_use]
     pub fn with_workers(workers: Vec<Arc<Worker>>) -> Self {
-        let tasks = Mutex::new(SessionTasks::Running(Vec::new()));
-        Self { workers, tasks }
+        Self {
+            tasks: Mutex::default(),
+            workers,
+        }
     }
 
     /// Starts the task that `create` returns for a session. If `create` fails, the device needs a
@@ -56,9 +93,10 @@ impl SessionRunner {
         session: Session,
         create: impl FnOnce(Session, &Sources) -> io::Result<T>,
     ) {
+        let end = Arc::default();
         let task = self.workers.first();
-        let task = task.and_then(|worker| start_in(worker, session, create));
-        drop(self.replace_tasks(SessionTasks::Running(task.into_iter().collect())));
+        let task = task.and_then(|worker| start_in(worker, session, &end, create));
+        self.replace_tasks(SessionTasks::running(task.into_iter().collect(), end));
     }
 
     /// Starts a task that answers each request of a session with `answer`, in the order of arrival.
@@ -102,6 +140,7 @@ impl SessionRunner {
         for queue in session.queues {
             groups.entry(group_of(queue.index)).or_default().push(queue);
         }
+        let end = Arc::default();
         let tasks = groups.into_iter().filter_map(|(group, queues)| {
             let worker = self.workers.get(group)?;
             let part = Session {
@@ -110,27 +149,30 @@ impl SessionRunner {
                 queues,
                 signal: Arc::clone(&session.signal),
             };
-            start_in(worker, part, &mut create)
+            start_in(worker, part, &end, &mut create)
         });
         let tasks = tasks.collect();
-        drop(self.replace_tasks(SessionTasks::Running(tasks)));
+        self.replace_tasks(SessionTasks::running(tasks, end));
     }
 
-    /// Requests the tasks to stop, and returns their queues, which arrive later.
+    /// Requests the tasks to stop, and returns their queues, which arrive later. No task ends before
+    /// all of them have completed their requests in flight.
     pub fn stop(&self) -> ReturningQueues {
         let mut tasks = self.lock();
-        let SessionTasks::Running(running) = &mut *tasks else {
+        let SessionTasks { stage, end } = &mut *tasks;
+        let Stage::Running(running) = stage else {
             return ReturningQueues::default();
         };
+        end.begin();
         let (stopping, queues) = running.drain(..).map(RunningTask::begin_stop).unzip();
-        *tasks = SessionTasks::Stopping(stopping);
+        *stage = Stage::Stopping(stopping);
         ReturningQueues::new(queues)
     }
 
     /// Wakes the tasks so that they check all their sources, if they are running. A stopping task
     /// does so anyway when the stop is cancelled.
     pub fn wake(&self) {
-        if let SessionTasks::Running(tasks) = &*self.lock() {
+        if let Stage::Running(tasks) = &self.lock().stage {
             tasks.iter().for_each(RunningTask::wake);
         }
     }
@@ -140,20 +182,28 @@ impl SessionRunner {
     ///
     /// # Errors
     ///
-    /// Fails if a task has already stopped, or if there is none. The other tasks then stop too.
+    /// Fails if no task has requests in flight any more, or if there is no task. The queues then
+    /// arrive soon.
     pub fn cancel_stop(&self, queues: ReturningQueues) -> Result<(), ReturningQueues> {
         let channels = queues.into_channels()?;
         let mut tasks = self.lock();
-        let stopping = match &mut *tasks {
-            SessionTasks::Stopping(stopping) if stopping.len() == channels.len() => stopping,
+        let SessionTasks { stage, end } = &mut *tasks;
+        let stopping = match stage {
+            Stage::Stopping(stopping)
+                if !channels.is_empty() && stopping.len() == channels.len() && end.cancel() =>
+            {
+                stopping
+            }
             _ => return Err(ReturningQueues::new(channels)),
         };
         let results = stopping.drain(..).zip(channels);
         let results: Vec<_> = results.map(|(task, queues)| task.go_on(queues)).collect();
-        if !results.is_empty() && results.iter().all(Result::is_ok) {
-            *tasks = SessionTasks::Running(results.into_iter().filter_map(Result::ok).collect());
+        if results.iter().all(Result::is_ok) {
+            *stage = Stage::Running(results.into_iter().filter_map(Result::ok).collect());
             return Ok(());
         }
+        // A worker has ended, and its queues are lost.
+        end.release();
         let stop = |result: Result<RunningTask<_>, Receiver<_>>| match result {
             Ok(task) => task.stop(),
             Err(queues) => queues,
@@ -163,9 +213,11 @@ impl SessionRunner {
         ))
     }
 
-    /// Replaces the tasks, and returns the previous ones.
-    fn replace_tasks(&self, tasks: SessionTasks) -> SessionTasks {
-        std::mem::replace(&mut *self.lock(), tasks)
+    /// Replaces the tasks, and ends the previous ones.
+    fn replace_tasks(&self, tasks: SessionTasks) {
+        let previous = std::mem::replace(&mut *self.lock(), tasks);
+        // The lock is free while the previous tasks end.
+        drop(previous);
     }
 
     /// Returns the tasks.
@@ -174,17 +226,21 @@ impl SessionRunner {
     }
 }
 
-/// Starts a task in a worker. If `create` fails, the device needs a reset by the driver.
+/// Starts a task in a worker, which ends together with the others of `end`. If `create` fails, the device needs a reset by the driver.
 fn start_in<T: Task<Output = Vec<ActiveQueue>>>(
     worker: &Worker,
     session: Session,
+    end: &Arc<CommonEnd>,
     create: impl FnOnce(Session, &Sources) -> io::Result<T>,
 ) -> Option<RunningTask<Vec<ActiveQueue>>> {
     let signal = Arc::clone(&session.signal);
-    let task = worker.run(|sources| create(session, sources));
+    let task = worker.run(|sources| Ok(end.add(create(session, sources)?)));
     task.inspect_err(|error| {
         log::error!("cannot start a device session: {error}");
         signal.report_broken();
     })
     .ok()
 }
+
+#[cfg(test)]
+mod tests;

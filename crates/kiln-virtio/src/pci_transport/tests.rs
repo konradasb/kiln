@@ -344,6 +344,19 @@ fn a_pause_can_be_cancelled() {
     add_chain(&mut driver);
     assert_eq!(guest.device.serve(0), 1);
 
+    // The device has no requests in flight, but its thread has not returned the queues yet.
+    let pausing = guest.transport.pause();
+    let sender = guest.device.stopping.lock().unwrap().take().unwrap();
+    let session = guest.device.session.lock().unwrap().take().unwrap();
+    let returning = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(20));
+        sender.send(session.queues).unwrap();
+    });
+    let _ = pausing.cancel();
+    returning.join().unwrap();
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+
     // A reset still waits for the device.
     assert_eq!(guest.set_status(0), READY);
     let _ = guest.transport.pause().cancel();
