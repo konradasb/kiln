@@ -12,9 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::Progress;
-use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files, send_with_files};
+use kiln_unix_socket::{MAX_PASSED_FILES, connect_now, receive_with_files, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::BackEndError;
@@ -62,13 +61,7 @@ pub(crate) struct Message {
 impl Connection {
     /// Connects to the socket of a back end.
     pub(crate) fn open(path: &Path) -> Result<Self, BackEndError> {
-        let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
-        let connect = || {
-            let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
-            connect(&socket, &SocketAddrUnix::new(path)?)?;
-            Ok::<_, io::Error>(socket)
-        };
-        let socket = connect().map_err(BackEndError::Connect)?;
+        let socket = connect_now(path).map_err(BackEndError::Connect)?;
         Ok(Self::new(socket.into(), TIME_LIMIT))
     }
 

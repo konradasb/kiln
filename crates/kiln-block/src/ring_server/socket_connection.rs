@@ -1,10 +1,14 @@
-//! Connections to disk servers for a confined VM.
+//! Connections to disk servers and to the back ends of vhost-user devices for a confined VM.
 //!
 //! The filter of the VM process does not allow `connect`, because it could not restrict the paths:
 //! a guest that has taken over the process could then connect to every socket of the host's user.
 //! The ring server connects instead. It accepts only the name of a socket in an open directory,
 //! never a path. A VM process cannot open directories, so it can reach only sockets in the
 //! directories that a client has passed to it.
+//!
+//! Disk servers have sockets of the type `SOCK_SEQPACKET`, which few other programs use. Back ends
+//! have streams, like most programs. The server therefore connects to streams only for a VM to
+//! which a client can add vhost-user devices.
 
 use std::ffi::{CStr, OsStr};
 use std::io::{self, ErrorKind, IoSlice};
@@ -15,7 +19,6 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use kiln_message_socket::connect_now;
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, retry_on_intr};
@@ -30,6 +33,15 @@ const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The size of a message with the result: zero, or the error number of Linux.
 const RESULT_SIZE: usize = size_of::<i32>();
+
+/// The types of the sockets to which a confined VM can request connections.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SocketTypes {
+    /// `SOCK_SEQPACKET`, the type of disk servers.
+    Messages,
+    /// Also `SOCK_STREAM`, the type of the back ends of vhost-user devices.
+    MessagesAndStreams,
+}
 
 /// The name of a socket in a directory, followed by zeros.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,15 +79,17 @@ impl SocketName {
     }
 }
 
-/// Requests a connection to a socket from the ring server.
+/// Requests a connection to the socket with this name from the ring server. `message` creates the
+/// request for the type of the socket.
 pub(crate) fn request(
     server: &OwnedFd,
     directory: BorrowedFd<'_>,
     name: &OsStr,
+    message: impl FnOnce(SocketName) -> Message,
 ) -> io::Result<OwnedFd> {
     let name = SocketName::new(name).ok_or(ErrorKind::InvalidInput)?;
     let (answer, sender) = UnixStream::pair()?;
-    send(server, Message::Socket(name), &[sender.as_fd(), directory])?;
+    send(server, message(name), &[sender.as_fd(), directory])?;
     // The server has the only other copy, so the end of the server ends the connection.
     drop(sender);
     let patience = Timespec::try_from(PATIENCE).map_err(io::Error::other)?;
@@ -94,10 +108,16 @@ pub(crate) fn request(
     }
 }
 
-/// Connects to a socket in a directory, and sends the result to the VM. `root` is the working
-/// directory of the server.
-pub(super) fn answer(answer: &OwnedFd, directory: &OwnedFd, name: &SocketName, root: &OwnedFd) {
-    let result = connect_in(directory, name, root);
+/// Connects to a socket in a directory with the function `connect`, and sends the result to the VM.
+/// `root` is the working directory of the server.
+pub(super) fn answer(
+    answer: &OwnedFd,
+    directory: &OwnedFd,
+    name: &SocketName,
+    root: &OwnedFd,
+    connect: fn(&Path) -> io::Result<OwnedFd>,
+) {
+    let result = connect_in(directory, name, root, connect);
     let error = result.as_ref().err().map_or(0, |error| {
         error.raw_os_error().unwrap_or(Errno::INVAL.raw_os_error())
     });
@@ -107,14 +127,20 @@ pub(super) fn answer(answer: &OwnedFd, directory: &OwnedFd, name: &SocketName, r
     }
 }
 
-/// Connects to a socket in a directory, without waiting for a server with a full accept queue.
+/// Connects to a socket in a directory. `connect` must not wait for a program with a full accept
+/// queue.
 ///
 /// The address of a socket has no field for a directory. The server therefore changes its working
 /// directory, which also works without `/proc` and for a directory outside its jail.
-fn connect_in(directory: &OwnedFd, name: &SocketName, root: &OwnedFd) -> io::Result<OwnedFd> {
+fn connect_in(
+    directory: &OwnedFd,
+    name: &SocketName,
+    root: &OwnedFd,
+    connect: fn(&Path) -> io::Result<OwnedFd>,
+) -> io::Result<OwnedFd> {
     let name = name.as_path().ok_or(ErrorKind::InvalidInput)?;
     fchdir(directory)?;
-    let connected = connect_now(name);
+    let connected = connect(name);
     // Otherwise the file system of the directory would stay in use.
     fchdir(root)?;
     connected

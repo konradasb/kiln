@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -20,9 +21,14 @@ const SIZE: u16 = 8;
 
 /// Returns a supply with a ring server. The tests run in parallel threads.
 fn supply_with_server() -> RingSupply {
+    supply_with_types(SocketTypes::Messages)
+}
+
+/// Returns a supply with a ring server that connects to sockets of these types.
+fn supply_with_types(types: SocketTypes) -> RingSupply {
     // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
     unsafe { kiln_fork::allow_forks_with_threads() };
-    RingSupply::with_server().unwrap()
+    RingSupply::with_server(types).unwrap()
 }
 
 /// Runs a function in a confined thread with this supply and an open file.
@@ -212,6 +218,34 @@ fn a_confined_thread_connects_through_the_server() {
     for _ in 0..3 {
         server.accept().unwrap();
     }
+}
+
+#[test]
+fn only_a_server_for_back_ends_connects_to_streams() {
+    let path = env::temp_dir().join(format!("kiln-ring-supply-{}-streams", process::id()));
+    fs::create_dir(&path).unwrap();
+    let directory = ServerDirectory(path);
+    let listener = UnixListener::bind(directory.0.join("socket")).unwrap();
+    for (types, is_permitted) in [
+        (SocketTypes::Messages, false),
+        (SocketTypes::MessagesAndStreams, true),
+    ] {
+        let opened = directory.open();
+        let supply = supply_with_types(types);
+        in_confined_thread(supply, ThreadKind::HotplugControl, move |supply, _| {
+            let name = OsStr::new("socket");
+            let connection = supply.connect_to_stream(opened.as_fd(), name);
+            assert_eq!(connection.is_ok(), is_permitted, "{connection:?}");
+            // The type of the socket is wrong.
+            supply.connect(opened.as_fd(), name).unwrap_err();
+            let missing = supply.connect_to_stream(opened.as_fd(), "missing".as_ref());
+            missing.unwrap_err();
+        });
+    }
+    listener.set_nonblocking(true).unwrap();
+    listener.accept().unwrap();
+    let error = listener.accept().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
 }
 
 #[test]

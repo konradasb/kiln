@@ -184,6 +184,13 @@ impl VhostUserSpec {
 }
 
 impl VmSpec {
+    /// Returns whether other processes can receive the guest memory, for the vhost-user devices of
+    /// the VM or for those that a client may add.
+    #[must_use]
+    pub fn has_shared_memory(&self) -> bool {
+        self.memory.shared || !self.vhost_user.is_empty()
+    }
+
     /// Checks the vhost-user devices, and that the VM uses no function that requires Kiln to see
     /// the writes of the back ends.
     pub(crate) fn check_vhost_user(&self) -> Result<(), SpecError> {

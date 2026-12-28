@@ -1,5 +1,5 @@
 //! The process that creates the `io_uring` instances of a confined VM, and connects to its disk
-//! servers.
+//! servers and to the back ends of its vhost-user devices.
 //!
 //! ```text
 //!   control thread                              ring server
@@ -15,7 +15,7 @@
 //! of its own, and the server ends when all of them are closed.
 //!
 //! A confined VM may not connect to sockets either. The server therefore also establishes the
-//! [connections to disk servers](socket_connection).
+//! [connections to disk servers and back ends](socket_connection).
 //!
 //! The guest of a VM may have taken over its process, and must not affect the other VMs:
 //!
@@ -46,7 +46,7 @@ use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
-use socket_connection::SocketName;
+use socket_connection::{SocketName, SocketTypes};
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
 /// call. The request is much closer to the start of the queue, unless a VM sends messages without
@@ -72,9 +72,11 @@ pub(crate) enum Message {
         /// The minimum number of entries.
         size: u16,
     },
-    /// Requests a connection to the socket with this name. The first file is a socket for the
-    /// result, and the second one is the directory.
+    /// Requests a connection to the socket with this name, whose type is `SOCK_SEQPACKET`. The
+    /// first file is a socket for the result, and the second one is the directory.
     Socket(SocketName),
+    /// The same for a socket whose type is `SOCK_STREAM`.
+    StreamSocket(SocketName),
 }
 
 impl Message {
@@ -96,6 +98,10 @@ impl Message {
                 *fields = *name.as_bytes();
                 3
             }
+            Self::StreamSocket(name) => {
+                *fields = *name.as_bytes();
+                4
+            }
         };
         bytes
     }
@@ -115,6 +121,7 @@ impl Message {
             }
             2 => Some(Self::Connection),
             3 => Some(Self::Socket(SocketName::from_bytes(*fields))),
+            4 => Some(Self::StreamSocket(SocketName::from_bytes(*fields))),
             _ => None,
         }
     }
@@ -208,6 +215,8 @@ struct Server {
     listener: Option<TrapListener>,
     /// The working directory of this process.
     root: OwnedFd,
+    /// The sockets to which the VMs can request connections.
+    types: SocketTypes,
 }
 
 /// Starts the server in a new process. Returns the socket for messages.
@@ -216,12 +225,12 @@ struct Server {
 ///
 /// Fails if the host cannot create a process, or if the program has not [allowed
 /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-pub(crate) fn start() -> io::Result<OwnedFd> {
+pub(crate) fn start(types: SocketTypes) -> io::Result<OwnedFd> {
     kiln_fork::check_threads()?;
     let (client, socket) = UnixStream::pair()?;
     let socket = OwnedFd::from(socket);
     let kept = [socket.as_raw_fd()];
-    let main = || match socket.try_clone().and_then(run) {
+    let main = || match socket.try_clone().and_then(|socket| run(socket, types)) {
         Ok(()) => 0,
         Err(error) => {
             log::error!("the ring server has failed: {error}");
@@ -235,7 +244,7 @@ pub(crate) fn start() -> io::Result<OwnedFd> {
 }
 
 /// Confines this process, and answers requests until all VMs have closed their connections.
-fn run(socket: OwnedFd) -> io::Result<()> {
+fn run(socket: OwnedFd, types: SocketTypes) -> io::Result<()> {
     set_name(c"kiln-rings")?;
     // Signals from the terminal are for the VM.
     setsid()?;
@@ -246,7 +255,7 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     let root = root_directory()?;
     fchdir(&root)?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
-    let mut server = Server::new(socket, open_files, root);
+    let mut server = Server::new(socket, open_files, root, types);
     while !server.clients.is_empty() {
         server.serve_once()?;
     }
@@ -261,12 +270,18 @@ fn root_directory() -> io::Result<OwnedFd> {
 
 impl Server {
     /// Creates a server for the first VM with the connection `socket`.
-    fn new(socket: OwnedFd, open_files: SharedOpenFiles, root: OwnedFd) -> Self {
+    fn new(
+        socket: OwnedFd,
+        open_files: SharedOpenFiles,
+        root: OwnedFd,
+        types: SocketTypes,
+    ) -> Self {
         Self {
             clients: vec![Client::new(socket, None)],
             open_files,
             listener: None,
             root,
+            types,
         }
     }
 
@@ -377,7 +392,16 @@ impl Server {
             }
             (Message::Socket(name), Some(answer)) => {
                 if let Some(directory) = files.next() {
-                    socket_connection::answer(&answer, &directory, &name, &self.root);
+                    let connect = kiln_message_socket::connect_now;
+                    socket_connection::answer(&answer, &directory, &name, &self.root, connect);
+                }
+            }
+            (Message::StreamSocket(name), Some(answer))
+                if self.types == SocketTypes::MessagesAndStreams =>
+            {
+                if let Some(directory) = files.next() {
+                    let connect = kiln_unix_socket::connect_now;
+                    socket_connection::answer(&answer, &directory, &name, &self.root, connect);
                 }
             }
             _ => log::debug!("the ring server ignores an invalid message"),

@@ -46,7 +46,7 @@ impl Visibility {
     /// Returns the visibility that a VM requires, for its devices and for those that a client may
     /// add.
     fn of_spec(spec: &VmSpec) -> Self {
-        if spec.memory.shared || !spec.vhost_user.is_empty() {
+        if spec.has_shared_memory() {
             Self::Shared
         } else {
             Self::Private

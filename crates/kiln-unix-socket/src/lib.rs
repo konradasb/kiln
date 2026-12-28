@@ -21,6 +21,8 @@ use std::{mem, process};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, bind, connect, socket};
+#[cfg(target_os = "linux")]
+use rustix::net::{SocketFlags, socket_with};
 use thiserror::Error;
 
 pub use own_descriptors::duplicate_descriptor;
@@ -150,6 +152,20 @@ pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenEr
         source,
     })?;
     socket.listen_at(path)
+}
+
+/// Connects to the stream socket at a path, and fails at once if the program has a full accept queue.
+/// The connection is non-blocking.
+///
+/// # Errors
+///
+/// Fails if no program accepts the connection now.
+#[cfg(target_os = "linux")]
+pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
+    let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
+    let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
+    connect(&socket, &SocketAddrUnix::new(path)?)?;
+    Ok(socket)
 }
 
 /// Renames a file, but does not replace an existing one.

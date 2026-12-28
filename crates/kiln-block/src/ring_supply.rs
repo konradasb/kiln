@@ -3,7 +3,8 @@
 //! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a
 //! forked VM. The control thread is confined by then, and must not be able to create a ring itself,
 //! because the filter cannot check the restrictions of the ring. The rings then come from the
-//! [ring server](crate::ring_server), as do the connections to the disk servers of new disks.
+//! [ring server](crate::ring_server), as do the connections to the disk servers of new disks and to
+//! the back ends of new vhost-user devices.
 
 use std::ffi::OsStr;
 use std::io::{self, ErrorKind, Read};
@@ -19,13 +20,14 @@ use zerocopy::IntoBytes;
 
 use crate::disk_ring;
 use crate::kernel_queues::{KernelQueues, RingDescription};
-use crate::ring_server::{self, Message, socket_connection};
+use crate::ring_server::socket_connection::{self, SocketTypes};
+use crate::ring_server::{self, Message};
 
 /// The maximum number of requests for one ring.
 const MAX_ATTEMPTS: usize = 5;
 
 /// Creates the `io_uring` instances of the disks of a VM, and connects a confined VM to the disk
-/// servers of new disks.
+/// servers of new disks and the back ends of new vhost-user devices.
 #[derive(Debug)]
 pub struct RingSupply {
     /// The current source.
@@ -62,16 +64,17 @@ impl RingSupply {
 
     /// Returns a supply for a VM that also needs rings after its confinement. This function forks
     /// the process for the ring server, so it must be called before the allocation of the guest
-    /// memory, or while the memory is excluded from forks.
+    /// memory, or while the memory is excluded from forks. The server connects only to sockets of
+    /// these types.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a process, or if the program has not [allowed
     /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
-    pub fn with_server() -> io::Result<Self> {
+    pub fn with_server(types: SocketTypes) -> io::Result<Self> {
         Ok(Self {
             // The connections to disk servers also need it on a host that forbids `io_uring`.
-            server: Some(ring_server::start()?),
+            server: Some(ring_server::start(types)?),
             ..Self::until_confinement()
         })
     }
@@ -144,7 +147,23 @@ impl RingSupply {
     /// Fails if no program accepts the connection now, or if there is no ring server.
     pub(crate) fn connect(&self, directory: BorrowedFd<'_>, name: &OsStr) -> io::Result<OwnedFd> {
         let server = self.server.as_ref().ok_or(ErrorKind::PermissionDenied)?;
-        socket_connection::request(server, directory, name)
+        socket_connection::request(server, directory, name, Message::Socket)
+    }
+
+    /// Connects like [`Self::connect`] to a socket for streams, such as that of the back end of a
+    /// vhost-user device. The connection is non-blocking.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no program accepts the connection now, or if the ring server does not permit
+    /// [`SocketTypes::MessagesAndStreams`].
+    pub fn connect_to_stream(
+        &self,
+        directory: BorrowedFd<'_>,
+        name: &OsStr,
+    ) -> io::Result<OwnedFd> {
+        let server = self.server.as_ref().ok_or(ErrorKind::PermissionDenied)?;
+        socket_connection::request(server, directory, name, Message::StreamSocket)
     }
 
     /// Returns the current source.

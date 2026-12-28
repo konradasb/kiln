@@ -88,6 +88,7 @@ use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
 use request::MAX_CLEARED_SECTORS;
+pub use ring_server::socket_connection::SocketTypes;
 pub use ring_supply::RingSupply;
 pub use saving::{CopyError, DiskCopy, write_copies};
 pub use settling::Settler;

@@ -11,7 +11,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 use std::sync::Arc;
 
-use kiln_block::{Disk, RingSupply};
+use kiln_block::{Disk, RingSupply, SocketTypes};
 use kiln_dhcp::Lease;
 use kiln_file_server::{Connection, ServerStarter};
 use kiln_host_network::{HostNetwork, HostRules};
@@ -104,7 +104,13 @@ impl Servers {
     /// Fails if a shared directory cannot be opened, or if the host cannot create a process.
     pub(super) fn start(spec: &VmSpec, passed: &PassedFiles) -> Result<Self, MachineError> {
         let rings = if Self::need_rings(spec) {
-            RingSupply::with_server().map_err(MachineError::exhausted("to start a process"))?
+            // A client can then add vhost-user devices, whose back ends have streams.
+            let types = if spec.lifecycle.hotplug && spec.has_shared_memory() {
+                SocketTypes::MessagesAndStreams
+            } else {
+                SocketTypes::Messages
+            };
+            RingSupply::with_server(types).map_err(MachineError::exhausted("to start a process"))?
         } else {
             RingSupply::until_confinement()
         };

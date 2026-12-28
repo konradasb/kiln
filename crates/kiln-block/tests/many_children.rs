@@ -7,7 +7,7 @@ use std::io::Read;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 
-use kiln_block::RingSupply;
+use kiln_block::{RingSupply, SocketTypes};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
@@ -21,7 +21,7 @@ fn a_vm_can_have_more_children_than_the_default_limit_of_open_files() {
         ..limit
     };
     setrlimit(Resource::Nofile, low).unwrap();
-    let parent = RingSupply::with_server().unwrap();
+    let parent = RingSupply::with_server(SocketTypes::Messages).unwrap();
     setrlimit(Resource::Nofile, limit).unwrap();
 
     let children: Vec<_> = (0..200).map(|_| parent.for_child().unwrap()).collect();

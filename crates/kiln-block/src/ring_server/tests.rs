@@ -15,7 +15,12 @@ fn server() -> (Server, UnixStream) {
 fn server_with_limit(limit: usize) -> (Server, UnixStream) {
     let (client, socket) = UnixStream::pair().unwrap();
     let root = root_directory().unwrap();
-    let server = Server::new(socket.into(), SharedOpenFiles::new(limit), root);
+    let server = Server::new(
+        socket.into(),
+        SharedOpenFiles::new(limit),
+        root,
+        SocketTypes::Messages,
+    );
     (server, client)
 }
 
@@ -60,11 +65,12 @@ fn messages_survive_their_conversion() {
         token: 0x0102_0304_0506_0708,
         size: 0x090a,
     };
-    let socket = Message::Socket(SocketName::new("disks.sock".as_ref()).unwrap());
-    for message in [Message::Listener, Message::Connection, ring, socket] {
+    let name = SocketName::new("disks.sock".as_ref()).unwrap();
+    let (socket, stream) = (Message::Socket(name), Message::StreamSocket(name));
+    for message in [Message::Listener, Message::Connection, ring, socket, stream] {
         assert_eq!(Message::from_bytes(&message.to_bytes()), Some(message));
     }
-    assert_eq!(Message::from_bytes(&[4; MESSAGE_SIZE]), None);
+    assert_eq!(Message::from_bytes(&[5; MESSAGE_SIZE]), None);
 }
 
 #[test]

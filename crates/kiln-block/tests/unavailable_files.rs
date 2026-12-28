@@ -9,7 +9,7 @@ use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 
-use kiln_block::RingSupply;
+use kiln_block::{RingSupply, SocketTypes};
 use kiln_unix_socket::send_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Resource, Rlimit, setrlimit};
@@ -27,7 +27,7 @@ fn a_vm_keeps_its_connection_after_a_message_with_too_many_files() {
         maximum: Some(128),
     };
     setrlimit(Resource::Nofile, limit).unwrap();
-    let parent = RingSupply::with_server().unwrap();
+    let parent = RingSupply::with_server(SocketTypes::Messages).unwrap();
     let socket = parent.socket().unwrap();
     let file = File::open("/dev/null").unwrap();
     let mut request = [0; MESSAGE_SIZE];
