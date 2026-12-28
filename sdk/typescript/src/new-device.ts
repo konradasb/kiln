@@ -54,11 +54,11 @@ export class NewDevice {
     }
   }
 
-  /** Opens the files of a disk, and creates its overlay if it does not exist. */
+  /**
+   * Opens the files of a disk, and creates its overlay if it does not exist. The relay connects to
+   * the disk server, if there is one.
+   */
   async disk(given: DiskSpec): Promise<AddDisk> {
-    if (given.server) {
-      throw new TypeError("a disk with a server cannot be added to a running VM");
-    }
     if (given.referenced_files?.length) {
       throw new TypeError(
         "a disk with referenced files cannot be added to a running VM; " +
@@ -72,10 +72,9 @@ export class NewDevice {
       ...(overlay ? { overlay: resolve(overlay) } : {}),
       ...(temporary_overlay ? { temporary_overlay: resolve(temporary_overlay) } : {}),
     };
-    const isReadOnly = disk.read_only || Boolean(overlay || temporary_overlay);
-    const image = await this.#open(disk.path, await flagsOfImage(disk.path, isReadOnly));
+    const sources = disk.server ? this.#passServed(disk) : { image: await this.#openImage(disk) };
     const files = await this.#overlay(disk);
-    return { disk, image, ...(files ? { overlay: files } : {}) };
+    return { disk, ...sources, ...(files ? { overlay: files } : {}) };
   }
 
   /** Adds the device of a network card. The relay opens a tap device or creates a network. */
@@ -150,6 +149,11 @@ export class NewDevice {
     }
   }
 
+  async #openImage({ path, read_only, overlay, temporary_overlay }: DiskSpec) {
+    const isReadOnly = read_only || Boolean(overlay || temporary_overlay);
+    return this.#open(path, await flagsOfImage(path, isReadOnly));
+  }
+
   async #open(path: string, flags: string | number): Promise<{ fd: number }> {
     const handle = await open(path, flags, 0o600);
     this.#handles.push(handle);
@@ -159,6 +163,13 @@ export class NewDevice {
   #pass(descriptor: number): { fd: number } {
     this.files.push({ descriptor });
     return { fd: descriptorCount(this.files) - 1 };
+  }
+
+  /** Adds the connection to a disk server, and the directory of its socket. */
+  #passServed(disk: DiskSpec): Pick<AddDisk, "image" | "server_directory"> {
+    const fd = descriptorCount(this.files);
+    this.files.push({ served: disk });
+    return { image: { fd }, server_directory: { fd: fd + 1 } };
   }
 
   /** Adds a tap device, which has a descriptor for each queue. */

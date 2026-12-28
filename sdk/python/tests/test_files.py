@@ -1,8 +1,11 @@
+import json
 import os
 import signal
 import socket
 import stat
+import sys
 import threading
+import unittest
 
 from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
 
@@ -195,10 +198,6 @@ class DeviceTest(FakeTest):
             self.kiln(lambda _: b"").add_disk(
                 "web", kiln.DiskSpec(id="data", path=str(self.directory))
             )
-        with self.assertRaisesRegex(ValueError, "server"):
-            self.kiln(lambda _: b"").add_disk(
-                "web", kiln.DiskSpec(id="a", path="s", server=kiln.DiskServerSpec(image="debian"))
-            )
         with self.assertRaisesRegex(ValueError, "referenced files"):
             self.kiln(lambda _: b"").add_disk(
                 "web", kiln.DiskSpec(id="data", path=str(image), referenced_files=["base.img"])
@@ -207,6 +206,49 @@ class DeviceTest(FakeTest):
         with self.assertRaises(kiln.ConnectionLostError):
             self.kiln(lambda _: b"").add_disk("web", disk)
         self.assertEqual(self.names(), ["image", "overlay"])
+
+    @unittest.skipUnless(sys.platform == "linux", "requires SOCK_SEQPACKET")
+    def test_a_disk_is_added_with_a_connection_to_its_server(self) -> None:
+        path, overlay = self.directory / "server", self.directory / "overlay"
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.addCleanup(listener.close)
+        listener.bind(str(path))
+        listener.listen()
+        disk = kiln.DiskSpec(
+            id="data",
+            path=str(path),
+            overlay=str(overlay),
+            server=kiln.DiskServerSpec(image="debian", timeout_ms=50),
+        )
+
+        def respond(request: Request) -> Answer:
+            with socket.socket(fileno=os.dup(request.files[0])) as passed:
+                self.assertFalse(os.get_blocking(passed.fileno()))
+                self.assertEqual(passed.recv(100), b"answer")
+            self.assertTrue(os.path.samestat(os.fstat(request.files[1]), self.directory.stat()))
+            return 201, vm_document()
+
+        # The first connection gets no answer, so nothing is sent to the VM.
+        with self.assertRaisesRegex(TimeoutError, "did not answer within 50 ms"):
+            self.kiln(respond).add_disk("web", disk)
+        listener.accept()[0].close()
+        self.assertEqual((self.names(), self.requests), (["server"], []))
+
+        def serve() -> None:
+            connection, _ = listener.accept()
+            with connection:
+                hello = {"versions": [1], "image": "debian"}
+                self.assertEqual(json.loads(connection.recv(1000)), {"hello": hello})
+                connection.send(b"answer")
+
+        server = threading.Thread(target=serve)
+        server.start()
+        disk.server = kiln.DiskServerSpec(image="debian", timeout_ms=10_000)
+        self.kiln(respond).add_disk("web", disk)
+        server.join()
+        body = self.requests[0].body
+        self.assertEqual((body["image"], body["server_directory"]), ({"fd": 0}, {"fd": 1}))
+        self.assertEqual(body["overlay"], {"writable": {"fd": 2}, "readable": {"fd": 3}})
 
     def test_an_open_network_is_added(self) -> None:
         device = os.open(self.directory / "tap", os.O_RDWR | os.O_CREAT)

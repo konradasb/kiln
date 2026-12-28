@@ -652,8 +652,9 @@ class Client:
 
             client.add_disk("web", kiln.DiskSpec(id="data", path="/images/data.img"))
 
-        This method opens the image, and creates the overlay if it does not exist. A disk without an
-        ID gets the first free one, such as ``disk1``.
+        This method opens the image, and creates the overlay if it does not exist. If the disk has a
+        disk server, this method connects to it, and waits for its answer. A disk without an ID gets
+        the first free one, such as ``disk1``.
         """
         self._require_local()
         if disk.id is None:

@@ -43,6 +43,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
 - [`CopyTooLargeError`](#copytoolargeerror)
+- [`DiskServerError`](#diskservererror)
 - [`GuestConnection`](#guestconnection)
 - [`GuestConnectionResetError`](#guestconnectionreseterror)
 - [`GuestFileNotFoundError`](#guestfilenotfounderror)
@@ -486,7 +487,8 @@ await client.addDisk("web", { id: "data", path: "/images/data.img" });
 ```
 
 The spec of the VM requires `lifecycle.hotplug`. This method opens the image, and creates the
-overlay if it does not exist. A disk without an ID gets the first free one, such as `disk1`.
+overlay if it does not exist. If the disk has a disk server, this method connects to it, and
+waits for its answer. A disk without an ID gets the first free one, such as `disk1`.
 
 ###### Parameters
 
@@ -1416,6 +1418,16 @@ The guest has sent more than the maximum size of a copy.
 
 ***
 
+### DiskServerError
+
+The disk server of a new disk does not accept connections, or does not answer.
+
+#### Extends
+
+- [`KilnError`](#kilnerror)
+
+***
+
 ### GuestConnection
 
 A connection to a TCP server in a guest, from [Agent.connect](#connect).
@@ -1492,6 +1504,7 @@ Any error of this package, except for wrong arguments and the reason of an abort
 - [`AccessDeniedError`](#accessdeniederror)
 - [`AgentError`](#agenterror)
 - [`ConnectionLostError`](#connectionlosterror)
+- [`DiskServerError`](#diskservererror)
 - [`InvalidResponseError`](#invalidresponseerror)
 - [`LaunchError`](#launcherror)
 - [`NotConnectedError`](#notconnectederror)
@@ -2032,7 +2045,7 @@ An image that a disk server fetches on demand.
 | ------ | ------ | ------ |
 | <a id="property-image"></a> `image` | `string` | The name of the image. Only the server interprets it. |
 | <a id="property-on_timeout"></a> `on_timeout?` | [`OnDiskTimeout`](#ondisktimeout) | The action if a read exceeds the timeout. |
-| <a id="property-timeout_ms"></a> `timeout_ms?` | `number` \| `null` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the connection at the start of the VM. The default is 60000. |
+| <a id="property-timeout_ms"></a> `timeout_ms?` | `number` \| `null` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the first connection to the server. The default is 60000. |
 
 ***
 

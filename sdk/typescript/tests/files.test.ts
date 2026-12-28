@@ -7,6 +7,7 @@ import {
   type Child,
   type Client,
   ConnectionLostError,
+  DiskServerError,
   InvalidResponseError,
   ProblemError,
   type VmSpec,
@@ -165,6 +166,26 @@ describe("devices", () => {
     assert.deepEqual(await names(directory), ["image", "overlay"]);
   });
 
+  test("the relay connects to the server of a disk", async (t) => {
+    const directory = await newDirectory(t);
+    const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
+    const path = join(directory, "server");
+    const overlay = join(directory, "overlay");
+    const disk = { id: "data", path, overlay, server: { image: "debian" } };
+    // The stand-in for the relay fails like the real one if the socket does not exist.
+    await assert.rejects(client.addDisk("web", disk), DiskServerError);
+    assert.deepEqual(await names(directory), []);
+    await writeFile(path, "");
+    await client.addDisk("web", disk);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0]?.body, {
+      disk,
+      image: { fd: 0 },
+      server_directory: { fd: 1 },
+      overlay: { writable: { fd: 2 }, readable: { fd: 3 } },
+    });
+  });
+
   test("a merged layer is sent as a file", async (t) => {
     const merged = join(await newDirectory(t), "merged");
     await writeFile(merged, "layer");
@@ -184,8 +205,6 @@ describe("devices", () => {
     const disk = { id: "data", path: image, overlay: join(directory, "overlay") };
     await assert.rejects(client.addDisk("web", disk), ProblemError);
     await assert.rejects(client.addDisk("web", { id: "data", path: directory }), TypeError);
-    const served = { id: "data", path: "/run/disks.sock", server: { image: "debian" } };
-    await assert.rejects(client.addDisk("web", served), /a disk with a server/);
     const divided = { id: "data", path: image, referenced_files: ["base.img"] };
     await assert.rejects(client.addDisk("web", divided), /a disk with referenced files/);
     assert.deepEqual(await names(directory), ["image"]);

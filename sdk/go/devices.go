@@ -14,9 +14,10 @@ import (
 // The documents of the requests to add a device.
 type (
 	addDisk struct {
-		Disk    Disk          `json:"disk"`
-		Image   passedFile    `json:"image"`
-		Overlay *overlayFiles `json:"overlay,omitempty"`
+		Disk            Disk          `json:"disk"`
+		Image           passedFile    `json:"image"`
+		ServerDirectory *passedFile   `json:"server_directory,omitempty"`
+		Overlay         *overlayFiles `json:"overlay,omitempty"`
 	}
 	overlayFiles struct {
 		Writable passedFile `json:"writable"`
@@ -48,9 +49,11 @@ type (
 //
 //	vm, err := client.AddDisk(ctx, "web", kiln.Disk{ID: "data", Path: "/images/data.img"})
 //
-// AddDisk opens the image, and creates the overlay if it does not exist. A disk
-// without an ID gets the first free one, such as "disk1". If AddDisk fails, the
-// VM is unchanged, unless the error is [ErrInterrupted] or that of the context.
+// AddDisk opens the image, and creates the overlay if it does not exist. If the
+// disk has a disk server, AddDisk connects to it, and waits for its answer. A
+// disk without an ID gets the first free one, such as "disk1". If AddDisk fails,
+// the VM is unchanged, unless the error is [ErrInterrupted] or that of the
+// context.
 func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, error) {
 	if c.remote != nil {
 		return nil, errFilesNotSent
@@ -64,7 +67,7 @@ func (c *Client) AddDisk(ctx context.Context, name string, disk Disk) (*VM, erro
 	}
 	var making resources
 	defer making.closeFiles()
-	body, err := making.disk(disk)
+	body, err := making.disk(ctx, disk)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("kiln: disk %s: %w", disk.ID, err), making.remove())
 	}
@@ -271,10 +274,7 @@ func (c *Client) freeID(ctx context.Context, name, prefix string) (string, error
 }
 
 // disk opens the files of a new disk.
-func (r *resources) disk(disk Disk) (*addDisk, error) {
-	if disk.Server != nil {
-		return nil, fmt.Errorf("a disk with a server cannot be added to a running VM: %w", errors.ErrUnsupported)
-	}
+func (r *resources) disk(ctx context.Context, disk Disk) (*addDisk, error) {
 	if len(disk.ReferencedFiles) > 0 {
 		return nil, fmt.Errorf("a disk with referenced files cannot be added to a running VM; "+
 			"convert its image with \"kiln disk convert\": %w", errors.ErrUnsupported)
@@ -289,12 +289,24 @@ func (r *resources) disk(disk Disk) (*addDisk, error) {
 		}
 		*path = absolute
 	}
-	image, err := openImage(disk.Path, !disk.ReadOnly && !disk.hasOverlay())
-	if err != nil {
-		return nil, err
+	body := &addDisk{Disk: disk}
+	if disk.Server == nil {
+		image, err := openImage(disk.Path, !disk.ReadOnly && !disk.hasOverlay())
+		if err != nil {
+			return nil, err
+		}
+		r.opened = append(r.opened, image)
+		body.Image = r.passed.add(image)
+	} else {
+		connection, directory, err := connectToDiskServer(ctx, disk.Path, disk.Server)
+		if err != nil {
+			return nil, err
+		}
+		r.opened = append(r.opened, connection, directory)
+		body.Image = r.passed.add(connection)
+		passed := r.passed.add(directory)
+		body.ServerDirectory = &passed
 	}
-	r.opened = append(r.opened, image)
-	body := &addDisk{Disk: disk, Image: r.passed.add(image)}
 	if !disk.hasOverlay() {
 		return body, nil
 	}

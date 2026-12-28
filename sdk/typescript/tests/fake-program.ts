@@ -5,7 +5,7 @@
  * position N. As `serve` it accepts connections until a client sends something.
  */
 
-import { writeSync } from "node:fs";
+import { existsSync, writeSync } from "node:fs";
 import { connect, createServer } from "node:net";
 
 const [command, , socket = "", ...rest] = process.argv.slice(2);
@@ -37,6 +37,12 @@ function relay(): void {
       if (file.startsWith("listen=")) {
         const path = file.slice("listen=".length);
         await new Promise<void>((resolve) => createServer().listen(path, resolve));
+      } else if (file.startsWith("served=")) {
+        const { path } = JSON.parse(file.slice("served=".length));
+        if (!existsSync(path)) {
+          console.error("error: no disk server\n  more: kiln explain KILN-E0423");
+          process.exit(1);
+        }
       } else {
         try {
           writeSync(Number(file.slice("/dev/fd/".length)), `file ${position}`);

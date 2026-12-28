@@ -46,6 +46,9 @@ export class ProblemError extends KilnError {
  */
 export class NotConnectedError extends KilnError {}
 
+/** The disk server of a new disk does not accept connections, or does not answer. */
+export class DiskServerError extends KilnError {}
+
 /** The server of a remote VM refused the access token or the certificate of the client. */
 export class AccessDeniedError extends KilnError {}
 

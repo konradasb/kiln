@@ -12,6 +12,7 @@ from itertools import count
 from pathlib import Path
 
 from . import _models as models
+from ._disk_server import connect
 from ._tap import open_tap
 from ._vfio import find_vfio_files
 from .forks import ChildNetwork
@@ -36,9 +37,10 @@ class NewDevice:
         self._opened.clear()
 
     def disk(self, disk: models.DiskSpec) -> models.AddDisk:
-        """Opens the files of a disk, and creates its overlay if it does not exist."""
-        if disk.server is not None:
-            raise ValueError("a disk with a server cannot be added to a running VM")
+        """Opens the files of a disk, and creates its overlay if it does not exist.
+
+        If the disk has a disk server, this method connects to it.
+        """
         if disk.referenced_files:
             raise ValueError(
                 "a disk with referenced files cannot be added to a running VM; "
@@ -50,6 +52,15 @@ class NewDevice:
             if (path := getattr(disk, name)) is not None
         }
         disk = dataclasses.replace(disk, **places)
+        if disk.server is not None:
+            connection, directory = connect(disk.path, disk.server)
+            self._opened += (connection, directory)
+            return models.AddDisk(
+                disk=disk,
+                image=self._pass(connection),
+                server_directory=self._pass(directory),
+                overlay=self._overlay(disk),
+            )
         has_overlay = disk.overlay is not None or disk.temporary_overlay is not None
         image = self._open(disk.path, _flags_of_image(disk.path, disk.read_only or has_overlay))
         return models.AddDisk(disk=disk, image=image, overlay=self._overlay(disk))

@@ -55,6 +55,7 @@ import type {
 import { storeDump, withNewDump } from "./dumps.js";
 import {
   ConnectionLostError,
+  DiskServerError,
   InvalidResponseError,
   NotConnectedError,
   ProblemError,
@@ -593,7 +594,8 @@ export class Client {
    * ```
    *
    * The spec of the VM requires `lifecycle.hotplug`. This method opens the image, and creates the
-   * overlay if it does not exist. A disk without an ID gets the first free one, such as `disk1`.
+   * overlay if it does not exist. If the disk has a disk server, this method connects to it, and
+   * waits for its answer. A disk without an ID gets the first free one, such as `disk1`.
    */
   async addDisk(name: string, disk: DiskSpec, options?: RequestOptions): Promise<Vm> {
     socketOf(this.#target());
@@ -608,7 +610,10 @@ export class Client {
       return await this.#fetch<Vm>("Vm", request, options);
     } catch (error) {
       // After any other error, the VM may use the overlay.
-      if (!isSent || error instanceof ProblemError || error instanceof NotConnectedError) {
+      const isRefused = [ProblemError, NotConnectedError, DiskServerError].some(
+        (type) => error instanceof type,
+      );
+      if (!isSent || isRefused) {
         await device.removeOverlay();
       }
       throw error;

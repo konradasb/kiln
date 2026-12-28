@@ -266,10 +266,19 @@ export interface AddDisk {
   /**
    * The image or block device, open for reading. If the guest writes to the disk itself, the file
    * is also open for writing.
+   *
+   * If the disk has a `server`, this is a connection to the server instead: a non-blocking Unix
+   * socket of type `SOCK_SEQPACKET`, over which the client has sent `hello`. The answer of the
+   * server must have arrived, and the client must not have read it.
    */
   image: PassedFile;
   /** The overlay, if the disk has an `overlay` or a `temporary_overlay`. */
   overlay?: OverlayFiles | null;
+  /**
+   * The directory of the socket, if the disk has a `server`. It can be open with `O_PATH`. Kiln
+   * uses it to connect again after a restart of the server.
+   */
+  server_directory?: PassedFile | null;
 }
 
 /**
@@ -615,7 +624,7 @@ export interface DiskServerSpec {
   on_timeout?: OnDiskTimeout;
   /**
    * How long a read of the guest waits for the server, in milliseconds. The same limit applies to
-   * the connection at the start of the VM. The default is 60000.
+   * the first connection to the server. The default is 60000.
    */
   timeout_ms?: number | null;
 }

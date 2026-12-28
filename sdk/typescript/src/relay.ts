@@ -11,8 +11,8 @@ import type { Socket } from "node:net";
 import { Duplex, type Readable, Writable } from "node:stream";
 
 import { onAbort } from "./connection.js";
-import { ErrorCode, type NetworkSpec, type NewNetwork } from "./documents.js";
-import { KilnError, NotConnectedError } from "./errors.js";
+import { type DiskSpec, ErrorCode, type NetworkSpec, type NewNetwork } from "./documents.js";
+import { DiskServerError, KilnError, NotConnectedError } from "./errors.js";
 
 /** The number of files that fit into one request. */
 const MAX_PASSED_FILES = 253;
@@ -36,13 +36,21 @@ export type PassedFile =
    * A network card for which the relay creates a network. It has a descriptor for the device, for
    * each other queue and, unless it is a `user` network, for the owner of the packet rules.
    */
-  | { network: NetworkSpec; onCreated: (network: NewNetwork) => void };
+  | { network: NetworkSpec; onCreated: (network: NewNetwork) => void }
+  /**
+   * A disk with a disk server, to which the relay connects. It has two descriptors: the connection
+   * and the directory of the socket.
+   */
+  | { served: DiskSpec };
 
 /** Returns the number of descriptors that these files have in a request. */
 export function descriptorCount(files: readonly PassedFile[]): number {
   return files.reduce((count, file) => {
     if ("network" in file) {
       return count + (file.network.backend === "user" ? 1 : (file.network.queues ?? 1) + 1);
+    }
+    if ("served" in file) {
+      return count + 2;
     }
     return count + ("tap" in file ? file.queues : 1);
   }, 0);
@@ -78,6 +86,9 @@ export async function openRelay(
     }
     if ("network" in file) {
       return ["--pass", `network=${JSON.stringify(file.network)}`];
+    }
+    if ("served" in file) {
+      return ["--pass", `served=${JSON.stringify(file.served)}`];
     }
     const queues = file.queues > 1 ? `,queues=${file.queues}` : "";
     return ["--pass", `tap=${file.tap}${queues}`];
@@ -180,6 +191,9 @@ function relayError(message: string): KilnError {
   const detail = /^error: (.*)$/m.exec(message)?.[1] ?? message.trim();
   if (message.includes(ErrorCode.ProcessNotAnswering)) {
     return new NotConnectedError(detail);
+  }
+  if (message.includes(ErrorCode.DiskNotServed)) {
+    return new DiskServerError(detail);
   }
   return new KilnError(detail);
 }

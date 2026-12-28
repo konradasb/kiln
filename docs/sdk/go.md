@@ -887,7 +887,7 @@ AddDisk adds a disk to a running VM, and returns the VM. The guest detects the d
 vm, err := client.AddDisk(ctx, "web", kiln.Disk{ID: "data", Path: "/images/data.img"})
 ```
 
-AddDisk opens the image, and creates the overlay if it does not exist. A disk without an ID gets the first free one, such as "disk1". If AddDisk fails, the VM is unchanged, unless the error is [ErrInterrupted](#kiln.ErrInterrupted) or that of the context.
+AddDisk opens the image, and creates the overlay if it does not exist. If the disk has a disk server, AddDisk connects to it, and waits for its answer. A disk without an ID gets the first free one, such as "disk1". If AddDisk fails, the VM is unchanged, unless the error is [ErrInterrupted](#kiln.ErrInterrupted) or that of the context.
 
 <a name="kiln.Client.AddHostDevice"></a>
 #### func (\*Client) AddHostDevice
@@ -1598,8 +1598,8 @@ type DiskServer struct {
     Image string `json:"image"`
 
     // TimeoutMS is the time that a read of the guest waits for the server, in
-    // milliseconds. The same limit applies to the connection at the start of the
-    // VM. The default is one minute.
+    // milliseconds. The same limit applies to the first connection to the server.
+    // The default is one minute.
     TimeoutMS int64 `json:"timeout_ms,omitempty"`
 
     // OnTimeout is the action if a read exceeds the timeout.

@@ -261,8 +261,8 @@ type DiskServer struct {
 	Image string `json:"image"`
 
 	// TimeoutMS is the time that a read of the guest waits for the server, in
-	// milliseconds. The same limit applies to the connection at the start of the
-	// VM. The default is one minute.
+	// milliseconds. The same limit applies to the first connection to the server.
+	// The default is one minute.
 	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 
 	// OnTimeout is the action if a read exceeds the timeout.

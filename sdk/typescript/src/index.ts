@@ -133,6 +133,7 @@ export {
   AgentTooOldError,
   ConnectionLostError,
   CopyTooLargeError,
+  DiskServerError,
   GuestConnectionResetError,
   GuestFileNotFoundError,
   GuestPermissionError,

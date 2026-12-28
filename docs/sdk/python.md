@@ -1176,8 +1176,9 @@ The guest detects the disk without a rescan. The spec of the VM requires
 client.add_disk("web", kiln.DiskSpec(id="data", path="/images/data.img"))
 ```
 
-This method opens the image, and creates the overlay if it does not exist. A disk without an
-ID gets the first free one, such as `disk1`.
+This method opens the image, and creates the overlay if it does not exist. If the disk has a
+disk server, this method connects to it, and waits for its answer. A disk without an ID gets
+the first free one, such as `disk1`.
 
 <a name="Client.use_merged_layer"></a>
 #### Client.use_merged_layer()
@@ -1563,7 +1564,7 @@ An image that a disk server fetches on demand.
 |---|---|---|
 | <a name="DiskServerSpec.image"></a>`image` | `str` | The name of the image. Only the server interprets it. |
 | <a name="DiskServerSpec.on_timeout"></a>`on_timeout` | `OnDiskTimeout` | The action if a read exceeds the timeout. |
-| <a name="DiskServerSpec.timeout_ms"></a>`timeout_ms` | `int \| None` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the connection at the start of the VM. The default is 60000. |
+| <a name="DiskServerSpec.timeout_ms"></a>`timeout_ms` | `int \| None` | How long a read of the guest waits for the server, in milliseconds. The same limit applies to the first connection to the server. The default is 60000. |
 
 <a name="DiskSpec"></a>
 ### class DiskSpec

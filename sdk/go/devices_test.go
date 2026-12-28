@@ -83,13 +83,9 @@ func TestNothingIsLeftOfADiskThatWasRefused(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	served := Disk{Path: in("socket"), Server: &DiskServer{Image: "debian"}}
 	divided := Disk{Path: in("image"), Format: DiskQcow2, ReferencedFiles: []string{in("base")}}
-	for _, disk := range []Disk{served, divided} {
-		_, err := client.AddDisk(t.Context(), "web", disk)
-		if !errors.Is(err, errors.ErrUnsupported) {
-			t.Error(err)
-		}
+	if _, err := client.AddDisk(t.Context(), "web", divided); !errors.Is(err, errors.ErrUnsupported) {
+		t.Error(err)
 	}
 }
 
