@@ -23,6 +23,7 @@ mod driver;
 mod driver_signal;
 mod front_end;
 mod layout;
+mod memory;
 mod pci_transport;
 mod polling;
 mod queue;

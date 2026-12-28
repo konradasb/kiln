@@ -1,12 +1,12 @@
 //! Driver side of a virtqueue, for tests.
 
-use std::sync::atomic::{Ordering, fence};
+use std::sync::atomic::Ordering;
 
-use kiln_memory::{GuestMemory, MemoryError};
 use kiln_units::GuestAddress;
 
 use crate::descriptor::{DESCRIPTOR_SIZE, UsedElement};
 use crate::layout::at;
+use crate::memory::{GuestMemory, MemoryError, fence};
 use crate::{Buffer, Descriptor, QueueLayout, QueueState};
 
 /// The driver side of a virtqueue. The driver uses the descriptors in order, without a check that

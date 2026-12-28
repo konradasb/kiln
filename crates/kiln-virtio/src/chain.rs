@@ -1,10 +1,10 @@
 //! A descriptor chain, which carries one request of the guest.
 
-use kiln_memory::GuestMemory;
 use kiln_units::{ByteSize, GuestAddress};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
 use crate::QueueError;
+use crate::memory::GuestMemory;
 
 /// The source of zeros for [`Buffers::clear`].
 const ZEROS: [u8; 4096] = [0; 4096];
@@ -195,5 +195,7 @@ impl<'chain> Buffers<'chain> {
     }
 }
 
+// The model in `tests/notification_model` includes this file without its unit tests.
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests;

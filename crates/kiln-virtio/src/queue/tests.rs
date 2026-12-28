@@ -276,7 +276,8 @@ fn queues_must_be_aligned_and_in_ram() {
 /// would leave both asleep.
 ///
 /// The test covers the notification protocol, not the memory barriers: it passes without them,
-/// because the race window is too short to hit. A proof of the barriers requires a model checker.
+/// because the race window is too short to hit. The models in `tests/notification_model` cover the
+/// barriers.
 #[test]
 fn no_notification_is_lost_between_driver_and_device() {
     const COUNT: usize = 200_000;

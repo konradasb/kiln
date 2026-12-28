@@ -13,9 +13,8 @@
 //! it. A queue at rest has therefore returned as many chains as it took, and a snapshot needs only
 //! a single position.
 
-use std::sync::atomic::{Ordering, fence};
+use std::sync::atomic::Ordering;
 
-use kiln_memory::{GuestMemory, MemoryError};
 use kiln_units::{ByteSize, GuestAddress};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -23,6 +22,7 @@ use zerocopy::IntoBytes;
 
 use crate::descriptor::{DESCRIPTOR_SIZE, Descriptor, UsedElement};
 use crate::layout::at;
+use crate::memory::{GuestMemory, MemoryError, fence};
 use crate::{Buffer, Chain, QueueLayout};
 
 /// Flag with which the guest disables interrupts, and the device disables notifications.
@@ -462,5 +462,7 @@ enum Table {
     Indirect,
 }
 
+// The model in `tests/notification_model` includes this file without its unit tests.
 #[cfg(test)]
+#[cfg(not(loom))]
 mod tests;

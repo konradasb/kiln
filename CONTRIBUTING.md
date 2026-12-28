@@ -54,8 +54,8 @@ cargo xtask check
 ```
 
 `cargo xtask check` runs every check of the *Check* workflow except fuzzing: formats, lints for both
-architectures, unit tests, documentation and dependencies. On Linux, `cargo xtask fuzz --on local
---seconds 10` fuzzes each target briefly.
+architectures, unit tests, concurrency models, documentation and dependencies. On Linux, `cargo
+xtask fuzz --on local --seconds 10` fuzzes each target briefly.
 
 ## Tests with KVM
 

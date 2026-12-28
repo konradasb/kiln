@@ -31,5 +31,8 @@ kiln-interrupts = { workspace = true, features = ["recording"] }
 proptest.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(loom)'.dev-dependencies]
+loom.workspace = true
+
 [lints]
 workspace = true

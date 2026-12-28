@@ -54,6 +54,8 @@ enum Tool {
     },
     /// Cargo, with the configuration `fuzzing`, as in a build of the fuzz targets.
     CargoFuzzing,
+    /// Cargo, with the configuration `loom`, as in a build of the concurrency models.
+    CargoLoom,
     /// Go, for the package in `sdk/go`.
     Go {
         /// The target operating system, if it differs from the current one.
@@ -193,6 +195,18 @@ const CHECKS: &[Check] = &[
             directory: "check/tests",
         },
         arguments: TEST_ARGUMENTS,
+    },
+    Check {
+        name: "concurrency models",
+        tool: Tool::CargoLoom,
+        arguments: &[
+            "test",
+            "--quiet",
+            "--package",
+            "kiln-virtio",
+            "--test",
+            "notification_model",
+        ],
     },
     Check {
         name: "documentation",
@@ -470,6 +484,7 @@ impl Tool {
                 };
                 cargo(program, "check/fuzz", "--cfg fuzzing --deny warnings")
             }
+            Self::CargoLoom => cargo("cargo", "check/loom", "--cfg loom --deny warnings"),
             Self::Go { system } => {
                 let mut command = Command::new("go");
                 command.envs(system.map(|system| ("GOOS", system)));

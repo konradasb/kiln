@@ -168,7 +168,7 @@ in guest memory are copied before validation, and only the copy is used.
 | Event indexes | all devices | block, network, vsock | block, network, vhost-user |
 | Indirect descriptors | all devices | no | block, vhost-user |
 | Invalid available index | the device needs a reset | the VMM process exits | an error is logged, and no chain is taken |
-| Verification of the queue | property tests, fuzzing | Kani proofs | tests of `virtio-queue`, fuzzing of the devices |
+| Verification of the queue | property tests, fuzzing, model checking of the memory barriers | Kani proofs | tests of `virtio-queue`, fuzzing of the devices |
 
 Firecracker exits deliberately: a guest that violates the protocol in this way may be malicious.
 Kiln stops only the device, because a defective driver is another possible cause and the check
@@ -192,6 +192,7 @@ already bounds the work.
 | `driver_signal.rs` | the interrupt for configuration changes and errors |
 | `pci_transport.rs` | the PCI function with its BAR, and the saved state |
 | `pci_transport/register_map.rs`, `doorbells.rs` | the layout of the BAR, and the doorbells |
+| `memory.rs` | the guest memory and the memory barrier of a queue, which the models replace |
 | `driver.rs` | the driver side of a queue, for tests (feature `driver`) |
 | `device_under_test.rs` | a device connected to a driver, for tests (feature `driver`) |
 
@@ -203,14 +204,23 @@ already bounds the work.
 ```bash
 cargo test -p kiln-virtio      # Linux only
 cargo xtask fuzz virtqueue
+RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
 ```
 
 - The tests use the driver side of this crate, and access the transport only through PCI.
 - Property tests write random values to the queues and registers.
 - The fuzz target `virtqueue` does the same with a queue. The fuzz targets of the devices use the
   same driver.
-- The tests of the memory barriers are incomplete: a missing barrier would not be detected reliably.
-  The source contains the argument for their correctness.
+- The models in `tests/notification_model` check the memory barriers with
+  [loom](https://github.com/tokio-rs/loom), also on a Mac. They run the code of `queue.rs` and
+  `driver.rs` in every order of the memory accesses that the C11 memory model allows, except load
+  buffering:
+  - `the_barriers_of_both_sides_prevent_a_lost_interrupt` and
+    `the_barriers_of_both_sides_prevent_a_lost_notification` cover one race each, with event indexes
+    and with flags. They also check that a notification can be lost without the barrier of either
+    side.
+  - `no_notification_is_lost_between_driver_and_device` covers two rounds in which both sides sleep,
+    with at most three preemptions.
 
 ## Decisions
 

@@ -1,11 +1,11 @@
 //! Memory layout of a split virtqueue.
 
-use kiln_memory::{GuestMemory, HostRange};
 use kiln_units::{ByteSize, GuestAddress};
 use serde::{Deserialize, Serialize};
 
 use crate::QueueError;
 use crate::descriptor::DESCRIPTOR_SIZE;
+use crate::memory::{GuestMemory, HostRange};
 
 /// Size of a queue and guest physical addresses of its parts, chosen by the guest.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
