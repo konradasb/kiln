@@ -4,21 +4,23 @@ mod layering;
 mod opening;
 
 use std::ffi::OsStr;
-use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kiln_image::{Image, ImageAccess, ImagePlace};
 use kiln_image_formats::ImageFormat;
 use kiln_overlay::{ChangesSince, SnapshotBasis};
-use kiln_served_image::{ServedImage, StopRequest};
+use kiln_served_image::{ServedImage, ServerError};
 use kiln_units::ByteSize;
 
 use crate::disk_error::DiskError;
+use crate::disk_ring::DiskFile;
 use crate::disk_writer::{DiskWriter, WrittenTo};
 use crate::formatted_image::FormattedImage;
+use crate::layer_files::OpenLayer;
 use crate::memory_files::is_in_memory;
 use crate::overlay_file::{Lifetime, OverlayFile};
 use crate::ring_supply::RingSupply;
@@ -38,9 +40,9 @@ pub struct Disk {
     server: Option<Arc<ServedImage>>,
     /// The overlay, which receives all writes of the guest.
     overlay: Option<Arc<OverlayFile>>,
-    /// The frozen layers between the base and the overlay, the lowest first. They are locked while
-    /// they are open.
-    layers: Vec<Arc<File>>,
+    /// The frozen layers between the base and the overlay, the lowest first. Only layers in the
+    /// VM's spec can come from a disk server.
+    layers: Vec<OpenLayer>,
     /// The number of lowest layers that are in the VM's spec. The others are from a snapshot, or
     /// were temporary overlays.
     listed_layer_count: usize,
@@ -59,27 +61,31 @@ pub struct Disk {
 }
 
 impl Disk {
-    /// Starts the thread that maintains the connection to the disk server, if there is one.
-    /// `stop_vm` is called if a read exceeds the timeout, and the settings of the server require a
-    /// stop of the VM. `rings` provides new connections if this process may not connect to the
-    /// server.
+    /// Starts a thread for the connection of each image and layer that comes from a disk server.
+    /// `stop_vm` is called with the path of the socket if a read exceeds the timeout, and the
+    /// settings of the server require a stop of the VM. `rings` provides new connections if this
+    /// process may not connect to the server.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a thread.
     pub fn start_fetching(
         &self,
-        stop_vm: StopRequest,
+        stop_vm: impl Fn(&Path, ServerError) + Send + Sync + 'static,
         rings: &Arc<RingSupply>,
     ) -> Result<(), DiskError> {
-        let Some(server) = &self.server else {
-            return Ok(());
-        };
-        let rings = Arc::clone(rings);
-        let connector =
-            Box::new(move |directory: BorrowedFd<'_>, name: &OsStr| rings.connect(directory, name));
-        let started = server.start(stop_vm, connector);
-        started.map_err(DiskError::ServerThread)
+        let stop_vm = Arc::new(stop_vm);
+        for (_, server) in self.servers() {
+            let (stop_vm, socket) = (Arc::clone(&stop_vm), server.socket().to_owned());
+            let stop_vm = Box::new(move |error| stop_vm(&socket, error));
+            let rings = Arc::clone(rings);
+            let connector = Box::new(move |directory: BorrowedFd<'_>, name: &OsStr| {
+                rings.connect(directory, name)
+            });
+            let started = server.start(stop_vm, connector);
+            started.map_err(DiskError::ServerThread)?;
+        }
+        Ok(())
     }
 
     /// Unlocks the disk for other VMs, although a ring may keep its file open for a while.
@@ -124,7 +130,7 @@ impl Disk {
         let overlay = self.overlay.iter().map(|overlay| overlay.readable());
         let below = self.overlay.iter().filter_map(|overlay| overlay.below());
         let below = below.map(AsFd::as_fd);
-        let server = self.server.iter().filter_map(|server| server.directory());
+        let servers = self.servers().filter_map(|(_, server)| server.directory());
         let synced = self
             .image
             .synced_file()
@@ -134,14 +140,14 @@ impl Disk {
             .chain(synced)
             .chain(overlay)
             .chain(below)
-            .chain(server)
+            .chain(servers)
     }
 
     /// Returns the files for requests: the base, the overlay if there is one, the layers, and the
     /// files that the image refers to.
     pub(crate) fn served_files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let overlay = self.overlay.iter().map(|overlay| overlay.as_fd());
-        let layers = self.layers.iter().map(|layer| layer.as_fd());
+        let layers = self.layers.iter().map(|layer| layer.file.as_fd());
         let base = self.image.file().as_fd();
         let formatted = self.formatted.iter();
         let referenced = formatted.flat_map(|formatted| formatted.referenced_files());
@@ -177,9 +183,15 @@ impl Disk {
         !is_in_memory(written)
     }
 
-    /// Returns the disk server, if there is one.
-    pub(crate) fn server(&self) -> Option<&Arc<ServedImage>> {
-        self.server.as_ref()
+    /// Returns the files that disk servers write on demand.
+    pub(crate) fn servers(&self) -> impl Iterator<Item = (DiskFile, &Arc<ServedImage>)> {
+        let base = self.server.iter().map(|server| (DiskFile::Base, server));
+        let layers = self.layers.iter().enumerate();
+        let layers = layers.filter_map(|(number, layer)| {
+            let server = layer.server.as_ref()?;
+            Some((DiskFile::Layer(number), server))
+        });
+        base.chain(layers)
     }
 
     /// Returns the overlay, if there is one.
@@ -207,7 +219,9 @@ impl Disk {
     /// layers.
     pub(crate) fn copy(&self, basis: SnapshotBasis) -> Result<DiskCopy, DiskError> {
         let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
-        overlay.copy(self.layers.clone(), self.listed_layer_count, basis)
+        // A copy never includes the content of a layer in the spec, and all others are complete.
+        let layers = self.layers.iter().map(|layer| Arc::clone(&layer.file));
+        overlay.copy(layers.collect(), self.listed_layer_count, basis)
     }
 
     /// Continues the change tracking from `changes`, or stops it. Returns the changes until now.

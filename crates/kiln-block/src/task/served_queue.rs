@@ -12,12 +12,12 @@ use kiln_served_image::Outcome;
 use kiln_units::ByteSize;
 use kiln_virtio::{ActiveQueue, AdaptivePolling, Coalescing, Hold, QueueError};
 
-use super::{BaseReads, QueueSources};
+use super::QueueSources;
 use crate::activity::DiskCounters;
 use crate::disk::Disk;
 use crate::disk_ring::DiskFile;
 use crate::fetching::Fetching;
-use crate::formatted_reads::Redirected;
+use crate::formatted_reads::{FormattedReads, Redirected};
 use crate::overlaid::{Next, Overlaid};
 use crate::request::{Advance, Answer, Demand, Located, Request, Status};
 use crate::ring::{Operation, Ring, Submission};
@@ -37,8 +37,10 @@ pub(super) struct ServedQueue {
     pub(super) counters: Arc<DiskCounters>,
     /// The overlay, if the disk has one.
     pub(super) overlaid: Option<Overlaid>,
-    /// The processing of reads from the base, unless the base is a raw file.
-    pub(super) base_reads: Option<BaseReads>,
+    /// The processing of reads from the base, if it is not raw.
+    pub(super) formatted: Option<FormattedReads>,
+    /// The reads that wait for a disk server, if there is one.
+    pub(super) fetching: Option<Fetching>,
     /// Decides whether the task polls the queue.
     pub(super) polling: AdaptivePolling,
     /// Decides whether the task holds completed requests, to save interrupts.
@@ -196,8 +198,7 @@ impl ServedQueue {
 
     /// Continues the reads whose pieces a disk server has provided, or cannot provide.
     pub(super) fn submit_fetched(&mut self) -> Result<(), QueueError> {
-        let fetching = self.base_reads.as_mut().and_then(BaseReads::fetching_mut);
-        let ended = fetching.map(Fetching::take_ended);
+        let ended = self.fetching.as_mut().map(Fetching::take_ended);
         for (request, outcome) in ended.unwrap_or_default() {
             match outcome {
                 Outcome::Ready => self.submit(request)?,
@@ -246,25 +247,28 @@ impl ServedQueue {
             if located != Located::InFile {
                 break located;
             }
-            match &mut self.base_reads {
-                None => return Ok(Some(request)),
-                Some(BaseReads::Served(fetching)) => return Ok(fetching.admit(request)),
-                Some(BaseReads::Formatted(reads)) => {
-                    match reads.redirect(&mut request, memory, bytes_left)? {
-                        Redirected::To(Located::InFile) => return Ok(Some(request)),
-                        Redirected::To(located) => break located,
-                        Redirected::Advanced => {}
-                        Redirected::Failed => {
-                            self.answer(request.into_answer(Status::Failed))?;
-                            return Ok(None);
-                        }
-                    }
+            let redirected = match &mut self.formatted {
+                Some(reads) => reads.redirect(&mut request, memory, bytes_left)?,
+                None => Redirected::To(Located::InFile),
+            };
+            match redirected {
+                Redirected::To(located) => break located,
+                Redirected::Advanced => {}
+                Redirected::Failed => {
+                    self.answer(request.into_answer(Status::Failed))?;
+                    return Ok(None);
                 }
             }
         };
         match located {
+            Located::InFile => {
+                return Ok(match &mut self.fetching {
+                    Some(fetching) => fetching.admit(request),
+                    None => Some(request),
+                });
+            }
             Located::Postponed => self.postponed.push(request),
-            Located::InFile | Located::Complete => self.finish(request)?,
+            Located::Complete => self.finish(request)?,
         }
         Ok(None)
     }

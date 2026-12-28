@@ -6,13 +6,15 @@ use std::sync::Arc;
 use kiln_served_image::{Outcome, ServedImage, Want};
 use vmm_sys_util::eventfd::EventFd;
 
+use crate::disk::Disk;
+use crate::disk_ring::DiskFile;
 use crate::request::Request;
 
 /// The reads of a queue that wait for pieces from a disk server.
 #[derive(Debug)]
 pub(crate) struct Fetching {
-    /// The image.
-    image: Arc<ServedImage>,
+    /// The files that disk servers write on demand: the base, or layers.
+    images: Vec<(DiskFile, Arc<ServedImage>)>,
     /// The event that wakes the task of the queue when a read can continue.
     event: Arc<EventFd>,
     /// The waiting reads.
@@ -20,10 +22,12 @@ pub(crate) struct Fetching {
 }
 
 impl Fetching {
-    /// Returns a queue without waiting reads.
-    pub(crate) fn new(image: Arc<ServedImage>, event: Arc<EventFd>) -> Self {
+    /// Returns the state for a queue of this disk, without waiting reads.
+    pub(crate) fn new(disk: &Disk, event: Arc<EventFd>) -> Self {
+        let images = disk.servers();
+        let images = images.map(|(file, image)| (file, Arc::clone(image)));
         Self {
-            image,
+            images: images.collect(),
             event,
             waiting: Vec::new(),
         }
@@ -37,9 +41,13 @@ impl Fetching {
     /// Returns the request if its located part can be processed now. A read of missing pieces is
     /// kept instead.
     pub(crate) fn admit(&mut self, request: Request) -> Option<Request> {
-        match request.base_positions() {
-            Some(positions) if !self.image.is_ready(&positions) => {
-                let want = self.image.want(&positions, &self.event);
+        let Some((file, positions)) = request.read_positions() else {
+            return Some(request);
+        };
+        let mut images = self.images.iter();
+        match images.find(|(served, _)| *served == file) {
+            Some((_, image)) if !image.is_ready(&positions) => {
+                let want = image.want(&positions, &self.event);
                 self.waiting.push((request, want));
                 None
             }

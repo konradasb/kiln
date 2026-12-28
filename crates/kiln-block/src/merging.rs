@@ -16,7 +16,7 @@ use std::sync::Arc;
 use kiln_overlay::{Layers, Overlay, OverlayError, Place, SECTOR_SIZE};
 
 use crate::copying::copy_range;
-use crate::layer_files::{LayerFile, open_layers};
+use crate::layer_files::{LayerFile, open_complete_layers};
 use crate::overlay_file::MODE;
 use crate::{Block, DiskError};
 
@@ -57,7 +57,7 @@ pub fn write_merged_layers(
     is_wanted: impl Fn() -> bool,
 ) -> Result<(), DiskError> {
     let files: Vec<_> = layers.iter().cloned().map(LayerFile::from).collect();
-    let files = open_layers(&files)?;
+    let files = open_complete_layers(&files)?;
     let layers = Layers::open_part(&files)?;
     Ok(copy(&layers, &files, merged, is_wanted)?)
 }
@@ -116,7 +116,7 @@ impl Block {
         Ok(UnlistedLayers {
             listed_count,
             layers: overlay.layers_above_lowest(listed_count)?,
-            files: files.to_vec(),
+            files: files.iter().map(|layer| Arc::clone(&layer.file)).collect(),
         })
     }
 }

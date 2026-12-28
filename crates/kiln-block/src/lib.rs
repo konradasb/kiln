@@ -78,7 +78,7 @@ pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
 };
 pub use kiln_overlay::{ChangesSince, OverlayError, SavedPart, SnapshotBasis, WhenNew};
-pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings, StopRequest};
+pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings};
 pub use layer_files::LayerFile;
 pub use merging::{UnlistedLayers, merge_layers, write_merged_layers};
 use overlaid::Overlaid;
@@ -90,7 +90,7 @@ pub use saving::{CopyError, DiskCopy, write_copies};
 pub use settling::Settler;
 use settling::settling;
 use storage::Storage;
-use task::{BaseReads, BlockTask, QueueResources};
+use task::{BlockTask, QueueResources};
 
 /// The number of descriptors in a queue. With indirect tables, each request uses one, so Linux can
 /// have this number of requests in flight.
@@ -211,7 +211,8 @@ impl Block {
     ) -> Result<Self, DiskError> {
         let queue_count = workers.len();
         let wakeup_count = if queue_count > 1 { queue_count } else { 0 };
-        let fetch_event_count = disk.server().map_or(0, |_| queue_count);
+        let has_server = disk.servers().next().is_some();
+        let fetch_event_count = if has_server { queue_count } else { 0 };
         Ok(Self {
             runner: SessionRunner::with_workers(workers),
             announced_sectors: AtomicU64::new(disk.sector_count()),
@@ -487,17 +488,15 @@ impl Device for Block {
                 return;
             }
         };
-        let server = storage.disk.server();
-        let mut fetching = self.fetch_events.iter().filter_map(|event| {
-            let (image, event) = (Arc::clone(server?), Arc::clone(event));
-            Some(BaseReads::Served(Fetching::new(image, event)))
-        });
-        let formatted = || FormattedReads::new(&storage).map(BaseReads::Formatted);
+        let mut fetching = self.fetch_events.iter();
         let mut counters = self.counters.iter();
         self.runner.start_each(session, |session, sources| {
             let resources = QueueResources {
                 overlaid: overlaid.next(),
-                base_reads: fetching.next().or_else(formatted),
+                formatted: FormattedReads::new(&storage),
+                fetching: fetching
+                    .next()
+                    .map(|event| Fetching::new(&storage.disk, Arc::clone(event))),
                 counters: counters.next().map_or_default(Arc::clone),
             };
             let (storage, limits) = (Arc::clone(&storage), self.limits.clone());

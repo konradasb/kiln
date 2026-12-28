@@ -8,10 +8,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kiln_image::ImageAccess;
 use kiln_overlay::{Layers, OverlayError, WhenNew};
+use kiln_served_image::ServedImage;
 
 use super::Disk;
 use crate::disk_error::DiskError;
-use crate::layer_files::{LayerFile, check_passed_layer, open_layers};
+use crate::layer_files::{
+    LayerFile, OpenLayer, check_passed_layer, open_complete_layers, open_layers,
+};
 use crate::overlay_file::{Lifetime, NewOverlay, OverlayFile, PassedOverlay};
 use crate::settling::Settling;
 
@@ -63,7 +66,8 @@ impl Disk {
     }
 
     /// Adds an overlay in a new file, such as a temporary one. `saved` are the layers of a
-    /// snapshot, above the other layers.
+    /// snapshot, above the other layers. They must be complete files, because the next snapshot
+    /// copies them.
     ///
     /// # Errors
     ///
@@ -75,7 +79,11 @@ impl Disk {
         saved: &[LayerFile],
     ) -> Result<Self, DiskError> {
         let mut files = open_layers(layers)?;
-        files.extend(open_layers(saved)?);
+        files.extend(
+            open_complete_layers(saved)?
+                .into_iter()
+                .map(OpenLayer::from),
+        );
         let layers = self.read_layers(&files)?;
         let overlay = OverlayFile::new(overlay, self.min_sector_count, layers, None)?;
         Ok(Self {
@@ -102,9 +110,9 @@ impl Disk {
     }
 
     /// Reads the layers above the base from their files.
-    fn read_layers(&self, files: &[Arc<File>]) -> Result<Layers, OverlayError> {
+    fn read_layers(&self, files: &[OpenLayer]) -> Result<Layers, OverlayError> {
         let base_sector_count = self.base_sector_count.load(Ordering::Relaxed);
-        Layers::open(files.iter().map(Arc::as_ref), base_sector_count)
+        Layers::open(files.iter().map(|layer| &*layer.file), base_sector_count)
     }
 
     /// Returns a disk with the same content, for a process that is about to be forked. The files
@@ -126,14 +134,19 @@ impl Disk {
             (None, None) if self.image.access() == ImageAccess::ReadOnly => None,
             _ => return Err(DiskError::NotShareable),
         };
-        let shared = self.with_layers(
-            self.layers.clone(),
-            self.listed_layer_count,
-            overlay.map(Arc::new),
-        )?;
+        // The other process needs connections of its own.
+        let share = |server: &Option<Arc<ServedImage>>| {
+            let server = server.as_ref();
+            server.map(|server| Arc::new(server.share()))
+        };
+        let layers = self.layers.iter().map(|layer| OpenLayer {
+            file: Arc::clone(&layer.file),
+            server: share(&layer.server),
+        });
+        let layers = layers.collect();
+        let shared = self.with_layers(layers, self.listed_layer_count, overlay.map(Arc::new))?;
         Ok(Self {
-            // The other process needs a connection of its own.
-            server: self.server.as_ref().map(|server| Arc::new(server.share())),
+            server: share(&self.server),
             ..shared
         })
     }
@@ -161,7 +174,7 @@ impl Disk {
         // now.
         overlay.set_changes(own.changes());
         let mut files = self.layers.clone();
-        files.push(file);
+        files.push(OpenLayer::from(file));
         let listed_layer_count = match own.lifetime() {
             Lifetime::Kept => files.len(),
             Lifetime::Temporary => self.listed_layer_count,
@@ -172,7 +185,7 @@ impl Disk {
 
     /// Returns the number of layers in the spec, and the files of all other layers. The latter are
     /// above the former.
-    pub(crate) fn unlisted_layer_files(&self) -> (usize, &[Arc<File>]) {
+    pub(crate) fn unlisted_layer_files(&self) -> (usize, &[OpenLayer]) {
         let count = self.listed_layer_count;
         (count, self.layers.get(count..).unwrap_or_default())
     }
@@ -200,7 +213,7 @@ impl Disk {
         let overlay = self.overlay.as_ref().ok_or(DiskError::NotShareable)?;
         check_passed_layer(&merged)?;
         let layers = overlay.layers_with_merged(count, &merged)?;
-        let mut files = vec![Arc::new(merged)];
+        let mut files = vec![OpenLayer::from(Arc::new(merged))];
         files.extend(self.layers.iter().skip(count).cloned());
         let listed_layer_count = self
             .listed_layer_count
@@ -226,10 +239,10 @@ impl Disk {
     }
 
     /// Returns the same disk with other overlays, for this or another process. Both use the same
-    /// connection to a disk server.
+    /// connections to disk servers.
     fn with_layers(
         &self,
-        layers: Vec<Arc<File>>,
+        layers: Vec<OpenLayer>,
         listed_layer_count: usize,
         overlay: Option<Arc<OverlayFile>>,
     ) -> Result<Self, DiskError> {

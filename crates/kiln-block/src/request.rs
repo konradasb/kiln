@@ -323,16 +323,21 @@ impl Request {
         }
     }
 
-    /// Returns the positions in the base that the located part reads, if any.
-    pub(crate) fn base_positions(&self) -> Option<Range<u64>> {
+    /// Returns the file that the located part reads, if any, and the positions in it.
+    pub(crate) fn read_positions(&self) -> Option<(DiskFile, Range<u64>)> {
         let is_read = matches!(self.action, Action::Read(_));
         let FilePart {
             file,
             position,
             size,
         } = self.part;
-        (is_read && file == DiskFile::Base)
-            .then(|| position..position.saturating_add(size.as_u64()))
+        is_read.then(|| (file, position..position.saturating_add(size.as_u64())))
+    }
+
+    /// Returns the positions in the base that the located part reads, if any.
+    pub(crate) fn base_positions(&self) -> Option<Range<u64>> {
+        let (file, positions) = self.read_positions()?;
+        (file == DiskFile::Base).then_some(positions)
     }
 
     /// Replaces the located part with `size` bytes at a position in a file.

@@ -19,7 +19,7 @@ impl Image {
 
 /// Saves the disk of a running guest, and returns the scope of the copy. Checks that the stream has
 /// the same content.
-fn save(guest: &mut Guest, path: &Path, basis: SnapshotBasis) -> SavedPart {
+pub(super) fn save(guest: &mut Guest, path: &Path, basis: SnapshotBasis) -> SavedPart {
     let queues = guest.stop();
     let copy = guest.device.disk_copy(basis).unwrap();
     let written = write_copies(&[(&copy, &File::create_new(path).unwrap())], |_| true);

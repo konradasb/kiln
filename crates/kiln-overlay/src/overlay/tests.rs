@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process};
 
 use super::*;
-use crate::SECTOR_SIZE;
 use crate::header::tests::first_version;
 use crate::layout::SECTORS_IN_PAGE;
+use crate::{HEADER_SIZE, SECTOR_SIZE};
 
 /// The disk size in the tests in sectors, which is slightly more than two map pages.
 pub(super) const COUNT: u64 = 2 * SECTORS_IN_PAGE + 100;
@@ -271,6 +271,8 @@ fn a_layer_can_be_read_without_its_data() {
     let [(_scratch, file), (_other_scratch, sparse)] = [(); 2].map(|()| Scratch::new());
     let layers = frozen(&file, Layers::none(COUNT), 3..10);
     let size = Layers::metadata_size(&file).unwrap();
+    // The disk has slightly more than two map pages. The reserve for growth is not included.
+    assert_eq!(size, 4 * HEADER_SIZE);
     let mut metadata = vec![0; usize::try_from(size).unwrap()];
     file.read_exact_at(&mut metadata, 0).unwrap();
     sparse.set_len(file.metadata().unwrap().len()).unwrap();

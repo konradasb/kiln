@@ -50,36 +50,12 @@ const FETCHED: Token = Token(5);
 pub(crate) struct QueueResources {
     /// The overlay, if the disk has one.
     pub(crate) overlaid: Option<Overlaid>,
-    /// The processing of reads from the base, unless the base is a raw file.
-    pub(crate) base_reads: Option<BaseReads>,
+    /// The processing of reads from the base, if it is not raw.
+    pub(crate) formatted: Option<FormattedReads>,
+    /// The reads that wait for a disk server, if there is one.
+    pub(crate) fetching: Option<Fetching>,
     /// The I/O statistics.
     pub(crate) counters: Arc<DiskCounters>,
-}
-
-/// The processing of reads from a base that is not a complete raw file.
-pub(crate) enum BaseReads {
-    /// A disk server writes the base on demand, so reads may have to wait.
-    Served(Fetching),
-    /// The base has another format, so its data is at other positions.
-    Formatted(FormattedReads),
-}
-
-impl BaseReads {
-    /// Returns the reads that wait for a disk server, if there is one.
-    fn fetching(&self) -> Option<&Fetching> {
-        match self {
-            Self::Served(fetching) => Some(fetching),
-            Self::Formatted(_) => None,
-        }
-    }
-
-    /// Returns the reads that wait for a disk server, if there is one.
-    fn fetching_mut(&mut self) -> Option<&mut Fetching> {
-        match self {
-            Self::Served(fetching) => Some(fetching),
-            Self::Formatted(_) => None,
-        }
-    }
 }
 
 /// Serves the requests of a driver in one queue.
@@ -144,7 +120,8 @@ impl BlockTask {
         )?;
         let QueueResources {
             overlaid,
-            base_reads,
+            formatted,
+            fetching,
             counters,
         } = resources;
         let shared = overlaid.as_ref();
@@ -154,8 +131,7 @@ impl BlockTask {
         let copy_progress = copy_progress.map(|event| sources.add(event, COPY_PROGRESS));
         let commits = shared.and_then(Overlaid::wakeup);
         let commits = commits.map(|event| sources.add(event, COMMIT));
-        let fetched = base_reads.as_ref().and_then(BaseReads::fetching);
-        let fetched = fetched.map(Fetching::event);
+        let fetched = fetching.as_ref().map(Fetching::event);
         let fetched = fetched.map(|event| sources.add(event, FETCHED));
         let completions = ring.completions()?;
         let completions = completions.map(|descriptor| sources.add(descriptor, COMPLETION));
@@ -174,7 +150,8 @@ impl BlockTask {
             ring,
             counters,
             overlaid,
-            base_reads,
+            formatted,
+            fetching,
             polling: AdaptivePolling::new(Instant::now()),
             coalescing: Coalescing::default(),
             bytes_left: WRITTEN_AT_ONCE,
@@ -250,7 +227,7 @@ impl BlockTask {
                 _ => {}
             }
         }
-        if let Some(fetching) = queue.base_reads.as_mut().and_then(BaseReads::fetching_mut) {
+        if let Some(fetching) = &mut queue.fetching {
             fetching.give_up();
         }
         if let Some(overlaid) = &mut queue.overlaid
@@ -309,11 +286,8 @@ impl Task for BlockTask {
             let can_withdraw = overlaid.is_none_or(Overlaid::can_withdraw);
             (queue.ring.can_rest(), can_withdraw)
         };
-        let is_fetching = queue
-            .base_reads
-            .as_ref()
-            .and_then(BaseReads::fetching)
-            .is_some_and(|fetching| !fetching.is_idle());
+        let fetching = queue.fetching.as_ref();
+        let is_fetching = fetching.is_some_and(|fetching| !fetching.is_idle());
         is_ring_idle && is_settled && is_overlay_idle && !is_fetching
     }
 

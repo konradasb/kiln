@@ -323,6 +323,7 @@ pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
         | DiskError::NotANewOverlay
         | DiskError::NotAPassedOverlay
         | DiskError::NotAPassedLayer
+        | DiskError::IncompleteLayer
         | DiskError::Overlay(_) => ErrorCode::OverlayNotUsable,
         DiskError::NotShareable => ErrorCode::DeviceNotForkable,
         DiskError::KeptOnTemporary | DiskError::MergedLayerCount { .. } => ErrorCode::InvalidValue,

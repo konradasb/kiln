@@ -30,6 +30,7 @@ mod resizing;
 mod running_copies;
 mod saved_disks;
 mod served_disks;
+mod served_layers;
 mod several_queues;
 mod synchronous_requests;
 mod temporary_overlays;

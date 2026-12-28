@@ -1,5 +1,6 @@
 //! The disks.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use kiln_block::{Block, Disk, DiskError, IoMethod, OverlayLocation};
@@ -17,14 +18,14 @@ impl DeviceAssembly<'_> {
         disk: Disk,
     ) -> Result<(), MachineError> {
         let events = self.events.clone();
-        let (id, path) = (spec.id.clone().unwrap_or_default(), spec.path.clone());
-        let stop_vm = Box::new(move |source| {
+        let id = spec.id.clone().unwrap_or_default();
+        let stop_vm = move |socket: &Path, source| {
             events.send(MachineEvent::DiskNotServed {
                 id: id.clone(),
-                path: path.clone(),
+                path: socket.to_owned(),
                 source,
             });
-        });
+        };
         disk.start_fetching(stop_vm, &self.done.io_devices.rings)
             .map_err(|source| error_of_disk(spec, source))?;
         let io_method = IoMethod::of_disk(&disk, &self.done.io_devices.rings);

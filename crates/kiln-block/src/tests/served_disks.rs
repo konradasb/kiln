@@ -86,8 +86,8 @@ fn pieces(first: u64, count: u64) -> Part {
 
 /// Starts the device with a queue for each worker. A read that exceeds the timeout does not stop
 /// the VM.
-fn start(disk: Disk, method: IoMethod, queue_count: usize) -> Guest {
-    disk.start_fetching(Box::new(|error| unreachable!("{error}")), &rings())
+pub(super) fn start(disk: Disk, method: IoMethod, queue_count: usize) -> Guest {
+    disk.start_fetching(|_, error| unreachable!("{error}"), &rings())
         .unwrap();
     let workers = (0..queue_count).map(|_| Arc::new(Worker::start("test").unwrap()));
     let block = Block::new(
@@ -185,9 +185,13 @@ fn a_missing_piece_fails_the_read_but_not_the_disk() {
 #[test]
 fn a_late_read_can_stop_the_vm() {
     let timeout = Duration::from_millis(50);
-    let (_server, disk) = Server::start(IoMethod::IoUring, timeout, OnTimeout::StopVm);
+    let (server, disk) = Server::start(IoMethod::IoUring, timeout, OnTimeout::StopVm);
     let (sender, stops) = channel();
-    let stop_vm = Box::new(move |error| sender.send(error).unwrap());
+    let expected = server.image.new_overlay("socket");
+    let stop_vm = move |socket: &Path, error| {
+        assert_eq!(socket, expected);
+        sender.send(error).unwrap();
+    };
     disk.start_fetching(stop_vm, &rings()).unwrap();
     let workers = vec![Arc::new(Worker::start("test").unwrap())];
     let block = Block::new(

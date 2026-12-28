@@ -105,6 +105,11 @@ impl Layout {
         self.data_position(self.sector_count)
     }
 
+    /// Returns the end of the map pages for the current size of the disk. The reserve follows.
+    pub(crate) fn map_end(&self) -> u64 {
+        Self::page_position(self.sector_count.div_ceil(SECTORS_IN_PAGE))
+    }
+
     /// Returns the number of map pages between the header and the data.
     fn max_page_count(&self) -> u64 {
         self.data_start.saturating_sub(MAP_START) / PAGE_SIZE

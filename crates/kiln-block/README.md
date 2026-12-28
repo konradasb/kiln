@@ -178,11 +178,12 @@ client cannot read former temporary overlays, because they have no path, and the
 the memory of the VM processes. A thread of the VM therefore merges these layers into a file of the
 client.
 
-**Disk servers.** A program of the user can fetch the base on demand. The task then checks before
-each read of the base whether its pieces have arrived. It sets a read of missing pieces aside, and
-continues with other requests. Writes go to the overlay, and never wait for the server. A pause of
-the VM waits for these reads. [`kiln-served-image`](../kiln-served-image/README.md) maintains the
-connection.
+**Disk servers.** A program of the user can fetch the base and the layers on demand. The task then
+checks before each read of such a file whether its pieces have arrived. It sets a read of missing
+pieces aside, and continues with other requests. Writes go to the overlay, and never wait for the
+server. A pause of the VM waits for these reads. The header and the map of a layer are fetched
+before the VM exists, because every request needs them.
+[`kiln-served-image`](../kiln-served-image/README.md) maintains one connection for each file.
 
 **Snapshots.** The guest is paused while Kiln records which sectors to copy. It continues during the
 copy itself. If a write would replace a sector that is not copied yet, the device holds the write,

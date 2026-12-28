@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kiln_image::{ImageAccess, ImageError, lock, once_free};
-use kiln_overlay::{Layers, OverlayError};
+use kiln_overlay::{HEADER_SIZE, Layers, OverlayError};
+use kiln_served_image::{ServedImage, ServerSettings};
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use crate::disk_error::DiskError;
@@ -24,19 +25,42 @@ pub enum LayerFile {
         /// file.
         file: Arc<File>,
     },
+    /// A disk server writes the file on demand.
+    Served(ServerSettings),
+}
+
+/// A frozen layer that is open.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenLayer {
+    /// The file. It is locked while it is open.
+    pub(crate) file: Arc<File>,
+    /// The disk server that writes the file, if it does so on demand. The header and the map are
+    /// complete.
+    pub(crate) server: Option<Arc<ServedImage>>,
 }
 
 impl LayerFile {
-    /// Returns the path.
-    fn path(&self) -> &Path {
+    /// Returns the path, for error messages. An image of a disk server is shown as a file below the
+    /// socket.
+    fn path(&self) -> PathBuf {
         match self {
-            Self::At(path) | Self::Open { path, .. } => path,
+            Self::At(path) | Self::Open { path, .. } => path.clone(),
+            Self::Served(settings) => settings.socket.join(&settings.image),
         }
     }
 
-    /// Opens, checks and locks the file.
-    fn open(&self) -> Result<Arc<File>, DiskError> {
+    /// Opens, checks and locks the layer.
+    fn open(&self) -> Result<OpenLayer, DiskError> {
         match self {
+            Self::Served(settings) => connect(settings),
+            Self::At(_) | Self::Open { .. } => self.open_complete().map(OpenLayer::from),
+        }
+    }
+
+    /// Opens, checks and locks a file that contains the whole layer.
+    fn open_complete(&self) -> Result<Arc<File>, DiskError> {
+        match self {
+            Self::Served(_) => Err(DiskError::IncompleteLayer),
             Self::At(path) => open_layer(path),
             Self::Open { file, .. } => {
                 check_access(file)?;
@@ -59,15 +83,49 @@ impl From<PathBuf> for LayerFile {
     }
 }
 
-/// Opens frozen layers.
-pub(crate) fn open_layers(layers: &[LayerFile]) -> Result<Vec<Arc<File>>, DiskError> {
-    let files = layers.iter().map(|layer| {
-        layer.open().map_err(|source| DiskError::Layer {
-            path: layer.path().to_owned(),
+impl From<Arc<File>> for OpenLayer {
+    fn from(file: Arc<File>) -> Self {
+        Self { file, server: None }
+    }
+}
+
+/// Opens frozen layers. The header and the map of each are complete.
+pub(crate) fn open_layers(layers: &[LayerFile]) -> Result<Vec<OpenLayer>, DiskError> {
+    open_each(layers, LayerFile::open)
+}
+
+/// Opens frozen layers whose content this process copies. A layer from a disk server is refused,
+/// because a copy cannot wait for missing pieces.
+pub(crate) fn open_complete_layers(layers: &[LayerFile]) -> Result<Vec<Arc<File>>, DiskError> {
+    open_each(layers, LayerFile::open_complete)
+}
+
+/// Opens layers with a function, whose errors then name the layer.
+fn open_each<T>(
+    layers: &[LayerFile],
+    open: impl Fn(&LayerFile) -> Result<T, DiskError>,
+) -> Result<Vec<T>, DiskError> {
+    let opened = layers.iter().map(|layer| {
+        open(layer).map_err(|source| DiskError::Layer {
+            path: layer.path(),
             source: Box::new(source),
         })
     });
-    files.collect()
+    opened.collect()
+}
+
+/// Connects to the disk server of a layer, and waits for the header and the map. The disk needs
+/// both before it can locate any data.
+fn connect(settings: &ServerSettings) -> Result<OpenLayer, DiskError> {
+    let (server, image) = ServedImage::connect(settings.clone())?;
+    // The duplicate shares the lock of the image.
+    let file = image.file().try_clone().map_err(ImageError::Open)?;
+    server.fetch_before_start(&(0..HEADER_SIZE))?;
+    server.fetch_before_start(&(0..Layers::metadata_size(&file)?))?;
+    Ok(OpenLayer {
+        file: Arc::new(file),
+        server: Some(Arc::new(server)),
+    })
 }
 
 /// Checks and locks a layer that another process has opened. This function does not wait for the
