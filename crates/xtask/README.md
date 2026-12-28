@@ -164,12 +164,18 @@ without an earlier release has none of these tests.
 `docs/FEATURES.md` and the raw data in `docs/benchmarks/`:
 
 - the feature tables and the benchmark chart of the main README;
-- the comparison of the hosts in `docs/BENCHMARKS.md`;
+- the comparison of the hosts and the results by release in `docs/BENCHMARKS.md`;
 - the page with all results of each AWS host, for example `docs/benchmarks/aws-intel.md`.
 
 A result appears in bold only if its 95% confidence interval does not overlap the intervals of the
 other VMMs. A test fails if a file is out of date. To publish new results, copy `results.json` to
 `docs/benchmarks/`, and name the file in `src/readme/published_results.rs`.
+
+The table with the results by release needs only the files, one for each host and release. The name
+of a file is its date and the page of its host, such as `2026-12-27-aws-intel.json`, and the version
+comes from its content. Keep the files of earlier releases. A build between two releases reports the
+version of the last one, so remove its file, or set `DEVELOPMENT_VERSION` while it is the current
+one.
 
 **Performance regressions.** `cargo xtask bench` compares the new results with the published ones of
 the same processor, and fails if Kiln has become slower. A metric is a regression if both conditions

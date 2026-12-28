@@ -46,6 +46,24 @@ pub(crate) enum ResultsError {
         /// The VMM.
         vmm: Vmm,
     },
+    /// A series of a release is of a version that is not a release.
+    #[error("{path} has results of Kiln {version}, which is not the number of a release")]
+    NoRelease {
+        /// The file.
+        path: String,
+        /// The version.
+        version: String,
+    },
+    /// Two series of a host are of the same release.
+    #[error("{first} and {second} both have results of Kiln {version}: keep one of them")]
+    RepeatedRelease {
+        /// The version.
+        version: String,
+        /// The first file.
+        first: String,
+        /// The second file.
+        second: String,
+    },
     /// No section of the result page contains a metric.
     #[error("{path} has the metric {metric:?}, which belongs to no section of the result page")]
     UnknownMetric {

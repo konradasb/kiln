@@ -2,13 +2,15 @@
 //!
 //! `docs/benchmarks/` keeps the samples of every series, so several files have a median for the
 //! same metric. The constants below name the current file of each host. New results change them
-//! together with the numbers in the text of the README and of `docs/BENCHMARKS.md`.
+//! together with the numbers in the text of the README and of `docs/BENCHMARKS.md`. The files of
+//! earlier releases stay, for the table that compares the releases.
 
 #[cfg(test)]
 pub(crate) mod fixture;
 mod series;
 
 use std::ops::Index;
+use std::path::Path;
 
 pub(crate) use series::{Better, Estimate, ResultsError};
 
@@ -25,6 +27,20 @@ pub(crate) struct Host {
     pub(crate) series: &'static str,
     /// The page with all results, relative to the workspace root.
     pub(crate) page: &'static str,
+}
+
+impl Host {
+    /// Returns whether a file in `docs/benchmarks` is a series of this host. Its name is a date and
+    /// the name of the page, such as `2026-12-27-aws-intel.json`.
+    pub(crate) fn has_series(&self, file_name: &str) -> bool {
+        let page = Path::new(self.page).file_stem();
+        let page = page.and_then(|name| name.to_str());
+        let date = page.and_then(|page| file_name.strip_suffix(".json")?.strip_suffix(page));
+        date.is_some_and(|date| {
+            let is_part = |letter: char| letter.is_ascii_digit() || letter == '-';
+            date.ends_with('-') && date.chars().all(is_part)
+        })
+    }
 }
 
 /// The version of the measured builds of Kiln, unless it was a release. A build between two
@@ -153,7 +169,7 @@ impl<T> Index<Vmm> for PerVmm<T> {
 #[derive(Debug)]
 pub(crate) struct HostResults {
     /// The file.
-    path: String,
+    pub(crate) path: String,
     /// The processor, as reported by the kernel.
     pub(crate) processor: String,
     /// The number of CPUs.
@@ -311,6 +327,24 @@ mod tests {
         assert_eq!(best("higher", &[4.0, 8.0, 6.0]), Some(Vmm::Firecracker));
         assert_eq!(best("higher", &[4.0, 7.5, 8.0]), None);
         assert_eq!(best("lower", &[4.0]), Some(Vmm::Kiln));
+    }
+
+    #[test]
+    fn series_of_a_host_have_a_date_and_the_name_of_its_page() {
+        let names = [
+            ("2027-02-01-aws-intel.json", true),
+            ("2027-02-01-aws-amd.json", false),
+            ("2027-02-01-boot-aws-intel.json", false),
+            ("aws-intel.json", false),
+            ("aws-intel.md", false),
+        ];
+        for (name, expected) in names {
+            assert_eq!(HOSTS[0].has_series(name), expected, "{name}");
+        }
+        for host in &HOSTS {
+            let (_, name) = host.series.rsplit_once('/').unwrap();
+            assert!(host.has_series(name), "{name}");
+        }
     }
 
     #[test]
