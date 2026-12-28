@@ -90,7 +90,7 @@ impl Demand {
         let header: Header = readable.read(memory)?;
         let mut writable = chain.writable();
         let writable = writable.take(size_without_status(&chain)?)?;
-        let range = |size| data_range(header.sector, size, disk);
+        let range = |size| data_range(header.sector, size, disk.sector_count());
         let action = match header.kind {
             Header::READ => range(writable.size())
                 .map(Action::Read)
@@ -149,12 +149,12 @@ impl Demand {
     }
 }
 
-/// Returns a range of the disk, if it consists of existing whole sectors.
-fn data_range(sector: u64, size: ByteSize, disk: &Disk) -> Option<DataRange> {
+/// Returns a range of a disk with this number of sectors, if it consists of existing whole sectors.
+fn data_range(sector: u64, size: ByteSize, sector_count: u64) -> Option<DataRange> {
     let count = size.as_u64() / SECTOR_SIZE;
     let end = sector.checked_add(count)?;
     let is_whole = size.as_u64().is_multiple_of(SECTOR_SIZE);
-    (is_whole && end <= disk.sector_count()).then_some(DataRange {
+    (is_whole && end <= sector_count).then_some(DataRange {
         position: sector.checked_mul(SECTOR_SIZE)?,
         size,
     })
@@ -175,7 +175,11 @@ fn segment_range(
         return Ok(Err(Status::Invalid));
     }
     let size = u64::from(segment.sector_count).saturating_mul(SECTOR_SIZE);
-    let range = data_range(segment.sector, ByteSize::from_bytes(size), disk);
+    let range = data_range(
+        segment.sector,
+        ByteSize::from_bytes(size),
+        disk.sector_count(),
+    );
     Ok(range
         .map(|range| (range, segment.flags))
         .ok_or(Status::Invalid))
@@ -213,3 +217,6 @@ fn write_id(memory: &GuestMemory, mut buffers: Buffers<'_>, id: &str) -> Result<
     }
     Ok(count)
 }
+
+#[cfg(kani)]
+mod proofs;

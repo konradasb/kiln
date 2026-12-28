@@ -17,6 +17,8 @@ use crate::disk_ring::DiskFile;
 use crate::ring::{Clearing, Operation, Submission};
 
 mod demand;
+#[cfg(kani)]
+mod proofs;
 
 pub(crate) use demand::{Demand, MAX_CLEARED_SECTORS};
 
