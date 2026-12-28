@@ -2,9 +2,9 @@
 
 A VM can start before the image of its disk is on the host. A **disk server** then fetches the
 image, for example from object storage, one piece at a time and as the guest reads it. This document
-is for authors of disk servers. The Go SDK includes [a library](../sdk/go/diskserver) that
-implements everything except fetching the content. [Disks](disks.md#disk-servers) describes the
-settings of the VM. [Decision 0158](decisions/0158-disk-server-protocol.md) records the rationale.
+is for authors of disk servers. Libraries for [Go](../sdk/go/diskserver) and
+[Rust](../crates/kiln-content-server/README.md) implement everything except fetching the content.
+[Disks](disks.md#disk-servers) describes the settings of the VM. [Decision 0158](decisions/0158-disk-server-protocol.md) records the rationale.
 
 The server shares one file with Kiln, the **cache file**. It has the size of the disk, and is
 initially empty. The server writes each piece to its place in the file, and tells Kiln that the

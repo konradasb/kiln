@@ -256,7 +256,7 @@ lists the tests behind each of Kiln's features.
 | Lazy restore from a file, with pages shared between VMs | ✓ | ✓ | ✓ |
 | Working set recorded, and prefetched on restore | ✓ | — | — |
 | Lazy restore from an external server | ✓ | userfaultfd handshake, unversioned | — |
-| Library for memory servers | ✓ (in Go) | example handlers | — |
+| Library for memory servers | ✓ (in Go and Rust) | example handlers | — |
 | Status of whether a restored guest's memory is fully loaded, and an event when it is | ✓ | — | in an error message |
 | New vsock CID for a restored guest | ✓ | — | — |
 | Restore onto different disks and vsock sockets | ✓ | ✓ | — |

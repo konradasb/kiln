@@ -760,6 +760,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-content-server"
+version = "1.0.1"
+dependencies = [
+ "kiln-disk-protocol",
+ "kiln-event-loop",
+ "kiln-memory",
+ "kiln-memory-protocol",
+ "kiln-message-socket",
+ "kiln-paging",
+ "kiln-served-image",
+ "kiln-units",
+ "kiln-unix-socket",
+ "log",
+ "proptest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "vmm-sys-util",
+]
+
+[[package]]
 name = "kiln-core-file"
 version = "1.0.1"
 dependencies = [

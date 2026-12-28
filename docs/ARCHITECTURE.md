@@ -261,6 +261,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-paging` | Fills guest memory on demand, from a file or a memory server |
 | `kiln-memory-protocol` | The protocol between a VM and a memory server |
 | `kiln-disk-protocol` | The protocol between a VM and a disk server |
+| `kiln-content-server` | Library for authors of memory servers and disk servers. Kiln itself does not use it |
 | `kiln-served-image` | Disk images that a disk server fetches on demand |
 | `kiln-message-socket` | Connections for JSON messages and open files to programs on the same host, such as a memory server |
 | `kiln-snapshot` | The snapshot format, reading of older formats, and the location of each page in a snapshot chain |

@@ -117,7 +117,8 @@ not change. You can delete the files. If one of them is truncated, the VM ends.
 A [memory server](memory-server-protocol.md) is a program that supplies the memory on demand, for
 example from object storage. `--memory-server SOCKET` names its Unix socket. The directory of the
 snapshot then needs only the file `state` and those of the disks. If the server does not respond for
-60 seconds, or `--memory-timeout`, the VM ends. The [Go SDK](../sdk/go) has a server library.
+60 seconds, or `--memory-timeout`, the VM ends. There are server libraries for
+[Go](../sdk/go/memoryserver) and [Rust](../crates/kiln-content-server/README.md).
 
 ### Changed resources
 
@@ -348,6 +349,7 @@ code if the source is gone.
 | [`kiln-snapshot`](../crates/kiln-snapshot/README.md) | the files of a snapshot and their versions |
 | [`kiln-paging`](../crates/kiln-paging/README.md) | lazy restores and working sets |
 | [`kiln-memory-protocol`](../crates/kiln-memory-protocol/README.md) | the messages between a VM and a memory server |
+| [`kiln-content-server`](../crates/kiln-content-server/README.md) | a library for memory servers |
 
 Decision records:
 

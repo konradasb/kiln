@@ -2,9 +2,9 @@
 
 Protocol between a VM and a disk server, for disk images on demand.
 
-**Used by** [`kiln-served-image`](../kiln-served-image/README.md), which implements Kiln's side ·
-**Any operating system** · **No
-`unsafe`**
+**Used by** [`kiln-served-image`](../kiln-served-image/README.md), which implements Kiln's side,
+and [`kiln-content-server`](../kiln-content-server/README.md), a library for servers ·
+**Any operating system** · **No `unsafe`**
 
 ## The problem
 
@@ -74,3 +74,4 @@ diverge.
 ## Design decisions
 
 - [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocol, and rejected alternatives
+- [0220](../../docs/decisions/0220-rust-library-for-memory-and-disk-servers.md): the Rust library

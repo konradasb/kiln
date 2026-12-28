@@ -2,7 +2,7 @@
 
 Protocol between a VM and a memory server, for guest memory on demand.
 
-**Used by** `kiln-api`, `kiln-paging` · **Any operating system** · **No `unsafe`**
+**Used by** `kiln-api`, `kiln-paging`, `kiln-content-server` · **Any operating system** · **No `unsafe`**
 
 ## The problem
 
@@ -88,8 +88,8 @@ Kiln waits for the server, and can therefore detect all of these cases:
 | `server.rs` | a simple server for tests, with the feature `server` |
 | `examples/serve_memory_file.rs` | a program that serves the memory file of a snapshot |
 
-Kiln's side of the connection is in `kiln-paging`. The Go SDK has a
-[library for memory servers](../../sdk/go/memoryserver).
+Kiln's side of the connection is in `kiln-paging`. Authors of memory
+servers can use a library for [Rust](../kiln-content-server) or [Go](../../sdk/go/memoryserver).
 
 ## Tests
 
@@ -107,3 +107,4 @@ cargo test -p kiln-memory-protocol
 - [0053](../../docs/decisions/0053-the-memory-server-protocol.md): the protocol, its measurements,
   and rejected alternatives
 - [0079](../../docs/decisions/0079-the-go-library-for-memory-servers.md): the Go library
+- [0220](../../docs/decisions/0220-rust-library-for-memory-and-disk-servers.md): the Rust library

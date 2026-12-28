@@ -3,8 +3,9 @@
 A VM can be restored before its memory is on the host. A **memory server** then locates the memory,
 for example in object storage, and Kiln requests each part from it when the guest accesses it. This
 document is for authors of memory servers.
-[Decision 0053](decisions/0053-the-memory-server-protocol.md) records the rationale. The Go SDK
-includes [a library](../sdk/go/memoryserver) that implements everything except locating the memory.
+[Decision 0053](decisions/0053-the-memory-server-protocol.md) records the rationale. Libraries for
+[Go](../sdk/go/memoryserver) and [Rust](../crates/kiln-content-server/README.md) implement
+everything except locating the memory.
 
 The server never gets access to guest memory. It specifies which file holds the data, and Kiln reads
 the data from that file.

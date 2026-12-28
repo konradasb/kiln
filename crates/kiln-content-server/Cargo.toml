@@ -1,0 +1,32 @@
+[package]
+name = "kiln-content-server"
+description = "Library for memory servers and disk servers, which supply the content of a VM on demand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-disk-protocol.workspace = true
+kiln-memory-protocol.workspace = true
+kiln-message-socket.workspace = true
+kiln-unix-socket.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net"] }
+serde.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-event-loop = { workspace = true, features = ["stepped"] }
+kiln-memory.workspace = true
+kiln-paging.workspace = true
+kiln-served-image = { workspace = true, features = ["stepped"] }
+kiln-units.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+vmm-sys-util.workspace = true
+
+[lints]
+workspace = true

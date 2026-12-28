@@ -158,9 +158,10 @@ in 116 ms ([decision 0158](decisions/0158-disk-server-protocol.md) has the condi
 - **A restored or forked VM has its own connection.** The server must offer the same image.
 - **A disk with a server cannot be added to a running VM.**
 
-The Go package [diskserver](../sdk/go/diskserver) implements a server. You supply only the function
-that fetches a piece. [The disk server protocol](disk-server-protocol.md) describes the messages,
-for servers in other languages.
+The Go package [diskserver](../sdk/go/diskserver) and the Rust crate
+[kiln-content-server](../crates/kiln-content-server/README.md) implement a server. You supply only
+the function that fetches a piece. [The disk server protocol](disk-server-protocol.md) describes the
+messages, for servers in other languages.
 
 ## Resize
 
@@ -282,6 +283,7 @@ cause `host`. Invalid requests of the guest have the cause `guest`, and no line 
 | [`kiln-image-formats`](../crates/kiln-image-formats/README.md) | images in formats other than raw |
 | [`kiln-served-image`](../crates/kiln-served-image/README.md) | images of a disk server |
 | [`kiln-disk-protocol`](../crates/kiln-disk-protocol/README.md) | the messages between a VM and a disk server |
+| [`kiln-content-server`](../crates/kiln-content-server/README.md) | a library for disk servers |
 | [`kiln-rate-limit`](../crates/kiln-rate-limit/README.md) | rate limits |
 
 Decision records:
