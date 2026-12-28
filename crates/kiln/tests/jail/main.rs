@@ -512,7 +512,10 @@ fn existing_files_in_the_root_directory_remain() {
         fs::create_dir(root.0.join(directory)).unwrap();
     }
     chown(root.0.join("run"), Some(USER), Some(GROUP)).unwrap();
-    fs::write(root.0.join("dev/kvm"), "not KVM").unwrap();
+    let not_kvm = root.0.join("dev/kvm");
+    fs::write(&not_kvm, "not KVM").unwrap();
+    // With write access, Kiln could open the file, and would report another error.
+    fs::set_permissions(not_kvm, fs::Permissions::from_mode(0o644)).unwrap();
     let jailed = Jailed::start(&root, &mut root.jail());
     assert_eq!(
         fs::read_to_string(root.0.join("dev/kvm")).unwrap(),
