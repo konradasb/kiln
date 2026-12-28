@@ -376,6 +376,7 @@ lists the tests behind each of Kiln's features.
 | Feature | Kiln | Firecracker | Cloud Hypervisor |
 |---|:---:|:---:|:---:|
 | Pause and resume a VM | ✓ | ✓ | ✓ |
+| [Deadline](docs/deadlines.md) at which a VM pauses or stops unless a client extends it | ✓ | — | — |
 | Start a stopped VM again in the same process | ✓ | — | ✓ |
 | Guest reboot without ending the VM | ✓ | — | ✓ |
 | Console to a file | ✓ | ✓ | ✓ |

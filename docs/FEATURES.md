@@ -148,6 +148,7 @@ The Kiln column has one of these values:
 | Feature | Firecracker | Cloud Hypervisor | Kiln | Test coverage | Verified on |
 |---|---|---|---|---|---|
 | Pause and resume a VM | yes | yes | works | A paused guest prints nothing, then continues; also through the API | Intel |
+| [Deadline](deadlines.md) at which a VM pauses or stops unless a client extends it | no | no | works | A VM is paused and stopped in every state without a client, and cannot start again before an extension; a stopped process of a VM is killed by the kernel; a snapshot, a fork and a migration ([0227](decisions/0227-vm-deadlines.md)) | Intel |
 | Start a stopped VM again in the same process | no | yes | works | Linux after a restart, a power-off, and a kill at any time; also through the API | Intel |
 | Guest reboot without ending the VM | no | yes | works | Linux with two vCPUs reboots twice and finds all devices | Intel |
 | Console to a file | yes | yes | works | `kiln run` with a spec that requests it | Intel |
