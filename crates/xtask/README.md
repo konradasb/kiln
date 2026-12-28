@@ -89,13 +89,14 @@ developer owns the directory, and the build has no privileges.
 
 **The Mac as a lab host.** The tests for aarch64 run on the development machine itself. A Mac with
 an M3 or later supports nested virtualization, so a Linux VM on it has a working `/dev/kvm`.
-[`lab/mac/`](../../lab/mac) contains a launcher for Apple's Virtualization.framework,
+[`lab/mac-vm/`](../../lab/mac-vm) contains a launcher for Apple's Virtualization.framework,
 and a Dockerfile for the disk with Debian 13. `cargo xtask test --on mac` proceeds as follows:
 
 1. Build the launcher and the disk, if their sources have changed.
 2. Cross-compile the tests, and put them in a directory that the VM shares.
 3. Start the VM with a temporary copy of the disk. Its init process runs the script of the
-   job, `lab/run-tests.sh`, copies the logs to the shared directory, and turns the VM off.
+   job, `lab/test-scripts/run-tests.sh`, copies the logs to the shared directory, and turns the VM
+   off.
 
 The VM has no network, exists only in the launcher's process, and changes no settings of the Mac. An
 exit to KVM takes about 33 µs there, so guests are slow, and the VM is not suitable for benchmarks.
@@ -104,9 +105,9 @@ xtask test --on mac -- vsock` takes less than a minute. A second run, also from 
 waits for the end of the first, because two such VMs overload a Mac.
 
 **AWS hosts.** A task builds all programs first. It then starts a spot instance from a launch
-template of [`lab/aws`](../../lab/aws/README.md), in the cheapest zone with free capacity, and
-installs the packages for the tests. Another process of `xtask`, the *guard*, terminates the host
-when the task ends:
+template of [`lab/infrastructure/aws`](../../lab/infrastructure/aws/README.md), in the cheapest zone
+with free capacity, and installs the packages for the tests. Another process of `xtask`, the
+*guard*, terminates the host when the task ends:
 
 ```text
  xtask bench --on aws-arm ──── SSH ────► AWS host
@@ -223,7 +224,7 @@ publication, another commit points to the new release:
 | `release_files.rs`, `node_package.rs` | the files of a release, and the tools of the TypeScript SDK |
 | `readme.rs`, `readme/` | the generated parts of the main README and of the benchmark documentation |
 
-The scripts in [`lab/`](../../lab) run in the environments. The benchmark harness is
+The scripts in [`lab/`](../../lab/README.md) run in the environments. The benchmark harness is
 [`kiln-bench`](../kiln-bench).
 
 ## Tests
@@ -235,6 +236,7 @@ cargo test -p xtask
 In addition to unit tests, this crate contains the tests for the repository itself:
 
 - `documentation_links.rs`: all links between documents lead to an existing file and heading.
+- `lab_paths.rs`: the files in `lab/` that the tasks and the workflows name exist.
 - `first_release.rs`: no text mentions a version of Kiln before 1.0.0.
 - `fixed_upstream_bugs.rs`: the tests that `docs/research/fixed-upstream-bugs.md` mentions exist.
 - `monitoring/`: the Grafana dashboard and the alert rules in `docs/monitoring` use only metrics and

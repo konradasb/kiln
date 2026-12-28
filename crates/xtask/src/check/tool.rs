@@ -80,7 +80,7 @@ impl Tool {
             }
             #[cfg(not(target_os = "linux"))]
             Self::GoTestInContainer => {
-                let runner = process::workspace_root().join("lab/run-in-container.sh");
+                let runner = process::workspace_root().join("lab/test-scripts/run-in-container.sh");
                 let mut command = Command::new("go");
                 command
                     .env("GOOS", "linux")

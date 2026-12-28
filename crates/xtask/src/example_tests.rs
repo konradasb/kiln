@@ -1,6 +1,7 @@
 //! Builds the integration tests of the applications in `examples`, which use a real Kiln.
 //!
-//! As with the tests of the SDKs, each becomes a single file that `lab/run-tests.sh` can run.
+//! As with the tests of the SDKs, each becomes a single file that `lab/test-scripts/run-tests.sh`
+//! can run.
 
 use std::error::Error;
 use std::path::Path;

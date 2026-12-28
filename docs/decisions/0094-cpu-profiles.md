@@ -40,6 +40,6 @@ profiles.
 **Known limits.**
 
 - The lab has one x86-64 processor model. The nightly workflow `kvm.yaml` therefore moves a guest
-  between GitHub's machines (`lab/move-guest.sh`). GitHub assigns their processors, so a run can
-  consist of machines with the same model.
+  between GitHub's machines (`lab/test-scripts/move-guest.sh`). GitHub assigns their processors, so
+  a run can consist of machines with the same model.
 - Capabilities of nested virtualization are not compared, so `vmx` and `svm` are not in any level.

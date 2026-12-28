@@ -102,7 +102,7 @@ impl Host {
              && sysctl --quiet --write net.ipv4.ip_forward=1"
         )))?;
         let packages: Vec<_> = packages.iter().map(|&name| name.to_owned()).collect();
-        self.run_script("lab/prepare-host.sh", &packages)
+        self.run_script("lab/infrastructure/prepare-host.sh", &packages)
     }
 
     /// Returns the architecture.
@@ -139,7 +139,7 @@ impl Host {
         let Some(shared) = &self.shared else {
             return Ok(());
         };
-        self.run_script("lab/check-host.sh", &shared.services)
+        self.run_script("lab/infrastructure/check-host.sh", &shared.services)
     }
 
     /// Copies files to the host.

@@ -2,7 +2,7 @@
 # Measures the time from the start of `kiln run IMAGE` to the first output of its program, and to the
 # end of the command.
 #
-#   lab/measure-image-start.sh IMAGE [RUNS]
+#   lab/test-scripts/measure-image-start.sh IMAGE [RUNS]
 #
 # IMAGE is an image in the store with the program `echo`, and RUNS defaults to 100. The variable KILN
 # selects the program `kiln`, and FLAGS contains more flags for `kiln run`. The first output is an upper

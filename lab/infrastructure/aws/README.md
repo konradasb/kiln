@@ -2,7 +2,7 @@
 
 The AWS account `kiln-e2e` provides bare-metal hosts for benchmarks on server processors, and for
 tests that need hardware which the other lab hosts lack. A host exists only during a run.
-[Decision 0159](../../docs/decisions/0159-test-environments.md) explains the choice.
+[Decision 0159](../../../docs/decisions/0159-test-environments.md) explains the choice.
 
 This directory contains the permanent resources, as an [OpenTofu](https://opentofu.org)
 configuration. It starts no host.

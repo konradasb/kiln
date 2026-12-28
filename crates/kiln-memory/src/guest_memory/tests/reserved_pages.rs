@@ -1,4 +1,5 @@
-//! Tests of memory in reserved huge pages. The host must have such pages, see `lab/run-tests.sh`.
+//! Tests of memory in reserved huge pages. The host must have such pages, see
+//! `lab/test-scripts/run-tests.sh`.
 
 use std::num::NonZeroUsize;
 

@@ -2,8 +2,8 @@
 //!
 //! The VM uses nested virtualization through Virtualization.framework. It has no network and
 //! changes no settings of the Mac. It exists only while a job runs, and writes to a temporary copy
-//! of its disk. `lab/mac/` contains its launcher and the files of its image. An exit to KVM takes
-//! about 33 µs in this VM, so it is not suitable for benchmarks.
+//! of its disk. `lab/mac-vm/` contains its launcher and the files of its image. An exit to KVM
+//! takes about 33 µs in this VM, so it is not suitable for benchmarks.
 
 use std::env;
 use std::error::Error;
@@ -17,7 +17,7 @@ use crate::guest;
 use crate::process::{self, ProcessError};
 
 /// The directory with the sources of the VM, relative to the workspace root.
-const SOURCES_DIRECTORY: &str = "lab/mac";
+const SOURCES_DIRECTORY: &str = "lab/mac-vm";
 
 /// The directory for the launcher and the image, relative to the workspace root.
 const IMAGES_DIRECTORY: &str = ".lab/mac";
@@ -28,13 +28,14 @@ const RUN_DIRECTORY: &str = ".lab/mac-run";
 /// The file in the temporary directory of the user that is locked during a run.
 const LOCK_NAME: &str = "kiln-test-vm.lock";
 
-/// The time limit for the VM. `lab/run-tests.sh` limits each test binary to a shorter time.
+/// The time limit for the VM. `lab/test-scripts/run-tests.sh` limits each test binary to a shorter
+/// time.
 const TIME_LIMIT_S: u32 = 900;
 
 /// Runs a job in the VM, and copies its results to the directory `results`.
 ///
 /// The VM and the Mac share a directory with the subdirectories `lab` for the files of the job and
-/// `results` for its results. `lab/mac/run-job-as-init.sh` describes the other files.
+/// `results` for its results. `lab/mac-vm/run-job-as-init.sh` describes the other files.
 pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
     let (Program::Script(script) | Program::PrivilegedScript(script)) = job.program else {
         return Err("the VM on the Mac runs only scripts".into());

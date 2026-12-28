@@ -59,6 +59,7 @@ hand.
 | `sdk` | the SDKs for Go, Python and TypeScript; the Rust SDK is `crates/kiln-sdk` |
 | `site` | the website, which publishes `docs`; a new guide or decision must be listed there |
 | `guest` | the kernel and the root filesystem for tests |
+| `lab` | the scripts of the tests, the VM for tests on a Mac, and the infrastructure of the maintainers |
 | `docs/releases` | the release notes; add each change that users notice to `unreleased.md` |
 | `docs/decisions` | the reasons for the design; search here before you change a design |
 | `.lab`, `target` | outputs, which Git ignores |

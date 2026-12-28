@@ -1,7 +1,8 @@
 //! Builds the integration tests of the Go, Python and TypeScript SDKs, which use a real Kiln.
 //!
 //! The tests of each SDK become a single file, like a Rust test binary, so a lab host does not
-//! require the repository. `lab/run-tests.sh` selects the interpreter by the file name suffix.
+//! require the repository. `lab/test-scripts/run-tests.sh` selects the interpreter by the file name
+//! suffix.
 
 use std::error::Error;
 use std::ffi::OsStr;

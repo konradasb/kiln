@@ -15,8 +15,8 @@ AWS host fits none of these.
 **Choice.**
 
 - **Bare-metal hosts on AWS**, in an account of their own: Intel, AMD, Graviton and, for release
-  0.6, a host with GPUs. [`lab/aws`](../../lab/aws/README.md) contains the permanent resources and
-  the cost limits.
+  0.6, a host with GPUs. [`lab/infrastructure/aws`](../../lab/infrastructure/aws/README.md) contains
+  the permanent resources and the cost limits.
 - **The lab host remains the default** for tests, fuzzing and benchmarks during development. AWS
   hosts are for the benchmarks of a release, and for tests of hardware that no other host has.
 - **OpenTofu manages only permanent resources.** `xtask` starts and terminates hosts with the `aws`

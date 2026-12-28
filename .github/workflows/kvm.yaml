@@ -136,11 +136,11 @@ jobs:
       - name: Grant access to KVM
         run: sudo chmod a+rw /dev/kvm /dev/userfaultfd
       - name: Follow the quick start
-        run: bash lab/follow-guide.sh README.md files
+        run: bash lab/test-scripts/follow-guide.sh README.md files
       - name: Follow the cookbook
         run: |
           sudo apt-get install --quiet --yes passt
-          sudo bash lab/follow-guide.sh docs/cookbook.md files
+          sudo bash lab/test-scripts/follow-guide.sh docs/cookbook.md files
 
   packages:
     needs: build
@@ -201,7 +201,7 @@ jobs:
             --directory /var/lib/kiln-lab
           # The guests run under nested virtualization, which is slower.
           sudo env KILN_TEST_SECONDS=500 \
-            KILN_TEST_PROCESSORS="0-$(($(nproc) - 1))" bash lab/run-tests.sh
+            KILN_TEST_PROCESSORS="0-$(($(nproc) - 1))" bash lab/test-scripts/run-tests.sh
       - name: Print the CPU profile
         if: steps.processor.outputs.is_tested == 'true'
         run: |
@@ -248,7 +248,7 @@ jobs:
         run: |
           set -o pipefail
           sudo chmod a+rw /dev/kvm /dev/userfaultfd
-          bash lab/move-guest.sh save files processors guest.tar.zst | tee -a "$GITHUB_STEP_SUMMARY"
+          bash lab/test-scripts/move-guest.sh save files processors guest.tar.zst | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guest
@@ -277,5 +277,5 @@ jobs:
         run: |
           set -o pipefail
           sudo chmod a+rw /dev/kvm /dev/userfaultfd
-          bash lab/move-guest.sh restore files/release files/guest/guest.tar.zst |
+          bash lab/test-scripts/move-guest.sh restore files/release files/guest/guest.tar.zst |
             tee -a "$GITHUB_STEP_SUMMARY"

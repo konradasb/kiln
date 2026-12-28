@@ -103,7 +103,7 @@ jobs:
       - name: Grant access to KVM
         run: sudo chmod a+rw /dev/kvm /dev/userfaultfd
       - name: Follow the quick start
-        run: bash lab/follow-guide.sh README.md
+        run: bash lab/test-scripts/follow-guide.sh README.md
       - name: Verify the signatures
         run: |
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \

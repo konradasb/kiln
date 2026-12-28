@@ -77,7 +77,7 @@ definition of each metric.
 ## Hosts
 
 The hosts are bare-metal instances of AWS in the region us-east-2. Each host exists only for its
-series ([`lab/aws`](../lab/aws/README.md)).
+series ([`lab/infrastructure/aws`](../lab/infrastructure/aws/README.md)).
 
 | | Intel | AMD | Graviton3 |
 |---|---|---|---|

@@ -24,7 +24,7 @@ if kill "$probe" 2>/dev/null; then
 fi
 wait "$probe"
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$0")/../.." && pwd)
 # Docker accepts only absolute paths. Cargo passes a relative one.
 directory=$(cd "$(dirname "$binary")" && pwd)
 exec docker run --rm --volume "$root:$root:ro" --volume "$directory:/tests:ro" \

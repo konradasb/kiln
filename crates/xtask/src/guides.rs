@@ -36,7 +36,7 @@ pub(crate) fn follow(environment: Environment) -> Result<(), Box<dyn Error>> {
                 to: "",
             },
         ],
-        program: Program::PrivilegedScript("lab/follow-guide.sh"),
+        program: Program::PrivilegedScript("lab/test-scripts/follow-guide.sh"),
         arguments: vec![name.to_owned(), "release".to_owned()],
         results: &[],
     });

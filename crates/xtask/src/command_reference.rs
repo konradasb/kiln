@@ -28,7 +28,7 @@ pub(crate) fn write() -> Result<(), Box<dyn Error>> {
         let variable = target.to_uppercase().replace('-', "_");
         command.env(
             format!("CARGO_TARGET_{variable}_RUNNER"),
-            root.join("lab/run-in-container.sh"),
+            root.join("lab/test-scripts/run-in-container.sh"),
         );
     }
     fs::write(root.join(PAGE), process::output(&mut command)?)?;

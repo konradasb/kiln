@@ -1,8 +1,8 @@
 //! Bare-metal hosts in AWS, which exist only for the jobs of one task.
 //!
-//! `lab/aws/` describes the account and its launch templates. A host costs money until its
-//! termination, so nothing depends on the end of this program: a [`Guard`] in another process
-//! terminates the host, and the host powers off after a time limit.
+//! `lab/infrastructure/aws/` describes the account and its launch templates. A host costs money
+//! until its termination, so nothing depends on the end of this program: a [`Guard`] in another
+//! process terminates the host, and the host powers off after a time limit.
 
 mod command;
 mod guard;
@@ -28,7 +28,7 @@ pub(crate) use guard::{guard, stop_all};
 const KEYS_DIRECTORY: &str = ".lab/aws";
 
 /// The time after which a host powers off, which also terminates it. The network of this machine
-/// may fail, and the expiry function in `lab/aws/` waits for 8 hours.
+/// may fail, and the expiry function in `lab/infrastructure/aws/` waits for 8 hours.
 const TIME_LIMIT_MINUTES: u32 = 240;
 
 /// The time limit for the boot of a host. Bare-metal hosts with x86-64 processors can need more
@@ -46,7 +46,7 @@ const QUOTA_LIMIT: Duration = Duration::from_mins(20);
 const QUOTA_INTERVAL: Duration = Duration::from_secs(30);
 
 /// The packages that the tests and the transfer of files require, beside those that
-/// `lab/prepare-host.sh` always installs.
+/// `lab/infrastructure/prepare-host.sh` always installs.
 const PACKAGES: [&str; 4] = ["nftables", "passt", "rsync", "util-linux-extra"];
 
 /// A type of host.
@@ -314,7 +314,8 @@ mod tests {
 
     #[test]
     fn the_launch_templates_exist() {
-        let hosts = fs::read_to_string(workspace_root().join("lab/aws/hosts.tf")).unwrap();
+        let hosts =
+            fs::read_to_string(workspace_root().join("lab/infrastructure/aws/hosts.tf")).unwrap();
         for model in [INTEL, AMD, ARM] {
             let name = model.template.strip_prefix("kiln-e2e-").unwrap();
             let line = hosts.lines().find(|line| {
