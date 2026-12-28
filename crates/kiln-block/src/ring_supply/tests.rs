@@ -15,6 +15,13 @@ use crate::disk_ring::DiskFile;
 /// The number of entries of the rings.
 const SIZE: u16 = 8;
 
+/// Returns a supply with a ring server. The tests run in parallel threads.
+fn supply_with_server() -> RingSupply {
+    // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
+    unsafe { kiln_fork::allow_forks_with_threads() };
+    RingSupply::with_server().unwrap()
+}
+
 /// Runs a function in a confined thread with this supply and an open file.
 fn in_confined_thread(
     supply: RingSupply,
@@ -58,7 +65,7 @@ fn a_supply_without_a_server_ends_with_the_confinement() {
 
 #[test]
 fn a_confined_thread_receives_rings_from_the_server() {
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     in_confined_thread(supply, ThreadKind::HotplugControl, |supply, file| {
         for _ in 0..3 {
             let mut rings: Vec<_> = (0..4)
@@ -71,7 +78,7 @@ fn a_confined_thread_receives_rings_from_the_server() {
 
 #[test]
 fn the_server_survives_invalid_messages() {
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     in_confined_thread(supply, ThreadKind::HotplugControl, |supply, file| {
         let server = supply.server.as_ref().unwrap();
         let file = file.as_fd();
@@ -101,7 +108,7 @@ fn the_server_survives_invalid_messages() {
 
 #[test]
 fn a_child_uses_the_server_after_an_invalid_message_of_its_parent() {
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     in_confined_thread(supply, ThreadKind::ForkingControl, |supply, file| {
         let child = supply.for_child().unwrap();
         let server = supply.server.as_ref().unwrap();
@@ -144,7 +151,7 @@ fn a_confined_thread_connects_through_the_server() {
     let (directory, server) = ServerDirectory::new("connects");
     let opened = directory.open();
     let outside = directory.0.join("socket");
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     // A connection exists before the disk server accepts it, so a silent one delays nothing.
     in_confined_thread(supply, ThreadKind::HotplugControl, move |supply, file| {
         let connect = |name: &OsStr| supply.connect(opened.as_fd(), name);
@@ -169,7 +176,7 @@ fn a_confined_thread_connects_through_the_server() {
 fn a_child_connects_through_the_server_of_its_parent() {
     let (directory, server) = ServerDirectory::new("child");
     let opened = directory.open();
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     in_confined_thread(supply, ThreadKind::ForkingControl, move |supply, _| {
         let child = supply.for_child().unwrap();
         child.connect(opened.as_fd(), "socket".as_ref()).unwrap();
@@ -183,7 +190,7 @@ fn the_server_refuses_a_path_instead_of_a_name() {
     let (directory, _server) = ServerDirectory::new("path");
     let opened = directory.open();
     let path = directory.0.join("socket");
-    let supply = RingSupply::with_server().unwrap();
+    let supply = supply_with_server();
     let (answer, sender) = UnixStream::pair().unwrap();
     let mut bytes = Message::Connection.to_bytes();
     let path = path.as_os_str().as_bytes();

@@ -68,7 +68,10 @@ flowchart LR
 4. applies Landlock rules that allow only this directory, and a system call filter;
 5. handles requests until the socket is closed, and exits.
 
-A fork is used instead of a separate program because a jail contains no programs.
+A fork is used instead of a separate program because a jail contains no programs. The child
+allocates memory and writes to the log. In a program with several threads, the start therefore fails
+until the program has called `kiln_fork::allow_forks_with_threads`
+([0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md)).
 
 ### Messages
 
@@ -228,3 +231,5 @@ cargo test -p kiln-file-server     # on Linux
 - [0058](../../docs/decisions/0058-a-forked-vm-is-a-forked-process.md): a live fork as a fork of the
   process
 - [0028](../../docs/decisions/0028-private-guest-memory.md): private guest memory
+- [0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md): forks of a program with
+  several threads

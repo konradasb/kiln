@@ -318,6 +318,8 @@ and polling,
 [0127](../../docs/decisions/0127-several-queues-for-disks.md) several queues,
 [0128](../../docs/decisions/0128-disk-io-without-io_uring.md) hosts without io_uring,
 [0214](../../docs/decisions/0214-rings-from-another-process.md) rings from another process,
+[0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md) its start in a program with
+several threads,
 [0129](../../docs/decisions/0129-default-io_uring-setup-and-page-cache-for-disks.md) options of
 io_uring, and the page cache,
 [0130](../../docs/decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md) small writes,

@@ -188,7 +188,8 @@ impl Vm {
     /// A child has a copy of the memory of this process, but only the calling thread. A lock that
     /// another thread holds during the call is therefore never released in the child:
     ///
-    /// - The allocator of the program must support forks, as those of musl and Kiln do.
+    /// - The allocator and the logger of the program must support forks, as for
+    ///   [`allow_forks_with_threads`](crate::allow_forks_with_threads).
     /// - No other thread of the program may start or end during the call, because the standard
     ///   library takes a global lock for both.
     /// - The function of each child must meet the requirements of [`ChildMain`](crate::ChildMain).

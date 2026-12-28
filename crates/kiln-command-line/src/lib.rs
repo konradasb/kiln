@@ -381,6 +381,12 @@ pub unsafe fn run() -> ExitCode {
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");
     }
+    // SAFETY: the caller guarantees that the allocator supports forks. The logger does, because it
+    // locks standard error before its state.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        kiln_vmm::allow_forks_with_threads();
+    };
     // SAFETY: the caller guarantees that this process had no other threads, and the code above
     // starts none.
     let mut trace = unsafe { CommandTrace::begin(&arguments.command) };

@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod acpi;
+mod allowed_forks;
 mod automatic_network;
 mod balloon;
 mod boot_formats;

@@ -21,6 +21,11 @@ the release page on GitHub shows this text.
 - A new Rust crate,
   [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
   is a library for memory servers and disk servers. It has the features of the Go libraries.
+- A program with several threads that uses the crates `kiln-vmm`, `kiln-block` or `kiln-file-server`
+  must call `allow_forks_with_threads` before it starts a file server or a ring server, which are
+  forks of the program. Shared directories, hotplug and live forks need these servers. Without the
+  call, their start now returns an error. Before, a server could wait forever if the allocator of
+  the program did not support forks.
 - A memory server can be restarted while VMs still load their memory. Threads of the guest that need
   missing memory wait for the next server, up to `--memory-timeout`. This requires version 2 of the
   protocol, which the server selects. Servers of version 1 work as before, and new servers also work

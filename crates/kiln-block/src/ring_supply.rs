@@ -63,7 +63,8 @@ impl RingSupply {
     ///
     /// # Errors
     ///
-    /// Fails if the host cannot create a process.
+    /// Fails if the host cannot create a process, or if the program has not [allowed
+    /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
     pub fn with_server() -> io::Result<Self> {
         Ok(Self {
             // The connections to disk servers also need it on a host that forbids `io_uring`.

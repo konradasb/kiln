@@ -205,6 +205,11 @@ process. The parent resumes. An idle child has 0.4 MiB of private memory. The fu
 because the program must use an allocator that supports forks, and must not start or end a thread in
 the meantime.
 
+The file servers and the ring server are forks too, but `Vm::new` and `Vm::restore` are safe. In a
+program with several threads, they return an error until the program has called
+`allow_forks_with_threads`, which is `unsafe` for the same reason
+([0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md)).
+
 Children need new network devices, sockets and overlays. The client creates and passes these,
 because neither the parent nor a child can open files.
 

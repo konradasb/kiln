@@ -22,7 +22,7 @@ pub use disk_layers::{MergeError, merge_layers};
 pub use events::{MachineEvent, MachineEvents};
 pub use kiln_balloon::GuestStatistics;
 pub use kiln_block::{DiskActivity, DiskError, ImageFormat, NewOverlay, OverlayLocation};
-pub use kiln_fork::forget_children;
+pub use kiln_fork::{allow_forks_with_threads, forget_children};
 pub use kiln_host_network::{HostNetwork, HostNetworkError};
 pub use kiln_hypervisor::{Statistic, StatisticValue};
 pub use kiln_memory::MemoryState;

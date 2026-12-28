@@ -41,7 +41,8 @@ impl Connection {
     /// # Errors
     ///
     /// Fails if the host has reached its limit of processes or descriptors, or if it cannot confine
-    /// the server to the directory.
+    /// the server to the directory. Also fails if the program has not [allowed
+    /// forks](kiln_fork::allow_forks_with_threads) and has several threads.
     pub fn start_server(
         directory: &OwnedFd,
         access: Access,

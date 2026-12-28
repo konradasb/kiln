@@ -19,6 +19,11 @@ use crate::{
 impl Vm {
     /// Creates a VM from a spec.
     ///
+    /// Shared directories, hotplug and live forks need server processes, which are forks of this
+    /// one. A program with several threads must therefore call
+    /// [`allow_forks_with_threads`](crate::allow_forks_with_threads) before it creates or restores
+    /// a VM with one of these features.
+    ///
     /// # Errors
     ///
     /// Fails if the spec is invalid, or if the host cannot provide the required resources.

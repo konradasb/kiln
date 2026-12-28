@@ -182,8 +182,10 @@ struct Server {
 ///
 /// # Errors
 ///
-/// Fails if the host cannot create a process.
+/// Fails if the host cannot create a process, or if the program has not [allowed
+/// forks](kiln_fork::allow_forks_with_threads) and has several threads.
 pub(crate) fn start() -> io::Result<OwnedFd> {
+    kiln_fork::check_threads()?;
     let (client, socket) = UnixStream::pair()?;
     let socket = OwnedFd::from(socket);
     let kept = [socket.as_raw_fd()];
@@ -194,8 +196,8 @@ pub(crate) fn start() -> io::Result<OwnedFd> {
             1
         }
     };
-    // SAFETY: the child uses only the descriptor in `kept`, and allocates memory, which the
-    // allocator of Kiln supports after a fork. It needs no other thread.
+    // SAFETY: the child uses only the descriptor in `kept`, and no value of another thread. It also
+    // allocates memory and writes to the log, which is possible after the check above.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(client.into())
 }
