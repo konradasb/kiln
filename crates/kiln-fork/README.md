@@ -2,7 +2,8 @@
 
 Process fork for live VM forks, with an explicit list of what the child inherits.
 
-**Used by** `kiln-vmm`, `kiln-file-server` · **Linux only** · **`unsafe`** in `process.rs`
+**Used by** `kiln-vmm`, `kiln-block`, `kiln-file-server` · **Uses** `kiln-unix-socket` ·
+**Linux only** · **`unsafe`** in `process.rs`
 
 ## The problem
 
@@ -73,6 +74,18 @@ one of their locks taken would wait forever. The functions that start a server t
 In all other cases, the start of the server fails with an error that names the function
 ([0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md)).
 
+### Servers for a family of VMs
+
+A confined VM needs a server process for some tasks, such as the
+[ring server](../kiln-block/README.md). All forks of the VM share this server, each over a
+connection of its own. Every connection and every file that the server keeps for a request counts
+towards the server's limit of open files. A guest that has taken over its VM process could use up
+all of them.
+
+`SharedOpenFiles` divides the files. A child of the first VM and all of its own descendants form a
+*branch*, which can use as many files as remain for all other VMs. One branch can thus use at most
+half of the files, and two branches a third each. The first VM can use everything that remains.
+
 ## How it fails
 
 - **The kernel cannot create the process,** for example because the control group limits the number
@@ -81,6 +94,8 @@ In all other cases, the start of the server fails with an error that names the f
   without running the function.
 - **The program has several threads and has not allowed forks.** `check_threads` returns an error,
   and nothing is forked.
+- **A branch of a family has used its share of the open files.** `SharedOpenFiles::allow` returns
+  `false`, and the server refuses the connection or the request. Other VMs continue.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -93,6 +108,7 @@ restore from a snapshot on disk, in a new process.
 |---|---|
 | `lib.rs` | exports |
 | `process.rs` | `fork` and `forget_children` |
+| `open_files.rs` | `SharedOpenFiles`: the division of a server's open files among the VMs of a family |
 | `threads.rs` | `check_threads` and `allow_forks_with_threads` |
 
 `crates/kiln-vmm/src/machine/forking.rs` forks a VM with this crate, and
@@ -109,6 +125,7 @@ cargo test -p kiln-fork    # on Linux
 - A panic in the child does not reach the parent.
 - `check_threads` fails in a process with two threads until the program has allowed forks, and
   succeeds in a child, which has one thread.
+- A branch can use half of the open files of a server, and a second one half of the rest.
 - 200 children write to standard error while two other threads hold its lock most of the time.
 
 ## Design decisions

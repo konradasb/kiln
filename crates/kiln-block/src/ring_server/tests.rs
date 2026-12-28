@@ -15,7 +15,7 @@ fn server() -> (Server, UnixStream) {
 fn server_with_limit(limit: usize) -> (Server, UnixStream) {
     let (client, socket) = UnixStream::pair().unwrap();
     let root = root_directory().unwrap();
-    let server = Server::new(socket.into(), OpenFiles::new(limit), root);
+    let server = Server::new(socket.into(), SharedOpenFiles::new(limit), root);
     (server, client)
 }
 

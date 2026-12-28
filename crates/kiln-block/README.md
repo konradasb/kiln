@@ -307,7 +307,6 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `block_order.rs` | The order of writes from several queues to the same block |
 | `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
 | `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
-| `ring_server/open_files.rs` | The division of the server's open files among the VMs |
 | `ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |

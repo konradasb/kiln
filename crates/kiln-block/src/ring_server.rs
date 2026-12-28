@@ -25,9 +25,8 @@
 //!   the call of another one.
 //! - Each connection has at most one pending request, and an invalid message ends only its own
 //!   connection.
-//! - A VM and its descendants cannot [use up the open files](open_files) of the server.
+//! - A VM and its descendants cannot [use up the open files](SharedOpenFiles) of the server.
 
-mod open_files;
 pub(crate) mod socket_connection;
 
 use std::io::{self, ErrorKind};
@@ -35,6 +34,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
+use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
@@ -46,7 +46,6 @@ use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
-use open_files::{Branch, OpenFiles, Purpose};
 use socket_connection::SocketName;
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
@@ -164,11 +163,14 @@ impl Client {
         }
     }
 
-    /// Returns the number of files that the server has open for this client.
-    fn open_files(&self) -> usize {
+    /// Returns the files that the server has open for this client.
+    fn usage(&self) -> Usage {
         let request = self.request.as_ref();
-        // The socket for messages, and the one for the answer.
-        request.map_or(1, |request| request.files.len().saturating_add(2))
+        Usage {
+            branch: self.branch,
+            // The socket for messages, and the one for the answer.
+            files: request.map_or(1, |request| request.files.len().saturating_add(2)),
+        }
     }
 
     /// Receives a message with its files.
@@ -201,9 +203,7 @@ struct Server {
     /// The connections to the VMs.
     clients: Vec<Client>,
     /// The open files that the VMs share.
-    open_files: OpenFiles,
-    /// The number of the next branch.
-    next_branch: u64,
+    open_files: SharedOpenFiles,
     /// The listener for the system calls, once it has been received.
     listener: Option<TrapListener>,
     /// The working directory of this process.
@@ -242,7 +242,7 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     // Other programs may wait until all copies of the VM's input and output are closed.
     dup2_stdin(&socket)?;
     dup2_stdout(&socket)?;
-    let open_files = OpenFiles::raise_limit()?;
+    let open_files = SharedOpenFiles::raise_limit()?;
     let root = root_directory()?;
     fchdir(&root)?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
@@ -261,11 +261,10 @@ fn root_directory() -> io::Result<OwnedFd> {
 
 impl Server {
     /// Creates a server for the first VM with the connection `socket`.
-    fn new(socket: OwnedFd, open_files: OpenFiles, root: OwnedFd) -> Self {
+    fn new(socket: OwnedFd, open_files: SharedOpenFiles, root: OwnedFd) -> Self {
         Self {
             clients: vec![Client::new(socket, None)],
             open_files,
-            next_branch: 0,
             listener: None,
             root,
         }
@@ -391,15 +390,11 @@ impl Server {
         let Some(parent) = self.clients.get(index).map(|client| client.branch) else {
             return;
         };
-        if !self
-            .open_files
-            .allow(&self.clients, parent, 1, Purpose::Connection)
-        {
+        if !self.allows(parent, 1, Purpose::Connection) {
             log::debug!("the ring server refuses a connection, because too many files are open");
             return;
         }
-        let branch = parent.unwrap_or(Branch(self.next_branch));
-        self.next_branch = self.next_branch.wrapping_add(1);
+        let branch = self.open_files.branch_of_child(parent);
         self.clients.push(Client::new(socket, Some(branch)));
     }
 
@@ -414,16 +409,19 @@ impl Server {
         let branch = client.branch;
         // The socket for the answer is a file too.
         let count = request.files.len().saturating_add(1);
-        if !self
-            .open_files
-            .allow(&self.clients, branch, count, Purpose::Request)
-        {
+        if !self.allows(branch, count, Purpose::Request) {
             log::debug!("the ring server refuses a request, because too many files are open");
             return;
         }
         if let Some(client) = self.clients.get_mut(index) {
             client.request = Some(request);
         }
+    }
+
+    /// Returns whether a VM of this branch can have `additional` files.
+    fn allows(&self, branch: Option<Branch>, additional: usize, purpose: Purpose) -> bool {
+        let usages = self.clients.iter().map(Client::usage);
+        self.open_files.allow(usages, branch, additional, purpose)
     }
 }
 

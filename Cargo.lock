@@ -967,6 +967,7 @@ dependencies = [
 name = "kiln-fork"
 version = "1.0.1"
 dependencies = [
+ "kiln-unix-socket",
  "libc",
  "log",
  "rustix",
