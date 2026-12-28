@@ -26,8 +26,11 @@ this step, and refused a few calls with `EINVAL`: 299 of 851,000 with 8 stress t
 Intel Pentium J5040. With this step, all 854,000 calls succeeded.
 
 - **No filter of a VM process allows `io_uring_setup` or `io_uring_register`.**
-- **One server serves a family of forks.** Children inherit the filter and the socket. The server
-  ends when all of them have closed the socket.
+- **One server serves a family of forks.** Children inherit the filter. Before a fork, the parent
+  connects the child to the server with a new socket. The server ends when all VMs have closed their
+  connections.
+- **A random token connects a call with its request.** It is in the message, and is the first
+  argument of the call.
 - **Only VMs that are forkable or have hotplug have a server.** The rings of the first disks still
   come from the VM process itself, before the confinement.
 - **If the process already has a filter with a listener,** for example that of a container, Linux

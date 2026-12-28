@@ -70,20 +70,19 @@ fn the_server_survives_invalid_messages() {
     in_confined_thread(supply, ThreadKind::HotplugControl, |supply, file| {
         let server = supply.server.as_ref().unwrap();
         let file = file.as_fd();
-        let ring = Message::Ring { thread: 1, size: 1 };
-        // No file, a second listener, a file that is no socket, and too many bytes.
+        let ring = Message::Ring { token: 1, size: 1 };
+        // No file, a second listener, and a file that is no socket.
         send(server, ring, &[]).unwrap();
         send(server, Message::Listener, &[file]).unwrap();
         for _ in 0..100 {
             send(server, ring, &[file]).unwrap();
         }
-        send_with_files(server, &[7; 100], &[file]).unwrap();
         // A call without a message.
         // SAFETY: the kernel does not execute the call.
         let result = unsafe {
             libc::syscall(
                 libc::SYS_io_uring_setup,
-                8,
+                8_u64,
                 std::ptr::null::<RingDescription>(),
             )
         };
@@ -92,5 +91,19 @@ fn the_server_survives_invalid_messages() {
         // More entries than the kernel permits.
         assert!(supply.create(&[file], u16::MAX).is_err());
         read(&mut supply.create(&[file], SIZE).unwrap());
+    });
+}
+
+#[test]
+fn a_child_uses_the_server_after_an_invalid_message_of_its_parent() {
+    let supply = RingSupply::with_server().unwrap();
+    in_confined_thread(supply, ThreadKind::ForkingControl, |supply, file| {
+        let child = supply.for_child().unwrap();
+        let server = supply.server.as_ref().unwrap();
+        send_with_files(server, &[7; 100], &[file.as_fd()]).unwrap();
+        for _ in 0..3 {
+            read(&mut child.create(&[file.as_fd()], SIZE).unwrap());
+        }
+        assert!(supply.create(&[file.as_fd()], SIZE).is_err());
     });
 }

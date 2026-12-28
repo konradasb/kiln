@@ -159,7 +159,9 @@ impl KernelQueues {
         let are_words_valid = words
             .into_iter()
             .chain([submission.indices, completion.entries])
-            .all(|offset| offset % 4 == 0 && end_of_array(offset, 1, 4) <= Some(size));
+            .all(|offset| {
+                offset % 4 == 0 && end_of_array(offset, 1, 4).is_some_and(|end| end <= size)
+            });
         if !are_words_valid || completion.entries % 8 != 0 {
             return Err(invalid());
         }

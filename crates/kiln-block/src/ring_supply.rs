@@ -13,8 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use io_uring::IoUring;
 use kiln_confinement::{Confinement, ConfinementError};
 use kiln_unix_socket::send_with_files;
-use libc::c_uint;
-use rustix::thread::gettid;
+use rustix::rand::{GetRandomFlags, getrandom};
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
@@ -26,7 +25,7 @@ use crate::ring_server::{self, Message};
 pub struct RingSupply {
     /// The current source.
     source: Mutex<Source>,
-    /// The socket of the ring server, if there is one. A forked VM uses the server of its parent.
+    /// The connection to the ring server, if there is one.
     server: Option<OwnedFd>,
 }
 
@@ -89,7 +88,25 @@ impl RingSupply {
         Ok(())
     }
 
-    /// Returns the socket of the server, which a forked VM must inherit.
+    /// Returns the supply for a child, which must be forked afterwards and inherit its
+    /// [socket](Self::socket). The child uses the same server through a connection of its own.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server has ended, or if this process has reached its limit of open files.
+    pub fn for_child(&self) -> io::Result<Self> {
+        let connect = |server| {
+            let (client, socket) = UnixStream::pair()?;
+            send(server, Message::Connection, &[socket.as_fd()])?;
+            Ok::<_, io::Error>(OwnedFd::from(client))
+        };
+        Ok(Self {
+            source: Mutex::new(self.source()),
+            server: self.server.as_ref().map(connect).transpose()?,
+        })
+    }
+
+    /// Returns the connection to the server, which the process of this VM must inherit.
     pub fn socket(&self) -> Option<BorrowedFd<'_>> {
         self.server.as_ref().map(AsFd::as_fd)
     }
@@ -149,21 +166,22 @@ fn request(
     size: u16,
 ) -> io::Result<(OwnedFd, RingDescription)> {
     let (mut answer, sender) = UnixStream::pair()?;
-    let message = Message::Ring {
-        thread: gettid().as_raw_nonzero().get().cast_unsigned(),
-        size,
-    };
+    // Other VMs with the same server must not be able to guess the token.
+    let mut token = [0; size_of::<u64>()];
+    getrandom(&mut token, GetRandomFlags::empty())?;
+    let token = u64::from_ne_bytes(token);
+    let message = Message::Ring { token, size };
     let files: Vec<_> = [sender.as_fd()].iter().chain(files).copied().collect();
     send(server, message, &files)?;
     // The server has the only other copy, so the end of the server ends the connection.
     drop(files);
     drop(sender);
-    // The filter passes this call to the server, which returns the ring. It ignores the arguments.
+    // The filter passes this call to the server, which returns the ring.
     // SAFETY: the kernel does not execute the call. If it did, it would refuse the null pointer.
     let ring = unsafe {
         libc::syscall(
             libc::SYS_io_uring_setup,
-            c_uint::from(size),
+            token,
             std::ptr::null::<RingDescription>(),
         )
     };

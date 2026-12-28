@@ -10,19 +10,26 @@
 //! Linux does not allow a ring to be sent over a socket. The seccomp filter of the control thread
 //! therefore passes `io_uring_setup` to this process, which can answer the call with a file.
 //!
-//! The server also serves all forks of the VM, which inherit the filter and the socket. It ends when
-//! all of them have closed the socket. A message comes from a VM whose guest may have taken it over:
-//! the only effect of any message is a ring that can access the files in it.
-
-use std::collections::VecDeque;
+//! The server also serves all forks of the VM, which inherit the filter. Each VM has a connection of
+//! its own, and the server ends when all of them are closed.
+//!
+//! The guest of a VM may have taken over its process, and must not affect the other VMs:
+//!
+//! - The only effect of a request is a ring that can access the files in it.
+//! - A system call belongs to the request with the same random token. No VM can therefore answer the
+//!   call of another one.
+//! - Each connection has at most one pending request, and an invalid message ends only its own
+//!   connection.
 use std::io::{self, ErrorKind};
+use std::mem;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, retry_on_intr};
-use rustix::net::{AddressFamily, SendFlags, SocketFlags, SocketType, send, socketpair};
+use rustix::net::{SendFlags, send};
 use rustix::process::setsid;
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities, set_name};
@@ -30,22 +37,26 @@ use zerocopy::IntoBytes;
 
 use crate::disk_ring;
 
-/// The maximum number of requests without a system call. A VM sends one request at a time for itself.
-const MAX_REQUESTS: usize = 64;
+/// The maximum number of messages that the server receives from each VM before it answers a system
+/// call. The request is much closer to the start of the queue, unless a VM sends messages without
+/// end.
+const MAX_ROUNDS: usize = 1024;
 
 /// The size of a message.
-const MESSAGE_SIZE: usize = 7;
+const MESSAGE_SIZE: usize = 11;
 
 /// A message to the server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Message {
     /// Passes the listener for the system calls. It is the only file.
     Listener,
+    /// Passes the connection of a new VM. It is the only file.
+    Connection,
     /// Announces a call of `io_uring_setup`. The first file is a socket for the description of the
     /// ring, and the others are the files of the disk.
     Ring {
-        /// The thread that will call.
-        thread: u32,
+        /// A random number, which is also the first argument of the call.
+        token: u64,
         /// The minimum number of entries.
         size: u16,
     },
@@ -54,23 +65,30 @@ pub(crate) enum Message {
 impl Message {
     /// Returns the message as bytes.
     pub(crate) fn to_bytes(self) -> [u8; MESSAGE_SIZE] {
-        let (kind, thread, size) = match self {
+        let (kind, token, size) = match self {
             Self::Listener => (0, 0, 0),
-            Self::Ring { thread, size } => (1, thread, size),
+            Self::Ring { token, size } => (1, token, size),
+            Self::Connection => (2, 0, 0),
         };
-        let ([t0, t1, t2, t3], [s0, s1]) = (thread.to_le_bytes(), size.to_le_bytes());
-        [kind, t0, t1, t2, t3, s0, s1]
+        let mut bytes = [kind; MESSAGE_SIZE];
+        let (_, fields) = bytes.split_at_mut(1);
+        let (first, second) = fields.split_at_mut(size_of::<u64>());
+        first.copy_from_slice(&token.to_le_bytes());
+        second.copy_from_slice(&size.to_le_bytes());
+        bytes
     }
 
     /// Returns the message in `bytes`, if it is valid.
-    fn from_bytes(bytes: [u8; MESSAGE_SIZE]) -> Option<Self> {
-        let [kind, t0, t1, t2, t3, s0, s1] = bytes;
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (kind, fields) = bytes.split_first()?;
+        let (token, size) = fields.split_first_chunk()?;
         match kind {
             0 => Some(Self::Listener),
             1 => Some(Self::Ring {
-                thread: u32::from_le_bytes([t0, t1, t2, t3]),
-                size: u16::from_le_bytes([s0, s1]),
+                token: u64::from_le_bytes(*token),
+                size: u16::from_le_bytes(size.try_into().ok()?),
             }),
+            2 => Some(Self::Connection),
             _ => None,
         }
     }
@@ -78,8 +96,8 @@ impl Message {
 
 /// A request for a ring.
 struct Request {
-    /// The thread that will call `io_uring_setup`.
-    thread: u32,
+    /// The first argument of the system call.
+    token: u64,
     /// The minimum number of entries.
     size: u16,
     /// The socket for the description of the ring.
@@ -88,14 +106,49 @@ struct Request {
     files: Vec<OwnedFd>,
 }
 
-/// The state of the server.
-struct Server {
+/// The connection to a VM.
+struct Client {
     /// The socket for messages.
     socket: OwnedFd,
+    /// The request whose system call has not arrived yet. A VM creates one ring at a time.
+    request: Option<Request>,
+}
+
+impl Client {
+    /// Creates a client without a request.
+    fn new(socket: OwnedFd) -> Self {
+        Self {
+            socket,
+            request: None,
+        }
+    }
+
+    /// Receives a message with its files. Returns `None` if the connection must end.
+    fn receive(&self) -> Option<(Message, Vec<OwnedFd>)> {
+        let mut bytes = [0; MESSAGE_SIZE];
+        let mut files = Vec::new();
+        // The sender writes each message at once, so a partial message is invalid.
+        match receive_with_files(&self.socket, &mut bytes, &mut files) {
+            Ok(MESSAGE_SIZE) => Some((Message::from_bytes(&bytes)?, files)),
+            Ok(0) => None,
+            Ok(_) => {
+                log::debug!("the ring server has received an incomplete message");
+                None
+            }
+            Err(error) => {
+                log::debug!("the ring server cannot receive a message: {error}");
+                None
+            }
+        }
+    }
+}
+
+/// The state of the server.
+struct Server {
+    /// The connections to the VMs.
+    clients: Vec<Client>,
     /// The listener for the system calls, once it has been received.
     listener: Option<TrapListener>,
-    /// The requests whose system call has not arrived yet.
-    requests: VecDeque<Request>,
 }
 
 /// Starts the server in a new process. Returns the socket for messages.
@@ -104,12 +157,8 @@ struct Server {
 ///
 /// Fails if the host cannot create a process.
 pub(crate) fn start() -> io::Result<OwnedFd> {
-    let (client, socket) = socketpair(
-        AddressFamily::UNIX,
-        SocketType::SEQPACKET,
-        SocketFlags::CLOEXEC,
-        None,
-    )?;
+    let (client, socket) = UnixStream::pair()?;
+    let socket = OwnedFd::from(socket);
     let kept = [socket.as_raw_fd()];
     let main = || match socket.try_clone().and_then(run) {
         Ok(()) => 0,
@@ -121,10 +170,10 @@ pub(crate) fn start() -> io::Result<OwnedFd> {
     // SAFETY: the child uses only the descriptor in `kept`, and allocates memory, which the
     // allocator of Kiln supports after a fork. It needs no other thread.
     unsafe { kiln_fork::fork(&kept, main) }?;
-    Ok(client)
+    Ok(client.into())
 }
 
-/// Confines this process, and answers requests until all VMs have closed the socket.
+/// Confines this process, and answers requests until all VMs have closed their connections.
 fn run(socket: OwnedFd) -> io::Result<()> {
     set_name(c"kiln-rings")?;
     // Signals from the terminal are for the VM.
@@ -143,22 +192,19 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     )?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
     let mut server = Server {
-        socket,
+        clients: vec![Client::new(socket)],
         listener: None,
-        requests: VecDeque::new(),
     };
-    while server.serve_once()? {}
+    while !server.clients.is_empty() {
+        server.serve_once()?;
+    }
     Ok(())
 }
 
 impl Server {
-    /// Waits for a message or a system call, and handles it. Returns false if all VMs have closed
-    /// the socket.
-    fn serve_once(&mut self) -> io::Result<bool> {
-        let (has_message, calls) = self.wait()?;
-        if has_message {
-            return self.receive_message();
-        }
+    /// Waits for messages or a system call, and handles them.
+    fn serve_once(&mut self) -> io::Result<()> {
+        let calls = self.receive_messages(None)?;
         // No thread has the filter any more, which the kernel would report without end.
         if calls.contains(PollFlags::HUP) {
             self.listener = None;
@@ -167,10 +213,10 @@ impl Server {
             && let Some(listener) = &self.listener
             && let Some(call) = listener.receive()?
         {
-            let request = self.request_of(call.thread())?;
+            let request = self.request_of(call.first_argument())?;
             // A message does not replace the listener.
             let Some(listener) = &self.listener else {
-                return Ok(true);
+                return Ok(());
             };
             let result = answer(listener, &call, request);
             // The thread may have ended in the meantime.
@@ -179,71 +225,76 @@ impl Server {
                 let _ = listener.refuse(&call, &error);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
-    /// Returns the request that belongs to a system call of `thread`.
+    /// Returns the request with this token.
     ///
     /// The request precedes the call, but the server can notice the call first: `poll` checks the
-    /// socket before the listener, and both can arrive in between. All pending messages are therefore
-    /// received here.
-    fn request_of(&mut self, thread: u32) -> io::Result<Option<Request>> {
-        while self.has_message()? && self.receive_message()? {}
-        let mut requests = self.requests.iter();
-        let position = requests.position(|request| request.thread == thread);
-        Ok(position.and_then(|position| self.requests.remove(position)))
+    /// sockets before the listener, and both can arrive in between. All pending messages are
+    /// therefore received here.
+    fn request_of(&mut self, token: u64) -> io::Result<Option<Request>> {
+        for _ in 0..MAX_ROUNDS {
+            for client in &mut self.clients {
+                let request = client.request.take_if(|request| request.token == token);
+                if request.is_some() {
+                    return Ok(request);
+                }
+            }
+            if !self.has_message()? {
+                break;
+            }
+            self.receive_messages(Some(&Timespec::default()))?;
+        }
+        Ok(None)
     }
 
-    /// Returns whether there is a message, or the end of the connection.
+    /// Returns whether any VM has sent a message or closed its connection.
     fn has_message(&self) -> io::Result<bool> {
-        let mut socket = [PollFd::new(&self.socket, PollFlags::IN)];
-        let count = retry_on_intr(|| poll(&mut socket, Some(&Timespec::default())))?;
+        let mut files: Vec<_> = self.clients.iter().map(readable).collect();
+        let count = retry_on_intr(|| poll(&mut files, Some(&Timespec::default())))?;
         Ok(count > 0)
     }
 
-    /// Waits. Returns whether there is a message, or the end of the connection, and the events of the
-    /// listener.
-    fn wait(&self) -> io::Result<(bool, PollFlags)> {
-        let socket = PollFd::new(&self.socket, PollFlags::IN);
+    /// Waits for messages and system calls. Receives one message of each VM that has sent any, and
+    /// returns the events of the listener.
+    fn receive_messages(&mut self, timeout: Option<&Timespec>) -> io::Result<PollFlags> {
         let listener = self.listener.as_ref();
         let listener = listener.map(|listener| PollFd::new(listener, PollFlags::IN));
-        let mut files: Vec<_> = [socket].into_iter().chain(listener).collect();
-        match poll(&mut files, None) {
-            Ok(_) | Err(Errno::INTR) => {}
+        let mut files: Vec<_> = self.clients.iter().map(readable).chain(listener).collect();
+        match poll(&mut files, timeout) {
+            Ok(_) => {}
+            Err(Errno::INTR) => return Ok(PollFlags::empty()),
             Err(error) => return Err(error.into()),
         }
-        let mut events = files.iter().map(PollFd::revents);
-        let has_message = events.next().is_some_and(|events| !events.is_empty());
-        Ok((has_message, events.next().unwrap_or(PollFlags::empty())))
+        let events: Vec<_> = files.iter().map(PollFd::revents).collect();
+        let (of_clients, of_listener) = events.split_at(self.clients.len());
+        // New connections are added to the empty list.
+        for (mut client, events) in mem::take(&mut self.clients).into_iter().zip(of_clients) {
+            if !events.is_empty() {
+                let Some((message, files)) = client.receive() else {
+                    continue;
+                };
+                self.handle(message, files, &mut client);
+            }
+            self.clients.push(client);
+        }
+        Ok(of_listener.first().copied().unwrap_or(PollFlags::empty()))
     }
 
-    /// Receives one message. Returns false at the end of the connection.
-    fn receive_message(&mut self) -> io::Result<bool> {
-        let mut bytes = [0; MESSAGE_SIZE];
-        let mut files = Vec::new();
-        let size = match receive_with_files(&self.socket, &mut bytes, &mut files) {
-            Ok(size) => size,
-            // The sender receives an error for its system call.
-            Err(error) if error.kind() == ErrorKind::InvalidData => return Ok(true),
-            Err(error) => return Err(error),
-        };
-        if size == 0 {
-            return Ok(false);
-        }
+    /// Handles a message of a VM.
+    fn handle(&mut self, message: Message, files: Vec<OwnedFd>, client: &mut Client) {
         let mut files = files.into_iter();
-        match (Message::from_bytes(bytes), files.next()) {
+        match (message, files.next()) {
             // A second listener would come from a thread that the guest has taken over.
-            (Some(Message::Listener), Some(file)) if self.listener.is_none() => {
+            (Message::Listener, Some(file)) if self.listener.is_none() => {
                 self.listener = Some(file.into());
             }
-            (Some(Message::Ring { thread, size }), Some(answer)) => {
-                // An earlier request of this thread has failed before its system call.
-                self.requests.retain(|request| request.thread != thread);
-                if self.requests.len() >= MAX_REQUESTS {
-                    self.requests.pop_front();
-                }
-                self.requests.push_back(Request {
-                    thread,
+            (Message::Connection, Some(socket)) => self.clients.push(Client::new(socket)),
+            // An earlier request has failed before its system call.
+            (Message::Ring { token, size }, Some(answer)) => {
+                client.request = Some(Request {
+                    token,
                     size,
                     answer,
                     files: files.collect(),
@@ -251,8 +302,12 @@ impl Server {
             }
             _ => log::debug!("the ring server ignores an invalid message"),
         }
-        Ok(true)
     }
+}
+
+/// Returns the entry of a client for `poll`.
+fn readable(client: &Client) -> PollFd<'_> {
+    PollFd::new(&client.socket, PollFlags::IN)
 }
 
 /// Answers a system call with the ring that its thread has requested.
@@ -267,38 +322,4 @@ fn answer(listener: &TrapListener, call: &TrappedCall, request: Option<Request>)
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs::File;
-
-    use kiln_unix_socket::send_with_files;
-
-    use super::*;
-
-    #[test]
-    fn a_call_finds_its_request_among_unread_messages() {
-        let (client, socket) = socketpair(
-            AddressFamily::UNIX,
-            SocketType::SEQPACKET,
-            SocketFlags::CLOEXEC,
-            None,
-        )
-        .unwrap();
-        let mut server = Server {
-            socket,
-            listener: None,
-            requests: VecDeque::new(),
-        };
-        assert!(server.request_of(1).unwrap().is_none());
-        let file = File::open("/dev/null").unwrap();
-        for (thread, size) in [(1, 8), (2, 16), (1, 32)] {
-            let message = Message::Ring { thread, size }.to_bytes();
-            send_with_files(&client, &message, &[file.as_fd()]).unwrap();
-        }
-        // The latest request of the thread counts.
-        assert_eq!(server.request_of(1).unwrap().unwrap().size, 32);
-        assert!(server.request_of(1).unwrap().is_none());
-        assert_eq!(server.request_of(2).unwrap().unwrap().size, 16);
-        drop(client);
-        assert!(server.request_of(2).unwrap().is_none());
-    }
-}
+mod tests;

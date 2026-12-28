@@ -23,15 +23,15 @@ pub struct TrapListener(OwnedFd);
 pub struct TrappedCall {
     /// The ID of the call.
     id: u64,
-    /// The ID of the thread.
-    thread: u32,
+    /// The first argument.
+    first_argument: u64,
 }
 
 impl TrappedCall {
-    /// Returns the ID of the calling thread, in the PID namespace of this process.
+    /// Returns the first argument of the call.
     #[must_use]
-    pub fn thread(&self) -> u32 {
-        self.thread
+    pub fn first_argument(&self) -> u64 {
+        self.first_argument
     }
 }
 
@@ -76,7 +76,7 @@ impl TrapListener {
         match self.request(libc::SECCOMP_IOCTL_NOTIF_RECV, &raw mut call) {
             Ok(_) => Ok(Some(TrappedCall {
                 id: call.id,
-                thread: call.pid,
+                first_argument: call.data.args[0],
             })),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),

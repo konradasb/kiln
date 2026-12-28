@@ -350,6 +350,7 @@ impl RestingMachine {
             }
             Ok(shared)
         });
+        let rings = self.parts.io_devices.rings.for_child();
         // The child inherits the mappings of the images with the guest memory.
         let images = self.parts.io_devices.pmem.iter().zip(&self.parts.spec.pmem);
         let images = images.map(|(device, spec)| {
@@ -362,8 +363,7 @@ impl RestingMachine {
             panic_dump: None,
             devices: DeviceFiles {
                 disks: disks.collect::<Result<_, MachineError>>()?,
-                // The child uses the same server, whose socket it inherits.
-                rings: Arc::clone(&self.parts.io_devices.rings),
+                rings: Arc::new(rings.map_err(MachineError::exhausted("to connect a child"))?),
                 networks: Vec::new(),
                 shares: shares::for_each(
                     &self.parts.spec,
