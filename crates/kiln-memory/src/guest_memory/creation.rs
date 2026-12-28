@@ -150,7 +150,9 @@ fn not_mapped(range: RamRange, source: io::Error) -> MemoryError {
 }
 
 /// Checks a layout, and returns its total size.
-fn check_layout<'a>(layout: impl Iterator<Item = &'a RamRange>) -> Result<ByteSize, MemoryError> {
+pub(super) fn check_layout<'a>(
+    layout: impl Iterator<Item = &'a RamRange>,
+) -> Result<ByteSize, MemoryError> {
     let mut total = ByteSize::ZERO;
     let mut previous_end = None;
     for range in layout {

@@ -11,6 +11,8 @@ mod file_transfer;
 mod huge_pages;
 mod instruction_cache;
 mod lost_pages;
+#[cfg(kani)]
+mod proofs;
 mod resident_pages;
 mod shared_copy;
 

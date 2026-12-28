@@ -127,6 +127,9 @@ impl PluggedBlocks {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use kiln_units::GuestAddress;

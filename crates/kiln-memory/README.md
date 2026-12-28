@@ -200,6 +200,7 @@ memory copy.
 ```bash
 cargo test -p kiln-memory     # on Linux
 cargo xtask test          # also the tests that require privileges
+cargo xtask prove
 ```
 
 - A property test compares random accesses with the same accesses to an array.
@@ -207,6 +208,9 @@ cargo xtask test          # also the tests that require privileges
 - The copy functions have tests that can run under Miri, which detects undefined behaviour. One of
   them copies the same bytes in three threads at once.
 - The fuzz targets of the devices cover access with invalid addresses.
+- The modules `proofs` prove with Kani that a range for a system call is entirely in one region, for
+  every layout of three regions and every address. Further proofs cover copies of up to 16 bytes,
+  the blocks of hotplugged memory, and the guest address of an access to withheld memory.
 
 ## Decisions
 

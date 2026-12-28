@@ -250,6 +250,9 @@ fn refused(size: ByteSize, source: Errno) -> MemoryError {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use std::thread;

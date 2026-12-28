@@ -477,5 +477,8 @@ fn check_u16_alignment(address: GuestAddress) -> Result<(), MemoryError> {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests;
