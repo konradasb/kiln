@@ -1,0 +1,5 @@
+#cloud-config
+# The network of the test has no time server. Arch Linux would wait for the current time without end
+# before it runs the script in `user-data`.
+bootcmd:
+  - systemctl mask --now systemd-time-wait-sync.service

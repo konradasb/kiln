@@ -171,6 +171,7 @@ fn write_seed_disk(
         ("kiln-agent.service", fs::read(root.join(AGENT_UNIT))?),
         ("meta-data", fs::read(sources.join("meta-data"))?),
         ("user-data", fs::read(sources.join("user-data"))?),
+        ("vendor-data", fs::read(sources.join("vendor-data"))?),
     ])?;
     let path = directory.join("seed.iso");
     fs::write(&path, image)?;
