@@ -114,5 +114,7 @@ the release page on GitHub shows this text.
   before a reboot of the host.
 - The trace exporter lost all spans if the first address of the collector did not answer.
 - Some dynamic VHD images took very long to open.
+- If the host could remove only some of the memory blocks that a guest returned at once, the guest
+  lost data that it wrote to the removed blocks later.
 - After a snapshot, a fork or the removal of a device that failed with a timeout, a disk or network
   card with several queues could stop serving the guest.

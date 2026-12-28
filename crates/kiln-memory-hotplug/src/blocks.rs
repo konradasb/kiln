@@ -167,7 +167,21 @@ impl Blocks {
         let (range, Plugged::Entirely) = self.state_of(blocks)? else {
             return None;
         };
-        Some(self.unplug_each(self.each(range)))
+        for block in self.each(range) {
+            if let Err(error) = self.unplug_one(block) {
+                log::warn!("cannot unplug the memory block at {}: {error}", block.start);
+                // After `Busy`, the driver continues to use all blocks. After `Invalid`, Linux
+                // stops using the device.
+                let mut unplugged = self.each(range).take_while(|other| *other != block);
+                let is_restored = unplugged.all(|block| self.plug_one(block).is_ok());
+                return Some(if is_restored {
+                    Answer::Busy
+                } else {
+                    Answer::Invalid
+                });
+            }
+        }
+        Some(Answer::Done)
     }
 
     /// Unplugs these blocks in order, and stops at the first error.

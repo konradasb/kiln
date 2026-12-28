@@ -30,10 +30,11 @@ const REFUSED: [u16; 2] = [1, 0];
 const BUSY: [u16; 2] = [2, 0];
 const INVALID: [u16; 2] = [3, 0];
 
-/// A simulated hypervisor that supports at most `limit` blocks.
+/// A simulated hypervisor that supports at most `limit` blocks, and cannot remove the `stuck` one.
 #[derive(Debug)]
 struct Slots {
     limit: usize,
+    stuck: Mutex<Option<GuestAddress>>,
     used: Mutex<Vec<GuestAddress>>,
 }
 
@@ -50,6 +51,12 @@ impl PluggableMemoryController for Slots {
     }
 
     fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
+        if *self.stuck.lock().unwrap() == Some(range.start) {
+            return Err(HypervisorError::Refused {
+                action: "remove memory",
+                source: std::io::ErrorKind::OutOfMemory.into(),
+            });
+        }
         let mut used = self.used.lock().unwrap();
         let position = used.iter().position(|start| *start == range.start);
         used.swap_remove(position.unwrap());
@@ -89,6 +96,7 @@ impl Guest {
     fn with_memory(memory: GuestMemory, requested_blocks: u64) -> Self {
         let slots = Arc::new(Slots {
             limit: 6,
+            stuck: Mutex::default(),
             used: Mutex::new(memory.plugged_blocks().map(|block| block.start).collect()),
         });
         let fulfilled = Fulfilled::default();
@@ -257,6 +265,24 @@ fn a_request_that_the_host_cannot_fulfil_leaves_nothing() {
 }
 
 #[test]
+fn a_failed_request_to_unplug_leaves_all_blocks() {
+    let mut guest = Guest::new(4);
+    guest.ask(PLUG, 0, 4);
+    let stuck = GuestAddress::new(START + 2 * BLOCK);
+    *guest.slots.stuck.lock().unwrap() = Some(stuck);
+    // The driver continues to use all blocks after this answer.
+    assert_eq!(guest.ask(UNPLUG, 0, 4), BUSY);
+    assert_eq!(guest.blocks(), [0, 1, 2, 3]);
+    assert!(guest.device.device.take_all().is_err());
+    // A driver that unplugs all blocks repeats the request.
+    assert_eq!(guest.ask(UNPLUG_ALL, 0, 0), BUSY);
+    assert_eq!(guest.blocks(), [2, 3]);
+    *guest.slots.stuck.lock().unwrap() = None;
+    assert_eq!(guest.ask(UNPLUG_ALL, 0, 0), DONE);
+    assert_eq!(guest.blocks(), [0; 0]);
+}
+
+#[test]
 fn a_driver_without_room_for_the_answer_gets_nothing() {
     let guest = &mut Guest::new(4);
     let mut request = [0; 24];
@@ -292,6 +318,7 @@ fn memory_that_cannot_grow_needs_no_device() {
     let memory = GuestMemory::new(&memory, Backing::Private).unwrap();
     let slots = Arc::new(Slots {
         limit: 0,
+        stuck: Mutex::default(),
         used: Mutex::default(),
     });
     let worker = Arc::new(Worker::start("test").unwrap());

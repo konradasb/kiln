@@ -71,8 +71,8 @@ After a reboot, all blocks are unplugged. The new driver plugs them again.
 - **The guest cannot free a block:** it keeps the block. The size in `kiln inspect` shows the actual
   size.
 - **The guest has no virtio-mem driver:** the size does not change.
-- **The host cannot provide a block:** the whole request is rolled back, and the driver can try
-  again.
+- **The host cannot provide or remove a block:** the whole request is rolled back, and the driver
+  can try again.
 - **The guest shrinks too far:** the kernel can run out of memory for its own data, and fail to grow
   again or panic. [docs/memory.md](../../docs/memory.md#memory-hotplug) describes the safe range.
 - **The driver sends invalid requests:** requests for unknown blocks are rejected. After a violation
