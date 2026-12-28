@@ -38,6 +38,10 @@ class NotConnectedError(KilnError, ConnectionError):
     """
 
 
+class AccessDeniedError(KilnError):
+    """The server of a remote VM refused the access token or the certificate of the client."""
+
+
 class NotPossibleRemotelyError(KilnError):
     """The request requires open files, which cannot be sent to another host."""
 

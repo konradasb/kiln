@@ -43,7 +43,8 @@ with kiln.launch("/run/web.sock") as vmm:
 nothing of the host except one directory.
 
 `Client.remote` controls a VM on another host, over mutual TLS. Its method `agent` runs commands in
-the guest. See
+the guest. With `TokenCredentials`, it does the same with VMs behind a gateway that identifies its
+clients by access tokens. See
 [remote access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md).
 `Client.migrate` moves a running VM to such a host.
 

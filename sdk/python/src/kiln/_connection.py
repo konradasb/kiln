@@ -2,6 +2,7 @@
 
 import contextlib
 import errno
+import http
 import http.client
 import io
 import socket
@@ -13,8 +14,10 @@ from ._documents import from_json
 from ._models import Problem
 from ._remote import RemoteHost
 from .errors import (
+    AccessDeniedError,
     ConnectionLostError,
     InvalidResponseError,
+    KilnError,
     NotConnectedError,
     ProblemError,
 )
@@ -63,8 +66,11 @@ class Connection:
         headers: Mapping[str, str] | None = None,
     ) -> None:
         self.deadline = deadline
-        self._headers = headers or {}
+        self._base_path = ""
+        self._headers = {"Host": "kiln", **(headers or {})}
         if isinstance(target, RemoteHost):
+            self._base_path = target.base_path
+            self._headers |= target.headers
             self.socket = target.connect(deadline)
         else:
             self.socket = _connect(target, deadline)
@@ -118,20 +124,20 @@ class Connection:
     def request(
         self, method: str, path: str, headers: dict[str, str], body: bytes, files: Sequence[int]
     ) -> http.client.HTTPResponse:
-        """Sends a request, and returns the response. An error response raises a ProblemError."""
+        """Sends a request, and returns the response. An error response raises an exception."""
         if len(files) > MAX_PASSED_FILES:
             raise ValueError(
                 f"the request has {len(files)} files, but the maximum is {MAX_PASSED_FILES}"
             )
         headers = {
-            "Host": "kiln",
+            **self._headers,
             "Content-Type": "application/json",
             "Content-Length": str(len(body)),
             "Connection": "close",
-            **self._headers,
             **headers,
         }
-        lines = [f"{method} {path} HTTP/1.1", *(f"{name}: {headers[name]}" for name in headers)]
+        start = f"{method} {self._base_path}{path} HTTP/1.1"
+        lines = [start, *(f"{name}: {headers[name]}" for name in headers)]
         if "Upgrade" in headers:
             # The bytes after the response belong to the caller.
             self._read_ahead = 1
@@ -149,8 +155,24 @@ class Connection:
         except OSError as error:
             raise ConnectionLostError(f"the connection ended early: {error}") from error
         if response.status >= 300:
-            raise ProblemError(read_document(response, Problem))
+            raise _error_in(response)
         return response
+
+
+def _error_in(response: http.client.HTTPResponse) -> KilnError:
+    """Returns the error in the response to a request that failed."""
+    if response.status == http.HTTPStatus.UNAUTHORIZED:
+        # Only a gateway sends this status. Its text is not in the error, because it could repeat
+        # the access token.
+        return AccessDeniedError(
+            "the server refused the access token or the certificate of this client"
+        )
+    body = read_body(response)
+    try:
+        return ProblemError(from_json(Problem, body))
+    except InvalidResponseError:
+        # A gateway that cannot reach the VM may send a page for a browser.
+        return InvalidResponseError(f"HTTP status {response.status} without a Kiln error")
 
 
 def read_document(response: http.client.HTTPResponse, kind: type[T]) -> T:

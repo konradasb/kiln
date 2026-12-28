@@ -1,15 +1,17 @@
-"""TLS connections to ``kiln expose`` on another host."""
+"""TLS connections to ``kiln expose`` or a gateway on another host."""
 
 import contextlib
 import os
+import re
 import select
 import socket
 import ssl
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ._remote_address import parse_remote_address
 from .errors import KilnError, NotConnectedError
 
 if TYPE_CHECKING:
@@ -17,6 +19,9 @@ if TYPE_CHECKING:
 
 _PIECE_SIZE = 16 << 10
 """The number of bytes that are relayed at once, which is the size of a TLS record."""
+
+_ACCESS_TOKEN = re.compile("[A-Za-z0-9._~+/=-]+")
+"""A token of RFC 6750. Any other character could change the request."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -39,9 +44,7 @@ class Credentials:
     """
 
     def _context(self) -> ssl.SSLContext:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.minimum_version = ssl.TLSVersion.TLSv1_3
-        context.set_alpn_protocols(["http/1.1"])
+        context = _new_context()
         try:
             # Without a password, OpenSSL would ask for that of an encrypted key on the terminal.
             context.load_cert_chain(self.certificate, self.key, password="")
@@ -50,30 +53,75 @@ class Credentials:
                 f"cannot use the certificate in {os.fspath(self.certificate)} with the key in "
                 f"{os.fspath(self.key)}: {error}"
             ) from error
-        try:
-            context.load_verify_locations(self.host_authority)
-        except OSError as error:
-            raise KilnError(
-                f"cannot use the authority in {os.fspath(self.host_authority)}: {error}"
-            ) from error
+        _trust(context, self.host_authority)
         return context
+
+    def _headers(self) -> dict[str, str]:
+        """Returns the headers that identify the client, which are none with a certificate."""
+        return {}
+
+
+@dataclass(frozen=True, kw_only=True)
+class TokenCredentials:
+    """The credentials of a client for a gateway that identifies its clients by access tokens."""
+
+    token: str = field(repr=False)
+    """The access token, which the client sends as a bearer token (RFC 6750).
+
+    White space at both ends is ignored, so the content of a file can be used unchanged.
+    """
+
+    host_authority: "str | os.PathLike[str] | None" = None
+    """The certificates of the authorities that sign the certificate of the gateway.
+
+    The client then trusts no other authority. Without this file, the client trusts the authorities
+    of the operating system.
+    """
+
+    def _context(self) -> ssl.SSLContext:
+        context = _new_context()
+        if self.host_authority is None:
+            context.load_default_certs()
+        else:
+            _trust(context, self.host_authority)
+        return context
+
+    def _headers(self) -> dict[str, str]:
+        """Returns the headers that identify the client."""
+        token = self.token.strip()
+        if not _ACCESS_TOKEN.fullmatch(token):
+            # The error must not contain the token.
+            raise ValueError(
+                "the access token is empty or contains a character that is not allowed in a token"
+            )
+        return {"Authorization": f"Bearer {token}"}
+
+
+def _new_context() -> ssl.SSLContext:
+    """Returns a TLS configuration that trusts no authority yet."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.set_alpn_protocols(["http/1.1"])
+    return context
+
+
+def _trust(context: ssl.SSLContext, authority: "str | os.PathLike[str]") -> None:
+    """Adds the certificates of the authorities in a file."""
+    try:
+        context.load_verify_locations(authority)
+    except OSError as error:
+        raise KilnError(f"cannot use the authority in {os.fspath(authority)}: {error}") from error
 
 
 class RemoteHost:
-    """A ``kiln expose`` on another host."""
+    """A ``kiln expose`` or a gateway on another host."""
 
-    def __init__(self, address: str, credentials: Credentials) -> None:
-        host, _, port = address.rpartition(":")
-        if host.startswith("[") and host.endswith("]"):
-            host = host[1:-1]
-        elif ":" in host:
-            # Without brackets, the last part of an IPv6 address would be taken for the port.
-            host = ""
-        if not (host and port.isascii() and port.isdigit() and int(port) < 1 << 16):
-            raise ValueError(f"{address!r} is not an address such as '10.0.0.2:7443'")
-        self.address = address
-        self._host = host
-        self._port = int(port)
+    def __init__(self, address: str, credentials: Credentials | TokenCredentials) -> None:
+        self._address = parse_remote_address(address)
+        self.base_path = self._address.base_path
+        """The path before that of the API."""
+        self.headers = {"Host": self._address.host_header, **credentials._headers()}
+        """The headers of each request. They can contain an access token for this host."""
         self._context = credentials._context()
 
     def connect(self, deadline: "Deadline") -> ssl.SSLSocket:
@@ -88,7 +136,7 @@ class RemoteHost:
                 _set_options(connection)
                 encrypted = self._context.wrap_socket(
                     connection,
-                    server_hostname=self._host,
+                    server_hostname=self._address.host,
                     do_handshake_on_connect=False,
                     suppress_ragged_eofs=False,
                 )
@@ -106,14 +154,14 @@ class RemoteHost:
             deadline.remaining()
             raise
         except OSError as error:
-            raise NotConnectedError(f"cannot connect to {self.address}: {error}") from error
+            raise NotConnectedError(f"cannot connect to {self._address}: {error}") from error
         return encrypted
 
     def _connect_to_any(self, deadline: "Deadline") -> socket.socket:
         """Connects to the first address of the host that accepts the connection."""
         failure = OSError("the host has no address")
         for family, kind, protocol, _, address in socket.getaddrinfo(
-            self._host, self._port, type=socket.SOCK_STREAM
+            self._address.host, self._address.port, type=socket.SOCK_STREAM
         ):
             connection = socket.socket(family, kind, protocol)
             try:

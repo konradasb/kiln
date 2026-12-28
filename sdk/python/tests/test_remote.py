@@ -2,41 +2,18 @@ import contextlib
 import json
 import os
 import socket
-import ssl
 import struct
-import subprocess
-import tempfile
 import threading
 import zlib
 from collections.abc import Callable
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 
-from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
+from encrypted import EncryptedTest
+from fakes import NOT_FOUND, Answer, Request, vm_document
 
 import kiln
 from kiln._snapshot_stream import store
-
-CREATE_CERTIFICATES = """
-authority() {
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-        -subj "/CN=$1" -keyout $1.key -out $1.pem
-}
-sign() {
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-        -subj "/CN=$1" -keyout $1.key -out $1.csr
-    openssl x509 -req -in $1.csr -CA $2.pem -CAkey $2.key -set_serial $3 -days 2 \
-        -extfile extensions -out $1.pem
-}
-set -e
-echo "subjectAltName=IP:127.0.0.1" >extensions
-authority ours
-authority other
-sign host ours 1
-sign client ours 2
-sign stranger other 3
-"""
 
 STATE = {
     "kiln_snapshot": 2,
@@ -78,34 +55,7 @@ VALID = stream(
 )
 
 
-class RemoteTest(FakeTest):
-    certificates: Path
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        # All tests share the certificates.
-        directory = tempfile.TemporaryDirectory(prefix="kiln")
-        cls.addClassCleanup(directory.cleanup)
-        cls.certificates = Path(directory.name)
-        subprocess.run(
-            ["sh", "-c", CREATE_CERTIFICATES], cwd=directory.name, check=True, capture_output=True
-        )
-
-    def credentials(self, name: str = "client", trusted: str = "ours") -> kiln.Credentials:
-        return kiln.Credentials(
-            certificate=self.certificates / f"{name}.pem",
-            key=self.certificates / f"{name}.key",
-            host_authority=self.certificates / f"{trusted}.pem",
-        )
-
-    def host(self, handle: Callable[[socket.socket], None]) -> str:
-        """Returns the address of a host that calls this with each connection."""
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(self.certificates / "host.pem", self.certificates / "host.key")
-        tls.load_verify_locations(self.certificates / "ours.pem")
-        tls.verify_mode = ssl.CERT_REQUIRED
-        return self.serve_remotely(handle, tls)
-
+class RemoteTest(EncryptedTest):
     def remote_kiln(self, respond: Callable[[Request], Answer]) -> kiln.Client:
         address = self.host(self.kiln_answering(respond))
         return kiln.Client.remote(address, self.credentials(), timeout=10)

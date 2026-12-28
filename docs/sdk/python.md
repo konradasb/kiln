@@ -30,7 +30,8 @@ with kiln.launch("/run/web.sock") as vmm:
 [`Client.fork`](#Client.fork) creates clones of a running VM, and [`Client.migrate`](#Client.migrate) moves it to another
 host.
 
-[`Client.remote`](#Client.remote) connects to a VM on another host, which `kiln expose` serves over TLS.
+[`Client.remote`](#Client.remote) connects to a VM on another host, which `kiln expose` or a gateway serves
+over TLS.
 
 All functions are blocking. Programs that use `asyncio` can call them with
 `asyncio.to_thread`.
@@ -42,6 +43,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`launch()`](#launch)
 - [`launch_in_jail()`](#launch_in_jail)
 - [`parse_size()`](#parse_size)
+- [`AccessDeniedError`](#AccessDeniedError)
 - [`Agent`](#Agent): [`.wait_until_ready()`](#Agent.wait_until_ready), [`.run()`](#Agent.run), [`.start()`](#Agent.start), [`.copy_in()`](#Agent.copy_in), [`.write_file()`](#Agent.write_file), [`.copy_out()`](#Agent.copy_out), [`.connect()`](#Agent.connect)
 - [`AgentError`](#AgentError)
 - [`AgentTooOldError`](#AgentTooOldError)
@@ -132,6 +134,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`Stop`](#Stop)
 - [`StopReason`](#StopReason)
 - [`TerminalSize`](#TerminalSize)
+- [`TokenCredentials`](#TokenCredentials)
 - [`UpdateVm`](#UpdateVm)
 - [`Version`](#Version)
 - [`VhostUserOverrides`](#VhostUserOverrides)
@@ -277,6 +280,15 @@ parse_size(text: str) -> int
 Returns the number of bytes in a size such as `512MiB`.
 
 ## Classes
+
+<a name="AccessDeniedError"></a>
+### class AccessDeniedError
+
+```python
+class AccessDeniedError(KilnError)
+```
+
+The server of a remote VM refused the access token or the certificate of the client.
 
 <a name="Agent"></a>
 ### class Agent
@@ -653,10 +665,17 @@ nevertheless have taken effect.
 #### Client.remote()
 
 ```python
-remote(address: str, credentials: Credentials, *, timeout: float | None = None) -> Client
+remote(
+    address: str,
+    credentials: Credentials | TokenCredentials,
+    *,
+    timeout: float | None = None,
+) -> Client
 ```
 
-Returns the client of a VM that `kiln expose` serves on another host.
+Returns the client of a VM on another host.
+
+`kiln expose` serves the VM there, or a gateway that serves several VMs.
 
 This reads the credentials, but does not connect yet:
 
@@ -672,10 +691,23 @@ All paths in requests are those of the host of the VM, except for the directory 
 `/dev/fd/5` raise a [`NotPossibleRemotelyError`](#NotPossibleRemotelyError). If the host refuses the certificate
 of the client, the first request raises a [`ConnectionLostError`](#ConnectionLostError).
 
+A gateway can identify its clients by access tokens instead:
+
+```python
+client = kiln.Client.remote("https://gateway.example/team", kiln.TokenCredentials(
+    token=Path("/run/secrets/kiln-token").read_text(),
+))
+```
+
+The client sends the token with each request, only to this host and only over TLS. It never
+follows a redirection. If the gateway refuses the token, a request raises an
+[`AccessDeniedError`](#AccessDeniedError). A client keeps its token, so create another client for a new
+one.
+
 Parameters:
 
-- `address`: The host, as a name or an IP address, and the port.
-- `credentials`: The certificates and the key.
+- `address`: The host, as a name or an IP address, and the port. A URL with `https://` can also have a path, which precedes that of the API. Its default port is 443.
+- `credentials`: The certificates and the key, or an access token.
 - `timeout`: The time limit for each request, in seconds.
 
 <a name="Client.with_trace_context"></a>
@@ -2981,6 +3013,20 @@ The size of a terminal in characters.
 |---|---|---|
 | <a name="TerminalSize.rows"></a>`rows` | `int` | The number of lines. |
 | <a name="TerminalSize.columns"></a>`columns` | `int` | The number of characters in a line. |
+
+<a name="TokenCredentials"></a>
+### class TokenCredentials
+
+```python
+TokenCredentials(*, token: str, host_authority: str | os.PathLike[str] | None = None)
+```
+
+The credentials of a client for a gateway that identifies its clients by access tokens.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="TokenCredentials.token"></a>`token` | `str` | The access token, which the client sends as a bearer token (RFC 6750). White space at both ends is ignored, so the content of a file can be used unchanged. |
+| <a name="TokenCredentials.host_authority"></a>`host_authority` | `str \| os.PathLike[str] \| None` | The certificates of the authorities that sign the certificate of the gateway. The client then trusts no other authority. Without this file, the client trusts the authorities of the operating system. |
 
 <a name="UpdateVm"></a>
 ### class UpdateVm

@@ -55,7 +55,7 @@ from ._models import (
     WorkingSet,
 )
 from ._passed_networks import pass_networks
-from ._remote import Credentials, RemoteHost, relay_connection
+from ._remote import Credentials, RemoteHost, TokenCredentials, relay_connection
 from .agent import Agent
 from .errors import (
     ConnectionLostError,
@@ -107,8 +107,15 @@ class Client:
         self._headers: dict[str, str] = {}
 
     @staticmethod
-    def remote(address: str, credentials: Credentials, *, timeout: float | None = None) -> "Client":
-        """Returns the client of a VM that ``kiln expose`` serves on another host.
+    def remote(
+        address: str,
+        credentials: Credentials | TokenCredentials,
+        *,
+        timeout: float | None = None,
+    ) -> "Client":
+        """Returns the client of a VM on another host.
+
+        ``kiln expose`` serves the VM there, or a gateway that serves several VMs.
 
         This reads the credentials, but does not connect yet::
 
@@ -122,9 +129,21 @@ class Client:
         ``/dev/fd/5`` raise a :class:`NotPossibleRemotelyError`. If the host refuses the certificate
         of the client, the first request raises a :class:`ConnectionLostError`.
 
+        A gateway can identify its clients by access tokens instead::
+
+            client = kiln.Client.remote("https://gateway.example/team", kiln.TokenCredentials(
+                token=Path("/run/secrets/kiln-token").read_text(),
+            ))
+
+        The client sends the token with each request, only to this host and only over TLS. It never
+        follows a redirection. If the gateway refuses the token, a request raises an
+        :class:`AccessDeniedError`. A client keeps its token, so create another client for a new
+        one.
+
         Args:
-            address: The host, as a name or an IP address, and the port.
-            credentials: The certificates and the key.
+            address: The host, as a name or an IP address, and the port. A URL with ``https://`` can
+                also have a path, which precedes that of the API. Its default port is 443.
+            credentials: The certificates and the key, or an access token.
             timeout: The time limit for each request, in seconds.
 
         """

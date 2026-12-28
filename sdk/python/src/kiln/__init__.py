@@ -21,7 +21,8 @@ process, and :class:`Client` connects to an existing one::
 :meth:`Client.fork` creates clones of a running VM, and :meth:`Client.migrate` moves it to another
 host.
 
-:meth:`Client.remote` connects to a VM on another host, which ``kiln expose`` serves over TLS.
+:meth:`Client.remote` connects to a VM on another host, which ``kiln expose`` or a gateway serves
+over TLS.
 
 All functions are blocking. Programs that use :mod:`asyncio` can call them with
 :func:`asyncio.to_thread`.
@@ -102,11 +103,12 @@ from ._models import (
     VsockSpec,
     WorkingSet,
 )
-from ._remote import Credentials
+from ._remote import Credentials, TokenCredentials
 from .agent import Agent
 from .client import Client
 from .command import Command, Sink, Source, TerminalSize
 from .errors import (
+    AccessDeniedError,
     AgentError,
     AgentTooOldError,
     ConnectionLostError,
@@ -132,6 +134,7 @@ from .networks import create_networks
 from .sizes import parse_size
 
 __all__ = [
+    "AccessDeniedError",
     "Agent",
     "AgentError",
     "AgentTooOldError",
@@ -222,6 +225,7 @@ __all__ = [
     "Stop",
     "StopReason",
     "TerminalSize",
+    "TokenCredentials",
     "UpdateVm",
     "Version",
     "VhostUserOverrides",
