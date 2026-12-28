@@ -330,6 +330,26 @@ export const SHAPES: Record<string, DocumentShape> = {
           "type": "string"
         }
       },
+      "pmem-added": {
+        "required": [
+          "type",
+          "pmem"
+        ],
+        "fields": {
+          "pmem": "string",
+          "type": "string"
+        }
+      },
+      "pmem-removed": {
+        "required": [
+          "type",
+          "pmem"
+        ],
+        "fields": {
+          "pmem": "string",
+          "type": "string"
+        }
+      },
       "host-device-added": {
         "required": [
           "type",

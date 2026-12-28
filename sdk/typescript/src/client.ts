@@ -43,6 +43,7 @@ import type {
   LayerCounts,
   MigrateVm,
   NetworkSpec,
+  PmemSpec,
   ReclaimedMemory,
   SavedVm,
   ShareSpec,
@@ -806,6 +807,27 @@ export class Client {
   }
 
   /**
+   * Adds a pmem device to a running VM, and returns the VM.
+   *
+   * The guest detects the device without a rescan, and has to mount its file system itself. The spec
+   * of the VM requires `lifecycle.hotplug`. A device without an ID gets the first free one, such as
+   * `pmem0`.
+   */
+  async addPmem(name: string, pmem: PmemSpec, options?: RequestOptions): Promise<Vm> {
+    socketOf(this.#target());
+    const id = pmem.id ?? freeId(await this.vm(name, options), "pmem");
+    const device = new NewDevice();
+    try {
+      const document = await device.pmem({ ...pmem, id });
+      const path = pathOf(name, "pmem", encodeURIComponent(id));
+      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
+      return await this.#fetch<Vm>("Vm", request, options);
+    } finally {
+      await device.close();
+    }
+  }
+
+  /**
    * Adds a PCI device of the host to a running VM, and returns the VM.
    *
    * The guest detects the device without a rescan. The device must be bound to `vfio-pci`, and the
@@ -855,6 +877,14 @@ export class Client {
    */
   removeShare(name: string, tag: string, options?: RequestOptions): Promise<void> {
     return this.#removeDevice(name, "shares", tag, options);
+  }
+
+  /**
+   * Requests the guest to release a pmem device, and waits like {@link removeDisk}. Unmount its file
+   * system in the guest first. The image on the host remains.
+   */
+  removePmem(name: string, id: string, options?: RequestOptions): Promise<void> {
+    return this.#removeDevice(name, "pmem", id, options);
   }
 
   /**

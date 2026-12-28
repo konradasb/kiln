@@ -123,8 +123,9 @@ pub struct LifecycleSpec {
     /// Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more
     /// system calls, which a compromised process could also use.
     pub forkable: bool,
-    /// Whether disks and network cards can be added and removed while the VM runs. The guest then
-    /// has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.
+    /// Whether devices, such as disks and network cards, can be added and removed while the VM
+    /// runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls,
+    /// as with `forkable`.
     pub hotplug: bool,
     /// Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM
     /// receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.

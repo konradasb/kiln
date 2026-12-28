@@ -41,6 +41,10 @@ type (
 		Share     Share      `json:"share"`
 		Directory passedFile `json:"directory"`
 	}
+	addPmem struct {
+		Pmem  Pmem       `json:"pmem"`
+		Image passedFile `json:"image"`
+	}
 	addHostDevice struct {
 		HostDevice HostDevice `json:"host_device"`
 		Device     passedFile `json:"device"`
@@ -274,6 +278,39 @@ func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, e
 	})
 }
 
+// AddPmem adds a pmem device to a running VM, and returns the VM. The guest
+// detects the device without a rescan, and has to mount its file system itself.
+// The spec of the VM requires [Lifecycle.Hotplug]. A device without an ID gets
+// the first free one, such as "pmem0".
+func (c *Client) AddPmem(ctx context.Context, name string, device Pmem) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if device.ID == "" {
+		id, err := c.freeID(ctx, name, "pmem")
+		if err != nil {
+			return nil, err
+		}
+		device.ID = id
+	}
+	path, err := filepath.Abs(device.Path)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: pmem device %s: %w", device.ID, err)
+	}
+	device.Path = path
+	image, err := openImage(path, !device.ReadOnly, 0)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: pmem device %s: %w", device.ID, err)
+	}
+	defer image.Close()
+	var passed passedFiles
+	body := addPmem{Pmem: device, Image: passed.add(image)}
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "pmem", device.ID), body: body,
+		files: passed,
+	})
+}
+
 // AddHostDevice adds a PCI device of the host to a running VM, and returns the
 // VM. The guest detects the device without a rescan. The device must be bound to
 // vfio-pci, and the spec of the VM requires [Lifecycle.Hotplug].
@@ -328,6 +365,13 @@ func (c *Client) RemoveShare(ctx context.Context, name, tag string) error {
 	return c.removeDevice(ctx, name, kindShares, tag)
 }
 
+// RemovePmem requests the guest to release a pmem device, and waits like
+// [Client.RemoveDisk]. Unmount its file system in the guest first. The image on
+// the host remains.
+func (c *Client) RemovePmem(ctx context.Context, name, id string) error {
+	return c.removeDevice(ctx, name, "pmem", id)
+}
+
 // RemoveHostDevice requests the guest to release a PCI device of the host, and
 // waits like [Client.RemoveDisk]. The host can use the device again afterwards.
 func (c *Client) RemoveHostDevice(ctx context.Context, name, id string) error {
@@ -349,8 +393,8 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 			return err
 		}
 		switch event.Type {
-		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventHostDeviceRemoved,
-			EventStopped:
+		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventPmemRemoved,
+			EventHostDeviceRemoved, EventStopped:
 		default:
 			continue
 		}
@@ -380,8 +424,8 @@ func (v *VM) hasShare(tag string) bool {
 	return slices.ContainsFunc(v.Spec.Shares, func(share Share) bool { return share.Tag == tag })
 }
 
-// hasDevice returns whether a disk, a network card or a PCI device of the host
-// has this ID.
+// hasDevice returns whether a disk, a network card, a pmem device or a PCI device
+// of the host has this ID.
 func (v *VM) hasDevice(id string) bool {
 	for _, disk := range v.Spec.Disks {
 		if disk.ID == id {
@@ -390,6 +434,11 @@ func (v *VM) hasDevice(id string) bool {
 	}
 	for _, card := range v.Spec.Networks {
 		if card.ID == id {
+			return true
+		}
+	}
+	for _, device := range v.Spec.Pmem {
+		if device.ID == id {
 			return true
 		}
 	}
@@ -469,7 +518,7 @@ func (d Disk) openFlags() int {
 	return 0
 }
 
-// openImage opens a disk image or a block device with additional flags.
+// openImage opens an image file or a block device with additional flags.
 func openImage(path string, isWritable bool, flags int) (*os.File, error) {
 	// The open of a FIFO could block forever.
 	status, err := os.Stat(path)

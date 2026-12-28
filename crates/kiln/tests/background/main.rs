@@ -12,6 +12,7 @@ use kiln_lab_files::{lab_kernel, lab_root_disk};
 
 use serde_json::Value;
 
+mod added_pmem;
 mod added_shares;
 mod agent;
 mod attached_programs;

@@ -14,6 +14,7 @@ use kiln_memory::MemoryState;
 use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
 
+use super::address_limit::AddressLimit;
 use super::architecture::{GuestProcessors, StoppedClocks};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
@@ -35,6 +36,8 @@ pub(crate) struct Parts {
     pub(super) spec: VmSpec,
     /// The processors, as the guest knows them.
     pub(super) processors: GuestProcessors,
+    /// The physical address size of the guest, which limits the images of new pmem devices.
+    pub(super) address_limit: AddressLimit,
     /// The saved clocks of a restored guest, until it runs.
     pub(super) stopped_clocks: Option<StoppedClocks>,
     /// The start of the current pause, if the guest has run.

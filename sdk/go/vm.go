@@ -230,6 +230,7 @@ const (
 	FeatureVhostUser               Feature = "vhost-user"
 	FeatureHostDevice              Feature = "host-device"
 	FeaturePmem                    Feature = "pmem"
+	FeaturePmemHotplug             Feature = "pmem.hotplug"
 	FeatureMetadata                Feature = "metadata"
 	FeatureVsock                   Feature = "vsock"
 	FeatureVsockAPI                Feature = "vsock.api"

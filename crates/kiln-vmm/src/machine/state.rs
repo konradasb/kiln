@@ -5,6 +5,7 @@ use kiln_file_server::SavedFiles;
 use kiln_hypervisor::Kvm;
 use kiln_packet_filter::ResolvedAddress;
 use kiln_spec::VmSpec;
+use kiln_units::GuestAddress;
 use kiln_virtio::PciTransportState;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,10 @@ pub struct MachineState {
     /// The open files of the guest in each shared directory, in the order of the spec.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) shares: Vec<SavedFiles>,
+    /// The first guest address of each pmem device, in the order of the spec. Snapshots of Kiln 1.0
+    /// lack the addresses, which followed from the sizes of the images then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) pmem: Vec<GuestAddress>,
     /// The addresses that each network card may reach because of the names that the guest has
     /// looked up, in the order of the spec. The list is empty if there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -24,13 +24,13 @@ use kiln_api::{
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{
     BalloonOverrides, BalloonSpec, BootSpec, DiskServerSpec, DiskSpec, HostDeviceSpec,
-    NetworkBackend, NetworkSpec, ShareSpec, VmSpec,
+    NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VmSpec,
 };
 use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
-use crate::device_files::open_share;
+use crate::device_files::{open_pmem, open_share};
 use crate::exchange::Framing;
 use crate::timed_stream::{Limits, TimedStream};
 use crate::{AgentError, Refusal, SnapshotDisks, SnapshotOptions, VsockError};
@@ -388,6 +388,38 @@ fn a_shared_directory_can_be_added_and_removed() {
     };
     let error = client.add_share("web", missing).unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::ShareNotServed), "{error}");
+}
+
+#[test]
+fn a_pmem_device_can_be_added_and_removed() {
+    let served = Served::start();
+    let client = &served.client;
+    client.create(&request("/vmlinux")).unwrap();
+    let image = std::env::temp_dir().join(format!("kiln-sdk-pmem-{}", std::process::id()));
+    std::fs::write(&image, "image").unwrap();
+    let device = |read_only| PmemSpec {
+        id: None,
+        path: image.clone(),
+        read_only,
+        rate_limit: None,
+    };
+    client.add_pmem("web", device(true)).unwrap();
+    let vm = client.add_pmem("web", device(false)).unwrap();
+    let ids = vm.spec.pmem.iter().map(|device| device.id.as_deref());
+    assert!(ids.eq([Some("pmem0"), Some("pmem1")]));
+    client.remove_pmem("web", "pmem0").unwrap();
+    client.wait_for_removal("web", "pmem0", LONG).unwrap();
+    let remaining = client.wait_for_removal("web", "pmem1", Duration::ZERO);
+    assert!(matches!(remaining, Err(Error::TimedOut)));
+
+    for read_only in [true, false] {
+        let opened = open_pmem(device(read_only)).unwrap();
+        let access = fcntl_getfl(&opened.image).unwrap() & OFlags::RWMODE;
+        assert_eq!(access == OFlags::RDONLY, read_only);
+    }
+    std::fs::remove_file(&image).unwrap();
+    let error = client.add_pmem("web", device(true)).unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::DiskNotOpened), "{error}");
 }
 
 #[test]

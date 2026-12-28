@@ -23,11 +23,12 @@ Examples:
   kiln device add web --net tap1
   kiln device add web --net                                 # a network that Kiln creates
   kiln device add web --share path=/src,read_only=true      # a shared directory
+  kiln device add web --pmem path=tools.ext4,read_only=true # a pmem device
   kiln device add web --host-device 0000:01:00.0            # a PCI device of the host
 
 The command prints the IDs of the new devices. The ID of a shared directory is its tag. The guest
-detects the devices without a rescan. It has to mount the file system of a disk and a shared
-directory, and to configure the address of a network card, itself.")]
+detects the devices without a rescan. It has to mount the file system of a disk, a shared directory
+and a pmem device, and to configure the address of a network card, itself.")]
 pub(super) struct Add {
     /// Name of the VM, or a unique prefix of it.
     #[arg(value_name = "VM")]
@@ -36,7 +37,7 @@ pub(super) struct Add {
     #[arg(
         long = "disk",
         value_name = "PATH|FIELDS",
-        required_unless_present_any = ["networks", "shares", "host_devices"]
+        required_unless_present_any = ["networks", "shares", "pmem", "host_devices"]
     )]
     disks: Vec<Fields>,
     /// Add a network card: a tap device, or fields as in `kiln run --net`. Without a value, Kiln
@@ -52,6 +53,10 @@ pub(super) struct Add {
     /// directory with `mount -t virtiofs TAG /mnt`. Can be repeated.
     #[arg(long = "share", value_name = "PATH|FIELDS")]
     shares: Vec<Fields>,
+    /// Add an image that the guest accesses as persistent memory: a path, or fields as in `kiln run
+    /// --pmem`. Can be repeated.
+    #[arg(long = "pmem", value_name = "PATH|FIELDS")]
+    pmem: Vec<Fields>,
     /// Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as
     /// in `kiln run --host-device`. Can be repeated.
     #[arg(long = "host-device", value_name = "ADDRESS|FIELDS")]
@@ -79,6 +84,11 @@ impl Add {
             vm.add_share(share)?;
             writeln!(output, "{tag}")?;
         }
+        for device in spec.pmem {
+            let id = device.id.clone().unwrap_or_default();
+            vm.add_pmem(device)?;
+            writeln!(output, "{id}")?;
+        }
         for device in spec.host_devices {
             let id = device.id.clone().unwrap_or_default();
             vm.add_host_device(device)?;
@@ -93,6 +103,8 @@ impl Add {
         let networks: Vec<Value> = self.networks.iter().map(network_table).collect();
         let shares = self.shares.iter().map(|share| share.to_table("path"));
         let shares: Vec<Value> = shares.collect();
+        let pmem = self.pmem.iter().map(|device| device.to_table("path"));
+        let pmem: Vec<Value> = pmem.collect();
         let host_devices = self.host_devices.iter();
         let host_devices: Vec<Value> = host_devices
             .map(|device| device.to_table("address"))
@@ -101,6 +113,7 @@ impl Add {
             "disks": disks,
             "networks": networks,
             "shares": shares,
+            "pmem": pmem,
             "host_devices": host_devices,
         }))?;
         let directory = env::current_dir();
@@ -120,8 +133,9 @@ fn name_new_devices(new: &mut VmSpec, existing: &VmSpec) {
         let hosts = spec.host_devices.iter();
         let hosts = hosts.filter_map(|device| device.id.clone());
         let shares = spec.shares.iter().filter_map(|share| share.tag.clone());
-        let named = disks.chain(networks).chain(shares).chain(hosts);
-        named.collect::<Vec<_>>()
+        let pmem = spec.pmem.iter().filter_map(|device| device.id.clone());
+        let named = disks.chain(networks).chain(shares).chain(pmem);
+        named.chain(hosts).collect::<Vec<_>>()
     };
     let mut used = [ids(existing), ids(new)].concat();
     let mut free = |prefix: &str| {
@@ -138,6 +152,9 @@ fn name_new_devices(new: &mut VmSpec, existing: &VmSpec) {
     }
     for share in new.shares.iter_mut().filter(|share| share.tag.is_none()) {
         share.tag = free("share");
+    }
+    for device in new.pmem.iter_mut().filter(|device| device.id.is_none()) {
+        device.id = free("pmem");
     }
     let devices = new.host_devices.iter_mut();
     for device in devices.filter(|device| device.id.is_none()) {
@@ -169,6 +186,7 @@ mod tests {
             "--net=tap1",
             "--share=/src",
             "--share=path=/data,read_only=true",
+            "--pmem=/tools.ext4",
             "--host-device=01:00.0",
         ];
         let program = Program::try_parse_from(words).unwrap();
@@ -176,6 +194,7 @@ mod tests {
         let existing = json!({
             "disks": [{ "id": "disk0", "path": "/" }],
             "shares": [{ "tag": "share0", "path": "/" }],
+            "pmem": [{ "id": "pmem0", "path": "/" }],
         });
         name_new_devices(&mut new, &VmSpec::from_value(existing).unwrap());
         let disks: Vec<_> = new.disks.iter().map(|disk| disk.id.as_deref()).collect();
@@ -188,6 +207,7 @@ mod tests {
             .collect();
         assert_eq!(shares, [Some("share1"), Some("share2")]);
         assert!(new.shares[1].read_only);
+        assert_eq!(new.pmem[0].id.as_deref(), Some("pmem1"));
         assert_eq!(new.host_devices[0].id.as_deref(), Some("host0"));
     }
 

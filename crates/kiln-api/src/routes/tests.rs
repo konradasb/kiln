@@ -159,6 +159,18 @@ fn devices_can_be_added_and_removed() {
     assert_eq!(send(service, "DELETE", target, "").0, 202);
     assert_eq!(send(service, "DELETE", target, "").0, 404);
 
+    let pmem = r#"{ "pmem": { "path": "/tools.ext4" }, "image": { "fd": 0 } }"#;
+    let target = "/v1/vms/web/pmem/tools";
+    for status in [201, 200] {
+        let (answer, _, vm) = send_with(service, "PUT", target, pmem, files(1));
+        assert_eq!(
+            (answer, &vm["spec"]["pmem"][0]["id"]),
+            (status, &json!("tools"))
+        );
+    }
+    assert_eq!(send(service, "DELETE", target, "").0, 202);
+    assert_eq!(send(service, "DELETE", target, "").0, 404);
+
     // The response contains the device, because the guest may take its time.
     let (status, _, vm) = send(service, "DELETE", disk, "");
     assert_eq!(
@@ -239,6 +251,16 @@ fn an_invalid_device_has_a_pointer() {
     ] {
         let body = format!(r#"{{ "share": {share}, "directory": {{ "fd": 0 }} }}"#);
         let target = "/v1/vms/web/shares/a";
+        let (_, _, problem) = send_with(service, "PUT", target, &body, files(count));
+        assert_eq!(problem["pointer"], pointer);
+    }
+    for (pmem, count, pointer) in [
+        (r#"{ "path": "tools" }"#, 1, "/pmem/path"),
+        (r#"{ "path": "/tools", "id": "b" }"#, 1, "/pmem/id"),
+        (r#"{ "path": "/tools" }"#, 0, "/image/fd"),
+    ] {
+        let body = format!(r#"{{ "pmem": {pmem}, "image": {{ "fd": 0 }} }}"#);
+        let target = "/v1/vms/web/pmem/a";
         let (_, _, problem) = send_with(service, "PUT", target, &body, files(count));
         assert_eq!(problem["pointer"], pointer);
     }

@@ -62,7 +62,7 @@ impl MachineError {
             Self::Vhost { .. } => ErrorCode::VhostNotOffered,
             Self::HostDevice(error) => error.code(),
             Self::BackEnd { .. } => ErrorCode::BackEndNotUsable,
-            Self::AddressesTooShort { .. } => ErrorCode::AddressesTooShort,
+            Self::AddressesTooShort { .. } | Self::ImagesTooLarge => ErrorCode::AddressesTooShort,
             Self::Pmem { source, .. } => match source {
                 PmemError::Image(error) => of_image(error),
                 PmemError::PartialUnit { .. } => ErrorCode::ImageSizeNotSupported,
@@ -153,7 +153,7 @@ impl MachineError {
                     .to_owned(),
             ),
             Self::HostDevice(error) => error.fix(),
-            Self::AddressesTooShort { .. } => Some(
+            Self::AddressesTooShort { .. } | Self::ImagesTooLarge => Some(
                 "reduce `memory.size`, `memory.max` or the images, or use a host with longer \
                  addresses"
                     .to_owned(),

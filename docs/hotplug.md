@@ -1,8 +1,8 @@
 # Hotplug
 
-vCPUs, disks, network cards, shared directories and PCI devices of the host can be added to a
-running VM, and removed from it. The guest detects each change by itself, without a rescan of the PCI
-bus. [Memory hotplug](memory.md#memory-hotplug) has its own guide.
+vCPUs, disks, network cards, shared directories, pmem devices and PCI devices of the host can be
+added to a running VM, and removed from it. The guest detects each change by itself, without a
+rescan of the PCI bus. [Memory hotplug](memory.md#memory-hotplug) has its own guide.
 
 ```console
 $ kiln run --detach --name web --set lifecycle.hotplug=true --set cpu.max=8 -f vm.toml
@@ -18,7 +18,7 @@ The spec must contain these settings when the VM is created:
 
 | Field | Allows |
 |---|---|
-| [`lifecycle.hotplug`](vm.schema.json#lifecycle) | adding and removing [disks, network cards, shared directories and PCI devices of the host](#devices) |
+| [`lifecycle.hotplug`](vm.schema.json#lifecycle) | adding and removing [disks, network cards, shared directories, pmem devices and PCI devices of the host](#devices) |
 | [`cpu.max`](vm.schema.json#cpu) | adding and removing [vCPUs](#vcpus), up to this number |
 | [`memory.max`](vm.schema.json#memory) | adding and removing [memory](memory.md#memory-hotplug), up to this size |
 
@@ -118,6 +118,28 @@ $ kiln exec web -- mount -t virtiofs models /mnt
   to its path only for a restart or a restore.
 - **Unmount the directory in the guest before you remove it.** The files on the host remain.
 
+### Adding a pmem device
+
+`--pmem` takes the path of an image, or the fields of a [pmem device](pmem.md):
+
+```console
+$ kiln device add web --pmem tools.ext4
+pmem0
+$ kiln device add web --pmem id=models,path=models.ext4,read_only=true
+models
+$ kiln exec web -- mount -o ro,dax /dev/pmem1 /models
+```
+
+- **The guest names the devices itself,** in the order in which it finds them. The ID is not visible
+  in the guest. After a removal, Linux can use the name again.
+- **The user of the command must be able to open the image,** also for writing unless the device is
+  `read_only`. The process of the VM needs access to its path only for a restart or a restore.
+- **A forkable VM accepts only images with `read_only`,** as in its spec.
+- **Unmount the file system in the guest before you remove the device.** The image is unlocked after
+  the removal, as soon as no disk or network card still transfers data to or from it.
+
+### Unsupported devices
+
 The vsock device cannot be added to a running VM. Declare it in the spec. A device without a
 `socket` allows [connections over the API](vsock.md#connections-over-the-api).
 
@@ -146,8 +168,8 @@ kiln device add web --host-device 0000:01:00.0
 
 A removal is a request to the guest, which releases the device when its driver is ready.
 
-1. Unmount the file systems of a disk and a shared directory in the guest first. Linux removes a
-   mounted disk too, and later accesses to its file system fail.
+1. Unmount the file systems of a disk, a shared directory and a pmem device in the guest first.
+   Linux removes a mounted disk too, and later accesses to its file system fail.
 2. Run `kiln device rm`. It waits for the guest for 10 s, or for `--timeout`. If the guest takes
    longer, the command fails with [KILN-E0908](errors.md#kiln-e0908), and the request stays in
    effect.
@@ -158,7 +180,7 @@ again. A reboot or a stop of the VM completes the removal in any case. Kiln has 
 driver that loses its device during a request can crash the guest.
 
 A guest can also eject a device by itself. The events `disk-removed`, `network-removed`,
-`share-removed` and `host-device-removed` report each removal, whoever started it.
+`share-removed`, `pmem-removed` and `host-device-removed` report each removal, whoever started it.
 
 ## vCPUs
 
@@ -222,10 +244,12 @@ and `DELETE` requests its removal:
 | `PUT /v1/vms/{vm}/disks/{id}` | `AddDisk` | `Vm`, with status 201, or 200 if the VM has the same disk already |
 | `PUT /v1/vms/{vm}/networks/{id}` | `AddNetwork` | the same |
 | `PUT /v1/vms/{vm}/shares/{id}` | `AddShare` | the same |
+| `PUT /v1/vms/{vm}/pmem/{id}` | `AddPmem` | the same |
 | `PUT /v1/vms/{vm}/host-devices/{id}` | `AddHostDevice` | the same |
 | `DELETE /v1/vms/{vm}/disks/{id}` | none | `Vm`, with status 202 |
 | `DELETE /v1/vms/{vm}/networks/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/shares/{id}` | none | the same |
+| `DELETE /v1/vms/{vm}/pmem/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/host-devices/{id}` | none | the same |
 
 The process of a VM cannot open files, so the client opens them and passes their descriptors with
@@ -257,6 +281,9 @@ the first of them:
   directory. It proves to the file server that the client permits writes, so that a guest cannot
   obtain more access. Other flags fail with [KILN-E0418](errors.md#kiln-e0418). The feature
   `share.hotplug` in `GET /v1/version` shows whether the process supports the request.
+- **For a pmem device,** `image` is the image, open for reading and writing, or only for reading if
+  the device is `read_only`. The feature `pmem.hotplug` in `GET /v1/version` shows whether the
+  process supports the request.
 - **For a PCI device of the host,** `device` is its file in `/dev/vfio/devices`, and `memory` is
   `/dev/iommu`. If the kernel has no iommufd, `device` is the file of the IOMMU group in
   `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.
@@ -287,3 +314,4 @@ Decision records:
 - [0197](decisions/0197-withheld-vcpus-on-aarch64.md): Withheld vCPUs on aarch64
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
 - [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories
+- [0246](decisions/0246-hotplug-of-pmem-devices.md): Hotplug of pmem devices

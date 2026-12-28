@@ -54,7 +54,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`BootSpec`](#BootSpec)
 - [`Child`](#Child)
 - [`ChildNetwork`](#ChildNetwork): [`.close()`](#ChildNetwork.close)
-- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.debugger()`](#Client.debugger), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_host_device()`](#Client.remove_host_device)
+- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.debugger()`](#Client.debugger), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_pmem()`](#Client.add_pmem), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_pmem()`](#Client.remove_pmem), [`.remove_host_device()`](#Client.remove_host_device)
 - [`Command`](#Command): [`.close()`](#Command.close), [`.wait()`](#Command.wait), [`.send_signal()`](#Command.send_signal), [`.resize()`](#Command.resize)
 - [`ConnectionLostError`](#ConnectionLostError)
 - [`CopyTooLargeError`](#CopyTooLargeError)
@@ -1292,6 +1292,19 @@ The guest detects the device without a rescan, and has to mount the directory by
 The spec of the VM requires `lifecycle.hotplug`. A share without a tag gets the first free
 one, such as `share0`.
 
+<a name="Client.add_pmem"></a>
+#### Client.add_pmem()
+
+```python
+add_pmem(name: str, device: PmemSpec) -> Vm
+```
+
+Adds a pmem device to a running VM, and returns the VM.
+
+The guest detects the device without a rescan, and has to mount its file system itself. The
+spec of the VM requires `lifecycle.hotplug`. A device without an ID gets the first free
+one, such as `pmem0`.
+
 <a name="Client.add_host_device"></a>
 #### Client.add_host_device()
 
@@ -1341,6 +1354,18 @@ Requests the guest to release a shared directory.
 
 This waits like [`Client.remove_disk`](#Client.remove_disk). Unmount the directory in the guest first. The files on
 the host remain.
+
+<a name="Client.remove_pmem"></a>
+#### Client.remove_pmem()
+
+```python
+remove_pmem(name: str, device: str, *, timeout: float | None = 10) -> None
+```
+
+Requests the guest to release a pmem device.
+
+This waits like [`Client.remove_disk`](#Client.remove_disk). Unmount the file system in the guest first. The image
+on the host remains.
 
 <a name="Client.remove_host_device"></a>
 #### Client.remove_host_device()
@@ -1909,6 +1934,7 @@ Event(
     disk: str | None = None,
     network: str | None = None,
     share: str | None = None,
+    pmem: str | None = None,
     host_device: str | None = None,
     stop: Stop | None = None,
 )
@@ -1928,6 +1954,7 @@ An event in the life of a VM.
 | <a name="Event.disk"></a>`disk` | `str \| None` | The ID of the disk. |
 | <a name="Event.network"></a>`network` | `str \| None` | The ID of the network card. |
 | <a name="Event.share"></a>`share` | `str \| None` | The tag of the share. |
+| <a name="Event.pmem"></a>`pmem` | `str \| None` | The ID of the pmem device. |
 | <a name="Event.host_device"></a>`host_device` | `str \| None` | The ID of the device. |
 | <a name="Event.stop"></a>`stop` | `Stop \| None` | How the VM ended, if it has. |
 
@@ -1956,6 +1983,8 @@ What happened to a VM.
 | <a name="EventType.NETWORK_REMOVED"></a>`NETWORK_REMOVED` | `'network-removed'` | The guest has released a network card, and the VM no longer has it. |
 | <a name="EventType.SHARE_ADDED"></a>`SHARE_ADDED` | `'share-added'` | A shared directory was added to the running VM. |
 | <a name="EventType.SHARE_REMOVED"></a>`SHARE_REMOVED` | `'share-removed'` | The guest has released a shared directory, and the VM no longer has it. |
+| <a name="EventType.PMEM_ADDED"></a>`PMEM_ADDED` | `'pmem-added'` | A pmem device was added to the running VM. |
+| <a name="EventType.PMEM_REMOVED"></a>`PMEM_REMOVED` | `'pmem-removed'` | The guest has released a pmem device, and the VM no longer has it. |
 | <a name="EventType.HOST_DEVICE_ADDED"></a>`HOST_DEVICE_ADDED` | `'host-device-added'` | A PCI device of the host was added to the running VM. |
 | <a name="EventType.HOST_DEVICE_REMOVED"></a>`HOST_DEVICE_REMOVED` | `'host-device-removed'` | The guest has released a PCI device of the host, and the host can use it again. |
 | <a name="EventType.SHUTDOWN_REQUESTED"></a>`SHUTDOWN_REQUESTED` | `'shutdown-requested'` | The guest was asked to shut down. |
@@ -2412,7 +2441,7 @@ Reactions to lifecycle events of a VM.
 |---|---|---|
 | <a name="LifecycleSpec.deadline"></a>`deadline` | `DeadlineSpec \| None` | The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It holds without any client, so it also limits a VM that nobody controls any more. |
 | <a name="LifecycleSpec.forkable"></a>`forkable` | `bool` | Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more system calls, which a compromised process could also use. |
-| <a name="LifecycleSpec.hotplug"></a>`hotplug` | `bool` | Whether disks and network cards can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
+| <a name="LifecycleSpec.hotplug"></a>`hotplug` | `bool` | Whether devices, such as disks and network cards, can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
 | <a name="LifecycleSpec.on_panic"></a>`on_panic` | `OnPanic` | The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for the pvpanic device. |
 | <a name="LifecycleSpec.on_reboot"></a>`on_reboot` | `OnReboot` | The reaction to a reboot of the guest. |
 | <a name="LifecycleSpec.on_stop"></a>`on_stop` | `OnStop \| None` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |

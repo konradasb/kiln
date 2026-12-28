@@ -1,18 +1,21 @@
 //! The files of devices that are added to a running VM.
 //!
 //! The process of a VM can open no files, so the client opens them. [`Client::add_disk`],
-//! [`Client::add_network`], [`Client::add_share`] and [`Client::add_host_device`] do this by
-//! themselves. These functions are for programs that build the requests for
-//! [`Client::add_disk_with_files`], [`Client::add_network_with_files`],
-//! [`Client::add_share_with_files`] and [`Client::add_host_device_with_files`].
+//! [`Client::add_network`], [`Client::add_share`], [`Client::add_pmem`] and
+//! [`Client::add_host_device`] do this by themselves. These functions are for programs that build
+//! the requests for [`Client::add_disk_with_files`], [`Client::add_network_with_files`],
+//! [`Client::add_share_with_files`], [`Client::add_pmem_with_files`] and
+//! [`Client::add_host_device_with_files`].
 //!
 //! [`Client::add_disk`]: crate::Client::add_disk
 //! [`Client::add_network`]: crate::Client::add_network
 //! [`Client::add_share`]: crate::Client::add_share
+//! [`Client::add_pmem`]: crate::Client::add_pmem
 //! [`Client::add_host_device`]: crate::Client::add_host_device
 //! [`Client::add_disk_with_files`]: crate::Client::add_disk_with_files
 //! [`Client::add_network_with_files`]: crate::Client::add_network_with_files
 //! [`Client::add_share_with_files`]: crate::Client::add_share_with_files
+//! [`Client::add_pmem_with_files`]: crate::Client::add_pmem_with_file
 //! [`Client::add_host_device_with_files`]: crate::Client::add_host_device_with_files
 
 use std::fs::{self, File, OpenOptions};
@@ -22,9 +25,9 @@ use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf, absolute};
 use std::sync::Arc;
 
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddShare, NewNetwork, OverlayFiles};
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, NewNetwork, OverlayFiles};
 use kiln_direct_io::PageCache;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, ShareSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec};
 use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
@@ -230,6 +233,29 @@ pub fn open_share(mut share: ShareSpec) -> Result<AddShare<OwnedFd>, Error> {
     Ok(AddShare {
         share,
         directory: directory.into(),
+    })
+}
+
+/// Opens the image of a pmem device. The path in the request is absolute.
+///
+/// A block device that the guest writes to is claimed exclusively, as in [`open_disk`].
+///
+/// # Errors
+///
+/// Fails if the image cannot be opened, or if the host uses the block device.
+pub fn open_pmem(mut pmem: PmemSpec) -> Result<AddPmem<OwnedFd>, Error> {
+    let open = || {
+        let path = absolute(&pmem.path)?;
+        Ok((open_image(&path, !pmem.read_only, PageCache::Used)?, path))
+    };
+    let (image, path) = open().map_err(|source| Error::Pmem {
+        path: pmem.path.clone(),
+        source,
+    })?;
+    pmem.path = path;
+    Ok(AddPmem {
+        pmem,
+        image: image.into(),
     })
 }
 

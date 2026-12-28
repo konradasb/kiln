@@ -10,7 +10,7 @@ use crate::machine::{MachineError, limit_of_spec};
 
 impl DeviceAssembly<'_> {
     /// Adds a pmem device for an image that is attached to the guest memory at `range`.
-    pub(super) fn add_pmem(
+    pub(in crate::machine) fn add_pmem(
         &mut self,
         spec: &PmemSpec,
         image: Image,

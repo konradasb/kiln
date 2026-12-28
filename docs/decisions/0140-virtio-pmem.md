@@ -98,7 +98,8 @@ for its page descriptors. A VM without pmem devices is unaffected.
 
 - **A truncated image can block the guest for up to 5 s before the VM ends.**
   [0219](0219-size-checks-of-mapped-files.md) describes the check.
-- **pmem devices cannot be hotplugged.**
+- **pmem devices cannot be hotplugged.** [0246](0246-hotplug-of-pmem-devices.md) removes this limit,
+  and changes the choice of the addresses.
 - **Back ends of vhost-user devices do not see the images**, because a message would have to pass
   each file to them.
 - **VMs that share an image can observe each other's accesses** through the CPU caches, as with

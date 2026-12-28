@@ -102,6 +102,20 @@ impl IoDevices {
         self.networks.iter().for_each(|card| card.resume_vhost());
     }
 
+    /// Tells vhost-net which images of pmem devices are a part of the guest memory now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses the change for a card. The kernel may then still access the
+    /// previous images, which stay mapped.
+    pub(super) fn update_vhost_memory(&self) -> Result<(), MachineError> {
+        let results = self.networks.iter().map(|card| card.update_vhost_memory());
+        let result = results.fold(Ok(()), Result::and);
+        result.map_err(MachineError::exhausted(
+            "to change the guest memory of vhost-net",
+        ))
+    }
+
     /// Announces the MAC addresses of the guest on the networks of the host.
     pub(crate) fn announce_networks(&self) {
         self.networks.iter().for_each(|card| card.announce());

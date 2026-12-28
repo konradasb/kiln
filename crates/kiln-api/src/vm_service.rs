@@ -4,9 +4,9 @@ use std::fs::File;
 use std::os::fd::OwnedFd;
 
 use crate::{
-    AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, CreateForks, CreateVm, DumpTarget,
-    EventLog, Forks, MigrationTarget, Problem, ReceiveVm, ReclaimedMemory, Saved, SnapshotTarget,
-    UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, WorkingSet,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, BalloonStatus, CreateForks, CreateVm,
+    DumpTarget, EventLog, Forks, MigrationTarget, Problem, ReceiveVm, ReclaimedMemory, Saved,
+    SnapshotTarget, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, WorkingSet,
 };
 
 /// The operations of the API on VMs.
@@ -119,6 +119,14 @@ pub trait VmService {
     fn add_share(&mut self, name: &str, share: AddShare<OwnedFd>)
     -> Result<Creation, Box<Problem>>;
 
+    /// Adds a pmem device to a running VM, like [`Self::add_disk`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if the image cannot be used.
+    /// The VM is unchanged then.
+    fn add_pmem(&mut self, name: &str, device: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>>;
+
     /// Adds a PCI device of the host to a running VM, like [`Self::add_disk`].
     ///
     /// # Errors
@@ -152,6 +160,13 @@ pub trait VmService {
     /// Fails if the VM does not exist or does not support hotplug, or if it has no share with this
     /// tag.
     fn remove_share(&mut self, name: &str, tag: &str) -> Result<Vm, Box<Problem>>;
+
+    /// Requests the guest to release a pmem device, and does not wait for the guest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
+    fn remove_pmem(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>>;
 
     /// Requests the guest to release a PCI device of the host, and does not wait for the guest.
     ///

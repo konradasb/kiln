@@ -61,7 +61,7 @@ impl LargeBarWindow {
     }
 
     /// Checks that the images of the pmem devices, which follow the other memory, end before the
-    /// window.
+    /// window. A later device of the host would otherwise get the same addresses.
     ///
     /// # Errors
     ///
@@ -72,10 +72,7 @@ impl LargeBarWindow {
         if ends.all(|end| end.is_some_and(|end| end.as_u64() <= self.start)) {
             return Ok(());
         }
-        Err(MachineError::WrongState {
-            problem: "the images of the pmem devices are too large for a guest that can have PCI \
-                      devices of the host",
-        })
+        Err(MachineError::ImagesTooLarge)
     }
 
     /// Returns the addresses.

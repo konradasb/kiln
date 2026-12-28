@@ -222,6 +222,16 @@ pub enum Change {
         /// The tag of the share.
         share: String,
     },
+    /// A pmem device was added to the running VM.
+    PmemAdded {
+        /// The ID of the pmem device.
+        pmem: String,
+    },
+    /// The guest has released a pmem device, and the VM no longer has it.
+    PmemRemoved {
+        /// The ID of the pmem device.
+        pmem: String,
+    },
     /// A PCI device of the host was added to the running VM.
     HostDeviceAdded {
         /// The ID of the device.

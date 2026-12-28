@@ -135,6 +135,25 @@
         ],
         "type": "object"
       },
+      "AddPmem": {
+        "additionalProperties": false,
+        "description": "A request to add a pmem device to a running VM.",
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The image, open for reading and writing, or only for reading if the device is read-only."
+          },
+          "pmem": {
+            "$ref": "#/components/schemas/PmemSpec",
+            "description": "The pmem device. The `path` must be absolute, and the `id` is the one in the path of the\nrequest."
+          }
+        },
+        "required": [
+          "pmem",
+          "image"
+        ],
+        "type": "object"
+      },
       "AddShare": {
         "additionalProperties": false,
         "description": "A request to add a shared directory to a running VM.",
@@ -1254,6 +1273,42 @@
             "type": "object"
           },
           {
+            "description": "A pmem device was added to the running VM.",
+            "properties": {
+              "pmem": {
+                "description": "The ID of the pmem device.",
+                "type": "string"
+              },
+              "type": {
+                "const": "pmem-added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "pmem"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a pmem device, and the VM no longer has it.",
+            "properties": {
+              "pmem": {
+                "description": "The ID of the pmem device.",
+                "type": "string"
+              },
+              "type": {
+                "const": "pmem-removed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "pmem"
+            ],
+            "type": "object"
+          },
+          {
             "description": "A PCI device of the host was added to the running VM.",
             "properties": {
               "host_device": {
@@ -1777,7 +1832,7 @@
           },
           "hotplug": {
             "default": false,
-            "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then\nhas 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+            "description": "Whether devices, such as disks and network cards, can be added and removed while the VM\nruns. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls,\nas with `forkable`.",
             "type": "boolean"
           },
           "on_panic": {
@@ -5286,6 +5341,122 @@
           }
         },
         "summary": "Pause a VM"
+      }
+    },
+    "/v1/vms/{vm}/pmem/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the pmem device, and does not wait for the guest, which may take its time. The image on the host remains. The guest should unmount the file system first. The event `pmem-removed` reports the end, after which the spec no longer contains the device. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removePmem",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a pmem device from a running VM"
+      },
+      "put": {
+        "description": "The guest detects the device without a rescan, but has to mount its file system itself. The client opens the image and sends it with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` in its spec, which contains the device from then on. The request is idempotent: if the VM already has the same device, the response is the VM.",
+        "operationId": "addPmem",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPmem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a pmem device to a running VM"
       }
     },
     "/v1/vms/{vm}/resume": {

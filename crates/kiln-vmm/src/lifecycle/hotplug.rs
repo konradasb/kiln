@@ -1,4 +1,4 @@
-//! Hotplug of disks, network cards, shared directories and PCI devices of the host.
+//! Hotplug of disks, network cards, shared directories, pmem devices and PCI devices of the host.
 
 use std::collections::BTreeSet;
 use std::mem;
@@ -13,6 +13,8 @@ use thiserror::Error;
 use super::{Phase, StopReason, Vm, VmState};
 use crate::machine::{Parts, UnpluggedDevice};
 use crate::{ChildNetwork, DiskFiles, MachineError};
+
+mod pmem_devices;
 
 /// The reason why a device cannot be added or removed.
 #[derive(Debug, Error)]
@@ -96,6 +98,8 @@ pub enum DeviceKind {
     Network,
     /// A shared directory, whose ID is its tag.
     Share,
+    /// A pmem device.
+    Pmem,
     /// A PCI device of the host.
     Host,
 }
@@ -471,6 +475,12 @@ fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
             .filter_map(|share| share.tag.clone())
             .collect()
     };
+    let pmem = |spec: &VmSpec| {
+        spec.pmem
+            .iter()
+            .filter_map(|device| device.id.clone())
+            .collect()
+    };
     let hosts = |spec: &VmSpec| {
         spec.host_devices
             .iter()
@@ -490,6 +500,7 @@ fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
     compare(disks(before), disks(after), DeviceKind::Disk);
     compare(networks(before), networks(after), DeviceKind::Network);
     compare(shares(before), shares(after), DeviceKind::Share);
+    compare(pmem(before), pmem(after), DeviceKind::Pmem);
     compare(hosts(before), hosts(after), DeviceKind::Host);
     changes
 }
@@ -499,8 +510,9 @@ fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
 fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
     let disks = spec.disks.iter().map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().map(|card| card.id.as_deref());
+    let pmem = spec.pmem.iter().map(|device| device.id.as_deref());
     let hosts = spec.host_devices.iter().map(|device| device.id.as_deref());
-    let mut ids = disks.chain(networks).chain(hosts);
+    let mut ids = disks.chain(networks).chain(pmem).chain(hosts);
     match id {
         Some(id) if ids.any(|known| known == Some(id)) => {
             Err(HotplugError::Exists { id: id.to_owned() })

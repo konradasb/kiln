@@ -29,7 +29,7 @@ use crate::vsock::ask;
 impl ConfinedVm {
     /// Adds a disk without an overlay.
     #[track_caller]
-    fn add_disk(&self, id: &str, path: &Path) -> Result<(), HotplugError> {
+    pub(crate) fn add_disk(&self, id: &str, path: &Path) -> Result<(), HotplugError> {
         let file = File::options().read(true).write(true).open(path).unwrap();
         let spec = DiskSpec {
             id: Some(id.to_owned()),

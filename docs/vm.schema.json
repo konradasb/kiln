@@ -562,7 +562,7 @@
         },
         "hotplug": {
           "default": false,
-          "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then\nhas 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+          "description": "Whether devices, such as disks and network cards, can be added and removed while the VM\nruns. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls,\nas with `forkable`.",
           "type": "boolean"
         },
         "on_panic": {

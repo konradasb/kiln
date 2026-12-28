@@ -232,6 +232,8 @@ the vCPUs are paused.
 `Vm::add_host_device` does the same with a PCI device of the host. Before the pause, it allocates
 the guest memory and maps it in the IOMMU, which can take seconds for a large guest. The guest runs
 in the meantime. `Vm::add_share` first obtains a file server from the process that starts them.
+`Vm::add_pmem` maps the image into the guest memory before the pause. After a removal, the last user
+of the mapping unmaps the image ([decision 0246](decisions/0246-hotplug-of-pmem-devices.md)).
 
 The number of vCPUs changes between 1 and `cpu.max`
 ([decision 0137](decisions/0137-vcpu-hotplug.md)). All possible vCPUs exist from the start. The

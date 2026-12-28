@@ -77,6 +77,8 @@ features! {
     VhostUser = "vhost-user",
     /// Images that the guest accesses as persistent memory (virtio-pmem).
     Pmem = "pmem",
+    /// Addition and removal of pmem devices of a running VM.
+    PmemHotplug = "pmem.hotplug",
     /// PCI devices of the host that the guest uses with its own drivers (VFIO).
     HostDevice = "host-device",
     /// Metadata service for the guest, over HTTP.

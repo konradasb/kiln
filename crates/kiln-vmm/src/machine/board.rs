@@ -259,6 +259,11 @@ impl Board {
         Ok(RestingDevice { slot, transport })
     }
 
+    /// Returns the addresses for large BARs of PCI devices of the host, if the machine has any.
+    pub(super) fn large_bar_window(&self) -> Option<LargeBarWindow> {
+        self.platform.large_bar_window()
+    }
+
     /// Returns whether the guest kernel has panicked since the boot.
     pub(super) fn has_panicked(&self) -> bool {
         self.platform.has_panicked()

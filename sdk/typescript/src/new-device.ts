@@ -13,11 +13,13 @@ import type {
   AddDisk,
   AddHostDevice,
   AddNetwork,
+  AddPmem,
   AddShare,
   DiskSpec,
   HostDeviceSpec,
   NetworkSpec,
   OverlayFiles,
+  PmemSpec,
   ShareSpec,
   Vm,
 } from "./documents.js";
@@ -142,6 +144,13 @@ export class NewDevice {
     return { share, directory: await this.#open(share.path, flags) };
   }
 
+  /** Opens the image of a pmem device. */
+  async pmem(given: PmemSpec): Promise<AddPmem> {
+    const pmem = { ...given, path: resolve(given.path) };
+    const flags = await flagsOfImage(pmem.path, pmem.read_only ?? false);
+    return { pmem, image: await this.#open(pmem.path, flags) };
+  }
+
   /** Opens the files of a PCI device of the host. */
   async hostDevice(host_device: HostDeviceSpec): Promise<AddHostDevice> {
     const { device, memory, group } = await findVfioFiles(host_device.address);
@@ -224,10 +233,10 @@ export function hasShare({ spec }: Vm, tag: string): boolean {
   return (spec.shares ?? []).some((share) => share.tag === tag);
 }
 
-/** Returns whether a disk, a network card or a PCI device of the host has this ID. */
+/** Returns whether a disk, a network card, a pmem device or a PCI device of the host has this ID. */
 export function hasDevice({ spec }: Vm, id: string): boolean {
-  const devices = [...(spec.disks ?? []), ...(spec.networks ?? []), ...(spec.host_devices ?? [])];
-  return devices.some((device) => device.id === id);
+  const { disks = [], networks = [], pmem = [], host_devices = [] } = spec;
+  return [...disks, ...networks, ...pmem, ...host_devices].some((device) => device.id === id);
 }
 
 /** Returns the first ID with this prefix that no device of the VM has. */

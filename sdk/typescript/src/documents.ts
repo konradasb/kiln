@@ -332,6 +332,17 @@ export interface AddNetwork {
   vhost?: PassedFile[];
 }
 
+/** A request to add a pmem device to a running VM. */
+export interface AddPmem {
+  /** The image, open for reading and writing, or only for reading if the device is read-only. */
+  image: PassedFile;
+  /**
+   * The pmem device. The `path` must be absolute, and the `id` is the one in the path of the
+   * request.
+   */
+  pmem: PmemSpec;
+}
+
 /** A request to add a shared directory to a running VM. */
 export interface AddShare {
   /**
@@ -899,6 +910,18 @@ export type Event = {
       share: string;
     }
   | {
+      /** A pmem device was added to the running VM. */
+      type: "pmem-added";
+      /** The ID of the pmem device. */
+      pmem: string;
+    }
+  | {
+      /** The guest has released a pmem device, and the VM no longer has it. */
+      type: "pmem-removed";
+      /** The ID of the pmem device. */
+      pmem: string;
+    }
+  | {
       /** A PCI device of the host was added to the running VM. */
       type: "host-device-added";
       /** The ID of the device. */
@@ -1111,8 +1134,9 @@ export interface LifecycleSpec {
    */
   forkable?: boolean;
   /**
-   * Whether disks and network cards can be added and removed while the VM runs. The guest then has
-   * 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.
+   * Whether devices, such as disks and network cards, can be added and removed while the VM runs.
+   * The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with
+   * `forkable`.
    */
   hotplug?: boolean;
   /**

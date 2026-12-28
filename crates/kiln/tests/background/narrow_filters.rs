@@ -419,10 +419,12 @@ const OTHER_OPERATIONS: &[&str] = &[
     "addDisk",
     "addHostDevice",
     "addNetwork",
+    "addPmem",
     "addShare",
     "removeDisk",
     "removeHostDevice",
     "removeNetwork",
+    "removePmem",
     "removeShare",
 ];
 

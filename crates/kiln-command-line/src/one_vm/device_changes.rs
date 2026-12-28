@@ -5,8 +5,8 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddShare, Change, Creation, NewNetwork, OverlayFiles,
-    Problem, UseMergedLayer,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, Change, Creation, NewNetwork,
+    OverlayFiles, Problem, UseMergedLayer,
 };
 use kiln_vfio_files::HostDeviceFiles;
 use kiln_vmm::{DeviceChange, DeviceKind, DiskFiles, HotplugError, MergedLayer, PlugChange, Vm};
@@ -138,6 +138,20 @@ impl OneVm {
         self.named(name).map(document).map(Creation::New)
     }
 
+    /// Adds a pmem device to the VM, which must exist.
+    pub(super) fn add_new_pmem(
+        &mut self,
+        name: &str,
+        new: AddPmem<OwnedFd>,
+    ) -> Result<Creation, Box<Problem>> {
+        let AddPmem { pmem, image } = new;
+        if self.named(name)?.spec().pmem.contains(&pmem) {
+            return Ok(Creation::Existing(self.named(name).map(document)?));
+        }
+        self.change_devices(|vm| vm.add_pmem(pmem, image))?;
+        self.named(name).map(document).map(Creation::New)
+    }
+
     /// Adds a PCI device of the host to the VM, which must exist.
     pub(super) fn add_new_host_device(
         &mut self,
@@ -188,6 +202,8 @@ pub(super) fn event_of(change: DeviceChange) -> Change {
         (DeviceKind::Network, PlugChange::Removed) => Change::NetworkRemoved { network: id },
         (DeviceKind::Share, PlugChange::Added) => Change::ShareAdded { share: id },
         (DeviceKind::Share, PlugChange::Removed) => Change::ShareRemoved { share: id },
+        (DeviceKind::Pmem, PlugChange::Added) => Change::PmemAdded { pmem: id },
+        (DeviceKind::Pmem, PlugChange::Removed) => Change::PmemRemoved { pmem: id },
         (DeviceKind::Host, PlugChange::Added) => Change::HostDeviceAdded { host_device: id },
         (DeviceKind::Host, PlugChange::Removed) => Change::HostDeviceRemoved { host_device: id },
     }

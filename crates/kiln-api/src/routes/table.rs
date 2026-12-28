@@ -6,8 +6,8 @@ use super::{Answer, Device, Operation, Route, SchemaOf};
 use crate::snapshots::STREAM_CONTENT_TYPE;
 use crate::upgraded_connection::Protocol;
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, CreateDump, CreateForks,
-    CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, LayerCounts,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, BalloonStatus, CreateDump,
+    CreateForks, CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, LayerCounts,
     MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet, Snapshot,
     UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
 };
@@ -231,6 +231,35 @@ pub(crate) const ROUTES: &[Route] = &[
                       unmount the directory first. The event `share-removed` reports the end, after \
                       which the spec no longer contains the share. A repeated request notifies the \
                       guest again. A reboot of the guest completes the removal too.",
+        body: None,
+        answers: LEAVING_DEVICE,
+    },
+    Route {
+        method: "PUT",
+        path: "/v1/vms/{vm}/pmem/{id}",
+        operation: Operation::Add(Device::Pmem),
+        id: "addPmem",
+        summary: "Add a pmem device to a running VM",
+        description: "The guest detects the device without a rescan, but has to mount its file \
+                      system itself. The client opens the image and sends it with the request, so \
+                      this is not possible over a network. The VM must be running or paused, and \
+                      needs `lifecycle.hotplug` in its spec, which contains the device from then \
+                      on. The request is idempotent: if the VM already has the same device, the \
+                      response is the VM.",
+        body: Some(schema_of::<AddPmem>),
+        answers: NEW_DEVICE,
+    },
+    Route {
+        method: "DELETE",
+        path: "/v1/vms/{vm}/pmem/{id}",
+        operation: Operation::Remove(Device::Pmem),
+        id: "removePmem",
+        summary: "Remove a pmem device from a running VM",
+        description: "Requests the guest to release the pmem device, and does not wait for the \
+                      guest, which may take its time. The image on the host remains. The guest \
+                      should unmount the file system first. The event `pmem-removed` reports the \
+                      end, after which the spec no longer contains the device. A repeated request \
+                      notifies the guest again. A reboot of the guest completes the removal too.",
         body: None,
         answers: LEAVING_DEVICE,
     },

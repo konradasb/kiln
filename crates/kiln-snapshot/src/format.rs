@@ -38,7 +38,7 @@ const STEPS: &[Step] = &[
     // Format 3 has additional optional fields, such as the number of queues of a device,
     // and additional virtio features.
     Step::Unchanged,
-    // Format 4 has the optional deadline of the VM.
+    // Format 4 has the optional deadline of the VM, and the optional addresses of the pmem devices.
     Step::Unchanged,
 ];
 

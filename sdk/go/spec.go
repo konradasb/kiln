@@ -631,8 +631,8 @@ type Lifecycle struct {
 	// system calls of the host, as has a guest that escapes from its VM.
 	Forkable bool `json:"forkable,omitempty"`
 
-	// Hotplug allows adding disks and network cards to the running VM, and
-	// removing them. The guest then has 31 hotplug slots, and the process has
+	// Hotplug allows adding devices, such as disks and network cards, to the
+	// running VM, and removing them. The guest then has 31 hotplug slots, and the process has
 	// access to more system calls, as with Forkable.
 	Hotplug bool `json:"hotplug,omitempty"`
 

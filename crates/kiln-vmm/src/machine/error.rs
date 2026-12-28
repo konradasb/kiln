@@ -200,6 +200,12 @@ pub enum MachineError {
         /// The size of the addresses in bits.
         bits: u32,
     },
+    /// The images of the pmem devices reach the addresses for large BARs.
+    #[error(
+        "the images of the pmem devices need guest addresses that are reserved for PCI devices of \
+         the host"
+    )]
+    ImagesTooLarge,
     /// A host directory cannot be shared.
     #[error("shared directory `{tag}` at {}: {source}", path.display())]
     Share {

@@ -19,6 +19,7 @@ import (
 var goTypes = map[string]any{
 	"AddDisk":             addDisk{},
 	"AddNetwork":          addNetwork{},
+	"AddPmem":             addPmem{},
 	"AddShare":            addShare{},
 	"AddHostDevice":       addHostDevice{},
 	"UseMergedLayer":      useMergedLayer{},

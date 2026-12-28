@@ -123,6 +123,14 @@ pub enum Error {
         /// The cause.
         source: io::Error,
     },
+    /// The image of a new pmem device cannot be opened.
+    #[error("cannot open the image {} of the pmem device: {source}", path.display())]
+    Pmem {
+        /// The path of the image.
+        path: PathBuf,
+        /// The cause.
+        source: io::Error,
+    },
     /// The files of a PCI device of the host cannot be opened.
     #[error(transparent)]
     HostDevice(#[from] VfioFilesError),
@@ -186,7 +194,7 @@ impl Error {
             Self::SnapshotStream(_) => Some(ErrorCode::SnapshotDamaged),
             Self::Descriptor { .. } => Some(ErrorCode::DescriptorNotPassed),
             Self::ChildSocket(_) => Some(ErrorCode::ApiSocketNotMade),
-            Self::Disk { source, .. } => Some(match source.kind() {
+            Self::Disk { source, .. } | Self::Pmem { source, .. } => Some(match source.kind() {
                 io::ErrorKind::ResourceBusy => ErrorCode::DiskInUse,
                 io::ErrorKind::InvalidInput => ErrorCode::NotADisk,
                 io::ErrorKind::Unsupported => ErrorCode::InvalidValue,

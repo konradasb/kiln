@@ -86,6 +86,12 @@ impl ProcessorDescription {
             microcode_revision: None,
         }
     }
+
+    /// Returns the size of physical addresses in bits.
+    #[must_use]
+    pub fn address_bits(&self) -> u32 {
+        host_processor::address_bits(&CpuidTable::new(&self.cpuid))
+    }
 }
 
 /// Returns the CPUID leaves of the vCPU with this index.

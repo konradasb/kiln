@@ -160,6 +160,37 @@ func TestAnOpenNetworkIsAdded(t *testing.T) {
 	}
 }
 
+func TestAPmemDeviceIsAdded(t *testing.T) {
+	image := filepath.Join(scratch(t), "image")
+	if err := os.WriteFile(image, []byte("image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {
+		return 201, vmDocument("[]")
+	})
+	for _, isReadOnly := range []bool{false, true} {
+		device := Pmem{Path: image, ReadOnly: isReadOnly}
+		if _, err := client.AddPmem(t.Context(), "web", device); err != nil {
+			t.Fatal(err)
+		}
+		request := requests()[len(requests())-1]
+		if request.line != "PUT /v1/vms/web/pmem/pmem0" || len(request.files) != 1 {
+			t.Error(request.line, len(request.files))
+		}
+		flags, _, err := syscall.Syscall(syscall.SYS_FCNTL, request.files[0].Fd(), syscall.F_GETFL, 0)
+		if err != 0 || (flags&syscall.O_ACCMODE == syscall.O_RDONLY) != isReadOnly {
+			t.Error(flags, err)
+		}
+	}
+	missing := Pmem{ID: "tools", Path: image + ".none"}
+	if _, err := client.AddPmem(t.Context(), "web", missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Error(err)
+	}
+	if err := client.RemovePmem(t.Context(), "web", "pmem0"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestASharedDirectoryIsAdded(t *testing.T) {
 	directory := scratch(t)
 	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {

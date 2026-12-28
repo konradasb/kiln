@@ -222,6 +222,11 @@ impl PlatformDevices {
         self.slot_controller.as_ref()
     }
 
+    /// Returns the addresses for large BARs of PCI devices of the host, if the machine has any.
+    pub(in crate::machine) fn large_bar_window(&self) -> Option<LargeBarWindow> {
+        self.large_bar_window
+    }
+
     /// Returns the hotplug registers of the vCPUs, if their number can change.
     pub(in crate::machine) fn processor_controller(&self) -> Option<&Arc<ProcessorController>> {
         self.processor_controller.as_ref()

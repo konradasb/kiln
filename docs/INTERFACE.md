@@ -239,7 +239,7 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | `resize` | Changes the number of [vCPUs](hotplug.md#vcpus), the [memory](memory.md#memory-hotplug) or the size of a [disk](disks.md#resize) of a running VM |
 | `update` | Changes [what a guest may reach](networks.md#updating-a-running-vm), its metadata, rate limits and other fields |
 | `disk merge` | Merges the [overlay layers](forks.md#shared-and-separate-state) of a disk, of a running VM or in files |
-| `device add`, `device rm` | [Add disks, network cards, shared directories and PCI devices of the host](hotplug.md) to a running VM, and remove them |
+| `device add`, `device rm` | [Add disks, network cards, shared directories, pmem devices and PCI devices of the host](hotplug.md) to a running VM, and remove them |
 | `balloon` | Makes a guest [return memory](memory.md#balloon) to the host, and shows how much it uses |
 | `reclaim` | Reclaims the free memory of a guest at once, for example before a snapshot |
 
@@ -562,6 +562,7 @@ there. `memory_protocol` lists the supported versions of the
 | `share.hotplug` | [Adding and removing these directories](hotplug.md#adding-a-shared-directory) while the VM runs (`lifecycle.hotplug`) | |
 | `vhost-user` | [Virtio devices that other processes implement](vhost-user.md) (`vhost_user`) | a back end |
 | `pmem` | [Images that the guest accesses as memory](pmem.md) (`pmem`) | |
+| `pmem.hotplug` | [Adding and removing pmem devices](hotplug.md#adding-a-pmem-device) while the VM runs (`lifecycle.hotplug`) | |
 | `host-device` | [PCI devices of the host](pci-passthrough.md) that the guest uses with its own drivers (`host_devices`) | a VFIO driver |
 | `metadata` | The guest can read [metadata provided by the host](metadata.md) | |
 | `vsock` | Sockets between the guest and programs on the host | |

@@ -1,5 +1,5 @@
-//! Requests to add a disk, a network card, a shared directory or a PCI device of the host to a
-//! running VM, and to merge the layers of its disks.
+//! Requests to add a disk, a network card, a shared directory, a pmem device or a PCI device of the
+//! host to a running VM, and to merge the layers of its disks.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
 //! device with the request. The documents are generic over the type of a file, like those of a
@@ -11,7 +11,7 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -126,6 +126,18 @@ pub struct AddShare<F = PassedFile> {
     /// open with `O_APPEND`, and otherwise without. The flag has no other effect on a directory.
     /// The process that serves the directory derives the access of the guest from it.
     pub directory: F,
+}
+
+/// A request to add a pmem device to a running VM.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddPmem")]
+pub struct AddPmem<F = PassedFile> {
+    /// The pmem device. The `path` must be absolute, and the `id` is the one in the path of the
+    /// request.
+    pub pmem: PmemSpec,
+    /// The image, open for reading and writing, or only for reading if the device is read-only.
+    pub image: F,
 }
 
 /// A request to add a PCI device of the host to a running VM.
@@ -291,6 +303,38 @@ impl AddShare {
         passed: Vec<OwnedFd>,
     ) -> Result<AddShare<OwnedFd>, Box<Problem>> {
         set_id(&mut self.share.tag, tag, "/share/tag")?;
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+impl<F> AddPmem<F> {
+    /// Converts the file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        convert: impl FnOnce(F, &str) -> Result<G, E>,
+    ) -> Result<AddPmem<G>, E> {
+        Ok(AddPmem {
+            pmem: self.pmem,
+            image: convert(self.image, "/image/fd")?,
+        })
+    }
+}
+
+impl AddPmem {
+    /// Sets the ID of the device, and replaces the position by the image that arrived with the
+    /// request.
+    pub(crate) fn files(
+        mut self,
+        id: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddPmem<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.pmem.id, id, "/pmem/id")?;
         let mut passed = PassedFiles::new(passed);
         self.try_map_files(|file, pointer| passed.take(file, pointer))
     }

@@ -66,7 +66,7 @@ contains the request.
 | `PUT /cpu-config` | [`cpu.profile`](cpu-profiles.md) |
 | `PUT /drives/{id}` | `disks`, or `PUT /v1/vms/{vm}/disks/{id}` for hotplug |
 | `PATCH /drives/{id}` | `PATCH /v1/vms/{vm}`, for the size and the rate limit |
-| `PUT /pmem/{id}` | [`pmem`](pmem.md) |
+| `PUT /pmem/{id}` | [`pmem`](pmem.md), or `PUT /v1/vms/{vm}/pmem/{id}` for hotplug |
 | `PUT /network-interfaces/{id}` | `networks`, or `PUT /v1/vms/{vm}/networks/{id}` for hotplug |
 | `PATCH /network-interfaces/{id}` | `PATCH /v1/vms/{vm}` |
 | `DELETE /drives/{id}`, `DELETE /network-interfaces/{id}` | `DELETE /v1/vms/{vm}/disks/{id}`, `DELETE /v1/vms/{vm}/networks/{id}` |

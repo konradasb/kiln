@@ -11,11 +11,12 @@ use kiln_spec::{DeadlineSpec, VmSpec};
 use kiln_units::ByteSize;
 
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, Change, CreateForks,
-    CreateVm, Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess,
-    LayerCounts, MigrationTarget, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved,
-    Snapshot, SnapshotTarget, Stop, StopReason, UpdateVm, UpgradedConnection, UseMergedLayer,
-    Version, Vm, VmCpu, VmDeadline, VmDisk, VmOrigin, VmService, VmState, WorkingSet,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, BalloonStatus, Change,
+    CreateForks, CreateVm, Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse,
+    HostProcess, LayerCounts, MigrationTarget, PauseProgress, Problem, ReceiveVm, ReclaimedMemory,
+    Saved, Snapshot, SnapshotTarget, Stop, StopReason, UpdateVm, UpgradedConnection,
+    UseMergedLayer, Version, Vm, VmCpu, VmDeadline, VmDisk, VmOrigin, VmService, VmState,
+    WorkingSet,
 };
 
 /// A service with at most one VM, whose state changes immediately on request.
@@ -248,6 +249,23 @@ impl VmService for SimulatedService {
         Ok(Creation::New(vm.clone()))
     }
 
+    /// Ignores the image.
+    fn add_pmem(&mut self, name: &str, new: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>> {
+        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
+        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
+        if vm.spec.pmem.contains(&new.pmem) {
+            return Ok(Creation::Existing(vm.clone()));
+        }
+        let mut devices = vm.spec.pmem.iter();
+        if devices.any(|other| other.id == new.pmem.id) {
+            return Err(another_device());
+        }
+        let pmem = new.pmem.id.clone().unwrap_or_default();
+        vm.spec.pmem.push(new.pmem);
+        self.events.record(Change::PmemAdded { pmem });
+        Ok(Creation::New(vm.clone()))
+    }
+
     /// Writes the ID of the device into its file.
     fn add_host_device(
         &mut self,
@@ -312,6 +330,21 @@ impl VmService for SimulatedService {
         }
         let share = tag.to_owned();
         self.events.record(Change::ShareRemoved { share });
+        Ok(before)
+    }
+
+    /// The simulated guest releases the device at once.
+    fn remove_pmem(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
+        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
+        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
+        let before = vm.clone();
+        let devices = &mut vm.spec.pmem;
+        devices.retain(|device| device.id.as_deref() != Some(id));
+        if devices.len() == before.spec.pmem.len() {
+            return Err(no_device());
+        }
+        let pmem = id.to_owned();
+        self.events.record(Change::PmemRemoved { pmem });
         Ok(before)
     }
 

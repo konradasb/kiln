@@ -38,7 +38,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
-- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`debugger()`](#debugger), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
+- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addPmem()`](#addpmem), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`debugger()`](#debugger), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removePmem()`](#removepmem), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
 - [`Command`](#command): [`[asyncDispose]()`](#asyncdispose), [`close()`](#close), [`kill()`](#kill), [`resize()`](#resize), [`wait()`](#wait-1)
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
@@ -558,6 +558,28 @@ network card, or a new network if the backend in its spec is `automatic` or `use
 
 `Promise`\<[`Vm`](#vm-1)\>
 
+##### addPmem()
+
+> **addPmem**(`name`, `pmem`, `options?`): `Promise`\<[`Vm`](#vm-1)\>
+
+Adds a pmem device to a running VM, and returns the VM.
+
+The guest detects the device without a rescan, and has to mount its file system itself. The spec
+of the VM requires `lifecycle.hotplug`. A device without an ID gets the first free one, such as
+`pmem0`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `pmem` | [`PmemSpec`](#pmemspec) |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<[`Vm`](#vm-1)\>
+
 ##### addShare()
 
 > **addShare**(`name`, `share`, `options?`): `Promise`\<[`Vm`](#vm-1)\>
@@ -990,6 +1012,25 @@ host can use the device again afterwards.
 > **removeNetwork**(`name`, `id`, `options?`): `Promise`\<`void`\>
 
 Requests the guest to release a network card, and waits like [removeDisk](#removedisk).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `id` | `string` |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### removePmem()
+
+> **removePmem**(`name`, `id`, `options?`): `Promise`\<`void`\>
+
+Requests the guest to release a pmem device, and waits like [removeDisk](#removedisk). Unmount its file
+system in the guest first. The image on the host remains.
 
 ###### Parameters
 
@@ -2459,7 +2500,7 @@ Reactions to lifecycle events of a VM.
 | ------ | ------ | ------ |
 | <a id="property-deadline-1"></a> `deadline?` | [`DeadlineSpec`](#deadlinespec) \| `null` | The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It holds without any client, so it also limits a VM that nobody controls any more. |
 | <a id="property-forkable-1"></a> `forkable?` | `boolean` | Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more system calls, which a compromised process could also use. |
-| <a id="property-hotplug"></a> `hotplug?` | `boolean` | Whether disks and network cards can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
+| <a id="property-hotplug"></a> `hotplug?` | `boolean` | Whether devices, such as disks and network cards, can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
 | <a id="property-on_panic-1"></a> `on_panic?` | [`OnPanic`](#onpanic) | The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for the pvpanic device. |
 | <a id="property-on_reboot-1"></a> `on_reboot?` | [`OnReboot`](#onreboot) | The reaction to a reboot of the guest. |
 | <a id="property-on_stop-1"></a> `on_stop?` | [`OnStop`](#onstop) \| `null` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |
@@ -3281,7 +3322,7 @@ One of the error codes.
 
 ### Event
 
-> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `share`: `string`; `type`: `"share-added"`; \} \| \{ `share`: `string`; `type`: `"share-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
+> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `share`: `string`; `type`: `"share-added"`; \} \| \{ `share`: `string`; `type`: `"share-removed"`; \} \| \{ `pmem`: `string`; `type`: `"pmem-added"`; \} \| \{ `pmem`: `string`; `type`: `"pmem-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
 
 An event in the life of a VM.
 

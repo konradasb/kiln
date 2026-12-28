@@ -14,6 +14,7 @@ use kiln_memory::GuestMemory;
 use kiln_snapshot::SnapshotId;
 use kiln_spec::{SavedClock, VmSpec};
 
+use super::address_limit::AddressLimit;
 use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, StoppedClocks};
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
@@ -23,7 +24,7 @@ use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
 use super::pager::Pager;
 use super::passed_files::PassedFiles;
-use super::pmem_files::attach_images;
+use super::pmem_files::{addresses_of_images, attach_images};
 use super::provisions::{Groundwork, Provisions};
 use super::restored_disks::RestoredDisks;
 use super::restored_memory::RestoredMemory;
@@ -146,7 +147,15 @@ impl RestingMachine {
         )?;
         files.start_workers()?;
         shares::restore_files(&state.spec, &files.devices.shares, &state.shares)?;
-        attach_images(&state.spec.pmem, &files.devices.pmem, &memory.memory)?;
+        attach_images(
+            &state.spec.pmem,
+            &files.devices.pmem,
+            &state.pmem,
+            &memory.memory,
+        )?;
+        if let Some(window) = state.board.large_bar_window() {
+            window.check_attached_files(&memory.memory)?;
+        }
         Self::from_origin(Origin {
             files,
             boot_files: boot_files.map(Arc::new),
@@ -175,6 +184,7 @@ impl RestingMachine {
             board: board_state,
             memory: _,
             shares: _,
+            pmem: _,
             resolved,
             time_to_deadline_ms: _,
         } = state;
@@ -224,6 +234,7 @@ impl RestingMachine {
             devices,
             parts: Parts {
                 spec,
+                address_limit: AddressLimit::of_processors(&processors, &kvm),
                 processors,
                 stopped_clocks: Some(stopped_clocks),
                 paused_at: None,
@@ -273,6 +284,7 @@ impl RestingMachine {
             board,
             memory: GrownMemory::of(parts.board.memory()),
             shares: shares::save_files(&parts.spec, &parts.io_devices.shares)?,
+            pmem: addresses_of_images(parts.board.memory()),
             resolved: parts.io_devices.resolved(),
             time_to_deadline_ms: None,
         })

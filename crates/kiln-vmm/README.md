@@ -263,7 +263,7 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/machine/loader.rs`, `loader/`, `pager.rs`, `working_set.rs` | The threads that fill the guest memory, and the repair of huge pages after a fork |
 | `src/machine/live_copy.rs`, `saving.rs`, `memory_changes.rs` | The machine during a snapshot |
 | `src/machine/forking.rs` | The fork of a machine |
-| `src/machine/hotplug.rs`, `board/hotplug.rs` | Devices that are added and removed while the VM runs |
+| `src/machine/hotplug.rs`, `hotplug/`, `board/hotplug.rs`, `pmem_files.rs` | Devices that are added and removed while the VM runs |
 | `src/machine/processor_hotplug.rs` | vCPUs that the guest receives and releases while the VM runs |
 | `src/lifecycle/debugging.rs`, `debugging/`, `src/machine/debugging.rs` | The session of a debugger, and its access to the machine |
 | `src/lifecycle/begun_pause.rs`, `src/vcpus/begun_pause.rs` | Pauses that wait for a memory server while the control thread serves its clients |

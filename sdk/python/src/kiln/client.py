@@ -37,6 +37,7 @@ from ._models import (
     MigrateVm,
     NetworkSpec,
     PassedFile,
+    PmemSpec,
     ReceiveVm,
     ReclaimedMemory,
     RecordWorkingSet,
@@ -806,6 +807,21 @@ class Client:
             path = _path(name, "shares", share.tag or "")
             return self._ask("PUT", path, Vm, body, device.files)
 
+    def add_pmem(self, name: str, device: PmemSpec) -> Vm:
+        """Adds a pmem device to a running VM, and returns the VM.
+
+        The guest detects the device without a rescan, and has to mount its file system itself. The
+        spec of the VM requires ``lifecycle.hotplug``. A device without an ID gets the first free
+        one, such as ``pmem0``.
+        """
+        self._require_local()
+        if device.id is None:
+            device = dataclasses.replace(device, id=free_id(self.vm(name), "pmem"))
+        with NewDevice() as new:
+            body = to_json(new.pmem(device))
+            path = _path(name, "pmem", device.id or "")
+            return self._ask("PUT", path, Vm, body, new.files)
+
     def add_host_device(self, name: str, device: HostDeviceSpec) -> Vm:
         """Adds a PCI device of the host to a running VM, and returns the VM.
 
@@ -844,6 +860,14 @@ class Client:
         the host remain.
         """
         self._remove_device(name, "shares", tag, timeout)
+
+    def remove_pmem(self, name: str, device: str, *, timeout: float | None = 10) -> None:
+        """Requests the guest to release a pmem device.
+
+        This waits like :meth:`remove_disk`. Unmount the file system in the guest first. The image
+        on the host remains.
+        """
+        self._remove_device(name, "pmem", device, timeout)
 
     def remove_host_device(self, name: str, device: str, *, timeout: float | None = 10) -> None:
         """Requests the guest to release a PCI device of the host.

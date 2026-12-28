@@ -127,6 +127,12 @@ class NewDevice:
         flags = os.O_RDONLY | os.O_DIRECTORY | (0 if share.read_only else os.O_APPEND)
         return models.AddShare(share=share, directory=self._open(share.path, flags))
 
+    def pmem(self, device: models.PmemSpec) -> models.AddPmem:
+        """Opens the image of a pmem device."""
+        device = dataclasses.replace(device, path=os.path.abspath(device.path))
+        flags = _flags_of_image(device.path, device.read_only)
+        return models.AddPmem(pmem=device, image=self._open(device.path, flags))
+
     def host_device(self, device: models.HostDeviceSpec) -> models.AddHostDevice:
         """Opens the files of a PCI device of the host."""
         files = find_vfio_files(device.address)
@@ -174,11 +180,12 @@ def has_share(vm: models.Vm, tag: str) -> bool:
 
 
 def has_device(vm: models.Vm, device: str) -> bool:
-    """Returns whether a disk, a network card or a PCI device of the host has this ID."""
+    """Returns whether a disk, a network card, a pmem or a PCI device of the host has this ID."""
     disks = (disk.id for disk in vm.spec.disks)
     networks = (network.id for network in vm.spec.networks)
+    pmem = (image.id for image in vm.spec.pmem)
     hosts = (host.id for host in vm.spec.host_devices)
-    return device in (*disks, *networks, *hosts)
+    return device in (*disks, *networks, *pmem, *hosts)
 
 
 def free_id(vm: models.Vm, prefix: str) -> str:

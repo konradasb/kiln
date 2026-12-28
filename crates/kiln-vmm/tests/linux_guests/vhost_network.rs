@@ -23,6 +23,8 @@ use crate::machine::spec_with_root;
 use crate::multiqueue_network::exchange;
 use crate::network_namespace::{enter, ip};
 use crate::own_process::{fork, has_run_alone};
+use crate::pmem::ext4;
+use crate::pmem_hotplug::{LIST_IMAGES, NO_IMAGES, mount_new, unmount};
 use crate::snapshots::{Directory, outcome, restore};
 use crate::vsock::ask;
 
@@ -268,4 +270,45 @@ fn the_kernel_serves_a_card_that_a_running_guest_gets() {
     wait_for(&socket, has_card, "yes");
     ask(&socket, SET_ADDRESS);
     assert!(!is_served_by_kernel(&listener, &socket));
+}
+
+/// vhost-net has its own table of the guest memory, which must follow the pmem devices.
+#[test]
+#[ignore = "needs a lab host"]
+fn the_kernel_serves_a_card_while_pmem_devices_come_and_go() {
+    if has_run_alone() {
+        return;
+    }
+    enter();
+    create_tap("tap0");
+    ip(&["address", "add", "10.200.0.1/24", "dev", "tap0"]);
+    let listener = TcpListener::bind("10.200.0.1:5000").unwrap();
+    let files = Directory::new("vhost-pmem");
+    let image = ext4("vhost-pmem");
+    let (mut spec, socket) = hotplug_spec(&files);
+    spec.memory.track_changes = true;
+    let vm = start_confined(spec);
+    add_card(&vm, true).unwrap();
+    wait_for(&socket, "ls -d /sys/class/net/eth0", "/sys/class/net/eth0");
+    ask(&socket, SET_ADDRESS);
+    for _ in 0..2 {
+        vm.add_pmem("extra", image.path(), false).unwrap();
+        wait_for(&socket, &mount_new("m"), "mounted");
+        assert!(is_served_by_kernel(&listener, &socket));
+        assert_eq!(ask(&socket, &unmount("m")), "\nexit 0\n");
+        vm.remove_pmem("extra", &[]);
+        wait_for(&socket, LIST_IMAGES, NO_IMAGES);
+        assert!(is_served_by_kernel(&listener, &socket));
+    }
+
+    // The kernel does not serve the card after a snapshot, but could continue later.
+    let saved = Directory::new("vhost-pmem-saved");
+    let snapshot = saved.files();
+    vm.call(|vm| vm.save(snapshot).unwrap());
+    vm.wait_for_snapshot();
+    vm.add_pmem("extra", image.path(), false).unwrap();
+    wait_for(&socket, &mount_new("m"), "mounted");
+    exchange(&listener, &socket);
+    assert_eq!(ask(&socket, &unmount("m")), "\nexit 0\n");
+    vm.remove_pmem("extra", &[]);
 }

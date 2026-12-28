@@ -2,13 +2,15 @@
 //!
 //! The processor cannot map memory above its physical address size. KVM accepts such memory on
 //! x86-64, and the guest then fails without an error message. Kiln therefore checks the end of the
-//! memory, including hotplug memory and the images of pmem devices, before the VM starts.
+//! memory, including hotplug memory and the images of pmem devices, before the VM starts, and again
+//! when a pmem device is added.
 
+use kiln_hypervisor::Kvm;
 use kiln_memory::GuestMemory;
 use kiln_spec::VmSpec;
 
 use super::MachineError;
-use super::architecture::guest_address_bits;
+use super::architecture::{GuestProcessors, guest_address_bits};
 use super::provisions::Groundwork;
 
 /// The smallest physical address size of a processor that Kiln supports, and of a CPU profile.
@@ -43,6 +45,12 @@ impl AddressLimit {
         }
         let bits = guest_address_bits(&spec.cpu, groundwork)?;
         Ok(Self { bits })
+    }
+
+    /// Returns the limit of a guest with these processors. A confined thread cannot query it.
+    pub(super) fn of_processors(processors: &GuestProcessors, kvm: &Kvm) -> Self {
+        let bits = processors.address_bits(kvm);
+        Self { bits }
     }
 
     /// Checks that the guest can address all RAM, hotplug memory and images of pmem devices.

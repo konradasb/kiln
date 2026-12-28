@@ -508,6 +508,12 @@ class EventType(Word):
     SHARE_REMOVED = "share-removed"
     """The guest has released a shared directory, and the VM no longer has it."""
 
+    PMEM_ADDED = "pmem-added"
+    """A pmem device was added to the running VM."""
+
+    PMEM_REMOVED = "pmem-removed"
+    """The guest has released a pmem device, and the VM no longer has it."""
+
     HOST_DEVICE_ADDED = "host-device-added"
     """A PCI device of the host was added to the running VM."""
 
@@ -1130,6 +1136,49 @@ class AddNetwork:
     """Open files of ``/dev/vhost-net``, one for each of the ``queues``, if the card has ``vhost``.
 
     No other process may use them, and the client must close them after the request.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class PmemSpec:
+    """An image file or block device that the guest accesses as persistent memory, without a copy in
+    its own page cache if it mounts the file system with ``dax``.
+    """
+
+    id: str | None = None
+    """The ID of the device. The default is ``pmem0`` for the first device."""
+
+    path: str
+    """The path of the raw image or block device.
+
+    If it is writable, its size must be a multiple of 2 MiB.
+    """
+
+    rate_limit: RateLimitSpec | None = None
+    """The rate limit for syncs of the image: only ``operations`` and ``operations_burst``.
+
+    Reads and writes cannot be limited, because the guest accesses the memory directly.
+    """
+
+    read_only: bool = False
+    """Whether the guest can only read.
+
+    Any number of VMs can then use the same image, and share its pages in the memory of the host. A
+    writable image belongs to one VM.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class AddPmem:
+    """A request to add a pmem device to a running VM."""
+
+    image: PassedFile
+    """The image, open for reading and writing, or only for reading if the device is read-only."""
+
+    pmem: PmemSpec
+    """The pmem device.
+
+    The ``path`` must be absolute, and the ``id`` is the one in the path of the request.
     """
 
 
@@ -2069,7 +2118,7 @@ class LifecycleSpec:
     """
 
     hotplug: bool = False
-    """Whether disks and network cards can be added and removed while the VM runs.
+    """Whether devices, such as disks and network cards, can be added and removed while the VM runs.
 
     The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with
     ``forkable``.
@@ -2148,35 +2197,6 @@ class MemorySpec:
     snapshots can be incremental.
 
     Tracking makes the guest slower.
-    """
-
-
-@dataclass(kw_only=True, slots=True)
-class PmemSpec:
-    """An image file or block device that the guest accesses as persistent memory, without a copy in
-    its own page cache if it mounts the file system with ``dax``.
-    """
-
-    id: str | None = None
-    """The ID of the device. The default is ``pmem0`` for the first device."""
-
-    path: str
-    """The path of the raw image or block device.
-
-    If it is writable, its size must be a multiple of 2 MiB.
-    """
-
-    rate_limit: RateLimitSpec | None = None
-    """The rate limit for syncs of the image: only ``operations`` and ``operations_burst``.
-
-    Reads and writes cannot be limited, because the guest accesses the memory directly.
-    """
-
-    read_only: bool = False
-    """Whether the guest can only read.
-
-    Any number of VMs can then use the same image, and share its pages in the memory of the host. A
-    writable image belongs to one VM.
     """
 
 
@@ -2453,6 +2473,9 @@ class Event:
 
     share: str | None = None
     """The tag of the share."""
+
+    pmem: str | None = None
+    """The ID of the pmem device."""
 
     host_device: str | None = None
     """The ID of the device."""

@@ -120,6 +120,11 @@ impl GuestProcessors {
         ProcessorDescription::new(cpuid.unwrap_or_default(), self.arch_capabilities)
     }
 
+    /// Returns the size of the physical addresses of the guest in bits.
+    pub(in crate::machine) fn address_bits(&self, _kvm: &Kvm) -> u32 {
+        self.description().address_bits()
+    }
+
     /// Returns the frequency of the time stamp counters in Hz.
     pub(in crate::machine) fn counter_hz(&self) -> u64 {
         u64::from(self.tsc_khz).saturating_mul(1000)

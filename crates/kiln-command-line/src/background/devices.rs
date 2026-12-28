@@ -10,9 +10,13 @@ use std::fs;
 
 use kiln_api::Vm;
 use kiln_sdk::Error as ClientError;
-use kiln_sdk::device_files::{OpenDisk, open_disk, open_host_device, open_share, with_files};
+use kiln_sdk::device_files::{
+    OpenDisk, open_disk, open_host_device, open_pmem, open_share, with_files,
+};
 use kiln_sdk::fork_files::open_vhost;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, ShareSpec, VmSpec};
+use kiln_spec::{
+    DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VmSpec,
+};
 
 use super::BackgroundVm;
 use super::open_networks::{create_network, open_tap, open_user_network};
@@ -73,6 +77,17 @@ impl BackgroundVm {
         self.directory.write_vm(&recorded)
     }
 
+    /// Adds a pmem device with an ID.
+    pub(crate) fn add_pmem(&self, device: PmemSpec) -> Result<(), Failure> {
+        let mut recorded = self.recorded()?;
+        let added = self.client.add_pmem(open_pmem(device.clone())?);
+        added.map_err(|error| self.client.failure(error))?;
+        let devices = &mut recorded.spec.pmem;
+        devices.retain(|other| other.id != device.id);
+        devices.push(device);
+        self.directory.write_vm(&recorded)
+    }
+
     /// Adds a PCI device of the host with an ID.
     pub(crate) fn add_host_device(&self, device: HostDeviceSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded()?;
@@ -111,6 +126,8 @@ fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
     recorded.networks.retain(|card| networks.contains(&card.id));
     let shares: BTreeSet<_> = now.shares.iter().map(|share| &share.tag).collect();
     recorded.shares.retain(|share| shares.contains(&share.tag));
+    let pmem: BTreeSet<_> = now.pmem.iter().map(|device| &device.id).collect();
+    recorded.pmem.retain(|device| pmem.contains(&device.id));
     let hosts: BTreeSet<_> = now.host_devices.iter().map(|device| &device.id).collect();
     recorded
         .host_devices
@@ -121,8 +138,8 @@ fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
 mod tests {
     use super::*;
 
-    /// Returns a spec with disks with these IDs, and a network card, a shared directory and a PCI
-    /// device for each.
+    /// Returns a spec with disks with these IDs, and a network card, a shared directory, a pmem
+    /// device and a PCI device for each.
     fn spec(ids: &[&str]) -> VmSpec {
         let disk = |id: &&str| DiskSpec {
             id: Some((*id).to_owned()),
@@ -138,6 +155,12 @@ mod tests {
             read_only: false,
             extended_attributes: false,
         };
+        let pmem = |id: &&str| PmemSpec {
+            id: Some(format!("{id}-pmem")),
+            path: "/image".into(),
+            read_only: true,
+            rate_limit: None,
+        };
         let device = |id: &&str| HostDeviceSpec {
             id: Some(format!("{id}-host")),
             address: "0000:01:00.0".parse().unwrap(),
@@ -147,6 +170,7 @@ mod tests {
             disks: ids.iter().map(disk).collect(),
             networks: ids.iter().map(card).collect(),
             shares: ids.iter().map(share).collect(),
+            pmem: ids.iter().map(pmem).collect(),
             ..VmSpec::default()
         }
     }

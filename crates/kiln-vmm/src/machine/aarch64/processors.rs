@@ -128,6 +128,13 @@ impl GuestProcessors {
         self.description.clone()
     }
 
+    /// Returns the size of the physical addresses of the guest in bits. KVM can offer fewer bits
+    /// than the processor.
+    pub(in crate::machine) fn address_bits(&self, kvm: &Kvm) -> u32 {
+        kvm.guest_address_bits()
+            .min(self.description.address_bits())
+    }
+
     /// Returns the frequency of the counters in Hz.
     #[expect(
         clippy::unused_self,

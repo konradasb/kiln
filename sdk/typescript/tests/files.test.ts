@@ -293,6 +293,22 @@ describe("devices", () => {
     });
   });
 
+  test("a pmem device is added", async (t) => {
+    const image = join(await newDirectory(t), "image");
+    await writeFile(image, "image");
+    const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
+    await client.addPmem("web", { path: image, read_only: true });
+    assert.equal(requests[1]?.line, "PUT /v1/vms/web/pmem/pmem0");
+    assert.deepEqual(requests[1]?.body, {
+      pmem: { id: "pmem0", path: image, read_only: true },
+      image: { fd: 0 },
+    });
+    await client.removePmem("web", "pmem0");
+    assert.equal(requests[2]?.line, "DELETE /v1/vms/web/pmem/pmem0");
+    const missing = { id: "tools", path: `${image}.none` };
+    await assert.rejects(client.addPmem("web", missing), { code: "ENOENT" });
+  });
+
   test("a shared directory is added", async (t) => {
     const directory = await newDirectory(t);
     const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);

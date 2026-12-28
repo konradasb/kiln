@@ -270,7 +270,7 @@ CH 8748, CH 8721, CH 8597, CH 8951, CH 8952, CH 8647, CH 8607, CH 8719, CH 9192 
 
 | Upstream | Fixed bug | Kiln |
 |---|---|---|
-| CH 9326 (GHSA-3r3x-6hgg-2m38) | Memory of a device was freed at shutdown while the guest could access it | `memory_remains_mapped_until_the_last_vcpu_is_dropped`, `an_attached_file_remains_mapped_until_the_last_vcpu_is_dropped` |
+| CH 9326 (GHSA-3r3x-6hgg-2m38) | Memory of a device was freed at shutdown while the guest could access it | `memory_remains_mapped_until_the_last_vcpu_is_dropped`, `an_attached_file_remains_mapped_until_the_last_vcpu_is_dropped`, `a_detached_file_stays_mapped_while_it_is_in_a_buffer_list`, `a_pmem_device_can_leave_during_transfers_of_a_disk` |
 | CH 8018, CH 8325 | API socket stayed after a failed start | `the_path_goes_away_with_its_owner`, `only_an_abandoned_socket_is_replaced` |
 | CH 8665, CH 8946, CH 8640, CH 8851, CH 8320 | HTTP status codes were wrong | `every_code_has_a_suitable_status`, `invalid_requests_have_a_code_and_a_pointer` |
 | FC 4921, FC 5418, FC 5884, CH 9370, CH 9160, CH 8674, CH 8675, CH 8244, CH 8278, CH 8543, CH 8544, CH 8571, CH 8321, CH 7716, CH 7726, CH 7445, CH 7017 | OpenAPI document differed from the API | `the_checked_in_document_is_up_to_date`. The document is generated from the code. |

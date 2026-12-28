@@ -93,7 +93,8 @@ A read-only device answers a flush immediately, and shares the worker of other d
 | `activity.rs` | the counters for the metrics |
 
 **Tests.** `cargo test -p kiln-pmem` runs the device with a simulated driver. The tests with real
-guests are in `crates/kiln-vmm/tests/linux_guests/pmem.rs`. The fuzz target `pmem` sends arbitrary
-requests.
+guests are in `pmem.rs` and `pmem_hotplug.rs` in `crates/kiln-vmm/tests/linux_guests`. The fuzz
+target `pmem` sends arbitrary requests.
 
-**Decision.** [0140](../../docs/decisions/0140-virtio-pmem.md) virtio-pmem.
+**Decisions.** [0140](../../docs/decisions/0140-virtio-pmem.md) virtio-pmem,
+[0246](../../docs/decisions/0246-hotplug-of-pmem-devices.md) hotplug of pmem devices.

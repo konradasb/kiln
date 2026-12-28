@@ -1,6 +1,6 @@
 //! The processor of a guest in a form that can be sent to another host.
 
-use kiln_cpu_profile::ArmIdRegister;
+use kiln_cpu_profile::{ArmIdRegister, arm_address_bits};
 use kiln_hypervisor::{HypervisorError, RegisterId, Vcpu, VcpuState};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,13 @@ impl ProcessorDescription {
                 .filter_map(|id| Some((id, state.register(id)?)))
                 .collect(),
         )
+    }
+
+    /// Returns the size of physical addresses in bits.
+    #[must_use]
+    pub fn address_bits(&self) -> u32 {
+        let register = self.register(register_id(ArmIdRegister::Memory0));
+        arm_address_bits(register.unwrap_or_default())
     }
 
     /// Returns the value of a register, if the description contains it.

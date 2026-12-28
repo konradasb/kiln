@@ -8,15 +8,17 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddShare, LayerCounts, MergeUnlistedLayers, PassedFile,
-    UseMergedLayer, Vm, VmState,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, LayerCounts, MergeUnlistedLayers,
+    PassedFile, UseMergedLayer, Vm, VmState,
 };
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VmSpec};
 use serde::Serialize;
 
 use super::{Client, path_of, path_step, read, to_json};
 use crate::Error;
-use crate::device_files::{OpenDisk, open_disk, open_host_device, open_network, open_share};
+use crate::device_files::{
+    OpenDisk, open_disk, open_host_device, open_network, open_pmem, open_share,
+};
 use crate::disk_file::page_cache_of;
 use crate::fork_files::open_readable;
 
@@ -278,6 +280,56 @@ impl Client {
         self.add(name, "shares", Some(tag), &request, &files)
     }
 
+    /// Adds a pmem device to a running VM, and returns the VM. The guest detects the device without
+    /// a rescan, and has to mount its file system itself. The VM needs `lifecycle.hotplug` in its
+    /// spec.
+    ///
+    /// Without an ID, the device gets the first free one, such as `pmem0`.
+    ///
+    /// ```no_run
+    /// use kiln_sdk::Client;
+    /// use kiln_sdk::spec::PmemSpec;
+    ///
+    /// let client = Client::new("/run/web.sock");
+    /// let tools = PmemSpec {
+    ///     id: Some("tools".to_owned()),
+    ///     path: "/images/tools.ext4".into(),
+    ///     read_only: true,
+    ///     rate_limit: None,
+    /// };
+    /// client.add_pmem("web", tools)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// image cannot be used. The VM is unchanged then.
+    pub fn add_pmem(&self, name: &str, mut device: PmemSpec) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        if device.id.is_none() {
+            device.id = Some(free_id(&self.vm(name)?.spec, "pmem"));
+        }
+        self.add_pmem_with_files(name, open_pmem(device)?)
+    }
+
+    /// Adds a pmem device whose image the caller has opened, for example with
+    /// [`crate::device_files::open_pmem`]. The device must have an ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host or does not support hotplug, or if the
+    /// image cannot be used. The VM is unchanged then.
+    pub fn add_pmem_with_files(&self, name: &str, request: AddPmem<OwnedFd>) -> Result<Vm, Error> {
+        let id = request.pmem.id.clone();
+        let mut files = Vec::new();
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
+        self.add(name, "pmem", id, &request, &files)
+    }
+
     /// Adds a PCI device of the host to a running VM, and returns the VM. The guest detects the
     /// device without a rescan. The device must be bound to `vfio-pci`, and the VM needs
     /// `lifecycle.hotplug` in its spec.
@@ -350,6 +402,16 @@ impl Client {
         self.request("DELETE", &device_path(name, "shares", tag), &[])
     }
 
+    /// Requests the guest to release a pmem device, like [`remove_disk`](Self::remove_disk). The
+    /// guest should unmount its file system first. The image on the host remains.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
+    pub fn remove_pmem(&self, name: &str, id: &str) -> Result<Vm, Error> {
+        self.request("DELETE", &device_path(name, "pmem", id), &[])
+    }
+
     /// Requests the guest to release a PCI device of the host, like
     /// [`remove_disk`](Self::remove_disk). The host can use the device again after the removal.
     ///
@@ -360,8 +422,8 @@ impl Client {
         self.request("DELETE", &device_path(name, "host-devices", id), &[])
     }
 
-    /// Waits until a VM has no disk, network card or PCI device of the host with this ID, at most
-    /// for `timeout`. A stopped VM releases all devices.
+    /// Waits until a VM has no disk, network card, pmem device or PCI device of the host with this
+    /// ID, at most for `timeout`. A stopped VM releases all devices.
     ///
     /// # Errors
     ///
@@ -443,11 +505,12 @@ fn device_path(name: &str, kind: &str, id: &str) -> String {
 fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
     let disks = spec.disks.iter().filter_map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().filter_map(|card| card.id.as_deref());
+    let pmem = spec.pmem.iter().filter_map(|device| device.id.as_deref());
     let hosts = spec
         .host_devices
         .iter()
         .filter_map(|device| device.id.as_deref());
-    disks.chain(networks).chain(hosts)
+    disks.chain(networks).chain(pmem).chain(hosts)
 }
 
 /// Returns the tags of all shared directories.

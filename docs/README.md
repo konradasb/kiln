@@ -32,7 +32,7 @@ root file system of the quick start.
 | [vhost-user devices](vhost-user.md) | Devices of SPDK, Open vSwitch, `virtiofsd` and others |
 | [PCI passthrough](pci-passthrough.md) | NVMe disks, network cards and other devices of the host |
 | [Memory](memory.md) | Balloon, virtio-mem, huge pages and prefaulting |
-| [Hotplug](hotplug.md) | vCPUs, disks, network cards and PCI devices of a running VM |
+| [Hotplug](hotplug.md) | vCPUs, disks, network cards, shared directories, pmem devices and PCI devices of a running VM |
 | [CPU profiles](cpu-profiles.md) | The CPU features of guests that move between processors |
 | [Nested virtualization](nested-virtualization.md) | Guests that run VMs themselves |
 | [Snapshots](snapshots.md) | Restore, incremental snapshots, working sets and streams |

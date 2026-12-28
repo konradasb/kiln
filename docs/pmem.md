@@ -36,6 +36,9 @@ host. Without this option, the guest keeps a copy of its own, and a pmem device 
 [Types and ranges of the fields](vm.schema.json#pmem) are in the reference. A VM can have 8 pmem
 devices. The guest finds them as `/dev/pmem0`, `/dev/pmem1` and so on.
 
+If the spec has `lifecycle.hotplug = true`, `kiln device add` and `kiln device rm` [add and remove
+pmem devices](hotplug.md#adding-a-pmem-device) while the VM runs.
+
 ## Requirements
 
 DAX requires:
@@ -143,7 +146,6 @@ the size of the image. A device of 8 GiB therefore takes 128 MiB from the guest.
 - **Do not truncate or overwrite an image that a VM uses.** If an image becomes smaller, the VM ends
   within about 5 s with [KILN-E0517](errors.md#kiln-e0517). On a network file system or FUSE, the
   guest can hang instead. `cp` to an existing file overwrites it.
-- **The devices cannot be added to a running VM**, or removed from it.
 - **`rate_limit` applies to syncs only.** Kiln does not see the reads and writes. Limit them with
   `io.max` in the cgroup of the VM.
 - **The back end of a [vhost-user device](vhost-user.md) cannot access a pmem device.** A transfer
@@ -160,3 +162,4 @@ the size of the image. A device of 8 GiB therefore takes 128 MiB from the guest.
 Decision records:
 
 - [0140](decisions/0140-virtio-pmem.md): virtio-pmem
+- [0246](decisions/0246-hotplug-of-pmem-devices.md): Hotplug of pmem devices

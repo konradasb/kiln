@@ -331,6 +331,30 @@ class DeviceTest(FakeTest):
         with self.assertRaises(ValueError):
             client.add_network("web", kiln.NetworkSpec(id="lan"))
 
+    def test_a_pmem_device_is_added(self) -> None:
+        flags: list[int] = []
+
+        def respond(request: Request) -> Answer:
+            flags.extend(fcntl.fcntl(file, fcntl.F_GETFL) for file in request.files)
+            return 200, vm_document()
+
+        client = self.kiln(respond)
+        image = self.directory / "image"
+        image.write_text("image")
+        path = str(image)
+        client.add_pmem("web", kiln.PmemSpec(id="tools", path=path))
+        client.add_pmem("web", kiln.PmemSpec(path=path, read_only=True))
+        added = self.requests[0], self.requests[2]
+        lines = [request.line for request in added]
+        self.assertEqual(lines, [f"PUT /v1/vms/web/pmem/{name}" for name in ("tools", "pmem0")])
+        expected = {"pmem": {"id": "tools", "path": path}, "image": {"fd": 0}}
+        self.assertEqual(added[0].body, expected)
+        self.assertEqual([flag & os.O_ACCMODE for flag in flags], [os.O_RDWR, os.O_RDONLY])
+        client.remove_pmem("web", "tools")
+        self.assertEqual(self.requests[3].line, "DELETE /v1/vms/web/pmem/tools")
+        with self.assertRaises(FileNotFoundError):
+            client.add_pmem("web", kiln.PmemSpec(id="tools", path=f"{path}.none"))
+
     def test_a_shared_directory_is_added(self) -> None:
         flags: list[int] = []
 

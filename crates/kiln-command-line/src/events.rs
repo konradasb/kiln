@@ -75,6 +75,10 @@ fn write_line(output: &mut dyn Write, event: &Event) -> io::Result<()> {
         Change::ShareRemoved { share } => {
             format!("the guest has released the shared directory `{share}`")
         }
+        Change::PmemAdded { pmem } => format!("the pmem device `{pmem}` was added"),
+        Change::PmemRemoved { pmem } => {
+            format!("the guest has released the pmem device `{pmem}`")
+        }
         Change::HostDeviceAdded { host_device } => {
             format!("the PCI device `{host_device}` of the host was added")
         }

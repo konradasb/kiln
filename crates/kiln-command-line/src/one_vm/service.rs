@@ -5,8 +5,8 @@ use std::mem;
 use std::os::fd::OwnedFd;
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddShare, BalloonStatus, CreateForks, CreateVm, Creation,
-    EventLog, Forks, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved, UpdateVm,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, BalloonStatus, CreateForks, CreateVm,
+    Creation, EventLog, Forks, PauseProgress, Problem, ReceiveVm, ReclaimedMemory, Saved, UpdateVm,
     UpgradedConnection, UseMergedLayer, Version, VmOrigin, VmService, WorkingSet,
 };
 use kiln_error_codes::ErrorCode;
@@ -198,6 +198,16 @@ impl VmService for OneVm {
     fn remove_share(&mut self, name: &str, tag: &str) -> Result<kiln_api::Vm, Box<Problem>> {
         self.named(name)?;
         self.change_devices(|vm| vm.request_share_removal(tag))?;
+        self.named(name).map(document)
+    }
+
+    fn add_pmem(&mut self, name: &str, device: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>> {
+        self.add_new_pmem(name, device)
+    }
+
+    fn remove_pmem(&mut self, name: &str, id: &str) -> Result<kiln_api::Vm, Box<Problem>> {
+        self.named(name)?;
+        self.change_devices(|vm| vm.request_pmem_removal(id))?;
         self.named(name).map(document)
     }
 

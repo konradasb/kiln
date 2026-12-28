@@ -57,6 +57,7 @@ mod passed_files;
 mod passed_snapshots;
 mod pci;
 mod pmem;
+mod pmem_hotplug;
 mod processor_hotplug;
 mod processors;
 mod qcow2_images;

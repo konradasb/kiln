@@ -119,7 +119,7 @@ impl PlannedMachine {
         )?;
         files.start_workers()?;
         shares::restore_files(spec, &files.devices.shares, &[])?;
-        attach_images(&spec.pmem, &files.devices.pmem, &memory)?;
+        attach_images(&spec.pmem, &files.devices.pmem, &[], &memory)?;
         address_limit.check(&memory)?;
         if let Some(window) = large_bars {
             window.check_attached_files(&memory)?;
@@ -232,6 +232,7 @@ impl PlannedMachine {
             .into_paused();
         let parts = Parts {
             spec,
+            address_limit: AddressLimit::of_processors(&processors, &kvm),
             processors,
             stopped_clocks: None,
             paused_at: None,

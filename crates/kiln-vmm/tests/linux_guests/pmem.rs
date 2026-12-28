@@ -35,17 +35,17 @@ const SIZE: u64 = 64 << 20;
 const MOUNT: &str = "busybox mkdir /tmp/m; busybox mount -t ext4 -o dax=always /dev/pmem0 /tmp/m";
 
 /// The output of a successful command.
-const DONE: &str = "\nexit 0\n";
+pub(crate) const DONE: &str = "\nexit 0\n";
 
 /// Creates a sparse image on persistent storage.
-fn image(name: &str, size: u64) -> ScratchFile {
+pub(crate) fn image(name: &str, size: u64) -> ScratchFile {
     let image = ScratchFile::on_storage(name);
     File::create(image.path()).unwrap().set_len(size).unwrap();
     image
 }
 
 /// Creates an image with an ext4 file system. DAX requires blocks with the size of a page.
-fn ext4(name: &str) -> ScratchFile {
+pub(crate) fn ext4(name: &str) -> ScratchFile {
     let image = image(name, SIZE);
     let mut command = Command::new("mkfs.ext4");
     let command = command.args(["-q", "-b", "4096"]).arg(image.path());
@@ -54,7 +54,7 @@ fn ext4(name: &str) -> ScratchFile {
 }
 
 /// Returns a device with this image.
-fn device(image: &Path, read_only: bool) -> PmemSpec {
+pub(crate) fn device(image: &Path, read_only: bool) -> PmemSpec {
     serde_json::from_value(json!({ "path": image, "read_only": read_only })).unwrap()
 }
 

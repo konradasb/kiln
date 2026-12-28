@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddShare, LayerCounts, WorkingSet};
+use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, LayerCounts, WorkingSet};
 use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
 use kiln_error_codes::ErrorCode;
 #[cfg(target_os = "linux")]
@@ -123,6 +123,8 @@ impl VmClient {
                 client.remove_network(name, id)
             } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
                 client.remove_host_device(name, id)
+            } else if spec.pmem.iter().any(|device| is_it(&device.id)) {
+                client.remove_pmem(name, id)
             } else if is_share(id, spec) {
                 client.remove_share(name, id)
             } else {
@@ -243,13 +245,14 @@ impl VmClient {
     }
 }
 
-/// Returns whether an ID is the tag of a shared directory, and not the ID of a disk, network card
-/// or PCI device.
+/// Returns whether an ID is the tag of a shared directory, and not the ID of another removable
+/// device.
 fn is_share(id: &str, spec: &VmSpec) -> bool {
     let is_it = |other: &Option<String>| other.as_deref() == Some(id);
     spec.shares.iter().any(|share| is_it(&share.tag))
         && !spec.disks.iter().any(|disk| is_it(&disk.id))
         && !spec.networks.iter().any(|card| is_it(&card.id))
+        && !spec.pmem.iter().any(|device| is_it(&device.id))
         && !spec.host_devices.iter().any(|device| is_it(&device.id))
 }
 
@@ -298,6 +301,11 @@ impl VmClient {
     /// Adds an open shared directory.
     pub(crate) fn add_share(&self, share: AddShare<OwnedFd>) -> Result<Vm, ClientError> {
         self.quick().add_share_with_files(&self.name, share)
+    }
+
+    /// Adds a pmem device with an open image.
+    pub(crate) fn add_pmem(&self, device: AddPmem<OwnedFd>) -> Result<Vm, ClientError> {
+        self.quick().add_pmem_with_files(&self.name, device)
     }
 
     /// Adds a PCI device of the host with open files. There is no time limit, because the kernel
