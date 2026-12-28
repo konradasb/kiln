@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -71,6 +72,69 @@ func open(t *testing.T, path string) (*net.UnixConn, *os.File) {
 	file := os.NewFile(uintptr(descriptors[0]), "cache")
 	t.Cleanup(func() { file.Close() })
 	return connection, file
+}
+
+// statusFlags returns the status flags of an open file.
+func statusFlags(t *testing.T, file *os.File) uintptr {
+	t.Helper()
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), syscall.F_GETFL, 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	return flags
+}
+
+func TestAVMCannotChangeTheCacheFile(t *testing.T) {
+	unlinked, err := os.CreateTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This is the mode of a file from memfd_create.
+	if err := errors.Join(os.Remove(unlinked.Name()), unlinked.Chmod(0o777)); err != nil {
+		t.Fatal(err)
+	}
+	defer unlinked.Close()
+	image, err := NewImage(unlinked, numbered(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, file := open(t, serveOnSocket(t, image))
+	if _, err := file.WriteAt([]byte{1}, 0); !errors.Is(err, syscall.EBADF) {
+		t.Errorf("a write returned %v", err)
+	}
+	if err := file.Truncate(0); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("a truncation returned %v", err)
+	}
+	status, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := status.Mode().Perm(); mode != 0o755 {
+		t.Errorf("the file has the mode %o", mode)
+	}
+	if os.Getuid() != 0 {
+		return
+	}
+	// A process of another user opens the file again.
+	command := exec.Command("sh", "-c", "head -c 1 /proc/self/fd/3 >/dev/null && ! true 2>/dev/null >>/proc/self/fd/3")
+	command.ExtraFiles = []*os.File{file}
+	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Errorf("another user can write to the file: %v: %s", err, output)
+	}
+}
+
+func TestAVMCannotChangeTheFileFlagsOfOthers(t *testing.T) {
+	path := serveOnSocket(t, imageOf(t, numbered(2)))
+	_, first := open(t, path)
+	_, second := open(t, path)
+	flags := statusFlags(t, first) | syscall.O_NONBLOCK
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, first.Fd(), syscall.F_SETFL, flags); errno != 0 {
+		t.Fatal(errno)
+	}
+	if statusFlags(t, second)&syscall.O_NONBLOCK != 0 {
+		t.Error("the VMs share the flags")
+	}
 }
 
 func TestAVMThatReadsNoReportsCannotMakeRequests(t *testing.T) {

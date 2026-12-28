@@ -4147,6 +4147,7 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
+  - A VM receives the file of a chunk for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
 
 A panic in a function of the caller ends only the connection that it belongs to, and is logged.
 
@@ -4197,6 +4198,8 @@ func File(file *os.File, offset int64, release func()) Chunk
 ```
 
 File returns a chunk whose content starts at offset in a file. This is the fastest option, because Kiln reads the file directly. The file can be longer than the chunk. It must stay open and unchanged until release is called, which can be nil.
+
+The VM process can read the whole file, not only the chunk. It receives a descriptor for reading, even if the file is also open for writing.
 
 <a name="memoryserver.Zeros"></a>
 #### func Zeros
@@ -4337,6 +4340,7 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
+  - A VM receives the cache file for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
 
 A panic in Fetch fails the piece, and a panic in another function of the caller ends the connection that it belongs to. Both are logged.
 
@@ -4377,6 +4381,8 @@ func NewImage(cache *os.File, source Source) (*Image, error)
 ```
 
 NewImage returns an image with this cache file, which must be open for reading and writing. An empty file is extended to the size of the disk, without the use of disk space. The file must stay open while a VM uses the image. No other Image can use it at the same time.
+
+The VMs can only read the file. NewImage therefore removes the write permissions of the group and of other users, if there are any. On Linux, it requires /proc.
 
 <a name="diskserver.Server"></a>
 ### type Server

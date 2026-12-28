@@ -12,6 +12,7 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/callback"
 	"github.com/konradasb/kiln/sdk/go/internal/fetchqueue"
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
+	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
 
 // session provides one VM with its memory. A single goroutine owns its state.
@@ -272,7 +273,7 @@ func (s *session) offer(found fetched) error {
 	case onlyZeros:
 		return s.connection.Send(toKiln{Zeros: &part}, nil)
 	case inFile:
-		return s.provide(part, found.chunk, found.chunk.file, found.chunk.offset)
+		return s.provideFile(part, found.chunk)
 	case inBytes:
 		if int64(len(found.chunk.data)) < part.Size {
 			return fmt.Errorf("chunk %d has %d bytes instead of %d",
@@ -289,6 +290,26 @@ func (s *session) offer(found fetched) error {
 	default:
 		return fmt.Errorf("Memory.Fetch returned neither chunk %d nor an error", found.index)
 	}
+}
+
+// provideFile offers a chunk in a file of the caller. The VM receives a file that
+// it cannot change.
+func (s *session) provideFile(part part, chunk Chunk) error {
+	writable, err := readonly.IsWritable(chunk.file)
+	if err != nil {
+		chunk.done()
+		return fmt.Errorf("cannot use the file of a chunk: %w", err)
+	}
+	if !writable {
+		return s.provide(part, chunk, chunk.file, chunk.offset)
+	}
+	file, err := readonly.Reopen(chunk.file)
+	if err != nil {
+		chunk.done()
+		return fmt.Errorf("cannot open the file of a chunk for reading: %w", err)
+	}
+	defer file.Close()
+	return s.provide(part, chunk, file, chunk.offset)
 }
 
 // provide sends an offer, and keeps the chunk until Kiln has taken it.

@@ -10,6 +10,7 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/callback"
 	"github.com/konradasb/kiln/sdk/go/internal/fetchqueue"
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
+	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
 
 const (
@@ -118,6 +119,10 @@ type Image struct {
 // and writing. An empty file is extended to the size of the disk, without the
 // use of disk space. The file must stay open while a VM uses the image. No other
 // Image can use it at the same time.
+//
+// The VMs can only read the file. NewImage therefore removes the write
+// permissions of the group and of other users, if there are any. On Linux, it
+// requires /proc.
 func NewImage(cache *os.File, source Source) (*Image, error) {
 	if err := source.check(); err != nil {
 		return nil, err
@@ -136,6 +141,15 @@ func NewImage(cache *os.File, source Source) (*Image, error) {
 		return nil, fmt.Errorf("the cache file has a size of %d bytes, but the disk has %d bytes",
 			status.Size(), source.Size)
 	}
+	if err := readonly.Protect(cache); err != nil {
+		return nil, fmt.Errorf("cannot protect the cache file: %w", err)
+	}
+	// This fails here rather than for each VM.
+	file, err := readonly.Reopen(cache)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the cache file for reading: %w", err)
+	}
+	file.Close()
 	if source.Parallel <= 0 {
 		source.Parallel = defaultParallel
 	}

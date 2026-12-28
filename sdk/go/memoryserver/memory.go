@@ -119,6 +119,9 @@ const (
 // fastest option, because Kiln reads the file directly. The file can be longer
 // than the chunk. It must stay open and unchanged until release is called,
 // which can be nil.
+//
+// The VM process can read the whole file, not only the chunk. It receives a
+// descriptor for reading, even if the file is also open for writing.
 func File(file *os.File, offset int64, release func()) Chunk {
 	return Chunk{contents: inFile, file: file, offset: offset, release: release}
 }

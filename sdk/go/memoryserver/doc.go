@@ -44,6 +44,9 @@
 //   - An invalid message ends the connection.
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
+//   - A VM receives the file of a chunk for reading only. This is not effective
+//     if the VM process has permission to open the file for writing. Run it as
+//     another user, for example in a jail.
 //
 // A panic in a function of the caller ends only the connection that it belongs
 // to, and is logged.

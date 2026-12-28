@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
+	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
 
 // Server provides VMs with their disks.
@@ -112,10 +113,17 @@ func (s *Server) open(ctx context.Context, message fromKiln) (*Image, error) {
 	return image, err
 }
 
-// welcomeTo offers an image to a VM.
+// welcomeTo offers an image to a VM. Each VM receives its own open file, because
+// the status flags of a file apply to all its users.
 func welcomeTo(connection messagesocket.Connection, image *Image) error {
+	file, err := readonly.Reopen(image.cache)
+	if err != nil {
+		return fmt.Errorf("cannot open the cache file for reading: %w", err)
+	}
+	// Kiln has its own descriptor after this.
+	defer file.Close()
 	welcome := welcome{Version: version, DiskBytes: image.source.Size, PieceBytes: image.source.PieceSize}
-	return connection.Send(toKiln{Welcome: &welcome}, image.cache)
+	return connection.Send(toKiln{Welcome: &welcome}, file)
 }
 
 // answer processes a message after the first.
