@@ -17,7 +17,7 @@ const PIECE_SIZE: u64 = 256 << 10;
 const SUM: &str = "echo 3 >/proc/sys/vm/drop_caches; busybox md5sum </dev/vdb";
 
 /// Serves this number of VMs at the same time. Returns the number of requests of each.
-fn serve(socket: &str, cache: &Path, vm_count: usize) -> JoinHandle<Vec<usize>> {
+pub(crate) fn serve(socket: &str, cache: &Path, vm_count: usize) -> JoinHandle<Vec<usize>> {
     let listener = DiskServer::listen(socket.as_ref()).unwrap();
     let image = File::open(lab_root_disk()).unwrap();
     let mut options = OpenOptions::new();

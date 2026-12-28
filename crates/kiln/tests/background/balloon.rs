@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::user::{COUNT, User, wait};
 
 /// Returns the JSON output of `kiln balloon`.
-fn balloon(user: &User, arguments: &[&str]) -> Value {
+pub(crate) fn balloon(user: &User, arguments: &[&str]) -> Value {
     let arguments = [&["balloon", "web", "--output=json"], arguments].concat();
     serde_json::from_str(&user.kiln(&arguments)).unwrap()
 }

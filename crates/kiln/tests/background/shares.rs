@@ -9,7 +9,7 @@ use crate::kill;
 use crate::user::{User, wait};
 
 /// A guest script that writes a file in each round, and counts the rounds in memory.
-const WRITE_ROUNDS: &str = "busybox mount -t virtiofs share0 /mnt; i=0; exec 3>/mnt/open; \
+pub(crate) const WRITE_ROUNDS: &str = "busybox mount -t virtiofs share0 /mnt; i=0; exec 3>/mnt/open; \
      while true; do i=$((i + 1)); echo $i >/mnt/round; echo $i >&3; echo COUNT $i; \
      busybox usleep 20000; done";
 

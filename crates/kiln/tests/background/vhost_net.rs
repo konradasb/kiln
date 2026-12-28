@@ -40,7 +40,7 @@ fn ip(arguments: &str) {
 /// Gives this thread and its child processes a private network namespace as their host, with these
 /// tap devices. The guests must not detect that they have another device, so all have the same MAC
 /// address.
-fn enter_with_taps(names: &[&str]) {
+pub(crate) fn enter_with_taps(names: &[&str]) {
     unshare(CloneFlags::CLONE_NEWNET).unwrap();
     for name in names {
         ip(&format!("tuntap add {name} mode tap vnet_hdr"));

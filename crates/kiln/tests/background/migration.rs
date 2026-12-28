@@ -114,7 +114,7 @@ fn a_vm_moves_through_a_gateway() {
 }
 
 /// Starts a background process that waits for a VM. Returns its socket.
-fn wait_for_vm(user: &User, name: &str) -> PathBuf {
+pub(crate) fn wait_for_vm(user: &User, name: &str) -> PathBuf {
     let name_flag = format!("--name={name}");
     let printed = user.kiln(&["serve", "--detach", &name_flag]);
     assert_eq!(printed, format!("{name}\n"));

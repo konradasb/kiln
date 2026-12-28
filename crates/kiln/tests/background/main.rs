@@ -32,6 +32,7 @@ mod interruptions;
 mod memory_server;
 mod metrics;
 mod migration;
+mod narrow_filters;
 mod networks;
 mod panics;
 mod passed_files;

@@ -223,6 +223,9 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - `src/paths/tests.rs` tests the Landlock rules without a filter.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether
   any thread violated its rules.
+- `crates/kiln/tests/background/narrow_filters.rs` runs each API operation on VMs without forks and
+  hotplug, whose control thread has the shortest list. Each VM has one kind of device. A new
+  operation or spec field must be added to the tables of this test.
 
 ## Design decisions
 
