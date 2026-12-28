@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 )
 
 const (
@@ -23,13 +25,20 @@ func Failure(err error) *Failed {
 	return &Failed{Message: Shorten(err)}
 }
 
-// Shorten returns the text of an error, limited to MaxFailureSize.
+// Shorten returns the text of an error, limited to MaxFailureSize. Control
+// characters become spaces, because the text can reach a terminal.
 func Shorten(err error) string {
 	message := err.Error()
 	if len(message) > MaxFailureSize {
-		message = message[:MaxFailureSize]
+		// The limit can be within a character.
+		message = strings.ToValidUTF8(message[:MaxFailureSize], "")
 	}
-	return message
+	return strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) {
+			return ' '
+		}
+		return character
+	}, message)
 }
 
 // Parse parses a message, which is an object with a single field. Message is a

@@ -5,18 +5,21 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 )
 
-const (
-	// farewell is the time limit for the last message to a VM.
-	farewell = time.Second
-	// pauseWithoutFiles is the delay before another accept after this process has
-	// reached its limit for open files.
-	pauseWithoutFiles = 100 * time.Millisecond
-)
+// farewell is the time limit for the last message to a VM.
+const farewell = time.Second
+
+// pause is the delay before another accept, if the host lacks resources for a
+// connection.
+const pause = 100 * time.Millisecond
+
+// shortages contains the errors of an accept that can succeed later.
+var shortages = []syscall.Errno{syscall.EMFILE, syscall.ENFILE, syscall.ENOBUFS, syscall.ENOMEM}
 
 // Listen creates a socket for connections from Kiln.
 func Listen(path string) (*net.UnixListener, error) {
@@ -25,7 +28,8 @@ func Listen(path string) (*net.UnixListener, error) {
 
 // Accept calls serve in a new goroutine for every connection until the context
 // ends. It then closes the listener, and returns after all calls have returned.
-// It logs their errors with this message. A nil log means [slog.Default].
+// It logs their errors with this message, shortened because they can contain text
+// from a VM. A nil log means [slog.Default].
 func Accept(
 	ctx context.Context, listener *net.UnixListener, log *slog.Logger, message string,
 	serve func(context.Context, *net.UnixConn) error,
@@ -47,16 +51,16 @@ func Accept(
 				connection.Close()
 			}
 			return nil
-		case errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE):
+		case slices.ContainsFunc(shortages, func(shortage syscall.Errno) bool { return errors.Is(err, shortage) }):
 			log.Error("cannot accept the connection of a VM", "error", err)
-			time.Sleep(pauseWithoutFiles)
+			time.Sleep(pause)
 		case err != nil:
 			listener.Close()
 			return err
 		default:
 			connections.Go(func() {
 				if err := serve(ctx, connection); err != nil {
-					log.Error(message, "error", err)
+					log.Error(message, "error", Shorten(err))
 				}
 			})
 		}
