@@ -157,3 +157,49 @@ fn postponed_interrupts_are_raised_at_the_end() {
         assert_eq!(controller.take_interrupts(), []);
     }
 }
+
+/// A controller that refuses the first change of the routes.
+#[derive(Debug, Default)]
+struct RefusingController {
+    /// Whether it has refused a change.
+    has_refused: Mutex<bool>,
+    /// The current routes.
+    routes: Mutex<Vec<InterruptRoute>>,
+}
+
+impl InterruptController for RefusingController {
+    fn raise_interrupt(&self, _message: InterruptMessage) {}
+
+    fn raise_pin(&self, _pin: u32) {}
+
+    fn connect_interrupt(&self, _gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
+        Ok(())
+    }
+
+    fn disconnect_interrupt(&self, _gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
+        Ok(())
+    }
+
+    fn set_interrupt_routes(&self, routes: &[InterruptRoute]) -> Result<(), HypervisorError> {
+        if !std::mem::replace(&mut *self.has_refused.lock().unwrap(), true) {
+            return Err(HypervisorError::TooManyInterruptRoutes {
+                count: routes.len(),
+            });
+        }
+        *self.routes.lock().unwrap() = routes.to_vec();
+        Ok(())
+    }
+}
+
+#[test]
+fn a_refused_route_is_set_again() {
+    let controller = Arc::new(RefusingController::default());
+    let router = InterruptRouter::new(Arc::<RefusingController>::clone(&controller));
+    let route = [(router.take_line().unwrap(), message(1))];
+    assert!(router.route(route).is_err());
+    // The router does not assume that the hypervisor already has this route.
+    router.route(route).unwrap();
+    let current = controller.routes.lock().unwrap();
+    let messages: Vec<_> = current.iter().map(|route| route.message).collect();
+    assert_eq!(messages, [message(1)]);
+}

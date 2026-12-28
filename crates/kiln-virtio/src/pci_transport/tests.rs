@@ -204,6 +204,43 @@ fn doorbells_follow_the_bar() {
 }
 
 #[test]
+fn a_device_at_the_address_of_another_works_without_a_doorbell() {
+    let guest = Guest::new();
+    let _driver = guest.start();
+    let doorbells = guest.doorbells.addresses();
+    // The neighbour has the same slot, and therefore the same address.
+    let neighbour = guest.neighbour();
+    let _driver = neighbour.start();
+    assert_eq!(guest.doorbells.addresses(), doorbells);
+    neighbour.write_u16(0x3000, 0);
+    assert!(neighbour.device.was_notified(0));
+    assert!(!guest.device.was_notified(0));
+    // The end of the neighbour does not remove the doorbell of the other device.
+    drop(neighbour);
+    assert_eq!(guest.doorbells.addresses(), doorbells);
+}
+
+#[test]
+fn a_running_driver_cannot_change_its_queues() {
+    let guest = Guest::new();
+    guest.write_u16(QUEUE_SELECT, 0);
+    // Only the upper half of an address is at this offset.
+    guest.transport.write_bar(0, 36, &[0xff; 8]);
+    assert_eq!(guest.read(32), [0; 8]);
+
+    let mut driver = guest.start();
+    let addresses: [u8; 8] = guest.read(32);
+    for offset in [32, 40, 48] {
+        guest.transport.write_bar(0, offset, &[0xff; 8]);
+    }
+    guest.write_u16(24, 2);
+    assert_eq!(guest.read(32), addresses);
+    assert_eq!(guest.read(24), [8, 0]);
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+}
+
+#[test]
 fn a_status_read_waits_for_the_end_of_a_reset() {
     let guest = Guest::new();
     let _driver = guest.start();

@@ -1,6 +1,7 @@
 //! A guest with one device, for tests. The tests access the device only through PCI.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 
@@ -118,7 +119,8 @@ impl TestDevice {
     }
 }
 
-/// Records doorbells without watching for writes.
+/// Records doorbells without watching for writes. Like KVM, it refuses a second doorbell at the same
+/// address.
 #[derive(Debug, Default)]
 pub(super) struct RecordingDoorbells(Mutex<BTreeMap<u64, EventFd>>);
 
@@ -134,8 +136,15 @@ impl DoorbellController for RecordingDoorbells {
             panic!("{doorbell:?}");
         };
         let event = event.try_clone().unwrap();
-        let previous = self.0.lock().unwrap().insert(address.as_u64(), event);
-        assert!(previous.is_none(), "{doorbell:?}");
+        match self.0.lock().unwrap().entry(address.as_u64()) {
+            Entry::Vacant(entry) => entry.insert(event),
+            Entry::Occupied(_) => {
+                return Err(HypervisorError::Refused {
+                    action: "add a doorbell",
+                    source: std::io::ErrorKind::AlreadyExists.into(),
+                });
+            }
+        };
         Ok(())
     }
 
@@ -176,6 +185,26 @@ impl Guest {
             interrupts: InterruptRouter::new(Arc::<RecordingController>::clone(&controller)),
             bar_width: BarWidth::Bits64,
         };
+        Self::on(host, controller, doorbells)
+    }
+
+    /// Returns another device of the same guest.
+    pub(super) fn neighbour(&self) -> Self {
+        let host = TransportHost {
+            memory: self.host.memory.clone(),
+            doorbells: Arc::<RecordingDoorbells>::clone(&self.doorbells),
+            interrupts: Arc::clone(&self.host.interrupts),
+            bar_width: self.host.bar_width,
+        };
+        Self::on(host, self.controller.clone(), self.doorbells.clone())
+    }
+
+    /// Returns a guest with a new device on this host.
+    fn on(
+        host: TransportHost,
+        controller: Arc<RecordingController>,
+        doorbells: Arc<RecordingDoorbells>,
+    ) -> Self {
         let device = Arc::new(TestDevice::default());
         let state = PciTransportState::new(&*device);
         let paused = PausedTransport::new(&host, device.clone(), slot(), &state).unwrap();
