@@ -8,8 +8,7 @@ use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
-use super::Driver;
-use crate::{ActiveQueue, Buffer, Device, DriverSignal, Queue, Session, SessionOrigin};
+use crate::{ActiveQueue, Buffer, Device, Driver, DriverSignal, Queue, Session, SessionOrigin};
 
 /// Time limit for every wait for the device.
 const DEADLINE: Duration = Duration::from_secs(10);

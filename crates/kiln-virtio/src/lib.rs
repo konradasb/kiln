@@ -17,6 +17,8 @@ mod coalescing;
 mod descriptor;
 mod device;
 #[cfg(any(test, feature = "driver"))]
+mod device_under_test;
+#[cfg(any(test, feature = "driver"))]
 mod driver;
 mod driver_signal;
 mod front_end;
@@ -33,7 +35,9 @@ pub use coalescing::{Coalescing, Hold};
 pub use descriptor::Descriptor;
 pub use device::{Device, DeviceKind, Session, SessionOrigin, features, read_registers};
 #[cfg(any(test, feature = "driver"))]
-pub use driver::{DeviceUnderTest, Driver};
+pub use device_under_test::DeviceUnderTest;
+#[cfg(any(test, feature = "driver"))]
+pub use driver::Driver;
 pub use driver_signal::DriverSignal;
 pub use front_end::FrontEndState;
 pub use kiln_interrupts::InterruptError;

@@ -9,10 +9,6 @@ use crate::descriptor::{DESCRIPTOR_SIZE, UsedElement};
 use crate::layout::at;
 use crate::{Buffer, Descriptor, QueueLayout, QueueState};
 
-mod device_under_test;
-
-pub use device_under_test::DeviceUnderTest;
-
 /// The driver side of a virtqueue. The driver uses the descriptors in order, without a check that
 /// they are free.
 #[derive(Debug)]

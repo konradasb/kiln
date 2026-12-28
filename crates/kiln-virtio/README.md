@@ -192,7 +192,8 @@ already bounds the work.
 | `driver_signal.rs` | the interrupt for configuration changes and errors |
 | `pci_transport.rs` | the PCI function with its BAR, and the saved state |
 | `pci_transport/register_map.rs`, `doorbells.rs` | the layout of the BAR, and the doorbells |
-| `driver.rs`, `driver/` | the driver side of a queue, for tests (feature `driver`) |
+| `driver.rs` | the driver side of a queue, for tests (feature `driver`) |
+| `device_under_test.rs` | a device connected to a driver, for tests (feature `driver`) |
 
 [`kiln-pci`](../kiln-pci) contains the PCI bus and MSI-X, and
 [`kiln-event-loop`](../kiln-event-loop) contains the worker threads.
