@@ -64,6 +64,7 @@ mod refusals;
 #[cfg(target_arch = "x86_64")]
 mod released_snapshots;
 mod resized_disks;
+mod restarted_memory_server;
 mod restore;
 mod running_snapshots;
 mod saved_disks;

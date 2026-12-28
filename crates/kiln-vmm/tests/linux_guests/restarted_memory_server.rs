@@ -1,0 +1,213 @@
+//! Guests whose memory server ends and is started again while memory is missing.
+
+use std::fs::{self, File};
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use kiln_error_codes::ErrorCode;
+use kiln_memory_protocol::{Client, KilnMessage, MemoryIdentity, MemoryServer};
+use kiln_snapshot::MEMORY_FILE;
+use kiln_spec::{MemoryLoad, SavedMemory};
+use kiln_vmm::{Action, StopReason, VmState};
+
+use crate::lazy_restore::{SUM, vm_with_file, wait_until_stopped};
+use crate::memory_server::{from_server, is_restoring};
+use crate::scratch_file::ScratchFile;
+use crate::snapshots::{Directory, restore, save_paused};
+use crate::vsock::ask;
+
+/// The number of requests that a server answers before it ends. The guest has 40 MiB of data, and
+/// thus needs more pieces than all these servers provide.
+const ANSWERS: usize = 6;
+
+/// The time between two servers.
+const ABSENCE: Duration = Duration::from_millis(300);
+
+/// The time limit for a server where no test expects it to expire.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// A snapshot of a guest with a file, and the paths that its restore needs.
+struct Saved {
+    /// The vsock device of the guest.
+    socket: ScratchFile,
+    /// The second disk of the guest.
+    _disk: ScratchFile,
+    /// The socket of the memory server.
+    memory_socket: ScratchFile,
+    /// The snapshot.
+    directory: Directory,
+    /// The checksum of the file.
+    sum: String,
+}
+
+impl Saved {
+    fn new(name: &str) -> Self {
+        let file = |kind: &str| ScratchFile::new(&format!("{name}-{kind}"));
+        let (socket, disk) = (file("socket"), file("disk"));
+        fs::write(disk.path(), vec![0; 1 << 20]).unwrap();
+        let (mut vm, sum) = vm_with_file(socket.path(), disk.path());
+        Self {
+            socket,
+            _disk: disk,
+            memory_socket: file("memory"),
+            directory: save_paused(&mut vm, name),
+            sum,
+        }
+    }
+
+    /// Returns the content of the memory.
+    fn memory(&self) -> File {
+        File::open(self.directory.0.join(MEMORY_FILE)).unwrap()
+    }
+
+    /// Returns the origin of the memory, with a time limit that does not expire in a test.
+    fn origin(&self) -> SavedMemory {
+        SavedMemory {
+            timeout_ms: NonZeroU32::new(PATIENCE.as_millis().try_into().unwrap()),
+            ..from_server(self.memory_socket.path(), MemoryLoad::Lazy)
+        }
+    }
+
+    /// Serves the memory in another thread. The server ends at the first request after the returned
+    /// flag is set.
+    fn serve(&self) -> (JoinHandle<Vec<KilnMessage>>, Arc<AtomicBool>) {
+        let memory = self.memory();
+        let server = listen(self.memory_socket.path());
+        let must_end = Arc::new(AtomicBool::new(false));
+        let of_thread = Arc::clone(&must_end);
+        let thread = thread::spawn(move || {
+            let mut client = server.accept().unwrap();
+            let can_answer = || !of_thread.load(Ordering::Relaxed);
+            client.serve_while(can_answer, &memory).unwrap()
+        });
+        (thread, must_end)
+    }
+}
+
+/// Answers the first requests of a VM.
+fn serve_first(client: &mut Client, memory: &File) {
+    let mut answers = 0..ANSWERS;
+    let can_answer = || answers.next().is_some();
+    client.serve_while(can_answer, memory).unwrap();
+}
+
+/// Listens at the path of an earlier server, whose socket is still in place.
+fn listen(path: &Path) -> MemoryServer {
+    let _ = fs::remove_file(path);
+    MemoryServer::listen(path).unwrap()
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_survives_restarts_of_its_server() {
+    let saved = Saved::new("restarts");
+    let (memory, path) = (saved.memory(), saved.memory_socket.path().to_owned());
+    let first = listen(&path);
+    let servers = thread::spawn(move || {
+        let mut client = first.accept().unwrap();
+        serve_first(&mut client, &memory);
+        drop((client, first));
+        thread::sleep(ABSENCE);
+        let second = listen(&path);
+        let mut client = second.accept().unwrap();
+        serve_first(&mut client, &memory);
+        drop((client, second));
+        thread::sleep(ABSENCE);
+        let mut client = listen(&path).accept().unwrap();
+        client.serve(&memory).unwrap()
+    });
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    assert_eq!(ask(saved.socket.path(), SUM), saved.sum);
+    // A snapshot loads the rest of the memory.
+    vm.act(Action::Pause).unwrap();
+    let again = save_paused(&mut vm, "restarts-again");
+    drop(vm);
+    let said = servers.join().unwrap();
+    assert!(
+        matches!(said.first(), Some(KilnMessage::Present { .. })),
+        "{said:?}"
+    );
+    assert_eq!(said.last(), Some(&KilnMessage::Complete {}));
+    let mut vm = restore(&again, MemoryLoad::Lazy);
+    vm.act(Action::Resume).unwrap();
+    assert_eq!(ask(saved.socket.path(), SUM), saved.sum);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_can_be_paused_and_stopped_without_its_server() {
+    let saved = Saved::new("absent");
+    let (first, must_end) = saved.serve();
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    must_end.store(true, Ordering::Relaxed);
+    // The guest reads its file, and thus waits for memory.
+    let path = saved.socket.path().to_owned();
+    let sum = thread::spawn(move || ask(&path, SUM));
+    first.join().unwrap();
+    thread::sleep(ABSENCE);
+    vm.act(Action::Pause).unwrap();
+    assert_eq!(vm.state(), VmState::Paused);
+    assert!(is_restoring(&vm));
+    let (second, _) = saved.serve();
+    vm.act(Action::Resume).unwrap();
+    assert_eq!(sum.join().unwrap(), saved.sum);
+    drop(vm);
+    second.join().unwrap();
+
+    let (server, must_end) = saved.serve();
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    must_end.store(true, Ordering::Relaxed);
+    // This command gets no response, so the test does not wait for one.
+    let path = saved.socket.path().to_owned();
+    thread::spawn(move || ask(&path, SUM));
+    server.join().unwrap();
+    let started = Instant::now();
+    vm.kill();
+    assert_eq!(vm.state(), VmState::Stopped);
+    drop(vm);
+    // A device that waits for memory can delay the end until the time limit.
+    assert!(started.elapsed() < 2 * PATIENCE);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_restarted_server_must_return_in_time_with_the_same_memory() {
+    let saved = Saved::new("other");
+    for (returns, expected) in [(false, "has not returned"), (true, "instead of")] {
+        let (memory, path) = (saved.memory(), saved.memory_socket.path().to_owned());
+        let first = listen(&path);
+        let servers = thread::spawn(move || {
+            let mut client = first.accept().unwrap();
+            serve_first(&mut client, &memory);
+            drop((client, first));
+            if returns {
+                let mut client = listen(&path).accept().unwrap();
+                let other = MemoryIdentity {
+                    memory_bytes: memory.metadata().unwrap().len(),
+                    identity: "other".to_owned(),
+                };
+                client.greet_as(other).unwrap();
+                while client.receive().is_ok_and(|message| message.is_some()) {}
+            }
+        });
+        let origin = from_server(saved.memory_socket.path(), MemoryLoad::Lazy);
+        let mut vm = restore(&saved.directory, origin);
+        // The VM can stop before the guest runs, because devices also access the memory.
+        if vm.act(Action::Resume).is_ok() {
+            wait_until_stopped(&mut vm);
+        }
+        let stop = vm.stop_cause().unwrap();
+        assert_eq!(stop.reason, StopReason::Failed);
+        let error = stop.error.as_ref().unwrap();
+        assert_eq!(error.code(), ErrorCode::MemoryNotServed, "{error}");
+        assert!(error.to_string().contains(expected), "{error}");
+        servers.join().unwrap();
+    }
+}

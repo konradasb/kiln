@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::thread;
+use std::time::Duration;
 
 use kiln_memory_protocol::{KilnMessage, MemoryServer};
 
@@ -25,9 +26,22 @@ fn a_memory_server_provides_the_memory() {
     user.expect_failure(&restore, 1, "KILN-E0508");
 
     let server = MemoryServer::listen(socket.as_ref()).unwrap();
+    let path_of_server = socket.clone();
     let server = thread::spawn(move || {
+        // The server is restarted. The confined threads of the VM connect to the new socket.
+        let mut answers = 0..1;
+        let mut client = server.accept().unwrap();
+        let lost = client.serve_while(|| answers.next().is_some(), &memory);
+        let lost = lost.unwrap();
+        drop(client);
+        drop(server);
+        fs::remove_file(&path_of_server).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        let server = MemoryServer::listen(path_of_server.as_ref()).unwrap();
         let said = server.accept().unwrap().serve(&memory).unwrap();
-        // The second client receives a response to its first message, but no memory.
+        let wanted = |said: &&_| matches!(said, KilnMessage::Want(_));
+        assert!(lost.iter().filter(wanted).count() > 1, "{lost:?}");
+        // The next client receives a response to its first message, but no memory.
         let mut client = server.accept().unwrap();
         client.greet().unwrap();
         said
@@ -35,7 +49,6 @@ fn a_memory_server_provides_the_memory() {
     user.kiln(&restore);
     wait_until_it_counts(&user, "web");
     user.kiln(&["rm", "--force", "web"]);
-    // The threads of the VM are confined.
     let mut paused = restore.to_vec();
     paused.extend(["--paused", "--memory-timeout=5"]);
     user.kiln(&paused);
@@ -47,7 +60,7 @@ fn a_memory_server_provides_the_memory() {
     let wants = said
         .iter()
         .filter(|said| matches!(said, KilnMessage::Want(_)));
-    assert!(wants.count() > 1, "{said:?}");
+    assert!(wants.count() > 0, "{said:?}");
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
 }
