@@ -67,3 +67,18 @@ thread and one more open file.
 - After a restore on demand, Kiln continues to serve the card for as long as the memory is mapped
   from the snapshot. With `eager`, the kernel serves it.
 - With `memory.track_changes`, the kernel serves the card only until the first snapshot.
+- **No combination with `memory.max`.** The memory table of vhost-net would have to follow the
+  plugged blocks. Otherwise the guest could let the kernel write to unplugged blocks, and use more
+  memory than the host has assigned. Kiln could take the queues back during each request of the
+  virtio-mem driver, and then pass them to the kernel with a new table. This is possible, but not
+  worth its complexity at present:
+  - *The guest controls the number of regions.* It chooses the blocks that it returns, so the 512
+    blocks can form 256 separate ranges. vhost-net accepts 64 regions by default. Kiln would have to
+    serve the card beyond this limit, so the guest would lose the benefit without a visible reason.
+  - *The guest controls the number of requests.* Each one would stop the kernel threads of all queue
+    pairs and wake their tasks. The guest could thereby delay the worker of the virtio-mem device,
+    which can also serve other devices.
+  - *The write log also withdraws the queues.* The permission for the kernel would need an owner for
+    each reason, so that the end of a request does not cancel a withdrawal for a snapshot.
+  - *The benefit is small.* A resizable VM would gain the shorter round trips from above, and only
+    with a card that uses no other function of Kiln.
