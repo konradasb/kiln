@@ -11,6 +11,10 @@ import (
 // defaultParallel is the default number of concurrent fetches.
 const defaultParallel = 16
 
+// defaultConnections is the default number of connections of a process. One
+// program can open the connections of many VMs, and pass them to Kiln.
+const defaultConnections = 256
+
 // Server provides VMs with their memory.
 type Server struct {
 	// Open returns the memory of a VM. An error kills the VM, which reports it.
@@ -19,6 +23,12 @@ type Server struct {
 	// Parallel is the number of concurrent fetches for each VM. Zero means 16. At
 	// most half of them are used to prefetch.
 	Parallel int
+	// ConnectionsPerProcess is the maximum number of concurrent connections of a
+	// process. [Server.Serve] refuses further ones, so that one VM process cannot
+	// use up the open files of the server. A VM has one connection. If your program
+	// opens the connections of many VMs, and passes them to Kiln, set this to at
+	// least the number of these VMs. Zero means 256.
+	ConnectionsPerProcess int
 	// Log receives the errors of [Server.Serve]. Nil means [slog.Default].
 	Log *slog.Logger
 }
@@ -34,7 +44,14 @@ func Listen(path string) (*net.UnixListener, error) {
 // It then closes the listener, and returns after all connections have ended.
 // VMs that have not received all of their memory by then are killed.
 func (s *Server) Serve(ctx context.Context, listener *net.UnixListener) error {
-	return messagesocket.Accept(ctx, listener, s.Log, "cannot provide the memory of a VM", s.ServeConnection)
+	limit := s.ConnectionsPerProcess
+	if limit <= 0 {
+		limit = defaultConnections
+	}
+	acceptor := messagesocket.Acceptor{
+		Serve: s.ServeConnection, Limit: limit, Failure: "cannot provide the memory of a VM", Log: s.Log,
+	}
+	return acceptor.Accept(ctx, listener)
 }
 
 // ServeConnection provides the VM at the other end with its memory, and closes

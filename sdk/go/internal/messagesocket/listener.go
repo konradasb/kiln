@@ -23,17 +23,34 @@ func Listen(path string) (*net.UnixListener, error) {
 	return net.ListenUnix("unixpacket", &net.UnixAddr{Name: path, Net: "unixpacket"})
 }
 
-// Accept calls serve in a new goroutine for every connection until the context
+// refusal is the answer to a connection beyond the limit. It is valid in both
+// protocols.
+const refusal = `{"failed":{"message":"this process has too many connections to the server"}}`
+
+// errTooMany is the logged error for such a connection.
+var errTooMany = errors.New("its process has too many connections")
+
+// Acceptor serves the connections to a listener.
+type Acceptor struct {
+	// Serve serves a connection, and closes it.
+	Serve func(context.Context, *net.UnixConn) error
+	// Limit is the maximum number of concurrent connections of a process.
+	Limit int
+	// Failure is the message with which errors of Serve are logged.
+	Failure string
+	// Log receives these errors. Nil means [slog.Default].
+	Log *slog.Logger
+}
+
+// Accept calls Serve in a new goroutine for every connection until the context
 // ends. It then closes the listener, and returns after all calls have returned.
-// It logs their errors with this message, shortened because they can contain text
-// from a VM. A nil log means [slog.Default].
-func Accept(
-	ctx context.Context, listener *net.UnixListener, log *slog.Logger, message string,
-	serve func(context.Context, *net.UnixConn) error,
-) error {
+// It shortens the logged errors, because they can contain text from a VM.
+func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error {
+	log := a.Log
 	if log == nil {
 		log = slog.Default()
 	}
+	processes := processes{limit: a.Limit}
 	var connections sync.WaitGroup
 	defer connections.Wait()
 	ctx, cancel := context.WithCancel(ctx)
@@ -55,9 +72,21 @@ func Accept(
 			listener.Close()
 			return err
 		default:
+			process, err := peerOf(connection)
+			if err == nil && !processes.enter(process) {
+				err = errTooMany
+				// The buffer of a new connection has space for this message.
+				_, _ = connection.Write([]byte(refusal))
+			}
+			if err != nil {
+				log.Error(a.Failure, "error", err)
+				connection.Close()
+				continue
+			}
 			connections.Go(func() {
-				if err := serve(ctx, connection); err != nil {
-					log.Error(message, "error", Shorten(err))
+				defer processes.leave(process)
+				if err := a.Serve(ctx, connection); err != nil {
+					log.Error(a.Failure, "error", Shorten(err))
 				}
 			})
 		}

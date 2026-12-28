@@ -32,6 +32,11 @@ fetch the content. The caller provides a function that returns one piece.
   also works for a file without a path. It removes the write permissions of the group and of
   others, since a process could otherwise open the file for writing in the same way. A shared
   descriptor would also share the status flags, such as `O_DIRECT`, with all VMs.
+- **A process can have at most 64 connections,** unless the caller changes the limit. One VM process
+  can thus not use up the open files of the server. The limit applies to each process, because a
+  limit for all connections together would let one process lock out the others.
+  [Decision 0220](0220-rust-library-for-memory-and-disk-servers.md) contains the details, which are
+  the same for the Rust library.
 - **Unread reports block further requests.** A VM therefore cannot fill the memory of the server.
 - **A panic does not end the server.** The other VMs of the image continue.
 

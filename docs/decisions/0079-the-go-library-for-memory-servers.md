@@ -25,7 +25,9 @@ fetch the memory. The caller provides a function that returns one chunk.
 - **Limits for each VM.** A VM process is untrusted, because its guest may have taken it over. The
   window is at most 64 offers, and a memory has at most 67,108,864 chunks. The lists of chunks
   store consecutive chunks as ranges, so a short message cannot allocate much memory. A panic in a
-  function of the caller ends only the connection of one VM.
+  function of the caller ends only the connection of one VM. A process can have at most 256
+  connections, unless the caller changes the limit.
+  [Decision 0220](0220-rust-library-for-memory-and-disk-servers.md) contains the reasons.
 - **Standard library only,** like the rest of the SDK.
 
 **Tests.** The tests exercise the protocol without a socket on every system, and with a socket on

@@ -47,11 +47,22 @@
 //   - An invalid message ends the connection.
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
+//   - A process can have at most 64 connections by default, so it cannot use up
+//     the open files of the server.
 //   - The VMs of an image take turns, so a VM that requests the whole disk does
 //     not delay the reads of the others.
 //   - A VM receives the cache file for reading only. This is not effective if the
 //     VM process has permission to open the file for writing. Run it as another
 //     user, for example in a jail.
+//
+// The caller has to do the rest:
+//   - Create one socket for each VM if a VM must not read the content of others.
+//     A process that can connect to a socket can request every image that Open
+//     returns, and Open does not know which VM asks. Several servers can share an
+//     [Image].
+//   - Limit the number of processes of a forkable VM. The limit of connections
+//     applies to each process, and does not apply to one that is not visible in
+//     the PID namespace of the server.
 //
 // A panic in Fetch fails the piece, and a panic in another function of the
 // caller ends the connection that it belongs to. Both are logged.

@@ -45,9 +45,19 @@
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
 //   - At most 64 chunks are fetched or offered at the same time for each VM.
+//   - A process can have at most 256 connections by default, so it cannot use up
+//     the open files of the server.
 //   - A VM receives the file of a chunk for reading only. This is not effective
 //     if the VM process has permission to open the file for writing. Run it as
 //     another user, for example in a jail.
+//
+// The caller has to do the rest:
+//   - Create one socket for each VM if a VM must not read the content of others.
+//     A process that can connect to a socket can request every memory that Open
+//     returns, and Open does not know which VM asks.
+//   - Limit the number of processes of a forkable VM. The limit of connections
+//     applies to each process, and does not apply to one that is not visible in
+//     the PID namespace of the server.
 //
 // A panic in a function of the caller ends only the connection that it belongs
 // to, and is logged.

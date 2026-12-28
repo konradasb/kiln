@@ -4148,7 +4148,13 @@ VM processes are untrusted, because a guest may have taken one over. The package
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
   - At most 64 chunks are fetched or offered at the same time for each VM.
+  - A process can have at most 256 connections by default, so it cannot use up the open files of the server.
   - A VM receives the file of a chunk for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
+
+The caller has to do the rest:
+
+  - Create one socket for each VM if a VM must not read the content of others. A process that can connect to a socket can request every memory that Open returns, and Open does not know which VM asks.
+  - Limit the number of processes of a forkable VM. The limit of connections applies to each process, and does not apply to one that is not visible in the PID namespace of the server.
 
 A panic in a function of the caller ends only the connection that it belongs to, and is logged.
 
@@ -4200,7 +4206,7 @@ func File(file *os.File, offset int64, release func()) Chunk
 
 File returns a chunk whose content starts at offset in a file. This is the fastest option, because Kiln reads the file directly. The file can be longer than the chunk. It must stay open and unchanged until release is called, which can be nil.
 
-The VM process can read the whole file, not only the chunk. It receives a descriptor for reading, even if the file is also open for writing.
+The VM process can read the whole file, not only the chunk. It receives a descriptor for reading, even if the file is also open for writing. A process can change the status flags of a descriptor, such as O\_DIRECT, for all its users. Therefore open the file separately for each VM.
 
 <a name="memoryserver.Zeros"></a>
 #### func Zeros
@@ -4259,6 +4265,12 @@ type Server struct {
     // Parallel is the number of concurrent fetches for each VM. Zero means 16. At
     // most half of them are used to prefetch.
     Parallel int
+    // ConnectionsPerProcess is the maximum number of concurrent connections of a
+    // process. [Server.Serve] refuses further ones, so that one VM process cannot
+    // use up the open files of the server. A VM has one connection. If your program
+    // opens the connections of many VMs, and passes them to Kiln, set this to at
+    // least the number of these VMs. Zero means 256.
+    ConnectionsPerProcess int
     // Log receives the errors of [Server.Serve]. Nil means [slog.Default].
     Log *slog.Logger
 }
@@ -4343,8 +4355,14 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
+  - A process can have at most 64 connections by default, so it cannot use up the open files of the server.
   - The VMs of an image take turns, so a VM that requests the whole disk does not delay the reads of the others.
   - A VM receives the cache file for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
+
+The caller has to do the rest:
+
+  - Create one socket for each VM if a VM must not read the content of others. A process that can connect to a socket can request every image that Open returns, and Open does not know which VM asks. Several servers can share an [Image](#diskserver.Image).
+  - Limit the number of processes of a forkable VM. The limit of connections applies to each process, and does not apply to one that is not visible in the PID namespace of the server.
 
 A panic in Fetch fails the piece, and a panic in another function of the caller ends the connection that it belongs to. Both are logged.
 
@@ -4400,6 +4418,11 @@ type Server struct {
     // a path. VMs that share a cache file must get the same Image. An error prevents
     // the start of the VM, which reports it. The context ends when the VM ends.
     Open func(ctx context.Context, name string) (*Image, error)
+    // ConnectionsPerProcess is the maximum number of concurrent connections of a
+    // process. [Server.Serve] refuses further ones, so that one VM process cannot
+    // use up the open files of the server. A VM has one connection for each disk.
+    // Zero means 64.
+    ConnectionsPerProcess int
     // Log receives the errors of [Server.Serve]. Nil means [slog.Default].
     Log *slog.Logger
 }

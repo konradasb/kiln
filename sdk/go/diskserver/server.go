@@ -12,6 +12,10 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
 
+// defaultConnections is the default number of connections of a process. A VM has
+// fewer disks than this.
+const defaultConnections = 64
+
 // Server provides VMs with their disks.
 type Server struct {
 	// Open returns the image with a name, which is in the field Server.Image of
@@ -19,6 +23,11 @@ type Server struct {
 	// a path. VMs that share a cache file must get the same Image. An error prevents
 	// the start of the VM, which reports it. The context ends when the VM ends.
 	Open func(ctx context.Context, name string) (*Image, error)
+	// ConnectionsPerProcess is the maximum number of concurrent connections of a
+	// process. [Server.Serve] refuses further ones, so that one VM process cannot
+	// use up the open files of the server. A VM has one connection for each disk.
+	// Zero means 64.
+	ConnectionsPerProcess int
 	// Log receives the errors of [Server.Serve]. Nil means [slog.Default].
 	Log *slog.Logger
 }
@@ -34,7 +43,14 @@ func Listen(path string) (*net.UnixListener, error) {
 // then closes the listener, and returns after all connections have ended. The
 // VMs continue to run, and connect to the next server on the same path.
 func (s *Server) Serve(ctx context.Context, listener *net.UnixListener) error {
-	return messagesocket.Accept(ctx, listener, s.Log, "cannot provide the disk of a VM", s.ServeConnection)
+	limit := s.ConnectionsPerProcess
+	if limit <= 0 {
+		limit = defaultConnections
+	}
+	acceptor := messagesocket.Acceptor{
+		Serve: s.ServeConnection, Limit: limit, Failure: "cannot provide the disk of a VM", Log: s.Log,
+	}
+	return acceptor.Accept(ctx, listener)
 }
 
 // ServeConnection provides the VM at the other end with a disk, and closes the
