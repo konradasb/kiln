@@ -45,6 +45,7 @@ mod network_namespace;
 // Kiln supports nested virtualization only on x86-64.
 #[cfg(target_arch = "x86_64")]
 mod nested_virtualization;
+mod open_flushes;
 mod overlays;
 mod own_process;
 mod panics;
