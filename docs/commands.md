@@ -1373,7 +1373,8 @@ If an image has several names, a name removes only this name. A digest, or its f
 the image with all its names.
 
 The command refuses to remove an image that a VM uses, even if the VM has stopped. Kiln does not know
-which snapshots need an image. A new import of the same image creates exactly the same disk.
+which snapshots need an image. The same version of Kiln creates exactly the same disk from the same
+image again.
 
 ### kiln image spec
 
