@@ -2,8 +2,8 @@
 
 Unix domain sockets with file descriptor passing.
 
-**Used by** `kiln-api`, `kiln-vsock`, `kiln-sdk`, `kiln-command-line`, `kiln-file-server` and
-`kiln-message-socket` · **Linux and macOS** · **No `unsafe`**
+**Used by** `kiln-api`, `kiln-vsock`, `kiln-sdk`, `kiln-command-line`, `kiln-file-server`,
+`kiln-message-socket` and `kiln-content-server` · **Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
@@ -33,6 +33,9 @@ When the path appears, the socket has the correct permissions and accepts connec
 therefore wait for the path, and then connect without a retry. The rename uses the flag
 `RENAME_NOREPLACE` and fails if the path exists, so nothing is overwritten. On a file system without
 this flag, such as NFS, a hard link and the removal of the temporary name replace the rename.
+
+`listen_for_packets` does the same for a socket of the type `SOCK_SEQPACKET`, which preserves the
+boundaries of messages. Memory servers and disk servers use it. It requires Linux.
 
 **Replacing an abandoned socket.** If the path already exists, `listen` tries to connect to it:
 
@@ -70,7 +73,7 @@ files. Linux limits a message to 253 files.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `listen`, `UnboundSocket` for a socket that is created in advance, and `SocketPath`, which removes the path on drop |
+| `lib.rs` | `listen`, `listen_for_packets`, `UnboundSocket` for a socket that is created in advance, and `SocketPath`, which removes the path on drop |
 | `passed_files.rs` | sending and receiving open files |
 | `own_descriptors.rs` | access to inherited file descriptors by number |
 

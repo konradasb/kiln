@@ -67,7 +67,12 @@ impl UnboundSocket {
     ///
     /// Fails if this process has reached its limit of open files.
     pub fn new() -> io::Result<Self> {
-        let socket = non_blocking_socket()?;
+        Self::with_type(SocketType::STREAM)
+    }
+
+    /// Creates a socket of this type.
+    fn with_type(kind: SocketType) -> io::Result<Self> {
+        let socket = non_blocking_socket(kind)?;
         // On Linux, `bind` gives the file the permissions of the socket, without those in the umask.
         #[cfg(target_os = "linux")]
         rustix::fs::fchmod(&socket, rustix::fs::Mode::from_raw_mode(PERMISSIONS))?;
@@ -80,6 +85,12 @@ impl UnboundSocket {
     ///
     /// Fails if another process is listening on the socket, or a system call fails.
     pub fn listen(self, path: &Path) -> Result<(UnixListener, SocketPath), ListenError> {
+        let (socket, path) = self.listen_at(path)?;
+        Ok((socket.into(), path))
+    }
+
+    /// Binds the socket to a path, and listens on it.
+    fn listen_at(self, path: &Path) -> Result<(OwnedFd, SocketPath), ListenError> {
         let Self(socket) = self;
         let refused = |source| ListenError::Refused {
             path: path.to_owned(),
@@ -104,7 +115,7 @@ impl UnboundSocket {
             fs::remove_file(unfinished).map_err(refused)?;
             return Err(refused(error));
         }
-        Ok((socket.into(), SocketPath(path.to_owned())))
+        Ok((socket, SocketPath(path.to_owned())))
     }
 }
 
@@ -124,6 +135,22 @@ pub fn listen(path: &Path) -> Result<(UnixListener, SocketPath), ListenError> {
     socket.listen(path)
 }
 
+/// Creates a socket like [`listen`], but of the type `SOCK_SEQPACKET`, which preserves message
+/// boundaries.
+///
+/// # Errors
+///
+/// Fails if another process is listening on the socket, or a system call fails. macOS does not
+/// support this type.
+pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenError> {
+    let socket = UnboundSocket::with_type(SocketType::SEQPACKET);
+    let socket = socket.map_err(|source| ListenError::Refused {
+        path: path.to_owned(),
+        source,
+    })?;
+    socket.listen_at(path)
+}
+
 /// Renames a file, but does not replace an existing one.
 fn move_to_free_path(from: &Path, to: &Path) -> io::Result<()> {
     match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
@@ -141,9 +168,9 @@ fn bind_to(socket: &OwnedFd, path: &Path) -> Result<(), Errno> {
     bind(socket, &SocketAddrUnix::new(path)?)
 }
 
-/// Creates a non-blocking socket.
-fn non_blocking_socket() -> Result<OwnedFd, Errno> {
-    let socket = socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
+/// Creates a non-blocking socket of this type.
+fn non_blocking_socket(kind: SocketType) -> Result<OwnedFd, Errno> {
+    let socket = socket(AddressFamily::UNIX, kind, None)?;
     fcntl_setfd(&socket, FdFlags::CLOEXEC)?;
     ioctl_fionbio(&socket, true)?;
     Ok(socket)
@@ -213,10 +240,11 @@ fn remove_if_still_abandoned(path: &Path) -> io::Result<()> {
 }
 
 /// Returns whether no process listens on a socket, or the socket is gone. It does not wait for a
-/// process that listens but accepts no connections.
+/// process that listens but accepts no connections. The type of the socket does not matter, because
+/// Linux checks first whether a process has it open.
 fn is_abandoned(path: &Path) -> bool {
     let attempt = || {
-        let socket = non_blocking_socket()?;
+        let socket = non_blocking_socket(SocketType::STREAM)?;
         connect(&socket, &SocketAddrUnix::new(path)?)
     };
     matches!(attempt(), Err(Errno::CONNREFUSED | Errno::NOENT))

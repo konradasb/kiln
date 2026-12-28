@@ -28,6 +28,20 @@ fn the_path_goes_away_with_its_owner() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn a_socket_for_packets_is_replaced_only_after_its_process() {
+    let path = path("packets");
+    let (socket, owner) = listen_for_packets(&path).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+    let error = listen_for_packets(&path).unwrap_err();
+    assert!(matches!(error, ListenError::InUse { .. }), "{error}");
+    owner.keep();
+    drop(socket);
+    drop(listen_for_packets(&path).unwrap());
+    assert!(!path.exists());
+}
+
+#[test]
 fn only_an_abandoned_socket_is_replaced() {
     let path = path("abandoned");
     drop(UnixListener::bind(&path).unwrap());
