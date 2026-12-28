@@ -202,13 +202,7 @@ impl LinkAccess<'_> {
 /// Sends a frame with one system call.
 fn send_packet(start: &[u8], rest: &mut IoBuffers, file: BorrowedFd<'_>) -> io::Result<()> {
     loop {
-        // Most frames are entirely in guest memory.
-        let sent = if start.is_empty() {
-            rest.write_to(file)
-        } else {
-            rest.write_after(start, file)
-        };
-        match sent {
+        match rest.write_after(start, file) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             sent => return sent.map(drop),
         }
