@@ -8,7 +8,6 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use super::aws;
 use super::job::{Files, Job, Program};
 use super::lab_host::{LabHost, Shared};
 use crate::architecture::Architecture;
@@ -63,7 +62,12 @@ impl Host {
 
     /// Returns a rented host with this address, which has no other purpose. The file `known_hosts`
     /// must not exist: another host may have had the same address before.
-    pub(super) fn rented(address: &str, architecture: Architecture, known_hosts: &Path) -> Self {
+    pub(super) fn rented(
+        address: &str,
+        architecture: Architecture,
+        known_hosts: &Path,
+        private_key: &Path,
+    ) -> Self {
         let options = [
             "ConnectTimeout=10".to_owned(),
             // A lost connection becomes an error after two minutes.
@@ -72,7 +76,7 @@ impl Host {
             "StrictHostKeyChecking=accept-new".to_owned(),
             "LogLevel=ERROR".to_owned(),
             format!("UserKnownHostsFile={}", known_hosts.display()),
-            format!("IdentityFile={}", aws::private_key().display()),
+            format!("IdentityFile={}", private_key.display()),
         ];
         Self {
             destination: format!("root@{address}"),

@@ -14,10 +14,8 @@ use std::time::Duration;
 use std::{env, mem};
 
 use super::command::{AwsError, request};
+use super::project::Project;
 use super::texts;
-
-/// The filter for the hosts of the lab.
-pub(super) const LAB_HOSTS: &str = "Name=tag:Project,Values=kiln-e2e";
 
 /// The filter for hosts that cost money, or will.
 pub(super) const STATES_WITH_COST: &str =
@@ -82,9 +80,9 @@ pub(crate) fn guard(token: &str) -> Result<(), Box<dyn Error>> {
     terminate(&format!("Name=client-token,Values={token}-*"))
 }
 
-/// Terminates all hosts of the lab.
+/// Terminates all hosts of the project.
 pub(crate) fn stop_all() -> Result<(), Box<dyn Error>> {
-    terminate(LAB_HOSTS)
+    terminate(&Project::from_environment()?.hosts_filter())
 }
 
 /// Terminates the hosts that match a filter, until none is left that costs money.

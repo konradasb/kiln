@@ -1,6 +1,6 @@
 # The alerts are the last safeguard: AWS updates cost data only a few times a day.
 resource "aws_budgets_budget" "monthly" {
-  name         = "${local.project}-monthly"
+  name         = "${var.project}-monthly"
   budget_type  = "COST"
   time_unit    = "MONTHLY"
   limit_amount = var.monthly_budget_usd

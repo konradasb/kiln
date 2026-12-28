@@ -16,7 +16,7 @@ data "http" "public_address" {
 }
 
 resource "aws_security_group" "hosts" {
-  name        = "${local.project}-hosts"
+  name        = "${var.project}-hosts"
   description = "SSH from the machine that applied this configuration"
   vpc_id      = data.aws_vpc.default.id
 }

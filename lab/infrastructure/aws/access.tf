@@ -1,7 +1,7 @@
 # The user of the lab tools. It starts hosts from the launch templates and
 # terminates them, and has no other write access.
 resource "aws_iam_user" "lab" {
-  name = "${local.project}-lab"
+  name = "${var.project}-lab"
 }
 
 resource "aws_iam_user_policy" "lab" {
@@ -64,7 +64,7 @@ data "aws_iam_policy_document" "lab" {
     condition {
       test     = "StringEquals"
       variable = "aws:ResourceTag/Project"
-      values   = [local.project]
+      values   = [var.project]
     }
   }
 }

@@ -1,6 +1,6 @@
 # The state of this configuration.
 resource "aws_s3_bucket" "state" {
-  bucket = "konradasb-kiln-e2e-tfstate"
+  bucket = var.state_bucket
 
   lifecycle {
     prevent_destroy = true

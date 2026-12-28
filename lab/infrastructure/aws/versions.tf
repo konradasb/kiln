@@ -2,12 +2,12 @@ terraform {
   required_version = ">= 1.11"
 
   # state.tf creates this bucket. README.md describes the first apply, which
-  # runs without this block.
+  # runs without this block. OpenTofu evaluates the variables during `tofu init`.
   backend "s3" {
-    bucket       = "konradasb-kiln-e2e-tfstate"
+    bucket       = var.state_bucket
     key          = "lab.tfstate"
     region       = "us-east-2"
-    profile      = "kiln-e2e"
+    profile      = var.project
     use_lockfile = true
   }
 
@@ -29,9 +29,9 @@ terraform {
 
 provider "aws" {
   region  = "us-east-2"
-  profile = "kiln-e2e"
+  profile = var.project
 
   default_tags {
-    tags = { Project = local.project }
+    tags = { Project = var.project }
   }
 }

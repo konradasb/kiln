@@ -117,6 +117,9 @@ with free capacity, and installs the packages for the tests. Another process of 
  xtask host guard ──────── aws ec2 ─────────┘
 ```
 
+The environment variable `KILN_AWS_PROJECT` selects the resources of another account
+([names](../../lab/infrastructure/aws/README.md#names)).
+
 The guard waits for the end of the pipe, which the kernel closes even after Ctrl-C or SIGKILL. A
 host also powers off after 4 hours, in case the development machine fails.
 

@@ -7,7 +7,7 @@ data "archive_file" "expiry" {
 }
 
 resource "aws_lambda_function" "expiry" {
-  function_name    = "${local.project}-expiry"
+  function_name    = "${var.project}-expiry"
   description      = "Terminates hosts that exceed the maximum age"
   role             = aws_iam_role.expiry.arn
   filename         = data.archive_file.expiry.output_path
@@ -24,12 +24,12 @@ resource "aws_lambda_function" "expiry" {
 }
 
 resource "aws_cloudwatch_log_group" "expiry" {
-  name              = "/aws/lambda/${local.project}-expiry"
+  name              = "/aws/lambda/${var.project}-expiry"
   retention_in_days = 30
 }
 
 resource "aws_cloudwatch_event_rule" "expiry" {
-  name                = "${local.project}-expiry"
+  name                = "${var.project}-expiry"
   schedule_expression = "rate(15 minutes)"
 }
 
@@ -46,7 +46,7 @@ resource "aws_lambda_permission" "expiry" {
 }
 
 resource "aws_iam_role" "expiry" {
-  name               = "${local.project}-expiry"
+  name               = "${var.project}-expiry"
   assume_role_policy = data.aws_iam_policy_document.expiry_trust.json
 }
 

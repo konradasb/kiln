@@ -29,6 +29,22 @@ third, and `cargo xtask` uses only these.
 | `state.tf` | the bucket for the state of OpenTofu |
 | `organization-policy.json` | a copy of the policy `KilnE2eEc2Limits`, for reference |
 
+## Names
+
+The names of the maintainers' account are the defaults of two variables in `variables.tf`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `project` | `kiln-e2e` | the start of all resource names, the tag `Project`, and the AWS profile with administrator access |
+| `state_bucket` | `konradasb-kiln-e2e-tfstate` | the bucket for the state |
+
+For another account, set both in `terraform.tfvars`, and set `ssh_public_key_file` to
+`~/.ssh/PROJECT.pub`. `cargo xtask` reads the name of the project from the environment variable
+`KILN_AWS_PROJECT`, with the same default. It uses the profile `PROJECT-lab`, the launch templates
+`PROJECT-intel`, `PROJECT-amd` and `PROJECT-arm`, and the SSH key `~/.ssh/PROJECT`.
+
+The rest of this document uses the default names.
+
 ## Cost limits
 
 - **Guard.** `cargo xtask` terminates each host at the end of its task, from a separate process.
@@ -53,7 +69,7 @@ The commands use the profile `kiln-e2e`, which has administrator access.
    ssh-keygen -t ed25519 -N '' -C kiln-e2e -f ~/.ssh/kiln-e2e
    ```
 
-2. Create `terraform.tfvars`, which Git ignores:
+2. Create `terraform.tfvars`, which Git ignores. It also contains [other names](#names), if any:
 
    ```hcl
    alert_email = "you@example.com"

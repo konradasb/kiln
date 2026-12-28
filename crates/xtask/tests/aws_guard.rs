@@ -35,7 +35,8 @@ fn host_command(directory: &Path, arguments: &[&str]) -> Command {
     command
         .arg("host")
         .args(arguments)
-        .env("PATH", format!("{}:{path}", directory.display()));
+        .env("PATH", format!("{}:{path}", directory.display()))
+        .env_remove("KILN_AWS_PROJECT");
     command
 }
 
@@ -65,16 +66,19 @@ fn the_hosts_of_a_killed_task_are_terminated() {
 }
 
 #[test]
-fn all_hosts_of_the_lab_can_be_terminated() {
+fn all_hosts_of_the_project_can_be_terminated() {
     let directory = directory_with_script("stop");
-    assert!(
-        host_command(&directory, &["stop"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let requests = fs::read_to_string(directory.join("requests")).unwrap();
-    assert!(requests.contains("Name=tag:Project,Values=kiln-e2e"));
-    assert!(requests.contains("ec2 terminate-instances --instance-ids i-1 "));
+    for (variable, project) in [(None, "kiln-e2e"), (Some("team-7"), "team-7")] {
+        let mut stop = host_command(&directory, &["stop"]);
+        stop.envs(variable.map(|name| ("KILN_AWS_PROJECT", name)));
+        assert!(stop.status().unwrap().success());
+        let requests = fs::read_to_string(directory.join("requests")).unwrap();
+        assert!(requests.contains(&format!("Name=tag:Project,Values={project} ")));
+        assert!(requests.contains("ec2 terminate-instances --instance-ids i-1 "));
+        let profile = format!(" --profile {project}-lab ");
+        assert!(requests.lines().all(|request| request.contains(&profile)));
+        fs::remove_file(directory.join("requests")).unwrap();
+        fs::remove_file(directory.join("terminated")).unwrap();
+    }
     fs::remove_dir_all(directory).unwrap();
 }

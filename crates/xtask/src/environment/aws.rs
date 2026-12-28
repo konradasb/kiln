@@ -6,10 +6,10 @@
 
 mod command;
 mod guard;
+mod project;
 
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
 use std::process;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use self::command::{AwsError, request, request_once};
 use self::guard::Guard;
+use self::project::Project;
 use super::host::Host;
 use crate::architecture::Architecture;
 use crate::process::workspace_root;
@@ -52,8 +53,8 @@ const PACKAGES: [&str; 4] = ["nftables", "passt", "rsync", "util-linux-extra"];
 /// A type of host.
 #[derive(Debug)]
 pub(super) struct Model {
-    /// The launch template.
-    template: &'static str,
+    /// The name of the host in `lab/infrastructure/aws/hosts.tf`.
+    name: &'static str,
     /// The instance type of the launch template.
     instance_type: &'static str,
     /// The architecture.
@@ -62,21 +63,21 @@ pub(super) struct Model {
 
 /// Intel Sapphire Rapids.
 pub(super) const INTEL: Model = Model {
-    template: "kiln-e2e-intel",
+    name: "intel",
     instance_type: "m7i.metal-24xl",
     architecture: Architecture::X86_64,
 };
 
 /// AMD EPYC with Zen 5.
 pub(super) const AMD: Model = Model {
-    template: "kiln-e2e-amd",
+    name: "amd",
     instance_type: "c8a.metal-24xl",
     architecture: Architecture::X86_64,
 };
 
 /// AWS Graviton3.
 pub(super) const ARM: Model = Model {
-    template: "kiln-e2e-arm",
+    name: "arm",
     instance_type: "c7g.metal",
     architecture: Architecture::Aarch64,
 };
@@ -96,17 +97,20 @@ impl Rental {
     /// Starts a spot instance in the cheapest zone with free capacity, and prepares it.
     pub(super) fn start(model: &Model) -> Result<Self, Box<dyn Error>> {
         let started = Instant::now();
+        let project = Project::from_environment()?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
         let token = format!("kiln-{}-{}", now.as_secs(), process::id());
         // The guard must exist first: this program could end during the request.
         let guard = Guard::start(&token)?;
-        let instance = launch(model, &token)?;
+        let instance = launch(&project, model, &token)?;
         let address = address(&instance)?;
         println!("{instance}: started at {address}");
 
         let keys = workspace_root().join(KEYS_DIRECTORY);
         fs::create_dir_all(&keys)?;
-        let host = Host::rented(&address, model.architecture, &keys.join(&instance));
+        let known_hosts = keys.join(&instance);
+        let private_key = project.private_key();
+        let host = Host::rented(&address, model.architecture, &known_hosts, &private_key);
         wait_for_boot(&host)?;
         host.prepare(TIME_LIMIT_MINUTES, &PACKAGES)?;
         println!("{instance}: ready after {} s", started.elapsed().as_secs());
@@ -143,10 +147,11 @@ impl Rental {
 
 /// Starts a spot instance, and returns its ID. There is no fallback to an on-demand instance, which
 /// costs two to three times as much.
-fn launch(model: &Model, token: &str) -> Result<String, Box<dyn Error>> {
+fn launch(project: &Project, model: &Model, token: &str) -> Result<String, Box<dyn Error>> {
+    let template = project.launch_template(model.name);
     let zones = zones_by_price(model)?;
     for zone in &zones {
-        match launch_in(zone, model, token) {
+        match launch_in(zone, &template, token) {
             Err(error) if error.is_lack_of_capacity() => println!("{zone}: no capacity"),
             instances => {
                 let instances = instances?;
@@ -165,13 +170,13 @@ fn launch(model: &Model, token: &str) -> Result<String, Box<dyn Error>> {
 
 /// Requests a spot instance in a zone, and returns a list with its ID. While the previous host
 /// still uses the quota, this function waits, which costs nothing.
-fn launch_in(zone: &str, model: &Model, token: &str) -> Result<Value, AwsError> {
+fn launch_in(zone: &str, template: &str, token: &str) -> Result<Value, AwsError> {
     let started = Instant::now();
     loop {
         let launched = request_once(&[
             "run-instances",
             "--launch-template",
-            &format!("LaunchTemplateName={}", model.template),
+            &format!("LaunchTemplateName={template}"),
             "--instance-market-options",
             "MarketType=spot",
             "--placement",
@@ -260,10 +265,11 @@ fn wait_for_boot(host: &Host) -> Result<(), Box<dyn Error>> {
 
 /// Prints the hosts that cost money.
 pub(crate) fn list() -> Result<(), AwsError> {
+    let project = Project::from_environment()?;
     let hosts = request(&[
         "describe-instances",
         "--filters",
-        guard::LAB_HOSTS,
+        &project.hosts_filter(),
         guard::STATES_WITH_COST,
         "--query",
         "Reservations[].Instances[].[InstanceId,InstanceType,State.Name,LaunchTime]",
@@ -284,13 +290,6 @@ fn texts(list: &Value) -> impl Iterator<Item = &str> {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-}
-
-/// Returns the file for the SSH private key of the hosts.
-pub(super) fn private_key() -> PathBuf {
-    std::env::home_dir()
-        .unwrap_or_default()
-        .join(".ssh/kiln-e2e")
 }
 
 #[cfg(test)]
@@ -317,11 +316,10 @@ mod tests {
         let hosts =
             fs::read_to_string(workspace_root().join("lab/infrastructure/aws/hosts.tf")).unwrap();
         for model in [INTEL, AMD, ARM] {
-            let name = model.template.strip_prefix("kiln-e2e-").unwrap();
             let line = hosts.lines().find(|line| {
-                line.trim_start().starts_with(name) && line.contains(model.instance_type)
+                line.trim_start().starts_with(model.name) && line.contains(model.instance_type)
             });
-            assert!(line.is_some(), "{name}");
+            assert!(line.is_some(), "{}", model.name);
         }
     }
 }

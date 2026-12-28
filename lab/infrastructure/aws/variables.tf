@@ -1,3 +1,20 @@
+variable "project" {
+  description = "Name of the project, which begins the names of all resources and is the value of their tag Project. It is also the AWS profile with administrator access."
+  type        = string
+  default     = "kiln-e2e"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.project))
+    error_message = "The name consists of lower-case letters, digits and hyphens, and begins with a letter."
+  }
+}
+
+variable "state_bucket" {
+  description = "S3 bucket for the state of this configuration. Its name must be unique in all of AWS."
+  type        = string
+  default     = "konradasb-kiln-e2e-tfstate"
+}
+
 variable "alert_email" {
   description = "Recipient of the budget alerts."
   type        = string

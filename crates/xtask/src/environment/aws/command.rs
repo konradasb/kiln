@@ -8,9 +8,7 @@ use std::process::Command;
 use serde_json::Value;
 use thiserror::Error;
 
-/// The profile with the access key of the lab tools. It can start hosts only from the launch
-/// templates, and terminate only lab hosts.
-const PROFILE: &str = "kiln-e2e-lab";
+use super::project::{InvalidName, Project};
 
 /// The region of all hosts.
 const REGION: &str = "us-east-2";
@@ -18,6 +16,9 @@ const REGION: &str = "us-east-2";
 /// The error of a request.
 #[derive(Debug, Error)]
 pub(crate) enum AwsError {
+    /// The name of the project is not valid.
+    #[error(transparent)]
+    Project(#[from] InvalidName),
     /// The program could not be started.
     #[error("cannot start `aws`, the command line interface of AWS: {0}")]
     Start(#[source] io::Error),
@@ -77,10 +78,11 @@ pub(super) fn request_once(arguments: &[&str]) -> Result<Value, AwsError> {
     send(command.arg("ec2").args(arguments), arguments)
 }
 
-/// Runs the program with the account of the lab.
+/// Runs the program with the profile of the project.
 fn send(command: &mut Command, arguments: &[&str]) -> Result<Value, AwsError> {
+    let profile = Project::from_environment()?.profile();
     let output = command
-        .args(["--profile", PROFILE, "--region", REGION])
+        .args(["--profile", &profile, "--region", REGION])
         .args(["--output", "json", "--no-cli-pager"])
         .output()
         .map_err(AwsError::Start)?;

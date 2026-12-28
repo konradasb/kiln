@@ -1,8 +1,6 @@
 # The launch templates of the hosts. OpenTofu does not start hosts: a host exists
 # only during a run, and a crashed run must not leave it in the state.
 locals {
-  project = "kiln-e2e"
-
   # The organization policy and the vCPU quotas of the account must permit each
   # instance type.
   hosts = {
@@ -14,14 +12,14 @@ locals {
 }
 
 resource "aws_key_pair" "hosts" {
-  key_name   = local.project
+  key_name   = var.project
   public_key = file(pathexpand(var.ssh_public_key_file))
 }
 
 resource "aws_launch_template" "host" {
   for_each = local.hosts
 
-  name                   = "${local.project}-${each.key}"
+  name                   = "${var.project}-${each.key}"
   update_default_version = true
 
   # EC2 resolves the parameter at each launch, to the current image of Debian 13.
@@ -63,8 +61,8 @@ resource "aws_launch_template" "host" {
     content {
       resource_type = tag_specifications.value
       tags = {
-        Name    = "${local.project}-${each.key}"
-        Project = local.project
+        Name    = "${var.project}-${each.key}"
+        Project = var.project
       }
     }
   }
