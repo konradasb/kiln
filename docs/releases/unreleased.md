@@ -119,6 +119,10 @@ the release page on GitHub shows this text.
   SDK can: `Client.Debugger` in Go and `Client.debugger` in the others return a connection with the
   remote protocol of GDB. See
   [debugging](https://github.com/konradasb/kiln/blob/main/docs/debugging.md#api).
+- `kiln image pull` and `kiln run` continue the interrupted download of an earlier command, and
+  request only the missing parts of the layers. Kiln keeps incomplete layers for 24 hours, and at
+  most 8 GiB of them. See
+  [registries](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#registries).
 - `kiln logs --follow` learns of the end of a VM from its events, and no longer requests the state of
   the VM ten times a second.
 

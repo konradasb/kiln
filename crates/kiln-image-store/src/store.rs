@@ -9,6 +9,7 @@
 //! | `names.json` | the names of the images |
 //! | `lock` | the locks |
 //! | `partial-*` | disks that are being written |
+//! | `layer-sha256-DIGEST` | layers that are being downloaded, or whose download was interrupted |
 //! | `vms/` | records and overlays of VMs, which the store does not use |
 //!
 //! Several commands can use the store at the same time, and each can be killed at any time. A disk
@@ -19,6 +20,7 @@
 mod locks;
 mod names;
 mod partial_file;
+mod partial_layer;
 mod record;
 
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
@@ -34,6 +36,8 @@ use crate::error::StoreError;
 use locks::Lock;
 use names::Names;
 use partial_file::PartialFile;
+use partial_layer::MAX_KEPT_SIZE;
+pub(crate) use partial_layer::PartialLayer;
 use record::{DiskName, Record};
 
 /// The store of the superuser. Its VMs are services of the host rather than those of a person.
@@ -325,7 +329,8 @@ impl ImageStore {
         PartialFile::create(&self.directory)
     }
 
-    /// Removes the files of commands that were killed. The caller has locked the store.
+    /// Removes the files of commands that were killed, except for layers whose download can be
+    /// continued. The caller has locked the store.
     fn remove_abandoned_files(&self) -> Result<(), StoreError> {
         for entry in self.entries()? {
             let path = self.directory.join(&entry);
@@ -335,7 +340,7 @@ impl ImageStore {
                 remove_file(&path)?;
             }
         }
-        Ok(())
+        self.remove_unused_layers(MAX_KEPT_SIZE)
     }
 
     /// Returns the names of all files in the directory.

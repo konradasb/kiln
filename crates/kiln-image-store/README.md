@@ -92,12 +92,13 @@ sequenceDiagram
     C->>D: name, credentials
     D-->>C: manifest, configuration, token
     C->>S: lock the image, and stop if it exists
-    C->>S: create a file without a name for each layer
+    C->>S: open and lock a file for each layer
     C->>D: a new process, with the open files
-    D->>D: download and check the layers
+    D->>D: download the missing parts, and check the layers
     D-->>C: result
     C->>P: a new process, with the same files
     P->>S: check the layers again, write the disk
+    C->>S: remove the files of the layers
 ```
 
 - **The lock comes between the two downloads,** because only the manifest identifies the image.
@@ -105,6 +106,10 @@ sequenceDiagram
 - **A result is a JSON document in a `memfd`,** because it can contain a token, which must not reach a
   disk. The command limits its size, and checks the documents like those of an archive.
 - **The progress is the size of the files.** The command reads it while it waits for the process.
+- **An interrupted download can be continued by a later command.** The files of the layers then stay in
+  the store, with the digest as their name. Their content is untrusted: the next download verifies it
+  from the start. The files are kept for 24 hours after the last write, and at most 8 GiB of them. Each
+  import, pull and removal applies these limits.
 
 ### The files
 
@@ -115,6 +120,7 @@ sequenceDiagram
 | `names.json` | the names, and the digest of the image that each belongs to |
 | `lock` | an empty file for the locks |
 | `partial-*` | disks that are being written |
+| `layer-sha256-DIGEST` | layers that are being downloaded, or whose download was interrupted |
 
 - **A disk with its final name is complete.** It gets the name after `fsync`, with a rename.
 - **Each image has a lock** for its conversion: the byte of `lock` at a position from the digest. A
@@ -123,6 +129,8 @@ sequenceDiagram
   first byte.
 - **A partial file has a lock of its own**, which its processes hold. The next conversion or removal
   deletes partial files without this lock.
+- **The file of a layer has a lock** while a command uses it. Another command that needs the same layer
+  for another image downloads the layer to a file without a name.
 - **A running VM locks its disk** ([`kiln-image`](../kiln-image/README.md)), so `remove` recognizes
   a disk in use, also by a VM of another user.
 
@@ -130,10 +138,12 @@ sequenceDiagram
 
 | Case | Result |
 |---|---|
-| The layers are larger than the free storage | The download does not start |
-| The registry fails, or denies access | The errors of [`kiln-registry`](../kiln-registry/README.md#how-it-fails). No file remains |
+| The missing parts of the layers are larger than the free storage | Kiln removes the layers of other interrupted downloads. If the storage is still not sufficient, the download does not start |
+| The registry fails, or denies access | The errors of [`kiln-registry`](../kiln-registry/README.md#how-it-fails). The next command continues the download |
+| The registry sends wrong content | `WrongDigest`. No file remains |
+| The file of a layer was changed or damaged | The layer is downloaded again. After a change during the conversion, the pull fails, and no file remains |
 | The storage is full | The import fails and removes its file. The error names the variable `KILN_IMAGES` |
-| `SIGKILL`, or a crash of the host | A partial file remains, and the next conversion removes it |
+| `SIGKILL`, or a crash of the host | A partial disk remains, and the next conversion removes it. The next command continues the download of the layers |
 | The image exploits a bug, or the process has one | The kernel kills the process. The import fails and names the signal |
 | The image needs too much time or memory | The import fails |
 | The user removes a disk | The image is no longer in the list. A new import creates the same disk |
@@ -154,6 +164,7 @@ Neither has a store for images.
 | `store.rs` | `ImageStore`: add, list, find and remove images |
 | `store/record.rs`, `store/names.rs` | the documents, and the names of files |
 | `store/partial_file.rs`, `store/locks.rs` | files that are being written, and the locks |
+| `store/partial_layer.rs` | the files of layers, and the limits for interrupted downloads |
 | `source.rs` | the import from an archive, a directory or a pipe |
 | `pull.rs` | the download from a registry |
 | `process.rs` | the fork, its limits, and its result |
@@ -167,7 +178,7 @@ cargo test -p kiln-image-store    # on Linux
 
 - `process/tests.rs` runs forbidden actions in a confined process, and work that exceeds a limit.
 - `store/tests.rs` imports one image from several threads, removes files in all orders, and
-  simulates commands that were killed.
+  simulates commands that were killed. `store/tests/layers.rs` continues interrupted downloads.
 - `crates/kiln/tests/container_images/` runs the commands, also with invalid images, signals and a
   registry in the test process. It needs no guest.
 - `crates/kiln/tests/background/container_images.rs` starts a VM with the disk of an image.
@@ -176,3 +187,5 @@ cargo test -p kiln-image-store    # on Linux
 
 - [0200](../../docs/decisions/0200-oci-images.md): images as ext4 disks, the store and the confined
   process
+- [0241](../../docs/decisions/0241-continued-image-downloads.md): downloads that a later command
+  continues

@@ -71,6 +71,10 @@ attempts in a row without a new byte, the download fails. The waits between them
 seconds. If the first connection of a command fails, it is not repeated, because the name or the network
 is probably wrong.
 
+A file for a layer can already contain the start of the layer from an earlier command. The client reads
+this part again for the digest, and requests the rest. If the digest of the whole layer is then wrong, the
+client downloads the layer once more from its start.
+
 **Credentials.**
 
 - The first file with credentials for the image counts: that of Docker, and then those of Podman. An
@@ -128,7 +132,6 @@ proxy sees the name of the registry, but neither the credentials nor the content
 - SOCKS proxies, and proxies that expect TLS themselves, are not supported.
 - Registries that require a certificate of the client are not supported.
 - A registry on a loopback address cannot use TLS.
-- A command does not continue the incomplete download of an earlier command.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -164,4 +167,6 @@ cargo test -p kiln-registry
 ## Design decisions
 
 - [0200](../../docs/decisions/0200-oci-images.md): images as ext4 disks, and the client for registries
+- [0241](../../docs/decisions/0241-continued-image-downloads.md): downloads that a later command
+  continues
 - [0007](../../docs/decisions/0007-crates-and-dependencies.md): no asynchronous runtime

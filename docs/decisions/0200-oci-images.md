@@ -71,6 +71,8 @@ container images ([0077](0077-what-a-release-consists-of.md)).
   program.
 - **Documents and results return through a `memfd`** as JSON, with a limit of 52 MiB. The result contains
   a token, which must not reach a disk.
+- **A later command continues an interrupted download**
+  ([0241](0241-continued-image-downloads.md)).
 - **All servers need TLS 1.3**, so the program contains no older protocol. In December 2026,
   handshakes succeeded with the registries of Docker, GitHub, Quay, AWS, Google, Microsoft, Red Hat,
   GitLab and Kubernetes, and with several of their storage services. One storage service of Docker Hub
@@ -180,5 +182,4 @@ The client for registries, the confined downloads and `kiln image pull` add 153 
 - Kiln configures only the first automatic or userspace network, not tap devices.
 - Certificates of the client are not supported, and neither are SOCKS proxies.
 - A registry on a loopback address cannot use TLS.
-- A command does not continue the incomplete download of an earlier command.
 - Signatures of images are not verified. A digest in the name, `IMAGE@sha256:…`, fixes the content.

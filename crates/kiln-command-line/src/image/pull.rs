@@ -31,6 +31,8 @@ The command downloads the image for the architecture of this host, and checks al
 already contains the newest image for the name, the command downloads only its description. The
 credentials are those of `docker login` or `podman login`, including credential helpers.
 
+If the command is interrupted, the next one continues the download within 24 hours.
+
 A registry on this host, such as `localhost:5000`, is used without TLS.")]
 pub(super) struct Pull {
     /// Names of images.
@@ -102,8 +104,8 @@ pub(crate) fn find_or_pull(
     Ok(pull(store, &reference, Transport::Automatic)?.image)
 }
 
-/// Downloads an image. A signal such as Ctrl-C ends this process only after the incomplete files
-/// have been removed.
+/// Downloads an image. A signal such as Ctrl-C ends this process only after the incomplete disk has
+/// been removed. A later command can continue the download of the layers.
 fn pull(
     store: &ImageStore,
     reference: &ImageReference,

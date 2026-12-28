@@ -282,7 +282,8 @@ const IMAGE_CONVERTER: &[c_long] = &[
 ///   over UDP or TCP.
 /// - It connects to servers, and transfers data in several threads. Encryption requires random
 ///   numbers.
-/// - It writes the layers, and empties a file before a repetition.
+/// - It writes the layers, reads the parts from an earlier download, and empties a file before a
+///   repetition.
 /// - It sleeps before a repetition.
 const IMAGE_DOWNLOADER: &[c_long] = &[
     libc::SYS_bind,

@@ -5,9 +5,11 @@
 //! process fills the files. Therefore two commands download an image only once, and the processes
 //! with a connection to the network open no files. A third process without a network converts the
 //! layers.
+//!
+//! The files of the layers stay in the store if the download is interrupted, and the next command
+//! continues them.
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, RawFd};
@@ -15,7 +17,7 @@ use std::os::unix::fs::FileExt;
 use std::slice;
 
 use kiln_oci_image::{
-    Architecture, BlobSource, Digest, FilePart, Image, ImageReference, MAX_DOCUMENT_SIZE,
+    Architecture, BlobSource, Digest, FilePart, ImageReference, MAX_DOCUMENT_SIZE,
 };
 use kiln_registry::{ImageDocuments, LayerFile, Registry, RegistryError};
 use kiln_units::ByteSize;
@@ -26,7 +28,7 @@ use serde::de::DeserializeOwned;
 use crate::error::StoreError;
 use crate::process::{Task, run_confined};
 use crate::source::{Imported, write_confined};
-use crate::store::ImageStore;
+use crate::store::{ImageStore, PartialLayer};
 
 /// The maximum size of the result of a download process, in bytes. It contains two documents as
 /// JSON texts, in which a character can need up to six bytes, and a token.
@@ -48,15 +50,21 @@ pub enum PullStep {
     Conversion,
 }
 
-/// The layers of an image in temporary files.
-struct Layers(BTreeMap<Digest, (File, ByteSize)>);
+/// The layers of an image in files of the store.
+struct Layers {
+    /// The files.
+    files: BTreeMap<Digest, PartialLayer>,
+    /// The sizes in the manifest.
+    sizes: BTreeMap<Digest, ByteSize>,
+}
 
 impl BlobSource for Layers {
     type Reader = FilePart;
 
     fn open(&self, digest: &Digest) -> io::Result<FilePart> {
-        let (file, size) = self.0.get(digest).ok_or(io::ErrorKind::NotFound)?;
-        Ok(FilePart::whole(file.try_clone()?, *size))
+        let layer = self.files.get(digest).zip(self.sizes.get(digest));
+        let (layer, size) = layer.ok_or(io::ErrorKind::NotFound)?;
+        Ok(FilePart::whole(layer.file.try_clone()?, *size))
     }
 }
 
@@ -93,9 +101,19 @@ impl ImageStore {
         let documents: ImageDocuments = download(&[], find, &is_wanted)?;
         let image = documents.image(architecture)?;
         let stored = self.add(&image, names, &is_wanted, |disk| {
-            let layers = self.download_layers(reference, registry, &documents, &image, observe)?;
-            let is_wanted = || observe(PullStep::Conversion);
-            write_confined(&image, image.open_layers(&layers)?, disk, &is_wanted)
+            // The same layer can occur several times in an image.
+            let sizes: BTreeMap<_, _> = image.layer_files().collect();
+            let files = self.open_layers(sizes.keys().copied())?;
+            let layers = Layers { files, sizes };
+            let downloaded =
+                self.download_layers(reference, registry, &documents, &layers, observe);
+            let converted = downloaded.and_then(|()| {
+                let is_wanted = || observe(PullStep::Conversion);
+                write_confined(&image, image.open_layers(&layers)?, disk, &is_wanted)
+            });
+            let can_continue = converted.as_ref().is_err_and(is_interruption);
+            // The first error is the important one.
+            converted.and(self.close_layers(layers.files.into_values(), can_continue))
         })?;
         Ok(Imported {
             image: stored,
@@ -103,47 +121,63 @@ impl ImageStore {
         })
     }
 
-    /// Downloads the layers of an image to temporary files.
+    /// Downloads the missing parts of the layers of an image.
     fn download_layers(
         &self,
         reference: &ImageReference,
         registry: &Registry,
         documents: &ImageDocuments,
-        image: &Image,
+        layers: &Layers,
         observe: &dyn Fn(PullStep) -> bool,
-    ) -> Result<Layers, StoreError> {
-        let mut layers = BTreeMap::new();
-        // The same layer can occur several times in an image.
-        for (digest, size) in image.layer_files() {
-            if let Entry::Vacant(entry) = layers.entry(digest) {
-                entry.insert((self.temporary_file()?, size));
+    ) -> Result<(), StoreError> {
+        let sum = |sizes: &mut dyn Iterator<Item = ByteSize>| {
+            let sizes = sizes.map(ByteSize::as_u64);
+            ByteSize::from_bytes(sizes.fold(0, u64::saturating_add))
+        };
+        let total = sum(&mut layers.sizes.values().copied());
+        // The size of a file is the progress of its download.
+        let received = || sum(&mut layers.files.values().map(PartialLayer::size));
+        if let Some(layer) = layers.files.values().next() {
+            let missing = total.as_u64().saturating_sub(received().as_u64());
+            let missing = ByteSize::from_bytes(missing);
+            if check_free_space(&layer.file, missing).is_err() {
+                self.remove_interrupted_downloads()?;
+                check_free_space(&layer.file, missing)?;
             }
         }
         let files: Vec<_> = layers
+            .files
             .iter()
-            .map(|(digest, (file, size))| LayerFile {
+            .zip(layers.sizes.values())
+            .map(|((digest, layer), size)| LayerFile {
                 digest: *digest,
                 size: *size,
-                file,
+                file: &layer.file,
             })
             .collect();
-        let sum = |sizes: &mut dyn Iterator<Item = u64>| {
-            ByteSize::from_bytes(sizes.fold(0, u64::saturating_add))
-        };
-        let total = sum(&mut files.iter().map(|layer| layer.size.as_u64()));
-        if let Some(layer) = files.first() {
-            check_free_space(layer.file, total)?;
-        }
         let is_wanted = || {
-            // The size of a file is the progress of its download.
-            let sizes = files.iter().map(|layer| layer.file.metadata());
-            let received = sum(&mut sizes.map(|file| file.map_or(0, |file| file.len())));
+            let received = received();
             observe(PullStep::Download { received, total })
         };
         let work = || registry.download_layers(reference, documents, &files);
         let descriptors: Vec<_> = files.iter().map(|layer| layer.file.as_raw_fd()).collect();
-        download::<()>(&descriptors, work, &is_wanted)?;
-        Ok(Layers(layers))
+        download::<()>(&descriptors, work, &is_wanted)
+    }
+}
+
+/// Returns whether a later command can continue after an error. After any other error, the layers
+/// could be wrong, or occupy the storage that the user needs.
+fn is_interruption(error: &StoreError) -> bool {
+    match error {
+        StoreError::Cancelled | StoreError::Killed => true,
+        StoreError::Registry(error) => matches!(
+            error,
+            RegistryError::AccessDenied { .. }
+                | RegistryError::RateLimit { .. }
+                | RegistryError::NotReachable { .. }
+                | RegistryError::Response { .. }
+        ),
+        _ => false,
     }
 }
 

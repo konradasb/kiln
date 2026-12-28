@@ -1,5 +1,7 @@
 //! Tests of the store. The images are converted in this process.
 
+mod layers;
+
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{process, thread};

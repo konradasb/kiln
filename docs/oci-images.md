@@ -113,7 +113,10 @@ that implement the OCI distribution protocol.
   kiln run registry.lan:5000/app
   ```
 
-- **Interrupted downloads** continue by themselves while the command runs.
+- **Interrupted downloads** continue by themselves while the command runs. After Ctrl-C or a longer
+  loss of the network, the next `kiln image pull` or `kiln run` requests only the missing parts of
+  the layers. Kiln keeps the incomplete layers for 24 hours, and at most 8 GiB of them
+  ([0241](decisions/0241-continued-image-downloads.md)).
 
 ## Images without a registry
 
@@ -282,3 +285,4 @@ Decision records:
 
 - [0200](decisions/0200-oci-images.md): OCI images as root disks
 - [0225](decisions/0225-clients-of-a-running-program.md): Clients of a running program
+- [0241](decisions/0241-continued-image-downloads.md): Continued image downloads

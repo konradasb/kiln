@@ -1,7 +1,8 @@
 //! Tests of `kiln image pull` with a registry in the test process.
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::channel;
 
 use kiln_oci_image::verification::MemoryImage;
@@ -208,12 +209,97 @@ fn a_signal_ends_a_download_without_a_trace() {
     assert_eq!(user.files(), [""; 0]);
 }
 
+/// The number of bytes of a layer that the first download receives.
+const RECEIVED: usize = 100_000;
+
+/// Interrupts a pull with a signal after it has received a part of each layer. Then `change`
+/// changes the files of the layers, and another pull must succeed. Returns the first bytes of the
+/// disk, and the ranges of the requests of the second pull for layers.
+fn pull_after_interruption(signal: i32, change: impl Fn(&File)) -> (Vec<u8>, Vec<Option<String>>) {
+    let image = Arc::new(image(&"0123456789abcdef".repeat(20_000)));
+    let layers = Arc::clone(&image);
+    let is_first = Arc::new(AtomicBool::new(true));
+    let (interrupted, is_interrupted) = channel();
+    let is_first_pull = Arc::clone(&is_first);
+    let registry = TestRegistry::start(move |request| {
+        let mut response = serve_image(&layers, request);
+        if is_first_pull.load(Ordering::Relaxed) && is_layer(&layers, request) {
+            if request.header("range").is_some() {
+                let _ = interrupted.send(());
+                thread::sleep(DEADLINE);
+            }
+            response.sent = Some(RECEIVED);
+        }
+        response
+    });
+    let user = User::new();
+    let name = format!("{}/app:1", registry.host());
+    let mut pull = user.command(&["pull", &name]).spawn().unwrap();
+    for _ in 0..2 {
+        is_interrupted.recv_timeout(DEADLINE).unwrap();
+    }
+    let mut kill = Command::new("kill");
+    let kill = kill.args([format!("-{signal}"), pull.id().to_string()]);
+    assert!(kill.status().unwrap().success());
+    assert_eq!(pull.wait().unwrap().signal(), Some(signal));
+
+    let files = user.files();
+    let files = files.iter().filter(|name| name.starts_with("layer-"));
+    let paths: Vec<_> = files.map(|name| user.0.join("images").join(name)).collect();
+    assert_eq!(paths.len(), 2);
+    for path in paths {
+        let file = File::options().read(true).write(true).open(path).unwrap();
+        // The process of the download ends shortly after a killed command.
+        file.lock().unwrap();
+        assert_eq!(
+            file.metadata().unwrap().len(),
+            u64::try_from(RECEIVED).unwrap()
+        );
+        change(&file);
+    }
+    is_first.store(false, Ordering::Relaxed);
+    let before = registry.requests().len();
+    user.image(&["pull", &name]);
+    let requests = registry.requests().split_off(before);
+    let requests = requests.iter().filter(|request| is_layer(&image, request));
+    let ranges = requests.map(|request| request.header("range").map(str::to_owned));
+    let disk = start_of(user.list()[0]["disk"].as_str().unwrap());
+    // The layers of a complete image are removed.
+    let files = user.files();
+    assert_eq!(files.len(), 3, "{files:?}");
+    (disk, ranges.collect())
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_later_pull_continues_an_interrupted_one() {
+    let rest = Some(format!("bytes={RECEIVED}-"));
+    let [(one, first), (other, second)] =
+        [15, 9].map(|signal| pull_after_interruption(signal, |_| ()));
+    assert_eq!(first, [rest.clone(), rest.clone()]);
+    assert_eq!(second, [rest.clone(), rest]);
+    assert!(one == other);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_changed_part_of_a_layer_does_not_reach_the_disk() {
+    let (expected, _) = pull_after_interruption(15, |_| ());
+    let (disk, ranges) = pull_after_interruption(15, |file| {
+        file.write_all_at(b"other", 50_000).unwrap();
+    });
+    assert!(disk == expected);
+    // Each layer is requested again as a whole.
+    let whole = ranges.iter().filter(|range| range.is_none()).count();
+    assert_eq!((ranges.len(), whole), (4, 2));
+}
+
 /// `kiln image spec` finds the image like `kiln run` and `kiln create`.
 #[test]
 #[ignore = "needs a lab host"]
 fn a_missing_image_is_pulled_for_a_vm() {
     let (old, new) = (image("old"), image("new"));
-    let has_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let has_changed = Arc::new(AtomicBool::new(false));
     let is_new = Arc::clone(&has_changed);
     let registry = TestRegistry::start(move |request| {
         let image = if is_new.load(Ordering::Relaxed) {
