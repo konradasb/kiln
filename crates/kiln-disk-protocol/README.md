@@ -3,7 +3,8 @@
 Protocol between a VM and a disk server, for disk images on demand.
 
 **Used by** [`kiln-served-image`](../kiln-served-image/README.md), which implements Kiln's side,
-and [`kiln-content-server`](../kiln-content-server/README.md), a library for servers ·
+[`kiln-sdk`](../kiln-sdk), which connects a new disk of a running VM, and
+[`kiln-content-server`](../kiln-content-server/README.md), a library for servers ·
 **Any operating system** · **No `unsafe`**
 
 ## The problem
@@ -60,6 +61,7 @@ can do so in a separate process.
 |---|---|
 | `messages.rs` | the messages |
 | `pieces.rs` | the division of a disk into pieces |
+| `greeting.rs` | the first connection of a disk for a running VM, with the feature `client` |
 | `server.rs` | the connection of a server for tests, with the feature `server` |
 
 ## Tests
@@ -74,4 +76,5 @@ diverge.
 ## Design decisions
 
 - [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocol, and rejected alternatives
+- [0228](../../docs/decisions/0228-hotplug-of-served-disks.md): the greeting by a client
 - [0220](../../docs/decisions/0220-rust-library-for-memory-and-disk-servers.md): the Rust library

@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::VERSION;
+
 /// A range of a disk.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Part {
@@ -35,6 +37,17 @@ pub enum KilnMessage {
     Want(Part),
     /// Kiln cannot continue.
     Failed(Failure),
+}
+
+impl KilnMessage {
+    /// Returns the first message, which requests the image with this name.
+    #[must_use]
+    pub fn hello(image: &str) -> Self {
+        Self::Hello {
+            versions: vec![VERSION],
+            image: image.to_owned(),
+        }
+    }
 }
 
 /// A message from the server.

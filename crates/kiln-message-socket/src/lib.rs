@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use kiln_unix_socket::{receive_with_files, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -79,7 +80,8 @@ pub struct MessageSocket<Sent, Received> {
 }
 
 impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> {
-    /// Returns a connection over a socket from [`connect`], [`connect_now`] or [`adopt`].
+    /// Returns a connection over a non-blocking socket, such as one from [`connect`],
+    /// [`connect_now`] or [`adopt`].
     #[must_use]
     pub fn new(socket: OwnedFd) -> Self {
         Self {
@@ -90,7 +92,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
         }
     }
 
-    /// Returns the socket, for registration with an event loop.
+    /// Returns the socket, for registration with an event loop or for another process.
     #[must_use]
     pub fn socket(&self) -> Arc<OwnedFd> {
         Arc::clone(&self.socket)
@@ -169,6 +171,26 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
             let mut files = [PollFd::new(&*self.socket, PollFlags::OUT)];
             if poll(&mut files, Some(&rest)) == Ok(0) {
                 return;
+            }
+        }
+    }
+
+    /// Waits until a message has arrived or the connection has ended, at most for this time. Returns
+    /// whether [`Self::receive`] has a result.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot wait for the socket.
+    pub fn wait_within(&self, time: Duration) -> io::Result<bool> {
+        let started = Instant::now();
+        loop {
+            let rest = time.saturating_sub(started.elapsed());
+            let mut files = [PollFd::new(&*self.socket, PollFlags::IN)];
+            // A time that exceeds the maximum of Linux is treated as unlimited.
+            match poll(&mut files, Timespec::try_from(rest).ok().as_ref()) {
+                Ok(count) => return Ok(count > 0),
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
             }
         }
     }

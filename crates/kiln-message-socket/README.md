@@ -27,7 +27,7 @@ have to find the end of a message.
   queue, and can attach a file.
 - **Receiving never blocks.** `receive` returns nothing if no message has arrived.
 
-Only `connect` waits. Its timeout limits the wait for a program that listens, but does not accept
+Only `connect` and `wait_within` wait. The timeout of `connect` limits the wait for a program that listens, but does not accept
 connections. `connect_now` fails immediately in this case. It needs fewer system calls, so a
 confined thread can use it to connect again.
 

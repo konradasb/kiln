@@ -7,6 +7,9 @@ use serde_json::Value;
 
 use super::*;
 
+#[cfg(all(feature = "client", feature = "server", target_os = "linux"))]
+mod greeting;
+
 /// Checks that each example message in a section of the documentation is a message of this type.
 /// Returns their names.
 fn names_in<Message: DeserializeOwned + Serialize>(section: &str) -> Vec<String> {
