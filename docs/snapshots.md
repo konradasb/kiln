@@ -411,6 +411,50 @@ files of the disks in `overrides` can be open files too:
 { "snapshot": { "path": "/snapshots/3", "parents": ["/snapshots/1", "/snapshots/2"] }, "start": true }
 ```
 
+### Restores from open files
+
+A client can pass a snapshot to a process that cannot reach it, for example in a
+[jail](jail.md). There are two ways:
+
+| | Open directory | Open files |
+|---|---|---|
+| Request | `/dev/fd/N` in `path` or `parents` | `/dev/fd/N` for each file, in `files` |
+| Permission of the user of the VM process | Read access to the directory and its files | None |
+
+`files` maps the path of each file to the open file that replaces it:
+
+```json
+{ "snapshot": {
+  "path": "/snapshots/3",
+  "parents": ["/snapshots/1"],
+  "files": {
+    "/snapshots/3/state": "/dev/fd/5",
+    "/snapshots/3/memory": "/dev/fd/6",
+    "/snapshots/3/changed-pages": "/dev/fd/7",
+    "/snapshots/1/state": "/dev/fd/8",
+    "/snapshots/1/memory": "/dev/fd/9"
+  }
+}, "start": true }
+```
+
+- The keys are paths of `state`, `memory`, `changed-pages`, `working-set` and `disk-ID` in `path` or
+  one of the `parents`. Any other key is refused.
+- The files must be regular ones that are open for reading only.
+- Kiln opens every file that is not listed by its path. If all files are listed, the directories
+  need not exist for the VM process.
+- Several VMs can use the same open files at the same time.
+- A disk that is restored onto an `overlay` has the open file `/dev/fd/N` in its `layers`. `kiln
+  start` needs this file again.
+- `initramfs`, in the snapshot of a VM from a [container image](oci-images.md), cannot be replaced.
+  If the user cannot read it, set `boot.initramfs` in `overrides`. The VM needs it only for its next
+  boot.
+
+On the command line, `kiln snapshot restore --file PATH=/dev/fd/N` names a file that `kiln` has
+inherited. The SDKs have `CreateVm::with_snapshot_files` (Rust), `WithSnapshotFiles` (Go) and the
+argument `files` of `restore` (Python and TypeScript).
+
+### Working sets in the API
+
 To record a working set, open the file and send it with the `id` of the snapshot to
 `POST /v1/vms/{vm}/working-set`:
 

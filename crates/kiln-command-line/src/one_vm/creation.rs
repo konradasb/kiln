@@ -77,6 +77,7 @@ pub(super) fn restored_vm(
     // The saved value applied to the process of the saved VM. The clients of this process need the
     // VM to stay after its stop, to learn the reason.
     overrides.lifecycle.on_stop.get_or_insert(OnStop::Stay);
+    let files = files.replacing(request.files.clone());
     let saved = SavedVm::open_passed(&request.path, &files).map_err(Failure::from)?;
     let mut saved = saved
         .with_parents(request.parents.clone())

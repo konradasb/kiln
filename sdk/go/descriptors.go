@@ -22,6 +22,7 @@ func (r createVM) descriptors() []int {
 	if r.Snapshot != nil {
 		paths = append(r.Snapshot.Overrides.paths(), r.Snapshot.Path)
 		paths = append(paths, r.Snapshot.Parents...)
+		paths = slices.AppendSeq(paths, maps.Values(r.Snapshot.Files))
 		paths = append(paths, r.Snapshot.Memory.Socket)
 	}
 	var numbers []int

@@ -53,6 +53,14 @@ export interface RestoreOptions extends CreateOptions {
    * order. `/dev/fd/N` is an open directory of this process.
    */
   parents?: readonly string[];
+  /**
+   * Open files of this process in place of files of the snapshot and its parents, for example if
+   * the user of the Kiln process cannot read these. Each key is the path of a file in one of the
+   * directories, such as `/snapshots/web/memory`, and each value is an open file, such as
+   * `/dev/fd/5`. The files must be regular ones that are open for reading only. Kiln opens all
+   * other files of the snapshots by their paths.
+   */
+  files?: Readonly<Record<string, string>>;
   /** The resources of the host that differ from those of the saved VM. */
   overrides?: SpecOverrides;
   /**

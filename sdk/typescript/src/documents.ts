@@ -1681,6 +1681,14 @@ export interface SavedVm {
    * spec of the VM, whose `layer_server` is this server.
    */
   disk_server?: LayerServerSpec | null;
+  /**
+   * Open files in place of files of the snapshots, for example if the user of the VM process cannot
+   * read these. Each key is the absolute path of a file in `path` or in one of the `parents`, such
+   * as `/snapshots/web/memory`. Each value is `/dev/fd/N`, a regular file that the client has
+   * opened for reading only and sends with the request. All other files of the snapshots are opened
+   * by their paths.
+   */
+  files?: Record<string, string>;
   /** How to load the memory. */
   memory?: SavedMemory;
   /** Host resources that differ from those of the saved VM. All paths are absolute. */

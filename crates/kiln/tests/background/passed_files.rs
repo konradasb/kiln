@@ -1,12 +1,12 @@
 //! Tests of files that the caller opens for `kiln`, because Kiln has no access to them.
 
 use std::fs::{self, File};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::process::Command;
 
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
 
-use crate::user::{User, wait};
+use crate::user::{COUNT, User, wait};
 
 /// Returns a command of an unprivileged user with file descriptors that root has opened in a shell.
 fn command_with(user: &User, redirections: &str, arguments: &str) -> Command {
@@ -110,5 +110,36 @@ fn a_disk_keeps_its_layers_in_a_passed_snapshot() {
     user.expect_failure(&["start", "web"], 1, "file descriptor 5 was not passed");
     with_snapshot("start web");
     user.wait_for_output("web", "FOUND\r\n");
+    user.kiln(&["rm", "--force", "web"]);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn an_unprivileged_user_restores_a_snapshot_of_root() {
+    let user = User::unprivileged();
+    let snapshot = user.directory.join("snapshot");
+    let path = snapshot.to_str().unwrap();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.wait_for_output("web", "COUNT 3");
+    user.kiln(&["snapshot", "create", "web", path]);
+    user.kiln(&["rm", "--force", "web"]);
+    for (entry, mode) in [("state", 0o600), ("memory", 0o600), ("", 0o700)] {
+        let entry = snapshot.join(entry);
+        chown(&entry, Some(0), Some(0)).unwrap();
+        fs::set_permissions(&entry, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    user.expect_failure(&["snapshot", "restore", path], 1, "KILN-E0505");
+
+    let files = format!("5<{path}/state 6<{path}/memory");
+    let restore = format!(
+        "snapshot restore --file={path}/state=/dev/fd/5 --file={path}/memory=/dev/fd/6 {path}"
+    );
+    let output = command_with(&user, "5</dev/null", &restore).output();
+    let error = String::from_utf8(output.unwrap().stderr).unwrap();
+    assert!(error.contains("KILN-E0416"), "{error}");
+    assert_eq!(user.list(), []);
+    let status = command_with(&user, &files, &restore).status().unwrap();
+    assert!(status.success());
+    user.wait_for_output("web", "COUNT");
     user.kiln(&["rm", "--force", "web"]);
 }

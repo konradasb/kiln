@@ -770,6 +770,7 @@ restore(
     directory: StrPath,
     *,
     parents: Sequence[StrPath] = (),
+    files: Mapping[str, str] | None = None,
     overrides: SpecOverrides | None = None,
     networks: Mapping[str, ChildNetwork] | None = None,
     load: MemoryLoad = MemoryLoad.LAZY,
@@ -791,6 +792,7 @@ Parameters:
 
 - `directory`: The path of the snapshot. It can also be a file or a named pipe with a stream of [`Client.stream_snapshot`](#Client.stream_snapshot). `/dev/fd/N` is an open directory or file of this program. A stream must be a full snapshot in which each disk has a temporary overlay, and is read to its end before the VM exists.
 - `parents`: The directories of all ancestors of an incremental snapshot, up to a full one, in any order. `/dev/fd/N` is an open directory of this program.
+- `files`: Open files of this program in place of files of the snapshot and its parents, for example if the user of the Kiln process cannot read these. Each key is the path of a file in one of the directories, such as `/snapshots/web/memory`, and each value is an open file, such as `/dev/fd/5`. The files must be regular ones that are open for reading only. Kiln opens all other files of the snapshots by their paths.
 - `overrides`: The settings that differ from those of the saved VM.
 - `networks`: Networks of [`create_networks`](#create_networks), as for [`Client.create`](#Client.create).
 - `load`: When the memory is loaded. With lazy loading, the guest runs immediately, and the snapshot must stay unchanged during the lifetime of the VM.

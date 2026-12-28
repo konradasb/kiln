@@ -26,6 +26,7 @@ export function filesOfSnapshot(saved: SavedVm): PassedFile[] {
   return passedFiles([
     saved.path,
     ...(saved.parents ?? []),
+    ...Object.values(saved.files ?? {}),
     saved.memory?.socket,
     ...commonPaths(overrides),
     ...Object.values(overrides.disks ?? {}).flatMap(diskPaths),

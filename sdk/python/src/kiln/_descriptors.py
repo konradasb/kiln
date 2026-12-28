@@ -23,7 +23,7 @@ def descriptors(document: VmSpec | SavedVm) -> list[int]:
     """Returns the file descriptors in the order in which Kiln expects the open files."""
     if isinstance(document, SavedVm):
         paths = [document.path, *document.parents, document.memory.socket]
-        paths += _paths(document.overrides)
+        paths += [*document.files.values(), *_paths(document.overrides)]
     else:
         paths = [*_paths(document)]
     matches = (_DESCRIPTOR.match(str(path)) for path in paths if path is not None)

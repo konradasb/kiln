@@ -25,6 +25,10 @@ snapshot in many jails had to put the snapshot into the root directory of each j
 persistent overlay ([0231](0231-snapshots-with-disks-as-open-files.md)). The last point above and
 the second limit below no longer apply.
 
+**Update of 28 December 2026.** Each file of a snapshot can also be passed by itself
+([0240](0240-snapshots-as-single-open-files.md)). The first rejected alternative and the first limit
+below no longer apply.
+
 **Rejected.**
 
 - *One descriptor for each file of the snapshot*, as for the creation of a snapshot. The VM process

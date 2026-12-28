@@ -47,6 +47,13 @@ pub struct SavedVm {
     /// Additional snapshots in the list are ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parents: Vec<PathBuf>,
+    /// Open files in place of files of the snapshots, for example if the user of the VM process
+    /// cannot read these. Each key is the absolute path of a file in `path` or in one of the
+    /// `parents`, such as `/snapshots/web/memory`. Each value is `/dev/fd/N`, a regular file that
+    /// the client has opened for reading only and sends with the request. All other files of the
+    /// snapshots are opened by their paths.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<PathBuf, PathBuf>,
     /// Host resources that differ from those of the saved VM. All paths are absolute.
     #[serde(default, skip_serializing_if = "is_default")]
     pub overrides: Box<SpecOverrides>,
@@ -111,6 +118,7 @@ impl CreateVm {
             origin: VmOrigin::Snapshot(SavedVm {
                 path: path.into(),
                 parents: Vec::new(),
+                files: BTreeMap::new(),
                 overrides: Box::new(overrides),
                 memory: SavedMemory::default(),
                 disk_server: None,
@@ -126,6 +134,17 @@ impl CreateVm {
     pub fn with_parents(mut self, parents: Vec<PathBuf>) -> Self {
         if let VmOrigin::Snapshot(saved) = &mut self.origin {
             saved.parents = parents;
+        }
+        self
+    }
+
+    /// Uses open files of this process, such as `/dev/fd/5`, in place of the snapshot files at
+    /// these paths. The process of the VM then needs no permission to open them. The files must
+    /// stay open until the request has been sent.
+    #[must_use]
+    pub fn with_snapshot_files(mut self, files: BTreeMap<PathBuf, PathBuf>) -> Self {
+        if let VmOrigin::Snapshot(saved) = &mut self.origin {
+            saved.files = files;
         }
         self
     }
@@ -180,6 +199,7 @@ impl CreateVm {
             VmOrigin::Snapshot(saved) => {
                 let mut numbers = saved.overrides.descriptors();
                 let paths = [&saved.path].into_iter().chain(&saved.parents);
+                let paths = paths.chain(saved.files.values());
                 let paths = paths.chain(&saved.memory.socket);
                 numbers.extend(paths.filter_map(PassedPath::descriptor_of));
                 numbers

@@ -52,9 +52,11 @@ func TestOverridesNameDescriptorsToo(t *testing.T) {
 	}
 	snapshot := &savedVM{Path: "/dev/fd/5", Overrides: overrides}
 	WithParents("/parent", "/dev/fd/8").applyToRestore(&createVM{Snapshot: snapshot})
+	files := map[string]string{"/parent/state": "/dev/fd/9", "/parent/memory": "/dev/fd/6"}
+	WithSnapshotFiles(files).applyToRestore(&createVM{Snapshot: snapshot})
 	WithMemoryServer("/dev/fd/7", 0).applyToRestore(&createVM{Snapshot: snapshot})
 	got := createVM{Snapshot: snapshot}.descriptors()
-	if !slices.Equal(got, []int{3, 4, 5, 7, 8, 12, 14}) {
+	if !slices.Equal(got, []int{3, 4, 5, 6, 7, 8, 9, 12, 14}) {
 		t.Errorf("got %v", got)
 	}
 }

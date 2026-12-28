@@ -204,6 +204,7 @@ export class Client {
     const snapshot: SavedVm = {
       path: resolve(directory),
       parents: (options.parents ?? []).map((parent) => resolve(parent)),
+      ...(options.files === undefined ? {} : { files: withAbsoluteKeys(options.files) }),
       memory: {
         load: options.load ?? "lazy",
         ...(memoryServer === undefined ? {} : { source: "server", socket: resolve(memoryServer) }),
@@ -922,4 +923,9 @@ function forwardAbort(signal: AbortSignal | undefined, controller: AbortControll
 /** Returns the path of a VM, or of something in it. A name can contain any characters. */
 function pathOf(name: string, ...rest: string[]): string {
   return ["/v1/vms", encodeURIComponent(name), ...rest].join("/");
+}
+
+/** Makes the paths that are the keys of an object absolute. */
+function withAbsoluteKeys(files: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(files).map(([path, file]) => [resolve(path), file]));
 }

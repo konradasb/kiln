@@ -149,7 +149,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`PmemOverrides`](#kiln.PmemOverrides)
 - [`Process`](#kiln.Process): [`Launch`](#kiln.Launch), [`LaunchInJail`](#kiln.LaunchInJail), [`.Exited`](#kiln.Process.Exited), [`.Kill`](#kiln.Process.Kill), [`.PID`](#kiln.Process.PID)
 - [`RateLimit`](#kiln.RateLimit)
-- [`RestoreOption`](#kiln.RestoreOption): [`WithClockContinued`](#kiln.WithClockContinued), [`WithDiskServer`](#kiln.WithDiskServer), [`WithMemoryLoaded`](#kiln.WithMemoryLoaded), [`WithMemoryServer`](#kiln.WithMemoryServer), [`WithParents`](#kiln.WithParents)
+- [`RestoreOption`](#kiln.RestoreOption): [`WithClockContinued`](#kiln.WithClockContinued), [`WithDiskServer`](#kiln.WithDiskServer), [`WithMemoryLoaded`](#kiln.WithMemoryLoaded), [`WithMemoryServer`](#kiln.WithMemoryServer), [`WithParents`](#kiln.WithParents), [`WithSnapshotFiles`](#kiln.WithSnapshotFiles)
 - [`Serial`](#kiln.Serial)
 - [`SerialOutput`](#kiln.SerialOutput)
 - [`SerialUpdate`](#kiln.SerialUpdate)
@@ -3690,6 +3690,15 @@ func WithParents(directories ...string) RestoreOption
 ```
 
 WithParents specifies the directories of all ancestors of an incremental snapshot, up to a full one, in any order. "/dev/fd/N" is an open directory of this program.
+
+<a name="kiln.WithSnapshotFiles"></a>
+#### func WithSnapshotFiles
+
+```go
+func WithSnapshotFiles(files map[string]string) RestoreOption
+```
+
+WithSnapshotFiles specifies open files of this program in place of files of the snapshot and its parents, for example if the user of the Kiln process cannot read these. Each key is the path of a file in one of the directories, such as "/snapshots/web/memory", and each value is an open file, such as "/dev/fd/5". The files must be regular ones that are open for reading only. Kiln opens all other files of the snapshots by their paths.
 
 <a name="kiln.Serial"></a>
 ### type Serial

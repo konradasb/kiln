@@ -1,6 +1,7 @@
 //! Request and response documents.
 
 mod create_vm;
+mod snapshot_files;
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};

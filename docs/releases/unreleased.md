@@ -133,6 +133,10 @@ the release page on GitHub shows this text.
   memory is copied. Previously, it failed after the copy. If one side is Kiln 1.0, this is still the
   case. See [requirements of a
   migration](https://github.com/konradasb/kiln/blob/main/docs/migration.md#requirements).
+- A restore accepts an open file in place of each file of a snapshot, with `files` in the API and
+  the SDKs, and `kiln snapshot restore --file`. The user of the VM process then needs no permission
+  to read the snapshot. See [restores from open
+  files](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#restores-from-open-files).
 
 ## Fixes
 

@@ -38,7 +38,7 @@ fn calls(lines: &str) -> Vec<Vec<String>> {
             ('\n' | '|' | '&' | '>' | '<' | '(' | ')' | ';', None) => {
                 is_comment = false;
                 // The number of a redirected file, as in `2>/dev/null`, is not an argument.
-                if letter == '>' && word.parse::<u32>().is_ok() {
+                if matches!(letter, '<' | '>') && word.parse::<u32>().is_ok() {
                     word.clear();
                 }
                 calls.push(vec![String::new()]);
@@ -57,7 +57,7 @@ fn calls(lines: &str) -> Vec<Vec<String>> {
 
 #[test]
 fn calls_are_split_as_in_a_shell() {
-    let lines = "kiln a 'b c' \\\n  d # e\nls\nx=1 | kiln \"f'g\" 2>i && kiln h#i\n";
+    let lines = "kiln a 'b c' \\\n  d # e\nls\nx=1 | kiln \"f'g\" 2>i && kiln h#i 5<j\n";
     assert_eq!(
         calls(lines),
         [

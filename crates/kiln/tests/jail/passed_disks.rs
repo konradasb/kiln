@@ -160,6 +160,36 @@ fn a_snapshot_with_a_disk_is_restored_from_passed_files() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn a_snapshot_is_restored_from_files_that_only_the_client_can_open() {
+    let private = Private::new("single-files");
+    let snapshot = private.at("snapshot");
+    save(&private, &snapshot);
+    let entries = fs::read_dir(&snapshot).unwrap().map(Result::unwrap);
+    let files: Vec<_> = entries
+        .map(|entry| {
+            fs::set_permissions(entry.path(), Permissions::from_mode(0o600)).unwrap();
+            (entry.path(), File::open(entry.path()).unwrap())
+        })
+        .collect();
+    let root_disk = File::open(lab_root_disk()).unwrap();
+    let data = File::open(private.at("data")).unwrap();
+    let new = private.new_overlay("new");
+    let overlay = writable(&new);
+    let overrides = json!({ "disks": {
+        "disk0": { "path": passed(&root_disk) },
+        "disk1": { "path": passed(&data), "overlay": passed(&overlay) },
+    } });
+    let overrides = SpecOverrides::from_value(overrides).unwrap();
+    let paths = files
+        .iter()
+        .map(|(path, file)| (path.clone(), passed(file).into()));
+    let request = CreateVm::from_snapshot(&snapshot, overrides);
+    run_in_jail(&request.with_snapshot_files(paths.collect()).started());
+    assert!(has_data(&new));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn an_inaccessible_passed_overlay_is_refused_with_a_fix() {
     let private = Private::new("overlay");
     let snapshot = private.at("snapshot");

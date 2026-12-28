@@ -186,19 +186,24 @@ impl BackgroundVm {
         new.validate()?;
         let name = new.name.as_deref().unwrap_or_default();
         let directory = RuntimeDirectory::of_user().vm(name);
-        let place = snapshot.directory().map(|path| &**path);
+        let place = snapshot.directory().map(|directory| &*directory.path);
         let files = RestoredFiles::plan(&old, &disks, place, name, &mut overrides)?;
         complete_overrides(&old, &mut overrides, &directory)?;
         let mut descriptors = overrides.descriptors();
-        let paths = snapshot.directory().into_iter();
-        let paths = paths.chain(&parents).chain(&memory.socket);
+        let paths = parents.iter().chain(&memory.socket);
         descriptors.extend(paths.filter_map(PassedPath::descriptor_of));
+        let mut replaced = BTreeMap::new();
+        if let Some(directory) = snapshot.directory() {
+            descriptors.extend(directory.descriptors());
+            replaced.clone_from(&directory.files);
+        }
         check_inherited(&descriptors)?;
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
             let source = snapshot.into_path()?;
             let mut request = CreateVm::from_snapshot(&source.path, overrides)
                 .with_parents(parents)
+                .with_snapshot_files(replaced)
                 .with_memory(memory)
                 .with_clock(clock);
             if let Some(server) = disk_server {

@@ -498,11 +498,13 @@ fn require_absolute(path: &Path, pointer: impl FnOnce() -> String) -> Result<(),
     }))
 }
 
-/// Checks that all paths in a request to restore a VM are absolute.
-fn require_absolute_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
+/// Checks that all paths in a request to restore a VM are absolute, and that its open files replace
+/// those of the snapshots.
+fn check_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
     let SavedVm {
         path,
         parents,
+        files: _,
         overrides,
         memory,
         disk_server,
@@ -512,6 +514,7 @@ fn require_absolute_paths(saved: &SavedVm) -> Result<(), Box<Problem>> {
     for (index, parent) in parents.iter().enumerate() {
         require_absolute(parent, || format!("/snapshot/parents/{index}"))?;
     }
+    saved.check_replaced_files()?;
     let within = |pointer| move |error| Box::new(Problem::of_spec(&error, pointer));
     let paths = overrides.require_absolute_paths();
     paths.map_err(within("/snapshot/overrides"))?;
@@ -587,7 +590,7 @@ fn create(
     files: Vec<OwnedFd>,
 ) -> Result<Response, Box<Problem>> {
     if let VmOrigin::Snapshot(saved) = &request.origin {
-        require_absolute_paths(saved)?;
+        check_paths(saved)?;
     }
     let files = request.check_files(files)?;
     Ok(match service.create(request, files)? {

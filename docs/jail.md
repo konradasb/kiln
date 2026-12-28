@@ -81,6 +81,10 @@ disk = kiln.DiskOverrides(path=f"/dev/fd/{image}", overlay=f"/dev/fd/{overlay}")
 client.restore(f"/dev/fd/{snapshot}", overrides=kiln.SpecOverrides(disks={"disk0": disk}))
 ```
 
+If the jail user may not read the files of the snapshot either, [pass each
+file](snapshots.md#restores-from-open-files) instead of the directory. The jail user then needs no
+permission for the snapshot.
+
 The [further files of an image](disks.md#image-formats) that is not `raw` and the socket of a disk
 server must still be in the root directory.
 

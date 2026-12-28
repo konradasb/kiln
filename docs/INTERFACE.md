@@ -468,7 +468,9 @@ names each file by a number:
   descriptor, with a path or another descriptor. `kiln start` needs the same descriptors again.
 - **`/dev/fd/N/NAME` is a file in the open directory N.** Only the `layers` of a disk can be such
   files. Links cannot lead out of the directory.
-- **A layer** must be a regular file that is open for reading only.
+- **The files of a snapshot** can also be open files, each with its own number
+  ([restores from open files](snapshots.md#restores-from-open-files)).
+- **A layer** or a file of a snapshot must be a regular file that is open for reading only.
 - **The files of a disk with [`direct_io`](disks.md#direct-io)** are opened again through `/proc`
   too. The flags of the client's own descriptors never change. If the user of the VM process cannot
   open an image or a layer, the client must open it with `O_DIRECT`.

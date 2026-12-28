@@ -387,6 +387,10 @@ fn a_vm_has_exactly_one_source() {
             r#"{ "snapshot": { "path": "/s", "disk_server": { "socket": "/dev/fd/5" } } }"#,
             "a connection for each layer",
         ),
+        (
+            r#"{ "snapshot": { "path": "/s", "files": { "/t/state": "/dev/fd/5" } } }"#,
+            "not the path of a file",
+        ),
     ] {
         let (status, _, problem) = send(service, "POST", "/v1/vms", body);
         assert_eq!(status, 422, "{problem}");
@@ -403,6 +407,21 @@ fn a_vm_has_exactly_one_source() {
     ] {
         assert_eq!(send(service, "POST", "/v1/vms", body).0, status);
     }
+}
+
+#[test]
+fn the_files_of_a_snapshot_arrive_with_the_request() {
+    let service = &mut SimulatedService::default();
+    let body = json!({ "snapshot": {
+        "path": "/s",
+        "parents": ["/dev/fd/9"],
+        "files": { "/s/state": "/dev/fd/7", "/s/memory": "/dev/fd/3" },
+    } });
+    let body = body.to_string();
+    let (status, _, problem) = send_with(service, "POST", "/v1/vms", &body, files(2));
+    assert_eq!((status, &problem["code"]), (422, &json!("KILN-E0416")));
+    let (status, _, vm) = send_with(service, "POST", "/v1/vms", &body, files(3));
+    assert_eq!(status, 201, "{vm}");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use std::path::{self, Path, PathBuf};
 use clap::{Args, ValueEnum};
 use kiln_spec::{
     LayerServerSpec, MemoryLoad, MemorySource, OnDiskTimeout, SavedClock, SavedMemory,
+    descriptor_in,
 };
 
 use super::source::SnapshotSource;
@@ -29,6 +30,7 @@ Examples:
   kiln snapshot restore --memory-server /run/memory.sock web.snapshot
   kiln snapshot restore --disk-server /run/disks.sock web.snapshot
   kiln snapshot restore - < web.stream
+  kiln snapshot restore --file web/state=/dev/fd/5 --file web/memory=/dev/fd/6 web 5<state 6<memory
 
 The command prints the name of the new VM. By default, the VM uses the host resources of the saved
 VM, such as its tap devices and disk files. Flags replace these resources, but cannot change what
@@ -48,6 +50,9 @@ With both, the directories need only the file `state`. The disk server receives 
 `ID/disk-DISK`, where ID is the ID of a snapshot. The VM needs these files as long as it exists, and
 so do its later snapshots.
 
+If you have no permission to read the snapshot, another program can open its files and start this
+command. --file names each open file, which must be open for reading only.
+
 A stream from `kiln snapshot create` can be restored directly, from standard input or a file. Kiln
 then reads the whole stream before the guest runs. This requires a full snapshot in which each disk
 has a `temporary_overlay`. Store any other stream with `kiln snapshot receive` first.")]
@@ -61,6 +66,10 @@ pub(super) struct Restore {
     /// Directory of an ancestor of an incremental snapshot. Can be repeated.
     #[arg(long = "parent", value_name = "DIRECTORY")]
     parents: Vec<PathBuf>,
+    /// Inherited open file in place of a file of the snapshot or of a parent, such as
+    /// web.snapshot/memory=/dev/fd/5. Can be repeated.
+    #[arg(long = "file", value_name = "PATH=/dev/fd/N", value_parser = parse_file)]
+    files: Vec<(PathBuf, PathBuf)>,
     /// Load the memory from the memory server at this Unix socket. /dev/fd/N is an inherited
     /// connection.
     #[arg(long, value_name = "SOCKET")]
@@ -172,12 +181,21 @@ impl Restore {
         }))
     }
 
+    /// Opens the snapshot.
+    fn source(&self) -> Result<SnapshotSource, Failure> {
+        if self.files.is_empty() {
+            return SnapshotSource::open(&self.snapshot);
+        }
+        let files = self.files.iter();
+        let files = files.map(|(path, file)| Ok((absolute(path)?, file.clone())));
+        SnapshotSource::open_directory(&self.snapshot, files.collect::<Result<_, Failure>>()?)
+    }
+
     /// Restores the VM, and prints its name.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let source = SnapshotSource::open(&self.snapshot)?;
         let parents = self.parents.iter().map(|parent| absolute(parent));
         let vm = BackgroundVm::restore(
-            source,
+            self.source()?,
             parents.collect::<Result<_, _>>()?,
             self.overrides.overrides()?,
             self.memory()?,
@@ -192,6 +210,20 @@ impl Restore {
     }
 }
 
+/// Parses the path of a file in a snapshot, and the open file that replaces it.
+fn parse_file(text: &str) -> Result<(PathBuf, PathBuf), String> {
+    let parts = text.rsplit_once('=');
+    let (path, file) = parts
+        .filter(|(path, file)| !path.is_empty() && descriptor_in(file).is_some())
+        .ok_or_else(|| {
+            format!(
+                "expected a file of a snapshot and an open file, such as \
+                 web.snapshot/memory=/dev/fd/5, not {text}"
+            )
+        })?;
+    Ok((path.into(), file.into()))
+}
+
 /// Converts a number of seconds to milliseconds.
 fn milliseconds(seconds: NonZeroU32) -> NonZeroU32 {
     seconds.saturating_mul(MILLISECONDS)
@@ -200,4 +232,31 @@ fn milliseconds(seconds: NonZeroU32) -> NonZeroU32 {
 /// Returns an absolute path, because the VM process has another working directory.
 pub(super) fn absolute(path: &Path) -> Result<PathBuf, Failure> {
     path::absolute(path).map_err(|error| host_failure("to resolve a path", &error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_replaced_by_an_open_one() {
+        let expected = |path: &str, file: &str| Ok((path.into(), file.into()));
+        assert_eq!(
+            parse_file("a/state=/dev/fd/5"),
+            expected("a/state", "/dev/fd/5")
+        );
+        assert_eq!(
+            parse_file("a=b/disk-c=/dev/fd/5"),
+            expected("a=b/disk-c", "/dev/fd/5")
+        );
+        for text in [
+            "a/state",
+            "=/dev/fd/5",
+            "a/state=5",
+            "a/state=/dev/fd/5/state",
+        ] {
+            let error = parse_file(text).unwrap_err();
+            assert!(error.ends_with(text), "{error}");
+        }
+    }
 }

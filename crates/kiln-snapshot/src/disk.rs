@@ -37,8 +37,19 @@ impl SavedDisk {
         format!("{PREFIX}{id}")
     }
 
+    /// Returns whether this is the name of the file for a disk.
+    #[must_use]
+    pub fn is_file_name(name: &str) -> bool {
+        name.strip_prefix(PREFIX).is_some_and(is_usable)
+    }
+
     /// Returns whether the ID is usable in a file name, without references to other directories.
     pub(crate) fn has_file_name(&self) -> bool {
-        (1..=MAX_ID_LENGTH).contains(&self.id.len()) && !self.id.contains(['/', '\0'])
+        is_usable(&self.id)
     }
+}
+
+/// Returns whether a disk ID is usable in a file name.
+fn is_usable(id: &str) -> bool {
+    (1..=MAX_ID_LENGTH).contains(&id.len()) && !id.contains(['/', '\0'])
 }

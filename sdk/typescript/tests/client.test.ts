@@ -93,6 +93,10 @@ describe("Client", () => {
     await client.restore("/snapshot", { overrides: { disks: { disk0: { layers } } } });
     const last = await readFile(join(directory, "kernel"), "utf8");
     assert.equal(last, `${other}file 0`);
+    const files = { "/snapshot/memory": server };
+    await client.restore("/snapshot", { files });
+    assert.deepEqual(requests.at(-1)?.body.snapshot.files, files);
+    assert.equal(await readFile(join(directory, "kernel"), "utf8"), `${last}file 0`);
   });
 
   test("a failed relay has the error of a direct connection", async (t) => {

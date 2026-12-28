@@ -199,6 +199,7 @@ class Client:
         directory: StrPath,
         *,
         parents: Sequence[StrPath] = (),
+        files: Mapping[str, str] | None = None,
         overrides: SpecOverrides | None = None,
         networks: Mapping[str, ChildNetwork] | None = None,
         load: MemoryLoad = MemoryLoad.LAZY,
@@ -221,6 +222,11 @@ class Client:
                 overlay, and is read to its end before the VM exists.
             parents: The directories of all ancestors of an incremental snapshot, up to a full one,
                 in any order. ``/dev/fd/N`` is an open directory of this program.
+            files: Open files of this program in place of files of the snapshot and its parents, for
+                example if the user of the Kiln process cannot read these. Each key is the path of a
+                file in one of the directories, such as ``/snapshots/web/memory``, and each value is
+                an open file, such as ``/dev/fd/5``. The files must be regular ones that are open
+                for reading only. Kiln opens all other files of the snapshots by their paths.
             overrides: The settings that differ from those of the saved VM.
             networks: Networks of :func:`create_networks`, as for :meth:`create`.
             load: When the memory is loaded. With lazy loading, the guest runs immediately, and the
@@ -252,6 +258,7 @@ class Client:
         saved = SavedVm(
             path=os.path.abspath(directory),
             parents=[os.path.abspath(parent) for parent in parents],
+            files={os.path.abspath(path): file for path, file in (files or {}).items()},
             memory=memory,
             disk_server=disk_server,
             overrides=overrides,

@@ -7,12 +7,13 @@ import (
 
 // savedVM refers to a saved VM.
 type savedVM struct {
-	Path       string       `json:"path"`
-	Parents    []string     `json:"parents,omitempty"`
-	Memory     savedMemory  `json:"memory,omitzero"`
-	DiskServer *LayerServer `json:"disk_server,omitempty"`
-	Overrides  Overrides    `json:"overrides,omitzero"`
-	Clock      string       `json:"clock,omitempty"`
+	Path       string            `json:"path"`
+	Parents    []string          `json:"parents,omitempty"`
+	Files      map[string]string `json:"files,omitempty"`
+	Memory     savedMemory       `json:"memory,omitzero"`
+	DiskServer *LayerServer      `json:"disk_server,omitempty"`
+	Overrides  Overrides         `json:"overrides,omitzero"`
+	Clock      string            `json:"clock,omitempty"`
 }
 
 // savedMemory describes how the saved memory is loaded.
@@ -50,6 +51,16 @@ func Paused() PausedOption {
 // this program.
 func WithParents(directories ...string) RestoreOption {
 	return restoreOption(func(vm *savedVM) { vm.Parents = append(vm.Parents, directories...) })
+}
+
+// WithSnapshotFiles specifies open files of this program in place of files of the
+// snapshot and its parents, for example if the user of the Kiln process cannot
+// read these. Each key is the path of a file in one of the directories, such as
+// "/snapshots/web/memory", and each value is an open file, such as "/dev/fd/5". The
+// files must be regular ones that are open for reading only. Kiln opens all other
+// files of the snapshots by their paths.
+func WithSnapshotFiles(files map[string]string) RestoreOption {
+	return restoreOption(func(vm *savedVM) { vm.Files = files })
 }
 
 // OverridesOption is the type of [WithOverrides], which applies to a restore and

@@ -2835,6 +2835,13 @@
             ],
             "description": "The disk server that provides the files of the disks on demand while the guest runs. The\ndirectories of the snapshot and its parents then need not contain these files. The file of\nthe disk `root` in the snapshot `ID` is the image `ID/disk-root`. The images become `layers`\nin the spec of the VM, whose `layer_server` is this server."
           },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Open files in place of files of the snapshots, for example if the user of the VM process\ncannot read these. Each key is the absolute path of a file in `path` or in one of the\n`parents`, such as `/snapshots/web/memory`. Each value is `/dev/fd/N`, a regular file that\nthe client has opened for reading only and sends with the request. All other files of the\nsnapshots are opened by their paths.",
+            "type": "object"
+          },
           "memory": {
             "$ref": "#/components/schemas/SavedMemory",
             "description": "How to load the memory."

@@ -33,7 +33,8 @@ change the root directory of a jail for each restore.
 **Rejected.**
 
 - *One descriptor for each file of the snapshot.* 0145 rejects this for the whole snapshot, and the
-  disks add no reason for it.
+  disks add no reason for it. [0240](0240-snapshots-as-single-open-files.md) later added this form
+  for all files.
 - *New numbers for the layers from a snapshot.* The spec would contain numbers that the client never
   chose, and `kiln start` could not say which files it needs.
 - *An overlay from a single descriptor.* A fork gives its children the frozen overlay for reading

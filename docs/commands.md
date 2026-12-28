@@ -872,6 +872,7 @@ kiln snapshot restore [OPTIONS] <SNAPSHOT>
 | `--paused` | Leave the VM paused. |
 | `--load <WHEN>` | When to read the memory: `lazy`, on first access, or `eager`, before the guest runs. Default: `lazy`. |
 | `--parent <DIRECTORY>` | Directory of an ancestor of an incremental snapshot. Can be repeated. |
+| `--file <PATH=/dev/fd/N>` | Inherited open file in place of a file of the snapshot or of a parent, such as web.snapshot/memory=/dev/fd/5. Can be repeated. |
 | `--memory-server <SOCKET>` | Load the memory from the memory server at this Unix socket. /dev/fd/N is an inherited connection. |
 | `--memory-timeout <SECONDS>` | Time limit for each response of the memory server, in seconds. Kiln then stops the VM [default: 60]. |
 | `--disk-server <SOCKET>` | Read the disks in the snapshot from the disk server at this Unix socket, on demand. |
@@ -896,6 +897,7 @@ kiln snapshot restore --parent web-1 --parent web-2 web-3
 kiln snapshot restore --memory-server /run/memory.sock web.snapshot
 kiln snapshot restore --disk-server /run/disks.sock web.snapshot
 kiln snapshot restore - < web.stream
+kiln snapshot restore --file web/state=/dev/fd/5 --file web/memory=/dev/fd/6 web 5<state 6<memory
 ```
 
 The command prints the name of the new VM. By default, the VM uses the host resources of the saved
@@ -915,6 +917,9 @@ Memory and disks can also come from programs that you provide: a memory server a
 With both, the directories need only the file `state`. The disk server receives the names
 `ID/disk-DISK`, where ID is the ID of a snapshot. The VM needs these files as long as it exists, and
 so do its later snapshots.
+
+If you have no permission to read the snapshot, another program can open its files and start this
+command. --file names each open file, which must be open for reading only.
 
 A stream from `kiln snapshot create` can be restored directly, from standard input or a file. Kiln
 then reads the whole stream before the guest runs. This requires a full snapshot in which each disk
