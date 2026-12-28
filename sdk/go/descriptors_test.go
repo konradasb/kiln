@@ -20,7 +20,8 @@ func TestOpenFilesGoInPlaceOfPaths(t *testing.T) {
 		files = append(files, file)
 		paths = append(paths, fmt.Sprintf("/dev/fd/%d", file.Fd()))
 	}
-	// The files are sent in ascending order of their numbers, and each only once.
+	// The files are sent in ascending order of their numbers, and each only once. The second file
+	// can have the lower number.
 	_, err := client.Create(t.Context(), Spec{
 		Boot:   Boot{Kernel: paths[1]},
 		Disks:  []Disk{{Path: paths[0], Layers: []string{paths[1], "/dev/fd/x"}}},
@@ -33,6 +34,7 @@ func TestOpenFilesGoInPlaceOfPaths(t *testing.T) {
 	if len(sent) != 2 {
 		t.Fatalf("got %d files", len(sent))
 	}
+	slices.SortFunc(files, func(a, b *os.File) int { return int(a.Fd()) - int(b.Fd()) })
 	for i, file := range files {
 		want, _ := file.Stat()
 		if got, err := sent[i].Stat(); err != nil || !os.SameFile(got, want) {
