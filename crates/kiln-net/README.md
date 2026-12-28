@@ -89,6 +89,12 @@ only state, which keeps snapshots simple.
 raised the throughput to a guest from 26 to 30 Gbit/s on an Intel Pentium J5040 ([decision
 0133](../../docs/decisions/0133-early-return-of-receive-buffers.md)).
 
+**Small frames get a short buffer list.** The kernel validates all buffers of a `readv`, even if the
+frame fills only the first. After 16 consecutive frames that fit into one chain, such as TCP
+acknowledgements, Kiln therefore passes only the buffers of the first chain. The tail of a larger
+frame goes to the overflow buffer, and Kiln copies it to the next chains ([decision
+0215](../../docs/decisions/0215-short-buffer-lists-for-small-frames.md)).
+
 **Polling.** A request and its response would wake the worker twice. The task therefore looks at the
 transmit queue and the link for up to 50 µs after a frame, if frames have recently followed each
 other within 100 µs. The median time of a TCP request and its response fell from 64.4 to 44.2 µs on
@@ -253,6 +259,8 @@ cargo test -p kiln-net     # on Linux
 - [0133](../../docs/decisions/0133-early-return-of-receive-buffers.md): the size of a batch of
   received frames
 - [0165](../../docs/decisions/0165-queue-polling-for-networks.md): queue polling
+- [0215](../../docs/decisions/0215-short-buffer-lists-for-small-frames.md): short buffer lists for
+  small frames
 - [0177](../../docs/decisions/0177-announcement-of-migrated-guests.md): the announcement after a
   migration
 - [0089](../../docs/decisions/0089-what-a-guest-may-reach.md): the egress filter

@@ -43,6 +43,11 @@ const MAX_FRAME_SIZE: usize = 65_536 + 12 + 18;
 /// descriptors.
 const ENOUGH_BUFFERS: usize = 512;
 
+/// The number of consecutive small frames after which another one is expected. The link then gets
+/// only the first chain, because the kernel validates the buffers of all others for each frame. If a
+/// large frame arrives instead, its tail is copied from the overflow buffer.
+const MANY_SMALL_FRAMES: u32 = 16;
+
 /// The offset of the number of chains (`num_buffers`) in the virtio header.
 const CHAIN_COUNT_OFFSET: ByteSize = ByteSize::from_bytes(10);
 
@@ -70,8 +75,10 @@ pub(crate) struct Receiver {
     no_buffers: IoBuffers,
     /// The total size of the buffers of all prepared chains.
     room: ByteSize,
-    /// The tail of a frame that does not fit into the prepared chains.
+    /// The tail of a frame that does not fit into the offered chains.
     overflow: Box<[u8]>,
+    /// The number of consecutive frames that fitted into their first chain.
+    small_frames: u32,
     /// The frame that waits for more chains, if there is one. Its tail is in `overflow`.
     waiting: Option<WaitingFrame>,
     /// The DHCP response that the guest receives next, if there is one.
@@ -90,6 +97,17 @@ struct PreparedChain {
     /// The number of buffers in the chain.
     buffer_count: usize,
     /// The total size of the buffers.
+    size: ByteSize,
+}
+
+/// The prepared chains that the link can use for the next frame.
+#[derive(Clone, Copy, Debug)]
+struct Offer {
+    /// The number of chains.
+    chains: usize,
+    /// The number of buffers in these chains.
+    buffers: usize,
+    /// The total size of these buffers.
     size: ByteSize,
 }
 
@@ -119,6 +137,7 @@ impl Receiver {
             chains: VecDeque::new(),
             room: ByteSize::ZERO,
             overflow: vec![0; MAX_FRAME_SIZE].into_boxed_slice(),
+            small_frames: 0,
             waiting: None,
             answer: None,
             filter,
@@ -186,12 +205,13 @@ impl Receiver {
                 self.active.publish()?;
                 return Ok(Progress::Paused(time));
             }
+            let offer = self.offer(link);
             let buffers = if awaits_response {
                 &mut self.no_buffers
             } else {
                 &mut self.buffers
             };
-            match link.receive(buffers, &mut self.overflow) {
+            match link.receive(buffers, offer.buffers, &mut self.overflow) {
                 Ok(size) => {
                     if turn == 0 {
                         polling.record_requests(now);
@@ -201,7 +221,7 @@ impl Receiver {
                         self.inspect(size, now);
                         awaits_response = reception.as_ref().is_some_and(expects);
                     } else {
-                        self.place(size)?;
+                        self.place(size, offer)?;
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -295,21 +315,48 @@ impl Receiver {
         }
     }
 
-    /// Handles a frame of this size that was just read from the link: delivers it, has it wait for
-    /// more chains, or drops it.
-    fn place(&mut self, size: ByteSize) -> Result<(), QueueError> {
-        if size <= self.room {
+    /// Returns the chains for the next frame: all of them, or only the first one if a small frame is
+    /// expected.
+    fn offer(&self, link: &LinkAccess<'_>) -> Offer {
+        if self.small_frames >= MANY_SMALL_FRAMES
+            && !link.is_stream()
+            && let Some(first) = self.chains.front()
+        {
+            return Offer {
+                chains: 1,
+                buffers: first.buffer_count,
+                size: first.size,
+            };
+        }
+        Offer {
+            chains: self.chains.len(),
+            buffers: self.buffers.vectors().len(),
+            size: self.room,
+        }
+    }
+
+    /// Handles a frame of this size that was just read from the link into the offered chains:
+    /// delivers it, has it wait for more chains, or drops it.
+    fn place(&mut self, size: ByteSize, offer: Offer) -> Result<(), QueueError> {
+        let first = self.chains.front();
+        let is_small = first.is_some_and(|first| size <= first.size);
+        self.small_frames = if is_small {
+            self.small_frames.saturating_add(1)
+        } else {
+            0
+        };
+        if size <= offer.size {
             return self.deliver(size);
         }
         // The frame is dropped if more chains cannot help. The next frame then reuses the chains.
-        let is_whole = self
-            .room
+        let is_whole = offer
+            .size
             .checked_add(ByteSize::from_usize(self.overflow.len()))
             .is_some_and(|room| size < room);
-        if is_whole && !self.has_enough_chains() {
+        if is_whole && (size <= self.room || !self.has_enough_chains()) {
             self.waiting = Some(WaitingFrame {
                 size,
-                full_chains: self.chains.len(),
+                full_chains: offer.chains,
             });
         } else {
             self.counters.received.lost.increment();

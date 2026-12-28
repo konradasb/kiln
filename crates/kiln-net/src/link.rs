@@ -164,8 +164,8 @@ impl LinkAccess<'_> {
         matches!(self, Self::Stream(_))
     }
 
-    /// Receives a frame into `buffers`, and the part that does not fit into `overflow`. Returns the
-    /// size of the whole frame.
+    /// Receives a frame into the first `count` buffers, and the part that does not fit into
+    /// `overflow`. A stream uses all buffers. Returns the size of the whole frame.
     ///
     /// # Errors
     ///
@@ -173,10 +173,11 @@ impl LinkAccess<'_> {
     pub(crate) fn receive(
         &mut self,
         buffers: &mut IoBuffers,
+        count: usize,
         overflow: &mut [u8],
     ) -> io::Result<ByteSize> {
         match self {
-            Self::Packets(file) => buffers.read_from(*file, overflow),
+            Self::Packets(file) => buffers.read_into_first(count, *file, overflow),
             Self::Stream(stream) => {
                 let frame = stream.next_frame()?;
                 buffers.fill_from(frame, overflow).map_err(io::Error::other)

@@ -115,6 +115,28 @@ fn a_large_frame_is_spread_over_chains() {
 }
 
 #[test]
+fn a_large_frame_after_many_small_ones_is_complete() {
+    let mut setup = Setup::new(FrameLayout::ManyChains);
+    setup.add_chains(0, 32, 0x1000);
+    let small = u64::from(MANY_SMALL_FRAMES);
+    for _ in 0..small {
+        setup.far.send(&frame(60)).unwrap();
+    }
+    let large = frame(0x2100);
+    setup.far.send(&large).unwrap();
+    setup.far.send(&large[..60]).unwrap();
+    assert!(!setup.serve());
+    let used = setup.guest.used();
+    let written: Vec<_> = used.iter().map(|(_, written)| *written).collect();
+    assert_eq!(written[16..], [0x1000, 0x1000, 0x100, 60]);
+    let received = setup.guest.read(DATA + small * 0x1000, large.len());
+    assert_eq!(received[10..12], [3, 0]);
+    assert_eq!(received[12..], large[12..]);
+    assert_eq!(setup.counted().2, 0);
+    assert_eq!(setup.position(), 20);
+}
+
+#[test]
 fn many_chains_are_published_within_a_pass() {
     let mut setup = Setup::with_queue(128, FrameLayout::ManyChains, None);
     setup.add_chains(0, 128, 0x200);
