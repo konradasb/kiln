@@ -1,0 +1,56 @@
+<!--
+The changes since the latest release. A change that users notice adds a list item here, in the same
+pull request. CHANGELOG.md and the website do not contain this file. Links must be absolute, because
+the release page on GitHub shows this text.
+-->
+
+## Changes
+
+- VMs of `kiln run --detach` still exist after a restart of the host. `kiln ps` lists them as
+  stopped, and `kiln start` boots them again. See [restart of the
+  host](https://github.com/konradasb/kiln/blob/main/docs/operations.md#restart-of-the-host).
+- A new Rust crate,
+  [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
+  is a library for memory servers and disk servers. It has the features of the Go libraries.
+- Full snapshots of forked VMs skip unused memory, if the host has no swap space. For a guest with
+  512 MiB in a Linux VM on an Apple M4, a snapshot takes 13.9 ms instead of 37.8 ms.
+- A restored guest answers earlier after the start of its process: 4.49 ms instead of 4.95 ms on an
+  AWS `m7i.metal-24xl` host (Intel), 4.31 ms instead of 4.55 ms on `c8a.metal-24xl` (AMD), and
+  3.88 ms instead of 4.20 ms on `c7g.metal` (Graviton3). `kiln serve` opens its API socket before it
+  prepares a VM.
+- With vhost-net, a TCP request and its response take 37 µs instead of 48 µs on an Intel Pentium
+  J5040. The kernel thread polls for up to 20 µs before it sleeps, and can therefore occupy up to
+  one CPU of the host while a guest exchanges small messages without a pause.
+- Without vhost-net, a guest sends more TCP data to the host: 72.8 Gbit/s instead of 69.4 Gbit/s on
+  `c8a.metal-24xl`.
+- The threads of a VM that runs as root without a jail keep only the capability `CAP_IPC_LOCK`, and
+  `CAP_DAC_OVERRIDE` where they remove or connect to Unix sockets.
+- The system call filter forbids Multipath TCP.
+- The servers of the Go packages `memoryserver` and `diskserver` pass files to VMs for reading only.
+  `diskserver` removes the write permissions of the group and of other users from the cache file. A
+  panic in a function of the caller ends one connection, not the server. The window of a memory
+  server is at most 64 offers, and a memory has at most 67,108,864 chunks.
+- An archive of `docker save` can contain at most 1,000 images, and at most 32 MiB of paths and link
+  targets.
+
+## Fixes
+
+- A fork, or a new disk for a running VM, could fail with `KILN-E0105` and "Invalid argument".
+- With `io_uring`, a fork or a snapshot no longer waits for open flushes of a disk with an overlay.
+  Previously, the guest was paused until the storage had finished, and the request failed with
+  `KILN-E0903` after 5 s.
+- On x86-64, a guest hung if a file that is mapped as its memory was truncated, such as the image of
+  a pmem device or the memory of a snapshot. The VM now ends within about 5 s with `KILN-E0517` or
+  `KILN-E0505`, except on network file systems and FUSE.
+- If the host has replaced a file of a shared directory since the snapshot, a restored guest that
+  had this file open gets `ESTALE`. Previously, it used the new file.
+- A directory that was removed while a guest had it open stays open in a fork.
+- The memory of a VM process grew by about 19 bytes for each pause and resume.
+- The debug handler of the guest did not run for some debug exceptions if a debugger detached at the
+  same time.
+- A network card with a passed tap device could get the MTU of another device with the same name, if
+  the tap device was in another network namespace.
+- A jail replaces device nodes in its root directory that are left over from an earlier jail or from
+  before a reboot of the host.
+- The trace exporter lost all spans if the first address of the collector did not answer.
+- Some dynamic VHD images took very long to open.

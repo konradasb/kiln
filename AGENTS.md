@@ -51,7 +51,7 @@ KVM has the attribute `#[ignore]`: say so if you could not run it.
 | `sdk` | the SDKs for Go, Python and TypeScript; the Rust SDK is `crates/kiln-sdk` |
 | `site` | the website, which publishes `docs`; a new guide or decision must be listed there |
 | `guest` | the kernel and the root filesystem for tests |
-| `docs/releases` | the release notes; describe changes that users notice in the file of the next release |
+| `docs/releases` | the release notes; add each change that users notice to `unreleased.md` |
 | `docs/decisions` | the reasons for the design; search here before you change a design |
 | `.lab`, `target` | outputs, which Git ignores |
 

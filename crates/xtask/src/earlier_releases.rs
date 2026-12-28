@@ -77,7 +77,8 @@ mod tests {
             })
             .collect();
         published.sort_unstable();
-        // The notes of the next release exist before its publication, with the current version.
+        // The preparation of a minor release adds its notes and sets its version before the
+        // publication.
         if env!("CARGO_PKG_VERSION_PATCH") == "0" {
             published.pop();
         }

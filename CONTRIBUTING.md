@@ -121,8 +121,9 @@ of your pull request, whoever wrote it.
   for the change.
 - Documentation, `kiln --help`, the OpenAPI document and the SDKs change in the same pull request as
   the behaviour.
-- A change that users notice has an entry in the notes of the next release in
-  [docs/releases](docs/releases). `cargo xtask readme` then updates [CHANGELOG.md](CHANGELOG.md).
+- A change that users notice adds a list item to
+  [docs/releases/unreleased.md](docs/releases/unreleased.md). [CHANGELOG.md](CHANGELOG.md) contains
+  only releases, and does not change.
 - CI must pass before a merge.
 
 ## Licence

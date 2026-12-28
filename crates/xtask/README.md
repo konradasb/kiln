@@ -152,6 +152,30 @@ are met:
   programs in both series, so a change of their results is a property of the host. Each of them
   gives one correction, and the metric must be worse after both.
 
+## Steps of a release
+
+`docs/releases/unreleased.md` always exists, and collects the changes since the latest release. A
+maintainer prepares the release in one commit:
+
+1. Set the version in `Cargo.toml`, `sdk/python/pyproject.toml` and `sdk/typescript/package.json`,
+   and update the three lock files.
+2. Rename `unreleased.md` to `VERSION.md`. Replace its comment with a summary of the release. Create
+   a new `unreleased.md` with the comment only.
+3. Add the version to `RELEASES` in `src/readme/changelog.rs`, and to `RELEASE_NOTES` in
+   [`catalogue.ts`](../../site/source/documents/catalogue.ts). `cargo xtask readme` then writes
+   `CHANGELOG.md`.
+4. If the previous release was a minor release, add it to `RELEASES` in `src/earlier_releases.rs`,
+   with the checksums of its archives. Keep only the two latest minor releases.
+
+The tag `vVERSION` starts the [release workflow](../../.github/workflows/release.yaml), which tests
+and publishes the files ([decision 0078](../../docs/decisions/0078-signed-releases.md)). After the
+publication, another commit points to the new release:
+
+1. Replace `Formula/kiln.rb` with the file `kiln.rb` of the release.
+2. Set the version in [`docs/verifying-releases.md`](../../docs/verifying-releases.md), and
+   `LATEST_RELEASE` in [`repository.ts`](../../site/source/repository.ts).
+3. Update the answers in [`questions.ts`](../../site/source/pages/main-page/questions.ts).
+
 ## How it fails
 
 - **A program fails:** the error contains the complete command line and the exit status.

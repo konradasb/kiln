@@ -63,8 +63,8 @@ A link in a document works on GitHub and on the site:
 - a link to any other file leads to GitHub;
 - a link to a file that must stay private becomes plain text. `inclusion.ts` lists these files.
 
-After a release, change `LATEST_RELEASE` in [`repository.ts`](source/repository.ts), and update the
-answers in [`questions.ts`](source/pages/main-page/questions.ts).
+[The steps of a release](../crates/xtask/README.md#steps-of-a-release) include the changes of this
+site.
 
 ## Hosting
 

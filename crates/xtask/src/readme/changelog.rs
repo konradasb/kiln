@@ -1,7 +1,8 @@
 //! `CHANGELOG.md`, the release notes of all versions in one file.
 //!
 //! The notes of each release are a file in `docs/releases`, which the release workflow publishes.
-//! The file of the next release exists before its publication, and changes are described there.
+//! `unreleased.md` collects the changes for the next release, and is not a part of the changelog.
+//! The preparation of a release renames it to the new version.
 
 /// The changelog, relative to the workspace root.
 pub(super) const PATH: &str = "CHANGELOG.md";
@@ -51,13 +52,17 @@ mod tests {
     use super::{RELEASES, changelog, with_lower_headings};
     use crate::process;
 
+    /// The file with the changes since the latest release.
+    const UNRELEASED: &str = "unreleased.md";
+
     #[test]
     fn each_release_has_a_section() {
         let read = |path: &str| Ok::<_, Infallible>(format!("Notes of {path}.\n\n## Fixes\n"));
         let Ok(changelog) = changelog(read);
         let (_, sections) = changelog.split_once("\n## ").unwrap();
-        let start = "1.0.1\n\nNotes of docs/releases/1.0.1.md.\n\n### Fixes\n";
-        assert!(sections.starts_with(start), "{sections}");
+        let latest = RELEASES[0];
+        let start = format!("{latest}\n\nNotes of docs/releases/{latest}.md.\n\n### Fixes\n");
+        assert!(sections.starts_with(&start), "{sections}");
     }
 
     #[test]
@@ -68,11 +73,12 @@ mod tests {
     }
 
     #[test]
-    fn every_file_with_release_notes_is_included() {
+    fn every_release_is_included_and_the_next_one_has_a_file() {
         let directory = process::workspace_root().join("docs/releases");
         let files = fs::read_dir(directory).unwrap();
         let files = files.map(|file| file.unwrap().file_name().into_string().unwrap());
         let listed = RELEASES.map(|version| format!("{version}.md"));
-        assert_eq!(files.collect::<BTreeSet<_>>(), listed.into_iter().collect());
+        let expected = listed.into_iter().chain([UNRELEASED.to_owned()]);
+        assert_eq!(files.collect::<BTreeSet<_>>(), expected.collect());
     }
 }
