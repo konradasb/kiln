@@ -20,7 +20,7 @@ Git ignores `host.json`, because it contains the address of a private machine.
 
 | Script | Task |
 |---|---|
-| `run-tests.sh` | `cargo xtask test` |
+| `run-tests.sh` | `cargo xtask test`, `cargo xtask coverage` |
 | `run-fuzzers.sh` | `cargo xtask fuzz` |
 | `follow-guide.sh` | `cargo xtask test-guides` |
 | `try-distributions.sh` | `cargo xtask distributions` |

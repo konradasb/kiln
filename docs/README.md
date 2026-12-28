@@ -98,6 +98,7 @@ root file system of the quick start.
 | [Results on Graviton3](benchmarks/aws-arm.md) | AWS c7g.metal |
 | [Feature comparison](FEATURES.md) | Kiln, Firecracker and Cloud Hypervisor, with the tests of each feature |
 | [Command comparison](DX-COMPARISON.md) | The same tasks with the three VMMs |
+| [Test coverage](test-coverage.md) | The share of the lines of each crate that the tests execute |
 
 ## Contributing
 

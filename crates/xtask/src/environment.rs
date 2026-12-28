@@ -74,7 +74,7 @@ impl Environment {
     }
 
     /// Returns the name on the command line.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Lab => "lab",
             Self::Mac => "mac",

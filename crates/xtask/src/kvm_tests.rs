@@ -23,16 +23,65 @@ use crate::other_vmms;
 use crate::process;
 use crate::sdk_tests;
 
-/// The directory for the tests, relative to the workspace root. It has a subdirectory for each
-/// architecture.
-const DIRECTORY: &str = ".lab/tests";
+/// The directory with the counters of all processes, among the results of tests with counters.
+pub(crate) const COVERAGE_PROFILES: &str = "coverage-profiles";
+
+/// The options of the compiler for programs that count the executions of their code. The second one
+/// lets the runtime library place the counters in a mapped file.
+const COVERAGE_FLAGS: &str = "-Cinstrument-coverage -Cllvm-args=-runtime-counter-relocation";
+
+/// The output directory of Cargo for programs with counters, relative to the workspace root. It is
+/// separate, so its removal does not affect other builds.
+const COVERAGE_TARGET_DIRECTORY: &str = "target/coverage";
+
+/// Whether the tests and `kiln` count the executions of their code.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Instrumentation {
+    /// The usual programs.
+    None,
+    /// Programs with counters, which they write to `COVERAGE_PROFILES`.
+    Coverage,
+}
+
+impl Instrumentation {
+    /// Returns the directory for the tests of an architecture.
+    pub(crate) fn directory(self, architecture: Architecture) -> PathBuf {
+        let directory = match self {
+            Self::None => ".lab/tests",
+            Self::Coverage => ".lab/coverage/tests",
+        };
+        let directory = process::workspace_root().join(directory);
+        directory.join(architecture.name())
+    }
+
+    /// Returns the environment variables for `lab/test-scripts/run-tests.sh`.
+    fn variables(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::None => &[],
+            // Programs with counters are slower, so each test binary gets more time.
+            Self::Coverage => &[("KILN_TEST_COVERAGE", "1"), ("KILN_TEST_SECONDS", "600")],
+        }
+    }
+
+    /// Returns the directories with the results of the tests.
+    fn results(self) -> &'static [&'static str] {
+        match self {
+            Self::None => &["test-logs"],
+            Self::Coverage => &["test-logs", COVERAGE_PROFILES],
+        }
+    }
+}
 
 /// Builds the tests, and runs them. `arguments` are passed to each test binary, for example a part
 /// of a test name.
-pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run(
+    environment: Environment,
+    instrumentation: Instrumentation,
+    arguments: Vec<String>,
+) -> Result<(), Box<dyn Error>> {
     environment.check_tests()?;
     let architecture = environment.architecture()?;
-    let files = build(architecture)?;
+    let files = build(architecture, instrumentation)?;
     guest::ensure_current(architecture)?;
     let built = |name| Files::Directory {
         from: files.join(name),
@@ -51,20 +100,21 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
         ],
         program: Program::PrivilegedScript("lab/test-scripts/run-tests.sh"),
         arguments,
-        variables: &[],
-        results: &["test-logs"],
+        variables: instrumentation.variables(),
+        results: instrumentation.results(),
     }])
 }
 
 /// Builds the tests, and gathers the programs and the firmware that they run. The returned
 /// directory has the subdirectories `tests`, `programs`, `vmms` and `firmware`, which can be copied
 /// to any machine with KVM.
-pub(crate) fn build(architecture: Architecture) -> Result<PathBuf, Box<dyn Error>> {
-    let directory = process::workspace_root()
-        .join(DIRECTORY)
-        .join(architecture.name());
+pub(crate) fn build(
+    architecture: Architecture,
+    instrumentation: Instrumentation,
+) -> Result<PathBuf, Box<dyn Error>> {
+    let directory = instrumentation.directory(architecture);
     let (tests, programs) = (directory.join("tests"), directory.join("programs"));
-    let messages = compile(architecture)?;
+    let messages = compile(architecture, instrumentation)?;
     gather(&test_binaries(&messages), &tests)?;
     gather(&kiln_binary(&messages), &programs)?;
     // The program `kiln` starts it in the guests from container images.
@@ -90,13 +140,21 @@ fn files_in(directory: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Compiles all tests except the tests of this package, which apply to the development machine.
 /// Returns the JSON messages of Cargo, one per line.
-fn compile(architecture: Architecture) -> Result<String, Box<dyn Error>> {
+fn compile(
+    architecture: Architecture,
+    instrumentation: Instrumentation,
+) -> Result<String, Box<dyn Error>> {
     let mut command = Command::new("cargo");
     command
         .args(["test", "--workspace", "--exclude", "xtask", "--no-run"])
         .args(["--target", architecture.target()])
         .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit());
+    if instrumentation == Instrumentation::Coverage {
+        command
+            .args(["--target-dir", COVERAGE_TARGET_DIRECTORY])
+            .env("RUSTFLAGS", COVERAGE_FLAGS);
+    }
     Ok(process::output(&mut command)?)
 }
 

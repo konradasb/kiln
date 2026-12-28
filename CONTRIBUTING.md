@@ -45,6 +45,7 @@ cargo xtask doctor
 | [uv](https://docs.astral.sh/uv/) | [`sdk/python`](sdk/python) and the lint of the workflows |
 | Node.js 22.13 | [`sdk/typescript`](sdk/typescript), and the website in [`site`](site) |
 | cargo-zigbuild and zig | compile the fuzz targets on macOS, and the files of a release |
+| `llvm-tools` | the component of the Rust toolchain that `cargo xtask coverage` needs |
 | Docker | builds the guest and runs the proofs; on macOS, also runs the Go tests for Linux |
 
 If `llvm-ar` is missing on Linux, GNU `ar` works too:
@@ -88,6 +89,11 @@ cargo xtask test -- vsock   # the tests with `vsock` in their name
   No setting of the Mac changes.
 - **On another host over SSH,** copy `lab/host.example.json` to `lab/host.json` and adapt it. The
   host needs KVM, but no toolchain.
+
+`cargo xtask coverage` runs the tests in the same environments, and reports which share of the lines
+of each crate they execute. Editors can display the file `.lab/coverage/lcov.info`, for example to
+find the lines of a new feature that no test reaches. The [published
+numbers](docs/test-coverage.md) are from a run of all tests.
 
 `lab/test-scripts/soak.py` searches for leaks on a Linux host. For hours, it creates, forks, saves,
 restores, migrates and removes VMs, and compares the host before and after each round.

@@ -80,14 +80,18 @@ pub(crate) enum ReadmeError {
 #[derive(Debug)]
 pub(crate) struct Section {
     /// The line before the section.
-    start: &'static str,
+    pub(crate) start: &'static str,
     /// The line after the section.
-    end: &'static str,
+    pub(crate) end: &'static str,
 }
 
 impl Section {
     /// Returns the document with this content in place of that of the section.
-    fn replaced(&'static self, document: &str, content: &str) -> Result<String, ReadmeError> {
+    pub(crate) fn replaced(
+        &'static self,
+        document: &str,
+        content: &str,
+    ) -> Result<String, ReadmeError> {
         let Self { start, end } = self;
         let markers = || ReadmeError::Markers(self);
         let (before, rest) = document.split_once(start).ok_or_else(markers)?;

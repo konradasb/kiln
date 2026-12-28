@@ -8,6 +8,9 @@
 # the Python SDK with .pyz, and those of the TypeScript SDK with .mjs. They use the first argument
 # as a filter for test names.
 #
+# If KILN_TEST_COVERAGE is set, programs that were compiled with `-Cinstrument-coverage` write their
+# counters to the directory coverage-profiles.
+#
 # During the tests, the kernel may allocate up to 2 GiB of huge pages for programs that reserve them.
 # It frees each page after its use.
 set -euo pipefail
@@ -15,9 +18,17 @@ set -euo pipefail
 cd "${KILN_LAB_DIRECTORY:-/var/lib/kiln-lab}"
 export KILN_TEST_PROCESSORS=${KILN_TEST_PROCESSORS:-1-3}
 export KILN_TEST_SECONDS=${KILN_TEST_SECONDS:-240}
-rm -rf test-logs
+rm -rf test-logs coverage-profiles
 mkdir test-logs
 export KILN_LAB_DIRECTORY=$PWD
+
+if [[ -n ${KILN_TEST_COVERAGE:-} ]]; then
+  # The processes of a program share one file (%m), also those of other users. They map their
+  # counters from it (%c), so killed processes and processes in a jail lose none.
+  umask 000
+  mkdir coverage-profiles
+  export LLVM_PROFILE_FILE=$PWD/coverage-profiles/%m%c.profraw
+fi
 
 huge_pages=/proc/sys/vm/nr_overcommit_hugepages
 previous_huge_pages=$(<"$huge_pages")

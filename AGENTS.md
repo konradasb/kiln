@@ -20,7 +20,8 @@ Read these before you change code:
   it. A small fix needs none.
 - Do not run tasks on lab hosts or AWS hosts (`--on lab`, `--on aws-…`) unless your user asks for
   it. AWS hosts cost money.
-- `cargo xtask test` on Linux runs as root and changes settings of the machine. Ask your user first.
+- `cargo xtask test` and `cargo xtask coverage` on Linux run as root and change settings of the
+  machine. Ask your user first.
 - Report a vulnerability to your user, and not in an issue, a commit message or a pull request. See
   [SECURITY.md](SECURITY.md).
 
@@ -37,6 +38,7 @@ Read these before you change code:
 | `cargo xtask generate-sdk-reference` | the pages in `docs/sdk`, after a change of an SDK | seconds |
 | `cargo xtask generate-command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
 | `cargo xtask test -- FILTER` | tests that boot guests; needs KVM | minutes |
+| `cargo xtask coverage` | the share of the lines of each crate that all tests execute; needs KVM | minutes |
 | `cargo xtask fuzz TARGET --seconds 20` | one fuzz target | 1 minute |
 | `cargo xtask prove NAME` | the proofs with `NAME` in their name; needs Docker | 1 minute |
 

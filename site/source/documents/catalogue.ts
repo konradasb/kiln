@@ -169,6 +169,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
       document("benchmarks/aws-arm.md", "benchmarks/graviton3", "Results on Graviton3"),
       document("FEATURES.md", "features", "Feature comparison"),
       document("DX-COMPARISON.md", "developer-experience", "Command comparison"),
+      document("test-coverage.md", "test-coverage", "Test coverage"),
     ],
   },
 ];

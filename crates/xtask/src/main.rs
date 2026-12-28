@@ -10,6 +10,7 @@ mod build;
 mod build_output;
 mod check;
 mod command_reference;
+mod coverage;
 mod distributions;
 mod earlier_releases;
 mod environment;
@@ -39,6 +40,7 @@ use clap::{Parser, Subcommand};
 
 use crate::architecture::Architecture;
 use crate::environment::{Files, Selection};
+use crate::kvm_tests::Instrumentation;
 
 /// Development tasks of Kiln.
 #[derive(Debug, Parser)]
@@ -110,6 +112,8 @@ enum Task {
         #[arg(last = true)]
         arguments: Vec<String>,
     },
+    /// Run all tests, and report which share of the lines of each crate they execute.
+    Coverage(coverage::Options),
     /// Fuzz all interfaces to guests and clients, starting with the corpus of previous runs.
     Fuzz {
         /// The environment.
@@ -219,7 +223,10 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::Build {
             architecture,
             tests: true,
-        } => println!("tests: {}", kvm_tests::build(architecture)?.display()),
+        } => println!(
+            "tests: {}",
+            kvm_tests::build(architecture, Instrumentation::None)?.display()
+        ),
         Task::Build { architecture, .. } => {
             println!("built {}", build::release(architecture, "kiln")?.display());
         }
@@ -237,7 +244,10 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::GenerateReadme => readme::write()?,
         Task::GenerateSdkReference => sdk_documentation::write()?,
         Task::GenerateCommandReference => command_reference::write()?,
-        Task::Test { on, arguments } => kvm_tests::run(on.environment(), arguments)?,
+        Task::Test { on, arguments } => {
+            kvm_tests::run(on.environment(), Instrumentation::None, arguments)?;
+        }
+        Task::Coverage(options) => coverage::run(options)?,
         Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
         Task::Prove(options) => prove::run(&options)?,
         Task::Distributions { on, options } => distributions::run(on.environment(), &options)?,

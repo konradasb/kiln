@@ -174,6 +174,21 @@ const TOOLS: &[Tool] = &[
         on_linux: "https://ziglang.org/download/",
     },
     Tool {
+        name: "llvm-tools",
+        variable: None,
+        // rustup installs these programs outside of `PATH`.
+        version_command: &[
+            "sh",
+            "-c",
+            r#""$(rustc --print target-libdir)/../bin/llvm-cov" --version"#,
+        ],
+        minimum: None,
+        purpose: Purpose::Other("the test coverage"),
+        formula: None,
+        on_macos: "rustup component add llvm-tools",
+        on_linux: "rustup component add llvm-tools",
+    },
+    Tool {
         name: "rsync",
         variable: None,
         version_command: &["rsync", "--version"],

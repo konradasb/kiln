@@ -31,6 +31,7 @@ program, so developers need no additional tool.
 | `cargo xtask download-vmms` | downloads of Firecracker and Cloud Hypervisor |
 | `cargo xtask generate-readme` | the generated parts of the main README and of the benchmark documentation |
 | `cargo xtask test` | all tests, including those that need KVM |
+| `cargo xtask coverage` | all tests, and the [share of lines](../../docs/test-coverage.md) of each crate that they execute |
 | `cargo xtask fuzz` | the fuzz targets |
 | `cargo xtask prove` | the [proofs with Kani](../../docs/decisions/0223-proofs-with-kani.md), in a container |
 | `cargo xtask test-guides` | the commands of the quick start, the cookbook and `docs/DX-COMPARISON.md`, with the files of a new release |
@@ -43,8 +44,8 @@ The earlier names `guest`, `release`, `releases`, `guides`, `readme`, `sdk-refer
 `command-reference` are hidden aliases of `build-guest`, `pack-release`, `download-vmms`,
 `test-guides` and the three `generate-…` tasks. Scripts can still use them.
 
-`test`, `fuzz`, `test-guides`, `distributions` and `bench` run in an *environment*, which the option
-`--on` selects:
+`test`, `coverage`, `fuzz`, `test-guides`, `distributions` and `bench` run in an *environment*, which
+the option `--on` selects:
 
 | Environment | Machine | Tasks |
 |---|---|---|
@@ -126,6 +127,15 @@ The environment variable `KILN_AWS_PROJECT` selects the resources of another acc
 
 The guard waits for the end of the pipe, which the kernel closes even after Ctrl-C or SIGKILL. A
 host also powers off after 4 hours, in case the development machine fails.
+
+**Test coverage.** `cargo xtask coverage` compiles the tests and `kiln` with counters, and runs them
+like `cargo xtask test`. Each process maps its counters from a file, so killed processes and
+processes in a jail lose none. `xtask` then adds the counters of all files with the LLVM programs of
+the Rust toolchain. It prints the share of executed lines of each crate, and writes
+`.lab/coverage/lcov.info` for editors. Tests are not a part of the lines. After a failed test, the
+report still appears, and the task fails. With `--publish`, a complete run without failures also
+replaces the table in [`docs/test-coverage.md`](../../docs/test-coverage.md)
+([decision 0233](../../docs/decisions/0233-test-coverage.md)).
 
 **Checks.** `cargo xtask check` starts all checks at the same time. Each check that compiles code
 has its own target directory, because Cargo locks this directory during a build. The report ends
@@ -224,6 +234,7 @@ publication, another commit points to the new release:
 | `guest.rs` | the guest kernel and root file system |
 | `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
 | `kvm_tests.rs`, `sdk_tests.rs`, `example_tests.rs` | the tests, with those of the SDKs and of the example applications |
+| `coverage.rs`, `coverage/` | the share of lines that the tests execute |
 | `guides.rs` | the commands of the quick start, the cookbook and the comparison with other VMMs |
 | `fuzz.rs` | the fuzz targets |
 | `bench.rs`, `regressions.rs` | benchmarks, and the comparison with the published results |
@@ -261,3 +272,4 @@ In addition to unit tests, this crate contains the tests for the repository itse
   runners
 - [0077](../../docs/decisions/0077-what-a-release-consists-of.md): release contents and the quick
   start
+- [0233](../../docs/decisions/0233-test-coverage.md): test coverage
