@@ -87,9 +87,8 @@ pub(crate) fn problem_of(file: &File) -> io::Result<Option<&'static str>> {
 }
 
 impl SnapshotFiles {
-    /// Checks that all files are suitable, as far as this is known in advance. The check protects
-    /// files that were passed by mistake.
-    pub(crate) fn check(&self) -> Result<(), SnapshotError> {
+    /// Returns all files.
+    fn files(&self) -> impl Iterator<Item = (SnapshotFile, &File)> {
         let incremental = self.incremental.as_ref();
         let changed_pages =
             incremental.map(|files| (SnapshotFile::ChangedPages, &files.changed_pages));
@@ -99,7 +98,23 @@ impl SnapshotFiles {
         ];
         let disks = self.disks.iter();
         let disks = disks.map(|(id, file)| (SnapshotFile::Disk(id.clone()), file));
-        let mut files = files.into_iter().chain(changed_pages).chain(disks);
+        files.into_iter().chain(changed_pages).chain(disks)
+    }
+
+    /// Checks that all files are suitable, as far as this is known in advance. The check protects
+    /// files that were passed by mistake.
+    pub(crate) fn check(&self) -> Result<(), SnapshotError> {
+        let mut files = self.files();
         files.try_for_each(|(name, file)| check_empty(name, file))
+    }
+
+    /// Removes the content of all files, starting with the state, without which the other files are
+    /// not a snapshot.
+    pub(crate) fn clear(&self) -> Result<(), SnapshotError> {
+        let mut files = self.files();
+        files.try_for_each(|(file, content)| {
+            let cleared = content.set_len(0);
+            cleared.map_err(|source| SnapshotError::NotWritten { file, source })
+        })
     }
 }

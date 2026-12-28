@@ -191,7 +191,12 @@ impl SnapshotJob {
         write_state(&mut state, &self.description, &self.contents.state)?;
         match &*self.target {
             SnapshotTarget::Files(files) => {
-                self.write_to_files(files, &state, changed_pages, events, joint_sync)?;
+                let written = self.write_to_files(files, &state, changed_pages, events, joint_sync);
+                written.inspect_err(|_| {
+                    // An incomplete snapshot is useless, and may have filled the disk. The first
+                    // error is the more important one.
+                    let _ = files.clear();
+                })?;
             }
             SnapshotTarget::Stream(stream) => {
                 self.write_to_stream(stream, &state, changed_pages, events)?;
