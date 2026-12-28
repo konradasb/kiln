@@ -12,6 +12,7 @@ mod main_program;
 mod snapshot_files;
 mod vm_files;
 
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_image_store::{ImageSource, StoredImage};
 use kiln_oci_image::{Architecture, Selection};
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec, VsockSpec};
+use kiln_unified_kernel::{FilePart, UnifiedKernel, UnifiedKernelError};
 
 use crate::background::{BackgroundVm, Lifetime};
 use crate::exec::{Streams, WhenTerminal};
@@ -197,8 +199,8 @@ impl ImageArguments {
         };
         let initramfs = initramfs::archive(&files.agent, &guest)?;
         let vm_files = VmFiles::of(image::store_of_user()?, &name);
-        put_image_into(&mut spec, &image.disk, &vm_files, purpose);
         spec.boot.kernel = Some(files.kernel);
+        put_image_into(&mut spec, &image.disk, &vm_files, purpose);
         Ok(ImageVm {
             spec,
             initramfs,
@@ -242,7 +244,17 @@ impl ImageArguments {
     }
 }
 
-/// Adds the root disk, the initramfs and the vsock device to a spec.
+/// Returns whether a kernel file is a unified kernel image with a kernel command line. The VMM
+/// reports an unreadable file.
+fn has_command_line(kernel: &Path) -> bool {
+    let has_part = |file: &File| {
+        let image = UnifiedKernel::find(FilePart::whole(file)?)?;
+        Ok::<_, UnifiedKernelError>(image.is_some_and(|image| image.has_arguments()))
+    };
+    File::open(kernel).is_ok_and(|file| has_part(&file).unwrap_or(false))
+}
+
+/// Adds the root disk, the initramfs and the vsock device to a spec with a kernel.
 fn put_image_into(spec: &mut VmSpec, image: &Path, files: &VmFiles, purpose: Purpose) {
     let mut disk = DiskSpec::new(image);
     disk.id = Some(ROOT_DISK.to_owned());
@@ -255,9 +267,17 @@ fn put_image_into(spec: &mut VmSpec, image: &Path, files: &VmFiles, purpose: Pur
     // The init process expects the root disk as the first one.
     spec.disks.insert(0, disk);
     spec.boot.initramfs = Some(files.initramfs());
-    let arguments = spec.boot.extra_arguments.take();
-    let arguments = arguments.map(|own| format!("{KERNEL_ARGUMENTS} {own}"));
-    spec.boot.extra_arguments = Some(arguments.unwrap_or_else(|| KERNEL_ARGUMENTS.to_owned()));
+    let extra = spec.boot.extra_arguments.take();
+    let kernel = spec.boot.kernel.as_deref();
+    if spec.boot.arguments.is_none() && kernel.is_some_and(has_command_line) {
+        // Without explicit arguments, the guest would also get the command line in the file. That
+        // command line is for the root file system and the init process of another system. An
+        // `rdinit=` in it would replace the init process of Kiln. With other kernels, Kiln still
+        // generates the arguments at each start, because they depend on the spec.
+        spec.boot.arguments = Some(spec.kernel_arguments());
+    }
+    let extra = extra.map(|own| format!("{KERNEL_ARGUMENTS} {own}"));
+    spec.boot.extra_arguments = Some(extra.unwrap_or_else(|| KERNEL_ARGUMENTS.to_owned()));
     // Several VMs can have the same address, because Kiln connects them to different sockets.
     spec.vsock.get_or_insert_with(VsockSpec::default);
 }
@@ -310,5 +330,76 @@ impl ImageVm {
         }
         self.spec.boot.initramfs = Some(path);
         Ok(self.spec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::{env, fs, process};
+
+    use kiln_image_store::ImageStore;
+    use kiln_spec::EmbeddedBoot;
+    use kiln_unified_kernel::files::efi_program;
+
+    use super::*;
+
+    /// The kernel command line in the unified kernel image.
+    const OTHER: &str = "root=UUID=1 rdinit=/other";
+
+    /// Returns a spec of a VM from an image with this kernel file.
+    fn spec_with_kernel(content: &[u8], arguments: Option<&str>, extra: Option<&str>) -> VmSpec {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kiln-image-kernel-{}-{number}", process::id());
+        let kernel = env::temp_dir().join(name);
+        fs::write(&kernel, content).unwrap();
+        let mut spec = VmSpec::default();
+        spec.boot.kernel = Some(kernel.clone());
+        spec.boot.arguments = arguments.map(str::to_owned);
+        spec.boot.extra_arguments = extra.map(str::to_owned);
+        let files = VmFiles::of(ImageStore::new("/images".into()), "web");
+        put_image_into(&mut spec, Path::new("/disk"), &files, Purpose::Export);
+        fs::remove_file(kernel).unwrap();
+        spec
+    }
+
+    /// Returns the kernel command line of a VM from an image whose kernel is in a unified kernel
+    /// image. `arguments` and `extra` are the choices of the user.
+    fn command_line(arguments: Option<&str>, extra: Option<&str>) -> String {
+        let kernel = efi_program(
+            b"MZ",
+            &[(".linux", b"kernel"), (".cmdline", OTHER.as_bytes())],
+        );
+        let spec = spec_with_kernel(&kernel, arguments, extra);
+        spec.kernel_arguments_with(EmbeddedBoot {
+            has_initramfs: true,
+            arguments: Some(OTHER),
+        })
+    }
+
+    #[test]
+    fn the_command_line_in_a_kernel_file_is_not_used() {
+        let own = command_line(None, None);
+        assert!(own.starts_with("console=ttyS0 reboot=k panic=1"), "{own}");
+        assert!(own.ends_with(" loglevel=1"), "{own}");
+        assert!(!own.contains("root=") && !own.contains("rdinit="), "{own}");
+    }
+
+    /// The arguments for memory hotplug, for example, depend on a later change of the spec.
+    #[test]
+    fn kiln_generates_the_arguments_of_other_kernels_at_each_start() {
+        let without = efi_program(b"MZ", &[(".linux", b"kernel")]);
+        for kernel in [&b"kernel"[..], &without] {
+            assert_eq!(spec_with_kernel(kernel, None, None).boot.arguments, None);
+        }
+    }
+
+    #[test]
+    fn the_user_can_replace_and_extend_the_kernel_arguments() {
+        let extended = command_line(None, Some("quiet"));
+        assert_eq!(extended, format!("{} quiet", command_line(None, None)));
+        let replaced = command_line(Some("console=hvc0"), Some("quiet"));
+        assert_eq!(replaced, "console=hvc0 loglevel=1 quiet");
     }
 }

@@ -52,6 +52,7 @@ kiln-oci-image.workspace = true
 kiln-registry.workspace = true
 kiln-tls-gateway.workspace = true
 kiln-trace-exporter.workspace = true
+kiln-unified-kernel.workspace = true
 kiln-vfio-files.workspace = true
 kiln-user-network.workspace = true
 kiln-unix-socket.workspace = true
@@ -66,6 +67,7 @@ kiln-compressed-kernel = { workspace = true, features = ["files"] }
 proptest.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-unified-kernel = { workspace = true, features = ["files"] }
 nix = { workspace = true, features = ["pthread"] }
 
 [lints]

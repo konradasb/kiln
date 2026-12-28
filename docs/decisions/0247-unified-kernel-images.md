@@ -29,6 +29,10 @@ finds them.
   sections of the first profile replace the shared ones, and control characters in the command line
   become spaces.
 - **Microcode and device trees are ignored.** They are for physical machines.
+- **A VM from a container image uses only the kernel of the file.** Kiln provides the initramfs with
+  the init process, and sets `boot.arguments` to its defaults if the
+  file has a command line, unless the user does. The command line
+  of the file is for another system, and an `rdinit=` in it would replace the init process.
 - **Signatures are not verified.** The spec already determines which kernel boots, and the user of
   the spec can change each part.
 - **On x86-64, the kernel in the file must be a `bzImage`.** An EFI program can start no ELF file.

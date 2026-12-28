@@ -118,6 +118,7 @@ kiln run --kernel linux.efi --disk root.img
 - **`--extra-arguments` are added after both.** If the file selects another console, add
   `--extra-arguments console=ttyS0`.
 - **`--arguments` replaces the defaults and the command line in the file.**
+- **A VM from a [container image](oci-images.md#kernel)** uses only the kernel of the file.
 
 If the file has several profiles, Kiln uses the first one. It does not verify signatures, and
 ignores microcode and device trees. To select a profile, start the image from a disk with [UEFI

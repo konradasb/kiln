@@ -158,6 +158,12 @@ impl<'file> UnifiedKernel<'file> {
         self.initramfs
     }
 
+    /// Returns whether there is a section with a kernel command line.
+    #[must_use]
+    pub fn has_arguments(&self) -> bool {
+        self.arguments.is_some()
+    }
+
     /// Reads the kernel command line, if there is one. It ends at the first zero byte. Like
     /// `systemd-stub`, this function replaces control characters such as line breaks with spaces.
     ///

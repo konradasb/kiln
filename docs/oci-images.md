@@ -216,6 +216,9 @@ whether it is installed. `--kernel` selects another kernel for one VM, and the e
 | `CONFIG_INPUT_EVDEV`, `CONFIG_ACPI_BUTTON` | only for `kiln stop`, which otherwise kills the VM after its time limit |
 | `CONFIG_CGROUPS`, `CONFIG_POSIX_MQUEUE`, `CONFIG_BINFMT_SCRIPT` | only for programs that use them |
 
+From a [unified kernel image](guest-distributions.md#unified-kernel-images), the VM uses only the
+kernel, and neither the initramfs nor the command line. `--extra-arguments` adds kernel arguments.
+
 If one of the first six is missing, the guest ends with an error that names the option
 ([KILN-E0911](errors.md#kiln-e0911)).
 

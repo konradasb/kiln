@@ -5,9 +5,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::lab_image_layer;
+use kiln_lab_files::{lab_directory, lab_image_layer, lab_kernel};
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, serve_image};
+use kiln_unified_kernel::files::efi_program;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::json;
@@ -124,6 +125,34 @@ fn the_text_of_an_image_reaches_no_shell_and_no_kernel() {
     let outcome = user.try_kiln(&["run", "--entrypoint=cat", IMAGE, "/proc/cmdline"]);
     assert!(!outcome.output.contains("null"), "{outcome:?}");
     assert!(!outcome.output.contains("/bin/sh"), "{outcome:?}");
+}
+
+/// The initramfs and the command line in the kernel file belong to another system.
+#[test]
+#[ignore = "needs a lab host"]
+fn an_image_uses_only_the_kernel_of_a_unified_kernel_image() {
+    let user = User::new();
+    import(&user, &json!({}));
+    let kernel = if cfg!(target_arch = "x86_64") {
+        lab_directory().join("guest/bzImage-x86_64")
+    } else {
+        lab_kernel()
+    };
+    let kernel = fs::read(kernel).unwrap();
+    let sections = [
+        (".cmdline", &b"root=/dev/nowhere rdinit=/nowhere"[..]),
+        (".initrd", b"not an initramfs"),
+        (".linux", &kernel),
+    ];
+    let file = user.directory.join("linux.efi");
+    fs::write(&file, efi_program(b"MZ", &sections)).unwrap();
+    let kernel = format!("--kernel={}", file.display());
+    let flags = [&kernel, "--extra-arguments=kiln.test=user"];
+    let outcome = run(&user, &flags, "cat /proc/cmdline");
+    assert_eq!(outcome.code, Some(0), "{outcome:?}");
+    assert!(!outcome.output.contains("nowhere"), "{outcome:?}");
+    let own = "loglevel=1 kiln.test=user";
+    assert!(outcome.output.contains(own), "{outcome:?}");
 }
 
 #[test]
