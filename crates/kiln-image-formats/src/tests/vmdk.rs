@@ -109,6 +109,23 @@ fn a_vmdk_image_can_have_several_files() {
 }
 
 #[test]
+fn a_grain_table_can_be_missing() {
+    let grain = pattern(1, GRAIN);
+    // Each table describes 512 grains.
+    let settings = VmdkSettings {
+        sector_count: 3 * 512 * 8,
+        ..whole("monolithicSparse")
+    };
+    let file = extent(&settings, &[(2 * 512, Some(&grain))]);
+    // The directory is the last sector of the file.
+    let directory = file.metadata().unwrap().len() - 512;
+    file.write_all_at(&[0; 8], directory).unwrap();
+    let mut expected = vec![0; 3 * 512 * GRAIN];
+    expected[2 * 512 * GRAIN..][..GRAIN].copy_from_slice(&grain);
+    assert!(content_of(ImageFormat::Vmdk, &file, &[]) == expected);
+}
+
+#[test]
 fn a_flat_extent_must_be_complete() {
     let flat = file_with(&[1; 1024]);
     for (line, is_valid) in [
@@ -222,6 +239,14 @@ fn invalid_vmdk_extents_are_refused() {
     let file = new();
     file.write_all_at(&(1_u64 << 54).to_le_bytes(), 12).unwrap();
     assert!(matches!(error(&file), FormatError::TooLarge));
+    // A flat file in place of a sparse one.
+    let image = descriptor("twoGbMaxExtentSparse", &["RW 2 SPARSE \"flat\""]);
+    let flat = file_with(&[1; 1024]);
+    let refused = read_map(ImageFormat::Vmdk, &image, &[("flat", &flat)]).unwrap_err();
+    let FormatError::InReferencedFile { source, .. } = &refused else {
+        panic!("{refused}");
+    };
+    assert_eq!(source.to_string(), "the file is not a vmdk image");
     // A stream without its footer.
     let file = extent(&whole("streamOptimized"), &[]);
     let size = file.metadata().unwrap().len();

@@ -118,8 +118,8 @@ impl MapBuilder {
         Ok(())
     }
 
-    /// Returns the map of a disk with `sector_count` sectors. The sectors that the image does not
-    /// contain are in `backing`, or contain zeros.
+    /// Returns the map of a disk with `sector_count` sectors, all of which must have been added. The
+    /// sectors that the image does not contain are in `backing`, or contain zeros.
     pub(crate) fn finish(
         mut self,
         sector_count: u64,
@@ -185,7 +185,7 @@ impl MapBuilder {
         self.push_zeros(end.saturating_sub(next))
     }
 
-    /// Removes the sectors beyond the end of the disk, or adds missing sectors until its end.
+    /// Removes the sectors beyond the end of the disk.
     fn truncate(&mut self, sector_count: u64) {
         let ImageMap {
             starts,
@@ -193,10 +193,6 @@ impl MapBuilder {
             blocks,
             sector_count: current,
         } = &mut self.map;
-        if *current < sector_count && places.last() != Some(&ExtentPlace::Missing) {
-            starts.push(*current);
-            places.push(ExtentPlace::Missing);
-        }
         let count = starts.partition_point(|start| *start < sector_count);
         starts.truncate(count);
         places.truncate(count);

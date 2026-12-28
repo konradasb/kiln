@@ -121,6 +121,13 @@ fn unsupported_vhd_images_are_named() {
         refused,
         FormatError::Unsupported(Unsupported::Version(0x0002_0000))
     ));
+    let file = image(1, &[]);
+    modify(&file, HEADER + 24, &0x0002_0000_u32.to_be_bytes());
+    let refused = error(&file);
+    assert!(matches!(
+        refused,
+        FormatError::Unsupported(Unsupported::Version(0x0002_0000))
+    ));
     let refused = error(&file_with(b"text"));
     assert_eq!(refused.to_string(), "the file is not a vhd image");
 }

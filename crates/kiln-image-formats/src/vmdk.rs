@@ -128,17 +128,19 @@ fn add_extent(
     map: &mut MapBuilder,
     tables_left: &mut u64,
 ) -> Result<(), FormatError> {
-    let Some(name) = extent.kind.file_name() else {
-        return map.push_zeros(extent.sector_count);
-    };
-    let file = files.take(name)?;
-    let added = match &extent.kind {
-        ExtentKind::Zero => Ok(()),
-        ExtentKind::Flat { first_sector, .. } => {
-            add_flat(extent.sector_count, &file, *first_sector, map)
+    let (name, added) = match &extent.kind {
+        ExtentKind::Zero => return map.push_zeros(extent.sector_count),
+        ExtentKind::Flat { name, first_sector } => {
+            let file = files.take(name)?;
+            let added = add_flat(extent.sector_count, &file, *first_sector, map);
+            (name, added)
         }
-        ExtentKind::Sparse { .. } => SparseExtent::read(file)
-            .and_then(|sparse| sparse.add_to(map, extent.sector_count, tables_left)),
+        ExtentKind::Sparse { name } => {
+            let sparse = SparseExtent::read(files.take(name)?);
+            let added =
+                sparse.and_then(|sparse| sparse.add_to(map, extent.sector_count, tables_left));
+            (name, added)
+        }
     };
     added.map_err(|error| FormatError::InReferencedFile {
         name: shown(OsStr::from_bytes(name)),

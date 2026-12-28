@@ -140,6 +140,17 @@ fn unsupported_vhdx_images_are_named() {
         };
         assert_eq!(*found, expected);
     }
+    let file = image(disk(1), &[]);
+    // The version in both headers.
+    for position in [64 << 10, 128 << 10] {
+        file.write_all_at(&[2], position + 66).unwrap();
+    }
+    correct_vhdx_checksums(&file).unwrap();
+    let refused = error(&file);
+    assert!(matches!(
+        refused,
+        FormatError::Unsupported(Unsupported::Version(2))
+    ));
     // An unknown region, and an unknown metadata item, that a reader must know.
     let file = image(disk(1), &[]);
     modify_regions(&file, 8, &[3]);
@@ -202,6 +213,35 @@ fn invalid_vhdx_properties_are_refused() {
     file.write_all_at(&(63_u64 << 40).to_le_bytes(), (2 << 20) + (64 << 10) + 8)
         .unwrap();
     assert!(matches!(error(&file), FormatError::TooLarge));
+}
+
+#[test]
+fn invalid_vhdx_metadata_is_refused() {
+    let metadata = 2 << 20;
+    for (offset, bytes) in [
+        // The signature, too many items, and too few.
+        (0, &b"M"[..]),
+        (10, &2048_u16.to_le_bytes()),
+        (10, &0_u16.to_le_bytes()),
+        // The position and the size of the first item.
+        (32 + 16, &(1_u32 << 20).to_le_bytes()),
+        (32 + 16, &u32::MAX.to_le_bytes()),
+        (32 + 20, &7_u32.to_le_bytes()),
+    ] {
+        let file = image(disk(1), &[]);
+        file.write_all_at(bytes, metadata + offset).unwrap();
+        check_invalid(&file);
+    }
+}
+
+#[test]
+fn a_vhdx_region_cannot_occur_twice() {
+    let file = image(disk(1), &[]);
+    let mut entry = [0; 32];
+    file.read_exact_at(&mut entry, (192 << 10) + 16).unwrap();
+    modify_regions(&file, 8, &[3]);
+    modify_regions(&file, 16 + 2 * 32, &entry);
+    check_invalid(&file);
 }
 
 #[test]

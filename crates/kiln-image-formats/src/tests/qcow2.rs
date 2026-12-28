@@ -4,7 +4,7 @@ use kiln_units::ByteSize;
 
 use super::*;
 use crate::writer::{Cluster, Qcow2Settings, Qcow2Writer};
-use crate::{BlockError, ImageOutline, Place, Unsupported};
+use crate::{Block, BlockCache, BlockError, ImageOutline, Place, Run, Unsupported};
 
 /// The size of a cluster in most tests.
 const CLUSTER: usize = 1 << 16;
@@ -236,6 +236,35 @@ fn subclusters_have_their_own_locations() {
 }
 
 #[test]
+fn a_cluster_with_zero_subclusters_only_has_no_data() {
+    let below = file_with(&pattern(3, CLUSTER));
+    let settings = Qcow2Settings {
+        has_subclusters: true,
+        ..on_backing(1, "below", "raw")
+    };
+    let cluster = Cluster::Divided {
+        content: &[],
+        allocated: 0,
+        zeros: 0b0001,
+    };
+    let image = image(settings, &[(0, cluster)]);
+    let mut expected = pattern(3, CLUSTER);
+    expected[..2048].fill(0);
+    assert!(content_of(ImageFormat::Qcow2, &image, &[("below", &below)]) == expected);
+}
+
+#[test]
+fn a_disk_can_be_empty() {
+    let map = read_map(ImageFormat::Qcow2, &image(disk(0), &[]), &[]).unwrap();
+    assert_eq!(map.sector_count(), 0);
+    let zeros = Run {
+        place: Place::Zeros,
+        end: 8,
+    };
+    assert_eq!(map.run(0..8), zeros);
+}
+
+#[test]
 fn a_file_can_end_within_its_last_cluster() {
     let data = pattern(1, CLUSTER);
     // The tables are before the clusters, as in images of QEMU.
@@ -283,6 +312,9 @@ fn another_format_is_an_error() {
     assert_eq!(ImageFormat::suggested_by(&raw), None);
     let qcow2 = image(disk(1), &[]);
     assert_eq!(ImageFormat::suggested_by(&qcow2), Some(ImageFormat::Qcow2));
+    let error = read_map(ImageFormat::Vhd, &qcow2, &[]).unwrap_err();
+    let expected = "the file is not a vhd image, but seems to be a qcow2 image";
+    assert_eq!(error.to_string(), expected);
 }
 
 #[test]
@@ -309,6 +341,16 @@ fn invalid_headers_are_refused() {
     // The name of the backing file.
     invalid(8, &[0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0xff]);
     invalid(8, &[0xff; 12]);
+    // The feature of a data file without its name.
+    invalid(72, &4_u64.to_be_bytes());
+    // Subclusters that are smaller than a sector.
+    let settings = Qcow2Settings {
+        cluster_bits: 13,
+        has_subclusters: true,
+        ..disk(1)
+    };
+    let error = read_map(ImageFormat::Qcow2, &image(settings, &[]), &[]).unwrap_err();
+    assert!(matches!(error, FormatError::InvalidField { .. }), "{error}");
 }
 
 #[test]
@@ -357,6 +399,84 @@ fn a_level_1_table_cannot_repeat_tables_without_a_limit() {
     file.write_all_at(&entries, 2 << 16).unwrap();
     let error = read_map(ImageFormat::Qcow2, &file, &[]).unwrap_err();
     assert!(matches!(error, FormatError::TooLarge), "{error}");
+    // A level 1 table with more than 4 million entries.
+    let error = error_with(disk(1), 24, &(1_u64 << 60).to_be_bytes());
+    assert!(matches!(error, FormatError::TooLarge), "{error}");
+}
+
+/// Writes an image with `table_count` references to one level 2 table, in which clusters with zeros
+/// and missing clusters alternate. Each reference adds 8192 extents.
+fn fragmented(table_count: u64, backing: Option<(String, String)>) -> File {
+    let settings = Qcow2Settings {
+        backing,
+        ..disk(table_count << 13)
+    };
+    let file = image(settings, &[(0, Cluster::Zeros)]);
+    let (level_2, level_1) = (1 << 16, 2 << 16);
+    let entries = [1_u64.to_be_bytes(), [0; 8]].concat().repeat(1 << 12);
+    file.write_all_at(&entries, level_2).unwrap();
+    let count = usize::try_from(table_count).unwrap();
+    let references = level_2.to_be_bytes().repeat(count);
+    file.write_all_at(&references, level_1).unwrap();
+    file
+}
+
+#[test]
+fn the_number_of_extents_is_limited() {
+    let error = read_map(ImageFormat::Qcow2, &fragmented(513, None), &[]).unwrap_err();
+    assert!(matches!(error, FormatError::TooLarge), "{error}");
+    // Each image of a chain is within the limit, but not the sum.
+    let below = fragmented(257, None);
+    read_map(ImageFormat::Qcow2, &below, &[]).unwrap();
+    let backing = Some(("below".to_owned(), "qcow2".to_owned()));
+    let top = fragmented(257, backing);
+    let error = read_map(ImageFormat::Qcow2, &top, &[("below", &below)]).unwrap_err();
+    assert!(matches!(error, FormatError::TooLarge), "{error}");
+}
+
+#[test]
+fn the_number_of_files_is_limited() {
+    let file = new_file();
+    let names: Vec<_> = (0..64).map(|number| number.to_string()).collect();
+    let files: Vec<_> = names.iter().map(|name| (name.as_str(), &file)).collect();
+    let image = image(disk(1), &[]);
+    let error = read_map(ImageFormat::Qcow2, &image, &files).unwrap_err();
+    assert!(matches!(error, FormatError::TooManyFiles), "{error}");
+    let error = read_map(ImageFormat::Qcow2, &image, &files[1..]).unwrap_err();
+    assert!(
+        matches!(error, FormatError::NotReferenced { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_cache_drops_the_oldest_blocks() {
+    let contents: Vec<_> = (0..40).map(|seed| pattern(seed, CLUSTER)).collect();
+    let clusters: Vec<_> = (0..)
+        .zip(contents.iter().map(|content| Cluster::Compressed(content)))
+        .collect();
+    let file = image(disk(40), &clusters);
+    let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
+    let mut cache = BlockCache::default();
+    let read = |block: &Block, stored: &mut [u8]| {
+        let count = file.read_at(stored, block.position())?;
+        // The last block can end behind the end of the file.
+        stored[count..].fill(0);
+        Ok(())
+    };
+    for (index, expected) in contents.iter().enumerate() {
+        assert!(cache.content(&map, index, read).unwrap() == expected);
+        // The first block stays in use.
+        assert!(cache.content(&map, 0, read).unwrap() == contents[0]);
+    }
+    // The limit is 32 blocks of this size.
+    let kept: Vec<_> = (0..40).filter(|index| cache.contains(*index)).collect();
+    assert_eq!(kept, [0].into_iter().chain(9..40).collect::<Vec<_>>());
+
+    let failed = cache.content(&map, 1, |_, _| Err(std::io::ErrorKind::Other.into()));
+    assert!(matches!(failed, Err(BlockError::Read { sector: 128, .. })));
+    assert!(!cache.contains(1));
+    assert!(cache.content(&map, 1, read).unwrap() == contents[1]);
 }
 
 #[test]
