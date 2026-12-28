@@ -13,12 +13,12 @@ const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
 /// The size of the images. It is valid for a writable image too.
 const SIZE: usize = 2 << 20;
 
-/// A guest script that prints the number of its pmem devices, and the first line of each, whenever
-/// they change.
+/// A guest script that prints the first line of each of its pmem devices, whenever they change. The
+/// kernel command line contains the script between double quotes.
 const REPORT_DEVICES: &str = "busybox mount -t devtmpfs none /dev; echo READY; before=none; \
      while :; do now=; for device in /dev/pmem*; do \
-     [ -b $device ] && now=\"$now $(busybox head -n 1 $device)\"; done; \
-     [ \"$now\" = \"$before\" ] || echo \"DEVICES$now\"; before=$now; busybox usleep 20000; done";
+     [ -b $device ] && now=$now+$(busybox head -n 1 $device); done; \
+     [ x$now = x$before ] || echo DEVICES$now; before=$now; busybox usleep 20000; done";
 
 /// A guest script that writes to the first pmem device as soon as it is there.
 const WRITE: &str = "busybox mount -t devtmpfs none /dev; echo READY; \
@@ -48,7 +48,9 @@ fn wait_for_line(user: &User, name: &str, line: &str) {
 fn reports(user: &User, name: &str) -> Vec<String> {
     let log = user.kiln(&["logs", name]);
     let reports = log.lines().filter_map(|line| line.strip_prefix("DEVICES"));
-    reports.map(|images| images.trim().to_owned()).collect()
+    reports
+        .map(|images| images.replace('+', " ").trim().to_owned())
+        .collect()
 }
 
 /// Waits until the last report of the guest has these images.

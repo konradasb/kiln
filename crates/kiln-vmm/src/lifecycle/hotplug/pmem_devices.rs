@@ -33,8 +33,8 @@ impl Vm {
     }
 
     /// Requests the guest to release a pmem device, like [`Self::request_disk_removal`]. The image
-    /// is unlocked after the guest has released the device, and after all transfers of other
-    /// devices to or from the image have ended.
+    /// is unlocked after the guest has released the device, and after other devices have used all
+    /// their buffers in the image. A forked child keeps an inherited image locked until its end.
     ///
     /// # Errors
     ///

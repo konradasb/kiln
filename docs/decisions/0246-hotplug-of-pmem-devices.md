@@ -73,9 +73,11 @@ its end.
 
 **Limits.**
 
-- *A forked child can keep a removed image mapped until its end.* A thread of the parent that does
-  not exist in the child can have been an owner at the time of the fork. The guest of the child
-  cannot access the image any more, and the image is read-only.
+- *A forked child keeps an inherited image mapped and locked until its end, even after a removal.*
+  The child cannot release the KVM memory slots of its parent, which are an owner. The guest of the
+  child cannot access the image any more, and the image is read-only.
+- *A network card can keep a removed image mapped* while the guest has given it receive buffers in
+  the image. Each frame that arrives releases a buffer.
 - *PCI devices of the host cannot access an image.* This applies to all pmem devices.
 - *A pmem device cannot be added over a network,* because the client passes an open file.
 

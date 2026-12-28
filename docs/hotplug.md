@@ -68,8 +68,8 @@ kiln device add web --disk path=/dev/vg0/data,queues=2
   `--disk path=/run/disks.sock,read_only=true,server.image=debian-13`. The command connects to the
   server, and waits for its answer for up to `timeout_ms`. The process of the VM needs access to the
   socket too, for a new connection after a restart of the server.
-- **With [`direct_io`](disks.md#direct-io)**, the size of an image that the guest writes to must be a
-  multiple of 4096 bytes. A client of the API must open all files of the disk with `O_DIRECT`.
+- **With [`direct_io`](disks.md#direct-io)**, the size of an image that the guest writes to must be
+  a multiple of 4096 bytes. A client of the API must open all files of the disk with `O_DIRECT`.
 - **`layers` are not supported,** so a disk of a forked child cannot be added to another VM.
 - **`referenced_files` are not supported.** An [image in another format](disks.md#image-formats)
   must be a single file. `kiln disk convert` converts any other image to a raw one.
@@ -136,7 +136,11 @@ $ kiln exec web -- mount -o ro,dax /dev/pmem1 /models
   `read_only`. The process of the VM needs access to its path only for a restart or a restore.
 - **A forkable VM accepts only images with `read_only`,** as in its spec.
 - **Unmount the file system in the guest before you remove the device.** The image is unlocked after
-  the removal, as soon as no disk or network card still transfers data to or from it.
+  the removal, as soon as no other user of it is left:
+  - a transfer of a disk
+  - a buffer in the image that the guest has given to a network card, until a frame has filled it
+  - in a forked child that inherited the device, the VM process itself. The image stays locked for
+    writers until the child ends
 
 ### Unsupported devices
 

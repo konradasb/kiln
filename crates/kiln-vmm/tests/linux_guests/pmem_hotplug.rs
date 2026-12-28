@@ -22,7 +22,7 @@ use crate::hotplug::{hotplug_spec, start};
 use crate::migration::{migrate, moved};
 use crate::overlays;
 use crate::own_process::{fork, has_run_alone};
-use crate::pmem::{DONE, device, ext4, image};
+use crate::pmem::{DONE, device, ext4, image, write_with_syncs};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore_with, save_paused};
 use crate::vsock::ask;
@@ -47,6 +47,15 @@ impl ConfinedVm {
     ) -> Result<(), HotplugError> {
         let (spec, file) = extra(id, image, read_only);
         self.call(move |vm| vm.add_pmem(spec, file))
+    }
+
+    /// Adds a pmem device whose image another device has just released.
+    #[track_caller]
+    pub(crate) fn add_pmem_again(&self, id: &str, image: &Path) {
+        until_unlocked(|| {
+            self.add_pmem(id, image, false)
+                .map_err(|error| error.code())
+        });
     }
 
     /// Requests the removal of a pmem device, and waits until only the others are in the spec.
@@ -106,6 +115,21 @@ pub(crate) fn unmount(directory: &str) -> String {
     format!("busybox umount /tmp/{directory}")
 }
 
+/// Repeats an attempt to use an image that another device has just released. A child of another test
+/// in this process can still have the file open until it has closed all files of its parent.
+#[track_caller]
+fn until_unlocked<T>(mut attempt: impl FnMut() -> Result<T, ErrorCode>) -> T {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        match attempt() {
+            Ok(result) => return result,
+            Err(code) => assert_eq!(code, ErrorCode::DiskInUse),
+        }
+        assert!(Instant::now() < deadline, "the image stays locked");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Returns whether this process has mapped an image.
 fn is_mapped(image: &Path) -> bool {
     let inode = fs::metadata(image).unwrap().ino().to_string();
@@ -124,7 +148,7 @@ fn a_guest_uses_a_pmem_device_while_it_has_it() {
     wait_for(&socket, LIST_IMAGES, NO_IMAGES);
     for (round, earlier) in ["", "0\n", "0\n1\n"].into_iter().enumerate() {
         // This also shows that the VM has unlocked the image since the last round.
-        vm.add_pmem("extra", image.path(), false).unwrap();
+        vm.add_pmem_again("extra", image.path());
         wait_for(&socket, &mount_new("m"), "mounted");
         // The root disk writes directly to the image, because fio maps the file as its buffer.
         let copy = "busybox dd if=/dev/zero of=/tmp/m/buffer bs=1M count=2 2>/dev/null; \
@@ -164,7 +188,7 @@ fn a_pmem_device_can_leave_during_transfers_of_a_disk() {
     let (spec, socket) = hotplug_spec(&files);
     let vm = start(spec);
     for _ in 0..3 {
-        vm.add_pmem("extra", image.path(), false).unwrap();
+        vm.add_pmem_again("extra", image.path());
         wait_for(&socket, &mount_new("m"), "mounted");
         let transfer = "busybox dd if=/dev/zero of=/tmp/m/buffer bs=1M count=16 2>/dev/null; \
                         fio --name=x --filename=/dev/vda --readonly --rw=randread --bs=64k \
@@ -178,14 +202,16 @@ fn a_pmem_device_can_leave_during_transfers_of_a_disk() {
         wait_for(&socket, LIST_IMAGES, NO_IMAGES);
         assert_eq!(vm.call(|vm| vm.state()), VmState::Running);
     }
-    assert!(ask(&socket, "busybox head -c 1M /dev/vda | busybox wc -c").starts_with("1048576"));
+    let read = ask(&socket, "busybox head -c 1048576 /dev/vda | busybox wc -c");
+    assert!(read.starts_with("1048576"), "{read}");
 }
 
 #[test]
 #[ignore = "needs a lab host"]
 fn a_reboot_completes_the_removal_of_a_pmem_device() {
     let files = Directory::new("pmem-reboot");
-    let (leaving, staying) = (ext4("pmem-leaving"), ext4("pmem-staying"));
+    let leaving = image("pmem-leaving", 4 << 20);
+    let staying = image("pmem-staying", 6 << 20);
     let (mut spec, socket) = hotplug_spec(&files);
     spec.lifecycle.on_reboot = OnReboot::Restart;
     let vm = start(spec);
@@ -201,8 +227,8 @@ fn a_reboot_completes_the_removal_of_a_pmem_device() {
     assert_eq!(vm.call(|vm| ids(vm)), ["staying"]);
     assert!(!is_mapped(leaving.path()));
     wait_for(&socket, LIST_IMAGES, "pmem0\n\nexit");
-    let writable = ask(&socket, "busybox cat /sys/block/pmem0/ro");
-    assert_eq!(writable, format!("1\n{DONE}"));
+    let sectors = ask(&socket, "busybox cat /sys/block/pmem0/size");
+    assert_eq!(sectors, format!("{}\n{DONE}", (6 << 20) / 512));
 }
 
 /// Without their addresses, the restored VM would map the remaining images at other places.
@@ -227,14 +253,17 @@ fn a_moved_guest_finds_its_images_at_the_same_addresses() {
     drop(vm);
 
     let restored = files.0.join("restored");
-    let mut vm = restore_with(&saved, moved(&restored)).unwrap();
+    let restore = || restore_with(&saved, moved(&restored)).map_err(|error| error.code());
+    let mut vm = until_unlocked(restore);
     vm.act(Action::Resume).unwrap();
     let change = "busybox cat /tmp/two/name; echo changed >/tmp/two/name; busybox sync";
     assert_eq!(ask(&restored, change), format!("saved\n{DONE}"));
 
     // The new device gets the free address before the other one.
-    let (spec, file) = extra("third", first.path(), false);
-    vm.add_pmem(spec, file).unwrap();
+    until_unlocked(|| {
+        let (spec, file) = extra("third", first.path(), false);
+        vm.add_pmem(spec, file).map_err(|error| error.code())
+    });
     wait_for(&restored, &mount_new("three"), "mounted");
     assert_eq!(ask(&restored, "echo third >/tmp/three/name"), DONE);
     let migrated = files.0.join("migrated");
@@ -366,7 +395,7 @@ fn a_failed_connection_releases_the_image() {
     assert!(disks.next().is_some(), "there are more slots than disks");
     let refused = vm.add_pmem("pmem7", ninth.path(), false).unwrap_err();
     assert!(!is_mapped(ninth.path()), "{refused}");
-    assert_eq!(ask(&socket, "echo running"), format!("running\n{DONE}"));
+    wait_for(&socket, "echo running", "running\n");
 }
 
 /// The options in the request apply to the device from the start.
@@ -383,7 +412,6 @@ fn an_added_device_has_a_rate_limit() {
     vm.call(move |vm| vm.add_pmem(spec, file)).unwrap();
     wait_for(&socket, LIST_IMAGES, "pmem0\n");
     let started = Instant::now();
-    let write = "busybox dd if=/dev/zero of=/dev/pmem0 bs=4k count=5 oflag=direct,sync 2>/dev/null";
-    assert_eq!(ask(&socket, write), DONE);
+    assert_eq!(ask(&socket, &write_with_syncs(5)), DONE);
     assert!(started.elapsed() >= Duration::from_millis(750));
 }

@@ -2376,8 +2376,9 @@ const (
     // EventPmemAdded: a pmem device was added. [Event.Pmem] contains its ID.
     EventPmemAdded EventType = "pmem-added"
 
-    // EventPmemRemoved: the guest has released a pmem device, and another VM can use
-    // its image. [Event.Pmem] contains the ID of the device.
+    // EventPmemRemoved: the guest has released a pmem device. Its image is unlocked
+    // as soon as no other device of the VM uses it. [Event.Pmem] contains the ID of
+    // the device.
     EventPmemRemoved EventType = "pmem-removed"
 
     // EventHostDeviceAdded: a PCI device of the host was added. [Event.HostDevice]

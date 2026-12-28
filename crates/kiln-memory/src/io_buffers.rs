@@ -217,8 +217,8 @@ impl IoBuffers {
         let vector_count = vector_count.unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `vector_count` vectors. Each except the last is a validated
-        // range of guest memory, which `self` keeps mapped. No reference to it exists, so the kernel
-        // may write to it. The last vector is `overflow`, which is borrowed exclusively.
+        // range of guest memory, which `self` keeps mapped. No reference to it exists, so the
+        // kernel may write to it. The last vector is `overflow`, which is borrowed exclusively.
         let result = unsafe { libc::readv(file, vectors.as_ptr(), vector_count) };
         let size = transferred(result);
         self.vectors.swap(end, last);

@@ -232,7 +232,7 @@ fn accesses_to_a_removed_file_are_forwarded() {
     let (vm, mut vcpu) = vm(&memory);
     let attached = memory.attached_files().remove(0);
     vm.remove_attached_file(&attached).unwrap();
-    // The read finds no device.
-    assert_eq!(run(&mut *vcpu), [(FILE + WRITTEN, vec![1])]);
+    // The read finds no device and returns 0xff, which the guest increments.
+    assert_eq!(run(&mut *vcpu), [(FILE + WRITTEN, vec![0])]);
     assert_eq!(written(&file), 0);
 }

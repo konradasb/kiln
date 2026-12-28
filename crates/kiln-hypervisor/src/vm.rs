@@ -31,8 +31,8 @@ pub trait Vm:
     /// Adds files that are attached to guest memory. The VM keeps them mapped until
     /// [`Self::remove_attached_file`] or its end. [`Self::take_written_pages`] does not report
     /// writes to them. A write to a read-only file is forwarded to a device. On aarch64, this is
-    /// limited to instructions that store one general-purpose register. All others cause an external
-    /// abort in the guest.
+    /// limited to instructions that store one general-purpose register. All others cause an
+    /// external abort in the guest.
     ///
     /// The files of a new VM should be added before the first vCPU is created, because later
     /// additions wait for a grace period of the kernel.

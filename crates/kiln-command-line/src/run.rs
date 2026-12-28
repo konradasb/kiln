@@ -119,8 +119,8 @@ pub(crate) fn create_background_vm(
     }
 }
 
-/// Checks that a VM without a container image has a kernel or firmware. The user may have forgotten the image,
-/// or `--net` may have received it as its value.
+/// Checks that a VM without a container image has a kernel or firmware. The user may have forgotten
+/// the image, or `--net` may have received it as its value.
 fn check_that_it_can_boot(spec: &VmSpec) -> Result<(), Failure> {
     if spec.boot.kernel.is_some() || spec.boot.firmware.is_some() {
         return Ok(());

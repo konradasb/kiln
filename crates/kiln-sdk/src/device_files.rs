@@ -15,7 +15,7 @@
 //! [`Client::add_disk_with_files`]: crate::Client::add_disk_with_files
 //! [`Client::add_network_with_files`]: crate::Client::add_network_with_files
 //! [`Client::add_share_with_files`]: crate::Client::add_share_with_files
-//! [`Client::add_pmem_with_files`]: crate::Client::add_pmem_with_file
+//! [`Client::add_pmem_with_files`]: crate::Client::add_pmem_with_files
 //! [`Client::add_host_device_with_files`]: crate::Client::add_host_device_with_files
 
 use std::fs::{self, File, OpenOptions};

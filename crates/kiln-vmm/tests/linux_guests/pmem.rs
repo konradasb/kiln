@@ -283,6 +283,14 @@ fn a_child_reads_the_image_of_its_parent() {
     end(children, end_writer);
 }
 
+/// Returns a command that writes to the first device, and syncs it after each of `count` writes.
+pub(crate) fn write_with_syncs(count: u32) -> String {
+    format!(
+        "i=0; while [ $i -lt {count} ]; do i=$((i + 1)); \
+         busybox dd if=/dev/zero of=/dev/pmem0 bs=4k count=1 conv=fsync 2>/dev/null; done"
+    )
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn the_limit_of_syncs_changes_while_the_guest_writes() {
@@ -299,11 +307,11 @@ fn the_limit_of_syncs_changes_while_the_guest_writes() {
     let mut vm = start(serving(&socket, limited));
     assert_eq!(ask(&socket, "echo"), format!("\n{DONE}"));
     // With this limit, the syncs would take 30 s.
-    let write = "busybox dd if=/dev/zero of=/dev/pmem0 bs=4k count=30 oflag=direct,sync 2>&1";
+    let write = write_with_syncs(30);
     let started = Instant::now();
     let writer = thread::spawn({
         let socket = socket.clone();
-        move || ask(&socket, write)
+        move || ask(&socket, &write)
     });
     thread::sleep(Duration::from_millis(2500));
     let before = vm.activity().pmem[0].1;

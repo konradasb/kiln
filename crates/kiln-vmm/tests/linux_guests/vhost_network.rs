@@ -292,11 +292,11 @@ fn the_kernel_serves_a_card_while_pmem_devices_come_and_go() {
     wait_for(&socket, "ls -d /sys/class/net/eth0", "/sys/class/net/eth0");
     ask(&socket, SET_ADDRESS);
     for _ in 0..2 {
-        vm.add_pmem("extra", image.path(), false).unwrap();
+        vm.add_pmem_again("image", image.path());
         wait_for(&socket, &mount_new("m"), "mounted");
         assert!(is_served_by_kernel(&listener, &socket));
         assert_eq!(ask(&socket, &unmount("m")), "\nexit 0\n");
-        vm.remove_pmem("extra", &[]);
+        vm.remove_pmem("image", &[]);
         wait_for(&socket, LIST_IMAGES, NO_IMAGES);
         assert!(is_served_by_kernel(&listener, &socket));
     }
@@ -306,9 +306,9 @@ fn the_kernel_serves_a_card_while_pmem_devices_come_and_go() {
     let snapshot = saved.files();
     vm.call(|vm| vm.save(snapshot).unwrap());
     vm.wait_for_snapshot();
-    vm.add_pmem("extra", image.path(), false).unwrap();
+    vm.add_pmem("image", image.path(), false).unwrap();
     wait_for(&socket, &mount_new("m"), "mounted");
     exchange(&listener, &socket);
     assert_eq!(ask(&socket, &unmount("m")), "\nexit 0\n");
-    vm.remove_pmem("extra", &[]);
+    vm.remove_pmem("image", &[]);
 }
