@@ -3,11 +3,16 @@
 //! Without this list, a missing program appears as a command that does not start, one program at a
 //! time, and often after minutes of work.
 
+mod homebrew;
+
 use std::collections::BTreeSet;
 use std::env;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use thiserror::Error;
+
+use crate::process;
 
 /// The error of the check for tools.
 #[derive(Debug, Error)]
@@ -30,12 +35,14 @@ struct Tool {
     /// The environment variable with another program for the same purpose. `.cargo/config.toml`
     /// contains the defaults.
     variable: Option<&'static str>,
-    /// The command that prints the version.
+    /// The command that prints the version. It runs in the workspace root.
     version_command: &'static [&'static str],
     /// The oldest suitable version.
     minimum: Option<Version>,
     /// What the tool is necessary for.
     purpose: Purpose,
+    /// The formula of Homebrew, if Homebrew may install the program outside of `PATH`.
+    formula: Option<&'static str>,
     /// The installation on a Mac.
     on_macos: &'static str,
     /// The installation on Debian and Ubuntu, or the page with the instructions.
@@ -54,6 +61,8 @@ enum Finding {
     Old(String),
     /// The tool does not start.
     Missing,
+    /// Homebrew has installed the tool in this directory, which is not in `PATH`.
+    OutsidePath(PathBuf),
 }
 
 /// Docker is necessary for all checks only where the Go tests for Linux need a container.
@@ -78,6 +87,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["clang", "--version"],
         minimum: None,
         purpose: Purpose::Check,
+        formula: None,
         on_macos: "xcode-select --install",
         on_linux: "apt install clang",
     },
@@ -87,6 +97,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["llvm-ar", "--version"],
         minimum: None,
         purpose: Purpose::Check,
+        formula: Some("llvm"),
         on_macos: "brew install llvm, and add $(brew --prefix llvm)/bin to PATH",
         on_linux: "apt install llvm",
     },
@@ -96,16 +107,19 @@ const TOOLS: &[Tool] = &[
         version_command: &["cargo-deny", "--version"],
         minimum: None,
         purpose: Purpose::Check,
+        formula: None,
         on_macos: "brew install cargo-deny",
         on_linux: "cargo install --locked cargo-deny",
     },
     Tool {
         name: "Go",
         variable: None,
-        version_command: &["go", "version"],
-        // Since this version, Go downloads the toolchain that `go.mod` requires.
-        minimum: Some((1, 21)),
+        // In a module, this is the version that compiles it. Since 1.21, Go downloads the toolchain
+        // that `go.mod` requires, unless `GOTOOLCHAIN` forbids it.
+        version_command: &["go", "-C", "sdk/go", "version"],
+        minimum: Some((1, 25)),
         purpose: Purpose::Check,
+        formula: None,
         on_macos: "brew install go",
         on_linux: "https://go.dev/doc/install",
     },
@@ -115,6 +129,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["uv", "--version"],
         minimum: None,
         purpose: Purpose::Check,
+        formula: None,
         on_macos: "brew install uv",
         on_linux: "https://docs.astral.sh/uv/getting-started/installation/",
     },
@@ -124,6 +139,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["node", "--version"],
         minimum: Some((22, 13)),
         purpose: Purpose::Check,
+        formula: Some("node"),
         on_macos: "brew install node@22",
         on_linux: "https://nodejs.org/en/download",
     },
@@ -133,6 +149,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["docker", "--version"],
         minimum: None,
         purpose: DOCKER_PURPOSE,
+        formula: None,
         on_macos: "https://docs.docker.com/desktop/",
         on_linux: "https://docs.docker.com/engine/install/",
     },
@@ -142,6 +159,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["cargo-zigbuild", "--version"],
         minimum: None,
         purpose: ZIG_PURPOSE,
+        formula: None,
         on_macos: "brew install cargo-zigbuild",
         on_linux: "cargo install --locked cargo-zigbuild",
     },
@@ -151,6 +169,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["zig", "version"],
         minimum: None,
         purpose: ZIG_PURPOSE,
+        formula: None,
         on_macos: "brew install zig",
         on_linux: "https://ziglang.org/download/",
     },
@@ -160,6 +179,7 @@ const TOOLS: &[Tool] = &[
         version_command: &["rsync", "--version"],
         minimum: None,
         purpose: Purpose::Other("lab hosts"),
+        formula: None,
         on_macos: "brew install rsync",
         on_linux: "apt install rsync",
     },
@@ -202,12 +222,18 @@ impl Tool {
         };
         let program = self.variable.and_then(env::var_os);
         let mut command = Command::new(program.unwrap_or_else(|| default.into()));
-        command.args(arguments).stdin(Stdio::null());
+        command
+            .args(arguments)
+            .current_dir(process::workspace_root())
+            .stdin(Stdio::null());
         match command.output() {
             Ok(output) if output.status.success() => {
                 self.judge(&String::from_utf8_lossy(&output.stdout))
             }
-            _ => Finding::Missing,
+            _ => self
+                .formula
+                .and_then(|formula| homebrew::find(formula, default))
+                .map_or(Finding::Missing, Finding::OutsidePath),
         }
     }
 
@@ -244,6 +270,10 @@ impl Tool {
                 )
             }
             Finding::Missing => format!("missing  {name:<15} {install}{purpose}"),
+            Finding::OutsidePath(directory) => format!(
+                "missing  {name:<15} installed, but not in PATH: add {}{purpose}",
+                directory.display()
+            ),
         }
     }
 }
@@ -267,6 +297,8 @@ fn version_in(output: &str) -> Option<(String, Version)> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -295,6 +327,24 @@ mod tests {
     }
 
     #[test]
+    fn go_has_the_version_of_the_go_sdk() {
+        let go = TOOLS.iter().find(|tool| tool.name == "Go").unwrap();
+        let module = fs::read_to_string(process::workspace_root().join("sdk/go/go.mod")).unwrap();
+        let line = module.lines().find(|line| line.starts_with("go ")).unwrap();
+        assert_eq!(version_in(line).map(|(_, version)| version), go.minimum);
+        let line = go.line(&go.judge("go version go1.24.1 darwin/arm64"));
+        assert!(line.contains("1.25 is required"), "{line}");
+    }
+
+    #[test]
+    fn a_program_outside_path_is_reported_with_its_directory() {
+        let archiver = TOOLS.iter().find(|tool| tool.name == "llvm-ar").unwrap();
+        let line = archiver.line(&Finding::OutsidePath("/opt/llvm@22/bin".into()));
+        let expected = "installed, but not in PATH: add /opt/llvm@22/bin";
+        assert!(line.ends_with(expected), "{line}");
+    }
+
+    #[test]
     fn a_missing_program_is_reported_with_its_installation() {
         let tool = Tool {
             name: "missing",
@@ -302,6 +352,7 @@ mod tests {
             version_command: &["kiln-program-that-does-not-exist"],
             minimum: None,
             purpose: Purpose::Other("a test"),
+            formula: None,
             on_macos: "install it",
             on_linux: "install it",
         };
