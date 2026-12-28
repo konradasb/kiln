@@ -49,7 +49,7 @@ mod x86_64;
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kiln_memory::GuestMemory;
 use kiln_spec::VmSpec;
@@ -341,11 +341,17 @@ impl RunningMachine {
     /// # Errors
     ///
     /// Fails if a vCPU does not stop. The machine is dropped in this case.
-    pub fn pause(mut self) -> Result<PausedMachine, MachineError> {
+    pub fn pause(self) -> Result<PausedMachine, MachineError> {
+        self.pause_within(Duration::MAX)
+    }
+
+    /// Like [`Self::pause`], but waits at most for this time.
+    pub(crate) fn pause_within(mut self, limit: Duration) -> Result<PausedMachine, MachineError> {
+        let limit = limit.min(self.parts.pause_timeout());
         // A slow vCPU may be waiting for memory that has been lost.
         let vcpus = self
             .vcpus
-            .pause_with_delay_callback(|| self.parts.report_halt())?;
+            .pause_with_delay_callback(limit, || self.parts.report_halt())?;
         self.parts.report_halt();
         self.parts.paused_at = Some(Instant::now());
         Ok(PausedMachine {

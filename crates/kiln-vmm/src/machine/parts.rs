@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use kiln_block::{ChangesSince, DiskWriter};
 use kiln_host_network::HostRules;
 use kiln_hypervisor::Kvm;
+use kiln_memory::MemoryState;
 use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
 
@@ -26,6 +27,7 @@ use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
 use crate::PausedVcpus;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::{EventSender, MachineEvents};
+use crate::vcpus::PAUSE_TIMEOUT;
 
 /// The parts of a machine except the vCPUs. They do not depend on the state of the vCPUs.
 pub(crate) struct Parts {
@@ -125,6 +127,18 @@ impl Parts {
     pub(super) fn pause_length(&self) -> Duration {
         let since = self.paused_at.as_ref();
         since.map_or(Duration::ZERO, Instant::elapsed)
+    }
+
+    /// Returns the time limit for the pause of the vCPUs.
+    ///
+    /// A signal does not always interrupt a vCPU that waits for missing memory: KVM on aarch64 has
+    /// no support for it, and on `x86_64` KVM itself can be the one that accesses the memory. Such
+    /// a vCPU pauses when the memory arrives, or when the pager gives up. Both happen within the
+    /// time limit of the memory server.
+    pub(super) fn pause_timeout(&self) -> Duration {
+        let is_restoring = matches!(self.board.memory().state(), MemoryState::Restoring { .. });
+        let pager = self.pager.as_ref().filter(|_| is_restoring);
+        PAUSE_TIMEOUT.saturating_add(pager.map_or(Duration::ZERO, Pager::timeout))
     }
 
     /// Notifies the pager that no vCPU is running.

@@ -123,6 +123,9 @@ the same volume, the storage must also reject writes of the previous owner.
 - **In a container, run Kiln with an init process**, as with `docker run --init`. The kernel does
   not let a timer kill the first process of a PID namespace, so the limit of 10 s would have no
   effect. The deadline itself does not depend on this.
+- **Memory servers on aarch64.** KVM cannot interrupt a vCPU that waits for missing memory. If the
+  [memory server](memory-server-protocol.md) does not provide this memory within 5 s after the
+  deadline, the VM stops with the reason `failed`, also with the action `pause`.
 
 ## Related decisions
 

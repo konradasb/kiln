@@ -42,6 +42,8 @@ const FAILURE_PATIENCE: Duration = Duration::from_secs(10);
 pub(super) struct Pager {
     /// The signals to the thread.
     signals: Arc<Signals>,
+    /// The time limit of an access to missing memory.
+    timeout: Duration,
     /// The thread, until it is joined.
     thread: Option<JoinHandle<()>>,
 }
@@ -74,6 +76,7 @@ impl Pager {
         });
         let (sender, is_confined) = channel();
         let of_thread = Arc::clone(&signals);
+        let timeout = memory.timeout();
         let thread = thread("pager").spawn(move || {
             let confined = confine(&memory);
             let can_run = confined.is_ok();
@@ -85,6 +88,7 @@ impl Pager {
         });
         let pager = Self {
             signals,
+            timeout,
             thread: Some(thread.map_err(MachineError::exhausted("to start a thread"))?),
         };
         let has_ended = |_| {
@@ -93,6 +97,11 @@ impl Pager {
         };
         is_confined.recv().map_err(has_ended)??;
         Ok(pager)
+    }
+
+    /// Returns the time limit of an access to missing memory.
+    pub(super) fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     /// Reports that no vCPU is running, and that none will run before [`Self::guest_will_run`].

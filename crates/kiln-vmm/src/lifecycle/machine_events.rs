@@ -151,8 +151,11 @@ impl Vm {
     /// Reboots the guest in the same machine.
     fn reboot(&mut self) {
         let _ = self.interrupt_snapshot();
+        let pause_limit = self.pause_limit();
         let result = match self.take_phase() {
-            Phase::Running(machine) => machine.pause().map(|machine| (machine, true)),
+            Phase::Running(machine) => machine
+                .pause_within(pause_limit)
+                .map(|machine| (machine, true)),
             // The guest requested the reboot immediately before the pause.
             Phase::Created(machine) | Phase::Paused(machine) => Ok((*machine, false)),
             phase @ (Phase::Planned(_) | Phase::Saving(_) | Phase::Stopped(..)) => {

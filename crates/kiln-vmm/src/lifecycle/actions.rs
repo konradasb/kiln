@@ -10,6 +10,7 @@ use kiln_trace::{enter, try_in_span};
 
 use super::panic_dump::PanicReaction;
 use super::{Action, ActionError, Phase, Stop, StopReason, Vm, VmState};
+use crate::vcpus::PAUSE_TIMEOUT;
 use crate::{MachineError, PausedMachine};
 
 impl Vm {
@@ -111,6 +112,7 @@ impl Vm {
         if action == Action::Resume {
             self.check_memory()?;
         }
+        let pause_limit = self.pause_limit();
         let result = match (action, self.take_phase()) {
             (Action::Start, Phase::Created(machine)) | (Action::Resume, Phase::Paused(machine)) => {
                 machine
@@ -126,7 +128,7 @@ impl Vm {
                 return Err(ActionError::MachineGone);
             }
             (Action::Pause, Phase::Running(machine)) => machine
-                .pause()
+                .pause_within(pause_limit)
                 .map(|machine| Phase::Paused(Box::new(machine))),
             (Action::ShutDown, Phase::Running(machine)) => {
                 machine.press_power_button();
@@ -181,7 +183,8 @@ impl Vm {
         }
         let machine = match self.take_phase() {
             Phase::Created(machine) | Phase::Paused(machine) => Some(Ok(*machine)),
-            Phase::Running(machine) => Some(machine.pause()),
+            // The memory for which a vCPU may be waiting is no longer necessary.
+            Phase::Running(machine) => Some(machine.pause_within(PAUSE_TIMEOUT)),
             Phase::Planned(_) | Phase::Saving(_) | Phase::Stopped(..) => None,
         };
         // With `on_stop = exit`, the process ends too, so the machine is not necessary. An overlay,

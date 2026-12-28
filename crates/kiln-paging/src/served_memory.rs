@@ -149,6 +149,12 @@ impl ServedMemory {
         self.link.can_reconnect()
     }
 
+    /// Returns the time limit of the server for a range with a waiting thread.
+    #[must_use]
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
     /// Withholds the missing memory, so that an access to it blocks.
     ///
     /// # Errors

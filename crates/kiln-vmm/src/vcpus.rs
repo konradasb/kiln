@@ -24,7 +24,7 @@ use thread::{StartingThread, VcpuThread};
 
 /// The time limit for the pause of all vCPUs. A pause takes microseconds, unless the host is
 /// overloaded.
-const PAUSE_DEADLINE: Duration = Duration::from_secs(5);
+pub(crate) const PAUSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The time after which a pause counts as delayed.
 const PAUSE_DELAY: Duration = Duration::from_millis(100);
@@ -417,7 +417,7 @@ impl RunningVcpus {
     ///
     /// Fails if a thread does not respond within five seconds. The caller must then drop the vCPUs.
     pub fn run_only(&mut self, is_usable: impl Fn(usize) -> bool) -> Result<(), VcpuThreadError> {
-        let deadline = Instant::now() + PAUSE_DEADLINE;
+        let deadline = Instant::now() + PAUSE_TIMEOUT;
         for (index, thread) in self.threads.iter_mut().enumerate() {
             match (thread.is_resumed(), is_usable(index)) {
                 (false, true) => thread.resume()?,
@@ -453,21 +453,23 @@ impl RunningVcpus {
     /// Fails if a thread does not respond within five seconds. All threads end in this case, but
     /// the unresponsive one ends only when the host kernel permits it.
     pub fn pause(self) -> Result<PausedVcpus, VcpuThreadError> {
-        self.pause_with_delay_callback(|| {})
+        self.pause_with_delay_callback(PAUSE_TIMEOUT, || {})
     }
 
-    /// Like [`Self::pause`], but calls `on_delay` repeatedly if a vCPU exceeds the expected time.
-    /// All vCPUs have been interrupted by then, so none executes guest code. An unresponsive thread
-    /// is blocked in the host kernel, possibly by something that `on_delay` can remove.
+    /// Like [`Self::pause`] with another time limit, but calls `on_delay` repeatedly if a vCPU
+    /// exceeds the expected time. All vCPUs have been interrupted by then, so none executes guest
+    /// code. An unresponsive thread is blocked in the host kernel, possibly by something that
+    /// `on_delay` can remove.
     pub(crate) fn pause_with_delay_callback(
         mut self,
+        limit: Duration,
         mut on_delay: impl FnMut(),
     ) -> Result<PausedVcpus, VcpuThreadError> {
         // All vCPUs are interrupted before the first wait, so they pause in parallel.
         self.threads
             .iter()
             .try_for_each(VcpuThread::request_pause)?;
-        let deadline = Instant::now() + PAUSE_DEADLINE;
+        let deadline = Instant::now() + limit;
         self.threads
             .iter_mut()
             .try_for_each(|thread| thread.wait_until_paused(deadline, &mut on_delay))?;

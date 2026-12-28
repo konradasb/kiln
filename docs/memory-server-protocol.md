@@ -217,6 +217,10 @@ libraries for Go and Rust select this version if the memory has an identity (`Me
 new memory for its range restarts it. A server that crashes repeatedly therefore cannot delay the
 error. While nothing waits for memory, Kiln connects again without a time limit.
 
+**A pause can wait too.** KVM on aarch64 cannot interrupt a vCPU that waits for missing memory. A
+pause or a snapshot of such a VM is complete when the new server has provided this memory, and the VM
+answers no other requests until then. On `x86_64`, the pause does not wait.
+
 **The new server must not change a file from which its predecessor has sent a `provide`.** Kiln may
 still be reading the file, because the end of the connection reaches it later. Create new files
 instead. Deleting the old ones is safe.

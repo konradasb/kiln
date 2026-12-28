@@ -28,10 +28,11 @@ use rustix::time::{
 
 use super::{Action, StopReason, Vm, VmState};
 use crate::MachineError;
+use crate::vcpus::PAUSE_TIMEOUT;
 use kill_timer::KillTimer;
 
 /// The time that the control thread has to halt the guest after the deadline. The pause of a vCPU
-/// that does not react fails after 5 s.
+/// that does not react fails after [`PAUSE_TIMEOUT`].
 const GRACE_PERIOD: Duration = Duration::from_secs(10);
 
 /// The fix for the errors about a deadline that has passed.
@@ -120,6 +121,13 @@ impl Vm {
     /// Returns whether the deadline has passed, so that the guest must not run.
     pub(super) fn has_passed_deadline(&self) -> bool {
         self.time_to_deadline() == Some(Duration::ZERO)
+    }
+
+    /// Returns the time limit for a pause of the vCPUs, which ends soon after the deadline. The VM
+    /// can then still react before the kernel kills the process.
+    pub(super) fn pause_limit(&self) -> Duration {
+        self.time_to_deadline()
+            .map_or(Duration::MAX, |left| left.saturating_add(PAUSE_TIMEOUT))
     }
 
     /// Halts the VM if its deadline has passed since the last call.

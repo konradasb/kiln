@@ -27,6 +27,9 @@ const ANSWERS: usize = 6;
 /// The time between two servers.
 const ABSENCE: Duration = Duration::from_millis(300);
 
+/// The time between two servers that exceeds the usual time limit for a pause of the vCPUs, 5 s.
+const LONG_ABSENCE: Duration = Duration::from_secs(7);
+
 /// The time limit for a server where no test expects it to expire.
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -151,10 +154,22 @@ fn a_vm_can_be_paused_and_stopped_without_its_server() {
     let sum = thread::spawn(move || ask(&path, SUM));
     first.join().unwrap();
     thread::sleep(ABSENCE);
-    vm.act(Action::Pause).unwrap();
-    assert_eq!(vm.state(), VmState::Paused);
-    assert!(is_restoring(&vm));
-    let (second, _) = saved.serve();
+    let second = thread::scope(|scope| {
+        let second = scope.spawn(|| {
+            thread::sleep(LONG_ABSENCE);
+            saved.serve().0
+        });
+        let started = Instant::now();
+        vm.act(Action::Pause).unwrap();
+        assert_eq!(vm.state(), VmState::Paused);
+        // KVM on aarch64 cannot interrupt a vCPU that waits for memory, so the pause takes until
+        // the return of the server.
+        if cfg!(target_arch = "x86_64") {
+            assert!(started.elapsed() < LONG_ABSENCE / 2);
+            assert!(is_restoring(&vm));
+        }
+        second.join().unwrap()
+    });
     vm.act(Action::Resume).unwrap();
     assert_eq!(sum.join().unwrap(), saved.sum);
     drop(vm);

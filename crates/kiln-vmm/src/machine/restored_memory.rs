@@ -139,6 +139,14 @@ impl MissingMemory {
         }
     }
 
+    /// Returns the time limit of an access to missing memory, apart from that of a file.
+    pub(super) fn timeout(&self) -> Duration {
+        match self {
+            Self::Files(_) => Duration::ZERO,
+            Self::Server(memory) => memory.timeout(),
+        }
+    }
+
     /// Loads missing pages on access, until none is missing or `stop` is readable.
     ///
     /// # Errors
