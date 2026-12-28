@@ -279,12 +279,16 @@ impl<D: Device, H: HostSide<D>> Session<'_, D, H> {
         let mut queues = self.device.device.stop();
         let deadline = Instant::now() + DEADLINE;
         loop {
-            // This waits only for requests in flight.
-            self.worker.step(Duration::from_millis(10));
+            let step = self.worker.step(Duration::ZERO);
+            // A stopped device causes no further events, so a wait would last until its timeout.
             if let Some(queues) = queues.wait(Duration::ZERO) {
                 return queues;
             }
             assert!(Instant::now() < deadline, "the device does not stop");
+            if step == Step::Idle {
+                // This waits only for requests in flight.
+                self.worker.step(Duration::from_millis(10));
+            }
         }
     }
 }
