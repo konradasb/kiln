@@ -150,8 +150,10 @@ impl RingSupply {
         socket_connection::request(server, directory, name, Message::Socket)
     }
 
-    /// Connects like [`Self::connect`] to a socket for streams, such as that of the back end of a
-    /// vhost-user device. The connection is non-blocking.
+    /// Connects to the socket for streams with this name in an open directory, without waiting for
+    /// its server. The socket can be that of the back end of a vhost-user device. The ring server
+    /// connects on behalf of the caller, whose filter does not allow it. The connection is
+    /// non-blocking.
     ///
     /// # Errors
     ///
