@@ -92,6 +92,11 @@ the release page on GitHub shows this text.
   [deadlines](https://github.com/konradasb/kiln/blob/main/docs/deadlines.md).
 - Snapshots have the format 4, which Kiln 1.0 cannot read. Snapshots of Kiln 1.0 can still be
   restored.
+- The disks in a snapshot can come from a disk server, with `kiln snapshot restore --disk-server
+  SOCKET` or `snapshot.disk_server` in the API. The guest starts before the files of its disks are
+  on the host. A disk server can also provide the `layers` of a disk, with the new field
+  `layer_server`. The protocol of disk servers is unchanged. See [disks from a
+  server](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#disks-from-a-server).
 
 ## Fixes
 

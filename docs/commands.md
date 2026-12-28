@@ -868,6 +868,9 @@ kiln snapshot restore [OPTIONS] <SNAPSHOT>
 | `--parent <DIRECTORY>` | Directory of an ancestor of an incremental snapshot. Can be repeated. |
 | `--memory-server <SOCKET>` | Load the memory from the memory server at this Unix socket. /dev/fd/N is an inherited connection. |
 | `--memory-timeout <SECONDS>` | Time limit for each response of the memory server, in seconds. Kiln then stops the VM [default: 60]. |
+| `--disk-server <SOCKET>` | Read the disks in the snapshot from the disk server at this Unix socket, on demand. |
+| `--disk-timeout <SECONDS>` | Time limit for each read from the disk server, in seconds [default: 60]. |
+| `--on-disk-timeout <ACTION>` | Action if a read from the disk server exceeds the time limit: `fail` returns an I/O error to the guest, and `stop` stops the VM [default: fail]. |
 | `--clock <TIME>` | Time of the guest's clocks and timers: `catch-up` advances them to the current time, and `continue` resumes them at the time of the snapshot. Default: `catch-up`. |
 | `--name <NAME>` | Name of the new VM [default: the original name]. |
 | `--disk <ID=PATH>` | New path of a disk, by its ID: `disk0=copy.img`. Can be repeated. |
@@ -885,6 +888,7 @@ kiln snapshot restore --paused web.snapshot && kiln resume web
 kiln snapshot restore --name web2 --net net0=tap7 --disk disk0=copy.img web.snapshot
 kiln snapshot restore --parent web-1 --parent web-2 web-3
 kiln snapshot restore --memory-server /run/memory.sock web.snapshot
+kiln snapshot restore --disk-server /run/disks.sock web.snapshot
 kiln snapshot restore - < web.stream
 ```
 
@@ -899,9 +903,12 @@ An incremental snapshot requires all its ancestors up to a full snapshot. Name e
 in any order. `kiln snapshot inspect` prints the ID of a snapshot and of its parent.
 
 A snapshot can be restored any number of times. The VM reads memory and disks from the snapshot
-while it runs, so do not change the files. With --load eager, this applies only to the disks. With a
-memory server, which is a program that you provide, the directory needs only the file `state` and
-the files of the disks.
+while it runs, so do not change the files. With --load eager, this applies only to the disks.
+
+Memory and disks can also come from programs that you provide: a memory server and a disk server.
+With both, the directories need only the file `state`. The disk server receives the names
+`ID/disk-DISK`, where ID is the ID of a snapshot. The VM needs these files as long as it exists, and
+so do its later snapshots.
 
 A stream from `kiln snapshot create` can be restored directly, from standard input or a file. Kiln
 then reads the whole stream before the guest runs. This requires a full snapshot in which each disk

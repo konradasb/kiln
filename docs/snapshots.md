@@ -118,7 +118,8 @@ not change. You can delete the files. If one of them is truncated, the VM ends.
 
 A [memory server](memory-server-protocol.md) is a program that supplies the memory on demand, for
 example from object storage. `--memory-server SOCKET` names its Unix socket. The directory of the
-snapshot then needs only the file `state` and those of the disks. If the server does not respond for
+snapshot then needs only the file `state` and those of the disks, which can come from [a disk
+server](#disks-from-a-server). If the server does not respond for
 60 seconds, or `--memory-timeout`, the VM ends. Within this time, the server
 [can be restarted](memory-server-protocol.md#restarts) if it identifies the memory. There are server
 libraries for [Go](../sdk/go/memoryserver) and [Rust](../crates/kiln-content-server/README.md).
@@ -151,7 +152,7 @@ ID:
 | `boot` | `kernel`, `initramfs`, used when the VM starts again |
 | `io` | `workers` |
 | `balloon` | `size` |
-| `disks.ID` | `path`, `referenced_files`, `overlay`, `temporary_overlay`, `layers`, `rate_limit`, `rate_limit_group`. The disk must have the same size and contents as before. A disk that had an overlay still has one, and only a new overlay can be of the other kind |
+| `disks.ID` | `path`, `referenced_files`, `overlay`, `temporary_overlay`, `layers`, `layer_server`, `rate_limit`, `rate_limit_group`. The disk must have the same size and contents as before. A disk that had an overlay still has one, and only a new overlay can be of the other kind |
 | `networks.ID` | `backend`, `tap`, `vhost`, `reach`, `receive_rate_limit`, `send_rate_limit`, `rate_limit_group`. The network must have the same MTU as before |
 | `shares.TAG` | `path` |
 | `vhost_user.ID` | `socket`. The [back end](vhost-user.md#snapshots) must provide the same device as before |
@@ -182,6 +183,45 @@ overlay, of either kind:
 $ kiln snapshot restore --disk disk0=overlay=web2.overlay /snapshots/web
 $ kiln snapshot restore --disk disk0=temporary_overlay=/var/tmp /snapshots/web
 ```
+
+### Disks from a server
+
+The files of the disks can stay in object storage. A [disk server](disks.md#disk-servers) then
+fetches the parts that the guest reads:
+
+```console
+$ kiln snapshot restore --disk-server /run/disks.sock /snapshots/web
+```
+
+`--disk-timeout` and `--on-disk-timeout` correspond to `timeout_ms` and `on_timeout` of a disk
+server. In the API, the field is `disk_server`:
+
+```json
+{
+  "snapshot": {
+    "path": "/snapshots/web",
+    "disk_server": { "socket": "/run/disks.sock", "timeout_ms": 30000, "on_timeout": "stop" }
+  }
+}
+```
+
+- **The image `ID/disk-DISK` is the file `disk-DISK` of the snapshot `ID`,** unchanged. `kiln
+  snapshot inspect` prints the `id`. The directories of the snapshot and its parents then need no
+  files of disks. With a memory server too, each needs only `state`, and `initramfs` for a VM from a
+  container image.
+- **The disk image itself is separate.** It can be a local file, or come from the same or another
+  server through `server` in the spec.
+- **The files become `layers` in the spec of the VM,** such as `/run/disks.sock/5f0c…/disk-root`.
+  The VM, its forks and its later snapshots need these images as long as they exist. A later
+  snapshot contains only the writes since the restore.
+- **To restore such a later snapshot from a server at another path,** use `--disk-server` again, or
+  replace `layer_server` in `overrides`. The names of the images stay the same.
+- **Each restore adds layers,** and a disk can have 16. Merge the files in the store with
+  [`kiln disk merge`](commands.md#kiln-disk-merge) before that, and name the result in `layers`.
+- **A merged snapshot has the `id` of its newest part.** Its disk file differs from that of the same
+  name in the original snapshot. Replace the image only when no VM uses it.
+- **A server that does not answer** before the VM exists causes
+  [KILN-E0423](errors.md#kiln-e0423).
 
 ## Working sets
 
@@ -372,3 +412,4 @@ Decision records:
 - [0097](decisions/0097-snapshot-streams.md): Snapshot streams
 - [0107](decisions/0107-live-memory-copy-for-snapshots.md): Live memory copy for snapshots
 - [0229](decisions/0229-memory-server-restarts.md): Restarts of memory servers
+- [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server

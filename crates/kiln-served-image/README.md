@@ -125,3 +125,4 @@ driver.
 
 - [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocol, and rejected alternatives
 - [0228](../../docs/decisions/0228-hotplug-of-served-disks.md): disks of a running VM
+- [0236](../../docs/decisions/0236-disk-layers-from-a-disk-server.md): layers of a disk

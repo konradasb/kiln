@@ -772,7 +772,8 @@ A device with `read_only` accepts any size: the guest then reads zeros beyond th
 **The disk server does not provide the image**
 
 The spec has a [disk server](disks.md#disk-servers), a program that you supply to fetch the image of
-the disk. The message gives the ID of the disk, the path of the socket and the cause:
+the disk or [its layers](disks.md#layers-from-a-server). The message gives the ID of the disk, the
+path of the socket and the cause:
 
 - **Cannot connect to the disk server.** The server must listen on the socket before the VM is
   created or the disk is added. Check that the user of Kiln has write permission for the socket. In a jail, the socket

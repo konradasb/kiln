@@ -21,6 +21,10 @@ If the guest wrote to a disk that is not in the snapshot, preserve that disk as 
 of the snapshot, or give the restored VM a copy of it. If the disk has [an
 overlay](overlay-format.md), preserving the overlay is enough.
 
+A [memory server](memory-server-protocol.md) can provide the content of `memory`, and a [disk
+server](snapshots.md#disks-from-a-server) that of the `disk-ID` files. The directory then does not
+need these files.
+
 ## `state`
 
 Two lines of JSON. The first describes the snapshot:

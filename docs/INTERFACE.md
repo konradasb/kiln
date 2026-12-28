@@ -60,6 +60,7 @@ size = "20GiB"                     # larger than the image, only with an overlay
 overlay = "web.overlay"            # gets all writes, and rootfs.ext4 stays as it is
 # temporary_overlay = "/var/tmp"   # or an unnamed file there, which is deleted with the VM
 layers = ["warm.overlay"]          # overlays between the two, frozen by earlier forks
+# layer_server = { socket = "/run/disks.sock" }   # for "/run/disks.sock/warm" in layers: disks.md
 queues = 1                         # for requests of several vCPUs at once: disks.md
 format = "raw"                     # always explicit in what Kiln prints
 rate_limit = { bandwidth = "100MiB", operations = 5000 }   # per second

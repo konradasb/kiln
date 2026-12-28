@@ -13,11 +13,15 @@ cache file, so the server fetches each piece once per host.
 
 The guest never writes to the cache file. Its writes go to an [overlay](overlay-format.md).
 
+An image can also be [a layer](disks.md#layers-from-a-server) of a disk, or [the file of a disk in a
+snapshot](snapshots.md#disks-from-a-server). "Disk" then stands for this file in the rest of this
+document. The server sends it unchanged.
+
 ## Connection
 
 The server listens on a Unix socket of type `SOCK_SEQPACKET` (`unixpacket` in Go). Kiln connects to
-it once per disk, before the guest runs. Whoever can answer on the socket controls the content of
-the disk, so give nobody else access to the directory of the socket.
+it once per disk and once per layer, before the guest runs. Whoever can answer on the socket
+controls the content of the disk, so give nobody else access to the directory of the socket.
 
 For a disk that is [added to a running VM](hotplug.md#adding-a-disk), the client connects and sends
 `hello`, and then passes the connection to the VM. A later connection of such a disk comes from a
@@ -46,7 +50,9 @@ is another multiple, or reaches the end of the disk.
 ### From Kiln
 
 **`hello`** is the first message. `image` is the name of the image from the spec of the VM. Its
-meaning is up to the server.
+meaning is up to the server, except for [the disks of a snapshot](snapshots.md#disks-from-a-server):
+`ID/disk-DISK` is the file of a disk in the snapshot `ID`. A name can come from an untrusted
+snapshot, so a server that uses names as paths must reject names such as `../secret`.
 
 ```json
 {"hello":{"versions":[1],"image":"debian-13"}}

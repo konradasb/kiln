@@ -159,6 +159,30 @@ in 116 ms ([decision 0158](decisions/0158-disk-server-protocol.md) has the condi
 - **A disk with a server can be [added to a running VM](hotplug.md#adding-a-disk).** The command
   waits for the server, and the VM continues to run in the meantime.
 
+### Layers from a server
+
+A server can also provide `layers`, the read-only overlays between the image and the overlay:
+
+```toml
+[[disks]]
+path = "debian-13.img"
+overlay = "web.overlay"
+layers = ["/run/disks.sock/warm"]
+layer_server = { socket = "/run/disks.sock", timeout_ms = 30000, on_timeout = "fail" }
+```
+
+- **An entry `SOCKET/IMAGE` is an image of the server.** The name of the image is everything after
+  the path of the socket, and can contain `/`. All other entries are local files.
+- **The image is the file of the layer,** in the [overlay format](overlay-format.md).
+- **Kiln fetches the header and the map of each layer before the VM exists.** The data follows when
+  the guest reads it.
+- **A snapshot does not contain the served layers,** and does not fetch them. It refers to them.
+- **`kiln disk merge` refuses a disk with served layers.** Merge the files in the store.
+
+A restore can read [the disks of a snapshot](snapshots.md#disks-from-a-server) in the same way.
+
+### Server libraries
+
 The Go package [diskserver](../sdk/go/diskserver) and the Rust crate
 [kiln-content-server](../crates/kiln-content-server/README.md) implement a server. You supply only
 the function that fetches a piece. [The disk server protocol](disk-server-protocol.md) describes the
@@ -301,6 +325,7 @@ Decision records:
 - [0130](decisions/0130-small-disk-writes-in-a-worker-of-the-disk.md): Small disk writes in a worker of the disk
 - [0158](decisions/0158-disk-server-protocol.md): Disk server protocol with a shared cache file
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
+- [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server
 - [0166](decisions/0166-merged-layers-for-a-running-vm.md): Merged layers for a running VM
 - [0230](decisions/0230-merge-of-layers-without-a-path.md): Merge of layers without a path
 - [0196](decisions/0196-foreign-image-formats.md): Foreign image formats as read-only bases

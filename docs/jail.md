@@ -49,7 +49,7 @@ need no entry in `/etc/passwd`.
 ## Root directory
 
 Put everything that the spec names into the directory before the VM is created: the kernel, disks,
-and the sockets of a memory server, of `vsock.host_ports`, of passt or of a
+and the sockets of a memory server, of a disk server, of `vsock.host_ports`, of passt or of a
 [vhost-user back end](vhost-user.md#security). Bind mounts work too. For the socket of a server that
 can be restarted, mount its directory: a mount of the socket itself still refers to the old one
 after a restart.

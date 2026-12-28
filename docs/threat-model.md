@@ -181,11 +181,14 @@ against a malicious server, which can name any memory. The thread that connects 
 sockets for this purpose, like the thread of a disk server
 ([0229](decisions/0229-memory-server-restarts.md)).
 
-**A disk server** controls the content of its disk, and thereby usually the guest. Kiln validates
-every message. The server cannot take a part back that the guest has already read, but it can write
-to its own file at any time. If the server stops responding, only reads of missing parts wait, up to
-a time limit ([0158](decisions/0158-disk-server-protocol.md)). Do not give a guest write access to
-the directory of the server's socket: the guest could replace the socket with a link to another one.
+**A disk server** controls the content of its disk, and thereby usually the guest. The same applies
+to a server that provides only the layers of a disk
+([0236](decisions/0236-disk-layers-from-a-disk-server.md)). Kiln validates every message, and the
+header and the map of each layer. The server cannot take a part back that the guest has already
+read, but it can write to its own file at any time. If the server stops responding, only reads of
+missing parts wait, up to a time limit ([0158](decisions/0158-disk-server-protocol.md)). Do not give
+a guest write access to the directory of the server's socket: the guest could replace the socket
+with a link to another one.
 
 **The kernel, the initramfs and the arguments** that a VM boots are part of the guest, and are
 equally untrusted. On aarch64, Kiln decompresses a compressed kernel in the confined loader thread.
