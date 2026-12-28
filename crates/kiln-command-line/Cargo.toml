@@ -28,6 +28,7 @@ kiln-metrics.workspace = true
 kiln-sdk = { workspace = true, features = ["tls"] }
 kiln-snapshot.workspace = true
 kiln-spec.workspace = true
+kiln-ssh-hosts.workspace = true
 kiln-thread.workspace = true
 kiln-trace.workspace = true
 kiln-units.workspace = true

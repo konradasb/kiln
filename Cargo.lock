@@ -718,6 +718,7 @@ dependencies = [
  "kiln-sdk",
  "kiln-snapshot",
  "kiln-spec",
+ "kiln-ssh-hosts",
  "kiln-thread",
  "kiln-tls-gateway",
  "kiln-trace",

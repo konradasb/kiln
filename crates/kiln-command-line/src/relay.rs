@@ -4,35 +4,55 @@
 //! Requests for snapshots and forks include file descriptors, sent as `SCM_RIGHTS`. Some languages,
 //! such as JavaScript, have no API for this. A program in such a language starts this command, and
 //! speaks HTTP to its standard input and output.
+//!
+//! A `kiln` on another host uses this command as well, over SSH (`kiln-ssh-hosts`). It needs to
+//! know when the connection exists, because `ssh` and the shell can fail before that. The command
+//! must also end with the SSH connection, even if the VM sends nothing.
 
 use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::num::NonZero;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::{str, thread};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{connect_to_disk_server, open_vhost_user};
 use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, VhostUserSpec, descriptor_in};
+use kiln_ssh_hosts::RELAY_READY;
 use kiln_unix_socket::{SocketPath, listen, send_with_files};
 use kiln_vmm::{MachineError, Tap, TapError};
+use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
+use crate::background::BackgroundVm;
 use crate::failure::{Failure, host_failure};
 use crate::inherited_files::duplicates;
 use crate::network::{NetworksToPass, parse_card};
+use crate::session_threads::start_thread;
+use crate::signals::wait;
 
 /// The size of a single read in bytes.
 const PIECE_SIZE: usize = 64 << 10;
 
+/// The time after the end of the input for which the VM can remain silent, with `--announce`. A
+/// server in the guest may need long for its response. But if the client was killed, SSH can leave
+/// the output open, and only the end of the input shows it.
+const SILENCE_LIMIT: Duration = Duration::from_secs(600);
+
+/// The interval of checks whether the input has ended.
+const CHECK_INTERVAL: Duration = Duration::from_secs(10);
+
 /// The arguments of `kiln relay`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
-Example:
+Examples:
   kiln relay --socket vm.sock --pass /dev/fd/3 < request.http 3> vm.snapshot
+  ssh root@10.0.0.2 kiln relay --announce web
 
 This command is for programs in languages that cannot pass file descriptors over a Unix socket. The
 program writes an HTTP request to standard input, and reads the response from standard output. The
@@ -61,12 +81,22 @@ descriptors for a request to add the disk: `image` and `server_directory`.
 With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
 to add the device: `connection` and `directory`.
 
-The command exits when the VM closes the connection. If the descriptors were not sent, it removes
+With --announce, the command first writes the line `kiln-relay ready` to standard output, once it is
+connected to the VM. It passes the end of its input on to the VM. `kiln` on another host uses this
+for the VMs of the hosts in `kiln host ls`.
+
+The command exits when the VM closes the connection, or when nobody can read its output. If the descriptors were not sent, it removes
 the sockets that it created.")]
 pub(crate) struct Relay {
-    /// Path of the API socket.
-    #[arg(long, value_name = "PATH")]
-    socket: PathBuf,
+    /// Name of the VM, a unique prefix of it, or the name of a process of `kiln serve --detach`.
+    #[arg(value_name = "VM", required_unless_present = "socket")]
+    name: Option<String>,
+    /// Path of the API socket, instead of a VM name.
+    #[arg(long, value_name = "PATH", conflicts_with = "name")]
+    socket: Option<PathBuf>,
+    /// Write a line to standard output once the connection exists.
+    #[arg(long)]
+    announce: bool,
     /// File descriptor to pass. Can be repeated.
     #[arg(long = "pass", value_name = "FILE", value_parser = parse_source)]
     files: Vec<FileSource>,
@@ -206,20 +236,17 @@ impl Relay {
     /// Transfers data until the VM closes the connection.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let files = PassedFiles::open(&self.files)?;
-        let connection = UnixStream::connect(&self.socket);
-        let mut connection = connection.map_err(|source| {
-            Failure::from(ClientError::NotConnected {
-                socket: self.socket.clone(),
-                source,
-            })
-        })?;
+        let mut connection = self.connect()?;
         let sender = connection.try_clone();
         let sender =
             sender.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
+        if self.announce {
+            writeln!(output, "{RELAY_READY}")?;
+        }
         if !files.networks.is_empty() {
             output.write_all(&files.networks.line()?)?;
-            output.flush()?;
         }
+        output.flush()?;
         let mut input = io::stdin();
         let mut piece = vec![0; PIECE_SIZE];
         let size = read_some(&mut input, &mut piece)?;
@@ -229,17 +256,93 @@ impl Relay {
             files.keep_sockets();
         }
         // The input can stay open after the response, so this process does not wait for the thread.
-        thread::spawn(move || io::copy(&mut input, &mut &sender));
+        let end_of_input = self.forward_input(input, sender)?;
+        let mut last_output = Instant::now();
         loop {
+            match next_event(&connection, CHECK_INTERVAL)? {
+                RelayEvent::ReaderGone => break,
+                RelayEvent::Silence => {
+                    let has_input = end_of_input.try_recv() == Err(TryRecvError::Empty);
+                    if self.announce && !has_input && last_output.elapsed() > SILENCE_LIMIT {
+                        break;
+                    }
+                    continue;
+                }
+                RelayEvent::Data => {}
+            }
             let size = read_some(&mut connection, &mut piece)?;
             let received = piece.get(..size).unwrap_or_default();
             if received.is_empty() {
-                return Ok(());
+                break;
             }
             output.write_all(received)?;
             output.flush()?;
+            last_output = Instant::now();
         }
+        Ok(())
     }
+
+    /// Connects to the API.
+    fn connect(&self) -> Result<UnixStream, Failure> {
+        let vm = self.name.as_deref().map(BackgroundVm::named).transpose()?;
+        let of_vm = vm.as_ref().map(|vm| vm.directory().api_socket());
+        let socket = self.socket.clone().or(of_vm).unwrap_or_default();
+        UnixStream::connect(&socket).map_err(|source| {
+            let error = ClientError::NotConnected { socket, source };
+            match &vm {
+                Some(vm) => vm.client().failure(error),
+                None => error.into(),
+            }
+        })
+    }
+
+    /// Starts to send the rest of the input to the VM. The returned channel closes at its end.
+    fn forward_input(
+        &self,
+        mut input: io::Stdin,
+        connection: UnixStream,
+    ) -> Result<Receiver<()>, Failure> {
+        let (open, end) = channel();
+        // Other callers may expect the response to a request at whose end their input also ends.
+        let passes_end = self.announce;
+        start_thread("input", move || {
+            // An error of either side ends the transfer like the end of the input.
+            let _ = io::copy(&mut input, &mut &connection);
+            if passes_end {
+                let _ = connection.shutdown(Shutdown::Write);
+            }
+            drop(open);
+        })?;
+        Ok(end)
+    }
+}
+
+/// An event during the transfer to standard output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RelayEvent {
+    /// The VM has sent data, or has closed the connection.
+    Data,
+    /// Nobody can read the output of this process any more.
+    ReaderGone,
+    /// Nothing has happened for some time.
+    Silence,
+}
+
+/// Returns the next event, at the latest after the timeout.
+fn next_event(connection: &UnixStream, timeout: Duration) -> Result<RelayEvent, Failure> {
+    let output = io::stdout();
+    // Without a requested event, only the end of the reader is reported.
+    let mut files = [
+        PollFd::new(&output, PollFlags::empty()),
+        PollFd::new(connection, PollFlags::IN),
+    ];
+    wait(&mut files, Some(timeout))?;
+    let [has_no_reader, has_data] = files.map(|file| !file.revents().is_empty());
+    Ok(match (has_no_reader, has_data) {
+        (true, _) => RelayEvent::ReaderGone,
+        (false, true) => RelayEvent::Data,
+        (false, false) => RelayEvent::Silence,
+    })
 }
 
 /// Sends the first bytes with the files.
