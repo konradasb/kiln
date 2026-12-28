@@ -17,12 +17,15 @@ mod arrival;
 mod connection;
 mod memory_transfer;
 mod outline;
+mod overlay_sender;
+mod received_overlays;
 mod target;
 
 pub use arrival::{ArrivedVm, ArrivingVm};
 pub(crate) use connection::MigrationConnection;
 pub(crate) use memory_transfer::{MemorySender, ZeroPages};
-pub(crate) use outline::Outline;
+pub(crate) use outline::{CopiedOverlay, Outline};
+pub(crate) use overlay_sender::OverlaySender;
 pub use target::MigrationTarget;
 
 /// A VM that has arrived at the destination completely.

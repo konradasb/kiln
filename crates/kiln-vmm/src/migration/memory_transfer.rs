@@ -6,7 +6,7 @@
 use std::ops::{ControlFlow, Range};
 
 use kiln_memory::{GuestMemory, IoBuffers, PageRun};
-use kiln_migration::{DepartingVm, MAX_MEMORY_PARTS};
+use kiln_migration::{DepartingVm, MAX_PARTS};
 use kiln_units::ByteSize;
 
 use super::MigrationConnection;
@@ -68,7 +68,7 @@ impl<'vm> MemorySender<'vm> {
     fn add_content(&mut self, part: Range<u64>) -> Result<(), SnapshotError> {
         self.buffers.push_part_of_whole_file(part.clone())?;
         self.content.push(part);
-        if self.buffers.size() >= MESSAGE_SIZE || self.content.len() >= MAX_MEMORY_PARTS {
+        if self.buffers.size() >= MESSAGE_SIZE || self.content.len() >= MAX_PARTS {
             self.send_content()?;
         }
         Ok(())
@@ -77,7 +77,7 @@ impl<'vm> MemorySender<'vm> {
     /// Adds a part with zeros.
     fn add_zeros(&mut self, part: Range<u64>) -> Result<(), SnapshotError> {
         self.zeros.push(part);
-        if self.zeros.len() >= MAX_MEMORY_PARTS {
+        if self.zeros.len() >= MAX_PARTS {
             self.send_zeros()?;
         }
         Ok(())

@@ -44,10 +44,12 @@ sequenceDiagram
     S->>D: kiln_migration with the counter frequency, outline
     D->>S: accepted
     loop while the guest runs
+        S->>D: sectors, zero-sectors, sync
+        D->>S: synced
         S->>D: pages, zeros
     end
     Note over S: pause
-    S->>D: pages, zeros, state, disk, data, end
+    S->>D: sectors, zero-sectors, pages, zeros, state, disk, data, end
     D->>S: received
     Note over S: unlocks the disk images
     S->>D: released
@@ -65,6 +67,11 @@ sequenceDiagram
   names them, because the destination may have old content.
 - **A message has up to 128 parts of the memory.** After the first pass, the changed pages are often
   scattered, and one message transfers many of them.
+- **Overlays that the user wants to copy arrive between the pages,** as `sectors` with at most 1 MiB
+  in each message. Sectors of zeros are always named, because they hide the content of the base.
+  `sync` makes the sectors durable while the guest still runs. The source sends these messages only
+  if the outline lists the overlays. Kiln 1.0 refuses such an outline.
+- **Temporary overlays arrive after the state,** as `disk` and `data`.
 - **There is no checksum.** The connection is a Unix socket, or TLS, which authenticates every
   record. The lengths in the messages detect a truncated migration.
 - **The type of the VM is its state in the protocol.** `DepartingVm` becomes `SentVm`, and
@@ -98,7 +105,7 @@ allocated only for data that has arrived. A malformed message is an error, not a
 | Messages | JSON lines with binary data | — | binary requests with a fixed header |
 | Integrity of the contents | TLS | — | TLS |
 | Several connections | no | — | yes |
-| Local disk contents | temporary overlays | — | no |
+| Local disk contents | overlays | — | no |
 | Connection | opened by the client | — | opened by the VMM |
 
 ## Files

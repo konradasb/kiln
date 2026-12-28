@@ -15,6 +15,7 @@ use kiln_memory::GuestMemory;
 use kiln_snapshot::{PageSet, SnapshotId};
 
 use super::memory_changes::MemoryChanges;
+use super::overlay_copies::OverlayCopies;
 use super::virtio_devices::error_of_overlay;
 use super::{LiveCopy, MachineError, Parts, PausedMachine, RestingMachine};
 use crate::VcpuActivity;
@@ -113,7 +114,7 @@ impl RestingMachine {
     fn snapshot_job(
         &mut self,
         target: Arc<SnapshotTarget>,
-        live_copy: Option<LiveCopy>,
+        mut live_copy: Option<LiveCopy>,
         is_wanted: Arc<AtomicBool>,
         time_to_deadline: Option<Duration>,
     ) -> Result<(SnapshotJob, Vec<Option<DiskInSnapshot>>), SnapshotError> {
@@ -138,6 +139,10 @@ impl RestingMachine {
             let devices = &self.parts.io_devices;
             state.vhost_user = devices.save_back_ends(&self.parts.spec)?;
         }
+        let overlays = match &mut live_copy {
+            Some(live_copy) => live_copy.last_overlay_passes(),
+            None => OverlayCopies::begin(&self.parts, &target)?.begin_pass(),
+        };
         let (changes, live_copy) = self.collect_changes(live_copy)?;
         let memory = self.memory().clone();
         let mut contents = SavedContents {
@@ -145,6 +150,7 @@ impl RestingMachine {
             memory,
             changes,
             live_copy,
+            overlays,
             disks: Vec::new(),
             other_disks: Vec::new(),
         };
@@ -176,6 +182,12 @@ impl RestingMachine {
             .zip(&self.parts.spec.disks);
         let disks = disks.map(|(disk, spec)| {
             let id = spec.id.clone().unwrap_or_default();
+            if target.copies_overlay_of(spec) {
+                // After a failed sync, the files can lack data that the guest has written.
+                let checked = disk.check_syncs();
+                checked.map_err(|source| error_of_overlay(spec, source))?;
+                return Ok(None);
+            }
             if !target.has_disk(spec) {
                 contents.other_disks.push(disk.disk_writer());
                 return Ok(None);

@@ -17,15 +17,20 @@ use super::pmem_files::error_of_pmem;
 use super::virtio_devices::{error_of_disk, error_of_overlay};
 
 /// Checks that this process has access to the images, referenced files, overlays and layers of all
-/// disks and pmem devices.
+/// disks and pmem devices. The overlay of a disk for which `copies_overlay_of` returns `true` does
+/// not exist yet.
 ///
 /// # Errors
 ///
 /// Fails for the first file that does not exist or does not allow the necessary access.
-pub(crate) fn check_images(spec: &VmSpec, passed: &PassedFiles) -> Result<(), MachineError> {
+pub(crate) fn check_images(
+    spec: &VmSpec,
+    passed: &PassedFiles,
+    copies_overlay_of: impl Fn(&DiskSpec) -> bool,
+) -> Result<(), MachineError> {
     spec.disks
         .iter()
-        .try_for_each(|disk| check_disk(disk, passed))?;
+        .try_for_each(|disk| check_disk(disk, passed, copies_overlay_of(disk)))?;
     spec.pmem.iter().try_for_each(|image| {
         let checked = check(&image.path, use_of(image.read_only), passed);
         checked.map_err(|error| error_of_pmem(image, error.into()))
@@ -33,7 +38,11 @@ pub(crate) fn check_images(spec: &VmSpec, passed: &PassedFiles) -> Result<(), Ma
 }
 
 /// Checks the files of a disk.
-fn check_disk(disk: &DiskSpec, passed: &PassedFiles) -> Result<(), MachineError> {
+fn check_disk(
+    disk: &DiskSpec,
+    passed: &PassedFiles,
+    copies_overlay: bool,
+) -> Result<(), MachineError> {
     // The path of a served disk is that of a socket, which must be writable for a connection.
     let is_read_only = disk.server.is_none() && (disk.read_only || disk.has_overlay());
     let image = check(&disk.path, use_of(is_read_only), passed);
@@ -42,7 +51,7 @@ fn check_disk(disk: &DiskSpec, passed: &PassedFiles) -> Result<(), MachineError>
         let checked = check(path, Use::Read, passed);
         checked.map_err(|error| error_of_disk(disk, error.into()))?;
     }
-    if let Some(overlay) = &disk.overlay {
+    if let Some(overlay) = disk.overlay.as_ref().filter(|_| !copies_overlay) {
         let checked = check(overlay, Use::Write, passed);
         checked.map_err(|error| error_of_overlay(disk, error.into()))?;
     }
@@ -86,7 +95,7 @@ mod tests {
     /// Returns whether the check of a VM with these devices fails.
     fn fails(devices: Value) -> bool {
         let spec: VmSpec = serde_json::from_value(devices).unwrap();
-        check_images(&spec, &PassedFiles::default()).is_err()
+        check_images(&spec, &PassedFiles::default(), |_| false).is_err()
     }
 
     #[test]
@@ -128,8 +137,9 @@ mod tests {
         let passed = PassedFiles::from_iter([(7, image.into())]);
         let spec = json!({ "disks": [{ "path": "/dev/fd/7", "read_only": true }] });
         let spec: VmSpec = serde_json::from_value(spec).unwrap();
-        check_images(&spec, &passed).unwrap();
-        check_images(&spec, &PassedFiles::default()).unwrap_err();
+        let check = |spec: &VmSpec, passed: &PassedFiles| check_images(spec, passed, |_| false);
+        check(&spec, &passed).unwrap();
+        check(&spec, &PassedFiles::default()).unwrap_err();
         let layered = |layer| {
             let disk =
                 json!({ "path": "/proc/self/exe", "overlay": "/dev/null", "layers": [layer] });
@@ -137,7 +147,20 @@ mod tests {
         };
         let directory = std::fs::File::open("/proc/self").unwrap();
         let passed = PassedFiles::from_iter([(7, directory.into())]);
-        check_images(&layered("/dev/fd/7/comm"), &passed).unwrap();
-        check_images(&layered("/dev/fd/7/missing"), &passed).unwrap_err();
+        check(&layered("/dev/fd/7/comm"), &passed).unwrap();
+        check(&layered("/dev/fd/7/missing"), &passed).unwrap_err();
+    }
+
+    #[test]
+    fn a_copied_overlay_is_not_checked() {
+        let passed = PassedFiles::default();
+        let spec = |path: &str| -> VmSpec {
+            let disk = json!({ "path": path, "overlay": "/missing" });
+            serde_json::from_value(json!({ "disks": [disk] })).unwrap()
+        };
+        check_images(&spec("/proc/self/exe"), &passed, |_| false).unwrap_err();
+        check_images(&spec("/proc/self/exe"), &passed, |_| true).unwrap();
+        // The destination still needs the base.
+        check_images(&spec("/also-missing"), &passed, |_| true).unwrap_err();
     }
 }

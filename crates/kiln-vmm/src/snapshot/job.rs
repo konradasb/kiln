@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use kiln_block::{DiskCopy, DiskWriter, SavedPart};
+use kiln_block::{DiskCopy, DiskPass, DiskWriter, SavedPart};
 use kiln_memory::{GuestMemory, JointSync};
 use kiln_snapshot::{
     Checksum, Description, DiskContents, PAGE_SIZE, PageSet, SavedDisk, SnapshotId, write_state,
@@ -91,6 +91,8 @@ pub(crate) struct SavedContents {
     pub(crate) changes: PageSet,
     /// The live copy of the memory, if there is one.
     pub(crate) live_copy: Option<FinishedLiveCopy>,
+    /// The remaining sectors of the overlays that a migration copies, in the order of the outline.
+    pub(crate) overlays: Vec<DiskPass>,
     /// The disks in the snapshot.
     pub(crate) disks: Vec<CopiedDisk>,
     /// The other disks. All completed writes of the guest are written to their files, so that a
@@ -239,8 +241,11 @@ impl SnapshotJob {
     ) -> impl FnMut(u64) -> bool + use<'job> {
         let live_copy = self.contents.live_copy.as_ref();
         let copied = live_copy.map_or(0, |live_copy| live_copy.copied);
+        let overlays = self.contents.overlays.iter().map(DiskPass::size);
         let disks = self.contents.disks.iter().map(|disk| disk.copy.size());
-        let size = disks.fold(size_of(memory_parts), u64::saturating_add);
+        let size = disks
+            .chain(overlays)
+            .fold(size_of(memory_parts), u64::saturating_add);
         let size = size.saturating_add(copied);
         let mut count = ProgressCount::new(self.id(), copied, size, Instant::now());
         move |next| {

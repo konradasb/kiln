@@ -5,10 +5,10 @@ use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter};
 
-use crate::message::{GuestState, Hello, MemoryPart, Message, Offer, Reply};
+use crate::message::{GuestState, Hello, Message, Offer, Part, Reply};
 use crate::{
-    MAX_MEMORY_PARTS, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, MIGRATION_PROTOCOL, MigrationError,
-    Refusal,
+    MAX_OUTLINE_BYTES, MAX_PARTS, MAX_SECTORS, MAX_STATE_BYTES, MIGRATION_PROTOCOL, MigrationError,
+    Refusal, SECTOR_BYTES,
 };
 
 /// The maximum number of bytes passed to a sink at once.
@@ -58,6 +58,35 @@ pub trait MigrationSink<R> {
     ///
     /// Fails if the memory has no such part.
     fn clear_memory(&mut self, part: Range<u64>) -> Result<(), Self::Error>;
+
+    /// Stores the content of sectors of an overlay. `disk` is a position in the list of the
+    /// outline. It and the sectors come from the source, and must be checked. `data` has the size
+    /// of the sectors.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such overlay or sector, or if the sink cannot store the content.
+    fn write_sectors(
+        &mut self,
+        disk: u32,
+        sectors: Range<u64>,
+        data: &[u8],
+    ) -> Result<(), Self::Error>;
+
+    /// Fills sectors of an overlay with zeros. `disk` and the sectors must be checked, as for
+    /// [`Self::write_sectors`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such overlay or sector, or if the sink cannot store the zeros.
+    fn clear_sectors(&mut self, disk: u32, sectors: Range<u64>) -> Result<(), Self::Error>;
+
+    /// Makes all sectors durable that were stored so far.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage fails.
+    fn sync_sectors(&mut self) -> Result<(), Self::Error>;
 
     /// Starts the contents of a disk with this size. Data that is not written later is zeros.
     ///
@@ -159,6 +188,13 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
                         sink.clear_memory(part)?;
                     }
                 }
+                message @ (Message::Sectors { .. }
+                | Message::ZeroSectors { .. }
+                | Message::Sync {})
+                    if state.is_none() =>
+                {
+                    self.read_sectors(message, &mut piece, sink)?;
+                }
                 Message::State { bytes } if state.is_none() && bytes <= MAX_STATE_BYTES => {
                     state = Some(self.read_whole(bytes)?);
                 }
@@ -185,6 +221,36 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
                 _ => return damaged("the source sent an unexpected message"),
             }
         }
+    }
+
+    /// Handles a message about the overlays. `piece` is a buffer of [`PIECE_BYTES`].
+    fn read_sectors<S: MigrationSink<R>>(
+        &mut self,
+        message: Message,
+        piece: &mut [u8],
+        sink: &mut S,
+    ) -> Result<(), S::Error> {
+        match message {
+            Message::Sectors { disk, parts } => {
+                for sectors in checked_sectors(&parts)? {
+                    let data = piece.get_mut(..size_in_bytes(&sectors));
+                    let data = data.unwrap_or_default();
+                    let read = self.messages.read_data(data);
+                    read.map_err(MigrationError::from)?;
+                    sink.write_sectors(disk, sectors, data)?;
+                }
+            }
+            Message::ZeroSectors { disk, parts } => {
+                for sectors in checked_sectors(&parts)? {
+                    sink.clear_sectors(disk, sectors)?;
+                }
+            }
+            _ => {
+                sink.sync_sectors()?;
+                self.reply(&Reply::Synced {})?;
+            }
+        }
+        Ok(())
     }
 
     /// Confirms the contents, and waits until the source has released the VM. The guest must not
@@ -270,21 +336,38 @@ impl<R: Read, W: Write> TakenVm<R, W> {
 }
 
 /// Returns the parts of the memory in a message.
-fn checked_parts(parts: &[MemoryPart]) -> Result<Vec<Range<u64>>, MigrationError> {
+fn checked_parts(parts: &[Part]) -> Result<Vec<Range<u64>>, MigrationError> {
     let positions = parts.iter().map(|part| part.positions());
     let positions: Option<Vec<_>> = positions.collect();
     positions
-        .filter(|parts| parts.len() <= MAX_MEMORY_PARTS)
+        .filter(|parts| parts.len() <= MAX_PARTS)
         .ok_or(MigrationError::Damaged("a part of the memory is invalid"))
+}
+
+/// Returns the sectors of an overlay in a message, which fit into a buffer of [`PIECE_BYTES`].
+fn checked_sectors(parts: &[Part]) -> Result<Vec<Range<u64>>, MigrationError> {
+    let sectors = parts.iter().map(|part| part.positions());
+    let sectors: Option<Vec<_>> = sectors.collect();
+    sectors
+        .filter(|parts| parts.len() <= MAX_PARTS && total(parts) <= MAX_SECTORS)
+        .ok_or(MigrationError::Damaged("a part of an overlay is invalid"))
+}
+
+/// Returns the total length of these parts.
+fn total(parts: &[Range<u64>]) -> u64 {
+    let lengths = parts.iter().map(|part| part.end.saturating_sub(part.start));
+    lengths.fold(0, u64::saturating_add)
+}
+
+/// Returns the size of checked sectors in bytes.
+fn size_in_bytes(sectors: &Range<u64>) -> usize {
+    let count = sectors.end.saturating_sub(sectors.start);
+    usize::try_from(count.saturating_mul(SECTOR_BYTES)).unwrap_or(usize::MAX)
 }
 
 /// Returns the total size of these parts, or `limit` if they are larger.
 fn size_below(parts: &[Range<u64>], limit: usize) -> usize {
-    let sizes = parts
-        .iter()
-        .map(|part| part.end.saturating_sub(part.start))
-        .fold(0, u64::saturating_add);
-    usize::try_from(sizes).map_or(limit, |size| size.min(limit))
+    usize::try_from(total(parts)).map_or(limit, |size| size.min(limit))
 }
 
 impl CurrentDisk {

@@ -46,14 +46,32 @@ pub(crate) enum Message {
     /// Content of parts of the guest memory, which follows the line in the same order.
     Pages {
         /// The parts.
-        parts: Vec<MemoryPart>,
+        parts: Vec<Part>,
     },
     /// Parts of the guest memory that contain zeros now.
     Zeros {
         /// The parts.
-        parts: Vec<MemoryPart>,
+        parts: Vec<Part>,
     },
-    /// The machine state, which follows the line. The memory is complete.
+    /// Content of sectors of an overlay, which follows the line in the same order. Kiln 1.0 does
+    /// not know this message and the next two, and refuses an outline that announces them.
+    Sectors {
+        /// The position of the disk in the list of copied overlays.
+        disk: u32,
+        /// The sectors.
+        parts: Vec<Part>,
+    },
+    /// Sectors of an overlay that contain zeros, and hide the content of the base.
+    ZeroSectors {
+        /// The position of the disk in the list of copied overlays.
+        disk: u32,
+        /// The sectors.
+        parts: Vec<Part>,
+    },
+    /// The request to make all sectors durable that were sent so far. The destination answers with
+    /// [`Reply::Synced`].
+    Sync {},
+    /// The machine state, which follows the line. The memory and the overlays are complete.
     State {
         /// The length of the state.
         bytes: u64,
@@ -81,15 +99,25 @@ pub(crate) enum Message {
     },
 }
 
-/// The maximum number of parts in a message, whose line has a limited length.
-pub const MAX_MEMORY_PARTS: usize = 128;
+/// The maximum number of parts of the memory or an overlay in a message, whose line has a limited
+/// length.
+pub const MAX_PARTS: usize = 128;
 
-/// A part of the guest memory: its position, without the gaps between the regions of the memory,
-/// and its length in bytes. It is a pair instead of a map, because a message can have many parts.
+/// The size of a sector in bytes.
+pub const SECTOR_BYTES: u64 = 512;
+
+/// The maximum number of sectors in a message. It limits the work of the destination for each
+/// message, and the size of its buffer.
+pub const MAX_SECTORS: u64 = 2048;
+
+/// A part of the guest memory or an overlay. For the memory, it is the position without the gaps
+/// between the regions of the memory, and the length in bytes. For an overlay, it is the first
+/// sector and the number of sectors. It is a pair instead of a map, because a message can have many
+/// parts.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-pub(crate) struct MemoryPart(u64, u64);
+pub(crate) struct Part(u64, u64);
 
-impl MemoryPart {
+impl Part {
     /// Returns the part for this range of positions.
     pub(crate) fn of(positions: &Range<u64>) -> Self {
         let length = positions.end.saturating_sub(positions.start);
@@ -118,7 +146,9 @@ pub enum GuestState {
 pub(crate) enum Reply {
     /// The destination can run the VM, and has allocated its memory.
     Accepted {},
-    /// All contents have arrived undamaged.
+    /// All sectors that were sent before the request are durable.
+    Synced {},
+    /// All contents have arrived undamaged, and all copied overlays are durable.
     Received {},
     /// The VM belongs to the destination, and its guest runs if it ran before.
     TakenOver {},

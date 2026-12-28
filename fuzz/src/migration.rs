@@ -14,6 +14,12 @@ use serde_json::{Value, json};
 /// The size of the guest memory.
 const MEMORY_BYTES: usize = 16 << 10;
 
+/// The size of the only copied overlay in sectors.
+const OVERLAY_SECTORS: u16 = 40;
+
+/// The size of a sector.
+const SECTOR: usize = 512;
+
 /// The size of the disk, whose ID is `disk0`.
 const DISK_BYTES: u16 = 1000;
 
@@ -35,6 +41,13 @@ enum Message<'data> {
     Pages(Vec<(u16, &'data [u8])>),
     /// Zeros in the memory.
     Zeros(u16, u16),
+    /// Content of parts of an overlay. Each part has a first sector, a number of sectors, and a
+    /// value for all their bytes.
+    Sectors(u8, Vec<(u16, u8, u8)>),
+    /// Zeros in an overlay.
+    ZeroSectors(u8, u16, u16),
+    /// The request to make the overlays durable.
+    Sync,
     /// The machine state.
     State(&'data [u8]),
     /// The start of a disk, which may be larger than the actual one.
@@ -52,6 +65,8 @@ struct Contents {
     memory: Vec<u8>,
     /// The disk.
     disk: Vec<u8>,
+    /// The overlay.
+    overlay: Vec<u8>,
 }
 
 /// Passes the messages to a destination.
@@ -134,6 +149,22 @@ fn send(writer: &mut RecordWriter<&mut Vec<u8>>, message: &Message<'_>) {
         Message::Zeros(position, bytes) => {
             (json!({ "zeros": { "parts": [[position, bytes]] } }), &[])
         }
+        Message::Sectors(disk, parts) => {
+            let lengths = parts.iter().map(|(first, count, _)| (first, count));
+            let lengths: Vec<_> = lengths.collect();
+            let message = json!({ "sectors": { "disk": disk, "parts": lengths } });
+            writer.write_record(&message).unwrap();
+            for (_, count, value) in parts {
+                let data = vec![*value; usize::from(*count) * SECTOR];
+                writer.write_data(&data).unwrap();
+            }
+            return;
+        }
+        Message::ZeroSectors(disk, first, count) => (
+            json!({ "zero-sectors": { "disk": disk, "parts": [[first, count]] } }),
+            &[],
+        ),
+        Message::Sync => (json!({ "sync": {} }), &[]),
         Message::State(state) => (json!({ "state": { "bytes": state.len() } }), state),
         Message::Disk(bytes) => (json!({ "disk": { "id": "disk0", "bytes": bytes } }), &[]),
         Message::Data(position, data) => (
@@ -161,6 +192,7 @@ impl Contents {
         Self {
             memory: vec![0xa5; MEMORY_BYTES],
             disk: vec![0; DISK_BYTES.into()],
+            overlay: vec![0xa5; usize::from(OVERLAY_SECTORS) * SECTOR],
         }
     }
 
@@ -177,13 +209,39 @@ impl Contents {
             Message::Zeros(position, bytes) => {
                 (&mut self.memory, position, vec![0; (*bytes).into()])
             }
+            Message::Sectors(_, parts) => {
+                for (first, count, value) in parts {
+                    self.fill_sectors(*first, (*count).into(), *value);
+                }
+                return;
+            }
+            Message::ZeroSectors(_, first, count) => {
+                return self.fill_sectors(*first, (*count).into(), 0);
+            }
             Message::Data(position, data) => (&mut self.disk, position, data.to_vec()),
             Message::Disk(_) => return self.disk.fill(0),
-            Message::State(_) | Message::End => return,
+            Message::Sync | Message::State(_) | Message::End => return,
         };
         for (byte, new) in target.iter_mut().skip((*position).into()).zip(data) {
             *byte = new;
         }
+    }
+
+    /// Fills sectors of the overlay.
+    fn fill_sectors(&mut self, first: u16, count: usize, value: u8) {
+        let start = usize::from(first) * SECTOR;
+        let bytes = self.overlay.iter_mut().skip(start).take(count * SECTOR);
+        bytes.for_each(|byte| *byte = value);
+    }
+
+    /// Returns sectors of the overlay.
+    fn sectors(&mut self, disk: u32, sectors: &Range<u64>) -> Result<&mut [u8], MigrationError> {
+        if disk != 0 || sectors.end > OVERLAY_SECTORS.into() {
+            return Err(MigrationError::Damaged("another overlay"));
+        }
+        let bytes = u64::try_from(SECTOR).unwrap();
+        let count = sectors.end - sectors.start;
+        part_of(&mut self.overlay, sectors.start * bytes, count * bytes)
     }
 }
 
@@ -214,6 +272,26 @@ impl<R: Read> MigrationSink<R> for Contents {
 
     fn clear_memory(&mut self, part: Range<u64>) -> Result<(), MigrationError> {
         part_of(&mut self.memory, part.start, part.end - part.start)?.fill(0);
+        Ok(())
+    }
+
+    fn write_sectors(
+        &mut self,
+        disk: u32,
+        sectors: Range<u64>,
+        data: &[u8],
+    ) -> Result<(), MigrationError> {
+        // The protocol guarantees that the data has the size of the sectors.
+        self.sectors(disk, &sectors)?.copy_from_slice(data);
+        Ok(())
+    }
+
+    fn clear_sectors(&mut self, disk: u32, sectors: Range<u64>) -> Result<(), MigrationError> {
+        self.sectors(disk, &sectors)?.fill(0);
+        Ok(())
+    }
+
+    fn sync_sectors(&mut self) -> Result<(), MigrationError> {
         Ok(())
     }
 

@@ -23,7 +23,7 @@ pub enum SnapshotTarget {
     /// A pipe, a socket or another open file.
     Stream(StreamTarget),
     /// Another Kiln process, which continues to run the VM. The VM on this side ends.
-    Migration(MigrationTarget),
+    Migration(Box<MigrationTarget>),
     /// A crash dump, which only a debugger can read.
     Dump(DumpTarget),
 }
@@ -70,7 +70,7 @@ impl From<StreamTarget> for SnapshotTarget {
 
 impl From<MigrationTarget> for SnapshotTarget {
     fn from(migration: MigrationTarget) -> Self {
-        Self::Migration(migration)
+        Self::Migration(Box::new(migration))
     }
 }
 
@@ -137,6 +137,14 @@ impl SnapshotTarget {
         }
     }
 
+    /// Returns whether a migration copies the persistent overlay of this disk.
+    pub(crate) fn copies_overlay_of(&self, disk: &DiskSpec) -> bool {
+        match self {
+            Self::Migration(migration) => migration.copies_overlay_of(disk),
+            Self::Files(_) | Self::Stream(_) | Self::Dump(_) => false,
+        }
+    }
+
     /// Returns the IDs of all disks in the snapshot.
     fn disk_ids(&self) -> Vec<&String> {
         match self {
@@ -187,6 +195,9 @@ impl SnapshotTarget {
                 Some(_) => {}
             }
         }
+        if let Self::Migration(migration) = self {
+            check_copied_overlays(migration, disks)?;
+        }
         self.check_temporary_disks(disks)
     }
 
@@ -204,6 +215,27 @@ impl SnapshotTarget {
             None => Ok(()),
         }
     }
+}
+
+/// Checks that the disks whose overlays are copied have persistent overlays.
+fn check_copied_overlays(
+    migration: &MigrationTarget,
+    disks: &[DiskSpec],
+) -> Result<(), SnapshotError> {
+    for id in migration.copied_overlays() {
+        let disk = disks.iter().find(|disk| disk.id.as_ref() == Some(id));
+        let problem = match disk {
+            None => "the VM has no such disk",
+            Some(disk) if disk.overlay.is_some() => continue,
+            Some(disk) if disk.temporary_overlay.is_some() => {
+                "it is temporary, and a migration always copies it"
+            }
+            Some(_) => "the disk has no overlay",
+        };
+        let disk = id.clone();
+        return Err(SnapshotError::OverlayNotCopyable { disk, problem });
+    }
+    Ok(())
 }
 
 /// Checks the type of the output for a stream, which must not be a terminal, for example.

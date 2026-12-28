@@ -75,6 +75,9 @@ pub enum DiskError {
     /// A migration would replace an existing file with the overlay.
     #[error("the overlay {} already exists, and a migration does not replace it", .0.display())]
     OverlayExists(PathBuf),
+    /// A migration needs the path of the overlay to create the file.
+    #[error("a migration can copy an overlay only to a path, and not to an open file")]
+    NoPathForOverlay,
     /// A kept overlay above a temporary layer could not be opened again.
     #[error("a persistent overlay cannot be on top of a temporary one")]
     KeptOnTemporary,

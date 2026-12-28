@@ -30,10 +30,10 @@ use crate::snapshots::{Directory, outcome};
 use crate::vsock::ask;
 
 /// A maximum pause that no test exceeds.
-const LONG_PAUSE: Duration = Duration::from_secs(60);
+pub(crate) const LONG_PAUSE: Duration = Duration::from_secs(60);
 
 /// Returns both ends of a connection: the target for the source, and the other end.
-fn connection(max_pause: Duration) -> (MigrationTarget, UnixStream) {
+pub(crate) fn connection(max_pause: Duration) -> (MigrationTarget, UnixStream) {
     let (source, destination) = UnixStream::pair().unwrap();
     let source = OwnedFd::from(source).into();
     (
@@ -43,7 +43,7 @@ fn connection(max_pause: Duration) -> (MigrationTarget, UnixStream) {
 }
 
 /// Receives a VM with these overrides.
-fn receive(connection: UnixStream, overrides: Value) -> Result<Vm, RestoreError> {
+pub(crate) fn receive(connection: UnixStream, overrides: Value) -> Result<Vm, RestoreError> {
     let mut arriving = ArrivingVm::receive(OwnedFd::from(connection).into())?;
     let overrides = SpecOverrides::from_value(overrides).unwrap();
     arriving.override_spec(overrides).unwrap();
@@ -311,7 +311,11 @@ fn a_lost_destination_does_not_stop_the_guest() {
 
 /// Returns the other end of a connection to `destination`. After `fast_bytes`, the connection waits
 /// for `delay` before each piece of at most 128 KiB.
-fn slow_connection(destination: UnixStream, fast_bytes: usize, delay: Duration) -> UnixStream {
+pub(crate) fn slow_connection(
+    destination: UnixStream,
+    fast_bytes: usize,
+    delay: Duration,
+) -> UnixStream {
     let (source, relay) = UnixStream::pair().unwrap();
     let (mut replies, mut answered) =
         (destination.try_clone().unwrap(), relay.try_clone().unwrap());

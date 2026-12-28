@@ -5,9 +5,9 @@ use kiln_migration::GuestState;
 
 use super::memory_layout::GrownMemory;
 use super::pmem_files::error_of_pmem;
-use super::virtio_devices::error_of_disk;
+use super::virtio_devices::{error_of_disk, error_of_overlay};
 use super::{MachineError, Parts};
-use crate::migration::{Outline, UnreleasedVm};
+use crate::migration::{CopiedOverlay, Outline, UnreleasedVm};
 use crate::{MigrationTarget, SnapshotError};
 
 impl Parts {
@@ -29,8 +29,27 @@ impl Parts {
         }
         let memory = GrownMemory::of(self.board.memory());
         let processor = self.processors.description();
-        let outline = Outline::of(&self.spec, processor, memory);
+        let overlays = self.describe_overlays(target)?;
+        let outline = Outline::of(&self.spec, processor, memory, overlays);
         target.describe(&outline, self.processors.counter_hz())
+    }
+
+    /// Describes the overlays that are copied, in the order of the spec.
+    fn describe_overlays(
+        &self,
+        target: &MigrationTarget,
+    ) -> Result<Vec<CopiedOverlay>, MachineError> {
+        let disks = self.io_devices.disks.iter().zip(&self.spec.disks);
+        let copied = disks.filter(|(_, spec)| target.copies_overlay_of(spec));
+        let overlays = copied.map(|(disk, spec)| {
+            let contents = disk.overlay_outline();
+            let contents = contents.map_err(|source| error_of_overlay(spec, source))?;
+            Ok(CopiedOverlay::of(
+                spec.id.clone().unwrap_or_default(),
+                &contents,
+            ))
+        });
+        overlays.collect()
     }
 
     /// Unlocks the images of all disks and pmem devices. The devices must be at rest, and must not

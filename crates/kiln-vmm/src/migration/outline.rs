@@ -2,7 +2,8 @@
 
 use std::env::consts::ARCH;
 
-use kiln_spec::VmSpec;
+use kiln_block::OverlayOutline;
+use kiln_spec::{DiskSpec, VmSpec};
 use serde::{Deserialize, Serialize};
 
 use crate::machine::{GrownMemory, ProcessorDescription};
@@ -22,6 +23,46 @@ pub(crate) struct Outline {
     /// The state of the hotplug memory, if there is any. It cannot change during a migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) memory: Option<GrownMemory>,
+    /// The overlays whose contents the source sends, in the order of their numbers in the messages.
+    /// Kiln 1.0 refuses an outline with this field, because it does not know the messages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) copied_overlays: Vec<CopiedOverlay>,
+}
+
+/// An overlay whose contents the source sends.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CopiedOverlay {
+    /// The ID of the disk.
+    pub(crate) disk: String,
+    /// The size of the disk in sectors.
+    sector_count: u64,
+    /// The size of the base in sectors.
+    base_sector_count: u64,
+    /// The ID of the contents of the layers in the spec, as 32 hexadecimal digits, or zeros for the
+    /// base.
+    below: String,
+}
+
+impl CopiedOverlay {
+    /// Returns the description of the overlay of this disk.
+    pub(crate) fn of(disk: String, contents: &OverlayOutline) -> Self {
+        Self {
+            disk,
+            sector_count: contents.sector_count,
+            base_sector_count: contents.base_sector_count,
+            below: format!("{:032x}", contents.below),
+        }
+    }
+
+    /// Returns the description of the contents, or `None` if it is invalid.
+    pub(crate) fn contents(&self) -> Option<OverlayOutline> {
+        Some(OverlayOutline {
+            sector_count: self.sector_count,
+            base_sector_count: self.base_sector_count,
+            below: u128::from_str_radix(&self.below, 16).ok()?,
+        })
+    }
 }
 
 impl Outline {
@@ -30,6 +71,7 @@ impl Outline {
         spec: &VmSpec,
         processor: ProcessorDescription,
         memory: Option<GrownMemory>,
+        copied_overlays: Vec<CopiedOverlay>,
     ) -> Self {
         Self {
             kiln: env!("CARGO_PKG_VERSION").to_owned(),
@@ -37,6 +79,13 @@ impl Outline {
             spec: spec.clone(),
             processor,
             memory,
+            copied_overlays,
         }
+    }
+
+    /// Returns whether the source sends the persistent overlay of this disk.
+    pub(crate) fn copies_overlay_of(&self, disk: &DiskSpec) -> bool {
+        let mut copied = self.copied_overlays.iter();
+        copied.any(|copied| Some(&copied.disk) == disk.id.as_ref())
     }
 }

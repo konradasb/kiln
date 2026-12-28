@@ -1,5 +1,7 @@
 //! Tests with a source that offers a VM without having one.
 
+mod copied_overlays;
+
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::thread;

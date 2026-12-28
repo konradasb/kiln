@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 
 use kiln_block::{
     Disk, DiskError, ImageFormat, LayerFile, NewOverlay, OnTimeout, OverlayError, OverlayLocation,
-    PassedOverlay, ServerError, ServerFiles, ServerSettings, WhenNew,
+    OverlayOutline, PassedOverlay, ReceivedOverlayFile, ServerError, ServerFiles, ServerSettings,
+    WhenNew,
 };
 use kiln_image::{Image, ImageAccess, ImageError, PageCache, WhenInUse};
-use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout};
+use kiln_spec::{DiskFormat, DiskServerSpec, DiskSpec, MemorySpec, OnDiskTimeout, PassedPath};
 
 use super::MachineError;
 use super::host_files::DiskOrigin;
@@ -123,14 +124,7 @@ pub(super) fn open_disk(
     memory: &MemorySpec,
     passed: &PassedFiles,
 ) -> Result<Disk, MachineError> {
-    let disk = match (&spec.server, format_of(spec)) {
-        (Some(server), _) => {
-            let id = spec.id.as_deref().unwrap_or_default();
-            Disk::from_server(settings_of(spec, server), id)
-        }
-        (None, format) => open_content(spec, format, passed),
-    };
-    let disk = disk.map_err(|source| error_of_disk(spec, source))?;
+    let disk = open_base(spec, passed)?;
     if !spec.has_overlay() {
         return Ok(disk);
     }
@@ -149,6 +143,41 @@ pub(super) fn open_disk(
         disk.count_changes_since_restore();
     }
     Ok(disk)
+}
+
+/// Creates the file for the overlay that a migration copies to this host. `contents` describes the
+/// overlay on the source.
+///
+/// # Errors
+///
+/// Fails if the disk has no persistent overlay, if the file exists or cannot be created, if the
+/// base or a layer cannot be opened, or if they do not match those of the source.
+pub(crate) fn receive_overlay(
+    spec: &DiskSpec,
+    contents: &OverlayOutline,
+    passed: &PassedFiles,
+) -> Result<ReceivedOverlayFile, MachineError> {
+    let disk = open_base(spec, passed)?;
+    let path = spec.overlay.as_deref();
+    // An open file cannot be created, or removed after a failure.
+    let path = path.filter(|path| PassedPath::parse(*path).is_none());
+    let received = path.ok_or(DiskError::NoPathForOverlay).and_then(|path| {
+        let layers = listed_layers(spec, passed)?;
+        disk.receive_overlay(path, &layers, contents)
+    });
+    received.map_err(|source| error_of_overlay(spec, source))
+}
+
+/// Opens the image of a disk, or connects to its server.
+fn open_base(spec: &DiskSpec, passed: &PassedFiles) -> Result<Disk, MachineError> {
+    let disk = match (&spec.server, format_of(spec)) {
+        (Some(server), _) => {
+            let id = spec.id.as_deref().unwrap_or_default();
+            Disk::from_server(settings_of(spec, server), id)
+        }
+        (None, format) => open_content(spec, format, passed),
+    };
+    disk.map_err(|source| error_of_disk(spec, source))
 }
 
 /// Returns the settings for the connection of a disk to its server.

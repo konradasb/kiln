@@ -3,20 +3,24 @@
 //! The guest changes its memory during the copy, so the file contains a mixture of old and new
 //! pages after a pass. The host logs the pages that are written after the start of the pass. The
 //! next pass copies these pages again. The last ones are copied while the machine is at rest.
+//!
+//! For a migration, a pass can also contain sectors of overlays.
 
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use kiln_block::DiskPass;
 use kiln_memory::{FilePlace, GuestMemory, fill_small_gaps};
+use kiln_migration::DepartingVm;
 use kiln_snapshot::{PageSet, SnapshotId};
 
 use super::job::{not_written, positions_of, size_of};
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
-use crate::migration::{MemorySender, ZeroPages};
+use crate::migration::{MemorySender, MigrationConnection, OverlaySender, ZeroPages};
 use crate::{MachineEvent, MigrationTarget};
 
 /// A pass over the memory, for a snapshot in files or a migration.
@@ -30,6 +34,8 @@ pub(crate) struct MemoryPass {
     pub(crate) memory: GuestMemory,
     /// The pages to copy.
     pub(crate) pages: PassPages,
+    /// The sectors of the overlays to copy, in the order of the outline. Only a migration has them.
+    pub(crate) overlays: Vec<DiskPass>,
     /// Cleared when the snapshot is cancelled.
     pub(crate) is_wanted: Arc<AtomicBool>,
 }
@@ -46,8 +52,19 @@ pub(crate) enum PassPages {
     Again(PageSet),
 }
 
+/// The duration of the transfer of the overlays in a pass.
+#[derive(Clone, Copy, Debug)]
+struct OverlayTimes {
+    /// The size of the sectors in bytes.
+    size: u64,
+    /// The duration including the sync.
+    total: Duration,
+    /// The duration of the sync.
+    sync: Duration,
+}
+
 impl MemoryPass {
-    /// Copies the pages. Returns their size in bytes. An error ends the snapshot.
+    /// Copies the pages and the sectors. Returns their size in bytes. An error ends the snapshot.
     pub(crate) fn write(&self, events: &EventSender) -> Result<u64, SnapshotError> {
         let written = self.write_to_target(events);
         written.inspect_err(|_| self.target.clear_files())
@@ -61,7 +78,8 @@ impl MemoryPass {
                 pages.ranges().map(positions_of).collect()
             }
         };
-        let size = size_of(&parts);
+        let overlays = self.overlays.iter().map(DiskPass::size);
+        let size = overlays.fold(size_of(&parts), u64::saturating_add);
         let written = match (&*self.target, self.target.memory_file()) {
             (_, Some(place)) => self.write_to_file(place, parts, size, events)?,
             (SnapshotTarget::Migration(target), None) => self.send(target, parts, size, events)?,
@@ -97,8 +115,8 @@ impl MemoryPass {
         })
     }
 
-    /// Sends the pages to the destination of a migration. The first pass waits until the
-    /// destination has accepted the VM.
+    /// Sends the sectors and the pages to the destination of a migration. The first pass waits
+    /// until the destination has accepted the VM.
     fn send(
         &self,
         target: &MigrationTarget,
@@ -114,11 +132,44 @@ impl MemoryPass {
             PassPages::Again(_) => ZeroPages::Named,
             PassPages::All | PassPages::Changed(_) => ZeroPages::Omitted,
         };
-        let started = Instant::now();
-        let may_continue = self.progress(size, events);
+        let mut may_continue = self.progress(size, events);
+        let overlays = self.send_overlays(vm, &mut may_continue)?;
+        let ControlFlow::Continue(overlays) = overlays else {
+            return Ok(ControlFlow::Break(()));
+        };
+        let (memory_size, started) = (size_of(&parts), Instant::now());
         let sent = MemorySender::send(vm, &self.memory, parts, zeros, may_continue)?;
-        transfer.note_speed(size, started);
+        transfer.note_speed(memory_size, started);
+        if let Some(OverlayTimes { size, total, sync }) = overlays {
+            transfer.note_overlay_speed(size, total, sync);
+        }
         Ok(sent)
+    }
+
+    /// Sends the sectors of the overlays, and waits until they are durable. The pause then needs to
+    /// wait only for the last ones.
+    fn send_overlays(
+        &self,
+        vm: &mut DepartingVm<MigrationConnection, MigrationConnection>,
+        mut goes_on: impl FnMut(u64) -> bool,
+    ) -> Result<ControlFlow<(), Option<OverlayTimes>>, SnapshotError> {
+        if self.overlays.is_empty() {
+            return Ok(ControlFlow::Continue(None));
+        }
+        let started = Instant::now();
+        for (number, pass) in (0..).zip(&self.overlays) {
+            if OverlaySender::send(vm, number, pass, &mut goes_on)?.is_break() {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        let sync_started = Instant::now();
+        vm.sync_sectors()?;
+        let sizes = self.overlays.iter().map(DiskPass::size);
+        Ok(ControlFlow::Continue(Some(OverlayTimes {
+            size: sizes.fold(0, u64::saturating_add),
+            total: started.elapsed(),
+            sync: sync_started.elapsed(),
+        })))
     }
 
     /// Returns a function to call before each piece of a pass, with the size of the piece. The

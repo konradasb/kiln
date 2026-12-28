@@ -211,6 +211,11 @@ fn fix_of_overlay(path: &Path, error: &DiskError) -> Option<String> {
         {
             return fix_of_direct_io(path, source);
         }
+        DiskError::OverlayExists(_) | DiskError::NoPathForOverlay => {
+            "specify another `overlay` for the disk at the destination, such as with `--disk \
+             disk0=overlay=new.overlay`; if the file is from an earlier migration and no VM needs \
+             it, remove it"
+        }
         DiskError::OverlayNotNew => {
             "specify another `overlay` or a `temporary_overlay` for the disk in `overrides`"
         }
@@ -361,6 +366,8 @@ pub(crate) fn of_disk(error: &DiskError) -> ErrorCode {
         }
         DiskError::OverlayNotAFile
         | DiskError::OverlayNotNew
+        | DiskError::OverlayExists(_)
+        | DiskError::NoPathForOverlay
         | DiskError::NotANewOverlay
         | DiskError::NotAPassedOverlay
         | DiskError::NotAPassedLayer

@@ -40,6 +40,20 @@ pub enum SnapshotError {
         /// The reason.
         problem: &'static str,
     },
+    /// A migration cannot copy the overlay of this disk.
+    #[error("the migration cannot copy the overlay of the disk `{disk}`: {problem}")]
+    OverlayNotCopyable {
+        /// The ID of the disk.
+        disk: String,
+        /// The reason.
+        problem: &'static str,
+    },
+    /// The overlay of a disk cannot be read for a migration.
+    #[error("cannot read the overlay of a disk: {source}")]
+    OverlayNotRead {
+        /// The reason.
+        source: io::Error,
+    },
     /// The back end of a vhost-user device has state of its own, and cannot save it.
     #[error("the back end of the vhost-user device `{device}` cannot save its state")]
     StateInBackEnd {
@@ -109,10 +123,11 @@ pub enum SnapshotError {
         /// The reason.
         problem: &'static str,
     },
-    /// The guest writes memory too fast for a migration with a short pause.
+    /// The guest writes too fast to its memory or its copied disks for a migration with a short
+    /// pause, or the storage of the destination is too slow.
     #[error(
-        "the guest writes memory so fast that the migration would pause it for about {} ms, and \
-         the limit is {} ms", expected.as_millis(), limit.as_millis()
+        "the guest writes so fast that the migration would pause it for about {} ms, and the \
+         limit is {} ms", expected.as_millis(), limit.as_millis()
     )]
     PauseTooLong {
         /// The probable duration of the pause.
@@ -148,7 +163,9 @@ impl SnapshotError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::NothingToSave { .. } => ErrorCode::StateNotAllowed,
-            Self::NoFileForDisk { .. } | Self::WrongDisk { .. } => ErrorCode::DiskNotSaveable,
+            Self::NoFileForDisk { .. }
+            | Self::WrongDisk { .. }
+            | Self::OverlayNotCopyable { .. } => ErrorCode::DiskNotSaveable,
             Self::StateInBackEnd { .. } | Self::StateInHostDevice { .. } => {
                 ErrorCode::HiddenByBackEnd
             }
@@ -159,6 +176,7 @@ impl SnapshotError {
             | Self::State(_)
             | Self::Memory(_)
             | Self::NotWritten { .. }
+            | Self::OverlayNotRead { .. }
             | Self::DiskNotWritten { .. } => ErrorCode::SnapshotNotWritten,
             Self::Machine(error) => error.code(),
             Self::Migration(error) => error.code(),

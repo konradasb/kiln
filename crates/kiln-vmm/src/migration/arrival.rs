@@ -2,7 +2,8 @@
 //!
 //! The memory of the new guest is allocated before the source sends any of it, and the pages go
 //! directly there. A disk with a temporary overlay arrives as an unnamed temporary file, which
-//! exists as long as the VM.
+//! exists as long as the VM. A persistent overlay that the source copies arrives in the file that
+//! the spec names, see [`received_overlays`](super::received_overlays).
 
 use std::collections::BTreeMap;
 use std::env::consts::ARCH;
@@ -19,6 +20,7 @@ use kiln_migration::{GuestState, MigrationError, MigrationSink, Refusal, TakenVm
 use kiln_snapshot::STATE_FILE;
 use kiln_spec::{HostResources, SavedClock, SpecError, SpecOverrides, VmSpec};
 
+use super::received_overlays::ReceivedOverlays;
 use super::{MigrationConnection, Outline};
 use crate::machine::{MemoryLayout, RestoredDisks, check_images};
 use crate::snapshot::{TemporaryFile, read_machine};
@@ -50,6 +52,9 @@ pub struct ArrivingVm {
 pub struct ArrivedVm {
     /// The paused VM.
     vm: Vm,
+    /// The files of the copied overlays, which are removed unless the VM continues here. They are
+    /// dropped after the VM, which has locked them.
+    overlays: ReceivedOverlays,
     /// The connection.
     connection: TakenVm<MigrationConnection, MigrationConnection>,
 }
@@ -151,7 +156,11 @@ impl ArrivingVm {
         };
         let connection = connection.confirm()?;
         match contents.into_vm(&state, &overrides, provisions) {
-            Ok(vm) => Ok(ArrivedVm { vm, connection }),
+            Ok((vm, overlays)) => Ok(ArrivedVm {
+                vm,
+                overlays,
+                connection,
+            }),
             Err(error) => {
                 connection.refuse(refusal(&error));
                 Err(error)
@@ -171,6 +180,7 @@ impl ArrivedVm {
     pub fn refuse(self, code: &str, detail: &str) {
         // The disk images must be unlocked before the source continues.
         drop(self.vm);
+        drop(self.overlays);
         self.connection.refuse(Refusal {
             code: code.to_owned(),
             detail: detail.to_owned(),
@@ -189,14 +199,23 @@ impl ArrivedVm {
     ///
     /// Fails if the guest cannot run. It then continues on the source.
     pub fn go_on(self) -> Result<Vm, ActionError> {
-        let Self { mut vm, connection } = self;
+        let Self {
+            mut vm,
+            overlays,
+            connection,
+        } = self;
         if connection.guest() == GuestState::Running
             && let Err(error) = vm.act(Action::Resume)
         {
-            let arrived = Self { vm, connection };
+            let arrived = Self {
+                vm,
+                overlays,
+                connection,
+            };
             arrived.refuse(&error.code().to_string(), &error.to_string());
             return Err(error);
         }
+        overlays.keep();
         vm.announce_networks();
         if let Err(error) = connection.take_over() {
             log::warn!("the source of the migration may not know that the VM runs here: {error}");
@@ -217,12 +236,17 @@ struct Contents {
     disks: BTreeMap<String, TemporaryFile>,
     /// The ID of the current disk.
     current_disk: String,
+    /// The persistent overlays that the source copies.
+    overlays: ReceivedOverlays,
 }
 
 impl Contents {
     /// Checks the images, and allocates the memory.
     fn prepare(outline: &Outline, passed: &PassedFiles) -> Result<Self, RestoreError> {
-        check_images(&outline.spec, passed)?;
+        check_images(&outline.spec, passed, |disk| {
+            outline.copies_overlay_of(disk)
+        })?;
+        let overlays = ReceivedOverlays::create(outline, passed)?;
         let mut disks = BTreeMap::new();
         for disk in &outline.spec.disks {
             if let Some(directory) = &disk.temporary_overlay {
@@ -242,12 +266,15 @@ impl Contents {
             memory,
             disks,
             current_disk: String::new(),
+            overlays,
         })
     }
 
-    /// Receives all contents. Returns the machine state too.
+    /// Receives all contents. On return, the copied overlays are durable. Returns the machine state
+    /// too.
     fn fill(mut self, connection: &mut Connection) -> Result<(Vec<u8>, Self), RestoreError> {
         let state = connection.read_contents(&mut self)?;
+        self.overlays.complete()?;
         self.layout.prefault(&self.memory)?;
         Ok((state, self))
     }
@@ -258,7 +285,7 @@ impl Contents {
         state: &[u8],
         overrides: &SpecOverrides,
         provisions: Provisions,
-    ) -> Result<Vm, RestoreError> {
+    ) -> Result<(Vm, ReceivedOverlays), RestoreError> {
         let (description, mut state) = read_machine(state, Path::new(STATE_FILE))?;
         overrides
             .apply_to(&mut state.spec)
@@ -276,6 +303,7 @@ impl Contents {
             let problem = "the host resources differ from those in the outline";
             return Err(MigrationError::Damaged(problem).into());
         }
+        self.overlays.check_spec(&state.spec)?;
         let mut layers = RestoredDisks::default();
         for (id, file) in &self.disks {
             layers.insert(id.clone(), vec![file.path.clone()]);
@@ -283,7 +311,8 @@ impl Contents {
         let memory = RestoredMemory::from_stream(self.memory, description.id);
         let clock = SavedClock::CatchUp;
         // The temporary files are unlinked on return. The VM has them open.
-        Ok(Vm::restore(state, memory, layers, clock, provisions)?)
+        let vm = Vm::restore(state, memory, layers, clock, provisions)?;
+        Ok((vm, self.overlays))
     }
 }
 
@@ -308,6 +337,23 @@ impl MigrationSink<MigrationConnection> for Contents {
     fn clear_memory(&mut self, part: Range<u64>) -> Result<(), RestoreError> {
         let bytes = part.end.saturating_sub(part.start);
         Ok(self.memory.clear_part_of_whole_file(part.start, bytes)?)
+    }
+
+    fn write_sectors(
+        &mut self,
+        disk: u32,
+        sectors: Range<u64>,
+        data: &[u8],
+    ) -> Result<(), RestoreError> {
+        self.overlays.write(disk, sectors, data)
+    }
+
+    fn clear_sectors(&mut self, disk: u32, sectors: Range<u64>) -> Result<(), RestoreError> {
+        self.overlays.clear(disk, sectors)
+    }
+
+    fn sync_sectors(&mut self) -> Result<(), RestoreError> {
+        self.overlays.commit()
     }
 
     fn begin_disk(&mut self, id: &str, bytes: u64) -> Result<(), RestoreError> {

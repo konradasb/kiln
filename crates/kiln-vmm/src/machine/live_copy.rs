@@ -5,18 +5,23 @@
 //! copies the pages that were written during the previous one. The copy ends when few pages are
 //! left, or when a pass does not reduce their number enough: a guest may write as fast as the host
 //! copies.
+//!
+//! A migration can also copy the overlays of disks. Each pass then contains the sectors that were
+//! written during the previous one, too.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kiln_block::DiskPass;
 use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
+use super::overlay_copies::OverlayCopies;
 use super::{Parts, RunningMachine};
 use crate::snapshot::{MemoryPass, PassPages, SnapshotError, SnapshotTarget, random_snapshot_id};
 
-/// The number of remaining pages at which the machine is paused. Copying them takes about one
+/// The number of remaining bytes at which the machine is paused. Copying them takes about one
 /// millisecond.
-const REMAINDER: u64 = (1 << 20) / PAGE_SIZE;
+const REMAINDER: u64 = 1 << 20;
 
 /// The maximum number of passes while the guest is running.
 const MAX_PASSES: u32 = 5;
@@ -40,6 +45,8 @@ pub(crate) struct LiveCopy {
     copied: u64,
     /// The known pages that were written after their copy.
     written: PageSet,
+    /// The overlays that a migration copies.
+    overlays: OverlayCopies,
 }
 
 /// The next step of a copy.
@@ -79,9 +86,12 @@ impl RunningMachine {
             return Ok(None);
         }
         let id = random_snapshot_id()?;
+        let overlays = OverlayCopies::begin(parts, target)?;
         parts.start_write_log()?;
         let pages = match (target.parent(), &parts.changes) {
-            (Some(_), Some(changes)) if changes.pages().count() <= REMAINDER => return Ok(None),
+            (Some(_), Some(changes)) if size_of_pages(changes.pages()) <= REMAINDER => {
+                return Ok(None);
+            }
             (Some(_), Some(changes)) => PassPages::Changed(changes.pages().clone()),
             _ => PassPages::All,
         };
@@ -92,6 +102,7 @@ impl RunningMachine {
             pass_count: 0,
             copied: 0,
             written: PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE),
+            overlays,
         };
         copy.begin_pass(parts, pages);
         Ok(Some(copy))
@@ -126,6 +137,12 @@ impl LiveCopy {
         self.written
     }
 
+    /// Returns the last pass over the overlays. The machine must be at rest.
+    pub(super) fn last_overlay_passes(&mut self) -> Vec<DiskPass> {
+        self.overlays.note_written();
+        self.overlays.begin_pass()
+    }
+
     /// Continues after a pass that has copied this many bytes. The guest may be running.
     ///
     /// # Errors
@@ -142,17 +159,23 @@ impl LiveCopy {
         }
         let written = parts.take_logged_pages()?;
         self.written.insert_all(&written);
-        let count = self.written.count();
-        let is_effective = count.saturating_mul(2) <= copied / PAGE_SIZE;
+        self.overlays.note_written();
+        let memory_left = size_of_pages(&self.written);
+        let overlays_left = self.overlays.remaining();
+        let left = memory_left.saturating_add(overlays_left);
+        let is_effective = left.saturating_mul(2) <= copied;
         let (max_passes, migration) = match &*self.target {
             SnapshotTarget::Migration(migration) => (MAX_MIGRATION_PASSES, Some(migration)),
             _ => (MAX_PASSES, None),
         };
-        if count <= REMAINDER || !is_effective || self.pass_count >= max_passes {
-            if let Some(migration) = migration {
-                migration.check_pause(count.saturating_mul(PAGE_SIZE))?;
-            }
-            return Ok(LiveCopyStep::Rest);
+        // The storage of the destination may need longer for a sync than the pause may last. It
+        // is faster after a smaller pass.
+        let checked = migration.map_or(Ok(()), |migration| {
+            migration.check_pause(memory_left, overlays_left)
+        });
+        let is_complete = left <= REMAINDER && checked.is_ok();
+        if is_complete || !is_effective || self.pass_count >= max_passes {
+            return checked.map(|()| LiveCopyStep::Rest);
         }
         let none = PageSet::new(parts.board.memory().whole_file_size() / PAGE_SIZE);
         let pages = std::mem::replace(&mut self.written, none);
@@ -160,14 +183,16 @@ impl LiveCopy {
         Ok(LiveCopyStep::Pass)
     }
 
-    /// Requests a copy of these pages from the loader thread.
+    /// Requests a copy of these pages and of the remaining sectors from the loader thread.
     fn begin_pass(&mut self, parts: &Parts, pages: PassPages) {
         self.pass_count = self.pass_count.saturating_add(1);
+        let overlays = self.overlays.begin_pass();
         parts.loader.copy_memory(MemoryPass {
             id: self.id,
             target: Arc::clone(&self.target),
             memory: parts.board.memory().clone(),
             pages,
+            overlays,
             is_wanted: Arc::clone(&self.is_wanted),
         });
     }
@@ -178,4 +203,9 @@ impl LiveCopy {
         self.is_wanted.store(false, Ordering::Release);
         parts.end_write_log();
     }
+}
+
+/// Returns the size of these pages in bytes.
+fn size_of_pages(pages: &PageSet) -> u64 {
+    pages.count().saturating_mul(PAGE_SIZE)
 }

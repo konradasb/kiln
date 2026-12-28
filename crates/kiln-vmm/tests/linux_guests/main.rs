@@ -12,6 +12,7 @@ mod caches;
 mod clocks;
 mod confined_vm;
 mod console;
+mod copied_overlays;
 mod deadlines;
 mod debugging;
 mod direct_io;

@@ -6,12 +6,12 @@ use kiln_migration::MigrationError;
 
 use super::{CopiedDisk, SavedContents, SnapshotJob, size_of};
 use crate::events::EventSender;
-use crate::migration::{MemorySender, MigrationTarget, SentVm, ZeroPages};
+use crate::migration::{MemorySender, MigrationTarget, OverlaySender, SentVm, ZeroPages};
 use crate::snapshot::SnapshotError;
 
 impl SnapshotJob {
-    /// Sends the rest of the memory, this state and the disks. On return, the destination has
-    /// confirmed all contents. The guest stays paused.
+    /// Sends the rest of the overlays and the memory, this state and the disks. On return, the
+    /// destination has confirmed all contents. The guest stays paused.
     pub(super) fn send_to_destination(
         &self,
         target: &MigrationTarget,
@@ -35,7 +35,12 @@ impl SnapshotJob {
         events: &EventSender,
     ) -> Result<SentVm, SnapshotError> {
         let started = Instant::now();
-        let SavedContents { memory, disks, .. } = &self.contents;
+        let SavedContents {
+            memory,
+            overlays,
+            disks,
+            ..
+        } = &self.contents;
         let mut transfer = target.transfer()?;
         let mut vm = transfer.vm.take().ok_or(SnapshotError::Interrupted)?;
         let parts = self.memory_parts();
@@ -46,6 +51,12 @@ impl SnapshotJob {
         };
         let size = size_of(&parts);
         let mut may_continue = self.progress(&parts, events);
+        // The destination makes the overlays durable before it confirms the contents.
+        for (number, pass) in (0..).zip(overlays) {
+            if OverlaySender::send(&mut vm, number, pass, &mut may_continue)?.is_break() {
+                return Err(SnapshotError::Interrupted);
+            }
+        }
         let sent = MemorySender::send(&mut vm, memory, parts, zeros, &mut may_continue)?;
         if sent.is_break() {
             return Err(SnapshotError::Interrupted);

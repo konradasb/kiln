@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
 
-use crate::message::{GuestState, Hello, MemoryPart, Message, Offer, Reply};
+use crate::message::{GuestState, Hello, Message, Offer, Part, Reply};
 use crate::{MIGRATION_PROTOCOL, MigrationError, Refusal};
 
 /// A VM that the destination has accepted. The guest may run.
@@ -67,7 +67,7 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     }
 
     /// Sends the content of these parts of the memory, of which there are at most
-    /// [`MAX_MEMORY_PARTS`](crate::MAX_MEMORY_PARTS). `write_content` writes exactly this content
+    /// [`MAX_PARTS`](crate::MAX_PARTS). `write_content` writes exactly this content
     /// to the connection, in this order.
     ///
     /// # Errors
@@ -78,26 +78,82 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
         parts: &[Range<u64>],
         write_content: impl FnOnce(&mut W) -> io::Result<()>,
     ) -> Result<(), MigrationError> {
-        let parts = parts.iter().map(MemoryPart::of).collect();
+        let parts = parts.iter().map(Part::of).collect();
         let sent = self.messages.write_record(&Message::Pages { parts });
         let sent = sent.and_then(|()| write_content(self.messages.output()?));
         self.explained(sent)
     }
 
     /// Reports that these parts of the memory contain zeros. There are at most
-    /// [`MAX_MEMORY_PARTS`](crate::MAX_MEMORY_PARTS). A part that the destination has never
+    /// [`MAX_PARTS`](crate::MAX_PARTS). A part that the destination has never
     /// received need not be reported.
     ///
     /// # Errors
     ///
     /// Fails if the connection fails, or if the destination has given up.
     pub fn send_zeros(&mut self, parts: &[Range<u64>]) -> Result<(), MigrationError> {
-        let parts = parts.iter().map(MemoryPart::of).collect();
+        let parts = parts.iter().map(Part::of).collect();
         let sent = self.messages.write_record(&Message::Zeros { parts });
         self.explained(sent)
     }
 
-    /// Sends the machine state. The memory must be complete, and disks can follow.
+    /// Sends the content of sectors of an overlay, which is `data` in the same order. `disk` is the
+    /// position of the disk in the list of the outline. There are at most
+    /// [`MAX_PARTS`](crate::MAX_PARTS) parts with [`MAX_SECTORS`](crate::MAX_SECTORS) sectors in
+    /// total.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_sectors(
+        &mut self,
+        disk: u32,
+        parts: &[Range<u64>],
+        data: &[u8],
+    ) -> Result<(), MigrationError> {
+        let parts = parts.iter().map(Part::of).collect();
+        let sent = self
+            .messages
+            .write_record(&Message::Sectors { disk, parts });
+        let sent = sent.and_then(|()| self.messages.write_data(data));
+        self.explained(sent)
+    }
+
+    /// Reports that these sectors of an overlay contain zeros. The limits are those of
+    /// [`Self::send_sectors`]. Unlike pages, sectors of zeros must always be reported, because the
+    /// base can have other content.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination has given up.
+    pub fn send_zero_sectors(
+        &mut self,
+        disk: u32,
+        parts: &[Range<u64>],
+    ) -> Result<(), MigrationError> {
+        let parts = parts.iter().map(Part::of).collect();
+        let sent = self
+            .messages
+            .write_record(&Message::ZeroSectors { disk, parts });
+        self.explained(sent)
+    }
+
+    /// Waits until all sectors that were sent are durable on the destination.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails, or if the destination cannot store the sectors.
+    pub fn sync_sectors(&mut self) -> Result<(), MigrationError> {
+        let sent = self.messages.write_record(&Message::Sync {});
+        let sent = sent.and_then(|()| self.messages.flush());
+        self.explained(sent)?;
+        match self.read_reply()? {
+            Reply::Synced {} => Ok(()),
+            reply => Err(unexpected(reply)),
+        }
+    }
+
+    /// Sends the machine state. The memory and the overlays must be complete, and disks can follow.
     ///
     /// # Errors
     ///

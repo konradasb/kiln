@@ -5,8 +5,9 @@
 //! 1. The source sends an outline: everything that the destination needs to allocate the memory and
 //!    to check its host. The destination accepts it, or reports why it cannot run the VM.
 //! 2. The source sends the memory while the guest runs, and pages that the guest has written since
-//!    again. It then pauses the guest and sends the last pages, the machine state, and the contents
-//!    of disks that only the source has. The destination confirms them.
+//!    again. The same applies to the overlays that the user wants to copy. The source then pauses
+//!    the guest and sends the last pages and sectors, the machine state, and the contents of
+//!    temporary overlays. The destination confirms them.
 //! 3. The source gives up the disk images and releases the guest. From then on, only the
 //!    destination may run the guest. It reports that the guest runs, and the source ends its VM.
 //!
@@ -30,7 +31,8 @@ use thiserror::Error;
 
 pub use destination::{ArrivingVm, MigrationSink, TakenVm};
 pub use message::{
-    GuestState, MAX_MEMORY_PARTS, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, Offer, Refusal,
+    GuestState, MAX_OUTLINE_BYTES, MAX_PARTS, MAX_SECTORS, MAX_STATE_BYTES, Offer, Refusal,
+    SECTOR_BYTES,
 };
 pub use source::{DepartingVm, Handover, SentVm};
 

@@ -15,6 +15,12 @@ use super::*;
 /// The size of the memory in these tests.
 const MEMORY_BYTES: usize = 1 << 20;
 
+/// The size of the only overlay in these tests, in sectors.
+const OVERLAY_SECTORS: usize = 4096;
+
+/// The size of a sector.
+const SECTOR: usize = 512;
+
 /// The size of a page.
 const PAGE: usize = 4096;
 
@@ -24,6 +30,9 @@ struct Contents {
     memory: Vec<u8>,
     disks: BTreeMap<String, Vec<u8>>,
     current: String,
+    overlay: Vec<u8>,
+    /// The number of requests to make the overlay durable.
+    syncs: usize,
 }
 
 impl Default for Contents {
@@ -32,6 +41,8 @@ impl Default for Contents {
             memory: vec![0; MEMORY_BYTES],
             disks: BTreeMap::new(),
             current: String::new(),
+            overlay: vec![0xa5; OVERLAY_SECTORS * SECTOR],
+            syncs: 0,
         }
     }
 }
@@ -41,6 +52,14 @@ impl Contents {
     fn part(&mut self, part: &Range<u64>) -> Result<&mut [u8], MigrationError> {
         let [start, end] = [part.start, part.end].map(|number| usize::try_from(number).unwrap());
         self.memory.get_mut(start..end).ok_or(OUTSIDE)
+    }
+
+    /// Returns these sectors of the overlay.
+    fn sectors(&mut self, disk: u32, sectors: &Range<u64>) -> Result<&mut [u8], MigrationError> {
+        let ends = [sectors.start, sectors.end].map(|number| usize::try_from(number).unwrap());
+        let [start, end] = ends.map(|sector| sector.saturating_mul(SECTOR));
+        let sectors = self.overlay.get_mut(start..end);
+        sectors.filter(|_| disk == 0).ok_or(OUTSIDE)
     }
 }
 
@@ -62,6 +81,26 @@ impl<R: Read> MigrationSink<R> for Contents {
 
     fn clear_memory(&mut self, part: Range<u64>) -> Result<(), MigrationError> {
         self.part(&part)?.fill(0);
+        Ok(())
+    }
+
+    fn write_sectors(
+        &mut self,
+        disk: u32,
+        sectors: Range<u64>,
+        data: &[u8],
+    ) -> Result<(), MigrationError> {
+        self.sectors(disk, &sectors)?.copy_from_slice(data);
+        Ok(())
+    }
+
+    fn clear_sectors(&mut self, disk: u32, sectors: Range<u64>) -> Result<(), MigrationError> {
+        self.sectors(disk, &sectors)?.fill(0);
+        Ok(())
+    }
+
+    fn sync_sectors(&mut self) -> Result<(), MigrationError> {
+        self.syncs += 1;
         Ok(())
     }
 
@@ -195,6 +234,40 @@ fn a_vm_arrives_with_its_latest_contents() {
 }
 
 #[test]
+fn sectors_of_an_overlay_arrive_between_the_pages() {
+    let (outcome, contents) = migrate(
+        |vm| {
+            let mut vm = vm.unwrap();
+            let data = [[1; SECTOR], [2; SECTOR], [3; SECTOR]].concat();
+            vm.send_sectors(0, &[4..6, 9..10], &data).unwrap();
+            send_pages(&mut vm, &vec![7; MEMORY_BYTES], &[0..1, 2..3]);
+            vm.send_zero_sectors(0, &[5..6, 20..22]).unwrap();
+            vm.sync_sectors().unwrap();
+            vm.send_sectors(0, &[21..22, 30..31], &[4; 2 * SECTOR])
+                .unwrap();
+            vm.sync_sectors().unwrap();
+            vm.send_state(b"state").unwrap();
+            vm.finish().unwrap().hand_over(GuestState::Running)
+        },
+        |mut vm, _| {
+            vm.accept().unwrap();
+            let mut contents = Contents::default();
+            vm.read_contents(&mut contents).unwrap();
+            vm.confirm().unwrap().take_over().unwrap();
+            contents
+        },
+    );
+    assert!(matches!(outcome, Handover::Completed), "{outcome:?}");
+    let mut expected = Contents::default().overlay;
+    for (sector, value) in [(4, 1), (5, 0), (9, 3), (20, 0), (21, 4), (30, 4)] {
+        expected[sector * SECTOR..][..SECTOR].fill(value);
+    }
+    assert!(contents.overlay == expected);
+    assert_eq!(contents.memory[..PAGE], [7; PAGE]);
+    assert_eq!(contents.syncs, 2);
+}
+
+#[test]
 fn a_destination_can_refuse_a_vm_before_its_memory() {
     let (error, ()) = migrate(Result::unwrap_err, |vm, _| vm.refuse(refusal()));
     assert!(matches!(&error, MigrationError::Refused(reason) if *reason == refusal()));
@@ -279,11 +352,14 @@ fn receive(bytes: &[u8]) -> Result<Contents, MigrationError> {
 /// Returns the messages of a small VM, up to the end of its contents.
 fn messages() -> Vec<u8> {
     /// Replies like a destination that accepts everything.
-    const REPLIES: &[u8] = b"{\"accepted\":{}}\n{\"received\":{}}\n";
+    const REPLIES: &[u8] = b"{\"accepted\":{}}\n{\"synced\":{}}\n{\"received\":{}}\n";
     let mut bytes = Vec::new();
     let mut vm = DepartingVm::offer(REPLIES, &mut bytes, &offer(b"{}")).unwrap();
     send_pages(&mut vm, &[3; 4 * PAGE], &[0..2, 3..4]);
     vm.send_zeros(&[positions(&(0..1))]).unwrap();
+    vm.send_sectors(0, &[1..2, 5..6], &[2; 2 * SECTOR]).unwrap();
+    vm.send_zero_sectors(0, &[2..3, 5..6]).unwrap();
+    vm.sync_sectors().unwrap();
     vm.send_state(b"state").unwrap();
     vm.begin_disk("root", 100).unwrap();
     vm.send_disk_data(0, &[1; 100]).unwrap();
@@ -314,6 +390,31 @@ fn messages_out_of_order_are_refused() {
         ),
         ("{\"pages\":{\"parts\":[[0,0],[1048576,1]]}}\n", "outside"),
         ("{\"zeros\":{\"parts\":[[1048576,1]]}}\n", "outside"),
+        ("{\"state\":{\"bytes\":0}}\n{\"sync\":{}}\n", "unexpected"),
+        (
+            "{\"state\":{\"bytes\":0}}\n{\"sectors\":{\"disk\":0,\"parts\":[]}}\n",
+            "unexpected",
+        ),
+        (
+            "{\"sectors\":{\"disk\":0,\"parts\":[[18446744073709551615,1]]}}\n",
+            "part of an overlay is invalid",
+        ),
+        (
+            "{\"sectors\":{\"disk\":0,\"parts\":[[0,2048],[4000,1]]}}\n",
+            "part of an overlay is invalid",
+        ),
+        (
+            "{\"zero-sectors\":{\"disk\":0,\"parts\":[[0,2049]]}}\n",
+            "part of an overlay is invalid",
+        ),
+        (
+            "{\"zero-sectors\":{\"disk\":0,\"parts\":[[4096,1]]}}\n",
+            "outside",
+        ),
+        (
+            "{\"zero-sectors\":{\"disk\":1,\"parts\":[[0,1]]}}\n",
+            "outside",
+        ),
         ("", "before its last record"),
     ] {
         let error = receive(format!("{start}{rest}").as_bytes()).unwrap_err();
@@ -323,7 +424,7 @@ fn messages_out_of_order_are_refused() {
 
 #[test]
 fn a_message_with_the_most_parts_fits_into_a_line() {
-    let parts = vec![1 << 60..(1 << 60) + (1 << 20); MAX_MEMORY_PARTS];
+    let parts = vec![1 << 60..(1 << 60) + (1 << 20); MAX_PARTS];
     let mut bytes = Vec::new();
     let accepted = &b"{\"accepted\":{}}\n"[..];
     let mut vm = DepartingVm::offer(accepted, &mut bytes, &offer(b"{}")).unwrap();
@@ -331,7 +432,14 @@ fn a_message_with_the_most_parts_fits_into_a_line() {
     drop(vm);
     let error = receive(&bytes).unwrap_err().to_string();
     assert!(error.contains("outside"), "{error}");
-    let many = vec!["[0,0]"; MAX_MEMORY_PARTS + 1].join(",");
+    let parts = vec![1 << 55..(1 << 55) + 16; MAX_PARTS];
+    let mut bytes = Vec::new();
+    let mut vm = DepartingVm::offer(accepted, &mut bytes, &offer(b"{}")).unwrap();
+    vm.send_zero_sectors(u32::MAX, &parts).unwrap();
+    drop(vm);
+    let error = receive(&bytes).unwrap_err().to_string();
+    assert!(error.contains("outside"), "{error}");
+    let many = vec!["[0,0]"; MAX_PARTS + 1].join(",");
     let start = "{\"kiln_migration\":1}\n{\"outline\":{\"bytes\":0}}\n";
     let error = receive(format!("{start}{{\"zeros\":{{\"parts\":[{many}]}}}}\n").as_bytes());
     assert!(error.unwrap_err().to_string().contains("invalid"));
