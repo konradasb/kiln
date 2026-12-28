@@ -3,6 +3,8 @@ package diskserver
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 )
@@ -17,8 +19,10 @@ func TestTheVMHearsWhyItGetsNoDisk(t *testing.T) {
 		failure string
 	}{
 		"open fails": {opening: broken, say: []string{helloImage}, failure: "the store is gone"},
-		"no image":   {say: []string{helloImage}, failure: `the image "debian" does not exist`},
-		"no hello":   {say: []string{`{"want":{"position":0,"size":4096}}`}, failure: "not `hello`"},
+		"the store disconnects": {opening: fmt.Errorf("read the manifest: %w", io.EOF),
+			say: []string{helloImage}, failure: "read the manifest: EOF"},
+		"no image": {say: []string{helloImage}, failure: `the image "debian" does not exist`},
+		"no hello": {say: []string{`{"want":{"position":0,"size":4096}}`}, failure: "not `hello`"},
 		"a later version": {say: []string{`{"hello":{"versions":[2],"image":"debian"}}`},
 			failure: "only 1"},
 		"no JSON":       {say: []string{`hello`}, failure: "invalid message"},

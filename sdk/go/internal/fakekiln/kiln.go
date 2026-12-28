@@ -5,7 +5,6 @@ package fakekiln
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"testing"
@@ -50,7 +49,7 @@ func (k *Kiln[Message]) Receive() ([]byte, error) {
 	select {
 	case packet, open := <-k.toServer:
 		if !open {
-			return nil, io.EOF
+			return nil, messagesocket.ErrClosed
 		}
 		return packet, nil
 	case <-k.closed:

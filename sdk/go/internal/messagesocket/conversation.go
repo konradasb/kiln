@@ -3,7 +3,6 @@ package messagesocket
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"sync"
 
@@ -48,7 +47,7 @@ func Hold(
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
-	if errors.Is(err, io.EOF) {
+	if errors.Is(err, ErrClosed) {
 		err = nil
 	}
 	if err != nil {

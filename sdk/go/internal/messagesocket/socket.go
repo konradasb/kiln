@@ -20,9 +20,13 @@ const (
 	farewell = time.Second
 )
 
+// ErrClosed is the error of a connection that Kiln has closed. It differs from
+// io.EOF, which a function of the caller can return if its store fails.
+var ErrClosed = errors.New("Kiln has closed the connection")
+
 // Connection is a connection to Kiln.
 type Connection interface {
-	// Receive waits for a packet. The error is io.EOF after Kiln has closed the
+	// Receive waits for a packet. The error is ErrClosed after Kiln has closed the
 	// connection.
 	Receive() ([]byte, error)
 	// Send sends a message, with a file if it is not nil.
@@ -50,8 +54,8 @@ func newSocket(connection *net.UnixConn) (Connection, error) {
 func (s *socket) Receive() ([]byte, error) {
 	size, _, _, _, err := s.ReadMsgUnix(s.buffer, nil)
 	switch {
-	case errors.Is(err, syscall.ECONNRESET):
-		return nil, io.EOF
+	case errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET):
+		return nil, ErrClosed
 	case err != nil:
 		return nil, err
 	case size > MaxMessageSize:
@@ -91,10 +95,10 @@ func (s *socket) SendLast(message any) error {
 	return s.Send(message, nil)
 }
 
-// gone converts the errors of a connection that Kiln has closed into io.EOF.
+// gone converts the errors of a connection that Kiln has closed into ErrClosed.
 func gone(err error) error {
 	if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
-		return io.EOF
+		return ErrClosed
 	}
 	return err
 }

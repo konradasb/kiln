@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -234,10 +236,12 @@ func TestTheVMHearsWhyItGetsNoMemory(t *testing.T) {
 		say     []string
 		failure string
 	}{
-		"open fails":       {opening: broken, say: []string{hello}, failure: "the store is gone"},
-		"no memory":        {say: []string{hello}, failure: "does not exist"},
-		"another size":     {memory: numbered(3), say: []string{hello}, failure: "12288 bytes"},
-		"fetch fails":      {memory: fetching(Chunk{}, broken), say: []string{hello}, failure: "chunk 1: the store is gone"},
+		"open fails":   {opening: broken, say: []string{hello}, failure: "the store is gone"},
+		"no memory":    {say: []string{hello}, failure: "does not exist"},
+		"another size": {memory: numbered(3), say: []string{hello}, failure: "12288 bytes"},
+		"fetch fails":  {memory: fetching(Chunk{}, broken), say: []string{hello}, failure: "chunk 1: the store is gone"},
+		"the store disconnects": {memory: fetching(Chunk{}, fmt.Errorf("read a chunk: %w", io.EOF)), say: []string{hello},
+			failure: "chunk 1: read a chunk: EOF"},
 		"a forgotten case": {memory: fetching(Chunk{}, nil), say: []string{hello}, failure: "neither chunk 1"},
 		"too little data":  {memory: fetching(Bytes([]byte{1}), nil), say: []string{hello}, failure: "1 bytes instead of 4096"},
 		"no hello":         {say: []string{`{"complete":{}}`}, failure: "not `hello`"},
