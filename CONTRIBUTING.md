@@ -24,8 +24,14 @@ defines who decides, and how a contributor becomes a maintainer.
 Linux and macOS are supported. A Mac compiles and checks all code, but runs only the tests that do
 not need Linux.
 
-[rustup](https://rustup.rs) installs the toolchain in `rust-toolchain.toml`. This command lists the
-other tools, and how to install those that are missing:
+[rustup](https://rustup.rs) installs the toolchain in `rust-toolchain.toml`. Homebrew installs the
+programs of its `rustup` outside of `PATH`. Without the next line, the shell does not find `cargo`:
+
+```bash
+export PATH="$(brew --prefix rustup)/bin:$PATH"    # only for the rustup of Homebrew
+```
+
+This command lists the other tools, and how to install those that are missing:
 
 ```bash
 cargo xtask doctor

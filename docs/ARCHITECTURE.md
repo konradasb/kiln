@@ -233,6 +233,23 @@ The number of vCPUs changes between 1 and `cpu.max`
 threads of those that the guest may not use never enter KVM. On aarch64, KVM also refuses to start
 them ([decision 0197](decisions/0197-withheld-vcpus-on-aarch64.md)).
 
+## Places of common changes
+
+| Change | Code | Also |
+|---|---|---|
+| Field of the VM spec | `kiln-spec`, and `kiln-vmm/src/machine`, which creates the parts of the machine | `docs/vm.schema.json`, `docs/openapi.json`, [INTERFACE.md](INTERFACE.md), the SDKs |
+| Request of the API | `kiln-api/src/routes/table.rs` and `vm_service.rs`; `kiln-command-line/src/one_vm` implements it | `docs/openapi.json`, [api.md](api.md), the SDKs |
+| Command or option | `kiln-command-line/src`, with one file for most commands | `cargo xtask command-reference` |
+| Error code | `kiln-error-codes` | [errors.md](errors.md), the SDKs |
+| Metric | `kiln-command-line/src/one_vm/metrics` | [metrics.md](metrics.md) |
+| System call of a thread | the thread, and `kiln-confinement/src/system_calls.rs` | the reason, in a comment |
+| Virtio device | its crate, and `kiln-virtio` for all devices | [writing-a-device.md](writing-a-device.md) |
+| State in snapshots | the state type of the part, and `kiln-snapshot` for the format of the files | [snapshot-format.md](snapshot-format.md) |
+| CPU features of guests | `kiln-cpu`, and `kiln-cpu-profile` for their names | [cpu-profiles.md](cpu-profiles.md) |
+
+The tests that boot guests are in `kiln-vmm/tests/linux_guests` for the machine, and in `kiln/tests`
+for the program. Both have one file for each subject.
+
 ## Crates
 
 Each crate depends only on crates listed below it. Absent dependencies are deliberate: no device

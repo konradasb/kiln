@@ -10,12 +10,14 @@ Read these before you change code:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the crates, and what each of them does.
 - The `README.md` of each crate that you change.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) lists the tools to install.
+[CONTRIBUTING.md](CONTRIBUTING.md) lists the tools to install, and what to do if `cargo` is missing.
 
 ## Limits
 
 - Work on a branch. Do not push to `main`, publish releases, or start GitHub workflows.
 - Commit, push and open pull requests only if your user asks for it.
+- A feature, or a change of an interface or a file format, needs an issue first. Ask your user for
+  it. A small fix needs none.
 - Do not run tasks on lab hosts or AWS hosts (`--on lab`, `--on aws-…`) unless your user asks for
   it. AWS hosts cost money.
 - `cargo xtask test` on Linux runs as root and changes settings of the machine. Ask your user first.
@@ -30,6 +32,7 @@ Read these before you change code:
 | `cargo clippy -p CRATE --all-targets --target x86_64-unknown-linux-musl` | lints of one crate, also on a Mac | seconds |
 | `cargo test -p CRATE` | unit tests of one crate; on a Mac, some crates have none | seconds |
 | `cargo xtask check` | everything that CI checks | 1 to 5 minutes |
+| `cargo xtask check -- NAME` | the checks with this name: `go`, `python` or `typescript` for an SDK, `website` for `site` | seconds |
 | `cargo xtask readme` | the changelog, the generated parts of the README and the benchmark pages | seconds |
 | `cargo xtask sdk-reference` | the pages in `docs/sdk`, after a change of an SDK | seconds |
 | `cargo xtask command-reference` | `docs/commands.md`, after a change of a command; needs Docker on a Mac | 1 minute |
@@ -38,6 +41,10 @@ Read these before you change code:
 
 Run `cargo fmt` and `cargo xtask check` before you report a change as finished. A test that needs
 KVM has the attribute `#[ignore]`: say so if you could not run it.
+
+After a change of `docs/openapi.json`, `python3 sdk/python/generate.py` and `npm --prefix
+sdk/typescript run generate` update the generated types. The types of the Go SDK are written by
+hand.
 
 ## Map
 
@@ -57,6 +64,8 @@ KVM has the attribute `#[ignore]`: say so if you could not run it.
 
 ## Rules that are easy to miss
 
+- Every fix has a test that fails without it. If only a test with KVM can show the error, write it,
+  check that it compiles with the `clippy` command above, and report that it did not run.
 - Every value from a guest is untrusted. Use checked arithmetic, and return an error instead of
   panicking.
 - A new system call or ioctl also needs an entry in `crates/kiln-confinement`. Without it, the
