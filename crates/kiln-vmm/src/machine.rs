@@ -64,6 +64,7 @@ pub(crate) use error_code::of_disk as code_of_disk_error;
 pub use forking::{Child, ChildMain, ChildNetwork, ChildVsock};
 pub(crate) use forking::{settle, settle_in_the_background};
 pub(crate) use free_memory::HintedMemory;
+pub use hotplug::BackEndFiles;
 pub(crate) use hotplug::UnpluggedDevice;
 pub(crate) use image_check::check_images;
 pub(crate) use io_devices::IoDevices;

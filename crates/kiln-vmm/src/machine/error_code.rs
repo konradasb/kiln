@@ -91,7 +91,7 @@ impl MachineError {
             | Self::VcpuFailed { source, .. } => of_hypervisor(source),
             Self::GuestShutDown { .. } => ErrorCode::GuestShutDown,
             Self::GuestPanicked => ErrorCode::GuestPanicked,
-            Self::NotHotpluggable => ErrorCode::NotHotpluggable,
+            Self::NotHotpluggable | Self::PrivateMemory => ErrorCode::NotHotpluggable,
             Self::DeviceStuck { .. } | Self::VhostNotStopped(_) => ErrorCode::DeviceStuck,
             Self::Vcpus(_)
             | Self::Transport(_)
@@ -158,6 +158,13 @@ impl MachineError {
                  addresses"
                     .to_owned(),
             ),
+            Self::PrivateMemory => {
+                Some("create the VM with `memory.shared = true` in its spec".to_owned())
+            }
+            Self::BackEnd {
+                source: BackEndError::Passed { .. },
+                ..
+            } => Some("add the device with the program `kiln` or an SDK".to_owned()),
             Self::BackEnd {
                 source: BackEndError::Connect(_),
                 ..

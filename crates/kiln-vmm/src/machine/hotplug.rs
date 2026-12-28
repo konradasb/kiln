@@ -1,9 +1,10 @@
-//! Disks, network cards, shared directories, pmem devices and PCI devices of the host that are
-//! added to a machine or removed from it.
+//! Disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the
+//! host that are added to a machine or removed from it.
 //!
 //! The machine creates a device before it pauses the guest, and connects it during the pause. It
 //! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk,
-//! releases the image of a pmem device, and returns a PCI device to the host.
+//! releases the image of a pmem device, disconnects the back end of a vhost-user device, and returns
+//! a PCI device to the host.
 
 use std::mem;
 use std::num::NonZeroUsize;
@@ -14,6 +15,7 @@ use kiln_block::{Block, DiskWriter};
 use kiln_memory::AttachedFile;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
+use kiln_vhost_user::VhostUser;
 
 use super::board::{SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
@@ -23,6 +25,9 @@ use super::virtio_devices::{DeviceAssembly, VirtioDevices};
 use super::{ChildNetwork, MachineError, Parts};
 
 mod pmem_devices;
+mod vhost_user_devices;
+
+pub use vhost_user_devices::BackEndFiles;
 
 /// A device that is not connected to the guest yet.
 #[must_use = "the guest does not have the device"]
@@ -56,6 +61,9 @@ pub(crate) struct RemovedDevice {
     host_device: Option<SlotlessDevice>,
     /// The image, if the device is a pmem device. The guest memory does not contain it any more.
     image: Option<AttachedFile>,
+    /// The device, if another process implements it. Its thread can wait for a reply of the back
+    /// end, and ends when this is dropped.
+    back_end: Option<Arc<VhostUser>>,
 }
 
 /// A device that can be removed.
@@ -67,6 +75,8 @@ enum RemovableDevice {
     Network(usize),
     /// The shared directory with this index.
     Share(usize),
+    /// The vhost-user device with this index.
+    VhostUser(usize),
     /// The pmem device with this index.
     Pmem(usize),
     /// The PCI device of the host with this index.
@@ -227,6 +237,8 @@ impl Parts {
         self.io_devices.disks.extend(devices.io_devices.disks);
         self.io_devices.networks.extend(devices.io_devices.networks);
         self.io_devices.shares.extend(devices.io_devices.shares);
+        let back_ends = devices.io_devices.back_ends;
+        self.io_devices.back_ends.extend(back_ends);
         self.io_devices.pmem.extend(devices.io_devices.pmem);
         // The host kernel does not report its writes to an active log.
         if self.changes.is_some()
@@ -299,12 +311,14 @@ impl Parts {
 
     /// Completes the removal of devices. This method waits for the writes to their overlays and for
     /// the host, but the guest can run in the meantime. Transfers of other devices to or from the
-    /// image of a pmem device may continue, and keep it mapped until their end.
+    /// image of a pmem device may continue, and keep it mapped until their end. The thread of a
+    /// vhost-user device ends after the current exchange with its back end, which has a time limit.
     pub(crate) fn finish_removal(&self, mut removed: Vec<RemovedDevice>) {
         for device in &mut removed {
             if let Some(device) = device.host_device.take() {
                 self.board.release_host_device(device);
             }
+            drop(device.back_end.take());
             if let Some(image) = device.image.take() {
                 self.release_image(&image);
             }
@@ -366,6 +380,9 @@ impl Parts {
         if let Some(index) = position.checked_sub(self.first_pmem()) {
             return (index < self.spec.pmem.len()).then_some(RemovableDevice::Pmem(index));
         }
+        if let Some(index) = position.checked_sub(self.first_vhost_user()) {
+            return Some(RemovableDevice::VhostUser(index));
+        }
         let index = position.checked_sub(self.first_share())?;
         (index < self.spec.shares.len()).then_some(RemovableDevice::Share(index))
     }
@@ -374,9 +391,8 @@ impl Parts {
     /// new one. The number of devices before it depends on several settings, but only vhost-user
     /// and pmem devices follow the shared directories.
     fn first_share(&self) -> usize {
-        let since = self.spec.vhost_user.len();
-        let since = since.saturating_add(self.spec.shares.len());
-        self.first_pmem().saturating_sub(since)
+        let count = self.spec.shares.len();
+        self.first_vhost_user().saturating_sub(count)
     }
 
     /// Removes a device from the spec, and releases its host resources. The files of a disk remain
@@ -384,6 +400,7 @@ impl Parts {
     fn forget(&mut self, device: RemovableDevice) -> RemovedDevice {
         let mut disk = None;
         let mut image = None;
+        let mut back_end = None;
         match device {
             RemovableDevice::Disk(index) => {
                 self.spec.disks.remove(index);
@@ -404,6 +421,10 @@ impl Parts {
                 // The file server exits when its connection is closed.
                 drop(self.io_devices.shares.remove(index));
             }
+            RemovableDevice::VhostUser(index) => {
+                self.spec.vhost_user.remove(index);
+                back_end = Some(self.io_devices.back_ends.remove(index));
+            }
             RemovableDevice::Pmem(index) => {
                 self.spec.pmem.remove(index);
                 drop(self.io_devices.pmem.remove(index));
@@ -417,6 +438,7 @@ impl Parts {
             disk,
             host_device: None,
             image,
+            back_end,
         }
     }
 }

@@ -249,7 +249,11 @@ The server also connects to the disk server of a disk that was added to a runnin
 restart of the disk server. The filter of the VM process does not allow `connect`, because it could
 not restrict the path. The VM process sends the open directory of the socket and the name of the
 socket, and receives the connection
-([0228](../../docs/decisions/0228-hotplug-of-served-disks.md)).
+([0228](../../docs/decisions/0228-hotplug-of-served-disks.md)). In the same way, the server connects
+to the back end of a [vhost-user device](../kiln-vhost-user/README.md) that was added to a running
+VM. These back ends have sockets of the type `SOCK_STREAM`, like most programs. The server connects
+to them only if the guest memory is shared, because no such device can be added otherwise
+([0249](../../docs/decisions/0249-hotplug-of-vhost-user-devices.md)).
 
 ## How it fails
 
@@ -268,7 +272,7 @@ socket, and receives the connection
 | Direct I/O on a file system without support for it | The VM is not created |
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
-| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again |
+| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again, nor can a vhost-user device that was added |
 | Ring server with too many open files | It closes the connection of the new child, whose fork fails if it has disks. Other VMs continue |
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk

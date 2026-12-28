@@ -121,8 +121,8 @@ model](../../docs/threat-model.md#vms-without-a-jail) lists what remains reachab
 thread to connect to Unix sockets. The kernel cannot restrict the paths, so only these threads get
 the permission: the worker of a vsock device with `host_ports`, the threads that reconnect to a
 vhost-user back end, a disk server or a memory server, and the control thread of a forkable VM whose
-children may contain such a thread. A disk server of a disk that was added to a running VM does not
-need the permission: the ring server connects to it.
+children may contain such a thread. A disk or a vhost-user device that was added to a running VM
+does not need the permission: the ring server connects to its server.
 
 **Some calls go to another process.** The control thread of a forkable VM, or of one with hotplug,
 needs rings for new disks. Its filter passes `io_uring_setup` to the

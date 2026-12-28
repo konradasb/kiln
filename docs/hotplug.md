@@ -139,6 +139,7 @@ $ kiln exec web -- mount -o ro,dax /dev/pmem1 /models
   the removal, as soon as no other user of it is left:
   - a transfer of a disk
   - a buffer in the image that the guest has given to a network card, until a frame has filled it
+  - the back end of a vhost-user device, until it uses its new memory table
   - in a forked child that inherited the device, the VM process itself. The image stays locked for
     writers until the child ends
 

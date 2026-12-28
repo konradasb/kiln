@@ -46,8 +46,8 @@ front end, the crate `kiln-vhost-user`, implements all of them.
   whole state. The other types have state in the back end, which a snapshot would miss (KILN-E0516).
 - **The VM is paused for the whole copy of its memory**, because the writes of a back end are not in
   the write log of KVM.
-- **Forks, `memory.track_changes`, `memory.max` and the reclaim of free memory are refused** for the
-  same reasons.
+- **Forks, `memory.track_changes` and the reclaim of free memory are refused** for the same reasons.
+  `memory.max` was refused too, until [0249](0249-hotplug-of-vhost-user-devices.md).
 
 **Rejected.**
 
@@ -91,6 +91,7 @@ copy of the memory takes. A VM without these devices is unaffected.
 - **A network card has no `reach`, metadata service or published ports.** The guest's frames do not
   pass through Kiln. Several queue pairs are the subject of
   [0248](0248-queue-pairs-of-vhost-user-network-cards.md).
-- **vhost-user devices cannot be hotplugged.**
+- **vhost-user devices cannot be hotplugged.** [0249](0249-hotplug-of-vhost-user-devices.md) removes
+  this limit for VMs with `memory.shared`.
 - **The dirty log (`LOG_SHMFD`) and the transfer of device state (`DEVICE_STATE`) are not used.**
   They would lift the limits on snapshots.

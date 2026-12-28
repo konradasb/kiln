@@ -1,6 +1,6 @@
-//! Hotplug of disks, network cards, shared directories, pmem devices and PCI devices of the host.
+//! Hotplug of disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
+//! devices of the host.
 
-use std::collections::BTreeSet;
 use std::mem;
 use std::os::fd::OwnedFd;
 
@@ -14,7 +14,12 @@ use super::{Phase, StopReason, Vm, VmState};
 use crate::machine::{Parts, UnpluggedDevice};
 use crate::{ChildNetwork, DiskFiles, MachineError};
 
+mod device_changes;
 mod pmem_devices;
+mod vhost_user_devices;
+
+use device_changes::changes_between;
+pub use device_changes::{DeviceChange, DeviceKind, PlugChange};
 
 /// The reason why a device cannot be added or removed.
 #[derive(Debug, Error)]
@@ -87,41 +92,6 @@ pub enum HotplugError {
     /// The machine has failed, and the VM has stopped.
     #[error("the VM has stopped")]
     Ended,
-}
-
-/// The kinds of devices that can be added and removed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeviceKind {
-    /// A disk.
-    Disk,
-    /// A network card.
-    Network,
-    /// A shared directory, whose ID is its tag.
-    Share,
-    /// A pmem device.
-    Pmem,
-    /// A PCI device of the host.
-    Host,
-}
-
-/// The two directions of hotplug.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PlugChange {
-    /// The guest has the device now.
-    Added,
-    /// The guest has released the device.
-    Removed,
-}
-
-/// A device that was added to a running VM, or removed from it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DeviceChange {
-    /// The kind of the device.
-    pub kind: DeviceKind,
-    /// The ID of the device.
-    pub id: String,
-    /// The direction.
-    pub change: PlugChange,
 }
 
 impl HotplugError {
@@ -455,64 +425,16 @@ fn request_removal(request: impl FnOnce() -> Result<(), MachineError>) -> Result
     Ok(try_in_span("device.request_removal", request)?)
 }
 
-/// Returns the differences between the devices of two specs.
-fn changes_between(before: &VmSpec, after: &VmSpec) -> Vec<DeviceChange> {
-    let disks = |spec: &VmSpec| {
-        spec.disks
-            .iter()
-            .filter_map(|disk| disk.id.clone())
-            .collect()
-    };
-    let networks = |spec: &VmSpec| {
-        spec.networks
-            .iter()
-            .filter_map(|card| card.id.clone())
-            .collect()
-    };
-    let shares = |spec: &VmSpec| {
-        spec.shares
-            .iter()
-            .filter_map(|share| share.tag.clone())
-            .collect()
-    };
-    let pmem = |spec: &VmSpec| {
-        spec.pmem
-            .iter()
-            .filter_map(|device| device.id.clone())
-            .collect()
-    };
-    let hosts = |spec: &VmSpec| {
-        spec.host_devices
-            .iter()
-            .filter_map(|device| device.id.clone())
-            .collect()
-    };
-    let mut changes = Vec::new();
-    let mut compare = |before: BTreeSet<String>, after: BTreeSet<String>, kind: DeviceKind| {
-        let difference = |one: &BTreeSet<String>, other: &BTreeSet<String>, change| {
-            let ids = one.difference(other).cloned();
-            ids.map(|id| DeviceChange { kind, id, change })
-                .collect::<Vec<_>>()
-        };
-        changes.extend(difference(&before, &after, PlugChange::Removed));
-        changes.extend(difference(&after, &before, PlugChange::Added));
-    };
-    compare(disks(before), disks(after), DeviceKind::Disk);
-    compare(networks(before), networks(after), DeviceKind::Network);
-    compare(shares(before), shares(after), DeviceKind::Share);
-    compare(pmem(before), pmem(after), DeviceKind::Pmem);
-    compare(hosts(before), hosts(after), DeviceKind::Host);
-    changes
-}
-
 /// Checks that no removable device has the explicit ID of a new device. The tag of a shared
 /// directory may be the same.
 fn check_id(spec: &VmSpec, id: Option<&str>) -> Result<(), HotplugError> {
     let disks = spec.disks.iter().map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().map(|card| card.id.as_deref());
+    let vhost_user = spec.vhost_user.iter().map(|device| device.id.as_deref());
     let pmem = spec.pmem.iter().map(|device| device.id.as_deref());
     let hosts = spec.host_devices.iter().map(|device| device.id.as_deref());
-    let mut ids = disks.chain(networks).chain(pmem).chain(hosts);
+    let virtio = disks.chain(networks).chain(vhost_user).chain(pmem);
+    let mut ids = virtio.chain(hosts);
     match id {
         Some(id) if ids.any(|known| known == Some(id)) => {
             Err(HotplugError::Exists { id: id.to_owned() })

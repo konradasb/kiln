@@ -88,6 +88,17 @@ $ kiln resize web --memory 4GiB
   - `memory_hotplug.online_policy=auto-movable`: without it, Linux can return hardly any of the
     added memory.
 
+## Shared memory
+
+`memory.shared = true` puts the guest memory in a file in memory that Kiln can share with other
+processes. [vhost-user devices](vhost-user.md) need this. The memory of a VM with such a device in
+its spec is always shared, so set the field only to [add the first
+one](hotplug.md#adding-a-vhost-user-device) to the running VM.
+
+- **The guest is slower,** because the host uses 4 KiB pages for shared memory. With
+  `memory.huge_pages = "reserved-2MiB"`, it uses [reserved huge pages](#huge-pages) instead.
+- **`lifecycle.forkable` and `memory.track_changes` are refused.**
+
 ## Huge pages
 
 `memory.huge_pages` selects the pages of the host that contain the guest memory:

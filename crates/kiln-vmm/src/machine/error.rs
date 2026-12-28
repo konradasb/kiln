@@ -294,6 +294,11 @@ pub enum MachineError {
     /// The machine was not created for hotplug.
     #[error("the VM does not support hotplug")]
     NotHotpluggable,
+    /// Only the process of the VM can access the guest memory.
+    #[error(
+        "the VM does not support hotplug of vhost-user devices, because its memory is not shared"
+    )]
+    PrivateMemory,
     /// A device has not completed its requests in time.
     #[error("the device in PCI slot {slot} did not complete its requests in time")]
     DeviceStuck {

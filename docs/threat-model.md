@@ -105,6 +105,9 @@ can also reach:
   programs or open files for the attacker. A disk server of a disk that was added to a running VM
   does not give this access: the process can then connect only to sockets of type `SOCK_SEQPACKET`
   in the directory of the server ([0228](decisions/0228-hotplug-of-served-disks.md)).
+- **All Unix sockets in the directory of a vhost-user back end** whose device was added to a running
+  VM ([0249](decisions/0249-hotplug-of-vhost-user-devices.md)). Create the socket of each back end in
+  a directory of its own.
 - **The directories of the VM's own sockets.** The process can remove files from them and from their
   subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
