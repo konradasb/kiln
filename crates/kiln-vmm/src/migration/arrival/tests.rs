@@ -135,3 +135,51 @@ fn an_unsuitable_counter_is_refused_before_the_transfer() {
     println!("the answer to another frequency is {expected:?}");
     assert_eq!(offer(&processor, Some(lower)), expected);
 }
+
+/// Returns whether a destination refuses a VM whose final spec differs from that in the outline by
+/// this change. The state is that of a released version, and is refused before its first use.
+#[cfg(target_arch = "x86_64")]
+fn is_damaged_by(change: impl FnOnce(&mut VmSpec)) -> bool {
+    let saved = include_bytes!("../../../tests/snapshots/1.0/full/state");
+    let (description, mut state) = read_machine(&saved[..], Path::new(STATE_FILE)).unwrap();
+    let present = |id: &str| json!({ "id": id, "path": "/proc/self/exe", "read_only": true });
+    let spec = json!({
+        "name": "web",
+        "boot": { "kernel": "/unused" },
+        "memory": state.spec.memory,
+        "disks": [present("disk0"), present("disk1")],
+        "serial": { "output": "none" },
+    });
+    state.spec = VmSpec::from_value(spec).unwrap();
+    let outline = json!({
+        "kiln": "1.2.3",
+        "architecture": ARCH,
+        "spec": state.spec,
+        "processor": { "cpuid": [], "arch_capabilities": null },
+    });
+    let outline = serde_json::from_value(outline).unwrap();
+    let contents = Contents::prepare(&outline, &PassedFiles::default()).unwrap();
+    change(&mut state.spec);
+    let mut sent = Vec::new();
+    kiln_snapshot::write_state(&mut sent, &description, &state).unwrap();
+    let arrived = contents.into_vm(&sent, &SpecOverrides::default(), Provisions::default());
+    matches!(
+        arrived,
+        Err(RestoreError::Migration(MigrationError::Damaged(_)))
+    )
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn the_final_state_needs_only_the_checked_resources() {
+    assert!(!is_damaged_by(|_| {}));
+    assert!(!is_damaged_by(|spec| drop(spec.disks.remove(0))));
+    assert!(is_damaged_by(
+        |spec| spec.disks[1].path = "/etc/shadow".into()
+    ));
+    assert!(is_damaged_by(|spec| spec.disks[1].read_only = false));
+    assert!(is_damaged_by(|spec| spec.disks[1].id = Some("disk2".into())));
+    assert!(is_damaged_by(|spec| {
+        spec.lifecycle.panic_dump = Some("/etc/passwd".into());
+    }));
+}

@@ -261,3 +261,6 @@ the release page on GitHub shows this text.
   image](https://github.com/konradasb/kiln/blob/main/docs/pmem.md#writes-to-a-read-only-image).
 - The guest detects a vhost-user network card whose back end offers a control queue, such as one of
   DPDK. Previously, the driver in the guest failed, because Kiln has no such queue for these cards.
+- The destination of a migration refuses a VM whose final state needs other host resources, such as
+  other files, than those that it has checked before the transfer. Previously, a faulty source could
+  make the destination use files that it had not checked. The guest continues on the source.

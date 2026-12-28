@@ -12,13 +12,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{NetworkSpec, SpecOverrides, VmSpec};
+use kiln_spec::{DiskSpec, NetworkSpec, RateLimitSpec, SpecOverrides, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{
-    Action, ArrivingVm, MigrationTarget, Provisions, RestoreError, StopReason, Vm, VmState,
+    Action, ArrivingVm, Limited, MigrationTarget, Provisions, RestoreError, StopReason, Vm, VmState,
 };
 use serde_json::{Value, json};
 
+use crate::confined_vm::wait_for;
+use crate::hotplug::{LIST_DISKS, disk_with, first_line, hotplug_spec};
 use crate::lazy_restore::SUM;
 use crate::network_namespace::{enter, ip};
 use crate::overlays::{empty_disk, serving, start};
@@ -49,15 +51,21 @@ fn receive(connection: UnixStream, overrides: Value) -> Result<Vm, RestoreError>
     Ok(arrived.go_on().unwrap())
 }
 
-/// Migrates a VM to another one of this process. Returns the results of both sides.
-pub(crate) fn migrate(
-    vm: &mut Vm,
-    overrides: Value,
-) -> (Result<(), ErrorCode>, Result<Vm, RestoreError>) {
+/// The results of both sides of a migration.
+type Outcomes = (Result<(), ErrorCode>, Result<Vm, RestoreError>);
+
+/// Migrates a VM to another one of this process.
+pub(crate) fn migrate(vm: &mut Vm, overrides: Value) -> Outcomes {
+    migrate_during(vm, overrides, |_| {})
+}
+
+/// Migrates a VM like [`migrate`], and calls `change` during the copy of the memory.
+fn migrate_during(vm: &mut Vm, overrides: Value, change: impl FnOnce(&mut Vm)) -> Outcomes {
     let (target, connection) = connection(LONG_PAUSE);
     thread::scope(|scope| {
         let destination = scope.spawn(|| receive(connection, overrides));
         vm.save(target).unwrap();
+        change(vm);
         let sent = outcome(vm).map(|_| ()).map_err(|error| error.code());
         (sent, destination.join().unwrap())
     })
@@ -109,6 +117,42 @@ fn a_running_guest_moves_with_its_memory_and_disk() {
     assert_eq!(content(&at("second")), "goes_on");
     // The source must not run the guest a second time.
     source.act(Action::Start).unwrap_err();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_moves_while_its_devices_change() {
+    let files = Directory::new("changed-migration");
+    let (mut spec, first) = hotplug_spec(&files);
+    let second = files.0.join("second");
+    let disks = [("leaving", "FIRST"), ("staying", "OTHER")];
+    let disks = disks.map(|(name, text)| DiskSpec::new(disk_with(&files, name, text)));
+    spec.disks.extend(disks);
+    let mut source = start(spec);
+    wait_for(&first, LIST_DISKS, "vdb\nvdc\n");
+
+    // This thread processes the release only during the migration, so the outline has the disk.
+    source.request_disk_removal("disk1").unwrap();
+    wait_for(&first, LIST_DISKS, "vdc\n");
+    // The guest ejects the device a moment after its driver has released the disk.
+    ask(&first, "busybox sleep 1");
+    assert_eq!(source.spec().disks.len(), 3);
+    let limit = RateLimitSpec {
+        operations: Some(10_000),
+        ..RateLimitSpec::default()
+    };
+    let (sent, arrived) = migrate_during(&mut source, moved(&second), |vm| {
+        let disk = Limited::Disk("disk2".to_owned());
+        vm.change_limit(&disk, limit).unwrap();
+    });
+    assert_eq!(sent, Ok(()));
+    let destination = arrived.unwrap();
+    let [_, staying] = &*destination.spec().disks else {
+        panic!("{:?}", destination.spec().disks);
+    };
+    assert_eq!(staying.id.as_deref(), Some("disk2"));
+    assert_eq!(staying.rate_limit, Some(limit));
+    wait_for(&second, &first_line("vdc"), "OTHER");
 }
 
 /// Returns the port of the bridge that forwards the frames for this MAC address.

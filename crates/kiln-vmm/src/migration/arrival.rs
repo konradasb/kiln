@@ -17,7 +17,7 @@ use std::sync::atomic::AtomicBool;
 use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_migration::{GuestState, MigrationError, MigrationSink, Refusal, TakenVm};
 use kiln_snapshot::STATE_FILE;
-use kiln_spec::{SavedClock, SpecError, SpecOverrides, VmSpec};
+use kiln_spec::{HostResources, SavedClock, SpecError, SpecOverrides, VmSpec};
 
 use super::{MigrationConnection, Outline};
 use crate::machine::{MemoryLayout, RestoredDisks, check_images};
@@ -207,6 +207,8 @@ impl ArrivedVm {
 
 /// The contents of a VM during their transfer.
 struct Contents {
+    /// The host resources in the outline, which were checked before the transfer.
+    resources: HostResources,
     /// The address ranges of the memory.
     layout: MemoryLayout,
     /// The memory.
@@ -235,6 +237,7 @@ impl Contents {
         let memory = layout.allocate()?;
         memory.open_page_table();
         Ok(Self {
+            resources: outline.spec.host_resources(),
             layout,
             memory,
             disks,
@@ -257,7 +260,6 @@ impl Contents {
         provisions: Provisions,
     ) -> Result<Vm, RestoreError> {
         let (description, mut state) = read_machine(state, Path::new(STATE_FILE))?;
-        // The spec may differ from that in the outline only because of an error of the source.
         overrides
             .apply_to(&mut state.spec)
             .map_err(MachineError::from)?;
@@ -267,6 +269,12 @@ impl Contents {
         if MemoryLayout::of_state(&state)? != self.layout {
             let error = MigrationError::Damaged("the memory differs from that in the outline");
             return Err(error.into());
+        }
+        // Rate limits and other settings can change during the transfer, and the guest can release
+        // a device. Everything else was checked with the spec in the outline.
+        if !state.spec.host_resources().are_covered_by(&self.resources) {
+            let problem = "the host resources differ from those in the outline";
+            return Err(MigrationError::Damaged(problem).into());
         }
         let mut layers = RestoredDisks::default();
         for (id, file) in &self.disks {
