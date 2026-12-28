@@ -1,5 +1,5 @@
-//! Requests to add a disk, a network card, a shared directory, a vhost-user device, a pmem device or
-//! a PCI device of the host to a running VM, and to merge the layers of its disks.
+//! Requests to add a disk, a network card, a shared directory, a vhost-user device, a pmem device
+//! or a PCI device of the host to a running VM, and to merge the layers of its disks.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
 //! device with the request. The documents are generic over the type of a file, like those of a

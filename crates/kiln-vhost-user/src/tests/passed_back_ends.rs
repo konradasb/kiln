@@ -3,7 +3,9 @@
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::{io, thread};
 
 use super::*;
 use crate::{BackEndConnector, PassedBackEnd};
@@ -24,12 +26,24 @@ fn directory() -> OwnedFd {
     File::open(env::temp_dir()).unwrap().into()
 }
 
-/// Returns a connector that finds the directory by its path.
+/// Returns a connector that finds the directory by its path. The thread of the device may not
+/// create sockets, so another thread connects in place of the ring server.
 fn connector() -> BackEndConnector {
-    Box::new(|_, name| {
-        let connection = UnixStream::connect(env::temp_dir().join(name))?;
-        connection.set_nonblocking(true)?;
-        Ok(connection.into())
+    let (requests, received) = channel::<(PathBuf, Sender<io::Result<OwnedFd>>)>();
+    thread::spawn(move || {
+        for (path, answer) in received {
+            let connection = UnixStream::connect(path).and_then(|connection| {
+                connection.set_nonblocking(true)?;
+                Ok(connection.into())
+            });
+            answer.send(connection).unwrap();
+        }
+    });
+    Box::new(move |_, name| {
+        let (answer, connection) = channel();
+        let path = env::temp_dir().join(name);
+        requests.send((path, answer)).unwrap();
+        connection.recv().unwrap()
     })
 }
 

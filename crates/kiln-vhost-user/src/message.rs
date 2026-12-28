@@ -24,11 +24,12 @@ pub(crate) const MAX_PAYLOAD: usize = 1024;
 /// those of the device, but is not offered to the guest.
 pub(crate) const HAS_PROTOCOL_FEATURES: u64 = 1 << 30;
 
-/// `VHOST_F_LOG_ALL`: the back end logs its writes to the guest memory. Like the previous bit, it is
-/// not offered to the guest.
+/// `VHOST_F_LOG_ALL`: the back end logs its writes to the guest memory. Like the previous bit, it
+/// is not offered to the guest.
 pub(crate) const LOGS_WRITES: u64 = 1 << 26;
 
-/// `VHOST_VRING_F_LOG`, a flag in [`QueueAddresses`]: the back end logs its writes to the used ring.
+/// `VHOST_VRING_F_LOG`, a flag in [`QueueAddresses`]: the back end logs its writes to the used
+/// ring.
 pub(crate) const LOGS_USED_RING: u32 = 1 << 0;
 
 /// The features of the protocol that the front end uses.

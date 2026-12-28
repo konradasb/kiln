@@ -41,9 +41,10 @@ pub struct MemorySpec {
     /// page at the first use. A restore then reads all memory before the guest runs.
     #[serde(skip_serializing_if = "is_default")]
     pub prefault: bool,
-    /// Whether other processes can receive the memory, so that vhost-user devices can be added while
-    /// the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared
-    /// memory has no transparent huge pages, and a restore reads all of it before the guest runs.
+    /// Whether other processes can receive the memory, so that vhost-user devices can be added
+    /// while the VM runs. The memory of a VM with such devices in `vhost_user` is always shared.
+    /// Shared memory has no transparent huge pages, and a restore reads all of it before the guest
+    /// runs.
     #[serde(skip_serializing_if = "is_default")]
     pub shared: bool,
 }

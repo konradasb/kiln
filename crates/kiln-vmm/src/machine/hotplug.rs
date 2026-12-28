@@ -1,10 +1,10 @@
-//! Disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the
-//! host that are added to a machine or removed from it.
+//! Disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of
+//! the host that are added to a machine or removed from it.
 //!
 //! The machine creates a device before it pauses the guest, and connects it during the pause. It
 //! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk,
-//! releases the image of a pmem device, disconnects the back end of a vhost-user device, and returns
-//! a PCI device to the host.
+//! releases the image of a pmem device, disconnects the back end of a vhost-user device, and
+//! returns a PCI device to the host.
 
 use std::mem;
 use std::num::NonZeroUsize;

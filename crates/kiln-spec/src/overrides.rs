@@ -106,8 +106,8 @@ pub struct MemoryOverrides {
     /// Whether the host allocates all memory before the guest runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefault: Option<bool>,
-    /// Whether other processes can receive the memory, so that vhost-user devices can be added while
-    /// the VM runs.
+    /// Whether other processes can receive the memory, so that vhost-user devices can be added
+    /// while the VM runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shared: Option<bool>,
 }

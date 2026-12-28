@@ -53,7 +53,8 @@ pub enum BackEndError {
         /// The number of supported queues.
         supported: u64,
     },
-    /// The state of the back end was not transferred. The back end can continue to serve the device.
+    /// The state of the back end was not transferred. The back end can continue to serve the
+    /// device.
     #[error("the state of the back end could not be transferred: {problem}")]
     StateTransfer {
         /// The reason.

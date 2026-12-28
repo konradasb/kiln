@@ -213,8 +213,8 @@ impl<'a> ServedQueues<'a> {
         // The queue may use the memory of an earlier table.
         let memories = self.memory.iter().chain([queue.queue.memory()]);
         let written: Vec<_> = memories.flat_map(GuestMemory::take_written_pages).collect();
-        // The front end enables the log first for the data and then for each used ring. Until it has
-        // the replies, it does not rely on the log.
+        // The front end enables the log first for the data and then for each used ring. Until it
+        // has the replies, it does not rely on the log.
         if self.features & LOGS_WRITES == 0 || !self.settings[&index].logs_used_ring {
             return;
         }

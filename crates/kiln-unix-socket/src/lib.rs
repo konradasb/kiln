@@ -154,8 +154,8 @@ pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenEr
     socket.listen_at(path)
 }
 
-/// Connects to the stream socket at a path, and fails at once if the program has a full accept queue.
-/// The connection is non-blocking.
+/// Connects to the stream socket at a path, and fails at once if the program has a full accept
+/// queue. The connection is non-blocking.
 ///
 /// # Errors
 ///

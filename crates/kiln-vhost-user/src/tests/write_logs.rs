@@ -109,6 +109,8 @@ fn all_pages_count_as_written_after_a_new_memory_table() {
     let path = socket("log-table");
     let _back_end = TestBackEnd::start(&path, Service::Entropy(1), LOGGING);
     let mut device = start_with_log(path);
+    // The back end serves the queue now.
+    fill(&mut device, DATA);
     log_writes(&device, true);
     let _ = written(&device.memory);
     let update = device.device.update_memory();
@@ -129,6 +131,8 @@ fn all_pages_count_as_written_after_a_loss() {
     let path = socket("log-loss");
     let back_end = TestBackEnd::start(&path, Service::Entropy(1), LOGGING);
     let mut device = start_with_log(path.clone());
+    // The back end serves the queue now.
+    fill(&mut device, DATA);
     log_writes(&device, true);
     let _ = written(&device.memory);
     drop(back_end);

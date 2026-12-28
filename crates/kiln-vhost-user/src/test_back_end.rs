@@ -44,8 +44,8 @@ pub enum Service {
     Entropy(u8),
     /// A network that discards all frames, and never delivers one.
     Network,
-    /// A console that appends the output of the guest to this text, and never has input. The text is
-    /// the state of the back end.
+    /// A console that appends the output of the guest to this text, and never has input. The text
+    /// is the state of the back end.
     Console(Arc<Mutex<Vec<u8>>>),
 }
 
