@@ -109,3 +109,21 @@ func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 		t.Error(names)
 	}
 }
+
+func TestAForkNeedsAPlaceForTheOverlayOfAPassedOne(t *testing.T) {
+	for _, field := range []string{"overlay", "temporary_overlay"} {
+		client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
+			return 200, vmDocument(`[{"id":"disk0","path":"/root","` + field + `":"/dev/fd/5"}]`)
+		})
+		child := Child{Name: "a", Socket: filepath.Join(scratch(t), "a.sock")}
+		_, err := client.Fork(t.Context(), "web", []Child{child})
+		if err == nil || !strings.Contains(err.Error(), "location of a new one") {
+			t.Errorf("%s: got %v", field, err)
+		}
+		for _, request := range requests() {
+			if !strings.HasPrefix(request.line, "GET") {
+				t.Errorf("sent %s", request.line)
+			}
+		}
+	}
+}

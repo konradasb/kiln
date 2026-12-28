@@ -19,7 +19,8 @@ fn no_place(disk: &DiskSpec) -> Failure {
     Failure {
         code: ErrorCode::OverlayNotUsable,
         detail: format!(
-            "the overlay of `{id}` is a file descriptor, so Kiln cannot create a new one beside it"
+            "the overlay of `{id}` was passed as a file descriptor, so Kiln does not know where to \
+             create a new one"
         ),
         fix: Some("fork with `--temporary-overlays /var/tmp`".to_owned()),
     }
@@ -44,9 +45,13 @@ impl NewOverlays {
     ) -> Result<BTreeMap<String, SentOverlay<OwnedFd>>, Failure> {
         let mut sent = BTreeMap::new();
         for disk in spec.disks.iter().filter(|disk| disk.has_overlay()) {
+            let current = disk.temporary_overlay.as_ref().or(disk.overlay.as_ref());
+            // The number of a descriptor was only valid for the request that created the VM.
+            if temporary.is_none() && current.and_then(descriptor_in).is_some() {
+                return Err(no_place(disk));
+            }
             let directory = temporary.or(disk.temporary_overlay.as_deref());
             let (location, new) = match (directory, &disk.overlay) {
-                (None, Some(path)) if descriptor_in(path).is_some() => return Err(no_place(disk)),
                 (None, Some(path)) => {
                     let new = names.create_beside(path)?;
                     let path = new.overlay.clone().unwrap_or_default();
@@ -151,9 +156,13 @@ mod tests {
     #[test]
     fn a_passed_overlay_has_no_directory_for_new_ones() {
         let names = &mut OverlayNames::default();
-        let mut own = NewOverlays::default();
-        let error = own.create(&spec(Path::new("/dev/fd/5")), None, names);
-        assert_eq!(error.unwrap_err().code, ErrorCode::OverlayNotUsable);
+        let persistent = spec(Path::new("/dev/fd/5"));
+        let mut temporary = persistent.clone();
+        temporary.disks[0].temporary_overlay = temporary.disks[0].overlay.take();
+        for spec in [persistent, temporary] {
+            let error = NewOverlays::default().create(&spec, None, names);
+            assert_eq!(error.unwrap_err().code, ErrorCode::OverlayNotUsable);
+        }
     }
 
     #[test]

@@ -190,6 +190,11 @@ func (r *resources) overlays(
 		if !isChosen {
 			overlay = NewOverlay{TemporaryDirectory: disk.TemporaryOverlay}
 		}
+		// The number was only valid for the request that created the VM.
+		if !isChosen && strings.HasPrefix(disk.TemporaryOverlay+disk.Overlay, descriptorDirectory) {
+			return nil, fmt.Errorf("disk %s: its overlay was passed as a file descriptor, "+
+				"so the location of a new one must be specified", disk.ID)
+		}
 		var err error
 		if overlay == (NewOverlay{}) {
 			sent[disk.ID], err = r.overlayBeside(disk.Overlay)

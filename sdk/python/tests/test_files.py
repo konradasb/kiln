@@ -412,6 +412,13 @@ class ForkTest(FakeTest):
         self.assertEqual(b["disks"]["disk0"]["overlay"], path("b.o"))
         self.assertEqual(len(self.requests[1].files), 19)
 
+    def test_a_fork_needs_a_place_for_the_overlay_of_a_passed_one(self) -> None:
+        for field in ("overlay", "temporary_overlay"):
+            self.vm = vm_document([{"id": "disk0", "path": "/root", field: "/dev/fd/5"}])
+            with self.assertRaisesRegex(ValueError, "location of a new one"):
+                self.forkable(b"").fork("web", [kiln.Child("a", self.path("a.s"))])
+            self.assertEqual(self.names(), ["web.o.1"])
+
     def test_a_failed_fork_leaves_no_files(self) -> None:
         child = kiln.Child("a", self.path("a.s"), vsock=self.path("a.v"))
         with self.assertRaises(kiln.ProblemError):

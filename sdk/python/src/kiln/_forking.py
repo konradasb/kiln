@@ -196,6 +196,12 @@ class Forking:
                 continue
             if disk.id in chosen:
                 overlays[disk.id] = self._overlay(chosen[disk.id])
+            elif (disk.temporary_overlay or disk.overlay or "").startswith("/dev/fd/"):
+                # The number was only valid for the request that created the VM.
+                raise ValueError(
+                    f"the overlay of the disk {disk.id} was passed as a file descriptor, so the "
+                    "location of a new one must be specified"
+                )
             elif disk.temporary_overlay:
                 overlays[disk.id] = self._overlay(
                     Overlay(temporary_directory=disk.temporary_overlay)

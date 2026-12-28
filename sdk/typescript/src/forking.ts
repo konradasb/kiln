@@ -244,6 +244,12 @@ export class Forking {
       }
       if (Object.hasOwn(given, id)) {
         overlays.push([id, await this.#newOverlay(given[id] as Overlay)]);
+      } else if ((temporary_overlay || overlay)?.startsWith("/dev/fd/")) {
+        // The number was only valid for the request that created the VM.
+        throw new KilnError(
+          `the overlay of the disk ${id} was passed as a file descriptor, so the location of a ` +
+            "new one must be specified",
+        );
       } else if (temporary_overlay) {
         overlays.push([id, await this.#newOverlay({ temporaryDirectory: temporary_overlay })]);
       } else {

@@ -372,6 +372,17 @@ describe("forks", () => {
     assert.notEqual(writable.fd, readable.fd);
   });
 
+  test("a fork needs a place for the overlay of a passed one", async (t) => {
+    const directory = await newDirectory(t);
+    for (const field of ["overlay", "temporary_overlay"]) {
+      const vm = vmDocument([{ id: "disk0", path: "/root", [field]: "/dev/fd/5" }]);
+      const { client } = await fakeKiln(t, () => [200, vm]);
+      const child: Child = { name: "a", socket: join(directory, "a.s") };
+      await assert.rejects(client.fork("web", [child]), /location of a new one/);
+    }
+    assert.deepEqual(await names(directory), []);
+  });
+
   test("a failed fork leaves no files", async (t) => {
     const attempts: [Answer, typeof ProblemError | typeof ConnectionLostError][] = [
       [[404, NOT_FOUND], ProblemError],

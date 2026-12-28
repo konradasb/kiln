@@ -94,15 +94,17 @@ impl CreatedFiles {
         let mut overlays = BTreeMap::new();
         for disk in parent.disks.iter().filter(|disk| disk.has_overlay()) {
             let id = disk.id.clone().unwrap_or_default();
-            let overlay = match (chosen.get(&id), &disk.temporary_overlay, &disk.overlay) {
+            // The number of a descriptor was only valid for the request that created the VM.
+            let is_known = |path: &&PathBuf| descriptor_in(path).is_none();
+            let directory = disk.temporary_overlay.as_ref().filter(is_known);
+            let current = disk.overlay.as_ref().filter(is_known);
+            let overlay = match (chosen.get(&id), directory, current) {
                 (Some(location), _, _) => create_overlay(location)?,
                 (None, Some(directory), _) => {
                     create_overlay(&OverlayLocation::Temporary(directory.clone()))?
                 }
-                (None, None, Some(path)) if descriptor_in(path).is_none() => {
-                    names.create_beside(path)?
-                }
-                (None, None, _) => {
+                (None, None, Some(path)) => names.create_beside(path)?,
+                (None, None, None) => {
                     return Err(Error::InvalidRequest(format!(
                         "the overlay of the disk `{id}` was passed as a file descriptor, so the \
                          location of a new one must be specified"
@@ -143,6 +145,35 @@ impl Drop for CreatedFiles {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_passed_overlay_does_not_determine_the_place_of_a_new_one() {
+        let passed = || Some(PathBuf::from("/dev/fd/5"));
+        for (overlay, temporary_overlay) in [(passed(), None), (None, passed())] {
+            let mut parent = VmSpec::default();
+            parent.disks.push(DiskSpec {
+                id: Some("disk0".to_owned()),
+                overlay,
+                temporary_overlay,
+                ..DiskSpec::new("/disk")
+            });
+            let names = &mut OverlayNames::default();
+            let create = |chosen: &_, names: &mut _| {
+                let created = CreatedFiles::default().overlays(&parent, chosen, names);
+                created.map(|overlays| overlays.len())
+            };
+            let error = create(&BTreeMap::new(), names).unwrap_err();
+            assert!(matches!(error, Error::InvalidRequest(_)), "{error}");
+            let place = OverlayLocation::Temporary(std::env::temp_dir());
+            let chosen = BTreeMap::from([("disk0".to_owned(), place)]);
+            assert_eq!(create(&chosen, names).unwrap(), 1);
         }
     }
 }

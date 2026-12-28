@@ -8,7 +8,7 @@ use std::path::Path;
 
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::Error as ClientError;
-use kiln_spec::{DiskSpec, VmSpec};
+use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use kiln_vmm::merge_layers;
 
 use super::BackgroundVm;
@@ -26,6 +26,7 @@ impl BackgroundVm {
     ) -> Result<(), Failure> {
         let spec = self.recorded()?.spec;
         let disk = disk_to_merge(&spec, id)?;
+        check_paths(disk)?;
         let count = disk.layers.len();
         merge_layers(&disk.layers, merged, is_wanted).map_err(|error| Failure {
             code: error.code(),
@@ -53,6 +54,25 @@ impl BackgroundVm {
         }
         Ok(())
     }
+}
+
+/// Checks that this process can open the layers of a disk. A file descriptor in the spec was only
+/// valid for the request that created the VM.
+fn check_paths(disk: &DiskSpec) -> Result<(), Failure> {
+    let mut layers = disk.layers.iter();
+    let Some(passed) = layers.find(|path| PassedPath::parse(path).is_some()) else {
+        return Ok(());
+    };
+    let id = disk.id.as_deref().unwrap_or_default();
+    Err(Failure {
+        code: ErrorCode::InvalidValue,
+        detail: format!(
+            "the layer `{}` of the disk `{id}` was passed as a file descriptor, so this command \
+             cannot open it",
+            passed.display()
+        ),
+        fix: Some("create the VM with the paths of its layers".to_owned()),
+    })
 }
 
 /// Returns the disk with this ID, or the only disk with several layers.
@@ -105,6 +125,16 @@ mod tests {
         };
         spec.name_devices();
         spec
+    }
+
+    #[test]
+    fn passed_layers_cannot_be_merged() {
+        let mut disk = spec(&[2]).disks.remove(0);
+        check_paths(&disk).unwrap();
+        disk.layers[1] = "/dev/fd/5/disk-disk0".into();
+        let failure = check_paths(&disk).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::InvalidValue);
+        assert!(failure.detail.contains("disk0"), "{}", failure.detail);
     }
 
     #[test]
