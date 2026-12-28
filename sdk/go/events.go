@@ -87,6 +87,10 @@ const (
 	// EventRebooted: the guest rebooted, and the VM continues.
 	EventRebooted EventType = "rebooted"
 
+	// EventDeadlinePassed: the deadline of the VM passed. A VM that was running is
+	// now paused or stopped, which the next event reports.
+	EventDeadlinePassed EventType = "deadline-passed"
+
 	// EventStopped: the VM has stopped. [Event.Stop] contains the reason.
 	EventStopped EventType = "stopped"
 

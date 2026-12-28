@@ -68,10 +68,11 @@ pub use kiln_agent_protocol::{
 };
 pub use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CpuUpdate, CreateForks, CreateVm,
-    DiskUpdate, Dump, Event, Feature, ForkedChild, Forks, GuestMemoryUse, HostProcess, MemoryState,
-    MemoryUpdate, NetworkUpdate, NewChild, NewNetwork, NewOverlay, NewVsock, OverlayFiles, Problem,
-    ReclaimedMemory, SavedVm, SerialUpdate, Snapshot, SnapshotFormats, Stop, StopReason, UpdateVm,
-    UseMergedLayer, Version, Vm, VmCpu, VmDisk, VmMemory, VmOrigin, VmState, WorkingSet,
+    DiskUpdate, Dump, Event, Feature, ForkedChild, Forks, GuestMemoryUse, HostProcess,
+    LifecycleUpdate, MemoryState, MemoryUpdate, NetworkUpdate, NewChild, NewNetwork, NewOverlay,
+    NewVsock, OverlayFiles, Problem, ReclaimedMemory, SavedVm, SerialUpdate, Snapshot,
+    SnapshotFormats, Stop, StopReason, UpdateVm, UseMergedLayer, Version, Vm, VmCpu, VmDeadline,
+    VmDisk, VmMemory, VmOrigin, VmState, WorkingSet,
 };
 pub use kiln_error_codes::ErrorCode;
 /// Types of the VM spec.

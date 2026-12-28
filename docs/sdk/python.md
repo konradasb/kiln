@@ -66,6 +66,8 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`CpuUpdate`](#CpuUpdate)
 - [`CpuVendor`](#CpuVendor)
 - [`Credentials`](#Credentials)
+- [`DeadlineAction`](#DeadlineAction)
+- [`DeadlineSpec`](#DeadlineSpec)
 - [`DiskFormat`](#DiskFormat)
 - [`DiskOverrides`](#DiskOverrides)
 - [`DiskServerSpec`](#DiskServerSpec)
@@ -93,6 +95,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`LaunchError`](#LaunchError)
 - [`LifecycleOverrides`](#LifecycleOverrides)
 - [`LifecycleSpec`](#LifecycleSpec)
+- [`LifecycleUpdate`](#LifecycleUpdate)
 - [`MemoryLoad`](#MemoryLoad)
 - [`MemoryOverrides`](#MemoryOverrides)
 - [`MemorySpec`](#MemorySpec)
@@ -142,6 +145,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`VhostUserType`](#VhostUserType)
 - [`Vm`](#Vm)
 - [`VmCpu`](#VmCpu)
+- [`VmDeadline`](#VmDeadline)
 - [`VmDisk`](#VmDisk)
 - [`VmMemory`](#VmMemory)
 - [`VmSpec`](#VmSpec)
@@ -862,7 +866,9 @@ Resumes a paused VM.
 update(name: str, update: UpdateVm) -> Vm
 ```
 
-Changes the settings of a running VM. Missing settings stay unchanged.
+Changes the settings of a VM. Missing settings stay unchanged.
+
+Only the deadline of a stopped VM can change.
 
 <a name="Client.balloon"></a>
 #### Client.balloon()
@@ -1501,6 +1507,38 @@ https://github.com/konradasb/kiln/blob/main/docs/remote-access.md describes how 
 | <a name="Credentials.key"></a>`key` | `str \| os.PathLike[str]` | The private key of the client's certificate. |
 | <a name="Credentials.host_authority"></a>`host_authority` | `str \| os.PathLike[str]` | The certificates of the authorities that sign host certificates. The client trusts no other authority, not even those of the operating system. |
 
+<a name="DeadlineAction"></a>
+### class DeadlineAction
+
+```python
+class DeadlineAction(Word)
+```
+
+What happens to a VM whose deadline passes.
+
+In both cases, the VM cannot run again until a client extends or removes the deadline.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="DeadlineAction.PAUSE"></a>`PAUSE` | `'pause'` | The VM is paused. |
+| <a name="DeadlineAction.STOP"></a>`STOP` | `'stop'` | The VM is killed. |
+
+<a name="DeadlineSpec"></a>
+### class DeadlineSpec
+
+```python
+DeadlineSpec(*, action: DeadlineAction | None = None, after_ms: int | None = None)
+```
+
+A deadline that a client must extend before it passes.
+
+A deadline without any field has no effect, and removes an existing one.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="DeadlineSpec.action"></a>`action` | `DeadlineAction \| None` | What happens when the deadline passes. |
+| <a name="DeadlineSpec.after_ms"></a>`after_ms` | `int \| None` | The time until the deadline, in milliseconds. It counts from the creation of the VM in its process, or from the last change of the deadline, and includes the time during which the host is suspended. |
+
 <a name="DiskFormat"></a>
 ### class DiskFormat
 
@@ -1675,6 +1713,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a name="ErrorCode.DEVICE_NOT_FOUND"></a>`DEVICE_NOT_FOUND` | `'KILN-E0313'` | The VM has no device with this ID. |
 | <a name="ErrorCode.DEVICE_EXISTS"></a>`DEVICE_EXISTS` | `'KILN-E0314'` | The VM has another device with this ID. |
 | <a name="ErrorCode.DEBUGGER_ATTACHED"></a>`DEBUGGER_ATTACHED` | `'KILN-E0315'` | A debugger is attached to the VM. |
+| <a name="ErrorCode.DEADLINE_PASSED"></a>`DEADLINE_PASSED` | `'KILN-E0316'` | The deadline of a VM has passed. |
 | <a name="ErrorCode.DISK_NOT_OPENED"></a>`DISK_NOT_OPENED` | `'KILN-E0401'` | The file of a disk cannot be opened. |
 | <a name="ErrorCode.NOT_A_DISK"></a>`NOT_A_DISK` | `'KILN-E0402'` | The path of a disk is neither a regular file nor a block device. |
 | <a name="ErrorCode.DISK_IN_USE"></a>`DISK_IN_USE` | `'KILN-E0403'` | Another process uses a disk. |
@@ -1830,6 +1869,7 @@ What happened to a VM.
 | <a name="EventType.SHUTDOWN_REQUESTED"></a>`SHUTDOWN_REQUESTED` | `'shutdown-requested'` | The guest was asked to shut down. |
 | <a name="EventType.PANICKED"></a>`PANICKED` | `'panicked'` | The guest kernel panicked. The VM continues to run, unless `lifecycle.on_panic` is `stop`. |
 | <a name="EventType.REBOOTED"></a>`REBOOTED` | `'rebooted'` | The guest rebooted, and the VM continues to run. |
+| <a name="EventType.DEADLINE_PASSED"></a>`DEADLINE_PASSED` | `'deadline-passed'` | The deadline of the VM passed. A VM that was running is now paused or stopped, which the next event reports. |
 | <a name="EventType.STOPPED"></a>`STOPPED` | `'stopped'` | The VM stopped. |
 | <a name="EventType.MISSED"></a>`MISSED` | `'missed'` | Earlier events, up to this one, are no longer available. |
 
@@ -2198,6 +2238,7 @@ A Kiln process did not start.
 ```python
 LifecycleOverrides(
     *,
+    deadline: DeadlineSpec | None = None,
     forkable: bool | None = None,
     on_panic: OnPanic | None = None,
     on_reboot: OnReboot | None = None,
@@ -2211,6 +2252,7 @@ Changed reactions to lifecycle events of a VM.
 
 | Attribute | Type or value | Description |
 |---|---|---|
+| <a name="LifecycleOverrides.deadline"></a>`deadline` | `DeadlineSpec \| None` | The deadline, which counts from the creation of the new VM. By default, it is as long as that of the saved VM. An empty deadline removes it. |
 | <a name="LifecycleOverrides.forkable"></a>`forkable` | `bool \| None` | Whether the VM can be forked while it runs. |
 | <a name="LifecycleOverrides.on_panic"></a>`on_panic` | `OnPanic \| None` | The reaction to a panic of the guest kernel. |
 | <a name="LifecycleOverrides.on_reboot"></a>`on_reboot` | `OnReboot \| None` | The reaction to a reboot of the guest. |
@@ -2224,6 +2266,7 @@ Changed reactions to lifecycle events of a VM.
 ```python
 LifecycleSpec(
     *,
+    deadline: DeadlineSpec | None = None,
     forkable: bool = False,
     hotplug: bool = False,
     on_panic: OnPanic = OnPanic.CONTINUE,
@@ -2238,6 +2281,7 @@ Reactions to lifecycle events of a VM.
 
 | Attribute | Type or value | Description |
 |---|---|---|
+| <a name="LifecycleSpec.deadline"></a>`deadline` | `DeadlineSpec \| None` | The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It holds without any client, so it also limits a VM that nobody controls any more. |
 | <a name="LifecycleSpec.forkable"></a>`forkable` | `bool` | Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more system calls, which a compromised process could also use. |
 | <a name="LifecycleSpec.hotplug"></a>`hotplug` | `bool` | Whether disks and network cards can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
 | <a name="LifecycleSpec.on_panic"></a>`on_panic` | `OnPanic` | The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for the pvpanic device. |
@@ -2245,6 +2289,19 @@ Reactions to lifecycle events of a VM.
 | <a name="LifecycleSpec.on_stop"></a>`on_stop` | `OnStop \| None` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |
 | <a name="LifecycleSpec.panic_dump"></a>`panic_dump` | `str \| None` | The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic, and always contains the dump of the last one. The dump contains all secrets in the memory of the guest. |
 | <a name="LifecycleSpec.shutdown_timeout_ms"></a>`shutdown_timeout_ms` | `int` | Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed. |
+
+<a name="LifecycleUpdate"></a>
+### class LifecycleUpdate
+
+```python
+LifecycleUpdate(*, deadline: DeadlineSpec | None = None)
+```
+
+Changes to the reactions to lifecycle events.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="LifecycleUpdate.deadline"></a>`deadline` | `DeadlineSpec \| None` | The new deadline, which counts from now. An empty deadline removes it. The VM can be in any state. A VM that was paused at its deadline stays paused until a client resumes it. |
 
 <a name="MemoryLoad"></a>
 ### class MemoryLoad
@@ -3000,6 +3057,7 @@ Why a VM stopped.
 | <a name="StopReason.KILLED"></a>`KILLED` | `'killed'` | A client or a signal killed the VM. |
 | <a name="StopReason.FAILED"></a>`FAILED` | `'failed'` | Kiln or the host failed. |
 | <a name="StopReason.MIGRATED"></a>`MIGRATED` | `'migrated'` | The VM was migrated to another process, which continues to run it. |
+| <a name="StopReason.DEADLINE"></a>`DEADLINE` | `'deadline'` | The deadline of the VM passed, and its action is `stop`. |
 
 <a name="TerminalSize"></a>
 ### class TerminalSize
@@ -3038,6 +3096,7 @@ UpdateVm(
     balloon: BalloonOverrides | None = None,
     cpu: CpuUpdate | None = None,
     disks: dict[str, DiskUpdate] = dict(),
+    lifecycle: LifecycleUpdate | None = None,
     memory: MemoryUpdate | None = None,
     metadata: dict[str, Any] | None = None,
     networks: dict[str, NetworkUpdate] = dict(),
@@ -3056,6 +3115,7 @@ unchanged.
 | <a name="UpdateVm.balloon"></a>`balloon` | `BalloonOverrides \| None` | The balloon. |
 | <a name="UpdateVm.cpu"></a>`cpu` | `CpuUpdate \| None` | The vCPUs. |
 | <a name="UpdateVm.disks"></a>`disks` | `dict[str, DiskUpdate]` | The disks, keyed by ID. |
+| <a name="UpdateVm.lifecycle"></a>`lifecycle` | `LifecycleUpdate \| None` | The reactions to lifecycle events. |
 | <a name="UpdateVm.memory"></a>`memory` | `MemoryUpdate \| None` | The memory. |
 | <a name="UpdateVm.metadata"></a>`metadata` | `dict[str, Any] \| None` | The new metadata document, which replaces the previous one. The spec must have had `metadata` when the VM was created, which can have been empty. |
 | <a name="UpdateVm.networks"></a>`networks` | `dict[str, NetworkUpdate]` | The network cards, keyed by ID. |
@@ -3157,6 +3217,7 @@ Vm(
     *,
     addresses: dict[str, str] = dict(),
     cpu: VmCpu | None = None,
+    deadline: VmDeadline | None = None,
     disks: dict[str, VmDisk] = dict(),
     memory: VmMemory | None = None,
     name: str,
@@ -3174,6 +3235,7 @@ A VM.
 |---|---|---|
 | <a name="Vm.addresses"></a>`addresses` | `dict[str, str]` | The addresses at which the host reaches the guest, keyed by the ID of the network card. Only networks created by Kiln have one. The guest itself has a different address. |
 | <a name="Vm.cpu"></a>`cpu` | `VmCpu \| None` | The vCPUs of the guest. Absent if the VM is stopped. |
+| <a name="Vm.deadline"></a>`deadline` | `VmDeadline \| None` | The deadline of the VM, if it has one. |
 | <a name="Vm.disks"></a>`disks` | `dict[str, VmDisk]` | The disks, keyed by ID. |
 | <a name="Vm.memory"></a>`memory` | `VmMemory \| None` | The memory of the guest. Absent if the VM is stopped. |
 | <a name="Vm.name"></a>`name` | `str` | The name of the VM. |
@@ -3195,6 +3257,19 @@ The current state of a guest's vCPUs.
 | Attribute | Type or value | Description |
 |---|---|---|
 | <a name="VmCpu.count"></a>`count` | `int` | The number of vCPUs that the guest may use. It exceeds that in the spec until the guest has released the other vCPUs. |
+
+<a name="VmDeadline"></a>
+### class VmDeadline
+
+```python
+VmDeadline(*, time_left_ms: int)
+```
+
+The current state of the deadline of a VM.
+
+| Attribute | Type or value | Description |
+|---|---|---|
+| <a name="VmDeadline.time_left_ms"></a>`time_left_ms` | `int` | The remaining time in milliseconds. If it is zero, the deadline has passed, and the VM cannot run until a client extends or removes the deadline. |
 
 <a name="VmDisk"></a>
 ### class VmDisk

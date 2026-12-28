@@ -77,6 +77,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`CpuUpdate`](#cpuupdate)
 - [`CreateOptions`](#createoptions)
 - [`Credentials`](#credentials)
+- [`DeadlineSpec`](#deadlinespec)
 - [`DiskOverrides`](#diskoverrides)
 - [`DiskServerSpec`](#diskserverspec)
 - [`DiskSpec`](#diskspec)
@@ -95,6 +96,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`LaunchOptions`](#launchoptions)
 - [`LifecycleOverrides`](#lifecycleoverrides)
 - [`LifecycleSpec`](#lifecyclespec)
+- [`LifecycleUpdate`](#lifecycleupdate)
 - [`MemoryOverrides`](#memoryoverrides)
 - [`MemorySpec`](#memoryspec)
 - [`MemoryUpdate`](#memoryupdate)
@@ -130,6 +132,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`VhostUserSpec`](#vhostuserspec)
 - [`Vm`](#vm-1)
 - [`VmCpu`](#vmcpu)
+- [`VmDeadline`](#vmdeadline)
 - [`VmDisk`](#vmdisk)
 - [`VmMemory`](#vmmemory)
 - [`VmSpec`](#vmspec)
@@ -144,6 +147,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`CpuArchitecture`](#cpuarchitecture)
 - [`CpuLevel`](#cpulevel)
 - [`CpuVendor`](#cpuvendor)
+- [`DeadlineAction`](#deadlineaction)
 - [`DiskFormat`](#diskformat)
 - [`ErrorCode`](#errorcode)
 - [`Event`](#event)
@@ -1084,7 +1088,8 @@ from a file or a pipe. Both refuse an incomplete one. The signal ends the stream
 
 > **update**(`name`, `update`, `options?`): `Promise`\<[`Vm`](#vm-1)\>
 
-Changes a running VM. Fields that are not in the update stay as they are.
+Changes a VM. Fields that are not in the update stay as they are. Only the deadline of a
+stopped VM can change.
 
 ###### Parameters
 
@@ -2017,6 +2022,20 @@ https://github.com/konradasb/kiln/blob/main/docs/remote-access.md describes how 
 
 ***
 
+### DeadlineSpec
+
+A deadline that a client must extend before it passes. A deadline without any field has no
+effect, and removes an existing one.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-action"></a> `action?` | [`DeadlineAction`](#deadlineaction) \| `null` | What happens when the deadline passes. |
+| <a id="property-after_ms"></a> `after_ms?` | `number` \| `null` | The time until the deadline, in milliseconds. It counts from the creation of the VM in its process, or from the last change of the deadline, and includes the time during which the host is suspended. |
+
+***
+
 ### DiskOverrides
 
 The changed host side of a disk.
@@ -2286,6 +2305,7 @@ Changed reactions to lifecycle events of a VM.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-deadline"></a> `deadline?` | [`DeadlineSpec`](#deadlinespec) \| `null` | The deadline, which counts from the creation of the new VM. By default, it is as long as that of the saved VM. An empty deadline removes it. |
 | <a id="property-forkable"></a> `forkable?` | `boolean` \| `null` | Whether the VM can be forked while it runs. |
 | <a id="property-on_panic"></a> `on_panic?` | [`OnPanic`](#onpanic) \| `null` | The reaction to a panic of the guest kernel. |
 | <a id="property-on_reboot"></a> `on_reboot?` | [`OnReboot`](#onreboot) \| `null` | The reaction to a reboot of the guest. |
@@ -2303,6 +2323,7 @@ Reactions to lifecycle events of a VM.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-deadline-1"></a> `deadline?` | [`DeadlineSpec`](#deadlinespec) \| `null` | The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It holds without any client, so it also limits a VM that nobody controls any more. |
 | <a id="property-forkable-1"></a> `forkable?` | `boolean` | Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more system calls, which a compromised process could also use. |
 | <a id="property-hotplug"></a> `hotplug?` | `boolean` | Whether disks and network cards can be added and removed while the VM runs. The guest then has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`. |
 | <a id="property-on_panic-1"></a> `on_panic?` | [`OnPanic`](#onpanic) | The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for the pvpanic device. |
@@ -2310,6 +2331,18 @@ Reactions to lifecycle events of a VM.
 | <a id="property-on_stop-1"></a> `on_stop?` | [`OnStop`](#onstop) \| `null` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |
 | <a id="property-panic_dump-1"></a> `panic_dump?` | `string` \| `null` | The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic, and always contains the dump of the last one. The dump contains all secrets in the memory of the guest. |
 | <a id="property-shutdown_timeout_ms-1"></a> `shutdown_timeout_ms?` | `number` | Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed. |
+
+***
+
+### LifecycleUpdate
+
+Changes to the reactions to lifecycle events.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-deadline-2"></a> `deadline?` | [`DeadlineSpec`](#deadlinespec) \| `null` | The new deadline, which counts from now. An empty deadline removes it. The VM can be in any state. A VM that was paused at its deadline stays paused until a client resumes it. |
 
 ***
 
@@ -2797,6 +2830,7 @@ Absent fields remain unchanged.
 | <a id="property-balloon-1"></a> `balloon?` | [`BalloonOverrides`](#balloonoverrides) \| `null` | The balloon. |
 | <a id="property-cpu"></a> `cpu?` | [`CpuUpdate`](#cpuupdate) \| `null` | The vCPUs. |
 | <a id="property-disks-3"></a> `disks?` | `Record`\<`string`, [`DiskUpdate`](#diskupdate)\> | The disks, keyed by ID. |
+| <a id="property-lifecycle-1"></a> `lifecycle?` | [`LifecycleUpdate`](#lifecycleupdate) \| `null` | The reactions to lifecycle events. |
 | <a id="property-memory-1"></a> `memory?` | [`MemoryUpdate`](#memoryupdate) \| `null` | The memory. |
 | <a id="property-metadata-2"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | The new metadata document, which replaces the previous one. The spec must have had `metadata` when the VM was created, which can have been empty. |
 | <a id="property-networks-3"></a> `networks?` | `Record`\<`string`, [`NetworkUpdate`](#networkupdate)\> | The network cards, keyed by ID. |
@@ -2861,6 +2895,7 @@ A VM.
 | ------ | ------ | ------ |
 | <a id="property-addresses"></a> `addresses?` | `Record`\<`string`, `string`\> | The addresses at which the host reaches the guest, keyed by the ID of the network card. Only networks created by Kiln have one. The guest itself has a different address. |
 | <a id="property-cpu-1"></a> `cpu?` | [`VmCpu`](#vmcpu) \| `null` | The vCPUs of the guest. Absent if the VM is stopped. |
+| <a id="property-deadline-3"></a> `deadline?` | [`VmDeadline`](#vmdeadline) \| `null` | The deadline of the VM, if it has one. |
 | <a id="property-disks-4"></a> `disks?` | `Record`\<`string`, [`VmDisk`](#vmdisk)\> | The disks, keyed by ID. |
 | <a id="property-memory-2"></a> `memory?` | [`VmMemory`](#vmmemory) \| `null` | The memory of the guest. Absent if the VM is stopped. |
 | <a id="property-name-3"></a> `name` | `string` | The name of the VM. |
@@ -2881,6 +2916,18 @@ The current state of a guest's vCPUs.
 | Property | Type | Description |
 | ------ | ------ | ------ |
 | <a id="property-count-2"></a> `count` | `number` | The number of vCPUs that the guest may use. It exceeds that in the spec until the guest has released the other vCPUs. |
+
+***
+
+### VmDeadline
+
+The current state of the deadline of a VM.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-time_left_ms"></a> `time_left_ms` | `number` | The remaining time in milliseconds. If it is zero, the deadline has passed, and the VM cannot run until a client extends or removes the deadline. |
 
 ***
 
@@ -2924,7 +2971,7 @@ The description of a virtual machine.
 | <a id="property-disks-5"></a> `disks?` | [`DiskSpec`](#diskspec)[] | The disks. The first is `/dev/vda` in Linux. |
 | <a id="property-host_devices"></a> `host_devices?` | [`HostDeviceSpec`](#hostdevicespec)[] | The PCI devices of the host that the guest uses with its own drivers. |
 | <a id="property-io-1"></a> `io?` | [`IoSpec`](#iospec) | The I/O threads. |
-| <a id="property-lifecycle-1"></a> `lifecycle?` | [`LifecycleSpec`](#lifecyclespec) | The reactions to lifecycle events of the VM. |
+| <a id="property-lifecycle-2"></a> `lifecycle?` | [`LifecycleSpec`](#lifecyclespec) | The reactions to lifecycle events of the VM. |
 | <a id="property-memory-3"></a> `memory?` | [`MemorySpec`](#memoryspec) | The memory. |
 | <a id="property-metadata-3"></a> `metadata?` | `Record`\<`string`, `unknown`\> \| `null` | The document that the guest can read over HTTP at 169.254.169.254: any JSON object of at most 64 KiB. It can be empty, and be set while the VM runs. Without this, Kiln serves nothing at that address. |
 | <a id="property-name-4"></a> `name?` | `string` \| `null` | The name of the VM: at most 63 letters, digits, `-`, `_` and `.`. The default is a generated name. |
@@ -3048,6 +3095,18 @@ A processor vendor.
 
 ***
 
+### DeadlineAction
+
+> **DeadlineAction** = `"pause"` \| `"stop"`
+
+What happens to a VM whose deadline passes. In both cases, the VM cannot run again until a client
+extends or removes the deadline.
+
+- `"pause"`: The VM is paused.
+- `"stop"`: The VM is killed.
+
+***
+
 ### DiskFormat
 
 > **DiskFormat** = `"raw"` \| `"qcow2"` \| `"vhd"` \| `"vhdx"` \| `"vmdk"`
@@ -3072,7 +3131,7 @@ One of the error codes.
 
 ### Event
 
-> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
+> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
 
 An event in the life of a VM.
 
@@ -3245,7 +3304,7 @@ The destination of a serial port's output.
 
 ### StopReason
 
-> **StopReason** = `"powered-off"` \| `"rebooted"` \| `"crashed"` \| `"killed"` \| `"failed"` \| `"migrated"`
+> **StopReason** = `"powered-off"` \| `"rebooted"` \| `"crashed"` \| `"killed"` \| `"failed"` \| `"migrated"` \| `"deadline"`
 
 Why a VM stopped.
 
@@ -3255,6 +3314,7 @@ Why a VM stopped.
 - `"killed"`: A client or a signal killed the VM.
 - `"failed"`: Kiln or the host failed.
 - `"migrated"`: The VM was migrated to another process, which continues to run it.
+- `"deadline"`: The deadline of the VM passed, and its action is `stop`.
 
 ***
 
@@ -3318,6 +3378,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a id="property-containerimagenotusable"></a> `ContainerImageNotUsable` | `"KILN-E1102"` | `"KILN-E1102"` | A container image is invalid, or Kiln does not support it. |
 | <a id="property-containerimageplatform"></a> `ContainerImagePlatform` | `"KILN-E1106"` | `"KILN-E1106"` | A container image does not support the architecture of the host. |
 | <a id="property-cpuprofilenotmet"></a> `CpuProfileNotMet` | `"KILN-E0417"` | `"KILN-E0417"` | The host lacks a CPU feature of the CPU profile. |
+| <a id="property-deadlinepassed"></a> `DeadlinePassed` | `"KILN-E0316"` | `"KILN-E0316"` | The deadline of a VM has passed. |
 | <a id="property-debuggerattached"></a> `DebuggerAttached` | `"KILN-E0315"` | `"KILN-E0315"` | A debugger is attached to the VM. |
 | <a id="property-descriptornotpassed"></a> `DescriptorNotPassed` | `"KILN-E0416"` | `"KILN-E0416"` | The spec names a file descriptor that was not passed. |
 | <a id="property-deviceexists"></a> `DeviceExists` | `"KILN-E0314"` | `"KILN-E0314"` | The VM has another device with this ID. |

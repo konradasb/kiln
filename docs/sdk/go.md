@@ -97,6 +97,8 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`Cmd`](#kiln.Cmd): [`.CombinedOutput`](#kiln.Cmd.CombinedOutput), [`.Output`](#kiln.Cmd.Output), [`.Resize`](#kiln.Cmd.Resize), [`.Run`](#kiln.Cmd.Run), [`.Signal`](#kiln.Cmd.Signal), [`.Start`](#kiln.Cmd.Start), [`.Wait`](#kiln.Cmd.Wait)
 - [`CreateOption`](#kiln.CreateOption)
 - [`Credentials`](#kiln.Credentials)
+- [`Deadline`](#kiln.Deadline)
+- [`DeadlineAction`](#kiln.DeadlineAction)
 - [`Disk`](#kiln.Disk)
 - [`DiskFormat`](#kiln.DiskFormat)
 - [`DiskOverrides`](#kiln.DiskOverrides)
@@ -121,6 +123,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`Jail`](#kiln.Jail): [`.Path`](#kiln.Jail.Path)
 - [`Lifecycle`](#kiln.Lifecycle)
 - [`LifecycleOverrides`](#kiln.LifecycleOverrides)
+- [`LifecycleUpdate`](#kiln.LifecycleUpdate)
 - [`Memory`](#kiln.Memory): [`.Step`](#kiln.Memory.Step)
 - [`MemoryOverrides`](#kiln.MemoryOverrides)
 - [`MemoryRange`](#kiln.MemoryRange): [`SnapshotMemory`](#kiln.SnapshotMemory)
@@ -162,6 +165,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`Update`](#kiln.Update)
 - [`VM`](#kiln.VM)
 - [`VMCPU`](#kiln.VMCPU)
+- [`VMDeadline`](#kiln.VMDeadline)
 - [`VMDisk`](#kiln.VMDisk)
 - [`VMMemory`](#kiln.VMMemory)
 - [`Version`](#kiln.Version): [`.Has`](#kiln.Version.Has)
@@ -1254,7 +1258,7 @@ The caller closes output. A reader sees the end of a pipe only after that.
 func (c *Client) Update(ctx context.Context, name string, update Update) (*VM, error)
 ```
 
-Update changes the settings of a running VM, and returns the VM. Later snapshots contain the changes, and they persist across reboots of the guest.
+Update changes the settings of a VM, and returns the VM. Later snapshots contain the changes, and they persist across reboots of the guest. Only the deadline of a stopped VM can change.
 
 <a name="kiln.Client.UseMergedLayer"></a>
 #### func (\*Client) UseMergedLayer
@@ -1451,6 +1455,46 @@ type Credentials struct {
     // operating system.
     HostAuthority string
 }
+```
+
+<a name="kiln.Deadline"></a>
+### type Deadline
+
+Deadline is a time limit that a client must extend before it passes. A deadline without any field has no effect, and removes an existing one.
+
+```go
+type Deadline struct {
+    // AfterMS is the time until the deadline, in milliseconds. It counts from the
+    // creation of the VM in its process, or from the last change of the deadline,
+    // and includes the time during which the host is suspended.
+    AfterMS int64 `json:"after_ms,omitempty"`
+
+    // Action is what happens when the deadline passes.
+    Action DeadlineAction `json:"action,omitempty"`
+}
+```
+
+<a name="kiln.DeadlineAction"></a>
+### type DeadlineAction
+
+DeadlineAction is what happens to a VM whose deadline passes. In both cases, the VM cannot run again until a client extends or removes the deadline.
+
+```go
+type DeadlineAction string
+```
+
+<a name="kiln.DeadlinePause"></a><a name="kiln.DeadlineStop"></a>
+
+The actions of a deadline.
+
+```go
+const (
+    // DeadlinePause pauses the VM.
+    DeadlinePause DeadlineAction = "pause"
+
+    // DeadlineStop kills the VM.
+    DeadlineStop DeadlineAction = "stop"
+)
 ```
 
 <a name="kiln.Disk"></a>
@@ -1697,7 +1741,7 @@ ErrorCode is the stable code of an error of Kiln. The meaning of a code never ch
 type ErrorCode string
 ```
 
-<a name="kiln.ErrKVMNotAllowed"></a><a name="kiln.ErrNoKVM"></a><a name="kiln.ErrKVMTooOld"></a><a name="kiln.ErrHostExhausted"></a><a name="kiln.ErrNoIOUring"></a><a name="kiln.ErrAPISocketNotMade"></a><a name="kiln.ErrRuntimeDirectoryNotUsable"></a><a name="kiln.ErrProcessNotStarted"></a><a name="kiln.ErrHostPageSize"></a><a name="kiln.ErrUnknownField"></a><a name="kiln.ErrGuestMemoryTooSmall"></a><a name="kiln.ErrInvalidKernelArguments"></a><a name="kiln.ErrInvalidSpecSyntax"></a><a name="kiln.ErrInvalidValue"></a><a name="kiln.ErrMissingField"></a><a name="kiln.ErrSpecNotRead"></a><a name="kiln.ErrStateNotAllowed"></a><a name="kiln.ErrVMNotFound"></a><a name="kiln.ErrVMExists"></a><a name="kiln.ErrAmbiguousName"></a><a name="kiln.ErrNameTaken"></a><a name="kiln.ErrProcessGone"></a><a name="kiln.ErrProcessNotAnswering"></a><a name="kiln.ErrNoConsole"></a><a name="kiln.ErrConsoleFull"></a><a name="kiln.ErrNoBalloon"></a><a name="kiln.ErrNoVsock"></a><a name="kiln.ErrNotHotpluggable"></a><a name="kiln.ErrDeviceNotFound"></a><a name="kiln.ErrDeviceExists"></a><a name="kiln.ErrDebuggerAttached"></a><a name="kiln.ErrDiskNotOpened"></a><a name="kiln.ErrNotADisk"></a><a name="kiln.ErrDiskInUse"></a><a name="kiln.ErrNoTap"></a><a name="kiln.ErrTapInUse"></a><a name="kiln.ErrTapNotAllowed"></a><a name="kiln.ErrVsockSocketNotMade"></a><a name="kiln.ErrKernelNotRead"></a><a name="kiln.ErrKernelNotSupported"></a><a name="kiln.ErrConsoleNotOpened"></a><a name="kiln.ErrNetworkNotMade"></a><a name="kiln.ErrDiskEmpty"></a><a name="kiln.ErrOverlayNotUsable"></a><a name="kiln.ErrDiskSizeNotPossible"></a><a name="kiln.ErrUserNetworkNotMade"></a><a name="kiln.ErrDescriptorNotPassed"></a><a name="kiln.ErrCPUProfileNotMet"></a><a name="kiln.ErrShareNotServed"></a><a name="kiln.ErrNestedVirtualizationNotOffered"></a><a name="kiln.ErrVhostNotOffered"></a><a name="kiln.ErrBackEndNotUsable"></a><a name="kiln.ErrImageSizeNotSupported"></a><a name="kiln.ErrDiskNotServed"></a><a name="kiln.ErrPanicDumpNotOpened"></a><a name="kiln.ErrImageNotUsable"></a><a name="kiln.ErrHostDeviceNotFound"></a><a name="kiln.ErrHostDeviceNotReady"></a><a name="kiln.ErrHostDeviceNotUsable"></a><a name="kiln.ErrLockedMemoryLimit"></a><a name="kiln.ErrAddressesTooShort"></a><a name="kiln.ErrStateNotRestorable"></a><a name="kiln.ErrSnapshotInProgress"></a><a name="kiln.ErrSnapshotNotWritten"></a><a name="kiln.ErrSnapshotInterrupted"></a><a name="kiln.ErrSnapshotNotRead"></a><a name="kiln.ErrSnapshotDamaged"></a><a name="kiln.ErrSnapshotFormatNotSupported"></a><a name="kiln.ErrMemoryNotServed"></a><a name="kiln.ErrChangesUnknown"></a><a name="kiln.ErrSnapshotParentMissing"></a><a name="kiln.ErrNotForkable"></a><a name="kiln.ErrDeviceNotForkable"></a><a name="kiln.ErrDiskNotSaveable"></a><a name="kiln.ErrWorkingSetUnknown"></a><a name="kiln.ErrStreamNotRestorable"></a><a name="kiln.ErrHiddenByBackEnd"></a><a name="kiln.ErrImageLost"></a><a name="kiln.ErrMigrationInterrupted"></a><a name="kiln.ErrMigrationNotSupported"></a><a name="kiln.ErrMigrationRefused"></a><a name="kiln.ErrMigrationPauseTooLong"></a><a name="kiln.ErrMigrationOutcomeUnknown"></a><a name="kiln.ErrMalformedRequest"></a><a name="kiln.ErrNoSuchPath"></a><a name="kiln.ErrMethodNotAllowed"></a><a name="kiln.ErrRequestTooLarge"></a><a name="kiln.ErrUpgradeRequired"></a><a name="kiln.ErrJailNeedsRoot"></a><a name="kiln.ErrJailRootNotUsable"></a><a name="kiln.ErrJailControlGroupNotUsable"></a><a name="kiln.ErrJailNamespaceNotEntered"></a><a name="kiln.ErrJailRightsNotDropped"></a><a name="kiln.ErrGuestStuck"></a><a name="kiln.ErrGuestShutDown"></a><a name="kiln.ErrDeviceStuck"></a><a name="kiln.ErrAgentNotReached"></a><a name="kiln.ErrAgentRefused"></a><a name="kiln.ErrFilesNotCopied"></a><a name="kiln.ErrGuestPanicked"></a><a name="kiln.ErrDeviceNotReleased"></a><a name="kiln.ErrAgentTooOld"></a><a name="kiln.ErrGuestDataTooLarge"></a><a name="kiln.ErrProgramNotStarted"></a><a name="kiln.ErrAddressNotUsable"></a><a name="kiln.ErrCertificateNotUsable"></a><a name="kiln.ErrHostNotReached"></a><a name="kiln.ErrNotPossibleRemotely"></a><a name="kiln.ErrAccessDenied"></a><a name="kiln.ErrContainerImageNotFound"></a><a name="kiln.ErrContainerImageNotUsable"></a><a name="kiln.ErrImageStoreNotUsable"></a><a name="kiln.ErrContainerImageInUse"></a><a name="kiln.ErrBootFilesNotFound"></a><a name="kiln.ErrContainerImagePlatform"></a><a name="kiln.ErrRegistryContentWrong"></a><a name="kiln.ErrRegistryAccessDenied"></a><a name="kiln.ErrRegistryRateLimit"></a><a name="kiln.ErrRegistryNotReachable"></a><a name="kiln.ErrRegistryResponse"></a><a name="kiln.ErrInternal"></a>
+<a name="kiln.ErrKVMNotAllowed"></a><a name="kiln.ErrNoKVM"></a><a name="kiln.ErrKVMTooOld"></a><a name="kiln.ErrHostExhausted"></a><a name="kiln.ErrNoIOUring"></a><a name="kiln.ErrAPISocketNotMade"></a><a name="kiln.ErrRuntimeDirectoryNotUsable"></a><a name="kiln.ErrProcessNotStarted"></a><a name="kiln.ErrHostPageSize"></a><a name="kiln.ErrUnknownField"></a><a name="kiln.ErrGuestMemoryTooSmall"></a><a name="kiln.ErrInvalidKernelArguments"></a><a name="kiln.ErrInvalidSpecSyntax"></a><a name="kiln.ErrInvalidValue"></a><a name="kiln.ErrMissingField"></a><a name="kiln.ErrSpecNotRead"></a><a name="kiln.ErrStateNotAllowed"></a><a name="kiln.ErrVMNotFound"></a><a name="kiln.ErrVMExists"></a><a name="kiln.ErrAmbiguousName"></a><a name="kiln.ErrNameTaken"></a><a name="kiln.ErrProcessGone"></a><a name="kiln.ErrProcessNotAnswering"></a><a name="kiln.ErrNoConsole"></a><a name="kiln.ErrConsoleFull"></a><a name="kiln.ErrNoBalloon"></a><a name="kiln.ErrNoVsock"></a><a name="kiln.ErrNotHotpluggable"></a><a name="kiln.ErrDeviceNotFound"></a><a name="kiln.ErrDeviceExists"></a><a name="kiln.ErrDebuggerAttached"></a><a name="kiln.ErrDeadlinePassed"></a><a name="kiln.ErrDiskNotOpened"></a><a name="kiln.ErrNotADisk"></a><a name="kiln.ErrDiskInUse"></a><a name="kiln.ErrNoTap"></a><a name="kiln.ErrTapInUse"></a><a name="kiln.ErrTapNotAllowed"></a><a name="kiln.ErrVsockSocketNotMade"></a><a name="kiln.ErrKernelNotRead"></a><a name="kiln.ErrKernelNotSupported"></a><a name="kiln.ErrConsoleNotOpened"></a><a name="kiln.ErrNetworkNotMade"></a><a name="kiln.ErrDiskEmpty"></a><a name="kiln.ErrOverlayNotUsable"></a><a name="kiln.ErrDiskSizeNotPossible"></a><a name="kiln.ErrUserNetworkNotMade"></a><a name="kiln.ErrDescriptorNotPassed"></a><a name="kiln.ErrCPUProfileNotMet"></a><a name="kiln.ErrShareNotServed"></a><a name="kiln.ErrNestedVirtualizationNotOffered"></a><a name="kiln.ErrVhostNotOffered"></a><a name="kiln.ErrBackEndNotUsable"></a><a name="kiln.ErrImageSizeNotSupported"></a><a name="kiln.ErrDiskNotServed"></a><a name="kiln.ErrPanicDumpNotOpened"></a><a name="kiln.ErrImageNotUsable"></a><a name="kiln.ErrHostDeviceNotFound"></a><a name="kiln.ErrHostDeviceNotReady"></a><a name="kiln.ErrHostDeviceNotUsable"></a><a name="kiln.ErrLockedMemoryLimit"></a><a name="kiln.ErrAddressesTooShort"></a><a name="kiln.ErrStateNotRestorable"></a><a name="kiln.ErrSnapshotInProgress"></a><a name="kiln.ErrSnapshotNotWritten"></a><a name="kiln.ErrSnapshotInterrupted"></a><a name="kiln.ErrSnapshotNotRead"></a><a name="kiln.ErrSnapshotDamaged"></a><a name="kiln.ErrSnapshotFormatNotSupported"></a><a name="kiln.ErrMemoryNotServed"></a><a name="kiln.ErrChangesUnknown"></a><a name="kiln.ErrSnapshotParentMissing"></a><a name="kiln.ErrNotForkable"></a><a name="kiln.ErrDeviceNotForkable"></a><a name="kiln.ErrDiskNotSaveable"></a><a name="kiln.ErrWorkingSetUnknown"></a><a name="kiln.ErrStreamNotRestorable"></a><a name="kiln.ErrHiddenByBackEnd"></a><a name="kiln.ErrImageLost"></a><a name="kiln.ErrMigrationInterrupted"></a><a name="kiln.ErrMigrationNotSupported"></a><a name="kiln.ErrMigrationRefused"></a><a name="kiln.ErrMigrationPauseTooLong"></a><a name="kiln.ErrMigrationOutcomeUnknown"></a><a name="kiln.ErrMalformedRequest"></a><a name="kiln.ErrNoSuchPath"></a><a name="kiln.ErrMethodNotAllowed"></a><a name="kiln.ErrRequestTooLarge"></a><a name="kiln.ErrUpgradeRequired"></a><a name="kiln.ErrJailNeedsRoot"></a><a name="kiln.ErrJailRootNotUsable"></a><a name="kiln.ErrJailControlGroupNotUsable"></a><a name="kiln.ErrJailNamespaceNotEntered"></a><a name="kiln.ErrJailRightsNotDropped"></a><a name="kiln.ErrGuestStuck"></a><a name="kiln.ErrGuestShutDown"></a><a name="kiln.ErrDeviceStuck"></a><a name="kiln.ErrAgentNotReached"></a><a name="kiln.ErrAgentRefused"></a><a name="kiln.ErrFilesNotCopied"></a><a name="kiln.ErrGuestPanicked"></a><a name="kiln.ErrDeviceNotReleased"></a><a name="kiln.ErrAgentTooOld"></a><a name="kiln.ErrGuestDataTooLarge"></a><a name="kiln.ErrProgramNotStarted"></a><a name="kiln.ErrAddressNotUsable"></a><a name="kiln.ErrCertificateNotUsable"></a><a name="kiln.ErrHostNotReached"></a><a name="kiln.ErrNotPossibleRemotely"></a><a name="kiln.ErrAccessDenied"></a><a name="kiln.ErrContainerImageNotFound"></a><a name="kiln.ErrContainerImageNotUsable"></a><a name="kiln.ErrImageStoreNotUsable"></a><a name="kiln.ErrContainerImageInUse"></a><a name="kiln.ErrBootFilesNotFound"></a><a name="kiln.ErrContainerImagePlatform"></a><a name="kiln.ErrRegistryContentWrong"></a><a name="kiln.ErrRegistryAccessDenied"></a><a name="kiln.ErrRegistryRateLimit"></a><a name="kiln.ErrRegistryNotReachable"></a><a name="kiln.ErrRegistryResponse"></a><a name="kiln.ErrInternal"></a>
 
 The error codes that this version of the package knows. The file docs/errors.md in the repository of Kiln and the command "kiln explain" describe the causes and the fix of each.
 
@@ -1801,6 +1845,9 @@ const (
 
     // ErrDebuggerAttached: a debugger is attached to the VM.
     ErrDebuggerAttached ErrorCode = "KILN-E0315"
+
+    // ErrDeadlinePassed: the deadline of a VM has passed.
+    ErrDeadlinePassed ErrorCode = "KILN-E0316"
 
     // ErrDiskNotOpened: the file of a disk cannot be opened.
     ErrDiskNotOpened ErrorCode = "KILN-E0401"
@@ -2166,7 +2213,7 @@ EventType is the type of an event of a VM.
 type EventType string
 ```
 
-<a name="kiln.EventCreated"></a><a name="kiln.EventStarted"></a><a name="kiln.EventPaused"></a><a name="kiln.EventResumed"></a><a name="kiln.EventMemoryRestored"></a><a name="kiln.EventMemoryResized"></a><a name="kiln.EventVCPUsResized"></a><a name="kiln.EventDiskAdded"></a><a name="kiln.EventDiskRemoved"></a><a name="kiln.EventNetworkAdded"></a><a name="kiln.EventNetworkRemoved"></a><a name="kiln.EventHostDeviceAdded"></a><a name="kiln.EventHostDeviceRemoved"></a><a name="kiln.EventSnapshotProgress"></a><a name="kiln.EventShutdownRequested"></a><a name="kiln.EventPanicked"></a><a name="kiln.EventRebooted"></a><a name="kiln.EventStopped"></a><a name="kiln.EventMissed"></a>
+<a name="kiln.EventCreated"></a><a name="kiln.EventStarted"></a><a name="kiln.EventPaused"></a><a name="kiln.EventResumed"></a><a name="kiln.EventMemoryRestored"></a><a name="kiln.EventMemoryResized"></a><a name="kiln.EventVCPUsResized"></a><a name="kiln.EventDiskAdded"></a><a name="kiln.EventDiskRemoved"></a><a name="kiln.EventNetworkAdded"></a><a name="kiln.EventNetworkRemoved"></a><a name="kiln.EventHostDeviceAdded"></a><a name="kiln.EventHostDeviceRemoved"></a><a name="kiln.EventSnapshotProgress"></a><a name="kiln.EventShutdownRequested"></a><a name="kiln.EventPanicked"></a><a name="kiln.EventRebooted"></a><a name="kiln.EventDeadlinePassed"></a><a name="kiln.EventStopped"></a><a name="kiln.EventMissed"></a>
 
 The types of events. Newer versions of Kiln may have others.
 
@@ -2237,6 +2284,10 @@ const (
     // EventRebooted: the guest rebooted, and the VM continues.
     EventRebooted EventType = "rebooted"
 
+    // EventDeadlinePassed: the deadline of the VM passed. A VM that was running is
+    // now paused or stopped, which the next event reports.
+    EventDeadlinePassed EventType = "deadline-passed"
+
     // EventStopped: the VM has stopped. [Event.Stop] contains the reason.
     EventStopped EventType = "stopped"
 
@@ -2291,7 +2342,7 @@ Feature is the name of a feature that depends on the version of Kiln or on the h
 type Feature string
 ```
 
-<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
+<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureDeadline"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
 
 The features that this version of the package knows. docs/INTERFACE.md in the repository of Kiln describes their requirements.
 
@@ -2340,6 +2391,7 @@ const (
     FeatureRateLimitChanges        Feature = "rate-limits.change"
     FeatureHotplug                 Feature = "hotplug"
     FeatureOnStop                  Feature = "on-stop"
+    FeatureDeadline                Feature = "deadline"
     FeatureRestart                 Feature = "restart"
     FeatureSnapshot                Feature = "snapshot"
     FeatureIncrementalSnapshot     Feature = "snapshot.incremental"
@@ -2707,6 +2759,11 @@ type Lifecycle struct {
     // milliseconds, after which the VM is killed. It applies when the process
     // receives a signal such as SIGTERM. The default is 10 s.
     ShutdownTimeoutMS int64 `json:"shutdown_timeout_ms,omitempty"`
+
+    // Deadline is the time at which Kiln pauses or kills the VM, unless a client
+    // extends it before with [Client.Update]. It also takes effect if no client is
+    // left.
+    Deadline *Deadline `json:"deadline,omitempty"`
 }
 ```
 
@@ -2737,6 +2794,25 @@ type LifecycleOverrides struct {
     // milliseconds, after which the VM is killed. It applies when the process
     // receives a signal such as SIGTERM. The default is 10 s.
     ShutdownTimeoutMS int64 `json:"shutdown_timeout_ms,omitempty"`
+
+    // Deadline is the deadline, which counts from the creation of the new VM. By
+    // default, it is as long as that of the saved VM. A deadline without any field
+    // removes it.
+    Deadline *Deadline `json:"deadline,omitempty"`
+}
+```
+
+<a name="kiln.LifecycleUpdate"></a>
+### type LifecycleUpdate
+
+LifecycleUpdate contains the new reactions to lifecycle events.
+
+```go
+type LifecycleUpdate struct {
+    // Deadline is the new deadline, which counts from now. A deadline without any
+    // field removes it. The VM can be in any state. A VM that was paused at its
+    // deadline stays paused until a client resumes it.
+    Deadline *Deadline `json:"deadline,omitempty"`
 }
 ```
 
@@ -3774,7 +3850,7 @@ StopReason is the reason for the stop of a VM.
 type StopReason string
 ```
 
-<a name="kiln.StopPoweredOff"></a><a name="kiln.StopRebooted"></a><a name="kiln.StopCrashed"></a><a name="kiln.StopKilled"></a><a name="kiln.StopFailed"></a><a name="kiln.StopMigrated"></a>
+<a name="kiln.StopPoweredOff"></a><a name="kiln.StopRebooted"></a><a name="kiln.StopCrashed"></a><a name="kiln.StopKilled"></a><a name="kiln.StopFailed"></a><a name="kiln.StopMigrated"></a><a name="kiln.StopDeadline"></a>
 
 The reasons of a stop.
 
@@ -3798,6 +3874,10 @@ const (
     // StopMigrated: the VM was migrated to another process, which continues to
     // run it.
     StopMigrated StopReason = "migrated"
+
+    // StopDeadline: the deadline of the VM passed, and its action is
+    // [DeadlineStop].
+    StopDeadline StopReason = "deadline"
 )
 ```
 
@@ -3848,7 +3928,7 @@ Format prints the credentials without the token.
 <a name="kiln.Update"></a>
 ### type Update
 
-Update contains the settings of a running VM to change. Missing settings stay unchanged.
+Update contains the settings of a VM to change. Missing settings stay unchanged. Only the deadline of a stopped VM can change.
 
 ```go
 type Update struct {
@@ -3861,8 +3941,8 @@ type Update struct {
     // Balloon contains the balloon settings.
     Balloon *BalloonOverrides `json:"balloon,omitempty"`
 
-    // Disks contains the disk settings, by ID. They are applied last, one disk
-    // after the other. If one fails, the previous changes remain in effect.
+    // Disks contains the disk settings, by ID. They are applied one after
+    // the other. If one fails, the previous changes remain in effect.
     Disks map[string]DiskUpdate `json:"disks,omitempty"`
 
     // Networks contains the network card settings, by ID.
@@ -3870,6 +3950,10 @@ type Update struct {
 
     // Serial contains the console settings.
     Serial *SerialUpdate `json:"serial,omitempty"`
+
+    // Lifecycle contains the reactions to lifecycle events. It is applied after
+    // all other settings, so a failed request does not extend the deadline.
+    Lifecycle *LifecycleUpdate `json:"lifecycle,omitempty"`
 
     // RateLimits contains the shared rate limits, by name.
     RateLimits map[string]RateLimit `json:"rate_limits,omitempty"`
@@ -3907,6 +3991,9 @@ type VM struct {
     // CPU is the state of the vCPUs, unless the VM has stopped.
     CPU *VMCPU `json:"cpu,omitempty"`
 
+    // Deadline is the state of the deadline, if the VM has one.
+    Deadline *VMDeadline `json:"deadline,omitempty"`
+
     // Process is the host process of the VM.
     Process HostProcess `json:"process"`
 
@@ -3933,6 +4020,20 @@ type VMCPU struct {
     // Count is the number of vCPUs that the guest may use. It exceeds that in the
     // [Spec] until the guest has released the other vCPUs.
     Count int `json:"count"`
+}
+```
+
+<a name="kiln.VMDeadline"></a>
+### type VMDeadline
+
+VMDeadline is the state of the deadline of a VM.
+
+```go
+type VMDeadline struct {
+    // TimeLeftMS is the remaining time in milliseconds. If it is zero, the
+    // deadline has passed, and the VM cannot run until a client extends or removes
+    // the deadline.
+    TimeLeftMS int64 `json:"time_left_ms"`
 }
 ```
 

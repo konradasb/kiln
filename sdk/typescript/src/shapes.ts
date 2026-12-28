@@ -109,6 +109,17 @@ export const SHAPES: Record<string, DocumentShape> = {
       }
     }
   },
+  "DeadlineSpec": {
+    "required": [],
+    "fields": {
+      "action": {
+        "nullable": "string"
+      },
+      "after_ms": {
+        "nullable": "integer"
+      }
+    }
+  },
   "DiskServerSpec": {
     "required": [
       "image"
@@ -337,6 +348,14 @@ export const SHAPES: Record<string, DocumentShape> = {
           "type": "string"
         }
       },
+      "deadline-passed": {
+        "required": [
+          "type"
+        ],
+        "fields": {
+          "type": "string"
+        }
+      },
       "stopped": {
         "required": [
           "type",
@@ -441,6 +460,11 @@ export const SHAPES: Record<string, DocumentShape> = {
   "LifecycleSpec": {
     "required": [],
     "fields": {
+      "deadline": {
+        "nullable": {
+          "document": "DeadlineSpec"
+        }
+      },
       "forkable": "boolean",
       "hotplug": "boolean",
       "on_panic": "string",
@@ -696,6 +720,11 @@ export const SHAPES: Record<string, DocumentShape> = {
           "document": "VmCpu"
         }
       },
+      "deadline": {
+        "nullable": {
+          "document": "VmDeadline"
+        }
+      },
       "disks": {
         "map": {
           "document": "VmDisk"
@@ -728,6 +757,14 @@ export const SHAPES: Record<string, DocumentShape> = {
     ],
     "fields": {
       "count": "integer"
+    }
+  },
+  "VmDeadline": {
+    "required": [
+      "time_left_ms"
+    ],
+    "fields": {
+      "time_left_ms": "integer"
     }
   },
   "VmDisk": {

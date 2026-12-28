@@ -283,7 +283,10 @@ class Client:
         return self._post(_path(name, "resume"), Vm)
 
     def update(self, name: str, update: UpdateVm) -> Vm:
-        """Changes the settings of a running VM. Missing settings stay unchanged."""
+        """Changes the settings of a VM. Missing settings stay unchanged.
+
+        Only the deadline of a stopped VM can change.
+        """
         return self._ask("PATCH", _path(name), Vm, to_json(update))
 
     def balloon(self, name: str) -> BalloonStatus:

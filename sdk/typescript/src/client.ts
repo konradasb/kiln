@@ -250,7 +250,10 @@ export class Client {
     return this.#act(name, "resume", options);
   }
 
-  /** Changes a running VM. Fields that are not in the update stay as they are. */
+  /**
+   * Changes a VM. Fields that are not in the update stay as they are. Only the deadline of a
+   * stopped VM can change.
+   */
   update(name: string, update: UpdateVm, options?: RequestOptions): Promise<Vm> {
     const request: HttpRequest = { method: "PATCH", path: pathOf(name), document: update };
     return this.#fetch("Vm", request, options);

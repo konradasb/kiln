@@ -68,6 +68,8 @@ export const ErrorCode = {
   DeviceExists: "KILN-E0314",
   /** A debugger is attached to the VM. */
   DebuggerAttached: "KILN-E0315",
+  /** The deadline of a VM has passed. */
+  DeadlinePassed: "KILN-E0316",
   /** The file of a disk cannot be opened. */
   DiskNotOpened: "KILN-E0401",
   /** The path of a disk is neither a regular file nor a block device. */
@@ -576,6 +578,32 @@ export interface CreateVm {
 }
 
 /**
+ * What happens to a VM whose deadline passes. In both cases, the VM cannot run again until a client
+ * extends or removes the deadline.
+ *
+ * - `"pause"`: The VM is paused.
+ * - `"stop"`: The VM is killed.
+ */
+export type DeadlineAction =
+  | "pause"
+  | "stop";
+
+/**
+ * A deadline that a client must extend before it passes. A deadline without any field has no
+ * effect, and removes an existing one.
+ */
+export interface DeadlineSpec {
+  /** What happens when the deadline passes. */
+  action?: DeadlineAction | null;
+  /**
+   * The time until the deadline, in milliseconds. It counts from the creation of the VM in its
+   * process, or from the last change of the deadline, and includes the time during which the host
+   * is suspended.
+   */
+  after_ms?: number | null;
+}
+
+/**
  * The image format of a disk.
  *
  * - `"raw"`: The content of the disk, byte for byte.
@@ -832,6 +860,13 @@ export type Event = {
       type: "rebooted";
     }
   | {
+      /**
+       * The deadline of the VM passed. A VM that was running is now paused or stopped, which the
+       * next event reports.
+       */
+      type: "deadline-passed";
+    }
+  | {
       /** The VM stopped. */
       type: "stopped";
       /** The reason. */
@@ -953,6 +988,11 @@ export interface IoSpec {
 
 /** Changed reactions to lifecycle events of a VM. */
 export interface LifecycleOverrides {
+  /**
+   * The deadline, which counts from the creation of the new VM. By default, it is as long as that
+   * of the saved VM. An empty deadline removes it.
+   */
+  deadline?: DeadlineSpec | null;
   /** Whether the VM can be forked while it runs. */
   forkable?: boolean | null;
   /** The reaction to a panic of the guest kernel. */
@@ -972,6 +1012,11 @@ export interface LifecycleOverrides {
 
 /** Reactions to lifecycle events of a VM. */
 export interface LifecycleSpec {
+  /**
+   * The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It holds
+   * without any client, so it also limits a VM that nobody controls any more.
+   */
+  deadline?: DeadlineSpec | null;
   /**
    * Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more
    * system calls, which a compromised process could also use.
@@ -1006,6 +1051,15 @@ export interface LifecycleSpec {
    * receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.
    */
   shutdown_timeout_ms?: number;
+}
+
+/** Changes to the reactions to lifecycle events. */
+export interface LifecycleUpdate {
+  /**
+   * The new deadline, which counts from now. An empty deadline removes it. The VM can be in any
+   * state. A VM that was paused at its deadline stays paused until a client resumes it.
+   */
+  deadline?: DeadlineSpec | null;
 }
 
 /**
@@ -1708,6 +1762,7 @@ export interface Stop {
  * - `"killed"`: A client or a signal killed the VM.
  * - `"failed"`: Kiln or the host failed.
  * - `"migrated"`: The VM was migrated to another process, which continues to run it.
+ * - `"deadline"`: The deadline of the VM passed, and its action is `stop`.
  */
 export type StopReason =
   | "powered-off"
@@ -1715,7 +1770,8 @@ export type StopReason =
   | "crashed"
   | "killed"
   | "failed"
-  | "migrated";
+  | "migrated"
+  | "deadline";
 
 /** A crash dump that is written to a pipe or a socket, or sent as the response. */
 export interface StreamedDump {
@@ -1761,6 +1817,8 @@ export interface UpdateVm {
   cpu?: CpuUpdate | null;
   /** The disks, keyed by ID. */
   disks?: Record<string, DiskUpdate>;
+  /** The reactions to lifecycle events. */
+  lifecycle?: LifecycleUpdate | null;
   /** The memory. */
   memory?: MemoryUpdate | null;
   /**
@@ -1870,6 +1928,8 @@ export interface Vm {
   addresses?: Record<string, string>;
   /** The vCPUs of the guest. Absent if the VM is stopped. */
   cpu?: VmCpu | null;
+  /** The deadline of the VM, if it has one. */
+  deadline?: VmDeadline | null;
   /** The disks, keyed by ID. */
   disks?: Record<string, VmDisk>;
   /** The memory of the guest. Absent if the VM is stopped. */
@@ -1899,6 +1959,15 @@ export interface VmCpu {
    * released the other vCPUs.
    */
   count: number;
+}
+
+/** The current state of the deadline of a VM. */
+export interface VmDeadline {
+  /**
+   * The remaining time in milliseconds. If it is zero, the deadline has passed, and the VM cannot
+   * run until a client extends or removes the deadline.
+   */
+  time_left_ms: number;
 }
 
 /** The current state of a disk. */

@@ -106,6 +106,9 @@ class ErrorCode(Word):
     DEBUGGER_ATTACHED = "KILN-E0315"
     """A debugger is attached to the VM."""
 
+    DEADLINE_PASSED = "KILN-E0316"
+    """The deadline of a VM has passed."""
+
     DISK_NOT_OPENED = "KILN-E0401"
     """The file of a disk cannot be opened."""
 
@@ -412,6 +415,19 @@ class CpuVendor(Word):
     """AMD, and Hygon, whose processors are based on AMD's."""
 
 
+class DeadlineAction(Word):
+    """What happens to a VM whose deadline passes.
+
+    In both cases, the VM cannot run again until a client extends or removes the deadline.
+    """
+
+    PAUSE = "pause"
+    """The VM is paused."""
+
+    STOP = "stop"
+    """The VM is killed."""
+
+
 class DiskFormat(Word):
     """The image format of a disk."""
 
@@ -500,6 +516,12 @@ class EventType(Word):
 
     REBOOTED = "rebooted"
     """The guest rebooted, and the VM continues to run."""
+
+    DEADLINE_PASSED = "deadline-passed"
+    """The deadline of the VM passed.
+
+    A VM that was running is now paused or stopped, which the next event reports.
+    """
 
     STOPPED = "stopped"
     """The VM stopped."""
@@ -690,6 +712,9 @@ class StopReason(Word):
 
     MIGRATED = "migrated"
     """The VM was migrated to another process, which continues to run it."""
+
+    DEADLINE = "deadline"
+    """The deadline of the VM passed, and its action is ``stop``."""
 
 
 class VhostUserType(Word):
@@ -1612,8 +1637,32 @@ class IoOverrides:
 
 
 @dataclass(kw_only=True, slots=True)
+class DeadlineSpec:
+    """A deadline that a client must extend before it passes.
+
+    A deadline without any field has no effect, and removes an existing one.
+    """
+
+    action: DeadlineAction | None = None
+    """What happens when the deadline passes."""
+
+    after_ms: int | None = None
+    """The time until the deadline, in milliseconds.
+
+    It counts from the creation of the VM in its process, or from the last change of the deadline,
+    and includes the time during which the host is suspended.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
 class LifecycleOverrides:
     """Changed reactions to lifecycle events of a VM."""
+
+    deadline: DeadlineSpec | None = None
+    """The deadline, which counts from the creation of the new VM.
+
+    By default, it is as long as that of the saved VM. An empty deadline removes it.
+    """
 
     forkable: bool | None = None
     """Whether the VM can be forked while it runs."""
@@ -1865,6 +1914,12 @@ class IoSpec:
 @dataclass(kw_only=True, slots=True)
 class LifecycleSpec:
     """Reactions to lifecycle events of a VM."""
+
+    deadline: DeadlineSpec | None = None
+    """The deadline at which Kiln pauses or kills the VM, unless a client extends it before.
+
+    It holds without any client, so it also limits a VM that nobody controls any more.
+    """
 
     forkable: bool = False
     """Whether the VM can be forked while it runs.
@@ -2317,6 +2372,18 @@ class VmCpu:
 
 
 @dataclass(kw_only=True, slots=True)
+class VmDeadline:
+    """The current state of the deadline of a VM."""
+
+    time_left_ms: int
+    """The remaining time in milliseconds.
+
+    If it is zero, the deadline has passed, and the VM cannot run until a client extends or removes
+    the deadline.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
 class VmDisk:
     """The current state of a disk."""
 
@@ -2353,6 +2420,9 @@ class Vm:
 
     cpu: VmCpu | None = None
     """The vCPUs of the guest. Absent if the VM is stopped."""
+
+    deadline: VmDeadline | None = None
+    """The deadline of the VM, if it has one."""
 
     disks: dict[str, VmDisk] = field(default_factory=dict)
     """The disks, keyed by ID."""
@@ -2394,6 +2464,18 @@ class Forks:
     """The current state of the parent.
 
     Its disks have new overlays if the guest had written anything.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class LifecycleUpdate:
+    """Changes to the reactions to lifecycle events."""
+
+    deadline: DeadlineSpec | None = None
+    """The new deadline, which counts from now.
+
+    An empty deadline removes it. The VM can be in any state. A VM that was paused at its deadline
+    stays paused until a client resumes it.
     """
 
 
@@ -2542,6 +2624,9 @@ class UpdateVm:
 
     disks: dict[str, DiskUpdate] = field(default_factory=dict)
     """The disks, keyed by ID."""
+
+    lifecycle: LifecycleUpdate | None = None
+    """The reactions to lifecycle events."""
 
     memory: MemoryUpdate | None = None
     """The memory."""

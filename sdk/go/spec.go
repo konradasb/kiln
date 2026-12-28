@@ -606,7 +606,37 @@ type Lifecycle struct {
 	// milliseconds, after which the VM is killed. It applies when the process
 	// receives a signal such as SIGTERM. The default is 10 s.
 	ShutdownTimeoutMS int64 `json:"shutdown_timeout_ms,omitempty"`
+
+	// Deadline is the time at which Kiln pauses or kills the VM, unless a client
+	// extends it before with [Client.Update]. It also takes effect if no client is
+	// left.
+	Deadline *Deadline `json:"deadline,omitempty"`
 }
+
+// Deadline is a time limit that a client must extend before it passes. A deadline
+// without any field has no effect, and removes an existing one.
+type Deadline struct {
+	// AfterMS is the time until the deadline, in milliseconds. It counts from the
+	// creation of the VM in its process, or from the last change of the deadline,
+	// and includes the time during which the host is suspended.
+	AfterMS int64 `json:"after_ms,omitempty"`
+
+	// Action is what happens when the deadline passes.
+	Action DeadlineAction `json:"action,omitempty"`
+}
+
+// DeadlineAction is what happens to a VM whose deadline passes. In both cases,
+// the VM cannot run again until a client extends or removes the deadline.
+type DeadlineAction string
+
+// The actions of a deadline.
+const (
+	// DeadlinePause pauses the VM.
+	DeadlinePause DeadlineAction = "pause"
+
+	// DeadlineStop kills the VM.
+	DeadlineStop DeadlineAction = "stop"
+)
 
 // IO contains the I/O settings of a VM.
 type IO struct {

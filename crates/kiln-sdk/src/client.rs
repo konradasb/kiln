@@ -336,7 +336,8 @@ impl Client {
         self.act(name, "resume")
     }
 
-    /// Changes a running VM. Fields that `update` omits remain unchanged.
+    /// Changes a VM. Fields that `update` omits remain unchanged. Only the deadline of a stopped VM
+    /// can change.
     ///
     /// # Errors
     ///

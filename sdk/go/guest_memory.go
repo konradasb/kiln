@@ -63,8 +63,16 @@ type SerialUpdate struct {
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
 }
 
-// Update contains the settings of a running VM to change. Missing settings stay
-// unchanged.
+// LifecycleUpdate contains the new reactions to lifecycle events.
+type LifecycleUpdate struct {
+	// Deadline is the new deadline, which counts from now. A deadline without any
+	// field removes it. The VM can be in any state. A VM that was paused at its
+	// deadline stays paused until a client resumes it.
+	Deadline *Deadline `json:"deadline,omitempty"`
+}
+
+// Update contains the settings of a VM to change. Missing settings stay
+// unchanged. Only the deadline of a stopped VM can change.
 type Update struct {
 	// CPU contains the vCPU settings.
 	CPU *CPUUpdate `json:"cpu,omitempty"`
@@ -75,8 +83,8 @@ type Update struct {
 	// Balloon contains the balloon settings.
 	Balloon *BalloonOverrides `json:"balloon,omitempty"`
 
-	// Disks contains the disk settings, by ID. They are applied last, one disk
-	// after the other. If one fails, the previous changes remain in effect.
+	// Disks contains the disk settings, by ID. They are applied one after
+	// the other. If one fails, the previous changes remain in effect.
 	Disks map[string]DiskUpdate `json:"disks,omitempty"`
 
 	// Networks contains the network card settings, by ID.
@@ -84,6 +92,10 @@ type Update struct {
 
 	// Serial contains the console settings.
 	Serial *SerialUpdate `json:"serial,omitempty"`
+
+	// Lifecycle contains the reactions to lifecycle events. It is applied after
+	// all other settings, so a failed request does not extend the deadline.
+	Lifecycle *LifecycleUpdate `json:"lifecycle,omitempty"`
 
 	// RateLimits contains the shared rate limits, by name.
 	RateLimits map[string]RateLimit `json:"rate_limits,omitempty"`
@@ -157,8 +169,9 @@ type GuestMemoryUse struct {
 	OutOfMemoryKills *uint64 `json:"out_of_memory_kills,omitempty"`
 }
 
-// Update changes the settings of a running VM, and returns the VM. Later
-// snapshots contain the changes, and they persist across reboots of the guest.
+// Update changes the settings of a VM, and returns the VM. Later snapshots
+// contain the changes, and they persist across reboots of the guest. Only the
+// deadline of a stopped VM can change.
 func (c *Client) Update(ctx context.Context, name string, update Update) (*VM, error) {
 	return do[VM](ctx, c, request{method: http.MethodPatch, path: vmPath(name), body: update})
 }

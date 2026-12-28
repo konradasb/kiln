@@ -203,4 +203,9 @@ type LifecycleOverrides struct {
 	// milliseconds, after which the VM is killed. It applies when the process
 	// receives a signal such as SIGTERM. The default is 10 s.
 	ShutdownTimeoutMS int64 `json:"shutdown_timeout_ms,omitempty"`
+
+	// Deadline is the deadline, which counts from the creation of the new VM. By
+	// default, it is as long as that of the saved VM. A deadline without any field
+	// removes it.
+	Deadline *Deadline `json:"deadline,omitempty"`
 }

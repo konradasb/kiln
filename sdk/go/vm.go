@@ -27,6 +27,9 @@ type VM struct {
 	// CPU is the state of the vCPUs, unless the VM has stopped.
 	CPU *VMCPU `json:"cpu,omitempty"`
 
+	// Deadline is the state of the deadline, if the VM has one.
+	Deadline *VMDeadline `json:"deadline,omitempty"`
+
 	// Process is the host process of the VM.
 	Process HostProcess `json:"process"`
 
@@ -81,6 +84,14 @@ type VMCPU struct {
 	Count int `json:"count"`
 }
 
+// VMDeadline is the state of the deadline of a VM.
+type VMDeadline struct {
+	// TimeLeftMS is the remaining time in milliseconds. If it is zero, the
+	// deadline has passed, and the VM cannot run until a client extends or removes
+	// the deadline.
+	TimeLeftMS int64 `json:"time_left_ms"`
+}
+
 // VMDisk is the state of a disk of a VM.
 type VMDisk struct {
 	// Size is the current size of the disk.
@@ -128,6 +139,10 @@ const (
 	// StopMigrated: the VM was migrated to another process, which continues to
 	// run it.
 	StopMigrated StopReason = "migrated"
+
+	// StopDeadline: the deadline of the VM passed, and its action is
+	// [DeadlineStop].
+	StopDeadline StopReason = "deadline"
 )
 
 // Stop describes the stop of a VM.
@@ -235,6 +250,7 @@ const (
 	FeatureRateLimitChanges        Feature = "rate-limits.change"
 	FeatureHotplug                 Feature = "hotplug"
 	FeatureOnStop                  Feature = "on-stop"
+	FeatureDeadline                Feature = "deadline"
 	FeatureRestart                 Feature = "restart"
 	FeatureSnapshot                Feature = "snapshot"
 	FeatureIncrementalSnapshot     Feature = "snapshot.incremental"
