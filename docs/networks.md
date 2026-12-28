@@ -271,15 +271,18 @@ the other end of the tap device:
 
 | | Kiln | vhost-net |
 |---|---:|---:|
-| TCP request and response | 58.5 µs | 48.2 µs |
-| TCP, guest to host | 13.5 Gbit/s | 16.3 Gbit/s |
-| TCP, host to guest | 22.4 Gbit/s | 22.4 Gbit/s |
-| 64-byte UDP datagrams, guest to host | 307,000/s | 183,000/s |
-| 64-byte UDP datagrams, host to guest | 241,000/s | 191,000/s |
+| TCP request and response | 43.6 µs | 37.3 µs |
+| TCP, guest to host | 13.3 Gbit/s | 16.2 Gbit/s |
+| TCP, host to guest, zero-copy sender | 29.8 Gbit/s | 34.1 Gbit/s |
+| 64-byte UDP datagrams, guest to host | 284,000/s | 351,000/s |
+| 64-byte UDP datagrams, host to guest | 237,000/s | 174,000/s |
 
-- **Use it** for services that answer many requests one after the other. Do not use it for guests
-  that mainly transfer small datagrams, or for [untrusted
+- **Use it** for services that answer many requests one after the other, or that send much data. Do
+  not use it for guests that mainly receive small datagrams, or for [untrusted
   guests](threat-model.md#networks): the kernel then processes the guest's queues itself.
+- **CPU time.** After each event, the kernel thread polls for up to 20 µs before it sleeps. At 1,000
+  packets per second, this takes about 4% of a CPU. Do not pin the VM to a single CPU: the kernel
+  thread would then delay the vCPU.
 - **The host** needs `/dev/vhost-net` (`modprobe vhost_net`), and the user that runs Kiln needs
   access to it.
 - **Only for the backend `tap`.** vhost-net cannot be combined with rate limits for the card, the
@@ -326,3 +329,4 @@ Decision records:
 - [0132](decisions/0132-vhost-net-as-an-option.md): vhost-net as an option
 - [0144](decisions/0144-connection-to-a-running-passt.md): Connection to a running passt
 - [0186](decisions/0186-dhcp-for-automatic-networks.md): DHCP for automatic networks
+- [0216](decisions/0216-polling-by-vhost-net.md): Polling by vhost-net

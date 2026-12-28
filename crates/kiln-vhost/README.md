@@ -10,8 +10,8 @@ Interface to the vhost-net driver of the host kernel.
 A VMM normally moves each network frame between guest memory and a tap device itself. For every
 request of a client, one of its threads has to wake up, read the queue and issue system calls. The
 driver vhost-net does the same work within the host kernel. A TCP request and its response then take
-48.2 µs instead of 58.5 µs (medians of 5 boots with 1 vCPU on an Intel Pentium J5040, with the
-client on the host).
+37.3 µs instead of 43.6 µs (medians of 5 runs with 1 vCPU on an Intel Pentium J5040, with the client
+on the host).
 
 ## Background: vhost-net
 
@@ -47,6 +47,12 @@ flowchart LR
 taken before it stops, so another implementation of the device can continue at the same position.
 `kiln-net` uses this to alternate between the kernel and its own back end
 ([`kernel_service.rs`](../kiln-net/src/kernel_service.rs)).
+
+**Polling.** After each event, the driver polls the queues and the tap device for up to 20 µs before
+it sleeps. An answer within this time needs no wakeup. This reduced the median time of a TCP request
+and its response from 48.2 to 37.0 µs (8 runs, Intel Pentium J5040). `VhostNet::open` sets the time,
+before the process confines itself ([decision
+0216](../../docs/decisions/0216-polling-by-vhost-net.md)).
 
 **Features.** The driver learns only the features that change the format of the queues: mergeable
 receive buffers, indirect descriptors, event indexes and version 1. The offloads are a matter of the
@@ -96,4 +102,5 @@ The driver needs root and a tap device, so all tests run on the lab host (`cargo
 ## Design decisions
 
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net as an option
+- [0216](../../docs/decisions/0216-polling-by-vhost-net.md): polling by vhost-net
 - [0131](../../docs/decisions/0131-several-queue-pairs-for-networks.md): several queue pairs

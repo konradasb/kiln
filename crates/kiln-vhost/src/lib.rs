@@ -63,6 +63,12 @@ const RECEIVE: u32 = 0;
 /// The number of the transmit queue in the driver.
 const TRANSMIT: u32 = 1;
 
+/// The time for which the driver polls both queues and the tap device before it sleeps, in
+/// microseconds. The answer to a small request often arrives within this time, and the driver then
+/// does not have to wake up. A longer time costs more CPU time and does not reduce the latency
+/// further (decision 0216).
+const POLLING_TIME_US: u32 = 20;
+
 /// A queue for the driver, with its events.
 #[derive(Clone, Copy, Debug)]
 pub struct ServedQueue<'a> {
@@ -107,6 +113,11 @@ impl VhostNet {
         let missing = FEATURES_OF_QUEUES & !offered;
         if missing != 0 {
             return Err(VhostError::Features { missing });
+        }
+        for index in [RECEIVE, TRANSMIT] {
+            let number = POLLING_TIME_US;
+            requests::set_polling_time(&file, RingState { index, number })
+                .map_err(VhostError::Thread)?;
         }
         Ok(Self {
             file,

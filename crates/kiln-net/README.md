@@ -116,10 +116,10 @@ Both numbers are medians of 5 runs of 2 s in a Linux VM on an Apple M4 with 8 CP
 ([decision 0131](../../docs/decisions/0131-several-queue-pairs-for-networks.md)).
 
 **vhost-net** is an alternative to the task: a thread of the host kernel serves a queue pair. A TCP
-request and its response then take 48.2 µs instead of 58.5 µs, but the guest sends 183,000 instead
-of 307,000 small datagrams per second ([decision
-0132](../../docs/decisions/0132-vhost-net-as-an-option.md)). The task remains, and can take the
-queues back at any time:
+request and its response then take 37.3 µs instead of 43.6 µs, but the guest receives 174,000
+instead of 237,000 small datagrams per second (medians of 5 runs on an Intel Pentium J5040,
+[decision 0216](../../docs/decisions/0216-polling-by-vhost-net.md)). The task remains, and can take
+the queues back at any time:
 
 ```mermaid
 stateDiagram-v2

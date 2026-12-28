@@ -41,6 +41,10 @@ const SET_INTERRUPT: c_ulong = 0x4008_af21;
 /// `VHOST_SET_VRING_ERR`: sets the event for errors.
 const SET_ERROR_EVENT: c_ulong = 0x4008_af22;
 
+/// `VHOST_SET_VRING_BUSYLOOP_TIMEOUT`: sets the time for which the driver polls a queue and its tap
+/// device before it sleeps.
+const SET_POLLING_TIME: c_ulong = 0x4008_af23;
+
 /// `VHOST_NET_SET_BACKEND`: attaches a queue to a tap device, or detaches it.
 const SET_BACKEND: c_ulong = 0x4008_af30;
 
@@ -178,6 +182,13 @@ pub(crate) fn set_memory(file: &File, table: &MemoryTable) -> io::Result<()> {
 pub(crate) fn set_size(file: &File, size: RingState) -> io::Result<()> {
     // SAFETY: The kernel reads a `struct vhost_vring_state`, for which the reference is valid.
     check(unsafe { ioctl_with_ref(file, SET_SIZE, &size) })
+}
+
+/// Sets the time in microseconds for which the driver polls a queue and its tap device before it
+/// sleeps.
+pub(crate) fn set_polling_time(file: &File, time_us: RingState) -> io::Result<()> {
+    // SAFETY: The kernel reads a `struct vhost_vring_state`, for which the reference is valid.
+    check(unsafe { ioctl_with_ref(file, SET_POLLING_TIME, &time_us) })
 }
 
 /// Sets the position of the next chain in a queue.
