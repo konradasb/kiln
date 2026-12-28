@@ -16,7 +16,7 @@ use kiln_shared_directory::SharedDirectory;
 use kiln_snapshot::SnapshotId;
 use kiln_spec::{SavedClock, VmSpec};
 
-use super::architecture::{self, GuestProcessors, SavedClocks, StoppedClocks};
+use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, StoppedClocks};
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
 use super::host_files::{DiskOrigin, HostFiles, Servers};
@@ -30,10 +30,13 @@ use super::restored_disks::RestoredDisks;
 use super::restored_memory::RestoredMemory;
 use super::state::MachineState;
 use super::vcpu_threads::new_vcpu_threads;
-use super::{MachineError, Parts, PausedMachine, shares};
+use super::working_set::{EarlyUse, ReadAhead};
+use super::{IoDevices, MachineError, Parts, PausedMachine, shares};
 use crate::PausedVcpus;
 use crate::VcpuActivity;
+use crate::events::EventSender;
 use crate::open_files::make_room_for_open_files;
+use crate::vcpus::RestoringVcpus;
 
 /// A machine without running vCPUs and without outstanding requests of its devices. Only such a
 /// machine has a consistent state.
@@ -175,22 +178,15 @@ impl RestingMachine {
             shares: _,
             resolved,
         } = state;
-        let RestoredMemory {
-            memory,
-            missing,
-            snapshot,
-            early_use,
-        } = memory;
+        let snapshot = memory.snapshot;
         make_room_for_open_files();
         let (sender, events) = files.groundwork.take_events()?;
-        memory.signal_losses_to(sender.signal());
-        // The memory can be accessed from now on.
-        let pager = missing.map(|missing| Pager::start(missing, sender.clone()));
-        let pager = pager.transpose()?;
-        // A memory server receives the working set itself, and the pages are not available before
-        // it sends them.
-        let read_ahead = pager.is_none().then(|| early_use.read_ahead(&memory));
-        let read_ahead = read_ahead.flatten().map(Arc::new);
+        let AccessibleMemory {
+            memory,
+            early_use,
+            pager,
+            read_ahead,
+        } = AccessibleMemory::new(memory, &sender)?;
         let is_forked = start.is_none();
         let mut loader = Loader::start_idle(boot_files, memory.clone(), sender.clone(), start)?;
         let kvm = Arc::clone(&files.groundwork.kvm);
@@ -201,21 +197,16 @@ impl RestingMachine {
         let mut board = Board::new(empty, memory, &sender, &board_state)?;
         board.complete_vm()?;
         // The vCPU threads set the states in parallel with the creation of the devices.
-        let (new_vcpus, processors) = GuestProcessors::create_again(&mut board, &vcpus, &clocks)?;
-        let states: Vec<_> = vcpus.into_iter().map(|vcpu| vcpu.state).collect();
-        let stopped_clocks = StoppedClocks::new(clocks, clock, &states);
-        let vcpus = new_vcpu_threads(&spec, None, new_vcpus, &board, sender.clone())?
-            .start()?
-            .restore(states)?;
+        let RestoringProcessors {
+            processors,
+            stopped_clocks,
+            vcpus,
+        } = RestoringProcessors::start(&spec, &mut board, vcpus, clocks, clock, &sender)?;
         let mut assembly = Assembly::new(&mut spec, board, files, &sender, &board_state)?;
         assembly.io_devices.restore_resolved(resolved);
         // The devices write to the memory before they resume, and these writes must be tracked too.
         let snapshot = snapshot.filter(|_| spec.memory.track_changes);
-        if snapshot.is_some() {
-            assembly.io_devices.suspend_vhost();
-        }
-        let board = &assembly.board;
-        let changes = snapshot.map(|id| MemoryChanges::since(id, &*board.vm, board.memory()));
+        let changes = snapshot.map(|id| track_changes(id, &assembly.io_devices, &assembly.board));
         let changes = changes.transpose()?;
         let devices = assembly
             .board
@@ -308,9 +299,7 @@ impl RestingMachine {
     ) -> Result<(), HypervisorError> {
         // The previous changes are no longer valid, even if this method fails.
         self.parts.changes = None;
-        self.parts.io_devices.suspend_vhost();
-        let board = &self.parts.board;
-        let changes = MemoryChanges::since(snapshot, &*board.vm, board.memory())?;
+        let changes = track_changes(snapshot, &self.parts.io_devices, &self.parts.board)?;
         self.parts.changes = Some(changes);
         Ok(())
     }
@@ -324,6 +313,89 @@ impl RestingMachine {
             parts: self.parts,
         }
     }
+}
+
+/// The memory of a restored guest from the first access on.
+struct AccessibleMemory {
+    /// The memory.
+    memory: GuestMemory,
+    /// The working set of the guest, if known.
+    early_use: EarlyUse,
+    /// The pager, if some of the memory is missing.
+    pager: Option<Pager>,
+    /// The pages to read before their first access.
+    read_ahead: Option<Arc<ReadAhead>>,
+}
+
+impl AccessibleMemory {
+    /// Starts the pager if some of the memory is missing.
+    fn new(restored: RestoredMemory, events: &EventSender) -> Result<Self, MachineError> {
+        let RestoredMemory {
+            memory,
+            missing,
+            snapshot: _,
+            early_use,
+        } = restored;
+        memory.signal_losses_to(events.signal());
+        // The memory can be accessed from now on.
+        let pager = missing.map(|missing| Pager::start(missing, events.clone()));
+        let pager = pager.transpose()?;
+        // A memory server receives the working set itself, and the pages are not available before
+        // it sends them.
+        let read_ahead = pager.is_none().then(|| early_use.read_ahead(&memory));
+        let read_ahead = read_ahead.flatten().map(Arc::new);
+        Ok(Self {
+            memory,
+            early_use,
+            pager,
+            read_ahead,
+        })
+    }
+}
+
+/// The processors of a guest while the vCPU threads restore their states.
+struct RestoringProcessors {
+    /// The processors, as the guest knows them.
+    processors: GuestProcessors,
+    /// The saved clocks, until the guest runs.
+    stopped_clocks: StoppedClocks,
+    /// The vCPUs.
+    vcpus: RestoringVcpus,
+}
+
+impl RestoringProcessors {
+    /// Creates the vCPUs, and starts their threads. `clock` is the time of the clocks after the
+    /// restore.
+    fn start(
+        spec: &VmSpec,
+        board: &mut Board,
+        saved: Vec<SavedVcpu>,
+        clocks: SavedClocks,
+        clock: SavedClock,
+        events: &EventSender,
+    ) -> Result<Self, MachineError> {
+        let (vcpus, processors) = GuestProcessors::create_again(board, &saved, &clocks)?;
+        let states: Vec<_> = saved.into_iter().map(|vcpu| vcpu.state).collect();
+        let stopped_clocks = StoppedClocks::new(clocks, clock, &states);
+        let vcpus = new_vcpu_threads(spec, None, vcpus, board, events.clone())?
+            .start()?
+            .restore(states)?;
+        Ok(Self {
+            processors,
+            stopped_clocks,
+            vcpus,
+        })
+    }
+}
+
+/// Tracks changes of the memory from now on. The snapshot must contain all current contents.
+fn track_changes(
+    snapshot: SnapshotId,
+    io_devices: &IoDevices,
+    board: &Board,
+) -> Result<MemoryChanges, HypervisorError> {
+    io_devices.suspend_vhost();
+    MemoryChanges::since(snapshot, &*board.vm, board.memory())
 }
 
 /// Checks that the parts of a saved state match its spec, and that the memory does.
