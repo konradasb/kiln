@@ -1,15 +1,16 @@
 //! The table of nodes in a snapshot.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 
 use kiln_units::HexBytes;
 use rustix::fs::{AtFlags, FileType, statat};
 use rustix::io::Errno;
 
+use super::identity::{identity_at, identity_of_directory};
 use super::{Inode, MAX_NODES, Node, Nodes, stale_if_missing};
 use crate::fuse::ROOT;
-use crate::saved::SavedNode;
+use crate::saved::{SavedIdentity, SavedNode};
 use crate::server::names::check_name;
 
 /// The maximum size of the saved nodes, in bytes of JSON. The state of a VM with all its devices is
@@ -38,8 +39,9 @@ impl Nodes {
     /// the guest has open.
     ///
     /// The state does not contain nodes that no name refers to. The host may have removed the name
-    /// of an open file or given it to another file, which a restored server could not detect. The
-    /// names of open files are therefore checked now.
+    /// of an open file or given it to another file. The names of open files are therefore checked
+    /// now, and the state contains the identities of these files, so that a restored server detects
+    /// later changes.
     ///
     /// The state has a maximum size, because a guest can look up a million files with long names. The
     /// nodes above it are omitted, the least important ones first.
@@ -57,8 +59,14 @@ impl Nodes {
         open: impl Iterator<Item = u64>,
     ) -> (Vec<SavedNode>, u64) {
         let in_use = self.with_ancestors(open);
-        let mut lost = in_use.clone();
-        lost.retain(|id| self.has_lost_name(*id));
+        let mut lost = BTreeSet::new();
+        let mut identities = BTreeMap::new();
+        for id in &in_use {
+            match self.examine_name(*id) {
+                NameOnHost::Lost => drop(lost.insert(*id)),
+                NameOnHost::Kept(identity) => drop(identities.insert(*id, identity)),
+            }
+        }
         let mut free = max_bytes;
         let mut saved = Vec::new();
         let mut omitted: usize = 0;
@@ -74,6 +82,7 @@ impl Nodes {
                     name: HexBytes::from(node.name.to_bytes()),
                     kind: node.kind.as_raw_mode(),
                     lookups: node.lookups,
+                    identity: identities.get(id).copied().flatten(),
                 };
                 if let Some(rest) = free.checked_sub(size_of_saved(&node)) {
                     free = rest;
@@ -89,7 +98,13 @@ impl Nodes {
         (saved, self.next_node)
     }
 
-    /// Replaces all nodes with saved ones, without opening files.
+    /// Returns the identity of the shared directory.
+    pub(in crate::server) fn identity_of_root(&self) -> Option<SavedIdentity> {
+        identity_of_directory(&self.root)
+    }
+
+    /// Replaces all nodes with saved ones, without opening files. `directory` is the identity of the
+    /// shared directory at the time of the snapshot.
     ///
     /// # Errors
     ///
@@ -98,12 +113,14 @@ impl Nodes {
         &mut self,
         saved: &[SavedNode],
         next_node: u64,
+        directory: Option<SavedIdentity>,
     ) -> Result<(), Errno> {
         self.clear();
         if saved.len() > MAX_NODES {
             return Err(Errno::INVAL);
         }
         self.next_node = next_node.max(self.next_node);
+        let is_same_directory = directory.is_some() && directory == self.identity_of_root();
         for node in saved {
             let name = CString::new(node.name.as_bytes()).map_err(|_| Errno::INVAL)?;
             check_name(&name)?;
@@ -117,6 +134,7 @@ impl Nodes {
                 is_unlinked: false,
                 kind: FileType::from_raw_mode(node.kind),
                 inode: None,
+                saved: node.identity.filter(|_| is_same_directory),
                 lookups: node.lookups,
                 descriptor: None,
             };
@@ -141,21 +159,38 @@ impl Nodes {
         found
     }
 
-    /// Returns whether the name of a node no longer refers to its file on the host. The file of a
-    /// restored node may still be unknown, and is then the one with this name.
-    fn has_lost_name(&mut self, id: u64) -> bool {
-        let Some(inode) = self.by_number.get(&id).and_then(|node| node.inode) else {
-            return false;
+    /// Examines whether the name of a node still refers to its file on the host. The file of a
+    /// restored node may still be unknown, and then keeps its saved identity.
+    fn examine_name(&mut self, id: u64) -> NameOnHost {
+        let Some(node) = self.by_number.get(&id) else {
+            return NameOnHost::Lost;
+        };
+        let Some(inode) = node.inode else {
+            return NameOnHost::Kept(node.saved);
         };
         let place = self.place(id);
         let found = place.and_then(|(directory, name)| {
-            statat(&directory, &name, AtFlags::SYMLINK_NOFOLLOW).map_err(stale_if_missing)
+            // If the host replaces the file between the two calls, the second one detects it.
+            let identity = identity_at(&directory, &name);
+            let attributes = statat(&directory, &name, AtFlags::SYMLINK_NOFOLLOW);
+            Ok((identity, attributes.map_err(stale_if_missing)?))
         });
         match found {
-            Ok(attributes) => Inode::of(&attributes) != inode,
-            Err(error) => error == Errno::STALE,
+            Ok((identity, attributes)) if Inode::of(&attributes) == inode => {
+                NameOnHost::Kept(identity)
+            }
+            Ok(_) | Err(Errno::STALE) => NameOnHost::Lost,
+            Err(_) => NameOnHost::Kept(None),
         }
     }
+}
+
+/// Whether the name of a node still refers to its file on the host.
+enum NameOnHost {
+    /// The name refers to another file, or to none.
+    Lost,
+    /// The name refers to the file with this identity, which can be unknown.
+    Kept(Option<SavedIdentity>),
 }
 
 /// Returns the importance of a node. `in_use` contains the open files, and the directories above
@@ -174,8 +209,15 @@ fn priority_of(id: u64, node: &Node, in_use: &BTreeSet<u64>) -> Priority {
 fn size_of_saved(node: &SavedNode) -> usize {
     let numbers = [node.id, node.parent, node.kind.into(), node.lookups].map(digits_of);
     let name = node.name.as_bytes().len().saturating_mul(2);
-    let sizes = numbers.into_iter().chain([name]);
+    let identity = node.identity.as_ref().map_or(0, size_of_identity);
+    let sizes = numbers.into_iter().chain([name, identity]);
     sizes.fold(FIXED_BYTES, usize::saturating_add)
+}
+
+/// Returns the size of the identity of a node in bytes of JSON, including the name of its field.
+fn size_of_identity(identity: &SavedIdentity) -> usize {
+    let json = serde_json::to_string(identity).map_or(0, |json| json.len());
+    json.saturating_add(r#","identity":"#.len())
 }
 
 /// Returns the number of decimal digits.
@@ -203,6 +245,11 @@ mod tests {
                 is_unlinked: false,
                 kind: *kind,
                 inode: None,
+                saved: (id % 2 == 0).then_some(SavedIdentity {
+                    inode: *id,
+                    created_seconds: -1,
+                    created_nanoseconds: 999_999_999,
+                }),
                 lookups: *id * 100,
                 descriptor: None,
             };
@@ -215,11 +262,12 @@ mod tests {
     fn the_size_of_a_saved_node_is_that_of_its_json() {
         let file = FileType::RegularFile;
         let mut nodes = table(&[(9, 1, "a", file), (10, 1, &"b".repeat(255), file)]);
-        let (saved, _) = nodes.save([].into_iter());
+        let (saved, _) = nodes.save([9, 10].into_iter());
         for node in &saved {
             let json = serde_json::to_string(node).unwrap();
             assert_eq!(size_of_saved(node), json.len() + 1);
         }
+        assert!(saved.iter().any(|node| node.identity.is_some()));
         assert_eq!(saved.len(), 2);
     }
 
@@ -239,8 +287,8 @@ mod tests {
             saved.iter().map(|node| node.id).collect::<Vec<_>>()
         };
         assert_eq!(saved_up_to(1000), [4, 5, 3, 2]);
-        assert_eq!(saved_up_to(220), [4, 5, 3]);
-        assert_eq!(saved_up_to(150), [4, 5]);
+        assert_eq!(saved_up_to(300), [4, 5, 3]);
+        assert_eq!(saved_up_to(220), [4, 5]);
         assert_eq!(saved_up_to(10), [0; 0]);
     }
 }

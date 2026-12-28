@@ -211,6 +211,7 @@ const FILE_SERVER: &[c_long] = &[
     libc::SYS_sendmsg,
     libc::SYS_sendto,
     libc::SYS_set_tid_address,
+    libc::SYS_statx,
     libc::SYS_symlinkat,
     libc::SYS_syncfs,
     libc::SYS_unlinkat,

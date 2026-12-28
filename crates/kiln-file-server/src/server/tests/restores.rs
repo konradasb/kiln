@@ -155,3 +155,81 @@ fn a_file_that_the_host_replaced_before_the_snapshot_is_lost() {
     assert_eq!(share.read(replaced), Err(Errno::STALE));
     assert_eq!(share.read(moved), Err(Errno::STALE));
 }
+
+/// Replaces a file by another one with this content, as many programs do to change a file.
+fn replace(share: &Share, name: &str, content: &str) {
+    fs::write(share.path("replacement"), content).unwrap();
+    fs::rename(share.path("replacement"), share.path(name)).unwrap();
+}
+
+/// Returns whether the file system for temporary files has identities.
+fn has_identities(share: &Share) -> bool {
+    share.server.nodes.identity_of_root().is_some()
+}
+
+#[test]
+fn a_file_that_the_host_replaced_after_the_snapshot_is_lost() {
+    let (mut share, node, handle) = restored_with("a", b"old");
+    if !has_identities(&share) {
+        return;
+    }
+    replace(&share, "a", "new");
+    assert_eq!(share.read(handle), Err(Errno::STALE));
+    assert_ne!(share.look_up(fuse::ROOT, "a").unwrap().node, node);
+
+    // The guest looks up the name before it uses the open file.
+    let (mut share, node, handle) = restored_with("a", b"old");
+    replace(&share, "a", "new");
+    assert_ne!(share.look_up(fuse::ROOT, "a").unwrap().node, node);
+    assert_eq!(share.read(handle), Err(Errno::STALE));
+
+    // The file system can give the inode number of a removed file to the new one.
+    let (mut share, _, handle) = restored_with("a", b"old");
+    fs::remove_file(share.path("a")).unwrap();
+    fs::write(share.path("a"), "new").unwrap();
+    assert_eq!(share.read(handle), Err(Errno::STALE));
+}
+
+#[test]
+fn a_replaced_file_is_detected_after_two_restores() {
+    let (mut share, _, handle) = restored_with("a", b"old");
+    if !has_identities(&share) {
+        return;
+    }
+    share.restore();
+    replace(&share, "a", "new");
+    assert_eq!(share.read(handle), Err(Errno::STALE));
+}
+
+#[test]
+fn a_file_that_the_host_changed_in_place_remains_open() {
+    let (mut share, _, handle) = restored_with("a", b"old");
+    fs::write(share.path("a"), "changed").unwrap();
+    assert_eq!(share.read(handle).unwrap(), b"changed");
+}
+
+#[test]
+fn a_copy_of_the_directory_has_the_open_files() {
+    let (mut share, _, handle) = restored_with("a", b"content");
+    let state = serde_json::to_vec(&share.server.save()).unwrap();
+    let mut copy = Share::new(Access::ReadWrite);
+    fs::write(copy.path("a"), "copy").unwrap();
+    copy.server.restore(&state).unwrap();
+    assert_eq!(copy.read(handle).unwrap(), b"copy");
+    assert_eq!(share.read(handle).unwrap(), b"content");
+}
+
+#[test]
+fn a_state_without_identities_is_accepted() {
+    let (mut share, _, handle) = restored_with("a", b"old");
+    let mut state = share.server.save();
+    state.directory = None;
+    for node in &mut state.nodes {
+        node.identity = None;
+    }
+    let state = serde_json::to_string(&state).unwrap();
+    assert!(!state.contains("identity") && !state.contains("directory"));
+    share.server.restore(state.as_bytes()).unwrap();
+    replace(&share, "a", "new");
+    assert_eq!(share.read(handle).unwrap(), b"new");
+}

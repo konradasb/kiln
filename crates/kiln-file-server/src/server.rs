@@ -153,6 +153,7 @@ impl Server {
         SavedFiles {
             next_node,
             next_handle,
+            directory: self.nodes.identity_of_root(),
             nodes,
             handles,
         }
@@ -164,7 +165,8 @@ impl Server {
             return Ok(());
         }
         let state: SavedFiles = serde_json::from_slice(state).map_err(|_| Errno::INVAL)?;
-        self.nodes.restore(&state.nodes, state.next_node)?;
+        self.nodes
+            .restore(&state.nodes, state.next_node, state.directory)?;
         self.handles.restore(&state.handles, state.next_handle)
     }
 

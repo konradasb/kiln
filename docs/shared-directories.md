@@ -103,8 +103,9 @@ kiln snapshot restore warm --share share0=/srv/copy
 
 - An open file returns `ESTALE` after the restore if it was replaced or deleted before the snapshot,
   or deleted since.
-- If a file was replaced since the snapshot, a guest that has it open uses the new file. Kiln
-  identifies files by name on a restore, because the directory may be a copy.
+- It also returns `ESTALE` if the host has replaced the file since the snapshot, for example with
+  `mv`. In a copy of the directory, and on file systems without creation times such as overlayfs,
+  Kiln identifies files by name and uses the new file.
 - The guest may have cached pages of files that have changed since the snapshot. It uses the new
   content after it opens the file again. To be safe, unmount the directory before the snapshot.
 

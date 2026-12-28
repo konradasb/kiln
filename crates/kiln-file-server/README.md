@@ -105,8 +105,13 @@ The server stores each node as **a name in a parent node**, not as an open file:
   `ESTALE`, not the content of another file.
 - **A state is small and portable.** It lists names, so a guest can be restored on a copy of the
   directory.
-- **A restored server learns the inode numbers.** The state has none, because those of a copy
-  differ. The first file with the name and type of a restored node counts as its file.
+- **A state identifies open files** by their inode number and creation time. If the host has
+  replaced such a file since the snapshot, a restored guest gets `ESTALE`. In a copy of the
+  directory, all files have other identities, so the server compares them only if the shared
+  directory itself is the same one.
+- **Without identities, the name decides.** This applies to copies, to files that were not open, and
+  to file systems without creation times, such as overlayfs. The first file with the name and type
+  of a restored node counts as its file.
 - **Names are resolved before they change.** If the guest renames, replaces or removes a file after
   a restore, the server first identifies the restored node with this name. It also opens the files
   of all handles that lose their name, because they cannot be opened later.
@@ -162,8 +167,9 @@ and child have the same files open and use the same directory.
 - **The server does not respond**: `Save`, `Restore` and `Fork` fail after 5 s.
 - **An open file has no name when a snapshot is taken**, because the guest or the host has removed
   or replaced it: the restored guest gets `ESTALE`.
-- **The host replaces a file between a snapshot and its first use after the restore**: the server
-  cannot detect this, and uses the new file.
+- **The host replaces an open file between a snapshot and its first use after the restore**: the
+  restored guest gets `ESTALE`. If the guest was restored on a copy of the directory, or the file
+  system has no creation times, the server cannot detect this and uses the new file.
 - **A FIFO or a device file in the directory** is listed, but not opened, so it cannot block the
   server.
 

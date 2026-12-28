@@ -1,7 +1,7 @@
 //! The names of restored nodes whose files are not identified yet.
 //!
-//! A snapshot has no inode numbers, because a guest can be restored on a copy of the directory. A
-//! restored node is therefore known by its name alone until its file is opened. If the guest renames
+//! A guest can be restored on a copy of the directory, whose files have other inode numbers. A
+//! restored node is therefore known by its name until its file is opened. If the guest renames
 //! or removes the file before that, the server must find the node by this name.
 
 use std::collections::BTreeSet;

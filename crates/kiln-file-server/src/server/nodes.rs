@@ -7,9 +7,10 @@
 //!
 //! The names also make the table independent of the process: a snapshot contains them, and a
 //! restored server opens each file on its first use. Until then, the first file with the name and
-//! type of a node counts as its file. The guest can change names meanwhile, so the server identifies
+//! type of a node counts as its file, unless the snapshot shows that it is another one. The guest can change names meanwhile, so the server identifies
 //! the restored nodes with a name before each change of this name.
 
+mod identity;
 mod restored_names;
 mod state;
 
@@ -23,6 +24,8 @@ use rustix::io::Errno;
 
 use super::names::check_name;
 use crate::fuse::ROOT;
+use crate::saved::SavedIdentity;
+use identity::{identity_at, identity_of};
 use restored_names::RestoredNames;
 
 /// The maximum number of nodes. Each takes about 200 bytes of memory, and a restored one about 100
@@ -72,6 +75,8 @@ struct Node {
     kind: FileType,
     /// The inode, which is unknown after a restore until the file is opened.
     inode: Option<Inode>,
+    /// The identity of the file in the snapshot, while the inode is unknown.
+    saved: Option<SavedIdentity>,
     /// The number of lookups by the guest, without the forgotten ones.
     lookups: u64,
     /// The `O_PATH` descriptor, and its position in the order of opening.
@@ -82,6 +87,12 @@ impl Node {
     /// Returns whether the file has this name.
     fn is_named(&self, parent: u64, name: &CStr) -> bool {
         !self.is_unlinked && self.parent == parent && self.name.as_c_str() == name
+    }
+
+    /// Returns whether the snapshot shows that a file with this identity is another one.
+    fn excludes(&self, found: impl FnOnce() -> Option<SavedIdentity>) -> bool {
+        let saved = self.saved;
+        saved.is_some_and(|saved| found().is_some_and(|found| found != saved))
     }
 }
 
@@ -156,6 +167,7 @@ impl Nodes {
         let directory = self.descriptor(parent)?;
         let file = openat(&directory, name, ALWAYS | OFlags::PATH, Mode::empty())?;
         let attributes = fstat(&file)?;
+        self.identify(parent, name, &attributes, || identity_of(&file));
         let id = self.find_or_add(parent, name, &attributes)?;
         if self.node(id)?.descriptor.is_none() {
             self.keep_descriptor(id, Rc::new(file));
@@ -165,7 +177,6 @@ impl Nodes {
 
     /// Returns the node of the inode with these attributes after a lookup under this name.
     fn find_or_add(&mut self, parent: u64, name: &CStr, found: &Stat) -> Result<u64, Errno> {
-        self.identify(parent, name, found);
         if let Some(id) = self.node_of(found, parent, name)
             && let Some(node) = self.by_number.get_mut(&id)
         {
@@ -191,6 +202,7 @@ impl Nodes {
             is_unlinked: false,
             kind: FileType::from_raw_mode(found.st_mode),
             inode: Some(inode),
+            saved: None,
             lookups: 1,
             descriptor: None,
         };
@@ -348,6 +360,10 @@ impl Nodes {
         {
             return Err(Errno::STALE);
         }
+        if node.excludes(|| identity_of(&file)) {
+            self.lose_file(id);
+            return Err(Errno::STALE);
+        }
         if node.inode.is_none() {
             self.learn_inode(id, inode);
         }
@@ -355,11 +371,19 @@ impl Nodes {
     }
 
     /// Finds out whether the file with this name and these attributes is that of the restored nodes
-    /// with this name. If it has another type, the host has replaced the file of the nodes.
-    fn identify(&mut self, parent: u64, name: &CStr, found: &Stat) {
+    /// with this name. If it has another type or identity, the host has replaced the file of the
+    /// nodes.
+    fn identify(
+        &mut self,
+        parent: u64,
+        name: &CStr,
+        found: &Stat,
+        identity: impl Fn() -> Option<SavedIdentity>,
+    ) {
         let kind = FileType::from_raw_mode(found.st_mode);
         for id in self.restored.nodes(parent, name) {
-            if self.kind(id) == Ok(kind) {
+            let is_same = |node: &Node| node.kind == kind && !node.excludes(&identity);
+            if self.node(id).is_ok_and(is_same) {
                 self.learn_inode(id, Inode::of(found));
             } else {
                 self.lose_file(id);
@@ -371,6 +395,7 @@ impl Nodes {
     fn learn_inode(&mut self, id: u64, inode: Inode) {
         if let Some(node) = self.by_number.get_mut(&id) {
             node.inode = Some(inode);
+            node.saved = None;
             self.restored.remove(node.parent, &node.name, id);
             self.by_inode.insert((inode, id));
         }
@@ -412,7 +437,7 @@ impl Nodes {
         name: &CStr,
     ) -> Option<u64> {
         let attributes = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
-        self.identify(parent, name, &attributes);
+        self.identify(parent, name, &attributes, || identity_at(directory, name));
         let id = self.node_of(&attributes, parent, name)?;
         self.descriptor(id).ok()?;
         Some(id)

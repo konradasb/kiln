@@ -56,8 +56,11 @@ median of 5 runs.
 - One thread serves all metadata operations of a directory.
 - After a restore, a file that was open but already deleted returns `ESTALE`, because it has no
   name.
-- A file that the host replaces between a snapshot and the first use after the restore is not
-  detected. The snapshot has no inode numbers, because those of a copy of the directory differ.
+- A file that the host replaces between a snapshot and the first use after the restore is only
+  detected in the original directory. The snapshot has the inode numbers and creation times of the
+  open files and of the shared directory. Those of a copy differ, so the server then identifies
+  files by name. It does the same on file systems without creation times, and on overlayfs, where
+  the creation time of a file changes when it is copied to the upper layer.
 - POSIX ACLs and DAX are not supported. Extended attributes are an option
   ([0147](0147-extended-attributes-in-shared-directories.md)). File locks apply within one guest
   only.
