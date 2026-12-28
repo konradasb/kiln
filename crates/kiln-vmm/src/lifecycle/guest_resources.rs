@@ -53,10 +53,9 @@ pub enum GuestResourceError {
         /// The state of the VM.
         state: VmState,
     },
-    /// The VM has a vhost-user device, whose writes to free memory would be lost.
-    #[error(
-        "the VM has a vhost-user device, and Kiln does not see which memory its back end writes"
-    )]
+    /// The back end of a vhost-user device cannot log its writes, and those to free memory would be
+    /// lost.
+    #[error("the back end of a vhost-user device of the VM cannot log its memory writes")]
     WritesOfBackEnd,
     /// A snapshot is in progress, and the VM cannot be paused for another operation.
     #[error("a snapshot of the VM is in progress")]

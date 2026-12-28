@@ -97,7 +97,8 @@ one](hotplug.md#adding-a-vhost-user-device) to the running VM.
 
 - **The guest is slower,** because the host uses 4 KiB pages for shared memory. With
   `memory.huge_pages = "reserved-2MiB"`, it uses [reserved huge pages](#huge-pages) instead.
-- **`lifecycle.forkable` and `memory.track_changes` are refused.**
+- **`lifecycle.forkable` is refused.**
+- **`memory.track_changes`** accepts only back ends with a [write log](vhost-user.md#write-log).
 
 ## Huge pages
 

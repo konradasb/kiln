@@ -189,6 +189,9 @@ impl MemoryLayout {
             (Visibility::Shared, None) => Backing::Memfd,
         };
         let memory = GuestMemory::without_advice(&self.boot, self.pluggable, backing)?;
+        if self.visibility == Visibility::Shared {
+            memory.open_write_log()?;
+        }
         for range in &self.plugged {
             memory.plug(*range)?;
         }
@@ -359,6 +362,7 @@ mod tests {
             let spec = VmSpec::from_value(document).unwrap();
             let memory = MemoryLayout::of_spec(&spec).unwrap().allocate().unwrap();
             assert_eq!(memory.file().is_some(), is_shared);
+            assert_eq!(memory.write_log().is_some(), is_shared);
         }
     }
 

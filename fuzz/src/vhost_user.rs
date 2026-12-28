@@ -135,6 +135,8 @@ impl BackEnd<'_> {
             1 => number(self.features),
             15 => number(self.protocol_features),
             17 => number(8),
+            // The content of the reply for the write log is not defined.
+            6 => Some(Vec::new()),
             // The position of a queue, and the configuration space.
             11 | 24 => Some(payload.to_vec()),
             31 => {
@@ -237,12 +239,15 @@ fn use_device(device: VhostUser, refused: u64) {
     let accepted = device.features() & !refused;
     let last_queue = device.queue_sizes().len() - 1;
     let mut device = DeviceUnderTest::start(device, accepted);
+    device.memory.open_write_log().unwrap();
     let start = DeviceUnderTest::<VhostUser>::DATA;
     device.ask(0, &[(start, 16)], &[(start + 0x1000, 513)]);
     // Selects two queue pairs, if this is the control queue of a network card.
     device.write(start + 0x2000, &[4, 0, 2, 0]);
     device.ask(last_queue, &[(start + 0x2000, 4)], &[(start + 0x3000, 1)]);
-    for _ in 0..2 {
+    for is_logged in [true, false] {
+        // A back end without a log is lost. The next one starts with the newest setting.
+        let _ = device.device.log_writes(is_logged);
         device.device.read_configuration(0, &mut [0; 64]);
         // Otherwise a request in flight would wait for the next back end.
         device.device.abandon_requests();

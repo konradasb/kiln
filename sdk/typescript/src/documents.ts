@@ -1277,7 +1277,8 @@ export interface MemorySpec {
   size?: string;
   /**
    * Whether to track changes to memory from the first snapshot or restore on, so that later
-   * snapshots can be incremental. Tracking makes the guest slower.
+   * snapshots can be incremental. Tracking makes the guest slower. The back ends of vhost-user
+   * devices must then be able to log their writes.
    */
   track_changes?: boolean;
 }

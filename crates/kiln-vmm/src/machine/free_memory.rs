@@ -98,18 +98,20 @@ impl RestingMachine {
 
 impl Parts {
     /// Starts to log the writes of the guest and the devices. Fails if the host cannot log them, or
-    /// if the host kernel continues to write to the memory without a log.
+    /// if the host kernel or the back end of a device continues to write to the memory without a
+    /// log.
     pub(super) fn start_write_log(&mut self) -> Result<(), MachineError> {
         if self.changes.is_some() {
             // The log is already active, for the next incremental snapshot.
             self.take_logged_pages()?;
             return Ok(());
         }
-        self.io_devices.suspend_vhost()?;
+        self.io_devices.begin_write_logs()?;
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         memory.track_written_pages();
         let _ = memory.take_written_pages();
-        Ok(vm.track_written_pages()?)
+        let tracked = vm.track_written_pages();
+        Ok(tracked.inspect_err(|_| self.io_devices.end_write_logs())?)
     }
 
     /// Allows the guest to use the reported memory again, and stops the log unless a snapshot needs
@@ -126,7 +128,7 @@ impl Parts {
         if self.changes.is_some() {
             return;
         }
-        self.io_devices.resume_vhost();
+        self.io_devices.end_write_logs();
         if let Err(error) = self.board.vm.stop_tracking_written_pages() {
             log::warn!("cannot stop the log of memory writes, which slows the guest down: {error}");
         }

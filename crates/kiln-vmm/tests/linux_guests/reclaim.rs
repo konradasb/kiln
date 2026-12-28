@@ -25,7 +25,7 @@ const PRESSURE: &str = "busybox mount -o remount,size=90% /tmp || echo no room; 
     work one & work two; wait";
 
 /// Returns a balloon without free page reporting.
-fn silent_balloon() -> BalloonSpec {
+pub(crate) fn silent_balloon() -> BalloonSpec {
     BalloonSpec {
         free_page_reporting: false,
         ..BalloonSpec::default()

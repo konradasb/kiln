@@ -134,6 +134,7 @@ type Memory struct {
 
 	// TrackChanges enables dirty page tracking after the first snapshot or a
 	// restore, as required for incremental snapshots. It slows down the guest.
+	// The back ends of vhost-user devices must be able to log their writes.
 	TrackChanges bool `json:"track_changes,omitempty"`
 
 	// HugePages selects the pages of the host that contain the memory. The default

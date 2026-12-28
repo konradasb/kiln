@@ -22,7 +22,7 @@ use crate::vhost_user::{FEATURES, SAME, WRITE, device, disk};
 use crate::vsock::ask;
 
 /// Returns the spec of the disk of the back end at this path.
-fn extra(path: &Path) -> VhostUserSpec {
+pub(crate) fn extra(path: &Path) -> VhostUserSpec {
     VhostUserSpec {
         id: Some("extra".to_owned()),
         ..device("block", path)
@@ -30,7 +30,11 @@ fn extra(path: &Path) -> VhostUserSpec {
 }
 
 /// Adds a device over a connection to its back end.
-fn add(vm: &ConfinedVm, device: VhostUserSpec, connection: UnixStream) -> Result<(), HotplugError> {
+pub(crate) fn add(
+    vm: &ConfinedVm,
+    device: VhostUserSpec,
+    connection: UnixStream,
+) -> Result<(), HotplugError> {
     let directory = File::open(device.socket.parent().unwrap()).unwrap();
     let back_end = BackEndFiles {
         connection: connection.into(),
@@ -40,7 +44,7 @@ fn add(vm: &ConfinedVm, device: VhostUserSpec, connection: UnixStream) -> Result
 }
 
 /// Connects to a back end like a client of the API.
-fn connect(path: &Path) -> UnixStream {
+pub(crate) fn connect(path: &Path) -> UnixStream {
     let connection = UnixStream::connect(path).unwrap();
     connection.set_nonblocking(true).unwrap();
     connection

@@ -20,8 +20,12 @@ web
   frequency must support TSC scaling, as most server processors do. An aarch64 destination must have
   the same counter frequency.
 - **The same or a later version of Kiln** on the destination.
-- **No vhost-user devices, and no [PCI devices of the host](pci-passthrough.md).** Kiln does not see
-  their writes to the guest memory.
+- **No [PCI devices of the host](pci-passthrough.md).** Kiln does not see their writes to the guest
+  memory.
+- **For [vhost-user devices](vhost-user.md), a back end on both hosts.** Only devices without state
+  of their own can be migrated: `block`, `network` and `entropy`. The back end on the source must
+  support the [write log](vhost-user.md#write-log). The one on the destination must provide the same
+  device with the same data, and listen on the same path unless `--vhost-user` names another one.
 
 ## Migrating a VM
 
@@ -99,7 +103,7 @@ has reported that the guest runs.
 | Failure | Result |
 |---|---|
 | An image is missing on the destination, or its CPU lacks a feature or cannot provide the counter frequency | `KILN-E0520` before any memory is copied. If one side is Kiln 1.0, a wrong counter frequency is detected only after the copy. The guest continues on the source |
-| A tap device is missing on the destination | `KILN-E0520` after the copy. The guest continues on the source |
+| A tap device or a vhost-user back end is missing on the destination | `KILN-E0520` after the copy. The guest continues on the source |
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
 
@@ -113,6 +117,8 @@ a failure during the handover, the process exits.
   own bridge or VMs, switches learn their new location from the next frame that the guest sends.
 - The guest is never started before all of its memory has arrived (postcopy).
 - Disks without a temporary overlay are not copied.
+- Kiln does not announce the MAC address of a vhost-user network card. Switches learn its new
+  location from the next frame that the guest sends.
 
 ## API
 

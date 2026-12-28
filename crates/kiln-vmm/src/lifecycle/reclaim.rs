@@ -22,9 +22,9 @@ impl Vm {
     ///
     /// # Errors
     ///
-    /// Fails if the guest is not running, if the VM has no balloon or has vhost-user devices, or if
-    /// a device does not complete its requests in time. The VM continues in these cases. If the
-    /// machine itself fails, the VM has stopped.
+    /// Fails if the guest is not running, if the VM has no balloon, if the back end of a vhost-user
+    /// device cannot log its memory writes, or if a device does not complete its requests in time.
+    /// The VM continues in these cases. If the machine itself fails, the VM has stopped.
     pub fn reclaim_free_memory(&mut self) -> Result<ByteSize, GuestResourceError> {
         let state = self.state();
         let Phase::Running(machine) = &mut self.phase else {
@@ -33,7 +33,7 @@ impl Vm {
         if machine.parts().memory_devices().balloon().is_none() {
             return Err(GuestResourceError::NoBalloon);
         }
-        if !self.spec.vhost_user.is_empty() {
+        if !machine.parts().io_devices().back_ends_can_log() {
             return Err(GuestResourceError::WritesOfBackEnd);
         }
         if self.unfinished_snapshot.is_some() {

@@ -22,7 +22,7 @@ server](0214-rings-from-another-process.md) establishes the later ones.
   [KILN-E0312](../errors.md#kiln-e0312). The message names the field.
 - **The default remains private memory,** because shared memory slows down the guest
   ([0028](0028-private-guest-memory.md)). Kiln refuses the field together with
-  `lifecycle.forkable` and `memory.track_changes`, like the devices themselves.
+  `lifecycle.forkable`, like the devices themselves.
 
 *Changes of the guest memory*
 

@@ -45,8 +45,10 @@ front end, the crate `kiln-vhost-user`, implements all of them.
 - **Only the types `block`, `network` and `entropy` support snapshots.** The queues contain their
   whole state. The other types have state in the back end, which a snapshot would miss (KILN-E0516).
 - **The VM is paused for the whole copy of its memory**, because the writes of a back end are not in
-  the write log of KVM.
+  the write log of KVM. This changed with [0250](0250-write-log-of-vhost-user-back-ends.md) for back
+  ends with a log of their own.
 - **Forks, `memory.track_changes` and the reclaim of free memory are refused** for the same reasons.
+  Only forks still are, if the back end has a log.
   `memory.max` was refused too, until [0249](0249-hotplug-of-vhost-user-devices.md).
 
 **Rejected.**
@@ -93,5 +95,6 @@ copy of the memory takes. A VM without these devices is unaffected.
   [0248](0248-queue-pairs-of-vhost-user-network-cards.md).
 - **vhost-user devices cannot be hotplugged.** [0249](0249-hotplug-of-vhost-user-devices.md) removes
   this limit for VMs with `memory.shared`.
-- **The dirty log (`LOG_SHMFD`) and the transfer of device state (`DEVICE_STATE`) are not used.**
-  They would lift the limits on snapshots.
+- **The transfer of device state (`DEVICE_STATE`) is not used.** It would allow snapshots of the
+  other types. The write log (`LOG_SHMFD`) is the subject of
+  [0250](0250-write-log-of-vhost-user-back-ends.md).

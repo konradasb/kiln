@@ -765,7 +765,8 @@ The message gives the ID of the device, the path of its socket and the cause:
   created or the device is added. Check that the process is running, and that the user of Kiln has
   write permission for the socket. In a jail, the socket must be below the root of the jail.
 - **The back end lacks a feature,** or supports fewer queues than the spec requests. Check that the
-  `type` of the device matches the back end, reduce `queues`, or update the back end.
+  `type` of the device matches the back end, reduce `queues`, or update the back end. A back end
+  without a [write log](vhost-user.md#write-log) cannot be used with `memory.track_changes`.
 - **The back end violated the protocol, or did not reply in time.** Its own log usually contains the
   reason. Many back ends serve only one connection, so also check that no other VM uses the socket.
 
@@ -1180,8 +1181,9 @@ operations are therefore refused:
   system. Devices of the types `block`, `network` and `entropy` have none, and do not prevent a
   snapshot. Share a directory with [`shares`](shared-directories.md) instead of a vhost-user device
   of the type `file-system`: Kiln then saves the open files.
-- **Reclaiming free memory** (`kiln reclaim`). Kiln could discard memory that a back end has
-  just written. The balloon itself works.
+- **Reclaiming free memory** (`kiln reclaim`), if the back end of a vhost-user device has no [write
+  log](vhost-user.md#write-log). Kiln could discard memory that the back end has just written. The
+  balloon itself works.
 
 ## KILN-E0517
 
@@ -1217,7 +1219,10 @@ the migration.
 **The other side of a migration does not support this kind of migration**
 
 The source uses a newer protocol than the destination, or the program at the other end of the
-connection is not Kiln. The VM continues to run on its host.
+connection is not Kiln. The code also applies to a VM with a device that cannot be migrated: a [PCI
+device of the host](pci-passthrough.md), or a [vhost-user device](vhost-user.md) whose back end has
+no [write log](vhost-user.md#write-log). The message names the reason. The VM continues to run on
+its host.
 
 Compare the versions of Kiln on both hosts with `kiln version`. Update the destination first, and
 then the source: each version receives VMs from older versions.

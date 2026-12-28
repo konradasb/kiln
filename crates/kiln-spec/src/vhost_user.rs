@@ -203,8 +203,7 @@ impl VmSpec {
         self.memory.shared || !self.vhost_user.is_empty()
     }
 
-    /// Checks the vhost-user devices, and that the VM uses no function that requires Kiln to see
-    /// the writes of the back ends.
+    /// Checks the vhost-user devices, and that the VM cannot be forked.
     pub(crate) fn check_vhost_user(&self) -> Result<(), SpecError> {
         for (position, device) in self.vhost_user.iter().enumerate() {
             let checked = device.check();
@@ -213,15 +212,10 @@ impl VmSpec {
                 entry.within_field("vhost_user")
             })?;
         }
-        let problem = if self.vhost_user.is_empty() {
+        if self.vhost_user.is_empty() || !self.lifecycle.forkable {
             return Ok(());
-        } else if self.lifecycle.forkable {
-            "a child would share its memory with the parent; remove `lifecycle.forkable`"
-        } else if self.memory.track_changes {
-            "Kiln does not see what a back end writes to memory; remove `memory.track_changes`"
-        } else {
-            return Ok(());
-        };
+        }
+        let problem = "a child would share its memory with the parent; remove `lifecycle.forkable`";
         Err(SpecError::invalid(problem).within_field("vhost_user"))
     }
 }
@@ -313,16 +307,18 @@ mod tests {
     }
 
     #[test]
-    fn functions_that_need_all_writes_are_refused() {
-        for other in [
-            json!({ "lifecycle": { "forkable": true } }),
-            json!({ "memory": { "track_changes": true } }),
+    fn a_vm_with_back_ends_cannot_be_forked() {
+        let devices = json!([{ "type": "block", "socket": "/s" }]);
+        for (other, is_valid) in [
+            (json!({ "lifecycle": { "forkable": true } }), false),
+            (json!({ "memory": { "track_changes": true } }), true),
         ] {
             check(&other).unwrap();
             let mut document = other.clone();
-            document["vhost_user"] = json!([{ "type": "block", "socket": "/s" }]);
-            let error = check(&document).unwrap_err();
-            assert_eq!(error.pointer(), "/vhost_user", "{other}");
+            document["vhost_user"] = devices.clone();
+            let error = check(&document).err().map(|error| error.pointer());
+            assert_eq!(error.is_none(), is_valid, "{other}");
+            assert!(error.is_none_or(|pointer| pointer == "/vhost_user"));
         }
     }
 }

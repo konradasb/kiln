@@ -31,7 +31,8 @@ pub struct MemorySpec {
     #[schemars(schema_with = "schema::size")]
     pub max: Option<ByteSize>,
     /// Whether to track changes to memory from the first snapshot or restore on, so that later
-    /// snapshots can be incremental. Tracking makes the guest slower.
+    /// snapshots can be incremental. Tracking makes the guest slower. The back ends of vhost-user
+    /// devices must then be able to log their writes.
     pub track_changes: bool,
     /// The pages of the host that contain the memory.
     #[serde(skip_serializing_if = "is_default")]

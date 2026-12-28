@@ -2603,7 +2603,7 @@ The memory of a VM.
 | <a id="property-prefault-1"></a> `prefault?` | `boolean` | Whether the host allocates all memory before the guest starts. By default, it allocates each page at the first use. A restore then reads all memory before the guest runs. |
 | <a id="property-shared-1"></a> `shared?` | `boolean` | Whether other processes can receive the memory, so that vhost-user devices can be added while the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared memory has no transparent huge pages, and a restore reads all of it before the guest runs. |
 | <a id="property-size-5"></a> `size?` | `string` | The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM runs, but not to less than the size at boot. |
-| <a id="property-track_changes-1"></a> `track_changes?` | `boolean` | Whether to track changes to memory from the first snapshot or restore on, so that later snapshots can be incremental. Tracking makes the guest slower. |
+| <a id="property-track_changes-1"></a> `track_changes?` | `boolean` | Whether to track changes to memory from the first snapshot or restore on, so that later snapshots can be incremental. Tracking makes the guest slower. The back ends of vhost-user devices must then be able to log their writes. |
 
 ***
 

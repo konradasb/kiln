@@ -138,8 +138,9 @@ vhost0
   all sockets in the directory ([threat model](threat-model.md#vms-without-a-jail)).
 - **A slow back end can delay the removal.** A device whose back end does not stop within 100 ms
   stays in the spec until the next reboot or stop of the VM.
-- **A VM with [`memory.shared`](memory.md#shared-memory)** cannot have `lifecycle.forkable` or
-  `memory.track_changes`, and its memory is slower.
+- **A VM with [`memory.shared`](memory.md#shared-memory)** cannot have `lifecycle.forkable`, and its
+  memory is slower. With `memory.track_changes`, it accepts only back ends with a [write
+  log](vhost-user.md#write-log).
 
 ### Adding a pmem device
 

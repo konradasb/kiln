@@ -81,8 +81,8 @@ not, and continues to wait.
 | `block`, `network`, `entropy` | yes |
 | all others | no: the back end has state that the snapshot would not contain ([KILN-E0516](errors.md#kiln-e0516)) |
 
-- **The VM is paused until its memory is written.** Without vhost-user devices, the guest runs
-  during most of this time.
+- **The guest runs while most of its memory is copied**, if the back end [logs its
+  writes](#write-log). Otherwise the VM is paused until its memory is written.
 - **A snapshot does not contain the data of the back end**, such as the content of the disk. Copy it
   while the VM is paused.
 - **A restore needs a back end** with the same device. It can listen on another socket:
@@ -92,6 +92,23 @@ kiln snapshot restore web --vhost-user vhost0=/run/copy.sock
 ```
 
 - **A restore loads the whole memory** before the guest continues, also with `--load lazy`.
+
+### Write log
+
+The back end writes to the guest memory without notice to Kiln. The following therefore need a back
+end that can log these writes, with the features `VHOST_F_LOG_ALL` and
+`VHOST_USER_PROTOCOL_F_LOG_SHMFD`:
+
+- snapshots while the guest runs;
+- [incremental snapshots](snapshots.md#incremental-snapshots) (`memory.track_changes`);
+- [`kiln reclaim`](memory.md#balloon);
+- [migrations](migration.md), which also need a back end on the destination.
+
+Back ends that use libvhost-user or DPDK usually support the log. Kiln requests it only while one of
+these operations needs it, because it slows the back end down. With `memory.track_changes`, the log
+is active from the first snapshot or restore on. A restart of the back end is then possible, but the
+next incremental snapshot contains the whole memory. The same applies after a pmem device was added
+or removed.
 
 ## Performance
 
@@ -105,8 +122,9 @@ Medians or ranges on a Pentium J5040, with an image in the page cache and `qemu-
 
 ## Limits
 
-- **The spec is refused** if it combines a vhost-user device with `lifecycle.forkable` or
-  `memory.track_changes`. `kiln reclaim` is refused too.
+- **The spec is refused** if it combines a vhost-user device with `lifecycle.forkable`.
+- **`memory.track_changes`, `kiln reclaim` and `kiln migrate`** need a back end with a [write
+  log](#write-log).
 - **A device can be added to a running VM** only if the VM was created with `lifecycle.hotplug` and
   [`memory.shared`](memory.md#shared-memory).
 - **The back end can access only some [pmem devices](pmem.md)** of the VM: the writable ones, up to
@@ -155,3 +173,4 @@ Decision records:
 - [0248](decisions/0248-queue-pairs-of-vhost-user-network-cards.md): queue pairs of vhost-user
   network cards
 - [0249](decisions/0249-hotplug-of-vhost-user-devices.md): hotplug of vhost-user devices
+- [0250](decisions/0250-write-log-of-vhost-user-back-ends.md): write log of vhost-user back ends

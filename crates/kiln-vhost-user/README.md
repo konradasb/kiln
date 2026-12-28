@@ -82,6 +82,28 @@ The session compares versions: each change of the memory has a number, and the c
 back end has replaced the table of its number. A lost back end is not waited for, because the next
 one receives the newest table at once.
 
+**The write log.** A snapshot of a running guest must know which pages have changed since their
+copy. KVM logs the writes of the guest, but not those of a back end. A back end can log them itself,
+in a file with one bit for each page, which it shares with Kiln
+([`kiln-memory`](../kiln-memory/README.md)). The log starts and ends while the back end serves the
+queues:
+
+```mermaid
+sequenceDiagram
+    participant K as Kiln
+    participant B as back end
+    K->>B: SET_LOG_BASE (memfd)
+    K->>B: SET_FEATURES with VHOST_F_LOG_ALL
+    K->>B: SET_VRING_ADDR for each queue, with the log of the used ring
+    Note over B: logs each write
+    K->>K: clear the log, copy the memory
+    K->>B: SET_FEATURES, SET_VRING_ADDR without the log
+```
+
+The change has a number, like one of the memory table, and the caller waits in the same way. If the
+back end is lost while its log is active, or receives a new memory table, all pages count as
+written.
+
 **Features.** The guest is offered what the back end supports, except for features that need the
 front end, such as writes to the configuration space. Kiln itself provides the configuration space
 of a network card, because most back ends for networks have none.
@@ -135,7 +157,7 @@ completed all requests, and must not delay other devices.
 | Back end learns addresses of the VMM | no | yes | yes |
 | Queue pairs of a network card | up to 32 | — | yes |
 | Hotplug | yes, with `memory.shared` | yes | yes |
-| Live migration with a dirty log | no | no | yes |
+| Write log for snapshots of a running guest and for migration | yes | no | yes |
 
 ## Code map
 
@@ -148,7 +170,7 @@ completed all requests, and must not delay other devices.
 | `message.rs` | the layout of each message |
 | `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
 | `memory_table.rs` | the guest memory as the protocol describes it |
-| `memory_updates.rs` | the version of the memory that the back end uses |
+| `memory_updates.rs` | the versions of the memory table and the write log that the back end uses |
 | `back_end_socket.rs` | the ways to connect to a back end |
 | `kinds.rs` | what differs between the device types |
 | `event_descriptor.rs` | borrows the descriptor of an event |
@@ -161,6 +183,8 @@ completed all requests, and must not delay other devices.
   requests, exits, changes its registers, and violates the protocol.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user_memory.rs` adds memory and pmem devices to a guest
   with a back end.
+- `crates/kiln-vmm/tests/linux_guests/vhost_user_log.rs` saves, reclaims and migrates a guest while a
+  back end writes to its memory.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user_hotplug.rs` adds devices to a guest, restarts their
   back ends, and removes the devices.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
@@ -179,5 +203,6 @@ cargo xtask fuzz vhost_user
   network cards
 - [0249](../../docs/decisions/0249-hotplug-of-vhost-user-devices.md): hotplug, and changes of the
   guest memory
+- [0250](../../docs/decisions/0250-write-log-of-vhost-user-back-ends.md): the write log
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net, the same division of work
   with the host kernel

@@ -17,6 +17,11 @@ use crate::message::{
     QueueAddresses, QueueNumber, RecordLayout, Request, protocol,
 };
 
+/// The error for a back end that cannot log its writes to the guest memory.
+pub(crate) const NO_WRITE_LOG: BackEndError = BackEndError::Unsupported {
+    what: "a log of its memory writes (`VHOST_F_LOG_ALL` and `VHOST_USER_PROTOCOL_F_LOG_SHMFD`)",
+};
+
 /// A back end that has agreed on the features of the protocol.
 #[derive(Debug)]
 pub(crate) struct BackEnd {
@@ -198,9 +203,7 @@ impl BackEnd {
     /// Tells the back end which features to use, and whether to log its writes.
     fn accept_features(&mut self, is_logged: bool) -> Result<(), BackEndError> {
         if is_logged && !self.can_log_writes() {
-            let what = "a log of its memory writes (`VHOST_F_LOG_ALL` and \
-                        `VHOST_USER_PROTOCOL_F_LOG_SHMFD`)";
-            return Err(BackEndError::Unsupported { what });
+            return Err(NO_WRITE_LOG);
         }
         let log = if is_logged { LOGS_WRITES } else { 0 };
         let features = self.accepted | log;

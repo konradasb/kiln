@@ -240,9 +240,9 @@ impl Parts {
         let back_ends = devices.io_devices.back_ends;
         self.io_devices.back_ends.extend(back_ends);
         self.io_devices.pmem.extend(devices.io_devices.pmem);
-        // The host kernel does not report its writes to an active log.
+        // The host kernel and new back ends do not report their writes to an active log.
         if self.changes.is_some()
-            && let Err(error) = self.io_devices.suspend_vhost()
+            && let Err(error) = self.io_devices.begin_write_logs()
         {
             log::warn!("the changes since the last snapshot are no longer known: {error}");
             self.changes = None;

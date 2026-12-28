@@ -417,7 +417,7 @@ fn track_changes(
     io_devices: &IoDevices,
     board: &Board,
 ) -> Result<MemoryChanges, MachineError> {
-    io_devices.suspend_vhost()?;
+    io_devices.begin_write_logs()?;
     Ok(MemoryChanges::since(snapshot, &*board.vm, board.memory())?)
 }
 

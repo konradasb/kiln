@@ -50,7 +50,13 @@ impl DeviceAssembly<'_> {
             spec.mac = Some(random_address()?);
         }
         let settings = settings_of(spec)?;
-        let device = connect(settings).map_err(|source| match source {
+        let device = connect(settings).and_then(|device| {
+            if self.tracks_changes {
+                device.check_write_log()?;
+            }
+            Ok(device)
+        });
+        let device = device.map_err(|source| match source {
             BackEndError::Host(source) => MachineError::exhausted("a vhost-user device")(source),
             source => MachineError::BackEnd {
                 id: id.clone(),

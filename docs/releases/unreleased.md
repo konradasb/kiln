@@ -138,6 +138,10 @@ the release page on GitHub shows this text.
 - A VM with vhost-user devices can have `memory.max`, and its back ends can use the images of
   writable pmem devices as buffers. See the
   [limits](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#limits).
+- With vhost-user back ends that can log their writes to the guest memory, the guest runs while a
+  snapshot copies its memory. Such VMs also support `memory.track_changes`, `kiln reclaim` and
+  `kiln migrate`. See [write
+  log](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#write-log).
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

@@ -30,7 +30,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 pub(crate) const FEATURES: u64 = 1 << 30 | 1 << 32 | 1 << 28 | 1 << 29 | 1 << 9;
 
 /// The size of the disks.
-const DISK_SIZE: usize = 8 << 20;
+pub(crate) const DISK_SIZE: usize = 8 << 20;
 
 /// Writes 4 MiB of random data to the vhost-user disk, and prints whether it can be read again.
 pub(crate) const WRITE: &str = "busybox dd if=/dev/urandom of=/tmp/data bs=1M count=4 2>/dev/null; \
@@ -52,7 +52,7 @@ pub(crate) fn device(kind: &str, socket: &Path) -> VhostUserSpec {
 }
 
 /// Returns a guest with a device that runs commands, and the socket for the commands.
-fn spec(files: &Directory, device: VhostUserSpec) -> (VmSpec, PathBuf) {
+pub(crate) fn spec(files: &Directory, device: VhostUserSpec) -> (VmSpec, PathBuf) {
     let socket = files.0.join("vsock");
     let mut spec = spec_with_root();
     spec.memory.size = ByteSize::from_mib(128);
@@ -67,7 +67,7 @@ fn spec(files: &Directory, device: VhostUserSpec) -> (VmSpec, PathBuf) {
 }
 
 /// Starts a VM.
-fn start(spec: VmSpec) -> Vm {
+pub(crate) fn start(spec: VmSpec) -> Vm {
     let mut vm = Vm::new(spec, None).unwrap();
     vm.act(Action::Start).unwrap();
     vm

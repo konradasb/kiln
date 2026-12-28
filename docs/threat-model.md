@@ -337,6 +337,8 @@ the guest itself ([0139](decisions/0139-vhost-user-devices.md)):
 - **It is not trusted with Kiln.** Every message is validated, and every wait has a time limit. The
   code is fuzzed. The back end cannot shrink the guest memory, which would crash the VM process, and
   the messages reveal no address of that process.
+- **A wrong [write log](vhost-user.md#write-log) only harms the guest of the back end.** The next
+  snapshot then contains outdated memory, which the back end could also write itself.
 - **A back end can stop its own device.** A pause and a snapshot of the VM then wait until their
   time limit. The other devices are not affected.
 

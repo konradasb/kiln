@@ -54,15 +54,15 @@ pub(crate) enum LiveCopyStep {
 impl RunningMachine {
     /// Starts to copy the memory while the guest is running. Returns `None` if this has no
     /// advantage: for a stream, or if little has changed since the parent snapshot. Also returns
-    /// `None` if the VM has vhost-user devices or PCI devices of the host, because the log would
-    /// lack the writes of these devices.
+    /// `None` if the log would lack the writes of a device: a PCI device of the host, or a
+    /// vhost-user device whose back end cannot log them.
     ///
     /// The event [`MemoryCopied`](crate::MachineEvent::MemoryCopied) reports the end of each pass.
     ///
     /// # Errors
     ///
-    /// Fails if the changes since the parent of the target are unknown, or if the host cannot log
-    /// writes.
+    /// Fails if the changes since the parent of the target are unknown, or if the host or the back
+    /// end of a device does not start its log.
     pub(crate) fn begin_live_copy(
         &mut self,
         target: &Arc<SnapshotTarget>,
@@ -75,7 +75,7 @@ impl RunningMachine {
         if !is_migration && target.memory_file().is_none() {
             return Ok(None);
         }
-        if !parts.spec.vhost_user.is_empty() || !parts.spec.host_devices.is_empty() {
+        if !parts.io_devices.back_ends_can_log() || !parts.spec.host_devices.is_empty() {
             return Ok(None);
         }
         let id = random_snapshot_id()?;

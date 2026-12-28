@@ -22,9 +22,9 @@ impl Parts {
                 problem: "a PCI device of the host cannot move to another host",
             });
         }
-        if !self.spec.vhost_user.is_empty() {
+        if !self.io_devices.back_ends_can_log() {
             return Err(SnapshotError::NotMigratable {
-                problem: "the back end of a vhost-user device does not log its memory writes",
+                problem: "the back end of a vhost-user device cannot log its memory writes",
             });
         }
         let memory = GrownMemory::of(self.board.memory());

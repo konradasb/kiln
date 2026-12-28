@@ -13,7 +13,7 @@ use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_reg
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::BackEndError;
-use crate::back_end::{BackEnd, RequestRecord};
+use crate::back_end::{BackEnd, NO_WRITE_LOG, RequestRecord};
 use crate::back_end_socket::{BackEndSocket, PassedBackEnd};
 use crate::connection::Connection;
 use crate::kinds::{
@@ -209,6 +209,15 @@ impl VhostUser {
     #[must_use]
     pub fn can_log_writes(&self) -> bool {
         self.shared.can_log_writes.load(Ordering::Acquire)
+    }
+
+    /// Checks that the back end can log its writes to the guest memory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if [`Self::can_log_writes`] returns `false`.
+    pub fn check_write_log(&self) -> Result<(), BackEndError> {
+        self.can_log_writes().then_some(()).ok_or(NO_WRITE_LOG)
     }
 
     /// Has the back end log its writes to the guest memory in [`GuestMemory::write_log`], or end

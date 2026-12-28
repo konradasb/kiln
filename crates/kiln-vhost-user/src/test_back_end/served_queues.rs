@@ -127,7 +127,7 @@ impl<'a> ServedQueues<'a> {
     }
 
     /// Maps the guest memory: RAM, whose regions have the same file, and the images of pmem
-    /// devices. Running queues stay in the RAM.
+    /// devices. Running queues without requests in flight no longer use the old mapping.
     pub(super) fn set_memory(&mut self, payload: &[u8], files: Vec<OwnedFd>) {
         let (count, regions) = RegionCount::read_from_prefix(payload).unwrap();
         self.regions = regions
@@ -162,6 +162,30 @@ impl<'a> ServedQueues<'a> {
         self.memory = Some(memory);
         // Many back ends lose the log with each new table.
         self.log = None;
+        let mut running = std::mem::take(&mut self.running);
+        for (index, queue) in &mut running {
+            if queue.held.is_empty() {
+                queue.queue = self.queue_at(*index, queue.position);
+            }
+        }
+        self.running = running;
+    }
+
+    /// Returns a queue in the current memory, whose next chain has this position.
+    fn queue_at(&self, index: u32, position: u16) -> Queue {
+        let settings = &self.settings[&index];
+        let [descriptors, available, used] = settings.addresses;
+        let state = QueueState {
+            layout: QueueLayout {
+                size: settings.size,
+                descriptors,
+                available,
+                used,
+            },
+            uses_event_index: self.features & features::EVENT_INDEX != 0,
+            position,
+        };
+        Queue::new(self.memory.clone().unwrap(), &state).unwrap()
     }
 
     /// Sets the log for writes to the memory.
@@ -184,10 +208,11 @@ impl<'a> ServedQueues<'a> {
         // The queue may use the memory of an earlier table.
         let memories = self.memory.iter().chain([queue.queue.memory()]);
         let written: Vec<_> = memories.flat_map(GuestMemory::take_written_pages).collect();
-        if self.features & LOGS_WRITES == 0 {
+        // The front end enables the log first for the data and then for each used ring. Until it has
+        // the replies, it does not rely on the log.
+        if self.features & LOGS_WRITES == 0 || !self.settings[&index].logs_used_ring {
             return;
         }
-        assert!(self.settings[&index].logs_used_ring);
         if let Some(log) = &self.log {
             for pages in &written {
                 add_to_log(log, pages);
@@ -234,31 +259,19 @@ impl<'a> ServedQueues<'a> {
     pub(super) fn start(&mut self, payload: &[u8], notifications: OwnedFd) {
         let index = index_in(payload);
         let settings = &self.settings[&index];
-        let [descriptors, available, used] = settings.addresses;
-        let state = QueueState {
-            layout: QueueLayout {
-                size: settings.size,
-                descriptors,
-                available,
-                used,
-            },
-            uses_event_index: self.features & features::EVENT_INDEX != 0,
-            position: settings.position,
-        };
-        let queue = |state: &QueueState| Queue::new(self.memory.clone().unwrap(), state).unwrap();
         let mut running = RunningQueue {
-            queue: queue(&state),
-            position: state.position,
+            queue: self.queue_at(index, settings.position),
+            position: settings.position,
             held: Vec::new(),
             notifications: notifications.into(),
         };
         let marks = self.marks(index, settings.size);
         let count: u16 = marks.iter().map(|mark| u16::from(*mark)).sum();
-        running.position = state.position.wrapping_add(count);
+        running.position = settings.position.wrapping_add(count);
         for distance in (1..=settings.size).rev() {
             let position = running.position.wrapping_sub(distance);
             if marks[usize::from(position % settings.size)] == 1 {
-                let mut old = queue(&QueueState { position, ..state });
+                let mut old = self.queue_at(index, position);
                 running.held.push((position, old.pop().unwrap().unwrap()));
             }
         }

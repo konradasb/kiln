@@ -99,7 +99,9 @@ memory comes from one of two sources:
   example from a server.
 
 **Records of changes.** An incremental snapshot contains only the pages that changed. KVM records
-the writes of the guest, and this crate records the writes of Kiln's devices.
+the writes of the guest, and this crate records the writes of Kiln's devices. The back ends of
+vhost-user devices are other processes. They record their writes in a file that they share with this
+crate ([0250](../../docs/decisions/0250-write-log-of-vhost-user-back-ends.md)).
 
 **The memory as a file.** Snapshots, streams and restores use a single file format: all ranges
 consecutively, with holes for zeros. To find the pages that the guest has never used, Kiln asks the
@@ -193,6 +195,7 @@ memory copy.
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `written_pages.rs` | the record of Kiln's writes |
+| `shared_write_log.rs` | the log for the writes of other processes, such as vhost-user back ends |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
 | `mapping/resident_pages.rs` | the resident and the used memory without the page table, for forked processes |
 | `fault_file.rs`, `withheld_memory.rs` | `userfaultfd` |

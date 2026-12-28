@@ -639,7 +639,7 @@
         },
         "track_changes": {
           "default": false,
-          "description": "Whether to track changes to memory from the first snapshot or restore on, so that later\nsnapshots can be incremental. Tracking makes the guest slower.",
+          "description": "Whether to track changes to memory from the first snapshot or restore on, so that later\nsnapshots can be incremental. Tracking makes the guest slower. The back ends of vhost-user\ndevices must then be able to log their writes.",
           "type": "boolean"
         }
       },
