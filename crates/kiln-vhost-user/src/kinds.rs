@@ -58,7 +58,7 @@ fn unsupported_features(kind: DeviceKind) -> u64 {
         DeviceKind::Block => 1 << 11 | 1 << 0 | 1 << 7 | 1 << 17,
         // `VIRTIO_NET_F_MTU` needs a register that is unknown here. The others need a control
         // queue: guest offloads, the control queue itself, its commands and several queue pairs.
-        DeviceKind::Network => 1 << 3 | 1 << 2 | 0b111_1110 << 17,
+        DeviceKind::Network => 1 << 3 | 1 << 2 | 0b111_1111 << 17,
         // Writes to the emergency register.
         DeviceKind::Console => 1 << 2,
         _ => 0,

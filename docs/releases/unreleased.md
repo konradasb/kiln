@@ -235,3 +235,5 @@ the release page on GitHub shows this text.
   external abort in the guest, which Linux reports to the process with `SIGBUS`. The same applies to
   other accesses that KVM cannot decode. See [writes to a read-only
   image](https://github.com/konradasb/kiln/blob/main/docs/pmem.md#writes-to-a-read-only-image).
+- The guest detects a vhost-user network card whose back end offers a control queue, such as one of
+  DPDK. Previously, the driver in the guest failed, because Kiln has no such queue for these cards.

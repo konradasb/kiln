@@ -172,6 +172,22 @@ fn only_supported_features_are_offered() {
 }
 
 #[test]
+fn a_network_card_offers_no_control_queue() {
+    /// `VIRTIO_NET_F_CTRL_VQ`, its commands, and `VIRTIO_NET_F_MQ`.
+    const CONTROL: u64 = 0b111_1111 << 17;
+    /// `VIRTIO_NET_F_MRG_RXBUF`.
+    const MERGEABLE_BUFFERS: u64 = 1 << 15;
+    let path = socket("network-features");
+    let offered = FEATURES | CONTROL | MERGEABLE_BUFFERS;
+    let _back_end = TestBackEnd::start(&path, Service::Network, offered);
+    let device = VhostUser::connect(settings(path, DeviceKind::Network)).unwrap();
+    assert_eq!(
+        device.features() & (CONTROL | MERGEABLE_BUFFERS),
+        MERGEABLE_BUFFERS
+    );
+}
+
+#[test]
 fn registers_state_the_queues_of_the_guest() {
     let path = socket("registers");
     let _back_end = TestBackEnd::start(&path, disk(), FEATURES);
