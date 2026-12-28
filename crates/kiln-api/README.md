@@ -131,7 +131,7 @@ lengths. The parser for the request line and the headers is the crate `httparse`
 | `request_span.rs` | the [trace](../../docs/tracing.md) span of a request |
 | `openapi.rs` | the generator of the OpenAPI document |
 | `vm_service.rs` | the trait for the program with the VM |
-| `documents.rs`, `live_changes.rs`, `new_devices.rs`, `snapshots.rs`, `forks.rs`, `migrations.rs` | the types of the requests and responses |
+| `documents.rs`, `documents/create_vm.rs`, `live_changes.rs`, `new_devices.rs`, `snapshots.rs`, `forks.rs`, `migrations.rs` | the types of the requests and responses |
 | `passed_files.rs` | the files that arrive with a request |
 | `event_log.rs`, `event_stream.rs`, `upgraded_connection.rs` | events, consoles, vsock connections, debuggers and migrations |
 | `problem.rs` | error responses and the HTTP status of each error code |
