@@ -70,6 +70,15 @@ const (
 	// contains its tag.
 	EventShareRemoved EventType = "share-removed"
 
+	// EventVhostUserAdded: a vhost-user device was added. [Event.VhostUser] contains
+	// its ID.
+	EventVhostUserAdded EventType = "vhost-user-added"
+
+	// EventVhostUserRemoved: the guest has released a vhost-user device, and Kiln has
+	// closed the connection to its back end. [Event.VhostUser] contains the ID of the
+	// device.
+	EventVhostUserRemoved EventType = "vhost-user-removed"
+
 	// EventPmemAdded: a pmem device was added. [Event.Pmem] contains its ID.
 	EventPmemAdded EventType = "pmem-added"
 
@@ -153,6 +162,10 @@ type Event struct {
 	// Share is the tag of the shared directory, for EventShareAdded and
 	// EventShareRemoved.
 	Share string `json:"share,omitempty"`
+
+	// VhostUser is the ID of the vhost-user device, for EventVhostUserAdded and
+	// EventVhostUserRemoved.
+	VhostUser string `json:"vhost_user,omitempty"`
 
 	// Pmem is the ID of the pmem device, for EventPmemAdded and EventPmemRemoved.
 	Pmem string `json:"pmem,omitempty"`

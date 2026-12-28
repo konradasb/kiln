@@ -10,7 +10,9 @@ use std::path::Path;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, LayerCounts, WorkingSet};
+use kiln_api::{
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, LayerCounts, WorkingSet,
+};
 use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
 use kiln_error_codes::ErrorCode;
 #[cfg(target_os = "linux")]
@@ -123,6 +125,8 @@ impl VmClient {
                 client.remove_network(name, id)
             } else if spec.host_devices.iter().any(|device| is_it(&device.id)) {
                 client.remove_host_device(name, id)
+            } else if spec.vhost_user.iter().any(|device| is_it(&device.id)) {
+                client.remove_vhost_user(name, id)
             } else if spec.pmem.iter().any(|device| is_it(&device.id)) {
                 client.remove_pmem(name, id)
             } else if is_share(id, spec) {
@@ -252,6 +256,7 @@ fn is_share(id: &str, spec: &VmSpec) -> bool {
     spec.shares.iter().any(|share| is_it(&share.tag))
         && !spec.disks.iter().any(|disk| is_it(&disk.id))
         && !spec.networks.iter().any(|card| is_it(&card.id))
+        && !spec.vhost_user.iter().any(|device| is_it(&device.id))
         && !spec.pmem.iter().any(|device| is_it(&device.id))
         && !spec.host_devices.iter().any(|device| is_it(&device.id))
 }
@@ -301,6 +306,11 @@ impl VmClient {
     /// Adds an open shared directory.
     pub(crate) fn add_share(&self, share: AddShare<OwnedFd>) -> Result<Vm, ClientError> {
         self.quick().add_share_with_files(&self.name, share)
+    }
+
+    /// Adds a vhost-user device with a connection to its back end, whose replies can take 5 s.
+    pub(crate) fn add_vhost_user(&self, device: AddVhostUser<OwnedFd>) -> Result<Vm, ClientError> {
+        self.quick().add_vhost_user_with_files(&self.name, device)
     }
 
     /// Adds a pmem device with an open image.

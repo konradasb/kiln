@@ -1,8 +1,8 @@
 # Hotplug
 
-vCPUs, disks, network cards, shared directories, pmem devices and PCI devices of the host can be
-added to a running VM, and removed from it. The guest detects each change by itself, without a
-rescan of the PCI bus. [Memory hotplug](memory.md#memory-hotplug) has its own guide.
+vCPUs, disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of
+the host can be added to a running VM, and removed from it. The guest detects each change by itself,
+without a rescan of the PCI bus. [Memory hotplug](memory.md#memory-hotplug) has its own guide.
 
 ```console
 $ kiln run --detach --name web --set lifecycle.hotplug=true --set cpu.max=8 -f vm.toml
@@ -19,6 +19,7 @@ The spec must contain these settings when the VM is created:
 | Field | Allows |
 |---|---|
 | [`lifecycle.hotplug`](vm.schema.json#lifecycle) | adding and removing [disks, network cards, shared directories, pmem devices and PCI devices of the host](#devices) |
+| `lifecycle.hotplug` and [`memory.shared`](memory.md#shared-memory) | also adding [vhost-user devices](#adding-a-vhost-user-device) |
 | [`cpu.max`](vm.schema.json#cpu) | adding and removing [vCPUs](#vcpus), up to this number |
 | [`memory.max`](vm.schema.json#memory) | adding and removing [memory](memory.md#memory-hotplug), up to this size |
 
@@ -118,6 +119,28 @@ $ kiln exec web -- mount -t virtiofs models /mnt
   to its path only for a restart or a restore.
 - **Unmount the directory in the guest before you remove it.** The files on the host remain.
 
+### Adding a vhost-user device
+
+`--vhost-user` takes the fields of a [vhost-user device](vhost-user.md), which another process
+implements, the *back end*. The guest memory must be shared with this process, so the VM needs a
+second setting:
+
+```console
+$ kiln run --detach --name web --set lifecycle.hotplug=true --set memory.shared=true -f vm.toml
+$ kiln device add web --vhost-user type=block,socket=/run/spdk/web/disk.sock
+vhost0
+```
+
+- **The back end must already listen at the socket.** The command connects to it.
+- **The VM connects again** after a restart of the back end, like with a device in the spec. The
+  user of the VM process needs access to the socket for this.
+- **Create the socket of each back end in a directory of its own.** The VM process receives access to
+  all sockets in the directory ([threat model](threat-model.md#vms-without-a-jail)).
+- **A slow back end can delay the removal.** A device whose back end does not stop within 100 ms
+  stays in the spec until the next reboot or stop of the VM.
+- **A VM with [`memory.shared`](memory.md#shared-memory)** cannot have `lifecycle.forkable` or
+  `memory.track_changes`, and its memory is slower.
+
 ### Adding a pmem device
 
 `--pmem` takes the path of an image, or the fields of a [pmem device](pmem.md):
@@ -185,7 +208,8 @@ again. A reboot or a stop of the VM completes the removal in any case. Kiln has 
 driver that loses its device during a request can crash the guest.
 
 A guest can also eject a device by itself. The events `disk-removed`, `network-removed`,
-`share-removed`, `pmem-removed` and `host-device-removed` report each removal, whoever started it.
+`share-removed`, `vhost-user-removed`, `pmem-removed` and `host-device-removed` report each removal,
+whoever started it.
 
 ## vCPUs
 
@@ -249,11 +273,13 @@ and `DELETE` requests its removal:
 | `PUT /v1/vms/{vm}/disks/{id}` | `AddDisk` | `Vm`, with status 201, or 200 if the VM has the same disk already |
 | `PUT /v1/vms/{vm}/networks/{id}` | `AddNetwork` | the same |
 | `PUT /v1/vms/{vm}/shares/{id}` | `AddShare` | the same |
+| `PUT /v1/vms/{vm}/vhost-user/{id}` | `AddVhostUser` | the same |
 | `PUT /v1/vms/{vm}/pmem/{id}` | `AddPmem` | the same |
 | `PUT /v1/vms/{vm}/host-devices/{id}` | `AddHostDevice` | the same |
 | `DELETE /v1/vms/{vm}/disks/{id}` | none | `Vm`, with status 202 |
 | `DELETE /v1/vms/{vm}/networks/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/shares/{id}` | none | the same |
+| `DELETE /v1/vms/{vm}/vhost-user/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/pmem/{id}` | none | the same |
 | `DELETE /v1/vms/{vm}/host-devices/{id}` | none | the same |
 
@@ -286,6 +312,11 @@ the first of them:
   directory. It proves to the file server that the client permits writes, so that a guest cannot
   obtain more access. Other flags fail with [KILN-E0418](errors.md#kiln-e0418). The feature
   `share.hotplug` in `GET /v1/version` shows whether the process supports the request.
+- **For a vhost-user device,** `connection` is a connection to the back end, and `directory` is the
+  directory of its socket, open with `O_PATH` for the reason given above. The client creates a
+  non-blocking socket of type `SOCK_STREAM`, connects, and sends nothing. Kiln waits up to 5 s for
+  the back end during the request. The feature `vhost-user.hotplug` in `GET /v1/version` shows
+  whether the process supports the request.
 - **For a pmem device,** `image` is the image, open for reading and writing, or only for reading if
   the device is `read_only`. The feature `pmem.hotplug` in `GET /v1/version` shows whether the
   process supports the request.
@@ -320,3 +351,4 @@ Decision records:
 - [0228](decisions/0228-hotplug-of-served-disks.md): Hotplug of disks with a disk server
 - [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories
 - [0246](decisions/0246-hotplug-of-pmem-devices.md): Hotplug of pmem devices
+- [0249](decisions/0249-hotplug-of-vhost-user-devices.md): Hotplug of vhost-user devices

@@ -1,5 +1,5 @@
-//! Requests to add a disk, a network card, a shared directory, a pmem device or a PCI device of the
-//! host to a running VM, and to merge the layers of its disks.
+//! Requests to add a disk, a network card, a shared directory, a vhost-user device, a pmem device or
+//! a PCI device of the host to a running VM, and to merge the layers of its disks.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
 //! device with the request. The documents are generic over the type of a file, like those of a
@@ -11,7 +11,7 @@ use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec};
+use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -125,6 +125,21 @@ pub struct AddShare<F = PassedFile> {
     /// The directory, open with `O_RDONLY`. If the guest may write to it, the directory is also
     /// open with `O_APPEND`, and otherwise without. The flag has no other effect on a directory.
     /// The process that serves the directory derives the access of the guest from it.
+    pub directory: F,
+}
+
+/// A request to add a vhost-user device to a running VM.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
+#[schemars(rename = "AddVhostUser")]
+pub struct AddVhostUser<F = PassedFile> {
+    /// The vhost-user device. The `socket` must be absolute, and the `id` is the one in the path of
+    /// the request.
+    pub vhost_user: VhostUserSpec,
+    /// A non-blocking connection to the `socket`, over which the client has sent nothing.
+    pub connection: F,
+    /// The directory of the `socket`, open with `O_PATH`. Kiln uses it to connect again after a
+    /// restart of the back end.
     pub directory: F,
 }
 
@@ -303,6 +318,39 @@ impl AddShare {
         passed: Vec<OwnedFd>,
     ) -> Result<AddShare<OwnedFd>, Box<Problem>> {
         set_id(&mut self.share.tag, tag, "/share/tag")?;
+        let mut passed = PassedFiles::new(passed);
+        self.try_map_files(|file, pointer| passed.take(file, pointer))
+    }
+}
+
+impl<F> AddVhostUser<F> {
+    /// Converts every file with `convert`, which also receives the position of the file in the
+    /// document as a JSON Pointer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `convert`.
+    pub fn try_map_files<G, E>(
+        self,
+        mut convert: impl FnMut(F, &str) -> Result<G, E>,
+    ) -> Result<AddVhostUser<G>, E> {
+        Ok(AddVhostUser {
+            vhost_user: self.vhost_user,
+            connection: convert(self.connection, "/connection/fd")?,
+            directory: convert(self.directory, "/directory/fd")?,
+        })
+    }
+}
+
+impl AddVhostUser {
+    /// Sets the ID of the device, and replaces the positions by the files that arrived with the
+    /// request.
+    pub(crate) fn files(
+        mut self,
+        id: &str,
+        passed: Vec<OwnedFd>,
+    ) -> Result<AddVhostUser<OwnedFd>, Box<Problem>> {
+        set_id(&mut self.vhost_user.id, id, "/vhost_user/id")?;
         let mut passed = PassedFiles::new(passed);
         self.try_map_files(|file, pointer| passed.take(file, pointer))
     }

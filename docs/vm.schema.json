@@ -1018,7 +1018,7 @@
           ]
         },
         "socket": {
-          "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created, and can be restarted while the VM runs.",
+          "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created or the device is added, and can be restarted while the VM runs.",
           "type": "string"
         },
         "type": {

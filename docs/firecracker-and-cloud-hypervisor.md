@@ -133,7 +133,7 @@ directory. A client can also open the files outside the jail and
 | `--fs tag=share,socket=…` with `virtiofsd` | [`shares`](shared-directories.md). Kiln serves the directory itself |
 | `--vsock cid=3,socket=vm.vsock` | `--vsock cid=3,socket=vm.vsock` |
 | `--balloon size=0,free_page_reporting=on` | `--set balloon.free_page_reporting=true` |
-| `--generic-vhost-user`, `--disk vhost_user=on` | [`vhost_user`](vhost-user.md) |
+| `--generic-vhost-user`, `--disk vhost_user=on` | [`vhost_user`](vhost-user.md), and `memory.shared` to add one to a running VM |
 | `--serial file=vm.log` | `serial` with `output = "file"` and `path` |
 | `--rate-limit-group` | [`rate_limits`](disks.md#rate-limits) |
 | `--landlock` | not needed: Landlock is always on, without rules |

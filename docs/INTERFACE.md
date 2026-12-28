@@ -239,7 +239,7 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | `resize` | Changes the number of [vCPUs](hotplug.md#vcpus), the [memory](memory.md#memory-hotplug) or the size of a [disk](disks.md#resize) of a running VM |
 | `update` | Changes [what a guest may reach](networks.md#updating-a-running-vm), its metadata, rate limits and other fields |
 | `disk merge` | Merges the [overlay layers](forks.md#shared-and-separate-state) of a disk, of a running VM or in files |
-| `device add`, `device rm` | [Add disks, network cards, shared directories, pmem devices and PCI devices of the host](hotplug.md) to a running VM, and remove them |
+| `device add`, `device rm` | [Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host](hotplug.md) to a running VM, and remove them |
 | `balloon` | Makes a guest [return memory](memory.md#balloon) to the host, and shows how much it uses |
 | `reclaim` | Reclaims the free memory of a guest at once, for example before a snapshot |
 
@@ -463,7 +463,8 @@ names each file by a number:
   the response from its standard output. The relay sends the files in the order of the flags. With
   `--pass network=CARD`, it creates a network, and writes a line with its description before the
   response. With `--pass served=DISK`, it connects to the [disk server](disks.md#disk-servers) of a
-  new disk.
+  new disk, and with `--pass vhost-user=DEVICE` to the back end of a new [vhost-user
+  device](vhost-user.md).
 - **The numbers are names within one spec.** They do not have to be valid descriptors in either
   process.
 - **A snapshot does not contain the files.** A restore has to replace every field that names a
@@ -561,6 +562,7 @@ there. `memory_protocol` lists the supported versions of the
 | `share.extended-attributes` | [Extended attributes](shared-directories.md#extended-attributes) in these directories (`extended_attributes`) | |
 | `share.hotplug` | [Adding and removing these directories](hotplug.md#adding-a-shared-directory) while the VM runs (`lifecycle.hotplug`) | |
 | `vhost-user` | [Virtio devices that other processes implement](vhost-user.md) (`vhost_user`) | a back end |
+| `vhost-user.hotplug` | [Adding and removing vhost-user devices](hotplug.md#adding-a-vhost-user-device) while the VM runs (`lifecycle.hotplug` and `memory.shared`) | a back end |
 | `pmem` | [Images that the guest accesses as memory](pmem.md) (`pmem`) | |
 | `pmem.hotplug` | [Adding and removing pmem devices](hotplug.md#adding-a-pmem-device) while the VM runs (`lifecycle.hotplug`) | |
 | `host-device` | [PCI devices of the host](pci-passthrough.md) that the guest uses with its own drivers (`host_devices`) | a VFIO driver |

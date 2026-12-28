@@ -138,6 +138,7 @@ export {
   AccessDeniedError,
   AgentError,
   AgentTooOldError,
+  BackEndError,
   ConnectionLostError,
   CopyTooLargeError,
   DiskServerError,

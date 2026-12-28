@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod added_pmem;
+mod added_vhost_user;
 mod automatic_networks;
 mod passed_disks;
 

@@ -429,8 +429,8 @@ type VhostUser struct {
 	Type VhostUserType `json:"type"`
 
 	// Socket is the path of the Unix socket on which the back end listens. The back
-	// end must be running before the VM is created, and can be restarted while the
-	// VM runs.
+	// end must be running before the VM is created or the device is added, and can be
+	// restarted while the VM runs.
 	Socket string `json:"socket"`
 
 	// Queues is the number of queues, including those that are not for requests. The

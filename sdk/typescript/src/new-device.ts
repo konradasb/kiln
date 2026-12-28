@@ -15,12 +15,14 @@ import type {
   AddNetwork,
   AddPmem,
   AddShare,
+  AddVhostUser,
   DiskSpec,
   HostDeviceSpec,
   NetworkSpec,
   OverlayFiles,
   PmemSpec,
   ShareSpec,
+  VhostUserSpec,
   Vm,
 } from "./documents.js";
 import type { ChildNetwork } from "./forks.js";
@@ -144,6 +146,14 @@ export class NewDevice {
     return { share, directory: await this.#open(share.path, flags) };
   }
 
+  /** Adds the files of a vhost-user device. The relay connects to the back end. */
+  vhostUser(given: VhostUserSpec): AddVhostUser {
+    const vhost_user = { ...given, socket: resolve(given.socket) };
+    const fd = descriptorCount(this.files);
+    this.files.push({ vhostUser: vhost_user });
+    return { vhost_user, connection: { fd }, directory: { fd: fd + 1 } };
+  }
+
   /** Opens the image of a pmem device. */
   async pmem(given: PmemSpec): Promise<AddPmem> {
     const pmem = { ...given, path: resolve(given.path) };
@@ -233,10 +243,11 @@ export function hasShare({ spec }: Vm, tag: string): boolean {
   return (spec.shares ?? []).some((share) => share.tag === tag);
 }
 
-/** Returns whether a disk, a network card, a pmem device or a PCI device of the host has this ID. */
+/** Returns whether a device of the VM other than a shared directory has this ID. */
 export function hasDevice({ spec }: Vm, id: string): boolean {
-  const { disks = [], networks = [], pmem = [], host_devices = [] } = spec;
-  return [...disks, ...networks, ...pmem, ...host_devices].some((device) => device.id === id);
+  const { disks = [], networks = [], vhost_user = [], pmem = [], host_devices = [] } = spec;
+  const devices = [...disks, ...networks, ...vhost_user, ...pmem, ...host_devices];
+  return devices.some((device) => device.id === id);
 }
 
 /** Returns the first ID with this prefix that no device of the VM has. */

@@ -54,7 +54,7 @@ All functions are blocking. Programs that use `asyncio` can call them with
 - [`BootSpec`](#BootSpec)
 - [`Child`](#Child)
 - [`ChildNetwork`](#ChildNetwork): [`.close()`](#ChildNetwork.close)
-- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.debugger()`](#Client.debugger), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_pmem()`](#Client.add_pmem), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_pmem()`](#Client.remove_pmem), [`.remove_host_device()`](#Client.remove_host_device)
+- [`Client`](#Client): [`.remote()`](#Client.remote), [`.with_trace_context()`](#Client.with_trace_context), [`.create()`](#Client.create), [`.run()`](#Client.run), [`.restore()`](#Client.restore), [`.vms()`](#Client.vms), [`.vm()`](#Client.vm), [`.start()`](#Client.start), [`.shutdown()`](#Client.shutdown), [`.stop()`](#Client.stop), [`.pause()`](#Client.pause), [`.resume()`](#Client.resume), [`.update()`](#Client.update), [`.balloon()`](#Client.balloon), [`.reclaim_memory()`](#Client.reclaim_memory), [`.delete()`](#Client.delete), [`.version()`](#Client.version), [`.metrics()`](#Client.metrics), [`.events()`](#Client.events), [`.wait()`](#Client.wait), [`.console()`](#Client.console), [`.debugger()`](#Client.debugger), [`.connect_to_guest()`](#Client.connect_to_guest), [`.agent()`](#Client.agent), [`.snapshot()`](#Client.snapshot), [`.stream_snapshot()`](#Client.stream_snapshot), [`.create_dump()`](#Client.create_dump), [`.record_working_set()`](#Client.record_working_set), [`.fork()`](#Client.fork), [`.migrate()`](#Client.migrate), [`.add_disk()`](#Client.add_disk), [`.use_merged_layer()`](#Client.use_merged_layer), [`.merge_unlisted_layers()`](#Client.merge_unlisted_layers), [`.add_network()`](#Client.add_network), [`.add_share()`](#Client.add_share), [`.add_vhost_user()`](#Client.add_vhost_user), [`.add_pmem()`](#Client.add_pmem), [`.add_host_device()`](#Client.add_host_device), [`.remove_disk()`](#Client.remove_disk), [`.remove_network()`](#Client.remove_network), [`.remove_share()`](#Client.remove_share), [`.remove_vhost_user()`](#Client.remove_vhost_user), [`.remove_pmem()`](#Client.remove_pmem), [`.remove_host_device()`](#Client.remove_host_device)
 - [`Command`](#Command): [`.close()`](#Command.close), [`.wait()`](#Command.wait), [`.send_signal()`](#Command.send_signal), [`.resize()`](#Command.resize)
 - [`ConnectionLostError`](#ConnectionLostError)
 - [`CopyTooLargeError`](#CopyTooLargeError)
@@ -1292,6 +1292,19 @@ The guest detects the device without a rescan, and has to mount the directory by
 The spec of the VM requires `lifecycle.hotplug`. A share without a tag gets the first free
 one, such as `share0`.
 
+<a name="Client.add_vhost_user"></a>
+#### Client.add_vhost_user()
+
+```python
+add_vhost_user(name: str, device: VhostUserSpec) -> Vm
+```
+
+Adds a device that another process implements to a running VM, and returns the VM.
+
+The guest detects the device without a rescan. The back end must already listen at the
+socket. The spec of the VM requires `lifecycle.hotplug` and `memory.shared`. A device
+without an ID gets the first free one, such as `vhost0`.
+
 <a name="Client.add_pmem"></a>
 #### Client.add_pmem()
 
@@ -1354,6 +1367,18 @@ Requests the guest to release a shared directory.
 
 This waits like [`Client.remove_disk`](#Client.remove_disk). Unmount the directory in the guest first. The files on
 the host remain.
+
+<a name="Client.remove_vhost_user"></a>
+#### Client.remove_vhost_user()
+
+```python
+remove_vhost_user(name: str, device: str, *, timeout: float | None = 10) -> None
+```
+
+Requests the guest to release a vhost-user device.
+
+This waits like [`Client.remove_disk`](#Client.remove_disk). Kiln closes the connection to the back end after the
+removal.
 
 <a name="Client.remove_pmem"></a>
 #### Client.remove_pmem()
@@ -1934,6 +1959,7 @@ Event(
     disk: str | None = None,
     network: str | None = None,
     share: str | None = None,
+    vhost_user: str | None = None,
     pmem: str | None = None,
     host_device: str | None = None,
     stop: Stop | None = None,
@@ -1954,6 +1980,7 @@ An event in the life of a VM.
 | <a name="Event.disk"></a>`disk` | `str \| None` | The ID of the disk. |
 | <a name="Event.network"></a>`network` | `str \| None` | The ID of the network card. |
 | <a name="Event.share"></a>`share` | `str \| None` | The tag of the share. |
+| <a name="Event.vhost_user"></a>`vhost_user` | `str \| None` | The ID of the vhost-user device. |
 | <a name="Event.pmem"></a>`pmem` | `str \| None` | The ID of the pmem device. |
 | <a name="Event.host_device"></a>`host_device` | `str \| None` | The ID of the device. |
 | <a name="Event.stop"></a>`stop` | `Stop \| None` | How the VM ended, if it has. |
@@ -1983,6 +2010,8 @@ What happened to a VM.
 | <a name="EventType.NETWORK_REMOVED"></a>`NETWORK_REMOVED` | `'network-removed'` | The guest has released a network card, and the VM no longer has it. |
 | <a name="EventType.SHARE_ADDED"></a>`SHARE_ADDED` | `'share-added'` | A shared directory was added to the running VM. |
 | <a name="EventType.SHARE_REMOVED"></a>`SHARE_REMOVED` | `'share-removed'` | The guest has released a shared directory, and the VM no longer has it. |
+| <a name="EventType.VHOST_USER_ADDED"></a>`VHOST_USER_ADDED` | `'vhost-user-added'` | A vhost-user device was added to the running VM. |
+| <a name="EventType.VHOST_USER_REMOVED"></a>`VHOST_USER_REMOVED` | `'vhost-user-removed'` | The guest has released a vhost-user device, and the VM no longer has it. |
 | <a name="EventType.PMEM_ADDED"></a>`PMEM_ADDED` | `'pmem-added'` | A pmem device was added to the running VM. |
 | <a name="EventType.PMEM_REMOVED"></a>`PMEM_REMOVED` | `'pmem-removed'` | The guest has released a pmem device, and the VM no longer has it. |
 | <a name="EventType.HOST_DEVICE_ADDED"></a>`HOST_DEVICE_ADDED` | `'host-device-added'` | A PCI device of the host was added to the running VM. |
@@ -3363,7 +3392,7 @@ the guest.
 | <a name="VhostUserSpec.mac"></a>`mac` | `str \| None` | The MAC address of a device of the type `network`. The default is a generated address. |
 | <a name="VhostUserSpec.queue_size"></a>`queue_size` | `int \| None` | The maximum number of descriptors in each queue: a power of two from 16 to 1024. |
 | <a name="VhostUserSpec.queues"></a>`queues` | `int \| None` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network` device has two queues for each queue pair. Its control queue, which Kiln serves, is not included. |
-| <a name="VhostUserSpec.socket"></a>`socket` | `str` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
+| <a name="VhostUserSpec.socket"></a>`socket` | `str` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created or the device is added, and can be restarted while the VM runs. |
 | <a name="VhostUserSpec.type"></a>`type` | `VhostUserType` | The device type. |
 
 <a name="VhostUserType"></a>

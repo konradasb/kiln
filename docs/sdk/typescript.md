@@ -38,7 +38,8 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
-- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addPmem()`](#addpmem), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`debugger()`](#debugger), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removePmem()`](#removepmem), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
+- [`BackEndError`](#backenderror)
+- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addPmem()`](#addpmem), [`addShare()`](#addshare), [`addVhostUser()`](#addvhostuser), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`debugger()`](#debugger), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removePmem()`](#removepmem), [`removeShare()`](#removeshare), [`removeVhostUser()`](#removevhostuser), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
 - [`Command`](#command): [`[asyncDispose]()`](#asyncdispose), [`close()`](#close), [`kill()`](#kill), [`resize()`](#resize), [`wait()`](#wait-1)
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
@@ -435,6 +436,16 @@ the image of the guest.
 
 ***
 
+### BackEndError
+
+The back end of a new vhost-user device does not accept connections.
+
+#### Extends
+
+- [`KilnError`](#kilnerror)
+
+***
+
 ### Client
 
 A client of a Kiln process on this host or on another one.
@@ -596,6 +607,28 @@ as `share0`.
 | ------ | ------ |
 | `name` | `string` |
 | `share` | [`ShareSpec`](#sharespec) |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<[`Vm`](#vm-1)\>
+
+##### addVhostUser()
+
+> **addVhostUser**(`name`, `given`, `options?`): `Promise`\<[`Vm`](#vm-1)\>
+
+Adds a device that another process implements to a running VM, and returns the VM.
+
+The guest detects the device without a rescan. The back end must already listen at the socket.
+The spec of the VM requires `lifecycle.hotplug` and `memory.shared`. A device without an ID gets
+the first free one, such as `vhost0`.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `given` | [`VhostUserSpec`](#vhostuserspec) |
 | `options?` | [`RequestOptions`](#requestoptions) |
 
 ###### Returns
@@ -1057,6 +1090,25 @@ Requests the guest to release the shared directory with this tag, and waits like
 | ------ | ------ |
 | `name` | `string` |
 | `tag` | `string` |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+##### removeVhostUser()
+
+> **removeVhostUser**(`name`, `id`, `options?`): `Promise`\<`void`\>
+
+Requests the guest to release a vhost-user device, and waits like [removeDisk](#removedisk). Kiln closes
+the connection to the back end after the removal.
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `id` | `string` |
 | `options?` | [`RequestOptions`](#requestoptions) |
 
 ###### Returns
@@ -1651,6 +1703,7 @@ Any error of this package, except for wrong arguments and the reason of an abort
 - [`CommandError`](#commanderror)
 - [`AccessDeniedError`](#accessdeniederror)
 - [`AgentError`](#agenterror)
+- [`BackEndError`](#backenderror)
 - [`ConnectionLostError`](#connectionlosterror)
 - [`DiskServerError`](#diskservererror)
 - [`InvalidResponseError`](#invalidresponseerror)
@@ -3073,7 +3126,7 @@ vhost-user protocol. The back end has access to the whole memory of the guest.
 | <a id="property-mac-1"></a> `mac?` | `string` | The MAC address of a device of the type `network`. The default is a generated address. |
 | <a id="property-queue_size"></a> `queue_size?` | `number` | The maximum number of descriptors in each queue: a power of two from 16 to 1024. |
 | <a id="property-queues-3"></a> `queues?` | `number` \| `null` | The number of queues, including those that are not for requests. The default is the minimum for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network` device has two queues for each queue pair. Its control queue, which Kiln serves, is not included. |
-| <a id="property-socket-6"></a> `socket` | `string` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created, and can be restarted while the VM runs. |
+| <a id="property-socket-6"></a> `socket` | `string` | The path of the Unix socket on which the back end listens. The back end must be running before the VM is created or the device is added, and can be restarted while the VM runs. |
 | <a id="property-type-1"></a> `type` | [`VhostUserType`](#vhostusertype) | The device type. |
 
 ***
@@ -3324,7 +3377,7 @@ One of the error codes.
 
 ### Event
 
-> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `share`: `string`; `type`: `"share-added"`; \} \| \{ `share`: `string`; `type`: `"share-removed"`; \} \| \{ `pmem`: `string`; `type`: `"pmem-added"`; \} \| \{ `pmem`: `string`; `type`: `"pmem-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
+> **Event** = `object` & (\{ `type`: `"created"`; \} \| \{ `type`: `"started"`; \} \| \{ `type`: `"paused"`; \} \| \{ `type`: `"resumed"`; \} \| \{ `type`: `"memory-restored"`; \} \| \{ `size`: `string`; `type`: `"memory-resized"`; \} \| \{ `count`: `number`; `type`: `"vcpus-resized"`; \} \| \{ `size`: `string`; `snapshot`: `string`; `type`: `"snapshot-progress"`; `written`: `string`; \} \| \{ `disk`: `string`; `type`: `"disk-added"`; \} \| \{ `disk`: `string`; `type`: `"disk-removed"`; \} \| \{ `network`: `string`; `type`: `"network-added"`; \} \| \{ `network`: `string`; `type`: `"network-removed"`; \} \| \{ `share`: `string`; `type`: `"share-added"`; \} \| \{ `share`: `string`; `type`: `"share-removed"`; \} \| \{ `type`: `"vhost-user-added"`; `vhost_user`: `string`; \} \| \{ `type`: `"vhost-user-removed"`; `vhost_user`: `string`; \} \| \{ `pmem`: `string`; `type`: `"pmem-added"`; \} \| \{ `pmem`: `string`; `type`: `"pmem-removed"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-added"`; \} \| \{ `host_device`: `string`; `type`: `"host-device-removed"`; \} \| \{ `type`: `"shutdown-requested"`; \} \| \{ `type`: `"panicked"`; \} \| \{ `type`: `"rebooted"`; \} \| \{ `type`: `"deadline-passed"`; \} \| \{ `stop`: [`Stop`](#stop-1); `type`: `"stopped"`; \} \| \{ `type`: `"missed"`; \})
 
 An event in the life of a VM.
 

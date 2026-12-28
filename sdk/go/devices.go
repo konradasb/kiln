@@ -41,6 +41,11 @@ type (
 		Share     Share      `json:"share"`
 		Directory passedFile `json:"directory"`
 	}
+	addVhostUser struct {
+		VhostUser  VhostUser  `json:"vhost_user"`
+		Connection passedFile `json:"connection"`
+		Directory  passedFile `json:"directory"`
+	}
 	addPmem struct {
 		Pmem  Pmem       `json:"pmem"`
 		Image passedFile `json:"image"`
@@ -278,6 +283,43 @@ func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, e
 	})
 }
 
+// AddVhostUser adds a device that another process implements to a running VM, and
+// returns the VM. The guest detects the device without a rescan. The back end
+// must already listen at the socket. The spec of the VM requires
+// [Lifecycle.Hotplug] and [Memory.Shared]. A device without an ID gets the first
+// free one, such as "vhost0".
+func (c *Client) AddVhostUser(ctx context.Context, name string, device VhostUser) (*VM, error) {
+	if c.remote != nil {
+		return nil, errFilesNotSent
+	}
+	if device.ID == "" {
+		id, err := c.freeID(ctx, name, "vhost")
+		if err != nil {
+			return nil, err
+		}
+		device.ID = id
+	}
+	socket, err := filepath.Abs(device.Socket)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: vhost-user device %s: %w", device.ID, err)
+	}
+	device.Socket = socket
+	connection, directory, err := connectToBackEnd(ctx, socket)
+	if err != nil {
+		return nil, fmt.Errorf("kiln: vhost-user device %s: %w", device.ID, err)
+	}
+	defer connection.Close()
+	defer directory.Close()
+	var passed passedFiles
+	body := addVhostUser{VhostUser: device}
+	body.Connection = passed.add(connection)
+	body.Directory = passed.add(directory)
+	return do[VM](ctx, c, request{
+		method: http.MethodPut, path: vmPath(name, "vhost-user", device.ID), body: body,
+		files: passed,
+	})
+}
+
 // AddPmem adds a pmem device to a running VM, and returns the VM. The guest
 // detects the device without a rescan, and has to mount its file system itself.
 // The spec of the VM requires [Lifecycle.Hotplug]. A device without an ID gets
@@ -365,6 +407,13 @@ func (c *Client) RemoveShare(ctx context.Context, name, tag string) error {
 	return c.removeDevice(ctx, name, kindShares, tag)
 }
 
+// RemoveVhostUser requests the guest to release a vhost-user device, and waits
+// like [Client.RemoveDisk]. Kiln closes the connection to the back end after the
+// removal.
+func (c *Client) RemoveVhostUser(ctx context.Context, name, id string) error {
+	return c.removeDevice(ctx, name, "vhost-user", id)
+}
+
 // RemovePmem requests the guest to release a pmem device, and waits like
 // [Client.RemoveDisk]. Unmount its file system in the guest first. The image on
 // the host remains.
@@ -393,8 +442,8 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 			return err
 		}
 		switch event.Type {
-		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventPmemRemoved,
-			EventHostDeviceRemoved, EventStopped:
+		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventVhostUserRemoved,
+			EventPmemRemoved, EventHostDeviceRemoved, EventStopped:
 		default:
 			continue
 		}
@@ -424,8 +473,8 @@ func (v *VM) hasShare(tag string) bool {
 	return slices.ContainsFunc(v.Spec.Shares, func(share Share) bool { return share.Tag == tag })
 }
 
-// hasDevice returns whether a disk, a network card, a pmem device or a PCI device
-// of the host has this ID.
+// hasDevice returns whether a disk, a network card, a vhost-user device, a pmem
+// device or a PCI device of the host has this ID.
 func (v *VM) hasDevice(id string) bool {
 	for _, disk := range v.Spec.Disks {
 		if disk.ID == id {
@@ -434,6 +483,11 @@ func (v *VM) hasDevice(id string) bool {
 	}
 	for _, card := range v.Spec.Networks {
 		if card.ID == id {
+			return true
+		}
+	}
+	for _, device := range v.Spec.VhostUser {
+		if device.ID == id {
 			return true
 		}
 	}

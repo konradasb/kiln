@@ -6,10 +6,10 @@ use super::{Answer, Device, Operation, Route, SchemaOf};
 use crate::snapshots::STREAM_CONTENT_TYPE;
 use crate::upgraded_connection::Protocol;
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, BalloonStatus, CreateDump,
-    CreateForks, CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks, LayerCounts,
-    MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet, Snapshot,
-    UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, BalloonStatus,
+    CreateDump, CreateForks, CreateSnapshot, CreateVm, DUMP_CONTENT_TYPE, Dump, Event, Forks,
+    LayerCounts, MergeUnlistedLayers, MigrateVm, ReceiveVm, ReclaimedMemory, RecordWorkingSet,
+    Snapshot, UpdateVm, UseMergedLayer, Version, Vm, VmList, WorkingSet,
 };
 
 /// All operations of the API.
@@ -230,6 +230,36 @@ pub(crate) const ROUTES: &[Route] = &[
                       guest, which may take its time. The files on the host remain. The guest should \
                       unmount the directory first. The event `share-removed` reports the end, after \
                       which the spec no longer contains the share. A repeated request notifies the \
+                      guest again. A reboot of the guest completes the removal too.",
+        body: None,
+        answers: LEAVING_DEVICE,
+    },
+    Route {
+        method: "PUT",
+        path: "/v1/vms/{vm}/vhost-user/{id}",
+        operation: Operation::Add(Device::VhostUser),
+        id: "addVhostUser",
+        summary: "Add a vhost-user device to a running VM",
+        description: "Another process of the host, the back end, implements the device. The client \
+                      connects to its socket and sends the connection with the request, so this is \
+                      not possible over a network. The VM must be running or paused, and needs \
+                      `lifecycle.hotplug` and `memory.shared` in its spec, which contains the \
+                      device from then on. The response takes up to 5 s, because Kiln waits for \
+                      replies of the back end. The request is idempotent: if the VM already has \
+                      the same device, the response is the VM.",
+        body: Some(schema_of::<AddVhostUser>),
+        answers: NEW_DEVICE,
+    },
+    Route {
+        method: "DELETE",
+        path: "/v1/vms/{vm}/vhost-user/{id}",
+        operation: Operation::Remove(Device::VhostUser),
+        id: "removeVhostUser",
+        summary: "Remove a vhost-user device from a running VM",
+        description: "Requests the guest to release the vhost-user device, and does not wait for \
+                      the guest, which may take its time. The event `vhost-user-removed` reports \
+                      the end, after which the spec no longer contains the device, and Kiln has \
+                      closed the connection to the back end. A repeated request notifies the \
                       guest again. A reboot of the guest completes the removal too.",
         body: None,
         answers: LEAVING_DEVICE,

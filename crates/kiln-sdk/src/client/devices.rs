@@ -8,16 +8,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, LayerCounts, MergeUnlistedLayers,
-    PassedFile, UseMergedLayer, Vm, VmState,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, LayerCounts,
+    MergeUnlistedLayers, PassedFile, UseMergedLayer, Vm, VmState,
 };
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VmSpec};
+use kiln_spec::{
+    DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec, VmSpec,
+};
 use serde::Serialize;
 
 use super::{Client, path_of, path_step, read, to_json};
 use crate::Error;
 use crate::device_files::{
-    OpenDisk, open_disk, open_host_device, open_network, open_pmem, open_share,
+    OpenDisk, open_disk, open_host_device, open_network, open_pmem, open_share, open_vhost_user,
 };
 use crate::disk_file::page_cache_of;
 use crate::fork_files::open_readable;
@@ -280,6 +282,55 @@ impl Client {
         self.add(name, "shares", Some(tag), &request, &files)
     }
 
+    /// Adds a device that another process implements to a running VM, and returns the VM. The guest
+    /// detects the device without a rescan. The back end must already listen at the socket, and the
+    /// VM needs `lifecycle.hotplug` and `memory.shared` in its spec.
+    ///
+    /// Without an ID, the device gets the first free one, such as `vhost0`.
+    ///
+    /// ```no_run
+    /// use kiln_sdk::Client;
+    /// use kiln_sdk::spec::{VhostUserSpec, VhostUserType};
+    ///
+    /// let client = Client::new("/run/web.sock");
+    /// let disk = VhostUserSpec::new(VhostUserType::Block, "/run/spdk/disk.sock");
+    /// client.add_vhost_user("web", disk)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host, does not support hotplug or has private
+    /// memory, or if the back end cannot be used. The VM is unchanged then.
+    pub fn add_vhost_user(&self, name: &str, mut device: VhostUserSpec) -> Result<Vm, Error> {
+        if self.socket().is_none() {
+            return Err(Error::FilesNotSent);
+        }
+        if device.id.is_none() {
+            device.id = Some(free_id(&self.vm(name)?.spec, "vhost"));
+        }
+        self.add_vhost_user_with_files(name, open_vhost_user(device)?)
+    }
+
+    /// Adds a vhost-user device to whose back end the caller has connected, for example with
+    /// [`crate::device_files::open_vhost_user`]. The device must have an ID.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist, is on another host, does not support hotplug or has private
+    /// memory, or if the back end cannot be used. The VM is unchanged then.
+    pub fn add_vhost_user_with_files(
+        &self,
+        name: &str,
+        request: AddVhostUser<OwnedFd>,
+    ) -> Result<Vm, Error> {
+        let id = request.vhost_user.id.clone();
+        let mut files = Vec::new();
+        let request =
+            request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
+        self.add(name, "vhost-user", id, &request, &files)
+    }
+
     /// Adds a pmem device to a running VM, and returns the VM. The guest detects the device without
     /// a rescan, and has to mount its file system itself. The VM needs `lifecycle.hotplug` in its
     /// spec.
@@ -402,6 +453,16 @@ impl Client {
         self.request("DELETE", &device_path(name, "shares", tag), &[])
     }
 
+    /// Requests the guest to release a vhost-user device, like [`remove_disk`](Self::remove_disk).
+    /// Kiln closes the connection to the back end after the removal.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
+    pub fn remove_vhost_user(&self, name: &str, id: &str) -> Result<Vm, Error> {
+        self.request("DELETE", &device_path(name, "vhost-user", id), &[])
+    }
+
     /// Requests the guest to release a pmem device, like [`remove_disk`](Self::remove_disk). The
     /// guest should unmount its file system first. The image on the host remains.
     ///
@@ -422,8 +483,8 @@ impl Client {
         self.request("DELETE", &device_path(name, "host-devices", id), &[])
     }
 
-    /// Waits until a VM has no disk, network card, pmem device or PCI device of the host with this
-    /// ID, at most for `timeout`. A stopped VM releases all devices.
+    /// Waits until a VM has no disk, network card, vhost-user device, pmem device or PCI device of
+    /// the host with this ID, at most for `timeout`. A stopped VM releases all devices.
     ///
     /// # Errors
     ///
@@ -505,12 +566,17 @@ fn device_path(name: &str, kind: &str, id: &str) -> String {
 fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
     let disks = spec.disks.iter().filter_map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().filter_map(|card| card.id.as_deref());
+    let vhost_user = spec
+        .vhost_user
+        .iter()
+        .filter_map(|device| device.id.as_deref());
     let pmem = spec.pmem.iter().filter_map(|device| device.id.as_deref());
     let hosts = spec
         .host_devices
         .iter()
         .filter_map(|device| device.id.as_deref());
-    disks.chain(networks).chain(pmem).chain(hosts)
+    let virtio = disks.chain(networks).chain(vhost_user).chain(pmem);
+    virtio.chain(hosts)
 }
 
 /// Returns the tags of all shared directories.

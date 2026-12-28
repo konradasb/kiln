@@ -75,6 +75,12 @@ fn write_line(output: &mut dyn Write, event: &Event) -> io::Result<()> {
         Change::ShareRemoved { share } => {
             format!("the guest has released the shared directory `{share}`")
         }
+        Change::VhostUserAdded { vhost_user } => {
+            format!("the vhost-user device `{vhost_user}` was added")
+        }
+        Change::VhostUserRemoved { vhost_user } => {
+            format!("the guest has released the vhost-user device `{vhost_user}`")
+        }
         Change::PmemAdded { pmem } => format!("the pmem device `{pmem}` was added"),
         Change::PmemRemoved { pmem } => {
             format!("the guest has released the pmem device `{pmem}`")

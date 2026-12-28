@@ -38,6 +38,9 @@ kiln run -f vm.toml --vhost-user type=file-system,socket=fs.sock
 `virtiofsd` needs the option `--tag`. Without it, the device has no name in the guest, and Kiln
 refuses it.
 
+A VM with `lifecycle.hotplug` and [`memory.shared`](memory.md#shared-memory) can also [receive the
+devices while it runs](hotplug.md#adding-a-vhost-user-device).
+
 ## Configuration
 
 | Field | Content |
@@ -104,7 +107,8 @@ Medians or ranges on a Pentium J5040, with an image in the page cache and `qemu-
 
 - **The spec is refused** if it combines a vhost-user device with `lifecycle.forkable` or
   `memory.track_changes`. `kiln reclaim` is refused too.
-- **The devices cannot be added to a running VM**, or removed from it.
+- **A device can be added to a running VM** only if the VM was created with `lifecycle.hotplug` and
+  [`memory.shared`](memory.md#shared-memory).
 - **The back end can access only some [pmem devices](pmem.md)** of the VM: the writable ones, up to
   a total of 8 regions with the guest memory, of which there are at most 3. A transfer between
   another pmem device and a vhost-user device with direct I/O fails.
@@ -128,6 +132,10 @@ between tenants unless it isolates its clients.
 that the guest writes. Confine it as strictly as a VM, for example with systemd's sandboxing
 options. Give it a user of its own, and access only to its data and its socket.
 
+**Create the socket of each back end in a directory of its own.** The process of a VM to which a
+device was added has access to all sockets in the directory
+([0249](decisions/0249-hotplug-of-vhost-user-devices.md)).
+
 Kiln does not trust the back end with its own process. It validates every reply, limits every wait,
 and does not reveal its address space ([threat model](threat-model.md#vhost-user-devices)).
 
@@ -146,3 +154,4 @@ Decision records:
 - [0139](decisions/0139-vhost-user-devices.md): vhost-user devices
 - [0248](decisions/0248-queue-pairs-of-vhost-user-network-cards.md): queue pairs of vhost-user
   network cards
+- [0249](decisions/0249-hotplug-of-vhost-user-devices.md): hotplug of vhost-user devices

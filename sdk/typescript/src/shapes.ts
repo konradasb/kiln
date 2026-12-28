@@ -330,6 +330,26 @@ export const SHAPES: Record<string, DocumentShape> = {
           "type": "string"
         }
       },
+      "vhost-user-added": {
+        "required": [
+          "type",
+          "vhost_user"
+        ],
+        "fields": {
+          "type": "string",
+          "vhost_user": "string"
+        }
+      },
+      "vhost-user-removed": {
+        "required": [
+          "type",
+          "vhost_user"
+        ],
+        "fields": {
+          "type": "string",
+          "vhost_user": "string"
+        }
+      },
       "pmem-added": {
         "required": [
           "type",

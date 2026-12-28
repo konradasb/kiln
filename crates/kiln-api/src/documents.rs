@@ -222,6 +222,16 @@ pub enum Change {
         /// The tag of the share.
         share: String,
     },
+    /// A vhost-user device was added to the running VM.
+    VhostUserAdded {
+        /// The ID of the vhost-user device.
+        vhost_user: String,
+    },
+    /// The guest has released a vhost-user device, and the VM no longer has it.
+    VhostUserRemoved {
+        /// The ID of the vhost-user device.
+        vhost_user: String,
+    },
     /// A pmem device was added to the running VM.
     PmemAdded {
         /// The ID of the pmem device.

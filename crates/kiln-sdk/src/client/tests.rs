@@ -391,6 +391,38 @@ fn a_shared_directory_can_be_added_and_removed() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn a_vhost_user_device_can_be_added_and_removed() {
+    use kiln_spec::{VhostUserSpec, VhostUserType};
+
+    use crate::device_files::open_vhost_user;
+
+    let served = Served::start();
+    let client = &served.client;
+    client.create(&request("/vmlinux")).unwrap();
+    let socket = std::env::temp_dir().join(format!("kiln-sdk-vhost-{}", std::process::id()));
+    let _ = std::fs::remove_file(&socket);
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let device = || VhostUserSpec::new(VhostUserType::Block, &socket);
+    client.add_vhost_user("web", device()).unwrap();
+    let vm = client.add_vhost_user("web", device()).unwrap();
+    let ids = vm.spec.vhost_user.iter().map(|device| device.id.as_deref());
+    assert!(ids.eq([Some("vhost0"), Some("vhost1")]));
+    client.remove_vhost_user("web", "vhost0").unwrap();
+    client.wait_for_removal("web", "vhost0", LONG).unwrap();
+    let remaining = client.wait_for_removal("web", "vhost1", Duration::ZERO);
+    assert!(matches!(remaining, Err(Error::TimedOut)));
+
+    let opened = open_vhost_user(device()).unwrap();
+    let flags = |file| fcntl_getfl(file).unwrap();
+    assert!(flags(&opened.connection).contains(OFlags::NONBLOCK));
+    assert!(flags(&opened.directory).contains(OFlags::PATH));
+    std::fs::remove_file(&socket).unwrap();
+    let error = client.add_vhost_user("web", device()).unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::BackEndNotUsable), "{error}");
+}
+
+#[test]
 fn a_pmem_device_can_be_added_and_removed() {
     let served = Served::start();
     let client = &served.client;

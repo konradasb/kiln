@@ -75,6 +75,8 @@ features! {
     ShareHotplug = "share.hotplug",
     /// Virtio devices that other processes implement (vhost-user).
     VhostUser = "vhost-user",
+    /// Addition and removal of vhost-user devices of a running VM.
+    VhostUserHotplug = "vhost-user.hotplug",
     /// Images that the guest accesses as persistent memory (virtio-pmem).
     Pmem = "pmem",
     /// Addition and removal of pmem devices of a running VM.

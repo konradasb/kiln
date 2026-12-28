@@ -129,7 +129,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=file:///spans.jsonl kiln jail --root /srv/web --user
 | `snapshot.write`, `dump.write`, `migration.send` | The transfer of the state and the remaining memory |
 | `snapshot.write_memory`, `snapshot.write_disks`, `snapshot.sync` | The parts of a snapshot in files |
 | `disk.merge_layers` | The merge of disk layers without a path. The guest runs during the merge |
-| `device.create` | The creation of an added [device](hotplug.md#devices) on the host. A running guest continues in the meantime. The span includes the start of the file server for a shared directory, the mapping of the image of a pmem device, and the allocation of all guest memory for the first PCI device of the host |
+| `device.create` | The creation of an added [device](hotplug.md#devices) on the host. A running guest continues in the meantime. The span includes the start of the file server for a shared directory, the handshake with the back end of a vhost-user device, the mapping of the image of a pmem device, and the allocation of all guest memory for the first PCI device of the host |
 | `device.plug` | The connection of an added device to the guest. A running guest is paused for it, so the span includes the pause and the resumption of the vCPUs |
 | `device.connect` | The part of `device.plug` in which the device is connected to the PCI bus and the guest is notified |
 | `device.request_removal` | The notification of the guest that it is to release a device |

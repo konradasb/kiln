@@ -14,6 +14,7 @@ use serde_json::Value;
 
 mod added_pmem;
 mod added_shares;
+mod added_vhost_user;
 mod agent;
 mod attached_programs;
 mod balloon;

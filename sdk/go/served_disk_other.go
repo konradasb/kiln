@@ -14,3 +14,8 @@ func connectToDiskServer(
 ) (connection, directory *os.File, err error) {
 	return nil, nil, errors.ErrUnsupported
 }
+
+// connectToBackEnd fails, because VMs only run on Linux.
+func connectToBackEnd(context.Context, string) (connection, directory *os.File, err error) {
+	return nil, nil, errors.ErrUnsupported
+}

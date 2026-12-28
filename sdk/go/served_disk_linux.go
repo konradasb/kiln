@@ -52,6 +52,28 @@ func connectToDiskServer(
 	if err := greetDiskServer(ctx, socket, server.Image); err != nil {
 		return nil, nil, err
 	}
+	return filesOfSocket(socket, path)
+}
+
+// connectToBackEnd connects to the back end of a vhost-user device. It returns
+// the connection and the directory of the socket.
+func connectToBackEnd(
+	ctx context.Context, path string,
+) (connection, directory *os.File, err error) {
+	var dialer net.Dialer
+	dialed, err := dialer.DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer dialed.Close()
+	return filesOfSocket(dialed.(*net.UnixConn), path)
+}
+
+// filesOfSocket returns a second descriptor of a connection, and the directory
+// of the socket at this path.
+func filesOfSocket(
+	socket *net.UnixConn, path string,
+) (connection, directory *os.File, err error) {
 	// The access to the socket does not require the permission to list its
 	// directory.
 	directory, err = os.OpenFile(filepath.Dir(path), openPath|syscall.O_DIRECTORY, 0)

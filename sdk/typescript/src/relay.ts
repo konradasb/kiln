@@ -11,8 +11,14 @@ import type { Socket } from "node:net";
 import { Duplex, type Readable, Writable } from "node:stream";
 
 import { onAbort } from "./connection.js";
-import { type DiskSpec, ErrorCode, type NetworkSpec, type NewNetwork } from "./documents.js";
-import { DiskServerError, KilnError, NotConnectedError } from "./errors.js";
+import {
+  type DiskSpec,
+  ErrorCode,
+  type NetworkSpec,
+  type NewNetwork,
+  type VhostUserSpec,
+} from "./documents.js";
+import { BackEndError, DiskServerError, KilnError, NotConnectedError } from "./errors.js";
 
 /** The number of files that fit into one request. */
 const MAX_PASSED_FILES = 253;
@@ -41,7 +47,12 @@ export type PassedFile =
    * A disk with a disk server, to which the relay connects. It has two descriptors: the connection
    * and the directory of the socket.
    */
-  | { served: DiskSpec };
+  | { served: DiskSpec }
+  /**
+   * A vhost-user device, to whose back end the relay connects. It has two descriptors: the
+   * connection and the directory of the socket.
+   */
+  | { vhostUser: VhostUserSpec };
 
 /** Returns the number of descriptors that these files have in a request. */
 export function descriptorCount(files: readonly PassedFile[]): number {
@@ -49,7 +60,7 @@ export function descriptorCount(files: readonly PassedFile[]): number {
     if ("network" in file) {
       return count + (file.network.backend === "user" ? 1 : (file.network.queues ?? 1) + 1);
     }
-    if ("served" in file) {
+    if ("served" in file || "vhostUser" in file) {
       return count + 2;
     }
     return count + ("tap" in file ? file.queues : 1);
@@ -89,6 +100,9 @@ export async function openRelay(
     }
     if ("served" in file) {
       return ["--pass", `served=${JSON.stringify(file.served)}`];
+    }
+    if ("vhostUser" in file) {
+      return ["--pass", `vhost-user=${JSON.stringify(file.vhostUser)}`];
     }
     const queues = file.queues > 1 ? `,queues=${file.queues}` : "";
     return ["--pass", `tap=${file.tap}${queues}`];
@@ -194,6 +208,9 @@ function relayError(message: string): KilnError {
   }
   if (message.includes(ErrorCode.DiskNotServed)) {
     return new DiskServerError(detail);
+  }
+  if (message.includes(ErrorCode.BackEndNotUsable)) {
+    return new BackEndError(detail);
   }
   return new KilnError(detail);
 }

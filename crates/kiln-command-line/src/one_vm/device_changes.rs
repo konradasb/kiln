@@ -5,11 +5,13 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, Change, Creation, NewNetwork,
-    OverlayFiles, Problem, UseMergedLayer,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, Change, Creation,
+    NewNetwork, OverlayFiles, Problem, UseMergedLayer,
 };
 use kiln_vfio_files::HostDeviceFiles;
-use kiln_vmm::{DeviceChange, DeviceKind, DiskFiles, HotplugError, MergedLayer, PlugChange, Vm};
+use kiln_vmm::{
+    BackEndFiles, DeviceChange, DeviceKind, DiskFiles, HotplugError, MergedLayer, PlugChange, Vm,
+};
 
 use super::OneVm;
 use super::documents::document;
@@ -138,6 +140,35 @@ impl OneVm {
         self.named(name).map(document).map(Creation::New)
     }
 
+    /// Adds a vhost-user device to the VM, which must exist.
+    pub(super) fn add_new_vhost_user(
+        &mut self,
+        name: &str,
+        new: AddVhostUser<OwnedFd>,
+    ) -> Result<Creation, Box<Problem>> {
+        let AddVhostUser {
+            vhost_user,
+            connection,
+            directory,
+        } = new;
+        let mut existing = self.named(name)?.spec().vhost_user.iter();
+        let is_same = existing.any(|other| {
+            // The VM has generated the MAC address if the client did not choose one.
+            let mut wanted = vhost_user.clone();
+            wanted.mac = wanted.mac.or(other.mac);
+            *other == wanted
+        });
+        if is_same {
+            return Ok(Creation::Existing(self.named(name).map(document)?));
+        }
+        let files = BackEndFiles {
+            connection,
+            directory,
+        };
+        self.change_devices(|vm| vm.add_vhost_user(vhost_user, files))?;
+        self.named(name).map(document).map(Creation::New)
+    }
+
     /// Adds a pmem device to the VM, which must exist.
     pub(super) fn add_new_pmem(
         &mut self,
@@ -202,6 +233,8 @@ pub(super) fn event_of(change: DeviceChange) -> Change {
         (DeviceKind::Network, PlugChange::Removed) => Change::NetworkRemoved { network: id },
         (DeviceKind::Share, PlugChange::Added) => Change::ShareAdded { share: id },
         (DeviceKind::Share, PlugChange::Removed) => Change::ShareRemoved { share: id },
+        (DeviceKind::VhostUser, PlugChange::Added) => Change::VhostUserAdded { vhost_user: id },
+        (DeviceKind::VhostUser, PlugChange::Removed) => Change::VhostUserRemoved { vhost_user: id },
         (DeviceKind::Pmem, PlugChange::Added) => Change::PmemAdded { pmem: id },
         (DeviceKind::Pmem, PlugChange::Removed) => Change::PmemRemoved { pmem: id },
         (DeviceKind::Host, PlugChange::Added) => Change::HostDeviceAdded { host_device: id },

@@ -93,7 +93,7 @@ A request ends with its context, and then returns the cause. A cancelled snapsho
 - [`CPUVendor`](#kiln.CPUVendor)
 - [`Child`](#kiln.Child)
 - [`ChildNetwork`](#kiln.ChildNetwork): [`CreateNetworks`](#kiln.CreateNetworks), [`.Close`](#kiln.ChildNetwork.Close)
-- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`NewRemoteClientWithToken`](#kiln.NewRemoteClientWithToken), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.AddPmem`](#kiln.Client.AddPmem), [`.AddShare`](#kiln.Client.AddShare), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Debugger`](#kiln.Client.Debugger), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.MergeUnlistedLayers`](#kiln.Client.MergeUnlistedLayers), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.RemovePmem`](#kiln.Client.RemovePmem), [`.RemoveShare`](#kiln.Client.RemoveShare), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
+- [`Client`](#kiln.Client): [`NewClient`](#kiln.NewClient), [`NewRemoteClient`](#kiln.NewRemoteClient), [`NewRemoteClientWithToken`](#kiln.NewRemoteClientWithToken), [`.AddDisk`](#kiln.Client.AddDisk), [`.AddHostDevice`](#kiln.Client.AddHostDevice), [`.AddNetwork`](#kiln.Client.AddNetwork), [`.AddPmem`](#kiln.Client.AddPmem), [`.AddShare`](#kiln.Client.AddShare), [`.AddVhostUser`](#kiln.Client.AddVhostUser), [`.Agent`](#kiln.Client.Agent), [`.AllowOnly`](#kiln.Client.AllowOnly), [`.Balloon`](#kiln.Client.Balloon), [`.Console`](#kiln.Client.Console), [`.Create`](#kiln.Client.Create), [`.CreateDump`](#kiln.Client.CreateDump), [`.Debugger`](#kiln.Client.Debugger), [`.Delete`](#kiln.Client.Delete), [`.DialGuest`](#kiln.Client.DialGuest), [`.Events`](#kiln.Client.Events), [`.Fork`](#kiln.Client.Fork), [`.MergeUnlistedLayers`](#kiln.Client.MergeUnlistedLayers), [`.Metrics`](#kiln.Client.Metrics), [`.Migrate`](#kiln.Client.Migrate), [`.Pause`](#kiln.Client.Pause), [`.ReclaimMemory`](#kiln.Client.ReclaimMemory), [`.RecordWorkingSet`](#kiln.Client.RecordWorkingSet), [`.RemoveDisk`](#kiln.Client.RemoveDisk), [`.RemoveHostDevice`](#kiln.Client.RemoveHostDevice), [`.RemoveNetwork`](#kiln.Client.RemoveNetwork), [`.RemovePmem`](#kiln.Client.RemovePmem), [`.RemoveShare`](#kiln.Client.RemoveShare), [`.RemoveVhostUser`](#kiln.Client.RemoveVhostUser), [`.ResizeDisk`](#kiln.Client.ResizeDisk), [`.ResizeMemory`](#kiln.Client.ResizeMemory), [`.ResizeVCPUs`](#kiln.Client.ResizeVCPUs), [`.Restore`](#kiln.Client.Restore), [`.Resume`](#kiln.Client.Resume), [`.Run`](#kiln.Client.Run), [`.Shutdown`](#kiln.Client.Shutdown), [`.Snapshot`](#kiln.Client.Snapshot), [`.Socket`](#kiln.Client.Socket), [`.Start`](#kiln.Client.Start), [`.Stop`](#kiln.Client.Stop), [`.StreamSnapshot`](#kiln.Client.StreamSnapshot), [`.Update`](#kiln.Client.Update), [`.UseMergedLayer`](#kiln.Client.UseMergedLayer), [`.VM`](#kiln.Client.VM), [`.VMs`](#kiln.Client.VMs), [`.Version`](#kiln.Client.Version), [`.Wait`](#kiln.Client.Wait), [`.WithTraceContext`](#kiln.Client.WithTraceContext)
 - [`Cmd`](#kiln.Cmd): [`.CombinedOutput`](#kiln.Cmd.CombinedOutput), [`.Output`](#kiln.Cmd.Output), [`.Resize`](#kiln.Cmd.Resize), [`.Run`](#kiln.Cmd.Run), [`.Signal`](#kiln.Cmd.Signal), [`.Start`](#kiln.Cmd.Start), [`.Wait`](#kiln.Cmd.Wait)
 - [`CreateOption`](#kiln.CreateOption)
 - [`Credentials`](#kiln.Credentials)
@@ -949,6 +949,15 @@ func (c *Client) AddShare(ctx context.Context, name string, share Share) (*VM, e
 
 AddShare adds a shared directory to a running VM, and returns the VM. The guest detects the device without a rescan, and has to mount the directory by its tag. The spec of the VM requires [Lifecycle.Hotplug](#kiln.Lifecycle). A share without a tag gets the first free one, such as "share0".
 
+<a name="kiln.Client.AddVhostUser"></a>
+#### func (\*Client) AddVhostUser
+
+```go
+func (c *Client) AddVhostUser(ctx context.Context, name string, device VhostUser) (*VM, error)
+```
+
+AddVhostUser adds a device that another process implements to a running VM, and returns the VM. The guest detects the device without a rescan. The back end must already listen at the socket. The spec of the VM requires [Lifecycle.Hotplug](#kiln.Lifecycle) and [Memory.Shared](#kiln.Memory). A device without an ID gets the first free one, such as "vhost0".
+
 <a name="kiln.Client.Agent"></a>
 #### func (\*Client) Agent
 
@@ -1198,6 +1207,15 @@ func (c *Client) RemoveShare(ctx context.Context, name, tag string) error
 ```
 
 RemoveShare requests the guest to release the shared directory with this tag, and waits like [Client.RemoveDisk](#kiln.Client.RemoveDisk). Unmount the directory in the guest first. The files on the host remain.
+
+<a name="kiln.Client.RemoveVhostUser"></a>
+#### func (\*Client) RemoveVhostUser
+
+```go
+func (c *Client) RemoveVhostUser(ctx context.Context, name, id string) error
+```
+
+RemoveVhostUser requests the guest to release a vhost-user device, and waits like [Client.RemoveDisk](#kiln.Client.RemoveDisk). Kiln closes the connection to the back end after the removal.
 
 <a name="kiln.Client.ResizeDisk"></a>
 #### func (\*Client) ResizeDisk
@@ -2301,6 +2319,10 @@ type Event struct {
     // EventShareRemoved.
     Share string `json:"share,omitempty"`
 
+    // VhostUser is the ID of the vhost-user device, for EventVhostUserAdded and
+    // EventVhostUserRemoved.
+    VhostUser string `json:"vhost_user,omitempty"`
+
     // Pmem is the ID of the pmem device, for EventPmemAdded and EventPmemRemoved.
     Pmem string `json:"pmem,omitempty"`
 
@@ -2319,7 +2341,7 @@ EventType is the type of an event of a VM.
 type EventType string
 ```
 
-<a name="kiln.EventCreated"></a><a name="kiln.EventStarted"></a><a name="kiln.EventPaused"></a><a name="kiln.EventResumed"></a><a name="kiln.EventMemoryRestored"></a><a name="kiln.EventMemoryResized"></a><a name="kiln.EventVCPUsResized"></a><a name="kiln.EventDiskAdded"></a><a name="kiln.EventDiskRemoved"></a><a name="kiln.EventNetworkAdded"></a><a name="kiln.EventNetworkRemoved"></a><a name="kiln.EventShareAdded"></a><a name="kiln.EventShareRemoved"></a><a name="kiln.EventPmemAdded"></a><a name="kiln.EventPmemRemoved"></a><a name="kiln.EventHostDeviceAdded"></a><a name="kiln.EventHostDeviceRemoved"></a><a name="kiln.EventSnapshotProgress"></a><a name="kiln.EventShutdownRequested"></a><a name="kiln.EventPanicked"></a><a name="kiln.EventRebooted"></a><a name="kiln.EventDeadlinePassed"></a><a name="kiln.EventStopped"></a><a name="kiln.EventMissed"></a>
+<a name="kiln.EventCreated"></a><a name="kiln.EventStarted"></a><a name="kiln.EventPaused"></a><a name="kiln.EventResumed"></a><a name="kiln.EventMemoryRestored"></a><a name="kiln.EventMemoryResized"></a><a name="kiln.EventVCPUsResized"></a><a name="kiln.EventDiskAdded"></a><a name="kiln.EventDiskRemoved"></a><a name="kiln.EventNetworkAdded"></a><a name="kiln.EventNetworkRemoved"></a><a name="kiln.EventShareAdded"></a><a name="kiln.EventShareRemoved"></a><a name="kiln.EventVhostUserAdded"></a><a name="kiln.EventVhostUserRemoved"></a><a name="kiln.EventPmemAdded"></a><a name="kiln.EventPmemRemoved"></a><a name="kiln.EventHostDeviceAdded"></a><a name="kiln.EventHostDeviceRemoved"></a><a name="kiln.EventSnapshotProgress"></a><a name="kiln.EventShutdownRequested"></a><a name="kiln.EventPanicked"></a><a name="kiln.EventRebooted"></a><a name="kiln.EventDeadlinePassed"></a><a name="kiln.EventStopped"></a><a name="kiln.EventMissed"></a>
 
 The types of events. Newer versions of Kiln may have others.
 
@@ -2372,6 +2394,15 @@ const (
     // EventShareRemoved: the guest has released a shared directory. [Event.Share]
     // contains its tag.
     EventShareRemoved EventType = "share-removed"
+
+    // EventVhostUserAdded: a vhost-user device was added. [Event.VhostUser] contains
+    // its ID.
+    EventVhostUserAdded EventType = "vhost-user-added"
+
+    // EventVhostUserRemoved: the guest has released a vhost-user device, and Kiln has
+    // closed the connection to its back end. [Event.VhostUser] contains the ID of the
+    // device.
+    EventVhostUserRemoved EventType = "vhost-user-removed"
 
     // EventPmemAdded: a pmem device was added. [Event.Pmem] contains its ID.
     EventPmemAdded EventType = "pmem-added"
@@ -2463,7 +2494,7 @@ Feature is the name of a feature that depends on the version of Kiln or on the h
 type Feature string
 ```
 
-<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskDirectIO"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureShareHotplug"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeaturePmemHotplug"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureDeadline"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotDiskServer"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeaturePanicSnapshot"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
+<a name="kiln.FeatureDisk"></a><a name="kiln.FeatureDiskOverlay"></a><a name="kiln.FeatureTemporaryDiskOverlay"></a><a name="kiln.FeatureDiskSize"></a><a name="kiln.FeatureDiskResize"></a><a name="kiln.FeatureDiskDiscard"></a><a name="kiln.FeatureDiskQueues"></a><a name="kiln.FeatureDiskDirectIO"></a><a name="kiln.FeatureDiskServer"></a><a name="kiln.FeatureTapNetwork"></a><a name="kiln.FeatureAutomaticNetwork"></a><a name="kiln.FeaturePassedNetwork"></a><a name="kiln.FeatureUserNetwork"></a><a name="kiln.FeatureNetworkQueues"></a><a name="kiln.FeatureNetworkVhost"></a><a name="kiln.FeatureNetworkReach"></a><a name="kiln.FeatureNetworkReachNames"></a><a name="kiln.FeatureSharedDirectory"></a><a name="kiln.FeatureShareExtendedAttributes"></a><a name="kiln.FeatureShareHotplug"></a><a name="kiln.FeatureVhostUser"></a><a name="kiln.FeatureVhostUserHotplug"></a><a name="kiln.FeatureHostDevice"></a><a name="kiln.FeaturePmem"></a><a name="kiln.FeaturePmemHotplug"></a><a name="kiln.FeatureMetadata"></a><a name="kiln.FeatureVsock"></a><a name="kiln.FeatureVsockAPI"></a><a name="kiln.FeaturePause"></a><a name="kiln.FeatureShutdown"></a><a name="kiln.FeatureConsole"></a><a name="kiln.FeatureEvents"></a><a name="kiln.FeatureMetrics"></a><a name="kiln.FeatureSerialFIFO"></a><a name="kiln.FeatureSerialKeep"></a><a name="kiln.FeatureCPUProfile"></a><a name="kiln.FeatureNestedVirtualization"></a><a name="kiln.FeatureHyperV"></a><a name="kiln.FeatureCPUHotplug"></a><a name="kiln.FeatureBalloon"></a><a name="kiln.FeatureBalloonReclaim"></a><a name="kiln.FeatureMemoryGrowth"></a><a name="kiln.FeatureHugePages"></a><a name="kiln.FeatureRateLimits"></a><a name="kiln.FeatureRateLimitChanges"></a><a name="kiln.FeatureHotplug"></a><a name="kiln.FeatureOnStop"></a><a name="kiln.FeatureDeadline"></a><a name="kiln.FeatureRestart"></a><a name="kiln.FeatureSnapshot"></a><a name="kiln.FeatureIncrementalSnapshot"></a><a name="kiln.FeatureSnapshotDisks"></a><a name="kiln.FeatureSnapshotDiskServer"></a><a name="kiln.FeatureSnapshotStream"></a><a name="kiln.FeaturePanicSnapshot"></a><a name="kiln.FeatureDump"></a><a name="kiln.FeatureDebugger"></a><a name="kiln.FeatureWorkingSet"></a><a name="kiln.FeatureMemoryServer"></a><a name="kiln.FeatureFork"></a><a name="kiln.FeaturePathConfinement"></a><a name="kiln.FeatureJail"></a>
 
 The features that this version of the package knows. docs/INTERFACE.md in the repository of Kiln describes their requirements.
 
@@ -2490,6 +2521,7 @@ const (
     FeatureShareExtendedAttributes Feature = "share.extended-attributes"
     FeatureShareHotplug            Feature = "share.hotplug"
     FeatureVhostUser               Feature = "vhost-user"
+    FeatureVhostUserHotplug        Feature = "vhost-user.hotplug"
     FeatureHostDevice              Feature = "host-device"
     FeaturePmem                    Feature = "pmem"
     FeaturePmemHotplug             Feature = "pmem.hotplug"
@@ -4334,8 +4366,8 @@ type VhostUser struct {
     Type VhostUserType `json:"type"`
 
     // Socket is the path of the Unix socket on which the back end listens. The back
-    // end must be running before the VM is created, and can be restarted while the
-    // VM runs.
+    // end must be running before the VM is created or the device is added, and can be
+    // restarted while the VM runs.
     Socket string `json:"socket"`
 
     // Queues is the number of queues, including those that are not for requests. The

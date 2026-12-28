@@ -101,6 +101,12 @@ back end is lost, the worker stores the selection for the next one, so the drive
 | Both back ends support the record of requests in flight | the record. The new back end repeats the requests in it |
 | None of these | nowhere: the device sets `DEVICE_NEEDS_RESET`, because a request could be lost or executed twice |
 
+**Added devices.** The process of a running VM may not connect to a socket. For a device that a
+client adds, `VhostUser::connect` receives the open connection of the client, and the whole
+handshake has a time limit of 5 s. For a later connection, the process that also creates the
+[`io_uring` instances of disks](../kiln-block/README.md) connects by the name of the socket in its
+open directory.
+
 **Each device has a thread of its own.** An exchange of messages can take until the back end has
 completed all requests, and must not delay other devices.
 
@@ -128,7 +134,7 @@ completed all requests, and must not delay other devices.
 | Snapshots | disks, network cards, entropy | no | yes; the back end saves its state itself |
 | Back end learns addresses of the VMM | no | yes | yes |
 | Queue pairs of a network card | up to 32 | — | yes |
-| Hotplug | no | yes | yes |
+| Hotplug | yes, with `memory.shared` | yes | yes |
 | Live migration with a dirty log | no | no | yes |
 
 ## Code map
@@ -155,6 +161,8 @@ completed all requests, and must not delay other devices.
   requests, exits, changes its registers, and violates the protocol.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user_memory.rs` adds memory and pmem devices to a guest
   with a back end.
+- `crates/kiln-vmm/tests/linux_guests/vhost_user_hotplug.rs` adds devices to a guest, restarts their
+  back ends, and removes the devices.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
   passt.
 - The fuzz target `vhost_user` connects the device to a back end with arbitrary replies.
@@ -169,5 +177,7 @@ cargo xtask fuzz vhost_user
 - [0139](../../docs/decisions/0139-vhost-user-devices.md): vhost-user devices
 - [0248](../../docs/decisions/0248-queue-pairs-of-vhost-user-network-cards.md): queue pairs of
   network cards
+- [0249](../../docs/decisions/0249-hotplug-of-vhost-user-devices.md): hotplug, and changes of the
+  guest memory
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net, the same division of work
   with the host kernel

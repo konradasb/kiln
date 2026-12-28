@@ -56,6 +56,8 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
 | `DELETE /v1/vms/{vm}/networks/{id}` | Requests the guest to release a network card | `Vm` |
 | `PUT /v1/vms/{vm}/shares/{id}` | [Adds a shared directory](hotplug.md#api) to a running VM | `Vm` |
 | `DELETE /v1/vms/{vm}/shares/{id}` | Requests the guest to release a shared directory | `Vm` |
+| `PUT /v1/vms/{vm}/vhost-user/{id}` | [Adds a vhost-user device](hotplug.md#api) to a running VM | `Vm` |
+| `DELETE /v1/vms/{vm}/vhost-user/{id}` | Requests the guest to release a vhost-user device | `Vm` |
 | `PUT /v1/vms/{vm}/pmem/{id}` | [Adds a pmem device](hotplug.md#api) to a running VM | `Vm` |
 | `DELETE /v1/vms/{vm}/pmem/{id}` | Requests the guest to release a pmem device | `Vm` |
 | `PUT /v1/vms/{vm}/host-devices/{id}` | [Adds a PCI device of the host](hotplug.md#api) to a running VM | `Vm` |
@@ -148,6 +150,7 @@ receives only the events after that one.
 | `disk-added`, `disk-removed` | A disk was added, or the guest has released it | `disk`, the ID |
 | `network-added`, `network-removed` | The same for a network card | `network`, the ID |
 | `share-added`, `share-removed` | The same for a shared directory | `share`, the tag |
+| `vhost-user-added`, `vhost-user-removed` | The same for a vhost-user device | `vhost_user`, the ID |
 | `pmem-added`, `pmem-removed` | The same for a pmem device | `pmem`, the ID |
 | `host-device-added`, `host-device-removed` | The same for a PCI device of the host | `host_device`, the ID |
 | `snapshot-progress` | A part of a snapshot was written | `snapshot`, `written`, `size` |

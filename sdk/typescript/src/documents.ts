@@ -358,6 +358,22 @@ export interface AddShare {
   share: ShareSpec;
 }
 
+/** A request to add a vhost-user device to a running VM. */
+export interface AddVhostUser {
+  /** A non-blocking connection to the `socket`, over which the client has sent nothing. */
+  connection: PassedFile;
+  /**
+   * The directory of the `socket`, open with `O_PATH`. Kiln uses it to connect again after a
+   * restart of the back end.
+   */
+  directory: PassedFile;
+  /**
+   * The vhost-user device. The `socket` must be absolute, and the `id` is the one in the path of
+   * the request.
+   */
+  vhost_user: VhostUserSpec;
+}
+
 /** Changed settings of the balloon. */
 export interface BalloonOverrides {
   /** The new target size of the balloon. */
@@ -908,6 +924,18 @@ export type Event = {
       type: "share-removed";
       /** The tag of the share. */
       share: string;
+    }
+  | {
+      /** A vhost-user device was added to the running VM. */
+      type: "vhost-user-added";
+      /** The ID of the vhost-user device. */
+      vhost_user: string;
+    }
+  | {
+      /** The guest has released a vhost-user device, and the VM no longer has it. */
+      type: "vhost-user-removed";
+      /** The ID of the vhost-user device. */
+      vhost_user: string;
     }
   | {
       /** A pmem device was added to the running VM. */
@@ -2060,7 +2088,7 @@ export interface VhostUserSpec {
   queues?: number | null;
   /**
    * The path of the Unix socket on which the back end listens. The back end must be running before
-   * the VM is created, and can be restarted while the VM runs.
+   * the VM is created or the device is added, and can be restarted while the VM runs.
    */
   socket: string;
   /** The device type. */

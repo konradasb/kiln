@@ -159,6 +159,19 @@ fn devices_can_be_added_and_removed() {
     assert_eq!(send(service, "DELETE", target, "").0, 202);
     assert_eq!(send(service, "DELETE", target, "").0, 404);
 
+    let back_end = r#"{ "vhost_user": { "type": "block", "socket": "/disk.sock" },
+                       "connection": { "fd": 0 }, "directory": { "fd": 1 } }"#;
+    let target = "/v1/vms/web/vhost-user/fast";
+    for status in [201, 200] {
+        let (answer, _, vm) = send_with(service, "PUT", target, back_end, files(2));
+        assert_eq!(
+            (answer, &vm["spec"]["vhost_user"][0]["id"]),
+            (status, &json!("fast"))
+        );
+    }
+    assert_eq!(send(service, "DELETE", target, "").0, 202);
+    assert_eq!(send(service, "DELETE", target, "").0, 404);
+
     let pmem = r#"{ "pmem": { "path": "/tools.ext4" }, "image": { "fd": 0 } }"#;
     let target = "/v1/vms/web/pmem/tools";
     for status in [201, 200] {
@@ -251,6 +264,19 @@ fn an_invalid_device_has_a_pointer() {
     ] {
         let body = format!(r#"{{ "share": {share}, "directory": {{ "fd": 0 }} }}"#);
         let target = "/v1/vms/web/shares/a";
+        let (_, _, problem) = send_with(service, "PUT", target, &body, files(count));
+        assert_eq!(problem["pointer"], pointer);
+    }
+    for (socket, count, pointer) in [
+        ("disk.sock", 2, "/vhost_user/socket"),
+        ("/disk.sock", 0, "/connection/fd"),
+        ("/disk.sock", 1, "/directory/fd"),
+    ] {
+        let body = format!(
+            r#"{{ "vhost_user": {{ "type": "block", "socket": "{socket}" }},
+                  "connection": {{ "fd": 0 }}, "directory": {{ "fd": 1 }} }}"#
+        );
+        let target = "/v1/vms/web/vhost-user/a";
         let (_, _, problem) = send_with(service, "PUT", target, &body, files(count));
         assert_eq!(problem["pointer"], pointer);
     }

@@ -434,14 +434,15 @@ kiln device [OPTIONS] <COMMAND>
 
 | Command | Description |
 |---|---|
-| [`kiln device add`](#kiln-device-add) | Add disks, network cards, shared directories, pmem devices and PCI devices of the host to a running VM. |
-| [`kiln device rm`](#kiln-device-rm) | Remove disks, network cards, shared directories, pmem devices and PCI devices of the host from a running VM. |
+| [`kiln device add`](#kiln-device-add) | Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host to a running VM. |
+| [`kiln device rm`](#kiln-device-rm) | Remove disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host from a running VM. |
 
 ```sh
 kiln run --detach --name web --set lifecycle.hotplug=true -f vm.toml
 kiln device add web --disk data.img                       # disk1
 kiln device add web --net tap1                            # net1
 kiln device add web --share /src                          # share0
+kiln device add web --vhost-user type=block,socket=/s     # vhost0
 kiln device add web --pmem tools.ext4                     # pmem0
 kiln device add web --host-device 0000:01:00.0            # host0
 kiln device rm web disk1 net1 share0 pmem0 host0
@@ -451,7 +452,7 @@ The spec of the VM must have `lifecycle.hotplug = true`.
 
 ### kiln device add
 
-Add disks, network cards, shared directories, pmem devices and PCI devices of the host to a running VM.
+Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host to a running VM.
 
 ```text
 kiln device add [OPTIONS] <VM>
@@ -466,6 +467,7 @@ kiln device add [OPTIONS] <VM>
 | `--disk <PATH\|FIELDS>` | Add a disk: a path, or fields as in `kiln run --disk`. Can be repeated. |
 | `--net [<TAP\|FIELDS>]` | Add a network card: a tap device, or fields as in `kiln run --net`. Without a value, Kiln creates a network, which requires root. Can be repeated. |
 | `--share <PATH\|FIELDS>` | Add a shared directory: a path, or fields as in `kiln run --share`. The guest mounts the directory with `mount -t virtiofs TAG /mnt`. Can be repeated. |
+| `--vhost-user <FIELDS>` | Add a device that another process implements: fields as in `kiln run --vhost-user`, such as `type=block,socket=disk.sock`. The spec of the VM must also have `memory.shared = true`. Can be repeated. |
 | `--pmem <PATH\|FIELDS>` | Add an image that the guest accesses as persistent memory: a path, or fields as in `kiln run --pmem`. Can be repeated. |
 | `--host-device <ADDRESS\|FIELDS>` | Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as in `kiln run --host-device`. Can be repeated. |
 
@@ -475,6 +477,7 @@ kiln device add web --disk id=data,path=data.img,overlay=web-data.overlay
 kiln device add web --net tap1
 kiln device add web --net                                 # a network that Kiln creates
 kiln device add web --share path=/src,read_only=true      # a shared directory
+kiln device add web --vhost-user type=block,socket=/s     # a device of another process
 kiln device add web --pmem path=tools.ext4,read_only=true # a pmem device
 kiln device add web --host-device 0000:01:00.0            # a PCI device of the host
 ```
@@ -485,7 +488,7 @@ and a pmem device, and to configure the address of a network card, itself.
 
 ### kiln device rm
 
-Remove disks, network cards, shared directories, pmem devices and PCI devices of the host from a running VM.
+Remove disks, network cards, shared directories, vhost-user devices, pmem devices and PCI devices of the host from a running VM.
 
 ```text
 kiln device rm [OPTIONS] <VM> <ID>...
@@ -1731,11 +1734,12 @@ descriptors are sent with the first bytes, in the order of the flags, so the req
 first one as `{"fd": 0}`.
 
 Each FILE is one of:
-  /dev/fd/N    a file descriptor inherited from the caller
-  listen=PATH  a new listening Unix socket at this path, for example for the child of a fork
-  tap=NAME     a tap device, by name
-  network=CARD a new network for a network card, which is JSON as in the spec of a VM
-  served=DISK  the disk server of a disk, which is JSON as in the spec of a VM
+  /dev/fd/N          a file descriptor inherited from the caller
+  listen=PATH        a new listening Unix socket at this path, for example for the child of a fork
+  tap=NAME           a tap device, by name
+  network=CARD       a new network for a network card, which is JSON as in the spec of a VM
+  served=DISK        the disk server of a disk, which is JSON as in the spec of a VM
+  vhost-user=DEVICE  the back end of a vhost-user device, which is JSON as in the spec of a VM
 
 With `tap=NAME,queues=N`, the flag opens a tap device with the flag `multi_queue`, and passes N
 descriptors: one for each queue.
@@ -1747,6 +1751,9 @@ array to standard output, which has a `NewNetwork` document of the API for each 
 
 With `served=DISK`, the flag connects to the disk server, waits for its answer, and passes two
 descriptors for a request to add the disk: `image` and `server_directory`.
+
+With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
+to add the device: `connection` and `directory`.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.

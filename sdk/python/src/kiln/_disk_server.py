@@ -1,6 +1,6 @@
-"""Connects a new disk to its disk server.
+"""Connects a new device to the process that serves it: a disk server or a vhost-user back end.
 
-The process of a running VM can neither open the socket of the server nor wait for its answer.
+The process of a running VM can neither open the socket of this process nor wait for its answer.
 This program therefore connects, and passes the connection.
 """
 
@@ -37,6 +37,26 @@ def connect(path: str, server: DiskServerSpec) -> tuple[int, int]:
         answer.register(connection, select.POLLIN)
         if not answer.poll(timeout_ms):
             raise TimeoutError(f"the disk server at {path} did not answer within {timeout_ms} ms")
-        # The access to the socket does not require the permission to list its directory.
-        directory = os.open(os.path.dirname(path), os.O_PATH | os.O_DIRECTORY)
-        return connection.detach(), directory
+        return _files_of(connection, path)
+
+
+def connect_to_back_end(path: str) -> tuple[int, int]:
+    """Connects to the back end of a vhost-user device, without waiting for it.
+
+    Returns the non-blocking connection, and the directory of the socket.
+    """
+    if sys.platform != "linux":
+        raise OSError(errno.EOPNOTSUPP, "a vhost-user device requires Linux", path)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.setblocking(False)
+        connection.connect(path)
+        return _files_of(connection, path)
+
+
+def _files_of(connection: socket.socket, path: str) -> tuple[int, int]:
+    """Returns the descriptor of a connection, and the directory of the socket at this path."""
+    if sys.platform != "linux":
+        raise OSError(errno.EOPNOTSUPP, "O_PATH requires Linux", path)
+    # The access to the socket does not require the permission to list its directory.
+    directory = os.open(os.path.dirname(path), os.O_PATH | os.O_DIRECTORY)
+    return connection.detach(), directory

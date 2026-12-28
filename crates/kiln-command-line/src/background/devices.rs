@@ -11,11 +11,12 @@ use std::fs;
 use kiln_api::Vm;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{
-    OpenDisk, open_disk, open_host_device, open_pmem, open_share, with_files,
+    OpenDisk, open_disk, open_host_device, open_pmem, open_share, open_vhost_user, with_files,
 };
 use kiln_sdk::fork_files::open_vhost;
 use kiln_spec::{
-    DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VmSpec,
+    DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec,
+    VmSpec,
 };
 
 use super::BackgroundVm;
@@ -77,6 +78,17 @@ impl BackgroundVm {
         self.directory.write_vm(&recorded)
     }
 
+    /// Adds a vhost-user device with an ID.
+    pub(crate) fn add_vhost_user(&self, device: VhostUserSpec) -> Result<(), Failure> {
+        let mut recorded = self.recorded()?;
+        let added = self.client.add_vhost_user(open_vhost_user(device.clone())?);
+        added.map_err(|error| self.client.failure(error))?;
+        let devices = &mut recorded.spec.vhost_user;
+        devices.retain(|other| other.id != device.id);
+        devices.push(device);
+        self.directory.write_vm(&recorded)
+    }
+
     /// Adds a pmem device with an ID.
     pub(crate) fn add_pmem(&self, device: PmemSpec) -> Result<(), Failure> {
         let mut recorded = self.recorded()?;
@@ -126,6 +138,10 @@ fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
     recorded.networks.retain(|card| networks.contains(&card.id));
     let shares: BTreeSet<_> = now.shares.iter().map(|share| &share.tag).collect();
     recorded.shares.retain(|share| shares.contains(&share.tag));
+    let vhost_user: BTreeSet<_> = now.vhost_user.iter().map(|device| &device.id).collect();
+    recorded
+        .vhost_user
+        .retain(|device| vhost_user.contains(&device.id));
     let pmem: BTreeSet<_> = now.pmem.iter().map(|device| &device.id).collect();
     recorded.pmem.retain(|device| pmem.contains(&device.id));
     let hosts: BTreeSet<_> = now.host_devices.iter().map(|device| &device.id).collect();
@@ -136,10 +152,12 @@ fn remove_released(recorded: &mut VmSpec, now: &VmSpec) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
-    /// Returns a spec with disks with these IDs, and a network card, a shared directory, a pmem
-    /// device and a PCI device for each.
+    /// Returns a spec with disks with these IDs, and a network card, a shared directory, a
+    /// vhost-user device, a pmem device and a PCI device for each.
     fn spec(ids: &[&str]) -> VmSpec {
         let disk = |id: &&str| DiskSpec {
             id: Some((*id).to_owned()),
@@ -154,6 +172,11 @@ mod tests {
             path: "/src".into(),
             read_only: false,
             extended_attributes: false,
+        };
+        let vhost_user = |id: &&str| {
+            let id = format!("{id}-vhost");
+            let device = json!({ "id": id, "type": "block", "socket": "/socket" });
+            serde_json::from_value(device).unwrap()
         };
         let pmem = |id: &&str| PmemSpec {
             id: Some(format!("{id}-pmem")),
@@ -170,6 +193,7 @@ mod tests {
             disks: ids.iter().map(disk).collect(),
             networks: ids.iter().map(card).collect(),
             shares: ids.iter().map(share).collect(),
+            vhost_user: ids.iter().map(vhost_user).collect(),
             pmem: ids.iter().map(pmem).collect(),
             ..VmSpec::default()
         }

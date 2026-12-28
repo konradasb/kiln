@@ -332,6 +332,9 @@ threads.
 Recreate the VM with `lifecycle.hotplug = true` in its spec, or with
 `--set lifecycle.hotplug=true`.
 
+A [vhost-user device](hotplug.md#adding-a-vhost-user-device) also needs guest memory that its back
+end can map. Recreate the VM with `memory.shared = true` as well.
+
 ## KILN-E0313
 
 **A device does not exist**
@@ -759,8 +762,8 @@ Another process, the back end, implements a device of the VM ([vhost-user device
 The message gives the ID of the device, the path of its socket and the cause:
 
 - **Cannot connect to the back end.** The back end must listen on the socket before the VM is
-  created. Check that the process is running, and that the user of Kiln has write permission for the
-  socket. In a jail, the socket must be below the root of the jail.
+  created or the device is added. Check that the process is running, and that the user of Kiln has
+  write permission for the socket. In a jail, the socket must be below the root of the jail.
 - **The back end lacks a feature,** or supports fewer queues than the spec requests. Check that the
   `type` of the device matches the back end, reduce `queues`, or update the back end.
 - **The back end violated the protocol, or did not reply in time.** Its own log usually contains the

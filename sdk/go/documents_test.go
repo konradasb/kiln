@@ -20,6 +20,7 @@ var goTypes = map[string]any{
 	"AddDisk":             addDisk{},
 	"AddNetwork":          addNetwork{},
 	"AddPmem":             addPmem{},
+	"AddVhostUser":        addVhostUser{},
 	"AddShare":            addShare{},
 	"AddHostDevice":       addHostDevice{},
 	"UseMergedLayer":      useMergedLayer{},

@@ -51,6 +51,7 @@ import type {
   Stop,
   UpdateVm,
   Version,
+  VhostUserSpec,
   Vm,
   VmList,
   VmSpec,
@@ -807,6 +808,23 @@ export class Client {
   }
 
   /**
+   * Adds a device that another process implements to a running VM, and returns the VM.
+   *
+   * The guest detects the device without a rescan. The back end must already listen at the socket.
+   * The spec of the VM requires `lifecycle.hotplug` and `memory.shared`. A device without an ID gets
+   * the first free one, such as `vhost0`.
+   */
+  async addVhostUser(name: string, given: VhostUserSpec, options?: RequestOptions): Promise<Vm> {
+    socketOf(this.#target());
+    const id = given.id ?? freeId(await this.vm(name, options), "vhost");
+    const device = new NewDevice();
+    const document = device.vhostUser({ ...given, id });
+    const path = pathOf(name, "vhost-user", encodeURIComponent(id));
+    const request: HttpRequest = { method: "PUT", path, document, files: device.files };
+    return this.#fetch<Vm>("Vm", request, options);
+  }
+
+  /**
    * Adds a pmem device to a running VM, and returns the VM.
    *
    * The guest detects the device without a rescan, and has to mount its file system itself. The spec
@@ -877,6 +895,14 @@ export class Client {
    */
   removeShare(name: string, tag: string, options?: RequestOptions): Promise<void> {
     return this.#removeDevice(name, "shares", tag, options);
+  }
+
+  /**
+   * Requests the guest to release a vhost-user device, and waits like {@link removeDisk}. Kiln closes
+   * the connection to the back end after the removal.
+   */
+  removeVhostUser(name: string, id: string, options?: RequestOptions): Promise<void> {
+    return this.#removeDevice(name, "vhost-user", id, options);
   }
 
   /**

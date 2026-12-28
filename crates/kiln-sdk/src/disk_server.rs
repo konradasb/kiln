@@ -39,6 +39,17 @@ pub fn connect_to_disk_server(
 /// Connects to a server, and opens the directory of its socket.
 #[cfg(target_os = "linux")]
 fn connect(socket: &Path, server: &DiskServerSpec) -> io::Result<DiskServerFiles> {
+    let directory = open_directory_of(socket)?;
+    let connection = kiln_disk_protocol::greet(socket, &server.image, server.timeout())?;
+    Ok(DiskServerFiles {
+        connection,
+        directory,
+    })
+}
+
+/// Opens the directory of a socket, with which a VM connects to the socket again.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_directory_of(socket: &Path) -> io::Result<OwnedFd> {
     use rustix::fs::{Mode, OFlags, open};
 
     let directory = match socket.parent() {
@@ -47,12 +58,7 @@ fn connect(socket: &Path, server: &DiskServerSpec) -> io::Result<DiskServerFiles
     };
     // The access to the socket does not require the permission to list its directory.
     let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    let directory = open(directory, flags, Mode::empty())?;
-    let connection = kiln_disk_protocol::greet(socket, &server.image, server.timeout())?;
-    Ok(DiskServerFiles {
-        connection,
-        directory,
-    })
+    Ok(open(directory, flags, Mode::empty())?)
 }
 
 /// Fails, because other systems lack the type of the socket.

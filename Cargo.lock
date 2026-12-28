@@ -548,6 +548,7 @@ dependencies = [
  "kiln-tls",
  "kiln-tls-gateway",
  "kiln-unified-kernel",
+ "kiln-vhost-user",
  "nix",
  "rustix",
  "serde_json",

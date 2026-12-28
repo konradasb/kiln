@@ -508,6 +508,12 @@ class EventType(Word):
     SHARE_REMOVED = "share-removed"
     """The guest has released a shared directory, and the VM no longer has it."""
 
+    VHOST_USER_ADDED = "vhost-user-added"
+    """A vhost-user device was added to the running VM."""
+
+    VHOST_USER_REMOVED = "vhost-user-removed"
+    """The guest has released a vhost-user device, and the VM no longer has it."""
+
     PMEM_ADDED = "pmem-added"
     """A pmem device was added to the running VM."""
 
@@ -1223,6 +1229,62 @@ class AddShare:
     """The shared directory.
 
     The ``path`` must be absolute, and the ``tag`` is the one in the path of the request.
+    """
+
+
+@dataclass(kw_only=True, slots=True)
+class VhostUserSpec:
+    """A virtio device that another process implements, the back end.
+
+    Kiln connects to it over the vhost-user protocol. The back end has access to the whole memory of
+    the guest.
+    """
+
+    id: str | None = None
+    """The ID of the device. The default is ``vhost0`` for the first device."""
+
+    mac: str | None = None
+    """The MAC address of a device of the type ``network``. The default is a generated address."""
+
+    queue_size: int | None = None
+    """The maximum number of descriptors in each queue: a power of two from 16 to 1024."""
+
+    queues: int | None = None
+    """The number of queues, including those that are not for requests.
+
+    The default is the minimum for the type. Only ``block``, ``network``, ``file-system`` and
+    ``scsi`` support more. A ``network`` device has two queues for each queue pair. Its control
+    queue, which Kiln serves, is not included.
+    """
+
+    socket: str
+    """The path of the Unix socket on which the back end listens.
+
+    The back end must be running before the VM is created or the device is added, and can be
+    restarted while the VM runs.
+    """
+
+    type: VhostUserType
+    """The device type."""
+
+
+@dataclass(kw_only=True, slots=True)
+class AddVhostUser:
+    """A request to add a vhost-user device to a running VM."""
+
+    connection: PassedFile
+    """A non-blocking connection to the ``socket``, over which the client has sent nothing."""
+
+    directory: PassedFile
+    """The directory of the ``socket``, open with ``O_PATH``.
+
+    Kiln uses it to connect again after a restart of the back end.
+    """
+
+    vhost_user: VhostUserSpec
+    """The vhost-user device.
+
+    The ``socket`` must be absolute, and the ``id`` is the one in the path of the request.
     """
 
 
@@ -2237,41 +2299,6 @@ class SerialSpec:
 
 
 @dataclass(kw_only=True, slots=True)
-class VhostUserSpec:
-    """A virtio device that another process implements, the back end.
-
-    Kiln connects to it over the vhost-user protocol. The back end has access to the whole memory of
-    the guest.
-    """
-
-    id: str | None = None
-    """The ID of the device. The default is ``vhost0`` for the first device."""
-
-    mac: str | None = None
-    """The MAC address of a device of the type ``network``. The default is a generated address."""
-
-    queue_size: int | None = None
-    """The maximum number of descriptors in each queue: a power of two from 16 to 1024."""
-
-    queues: int | None = None
-    """The number of queues, including those that are not for requests.
-
-    The default is the minimum for the type. Only ``block``, ``network``, ``file-system`` and
-    ``scsi`` support more. A ``network`` device has two queues for each queue pair. Its control
-    queue, which Kiln serves, is not included.
-    """
-
-    socket: str
-    """The path of the Unix socket on which the back end listens.
-
-    The back end must be running before the VM is created, and can be restarted while the VM runs.
-    """
-
-    type: VhostUserType
-    """The device type."""
-
-
-@dataclass(kw_only=True, slots=True)
 class VsockSpec:
     """A vsock device, for connections between the guest and programs on the host."""
 
@@ -2487,6 +2514,9 @@ class Event:
 
     share: str | None = None
     """The tag of the share."""
+
+    vhost_user: str | None = None
+    """The ID of the vhost-user device."""
 
     pmem: str | None = None
     """The ID of the pmem device."""

@@ -173,6 +173,30 @@
         ],
         "type": "object"
       },
+      "AddVhostUser": {
+        "additionalProperties": false,
+        "description": "A request to add a vhost-user device to a running VM.",
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "A non-blocking connection to the `socket`, over which the client has sent nothing."
+          },
+          "directory": {
+            "$ref": "#/components/schemas/PassedFile",
+            "description": "The directory of the `socket`, open with `O_PATH`. Kiln uses it to connect again after a\nrestart of the back end."
+          },
+          "vhost_user": {
+            "$ref": "#/components/schemas/VhostUserSpec",
+            "description": "The vhost-user device. The `socket` must be absolute, and the `id` is the one in the path of\nthe request."
+          }
+        },
+        "required": [
+          "vhost_user",
+          "connection",
+          "directory"
+        ],
+        "type": "object"
+      },
       "BalloonOverrides": {
         "additionalProperties": false,
         "description": "Changed settings of the balloon.",
@@ -1269,6 +1293,42 @@
             "required": [
               "type",
               "share"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A vhost-user device was added to the running VM.",
+            "properties": {
+              "type": {
+                "const": "vhost-user-added",
+                "type": "string"
+              },
+              "vhost_user": {
+                "description": "The ID of the vhost-user device.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "vhost_user"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The guest has released a vhost-user device, and the VM no longer has it.",
+            "properties": {
+              "type": {
+                "const": "vhost-user-removed",
+                "type": "string"
+              },
+              "vhost_user": {
+                "description": "The ID of the vhost-user device.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "vhost_user"
             ],
             "type": "object"
           },
@@ -3629,7 +3689,7 @@
             ]
           },
           "socket": {
-            "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created, and can be restarted while the VM runs.",
+            "description": "The path of the Unix socket on which the back end listens. The back end must be running\nbefore the VM is created or the device is added, and can be restarted while the VM runs.",
             "type": "string"
           },
           "type": {
@@ -5800,6 +5860,122 @@
           }
         },
         "summary": "Stop a VM immediately"
+      }
+    },
+    "/v1/vms/{vm}/vhost-user/{id}": {
+      "delete": {
+        "description": "Requests the guest to release the vhost-user device, and does not wait for the guest, which may take its time. The event `vhost-user-removed` reports the end, after which the spec no longer contains the device, and Kiln has closed the connection to the back end. A repeated request notifies the guest again. A reboot of the guest completes the removal too.",
+        "operationId": "removeVhostUser",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which has the device until the guest releases it"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Remove a vhost-user device from a running VM"
+      },
+      "put": {
+        "description": "Another process of the host, the back end, implements the device. The client connects to its socket and sends the connection with the request, so this is not possible over a network. The VM must be running or paused, and needs `lifecycle.hotplug` and `memory.shared` in its spec, which contains the device from then on. The response takes up to 5 s, because Kiln waits for replies of the back end. The request is idempotent: if the VM already has the same device, the response is the VM.",
+        "operationId": "addVhostUser",
+        "parameters": [
+          {
+            "description": "The name of the VM",
+            "in": "path",
+            "name": "vm",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the device",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddVhostUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM, which already has the device"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vm"
+                }
+              }
+            },
+            "description": "The VM with the new device"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The error. `code` identifies its cause"
+          }
+        },
+        "summary": "Add a vhost-user device to a running VM"
       }
     },
     "/v1/vms/{vm}/vsock": {

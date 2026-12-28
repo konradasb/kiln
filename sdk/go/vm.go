@@ -228,6 +228,7 @@ const (
 	FeatureShareExtendedAttributes Feature = "share.extended-attributes"
 	FeatureShareHotplug            Feature = "share.hotplug"
 	FeatureVhostUser               Feature = "vhost-user"
+	FeatureVhostUserHotplug        Feature = "vhost-user.hotplug"
 	FeatureHostDevice              Feature = "host-device"
 	FeaturePmem                    Feature = "pmem"
 	FeaturePmemHotplug             Feature = "pmem.hotplug"

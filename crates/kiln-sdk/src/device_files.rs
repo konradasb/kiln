@@ -1,20 +1,22 @@
 //! The files of devices that are added to a running VM.
 //!
 //! The process of a VM can open no files, so the client opens them. [`Client::add_disk`],
-//! [`Client::add_network`], [`Client::add_share`], [`Client::add_pmem`] and
-//! [`Client::add_host_device`] do this by themselves. These functions are for programs that build
-//! the requests for [`Client::add_disk_with_files`], [`Client::add_network_with_files`],
-//! [`Client::add_share_with_files`], [`Client::add_pmem_with_files`] and
-//! [`Client::add_host_device_with_files`].
+//! [`Client::add_network`], [`Client::add_share`], [`Client::add_vhost_user`], [`Client::add_pmem`]
+//! and [`Client::add_host_device`] do this by themselves. These functions are for programs that
+//! build the requests for [`Client::add_disk_with_files`], [`Client::add_network_with_files`],
+//! [`Client::add_share_with_files`], [`Client::add_vhost_user_with_files`],
+//! [`Client::add_pmem_with_files`] and [`Client::add_host_device_with_files`].
 //!
 //! [`Client::add_disk`]: crate::Client::add_disk
 //! [`Client::add_network`]: crate::Client::add_network
 //! [`Client::add_share`]: crate::Client::add_share
+//! [`Client::add_vhost_user`]: crate::Client::add_vhost_user
 //! [`Client::add_pmem`]: crate::Client::add_pmem
 //! [`Client::add_host_device`]: crate::Client::add_host_device
 //! [`Client::add_disk_with_files`]: crate::Client::add_disk_with_files
 //! [`Client::add_network_with_files`]: crate::Client::add_network_with_files
 //! [`Client::add_share_with_files`]: crate::Client::add_share_with_files
+//! [`Client::add_vhost_user_with_files`]: crate::Client::add_vhost_user_with_files
 //! [`Client::add_pmem_with_files`]: crate::Client::add_pmem_with_files
 //! [`Client::add_host_device_with_files`]: crate::Client::add_host_device_with_files
 
@@ -25,12 +27,17 @@ use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf, absolute};
 use std::sync::Arc;
 
-use kiln_api::{AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, NewNetwork, OverlayFiles};
+use kiln_api::{
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, NewNetwork, OverlayFiles,
+};
 use kiln_direct_io::PageCache;
-use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec};
+use kiln_spec::{
+    DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec,
+};
 use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
+use crate::back_end::connect_to_back_end;
 use crate::disk_file::{create, open, page_cache_of};
 pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
 use crate::fork_files::{OVERLAY_MODE, create_overlay_for, open_readable, open_tap, open_vhost};
@@ -233,6 +240,29 @@ pub fn open_share(mut share: ShareSpec) -> Result<AddShare<OwnedFd>, Error> {
     Ok(AddShare {
         share,
         directory: directory.into(),
+    })
+}
+
+/// Connects to the back end of a vhost-user device, and opens the directory of its socket. The path
+/// in the request is absolute.
+///
+/// # Errors
+///
+/// Fails if no back end accepts connections at the socket, or on another system than Linux.
+pub fn open_vhost_user(mut vhost_user: VhostUserSpec) -> Result<AddVhostUser<OwnedFd>, Error> {
+    let open = || {
+        let socket = absolute(&vhost_user.socket)?;
+        Ok((connect_to_back_end(&socket)?, socket))
+    };
+    let ((connection, directory), socket) = open().map_err(|source| Error::BackEnd {
+        path: vhost_user.socket.clone(),
+        source,
+    })?;
+    vhost_user.socket = socket;
+    Ok(AddVhostUser {
+        vhost_user,
+        connection,
+        directory,
     })
 }
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
 
 import {
+  BackEndError,
   type Child,
   type Client,
   ConnectionLostError,
@@ -291,6 +292,24 @@ describe("devices", () => {
       mtu: 1500,
       address: "10.1.2.3",
     });
+  });
+
+  test("the relay connects to the back end of a vhost-user device", async (t) => {
+    const socket = join(await newDirectory(t), "socket");
+    const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
+    // The stand-in for the relay fails like the real one if the socket does not exist.
+    const missing = client.addVhostUser("web", { id: "disk", type: "block", socket });
+    await assert.rejects(missing, BackEndError);
+    await writeFile(socket, "");
+    await client.addVhostUser("web", { type: "block", socket });
+    assert.equal(requests[1]?.line, "PUT /v1/vms/web/vhost-user/vhost0");
+    assert.deepEqual(requests[1]?.body, {
+      vhost_user: { id: "vhost0", type: "block", socket },
+      connection: { fd: 0 },
+      directory: { fd: 1 },
+    });
+    await client.removeVhostUser("web", "vhost0");
+    assert.equal(requests[2]?.line, "DELETE /v1/vms/web/vhost-user/vhost0");
   });
 
   test("a pmem device is added", async (t) => {

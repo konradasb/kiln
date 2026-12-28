@@ -331,6 +331,37 @@ class DeviceTest(FakeTest):
         with self.assertRaises(ValueError):
             client.add_network("web", kiln.NetworkSpec(id="lan"))
 
+    @unittest.skipUnless(sys.platform == "linux", "requires O_PATH")
+    def test_a_vhost_user_device_is_added(self) -> None:
+        path = str(self.directory / "socket")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(path)
+        listener.listen()
+
+        def respond(request: Request) -> Answer:
+            if request.files:
+                self.assertFalse(os.get_blocking(request.files[0]))
+                self.assertTrue(os.path.samestat(os.fstat(request.files[1]), self.directory.stat()))
+            return 200, vm_document()
+
+        client = self.kiln(respond)
+        client.add_vhost_user("web", kiln.VhostUserSpec(type=kiln.VhostUserType.BLOCK, socket=path))
+        self.assertEqual(self.requests[1].line, "PUT /v1/vms/web/vhost-user/vhost0")
+        expected = {
+            "vhost_user": {"id": "vhost0", "type": "block", "socket": path},
+            "connection": {"fd": 0},
+            "directory": {"fd": 1},
+        }
+        self.assertEqual(self.requests[1].body, expected)
+        client.remove_vhost_user("web", "vhost0")
+        self.assertEqual(self.requests[2].line, "DELETE /v1/vms/web/vhost-user/vhost0")
+        with self.assertRaises(FileNotFoundError):
+            missing = kiln.VhostUserSpec(
+                id="disk", type=kiln.VhostUserType.BLOCK, socket=f"{path}.none"
+            )
+            client.add_vhost_user("web", missing)
+
     def test_a_pmem_device_is_added(self) -> None:
         flags: list[int] = []
 

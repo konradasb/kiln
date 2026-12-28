@@ -19,10 +19,10 @@ use crate::event_stream::{self, EventStream};
 use crate::http::{Request, Response, malformed};
 use crate::upgraded_connection::{Line, Protocol};
 use crate::{
-    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, CreateDump, CreateForks,
-    CreateSnapshot, CreateVm, Creation, MergeUnlistedLayers, MigrateVm, PauseProgress, Problem,
-    ReceiveVm, RecordWorkingSet, SavedVm, UseMergedLayer, Version, Vm, VmList, VmOrigin, VmService,
-    openapi, request_span,
+    Action, AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, CreateDump,
+    CreateForks, CreateSnapshot, CreateVm, Creation, MergeUnlistedLayers, MigrateVm, PauseProgress,
+    Problem, ReceiveVm, RecordWorkingSet, SavedVm, UseMergedLayer, Version, Vm, VmList, VmOrigin,
+    VmService, openapi, request_span,
 };
 
 pub(crate) use table::ROUTES;
@@ -90,6 +90,8 @@ enum Device {
     Network,
     /// A shared directory.
     Share,
+    /// A vhost-user device.
+    VhostUser,
     /// A pmem device.
     Pmem,
     /// A PCI device of the host.
@@ -555,6 +557,12 @@ fn add(
             require_absolute(&share.share.path, || "/share/path".to_owned())?;
             service.add_share(vm, share.files(id, files)?)
         }
+        Device::VhostUser => {
+            let device: AddVhostUser = read(body)?;
+            let socket = &device.vhost_user.socket;
+            require_absolute(socket, || "/vhost_user/socket".to_owned())?;
+            service.add_vhost_user(vm, device.files(id, files)?)
+        }
         Device::Pmem => {
             let device: AddPmem = read(body)?;
             require_absolute(&device.pmem.path, || "/pmem/path".to_owned())?;
@@ -578,6 +586,7 @@ fn remove(
         Device::Disk => service.remove_disk(vm, id),
         Device::Network => service.remove_network(vm, id),
         Device::Share => service.remove_share(vm, id),
+        Device::VhostUser => service.remove_vhost_user(vm, id),
         Device::Pmem => service.remove_pmem(vm, id),
         Device::Host => service.remove_host_device(vm, id),
     }

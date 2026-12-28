@@ -15,8 +15,8 @@ use std::{str, thread};
 
 use clap::Args;
 use kiln_sdk::Error as ClientError;
-use kiln_sdk::device_files::connect_to_disk_server;
-use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, descriptor_in};
+use kiln_sdk::device_files::{connect_to_disk_server, open_vhost_user};
+use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, VhostUserSpec, descriptor_in};
 use kiln_unix_socket::{SocketPath, listen, send_with_files};
 use kiln_vmm::{MachineError, Tap, TapError};
 
@@ -40,11 +40,12 @@ descriptors are sent with the first bytes, in the order of the flags, so the req
 first one as `{\"fd\": 0}`.
 
 Each FILE is one of:
-  /dev/fd/N    a file descriptor inherited from the caller
-  listen=PATH  a new listening Unix socket at this path, for example for the child of a fork
-  tap=NAME     a tap device, by name
-  network=CARD a new network for a network card, which is JSON as in the spec of a VM
-  served=DISK  the disk server of a disk, which is JSON as in the spec of a VM
+  /dev/fd/N          a file descriptor inherited from the caller
+  listen=PATH        a new listening Unix socket at this path, for example for the child of a fork
+  tap=NAME           a tap device, by name
+  network=CARD       a new network for a network card, which is JSON as in the spec of a VM
+  served=DISK        the disk server of a disk, which is JSON as in the spec of a VM
+  vhost-user=DEVICE  the back end of a vhost-user device, which is JSON as in the spec of a VM
 
 With `tap=NAME,queues=N`, the flag opens a tap device with the flag `multi_queue`, and passes N
 descriptors: one for each queue.
@@ -56,6 +57,9 @@ array to standard output, which has a `NewNetwork` document of the API for each 
 
 With `served=DISK`, the flag connects to the disk server, waits for its answer, and passes two
 descriptors for a request to add the disk: `image` and `server_directory`.
+
+With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
+to add the device: `connection` and `directory`.
 
 The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.")]
@@ -91,6 +95,8 @@ enum FileSource {
         /// The settings of the disk for the server.
         server: DiskServerSpec,
     },
+    /// The back end of a vhost-user device.
+    BackEnd(VhostUserSpec),
 }
 
 /// Parses the value of `--pass`.
@@ -103,9 +109,15 @@ fn parse_source(text: &str) -> Result<FileSource, String> {
         Some(("tap", device)) if !device.is_empty() => parse_tap(device),
         Some(("network", card)) => parse_card(card).map(FileSource::Network),
         Some(("served", disk)) => parse_served_disk(disk),
-        _ => {
-            Err("expected /dev/fd/N, listen=PATH, tap=NAME, network=CARD or served=DISK".to_owned())
+        Some(("vhost-user", device)) => {
+            let device = serde_json::from_str(device).map_err(|error| error.to_string())?;
+            Ok(FileSource::BackEnd(device))
         }
+        _ => Err(
+            "expected /dev/fd/N, listen=PATH, tap=NAME, network=CARD, served=DISK or \
+             vhost-user=DEVICE"
+                .to_owned(),
+        ),
     }
 }
 
@@ -173,6 +185,10 @@ impl PassedFiles {
                 }
                 FileSource::DiskServer { socket, server } => {
                     let files = connect_to_disk_server(socket, server)?;
+                    opened.files.extend([files.connection, files.directory]);
+                }
+                FileSource::BackEnd(device) => {
+                    let files = open_vhost_user(device.clone())?;
                     opened.files.extend([files.connection, files.directory]);
                 }
             }
@@ -262,7 +278,7 @@ fn interrupted(error: io::Error) -> Failure {
 #[cfg(test)]
 mod tests {
     use kiln_error_codes::ErrorCode;
-    use kiln_spec::NetworkBackend;
+    use kiln_spec::{NetworkBackend, VhostUserType};
 
     use super::*;
 
@@ -292,6 +308,10 @@ mod tests {
                     server: DiskServerSpec::new("web"),
                 },
             ),
+            (
+                r#"vhost-user={"type": "block", "socket": "/run/disk.sock"}"#,
+                FileSource::BackEnd(VhostUserSpec::new(VhostUserType::Block, "/run/disk.sock")),
+            ),
         ];
         for (text, source) in sources {
             assert_eq!(parse_source(text), Ok(source));
@@ -305,6 +325,7 @@ mod tests {
             "tap=tap0,queues=0",
             "network={}",
             r#"served={"path": "/run/disks.sock"}"#,
+            r#"vhost-user={"type": "block"}"#,
             "open=/tmp/file",
         ] {
             parse_source(wrong).unwrap_err();

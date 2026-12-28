@@ -12,7 +12,7 @@ from itertools import count
 from pathlib import Path
 
 from . import _models as models
-from ._disk_server import connect
+from ._disk_server import connect, connect_to_back_end
 from ._tap import open_tap
 from ._vfio import find_vfio_files
 from ._vhost import open_vhost
@@ -127,6 +127,17 @@ class NewDevice:
         flags = os.O_RDONLY | os.O_DIRECTORY | (0 if share.read_only else os.O_APPEND)
         return models.AddShare(share=share, directory=self._open(share.path, flags))
 
+    def vhost_user(self, device: models.VhostUserSpec) -> models.AddVhostUser:
+        """Connects to the back end of a vhost-user device."""
+        device = dataclasses.replace(device, socket=os.path.abspath(device.socket))
+        connection, directory = connect_to_back_end(device.socket)
+        self._opened += (connection, directory)
+        return models.AddVhostUser(
+            vhost_user=device,
+            connection=self._pass(connection),
+            directory=self._pass(directory),
+        )
+
     def pmem(self, device: models.PmemSpec) -> models.AddPmem:
         """Opens the image of a pmem device."""
         device = dataclasses.replace(device, path=os.path.abspath(device.path))
@@ -180,12 +191,13 @@ def has_share(vm: models.Vm, tag: str) -> bool:
 
 
 def has_device(vm: models.Vm, device: str) -> bool:
-    """Returns whether a disk, a network card, a pmem or a PCI device of the host has this ID."""
+    """Returns whether a device of the VM other than a shared directory has this ID."""
     disks = (disk.id for disk in vm.spec.disks)
     networks = (network.id for network in vm.spec.networks)
+    vhost_user = (served.id for served in vm.spec.vhost_user)
     pmem = (image.id for image in vm.spec.pmem)
     hosts = (host.id for host in vm.spec.host_devices)
-    return device in (*disks, *networks, *pmem, *hosts)
+    return device in (*disks, *networks, *vhost_user, *pmem, *hosts)
 
 
 def free_id(vm: models.Vm, prefix: str) -> str:

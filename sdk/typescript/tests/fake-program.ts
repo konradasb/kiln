@@ -43,6 +43,12 @@ function relay(): void {
           console.error("error: no disk server\n  more: kiln explain KILN-E0423");
           process.exit(1);
         }
+      } else if (file.startsWith("vhost-user=")) {
+        const { socket } = JSON.parse(file.slice("vhost-user=".length));
+        if (!existsSync(socket)) {
+          console.error("error: no back end\n  more: kiln explain KILN-E0421");
+          process.exit(1);
+        }
       } else {
         try {
           writeSync(Number(file.slice("/dev/fd/".length)), `file ${position}`);

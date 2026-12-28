@@ -28,7 +28,7 @@ pub struct VhostUserSpec {
     #[serde(rename = "type")]
     pub kind: VhostUserType,
     /// The path of the Unix socket on which the back end listens. The back end must be running
-    /// before the VM is created, and can be restarted while the VM runs.
+    /// before the VM is created or the device is added, and can be restarted while the VM runs.
     pub socket: PathBuf,
     /// The number of queues, including those that are not for requests. The default is the minimum
     /// for the type. Only `block`, `network`, `file-system` and `scsi` support more. A `network`
@@ -136,6 +136,18 @@ impl VhostUserOverrides {
 }
 
 impl VhostUserSpec {
+    /// Returns a device of this type with the default queues, whose back end listens at `socket`.
+    pub fn new(kind: VhostUserType, socket: impl Into<PathBuf>) -> Self {
+        Self {
+            id: None,
+            kind,
+            socket: socket.into(),
+            queues: None,
+            queue_size: default_queue_size(),
+            mac: None,
+        }
+    }
+
     /// Returns the number of queues.
     #[must_use]
     pub fn queue_count(&self) -> u32 {

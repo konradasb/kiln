@@ -24,6 +24,7 @@ Examples:
   kiln device add web --disk data.img                       # disk1
   kiln device add web --net tap1                            # net1
   kiln device add web --share /src                          # share0
+  kiln device add web --vhost-user type=block,socket=/s     # vhost0
   kiln device add web --pmem tools.ext4                     # pmem0
   kiln device add web --host-device 0000:01:00.0            # host0
   kiln device rm web disk1 net1 share0 pmem0 host0
@@ -38,12 +39,12 @@ pub(crate) struct Devices {
 /// The subcommands of `kiln device`.
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Add disks, network cards, shared directories, pmem devices and PCI devices of the host to a
-    /// running VM.
+    /// Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
+    /// devices of the host to a running VM.
     #[cfg(target_os = "linux")]
     Add(Add),
-    /// Remove disks, network cards, shared directories, pmem devices and PCI devices of the host
-    /// from a running VM.
+    /// Remove disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
+    /// devices of the host from a running VM.
     #[command(name = "rm")]
     Remove(Remove),
 }

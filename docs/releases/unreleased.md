@@ -129,6 +129,12 @@ the release page on GitHub shows this text.
 - A vhost-user network card can have up to 32 queue pairs, with `queues` in the spec. Kiln serves
   the control queue itself. See [vhost-user
   devices](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#configuration).
+- A vhost-user device can be added to a running VM with `lifecycle.hotplug` and the new field
+  `memory.shared`, and removed from it, with `kiln device add --vhost-user`, `kiln device rm` and all
+  SDKs. New are the API operations `addVhostUser` and `removeVhostUser`, the events
+  `vhost-user-added` and `vhost-user-removed`, and the feature `vhost-user.hotplug`. See [adding a
+  vhost-user
+  device](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-vhost-user-device).
 - A VM with vhost-user devices can have `memory.max`, and its back ends can use the images of
   writable pmem devices as buffers. See the
   [limits](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#limits).

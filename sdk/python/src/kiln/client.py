@@ -53,6 +53,7 @@ from ._models import (
     UpdateVm,
     UseMergedLayer,
     Version,
+    VhostUserSpec,
     Vm,
     VmList,
     VmSpec,
@@ -807,6 +808,21 @@ class Client:
             path = _path(name, "shares", share.tag or "")
             return self._ask("PUT", path, Vm, body, device.files)
 
+    def add_vhost_user(self, name: str, device: VhostUserSpec) -> Vm:
+        """Adds a device that another process implements to a running VM, and returns the VM.
+
+        The guest detects the device without a rescan. The back end must already listen at the
+        socket. The spec of the VM requires ``lifecycle.hotplug`` and ``memory.shared``. A device
+        without an ID gets the first free one, such as ``vhost0``.
+        """
+        self._require_local()
+        if device.id is None:
+            device = dataclasses.replace(device, id=free_id(self.vm(name), "vhost"))
+        with NewDevice() as new:
+            body = to_json(new.vhost_user(device))
+            path = _path(name, "vhost-user", device.id or "")
+            return self._ask("PUT", path, Vm, body, new.files)
+
     def add_pmem(self, name: str, device: PmemSpec) -> Vm:
         """Adds a pmem device to a running VM, and returns the VM.
 
@@ -860,6 +876,14 @@ class Client:
         the host remain.
         """
         self._remove_device(name, "shares", tag, timeout)
+
+    def remove_vhost_user(self, name: str, device: str, *, timeout: float | None = 10) -> None:
+        """Requests the guest to release a vhost-user device.
+
+        This waits like :meth:`remove_disk`. Kiln closes the connection to the back end after the
+        removal.
+        """
+        self._remove_device(name, "vhost-user", device, timeout)
 
     def remove_pmem(self, name: str, device: str, *, timeout: float | None = 10) -> None:
         """Requests the guest to release a pmem device.
