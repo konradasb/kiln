@@ -40,8 +40,8 @@ pub enum SnapshotError {
         /// The reason.
         problem: &'static str,
     },
-    /// The back end of a vhost-user device has state that the snapshot would lack.
-    #[error("the state of the vhost-user device `{device}` is known only to its back end")]
+    /// The back end of a vhost-user device has state of its own, and cannot save it.
+    #[error("the back end of the vhost-user device `{device}` cannot save its state")]
     StateInBackEnd {
         /// The ID of the device.
         device: String,

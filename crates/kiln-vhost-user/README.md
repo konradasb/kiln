@@ -104,6 +104,23 @@ The change has a number, like one of the memory table, and the caller waits in t
 back end is lost while its log is active, or receives a new memory table, all pages count as
 written.
 
+**The state of a back end.** For a disk, the positions of the queues are the whole state. The back
+end of a file system also knows which files the guest has open. Kiln cannot interpret this state,
+but can request it for a snapshot, after the back end has returned all queues:
+
+```mermaid
+sequenceDiagram
+    participant K as Kiln
+    participant B as back end
+    K->>B: SET_DEVICE_STATE_FD (save, one of two connected sockets)
+    B->>K: the state, over the sockets
+    K->>B: CHECK_DEVICE_STATE
+    B->>K: success
+```
+
+A restore sends the state to a new back end in the same way, before the device starts. The state is
+limited in size, and its transfer in time.
+
 **Features.** The guest is offered what the back end supports, except for features that need the
 front end, such as writes to the configuration space. Kiln itself provides the configuration space
 of a network card, because most back ends for networks have none.
@@ -143,6 +160,8 @@ completed all requests, and must not delay other devices.
 - **The new back end lacks a feature that the guest uses.** Kiln waits for another one.
 - **The driver resets the device, or the VM stops, without a back end.** The requests in flight are
   dropped. A pause of the VM waits instead, because its guest expects a reply.
+- **The back end cannot save its state, or the state is too large.** The snapshot fails, and the
+  device continues. If the back end does not reply at all, Kiln connects again.
 - **The back end writes to the wrong guest memory.** Kiln cannot detect this.
 
 ## Compared with Firecracker and Cloud Hypervisor
@@ -153,7 +172,7 @@ completed all requests, and must not delay other devices.
 | Reconnection | yes | no | yes |
 | Record of requests in flight | yes | no | yes |
 | Device reset by the guest | yes | no | yes |
-| Snapshots | disks, network cards, entropy | no | yes; the back end saves its state itself |
+| Snapshots | yes, with the state of the back end | no | yes, with the state of the back end |
 | Back end learns addresses of the VMM | no | yes | yes |
 | Queue pairs of a network card | up to 32 | — | yes |
 | Hotplug | yes, with `memory.shared` | yes | yes |
@@ -166,6 +185,7 @@ completed all requests, and must not delay other devices.
 | `device.rs` | `VhostUser`: the virtio device, and the checks of a new back end |
 | `session.rs` | the task that starts, stops and replaces the back end |
 | `back_end.rs` | the sequences of messages for the handshake, the start and the stop |
+| `device_state.rs` | the transfer of the state of a back end |
 | `connection.rs` | sockets, time limits and results |
 | `message.rs` | the layout of each message |
 | `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
@@ -185,6 +205,8 @@ completed all requests, and must not delay other devices.
   with a back end.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user_log.rs` saves, reclaims and migrates a guest while a
   back end writes to its memory.
+- `crates/kiln-vmm/tests/linux_guests/vhost_user_state.rs` restores and migrates a guest whose back
+  end has state.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user_hotplug.rs` adds devices to a guest, restarts their
   back ends, and removes the devices.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
@@ -204,5 +226,6 @@ cargo xtask fuzz vhost_user
 - [0249](../../docs/decisions/0249-hotplug-of-vhost-user-devices.md): hotplug, and changes of the
   guest memory
 - [0250](../../docs/decisions/0250-write-log-of-vhost-user-back-ends.md): the write log
+- [0251](../../docs/decisions/0251-state-of-vhost-user-back-ends.md): the state of back ends
 - [0132](../../docs/decisions/0132-vhost-net-as-an-option.md): vhost-net, the same division of work
   with the host kernel

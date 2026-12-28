@@ -1,12 +1,11 @@
 //! The files that Kiln writes when the guest kernel panics: a crash dump or a snapshot.
 
-use crate::{SpecError, VhostUserSpec, VmSpec};
+use crate::{SpecError, VmSpec};
 
 impl VmSpec {
     /// Checks that the VM can be saved in the way that the spec requires for a panic. Otherwise the
     /// first panic would show the problem.
     pub(crate) fn check_panic_files(&self) -> Result<(), SpecError> {
-        let is_stateless = |device: &VhostUserSpec| device.kind.is_stateless();
         let problem = if self.lifecycle.panic_snapshot.is_none() {
             return Ok(());
         } else if self.lifecycle.panic_dump.is_some() {
@@ -15,9 +14,6 @@ impl VmSpec {
         } else if !self.host_devices.is_empty() {
             "a snapshot cannot contain the state of a PCI device of the host; remove \
              `host_devices`, or use `lifecycle.panic_dump`"
-        } else if !self.vhost_user.iter().all(is_stateless) {
-            "a snapshot cannot contain the state of the back end of a vhost-user device; use \
-             `lifecycle.panic_dump`"
         } else {
             return Ok(());
         };
@@ -49,7 +45,8 @@ mod tests {
     #[test]
     fn a_vm_whose_state_is_in_the_process_can_be_saved_at_a_panic() {
         check(&json!({})).unwrap();
-        check(&json!({ "vhost_user": [{ "type": "block", "socket": "/s" }] })).unwrap();
+        // The back end may be able to save its state.
+        check(&json!({ "vhost_user": [{ "type": "file-system", "socket": "/s" }] })).unwrap();
     }
 
     #[test]
@@ -57,7 +54,6 @@ mod tests {
         for fields in [
             json!({ "lifecycle": { "panic_snapshot": "/panic", "panic_dump": "/core" } }),
             json!({ "host_devices": [{ "address": "0000:01:00.0" }] }),
-            json!({ "vhost_user": [{ "type": "file-system", "socket": "/s" }] }),
         ] {
             let error = check(&fields).unwrap_err();
             assert_eq!(error.pointer(), "/lifecycle/panic_snapshot", "{error}");

@@ -5,7 +5,7 @@ use kiln_file_server::SavedFiles;
 use kiln_hypervisor::Kvm;
 use kiln_packet_filter::ResolvedAddress;
 use kiln_spec::VmSpec;
-use kiln_units::GuestAddress;
+use kiln_units::{GuestAddress, HexBytes};
 use kiln_virtio::PciTransportState;
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +43,11 @@ pub struct MachineState {
     /// looked up, in the order of the spec. The list is empty if there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) resolved: Vec<Vec<ResolvedAddress>>,
+    /// The state of the back end of each vhost-user device, in the order of the spec. A device has
+    /// none if its queues contain its whole state. The list is empty if no device has any. Kiln 1.0
+    /// and earlier did not save VMs with such devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) vhost_user: Vec<Option<HexBytes>>,
     /// The remaining time until the deadline of a VM that migrates, in milliseconds. A snapshot
     /// does not contain it, because the deadline of a restored VM counts from the restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]

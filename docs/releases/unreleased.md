@@ -142,6 +142,10 @@ the release page on GitHub shows this text.
   snapshot copies its memory. Such VMs also support `memory.track_changes`, `kiln reclaim` and
   `kiln migrate`. See [write
   log](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#write-log).
+- VMs with vhost-user devices of all types can be saved, restored and migrated, if the back end can
+  save its state, such as `virtiofsd`. Previously, this was limited to disks, network cards and
+  entropy sources. See
+  [snapshots](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#snapshots).
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

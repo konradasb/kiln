@@ -79,12 +79,15 @@ not, and continues to wait.
 | Type | Snapshot |
 |---|---|
 | `block`, `network`, `entropy` | yes |
-| all others | no: the back end has state that the snapshot would not contain ([KILN-E0516](errors.md#kiln-e0516)) |
+| all others | if the back end can save its state (`VHOST_USER_PROTOCOL_F_DEVICE_STATE`), such as `virtiofsd`. Otherwise [KILN-E0516](errors.md#kiln-e0516) |
 
 - **The guest runs while most of its memory is copied**, if the back end [logs its
   writes](#write-log). Otherwise the VM is paused until its memory is written.
 - **A snapshot does not contain the data of the back end**, such as the content of the disk. Copy it
   while the VM is paused.
+- **The state of a back end is part of the snapshot**, such as the files that the guest has open.
+  The states of all back ends together can have up to 32 MiB, and the back ends have 10 s to save
+  them.
 - **A restore needs a back end** with the same device. It can listen on another socket:
 
 ```sh
@@ -174,3 +177,4 @@ Decision records:
   network cards
 - [0249](decisions/0249-hotplug-of-vhost-user-devices.md): hotplug of vhost-user devices
 - [0250](decisions/0250-write-log-of-vhost-user-back-ends.md): write log of vhost-user back ends
+- [0251](decisions/0251-state-of-vhost-user-back-ends.md): state of vhost-user back ends

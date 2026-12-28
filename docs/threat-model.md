@@ -339,6 +339,9 @@ the guest itself ([0139](decisions/0139-vhost-user-devices.md)):
   the messages reveal no address of that process.
 - **A wrong [write log](vhost-user.md#write-log) only harms the guest of the back end.** The next
   snapshot then contains outdated memory, which the back end could also write itself.
+- **A snapshot contains the [state of a back end](vhost-user.md#snapshots)**, which Kiln limits in
+  size and passes on without a check. A back end must validate the state before it loads it, because
+  a snapshot can come from another host.
 - **A back end can stop its own device.** A pause and a snapshot of the VM then wait until their
   time limit. The other devices are not affected.
 

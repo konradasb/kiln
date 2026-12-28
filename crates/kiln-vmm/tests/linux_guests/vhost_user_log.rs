@@ -29,7 +29,7 @@ use crate::vhost_user_hotplug::{add, connect, extra};
 use crate::vsock::ask;
 
 /// The features of a back end that can log its writes (`VHOST_F_LOG_ALL`).
-const LOGGING: u64 = FEATURES | 1 << 26;
+pub(crate) const LOGGING: u64 = FEATURES | 1 << 26;
 
 /// Reads the disk `/dev/vdb` in the background until the end of the VM. Each round appends a
 /// checksum to a file. The noise reuses the pages of the previous round.

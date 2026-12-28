@@ -44,6 +44,8 @@ front end, the crate `kiln-vhost-user`, implements all of them.
 
 - **Only the types `block`, `network` and `entropy` support snapshots.** The queues contain their
   whole state. The other types have state in the back end, which a snapshot would miss (KILN-E0516).
+  This changed with [0251](0251-state-of-vhost-user-back-ends.md) for back ends that can save their
+  state.
 - **The VM is paused for the whole copy of its memory**, because the writes of a back end are not in
   the write log of KVM. This changed with [0250](0250-write-log-of-vhost-user-back-ends.md) for back
   ends with a log of their own.

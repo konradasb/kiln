@@ -186,6 +186,7 @@ impl RestingMachine {
             shares: _,
             pmem: _,
             resolved,
+            vhost_user: back_end_states,
             time_to_deadline_ms: _,
         } = state;
         let snapshot = memory.snapshot;
@@ -214,6 +215,9 @@ impl RestingMachine {
         } = RestoringProcessors::start(&spec, &mut board, vcpus, clocks, clock, &sender)?;
         let mut assembly = Assembly::new(&mut spec, board, files, &sender, &board_state)?;
         assembly.io_devices.restore_resolved(resolved);
+        assembly
+            .io_devices
+            .load_back_ends(&spec, &back_end_states)?;
         // The devices write to the memory before they resume, and these writes must be tracked too.
         let snapshot = snapshot.filter(|_| spec.memory.track_changes);
         let changes = snapshot.map(|id| track_changes(id, &assembly.io_devices, &assembly.board));
@@ -260,7 +264,8 @@ impl RestingMachine {
         })
     }
 
-    /// Returns the machine state, which matches the current contents of the memory.
+    /// Returns the machine state, which matches the current contents of the memory. It lacks the
+    /// states of the back ends of vhost-user devices.
     ///
     /// # Errors
     ///
@@ -286,6 +291,7 @@ impl RestingMachine {
             shares: shares::save_files(&parts.spec, &parts.io_devices.shares)?,
             pmem: addresses_of_images(parts.board.memory()),
             resolved: parts.io_devices.resolved(),
+            vhost_user: Vec::new(),
             time_to_deadline_ms: None,
         })
     }

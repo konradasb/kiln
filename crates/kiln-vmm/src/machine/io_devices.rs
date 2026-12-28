@@ -1,5 +1,7 @@
 //! The devices for the guest's I/O.
 
+mod back_end_states;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -117,9 +117,9 @@ impl VhostUserType {
         )
     }
 
-    /// Returns whether the guest memory contains all state of a device of this type, so that a
-    /// snapshot can contain it. A back end of any other type has state of its own, such as open
-    /// files.
+    /// Returns whether the guest memory contains all state of a device of this type. A back end of
+    /// any other type has state of its own, such as open files, which only the back end can save
+    /// for a snapshot.
     #[must_use]
     pub fn is_stateless(self) -> bool {
         matches!(self, Self::Block | Self::Network | Self::Entropy)

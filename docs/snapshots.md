@@ -344,8 +344,9 @@ $ kiln dump web-panic web.core
   [KILN-E0431](errors.md#kiln-e0431). Children of a [fork](forks.md) have no directory, and are not
   saved. A VM that is restored from the snapshot of a panic has none either.
 - **Restrictions.** The option cannot be combined with `panic_dump`, with PCI devices of the host,
-  or with vhost-user devices that have state of their own. A disk with a temporary overlay that is
-  added to the running VM has no file in the directory, so the next panic cannot be saved.
+  or with a [vhost-user device](vhost-user.md#snapshots) whose back end cannot save its state. A
+  disk with a temporary overlay that is added to the running VM has no file in the directory, so the
+  next panic cannot be saved.
 
 The guest needs a [driver for the pvpanic device](crash-dumps.md#on-a-panic-of-the-guest). The
 snapshot contains all secrets in the memory of the guest, and only the user of Kiln can read it.

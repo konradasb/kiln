@@ -766,7 +766,9 @@ The message gives the ID of the device, the path of its socket and the cause:
   write permission for the socket. In a jail, the socket must be below the root of the jail.
 - **The back end lacks a feature,** or supports fewer queues than the spec requests. Check that the
   `type` of the device matches the back end, reduce `queues`, or update the back end. A back end
-  without a [write log](vhost-user.md#write-log) cannot be used with `memory.track_changes`.
+  without a [write log](vhost-user.md#write-log) cannot be used with `memory.track_changes`. One
+  that cannot [save its state](vhost-user.md#snapshots) cannot be used with
+  `lifecycle.panic_snapshot`.
 - **The back end violated the protocol, or did not reply in time.** Its own log usually contains the
   reason. Many back ends serve only one connection, so also check that no other VM uses the socket.
 
@@ -1172,15 +1174,16 @@ kiln snapshot restore web.snapshot
 **A vhost-user back end or a PCI device hides what the operation needs**
 
 The VM has a [vhost-user device](vhost-user.md) or a [PCI device of the host](pci-passthrough.md).
-Such a device has state of its own and writes to the guest memory without notice to Kiln. Some
+Such a device can have state of its own, and writes to the guest memory without notice to Kiln. Some
 operations are therefore refused:
 
 - **A snapshot, a fork or a migration of a VM with a PCI device of the host.** Remove the device
   first with `kiln device rm`, if the VM has `lifecycle.hotplug`.
-- **A snapshot of a VM with a vhost-user device that has state,** such as open files of a file
-  system. Devices of the types `block`, `network` and `entropy` have none, and do not prevent a
-  snapshot. Share a directory with [`shares`](shared-directories.md) instead of a vhost-user device
-  of the type `file-system`: Kiln then saves the open files.
+- **A snapshot of a VM with a vhost-user device whose back end cannot save its state,** such as the
+  open files of a file system. The back end needs the feature `VHOST_USER_PROTOCOL_F_DEVICE_STATE`.
+  Devices of the types `block`, `network` and `entropy` have no such state. Share a directory with
+  [`shares`](shared-directories.md) instead of a vhost-user device of the type `file-system`: Kiln
+  then saves the open files.
 - **Reclaiming free memory** (`kiln reclaim`), if the back end of a vhost-user device has no [write
   log](vhost-user.md#write-log). Kiln could discard memory that the back end has just written. The
   balloon itself works.

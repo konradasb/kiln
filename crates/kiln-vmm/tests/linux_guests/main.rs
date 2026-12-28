@@ -88,5 +88,6 @@ mod vhost_user;
 mod vhost_user_hotplug;
 mod vhost_user_log;
 mod vhost_user_memory;
+mod vhost_user_state;
 mod vsock;
 mod working_sets;

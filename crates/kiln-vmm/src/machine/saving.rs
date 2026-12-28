@@ -134,6 +134,10 @@ impl RestingMachine {
             // The directory may not exist where the snapshot is restored.
             state.spec.lifecycle.panic_snapshot = None;
         }
+        if !target.is_dump() {
+            let devices = &self.parts.io_devices;
+            state.vhost_user = devices.save_back_ends(&self.parts.spec)?;
+        }
         let (changes, live_copy) = self.collect_changes(live_copy)?;
         let memory = self.memory().clone();
         let mut contents = SavedContents {

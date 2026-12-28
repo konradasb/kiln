@@ -208,20 +208,6 @@ fn a_saved_guest_continues_with_another_back_end() {
 
 #[test]
 #[ignore = "needs a lab host"]
-fn a_device_with_state_prevents_a_snapshot() {
-    let files = Directory::new("vhost-user-state");
-    let path = files.0.join("console");
-    let _back_end = TestBackEnd::start(&path, Service::Network, FEATURES);
-    let (spec, _) = spec(&files, device("console", &path));
-    let mut vm = start(spec);
-    let directory = Directory::new("vhost-user-refused");
-    let refused = vm.save(directory.files()).unwrap_err();
-    assert_eq!(refused.code(), ErrorCode::HiddenByBackEnd);
-    assert_eq!(vm.state(), VmState::Running);
-}
-
-#[test]
-#[ignore = "needs a lab host"]
 fn a_guest_uses_several_queue_pairs_of_another_process() {
     /// The features for disks, and `VIRTIO_NET_F_MQ`.
     const SEVERAL_PAIRS: u64 = FEATURES | 1 << 22;

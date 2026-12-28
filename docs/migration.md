@@ -22,10 +22,11 @@ web
 - **The same or a later version of Kiln** on the destination.
 - **No [PCI devices of the host](pci-passthrough.md).** Kiln does not see their writes to the guest
   memory.
-- **For [vhost-user devices](vhost-user.md), a back end on both hosts.** Only devices without state
-  of their own can be migrated: `block`, `network` and `entropy`. The back end on the source must
-  support the [write log](vhost-user.md#write-log). The one on the destination must provide the same
-  device with the same data, and listen on the same path unless `--vhost-user` names another one.
+- **For [vhost-user devices](vhost-user.md), a back end on both hosts.** The back end on the source
+  must support the [write log](vhost-user.md#write-log). For types other than `block`, `network` and
+  `entropy`, both must also support the [transfer of their state](vhost-user.md#snapshots). The one
+  on the destination must provide the same device with the same data, and listen on the same path
+  unless `--vhost-user` names another one.
 
 ## Migrating a VM
 
@@ -103,7 +104,7 @@ has reported that the guest runs.
 | Failure | Result |
 |---|---|
 | An image is missing on the destination, or its CPU lacks a feature or cannot provide the counter frequency | `KILN-E0520` before any memory is copied. If one side is Kiln 1.0, a wrong counter frequency is detected only after the copy. The guest continues on the source |
-| A tap device or a vhost-user back end is missing on the destination | `KILN-E0520` after the copy. The guest continues on the source |
+| A tap device or a vhost-user back end is missing on the destination, or the back end cannot load the state of the other one | `KILN-E0520` after the copy. The guest continues on the source |
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
 

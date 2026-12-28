@@ -110,10 +110,11 @@ impl Vm {
     /// # Errors
     ///
     /// Fails if the VM is neither running nor paused, if the files of the target are not empty or
-    /// do not match the disks, if a vhost-user device has state of its own, if the VM has a PCI
-    /// device of the host, or if the result of the previous snapshot has not been read. This method
-    /// or the result is an error if a device does not complete its requests in time; the VM
-    /// continues in this case. If the machine itself fails, the VM has stopped.
+    /// do not match the disks, if the back end of a vhost-user device has state of its own that it
+    /// cannot save, if the VM has a PCI device of the host, or if the result of the previous
+    /// snapshot has not been read. This method or the result is an error if a device does not
+    /// complete its requests in time; the VM continues in this case. If the machine itself fails,
+    /// the VM has stopped.
     pub fn save(&mut self, target: impl Into<SnapshotTarget>) -> Result<(), SnapshotError> {
         let target = target.into();
         target.check()?;
@@ -145,14 +146,15 @@ impl Vm {
         self.halt_and_save(target, None)
     }
 
-    /// Checks that no device has state outside this process, which a snapshot cannot contain.
+    /// Checks that no device has state outside this process that a snapshot cannot contain.
     pub(super) fn check_state_outside(&self) -> Result<(), SnapshotError> {
         if let Some(device) = self.spec.host_devices.first() {
             let device = device.id.clone().unwrap_or_default();
             return Err(SnapshotError::StateInHostDevice { device });
         }
-        let mut others = self.spec.vhost_user.iter();
-        if let Some(device) = others.find(|device| !device.kind.is_stateless()) {
+        if let Some(parts) = self.parts()
+            && let Some(device) = parts.io_devices().device_without_saved_state(&self.spec)
+        {
             let device = device.id.clone().unwrap_or_default();
             return Err(SnapshotError::StateInBackEnd { device });
         }

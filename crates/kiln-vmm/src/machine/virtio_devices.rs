@@ -105,6 +105,8 @@ pub(super) struct DeviceAssembly<'a> {
     metadata: Option<Arc<Value>>,
     /// Whether the VM tracks the changes of its memory.
     tracks_changes: bool,
+    /// Whether a panic of the guest kernel causes a snapshot.
+    saves_at_panic: bool,
     /// The devices so far.
     done: VirtioDevices,
 }
@@ -174,6 +176,7 @@ impl<'a> DeviceAssembly<'a> {
             events,
             metadata: metadata.map(|metadata| Arc::new(Value::Object(metadata))),
             tracks_changes: spec.memory.track_changes,
+            saves_at_panic: spec.lifecycle.panic_snapshot.is_some(),
             done: VirtioDevices {
                 devices: Vec::new(),
                 io_devices: IoDevices::new(limiters, rings),

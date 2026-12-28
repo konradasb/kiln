@@ -54,6 +54,10 @@ impl DeviceAssembly<'_> {
             if self.tracks_changes {
                 device.check_write_log()?;
             }
+            if self.saves_at_panic && !spec.kind.is_stateless() {
+                // Otherwise the first panic would show the problem.
+                device.check_state_transfer()?;
+            }
             Ok(device)
         });
         let device = device.map_err(|source| match source {
