@@ -361,9 +361,12 @@ pub fn command_reference() -> String {
 /// Runs the command of this process's arguments, and returns the exit code. In a process that a
 /// completion script has started, prints the candidates and ends the process instead.
 ///
-/// The allocator of the program must support forks, because a VM process forks itself for
-/// `kiln fork`.
-pub fn run() -> ExitCode {
+/// # Safety
+///
+/// The process forks itself, for `kiln fork` and for the export of traces. The allocator of the
+/// program must therefore support forks, and the process must not have other threads yet.
+#[expect(unsafe_code, reason = "the process forks itself")]
+pub unsafe fn run() -> ExitCode {
     completion::answer_shell();
     #[cfg(target_os = "linux")]
     let crash_report = kiln_crash_report::report_crashes();
@@ -374,7 +377,9 @@ pub fn run() -> ExitCode {
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");
     }
-    let mut trace = CommandTrace::begin(&arguments.command);
+    // SAFETY: the caller guarantees that this process had no other threads, and the code above
+    // starts none.
+    let mut trace = unsafe { CommandTrace::begin(&arguments.command) };
     let result = arguments.command.run(output, &mut trace);
     if matches!(&result, Err(error) if !matches!(error, Error::Exited(_))) {
         trace.fail();

@@ -13,8 +13,10 @@ mod allocator;
 
 use std::process::ExitCode;
 
+#[expect(unsafe_code, reason = "the process forks itself")]
 fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
     allocator::prepare_for_forks();
-    kiln_command_line::run()
+    // SAFETY: the allocator has just been prepared for forks, and this is the only thread.
+    unsafe { kiln_command_line::run() }
 }

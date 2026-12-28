@@ -3,7 +3,7 @@
 Implementation of the kiln commands.
 
 **Used by** the program [`kiln`](../kiln/README.md) · **Linux on x86-64 and aarch64**, and macOS as
-a client of remote VMs · **`unsafe`** only for `kiln fork`
+a client of remote VMs · **`unsafe`** only for forks of the process
 
 ## The problem
 

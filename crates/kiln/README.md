@@ -2,7 +2,7 @@
 
 Kiln virtual machine monitor for KVM: the program that users install.
 
-**Runs in** every Kiln process · **`unsafe`** only for the preparation of the allocator · **Linux
+**Runs in** every Kiln process · **`unsafe`** only for the allocator and the entry point · **Linux
 on x86-64 and aarch64**, with a reduced set of commands on other systems
 
 ## The problem

@@ -45,13 +45,18 @@ pub enum LogOutput {
 
 /// Starts the exporter, and turns the recording of spans on in this process.
 ///
-/// The exporter must start before any other thread of this process. It exits after the export of
-/// the last spans, when this process and all children of its VM have ended.
+/// The exporter exits after the export of the last spans, when this process and all children of its
+/// VM have ended.
 ///
 /// # Errors
 ///
 /// Fails if the file for the spans cannot be opened, or if the host refuses to fork.
-pub fn start(settings: &ExporterSettings, log_output: LogOutput) -> io::Result<()> {
+///
+/// # Safety
+///
+/// This process must not have other threads. The exporter is a fork, in which a lock that another
+/// thread holds would never be released.
+pub unsafe fn start(settings: &ExporterSettings, log_output: LogOutput) -> io::Result<()> {
     let file = match &settings.endpoint {
         Endpoint::File(path) => Some(open(path)?),
         Endpoint::Http { .. } | Endpoint::Socket(_) => None,
@@ -70,8 +75,8 @@ pub fn start(settings: &ExporterSettings, log_output: LogOutput) -> io::Result<(
             }
         }
     };
-    // SAFETY: the child uses only the descriptors in `kept`, and allocates memory, which the
-    // allocator of Kiln supports after a fork. The caller has no other threads.
+    // SAFETY: the child uses only the descriptors in `kept`. The caller guarantees that this
+    // process has no other threads, so none can hold a lock.
     unsafe { kiln_fork::fork(&kept, main) }?;
     kiln_trace::record_to(sender);
     Ok(())

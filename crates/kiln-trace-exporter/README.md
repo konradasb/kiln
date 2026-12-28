@@ -41,7 +41,7 @@ flowchart LR
 ```
 
 - **The exporter is a fork, not a program.** A jail contains no programs. `start` forks the process
-  before it has other threads and before a guest runs.
+  before a guest runs. The function is `unsafe`, because the process must not have other threads.
 - **The exporter is confined.** Its seccomp filter permits 33 system calls, and a Landlock rule
   permits connections only to the port of the collector. It has no capabilities.
 - **It ends by itself** when all senders have closed the socket: the VM process and the children of

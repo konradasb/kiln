@@ -3,6 +3,7 @@
 //! The environment variable `TRACEPARENT` makes a command a part of the caller's trace. The command
 //! passes the context on to the process of the VM with each request, also if the command itself
 //! exports no spans.
+#![expect(unsafe_code, reason = "the start of the exporter is a fork")]
 
 use std::env;
 
@@ -31,10 +32,15 @@ enum Role {
 
 impl CommandTrace {
     /// Turns the export of spans on if the environment requests it, and begins the span of a
-    /// command. No other thread may exist yet.
-    pub(crate) fn begin(command: &Command) -> Self {
+    /// command.
+    ///
+    /// # Safety
+    ///
+    /// This process must not have other threads.
+    pub(crate) unsafe fn begin(command: &Command) -> Self {
         let role = Role::of(command);
-        start_export(command, role);
+        // SAFETY: the caller guarantees the same.
+        unsafe { start_export(command, role) };
         if role == Role::Server {
             return Self(None);
         }
@@ -106,8 +112,12 @@ impl Role {
 
 /// Starts the exporter if the environment selects a collector. Tracing must not prevent a command,
 /// so a failure is only a warning.
+///
+/// # Safety
+///
+/// This process must not have other threads.
 #[cfg(target_os = "linux")]
-fn start_export(command: &Command, role: Role) {
+unsafe fn start_export(command: &Command, role: Role) {
     use kiln_trace_exporter::{ExporterSettings, LogOutput, start};
 
     if role == Role::Bystander {
@@ -126,14 +136,19 @@ fn start_export(command: &Command, role: Role) {
         (_, Command::Run(run)) if !run.is_detached() => LogOutput::Inherited,
         _ => LogOutput::Discarded,
     };
-    if let Err(error) = start(&settings, log_output) {
+    // SAFETY: the caller guarantees that this process has no other threads.
+    if let Err(error) = unsafe { start(&settings, log_output) } {
         log::warn!("traces are not exported: cannot start the exporter: {error}");
     }
 }
 
 /// Does nothing. Elsewhere, commands only pass the context on to VMs on other hosts.
+///
+/// # Safety
+///
+/// The function has no requirements.
 #[cfg(not(target_os = "linux"))]
-fn start_export(_: &Command, _: Role) {}
+unsafe fn start_export(_: &Command, _: Role) {}
 
 #[cfg(test)]
 mod tests {
