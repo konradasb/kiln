@@ -19,6 +19,7 @@ use kiln_memory::{GuestMemory, MemoryError};
 use kiln_units::{ByteSize, GuestAddress};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use zerocopy::IntoBytes;
 
 use crate::descriptor::{DESCRIPTOR_SIZE, Descriptor, UsedElement};
 use crate::layout::at;
@@ -124,6 +125,9 @@ pub struct Queue {
     published_used: u16,
     /// Buffer lists of completed chains, kept for reuse.
     spare_buffers: Vec<Vec<Buffer>>,
+    /// Copy of the last indirect table. A single copy of the whole table is faster than one for each
+    /// descriptor.
+    indirect: Vec<Descriptor>,
 }
 
 impl Queue {
@@ -144,6 +148,7 @@ impl Queue {
             next_used: state.position,
             published_used: state.position,
             spare_buffers: Vec::new(),
+            indirect: Vec::new(),
         })
     }
 
@@ -360,18 +365,21 @@ impl Queue {
             buffers: self.spare_buffers.pop().unwrap_or_default(),
             readable: 0,
         };
-        let mut table = Table {
-            start: self.layout.descriptors,
-            size,
-            is_indirect: false,
-        };
+        let mut table = Table::Queue;
         let mut total = 0_u32;
         let mut index = head;
         // One more iteration than the queue has entries, for the descriptor of an indirect table.
         for _ in 0..=size {
-            let descriptor = table.read(&self.memory, index)?;
+            let descriptor = self.read_descriptor(table, index)?;
             if descriptor.has(Descriptor::IS_TABLE) {
-                table = table.indirect(&descriptor, size)?;
+                // An indirect table cannot refer to another one.
+                if table == Table::Indirect {
+                    return Err(QueueError::InvalidTable {
+                        length: descriptor.length,
+                    });
+                }
+                self.copy_table(&descriptor)?;
+                table = Table::Indirect;
                 index = 0;
                 continue;
             }
@@ -385,6 +393,42 @@ impl Queue {
             index = descriptor.next;
         }
         Err(QueueError::ChainTooLong { size })
+    }
+
+    /// Returns a descriptor of a table.
+    fn read_descriptor(&self, table: Table, index: u16) -> Result<Descriptor, QueueError> {
+        let invalid = |size| QueueError::InvalidDescriptor { index, size };
+        if table == Table::Indirect {
+            let descriptor = self.indirect.get(usize::from(index));
+            // The table has at most as many descriptors as the queue.
+            let size = u16::try_from(self.indirect.len()).unwrap_or(u16::MAX);
+            return descriptor.copied().ok_or_else(|| invalid(size));
+        }
+        if index >= self.layout.size {
+            return Err(invalid(self.layout.size));
+        }
+        let address = at(self.layout.descriptors, index, DESCRIPTOR_SIZE);
+        Ok(self.memory.read(address)?)
+    }
+
+    /// Copies the indirect table to which a descriptor refers. This descriptor must be the last of
+    /// its chain in the table of the queue.
+    fn copy_table(&mut self, descriptor: &Descriptor) -> Result<(), QueueError> {
+        let length = u64::from(descriptor.length);
+        let size = usize::try_from(length / DESCRIPTOR_SIZE).unwrap_or(usize::MAX);
+        if size == 0
+            || size > usize::from(self.layout.size)
+            || !length.is_multiple_of(DESCRIPTOR_SIZE)
+            || descriptor.has(Descriptor::HAS_NEXT)
+        {
+            return Err(QueueError::InvalidTable {
+                length: descriptor.length,
+            });
+        }
+        self.indirect.resize(size, Descriptor::default());
+        let address = GuestAddress::new(descriptor.address);
+        let table = self.indirect.as_mut_bytes();
+        Ok(self.memory.read_bytes(address, table)?)
     }
 }
 
@@ -409,47 +453,13 @@ impl Chain {
     }
 }
 
-/// A descriptor table: the table of the queue, or an indirect table.
-struct Table {
-    /// Guest physical address.
-    start: GuestAddress,
-    /// Number of descriptors.
-    size: u16,
-    /// Whether this is an indirect table.
-    is_indirect: bool,
-}
-
-impl Table {
-    /// Reads a descriptor.
-    fn read(&self, memory: &GuestMemory, index: u16) -> Result<Descriptor, QueueError> {
-        if index >= self.size {
-            return Err(QueueError::InvalidDescriptor {
-                index,
-                size: self.size,
-            });
-        }
-        Ok(memory.read(at(self.start, index, DESCRIPTOR_SIZE))?)
-    }
-
-    /// Returns the indirect table to which a descriptor refers. A chain can have only one indirect
-    /// table, and its descriptor must be the last of the chain.
-    fn indirect(&self, descriptor: &Descriptor, queue_size: u16) -> Result<Self, QueueError> {
-        let length = ByteSize::from_bytes(descriptor.length.into());
-        let count = length.as_u64() / DESCRIPTOR_SIZE;
-        let size = u16::try_from(count).ok().filter(|size| {
-            (1..=queue_size).contains(size)
-                && length.is_multiple_of(ByteSize::from_bytes(DESCRIPTOR_SIZE))
-                && !self.is_indirect
-                && !descriptor.has(Descriptor::HAS_NEXT)
-        });
-        Ok(Self {
-            start: GuestAddress::new(descriptor.address),
-            size: size.ok_or(QueueError::InvalidTable {
-                length: descriptor.length,
-            })?,
-            is_indirect: true,
-        })
-    }
+/// The descriptor table that contains the next descriptor of a chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Table {
+    /// The table of the queue.
+    Queue,
+    /// The copy of the indirect table.
+    Indirect,
 }
 
 #[cfg(test)]
