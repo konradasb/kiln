@@ -51,6 +51,7 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
         ],
         program: Program::PrivilegedScript("lab/test-scripts/run-tests.sh"),
         arguments,
+        variables: &[],
         results: &["test-logs"],
     }])
 }

@@ -60,6 +60,7 @@ pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
     }
     fs::copy(root.join(script), share.join("script.sh"))?;
     fs::write(share.join("arguments"), lines(&job.arguments))?;
+    fs::write(share.join("variables"), lines(&job.assignments()))?;
     fs::write(share.join("result-names"), lines(job.results))?;
 
     let finished = run_in_vm(&images, &run);

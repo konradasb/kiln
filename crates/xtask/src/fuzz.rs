@@ -66,6 +66,7 @@ pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box
         ],
         program: Program::Script("lab/test-scripts/run-fuzzers.sh"),
         arguments: vec!["fuzz".to_owned(), options.seconds.to_string()],
+        variables: &[],
         results: &["fuzz/failures", "fuzz/logs"],
     }])
 }

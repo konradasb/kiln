@@ -25,8 +25,9 @@ pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
     };
     let mut command = match job.program {
         Program::Script(script) => {
-            let mut bash = Command::new("bash");
-            bash.arg(root.join(script));
+            let mut bash = Command::new("env");
+            bash.args(job.assignments());
+            bash.arg("bash").arg(root.join(script));
             bash
         }
         Program::PrivilegedScript(script) => {
@@ -37,6 +38,7 @@ pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
             let mut bash = as_root(user, "env");
             bash.arg(format!("KILN_LAB_DIRECTORY={}", lab.display()))
                 .arg(format!("KILN_TEST_PROCESSORS=0-{last_processor}"))
+                .args(job.assignments())
                 .arg("bash")
                 .arg(root.join(script));
             bash

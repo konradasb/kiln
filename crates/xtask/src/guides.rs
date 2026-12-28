@@ -38,6 +38,7 @@ pub(crate) fn follow(environment: Environment) -> Result<(), Box<dyn Error>> {
         ],
         program: Program::PrivilegedScript("lab/test-scripts/follow-guide.sh"),
         arguments: vec![name.to_owned(), "release".to_owned()],
+        variables: &[],
         results: &[],
     });
     environment.run(&jobs)

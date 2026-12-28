@@ -106,7 +106,7 @@ impl Host {
              && sysctl --quiet --write net.ipv4.ip_forward=1"
         )))?;
         let packages: Vec<_> = packages.iter().map(|&name| name.to_owned()).collect();
-        self.run_script("lab/infrastructure/prepare-host.sh", &packages)
+        self.run_script("lab/infrastructure/prepare-host.sh", &packages, &[])
     }
 
     /// Returns the architecture.
@@ -125,7 +125,7 @@ impl Host {
         self.ssh(&format!("mkdir -p . {}", directories.join(" ")), None)?;
         let finished = match job.program {
             Program::Script(script) | Program::PrivilegedScript(script) => {
-                self.run_script(script, &job.arguments)
+                self.run_script(script, &job.arguments, &job.assignments())
             }
             Program::Benchmark(program) if self.shared.is_none() => {
                 self.saving_results(job, results, || self.run_benchmark(program, &job.arguments))
@@ -143,7 +143,7 @@ impl Host {
         let Some(shared) = &self.shared else {
             return Ok(());
         };
-        self.run_script("lab/infrastructure/check-host.sh", &shared.services)
+        self.run_script("lab/infrastructure/check-host.sh", &shared.services, &[])
     }
 
     /// Copies files to the host.
@@ -225,8 +225,13 @@ impl Host {
     }
 
     /// Runs a local script. If the host has other purposes, the script has the lowest priority and
-    /// a memory limit.
-    fn run_script(&self, script: &str, arguments: &[String]) -> Result<(), ProcessError> {
+    /// a memory limit. `variables` are assignments of environment variables.
+    fn run_script(
+        &self,
+        script: &str,
+        arguments: &[String],
+        variables: &[String],
+    ) -> Result<(), ProcessError> {
         let input = File::open(process::workspace_root().join(script)).map_err(|source| {
             ProcessError::Start {
                 command: script.to_owned(),
@@ -234,6 +239,7 @@ impl Host {
             }
         })?;
         let words = quote_all(arguments);
+        let variables = quote_all(variables);
         let limits = self.shared.as_ref().map_or_else(
             || "--".to_owned(),
             |shared| {
@@ -245,7 +251,7 @@ impl Host {
         let scope = self.scope();
         self.ssh(
             &format!(
-                "{scope} {limits} env KILN_TEST_PROCESSORS={processors} \
+                "{scope} {limits} env KILN_TEST_PROCESSORS={processors} {variables} \
                  bash -s -- {words}"
             ),
             Some(input),

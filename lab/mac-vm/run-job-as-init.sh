@@ -7,6 +7,7 @@
 #   lab/          the files of the job, for /var/lib/kiln-lab
 #   script.sh     the script, which runs in /var/lib/kiln-lab
 #   arguments     one argument of the script per line
+#   variables     one environment variable of the script per line, as NAME=VALUE
 #   result-names  one directory with results per line, relative to /var/lib/kiln-lab
 #
 # It receives the directory results/ and the file status, the exit code of the script.
@@ -64,6 +65,9 @@ mapfile -t arguments </share/arguments
 # Guests are slower than on a lab host, because each exit of a guest also causes exits of this VM.
 export KILN_TEST_PROCESSORS=0-$(($(nproc) - 1)) KILN_TEST_SECONDS=600 \
   KILN_EXPECT_SECONDS=120 RUST_TEST_THREADS=3
+while read -r variable; do
+  export "${variable?}"
+done </share/variables
 bash /share/script.sh "${arguments[@]}"
 status=$?
 while read -r name; do

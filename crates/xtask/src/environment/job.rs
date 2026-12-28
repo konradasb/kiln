@@ -14,8 +14,21 @@ pub(crate) struct Job {
     pub(crate) program: Program,
     /// The arguments of the program.
     pub(crate) arguments: Vec<String>,
+    /// Environment variables for a script. They override those that the environment itself sets. A
+    /// benchmark does not get them.
+    pub(crate) variables: &'static [(&'static str, &'static str)],
     /// The directories with the results of the program.
     pub(crate) results: &'static [&'static str],
+}
+
+impl Job {
+    /// Returns the environment variables as arguments of `env`.
+    pub(super) fn assignments(&self) -> Vec<String> {
+        let variables = self.variables.iter();
+        variables
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect()
+    }
 }
 
 /// The program of a job.
@@ -145,8 +158,10 @@ mod tests {
             files: Vec::new(),
             program: Program::PrivilegedScript("lab/test-scripts/run-tests.sh"),
             arguments: Vec::new(),
+            variables: &[("KILN_TEST_SECONDS", "600")],
             results: &["tests", "missing"],
         };
+        assert_eq!(job.assignments(), ["KILN_TEST_SECONDS=600"]);
         let results = root.join("results");
         save_results(&job, &lab, &results).unwrap();
         assert!(results.join("tests/inner/new").exists() && !results.join("missing").exists());

@@ -57,6 +57,7 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
         ],
         program: Program::Benchmark("kiln-bench"),
         arguments: options,
+        variables: &[],
         results: &[RESULTS],
     }])?;
     if has_other_samples {

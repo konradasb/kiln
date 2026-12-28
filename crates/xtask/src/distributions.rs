@@ -68,6 +68,7 @@ pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box
         ],
         program: Program::PrivilegedScript("lab/test-scripts/try-distributions.sh"),
         arguments: names,
+        variables: &[],
         results: &["distribution-logs"],
     }])
 }
