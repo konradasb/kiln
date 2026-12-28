@@ -18,6 +18,7 @@ const UNITS: [(&str, u64); 5] = [
 
 /// A size in bytes. The text representation is an integer with a binary unit, such as `512MiB`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct ByteSize(u64);
 
 impl ByteSize {

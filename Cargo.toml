@@ -125,7 +125,7 @@ zlib-rs = { version = "0.6.10", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(loom)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(kani)", "cfg(loom)"] }
 unreachable_pub = "warn"
 unsafe_op_in_unsafe_fn = "deny"
 

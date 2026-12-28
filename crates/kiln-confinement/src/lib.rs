@@ -17,8 +17,9 @@
 #![deny(unsafe_code)]
 #![cfg(target_os = "linux")]
 
-// Fuzz targets are an exception, because libFuzzer requires glibc. They apply no filter.
-#[cfg(not(any(target_env = "musl", fuzzing)))]
+// Fuzz targets and proofs are an exception, because libFuzzer and Kani require glibc. They apply no
+// filter.
+#[cfg(not(any(target_env = "musl", fuzzing, kani)))]
 compile_error!(
     "Kiln supports only musl, because its seccomp filters match the system calls of musl. \
      Build it for x86_64-unknown-linux-musl or aarch64-unknown-linux-musl."

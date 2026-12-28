@@ -11,6 +11,7 @@ use crate::ByteSize;
     Clone, Copy, Debug, Default, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize,
 )]
 #[serde(transparent)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct GuestAddress(u64);
 
 impl GuestAddress {
