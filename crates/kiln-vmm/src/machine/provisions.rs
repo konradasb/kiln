@@ -11,12 +11,13 @@
 use std::collections::BTreeMap;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use kiln_event_loop::StartingWorker;
 use kiln_host_network::HostNetwork;
 use kiln_hypervisor::Kvm;
 use kiln_memory::GuestMemory;
-use kiln_thread::IdleThread;
+use kiln_thread::{IdleThread, thread};
 use kiln_vsock::UnboundSocket;
 
 use super::MachineError;
@@ -59,7 +60,7 @@ pub struct Groundwork {
     /// KVM.
     pub(super) kvm: Arc<Kvm>,
     /// An empty VM. Only the process that created it can use it.
-    vm: Option<EmptyVm>,
+    vm: Option<AdvanceVm>,
     /// The description of the host CPU.
     host_processor: Option<HostProcessor>,
     /// The loader thread, for a boot.
@@ -74,6 +75,27 @@ pub struct Groundwork {
     pub(super) console_worker: Option<StartingWorker>,
     /// The first worker thread for devices.
     pub(super) device_worker: Option<StartingWorker>,
+}
+
+/// An empty VM that is created in advance.
+#[derive(Debug)]
+enum AdvanceVm {
+    /// The VM exists.
+    Ready(EmptyVm),
+    /// A thread creates the VM.
+    Underway(JoinHandle<Result<EmptyVm, MachineError>>),
+}
+
+impl AdvanceVm {
+    /// Returns the VM. Waits for the thread if necessary.
+    fn wait(self) -> Result<EmptyVm, MachineError> {
+        match self {
+            Self::Ready(vm) => Ok(vm),
+            Self::Underway(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        }
+    }
 }
 
 /// Whether a request waits for the preparation of resources.
@@ -96,18 +118,24 @@ fn map_program() {
 
 impl Groundwork {
     /// Creates the resources that both a boot and a restore need first: the VM with its first vCPU.
-    /// The process should have no other thread.
+    /// A thread creates them, so that this process can already open the files of a request. The
+    /// process should have no other thread.
     ///
     /// # Errors
     ///
-    /// Fails if KVM is missing, inaccessible or too old.
+    /// Fails if KVM is missing, inaccessible or too old, or if the host cannot create a thread. The
+    /// first use of the VM reports other errors.
     pub fn ahead() -> Result<Self, MachineError> {
         make_room_for_open_files();
-        let mut with_vm = Self::at_once()?;
-        let vm = with_vm.take_vm()?.with_parts()?;
+        let kvm = Arc::new(Kvm::open()?);
+        let creation = thread("vm").spawn({
+            let kvm = Arc::clone(&kvm);
+            move || EmptyVm::new(&kvm)?.with_parts()
+        });
+        let creation = creation.map_err(MachineError::exhausted("to start a thread"))?;
         Ok(Self {
-            vm: Some(vm),
-            ..with_vm
+            vm: Some(AdvanceVm::Underway(creation)),
+            ..Self::for_child(kvm)
         })
     }
 
@@ -130,7 +158,7 @@ impl Groundwork {
         groundwork.host_processor = Some(host_processor);
         let mut vm = groundwork.take_vm()?;
         vm.add_memory(memory)?;
-        groundwork.vm = Some(vm);
+        groundwork.vm = Some(AdvanceVm::Ready(vm));
         Ok(groundwork)
     }
 
@@ -166,9 +194,11 @@ impl Groundwork {
         self.vsock_socket = Some(socket.map_err(MachineError::exhausted("to create a socket"))?);
         // Each page is a memory slot, for which KVM waits. A restore does not need them.
         if urgency == Urgency::Idle
-            && let Some(vm) = &self.vm
+            && let Some(vm) = self.vm.take()
         {
+            let vm = vm.wait()?;
             vm.prepare_slots();
+            self.vm = Some(AdvanceVm::Ready(vm));
         }
         self.host_processor = Some(HostProcessor::read(&*self.kvm)?);
         Ok(())
@@ -181,7 +211,7 @@ impl Groundwork {
     /// Fails if KVM is missing, inaccessible or too old.
     pub(super) fn at_once() -> Result<Self, MachineError> {
         let kvm = Kvm::open()?;
-        let vm = Some(EmptyVm::new(&kvm)?);
+        let vm = Some(AdvanceVm::Ready(EmptyVm::new(&kvm)?));
         Ok(Self {
             vm,
             ..Self::for_child(Arc::new(kvm))
@@ -209,7 +239,10 @@ impl Groundwork {
     ///
     /// Fails if the host refuses to create the VM.
     pub(super) fn take_vm(&mut self) -> Result<EmptyVm, MachineError> {
-        self.vm.take().map_or_else(|| EmptyVm::new(&self.kvm), Ok)
+        match self.vm.take() {
+            Some(vm) => vm.wait(),
+            None => EmptyVm::new(&self.kvm),
+        }
     }
 
     /// Returns the channel for machine events. Creates it if it does not exist yet.
