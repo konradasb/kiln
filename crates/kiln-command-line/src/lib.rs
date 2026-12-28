@@ -57,6 +57,7 @@ mod inherited_files;
 mod inspect;
 #[cfg(target_os = "linux")]
 mod jail;
+mod kernel;
 #[cfg(target_os = "linux")]
 mod list;
 #[cfg(target_os = "linux")]
@@ -131,6 +132,7 @@ use crate::{
     failure::Failure,
     forward::Forward,
     inspect::Inspect,
+    kernel::Kernels,
     man_pages::ManPages,
     metrics::ShowMetrics,
     named_vm::NamedVm,
@@ -279,6 +281,8 @@ enum Command {
     /// Pull, import, list and remove container images.
     #[cfg(target_os = "linux")]
     Image(Deferred<Images>),
+    /// Decompress aarch64 kernels, for a faster boot.
+    Kernel(Deferred<Kernels>),
     /// Create and check CPU profiles, for guests that move between hosts.
     Cpu(Deferred<Cpu>),
     /// Serve the API for one VM, which a client creates.
@@ -473,6 +477,7 @@ impl Command {
             Self::Disk(disks) => disks.run(output)?,
             #[cfg(target_os = "linux")]
             Self::Image(images) => images.run(output)?,
+            Self::Kernel(kernels) => kernels.run()?,
             Self::Cpu(cpu) => cpu.run(output)?,
             #[cfg(target_os = "linux")]
             Self::Serve(serve) => serve.run(output)?,

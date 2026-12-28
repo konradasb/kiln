@@ -93,20 +93,10 @@ impl<'destination> Output<'destination> {
     }
 }
 
-/// The first blocks of a kernel, which contain its header.
-#[derive(Debug, Default)]
-pub(crate) struct Beginning(Vec<u8>);
-
-impl Beginning {
-    /// Returns the header, unless the kernel is shorter.
-    pub(crate) fn header(&self) -> Option<[u8; HEADER_SIZE]> {
-        self.0.first_chunk().copied()
-    }
-}
-
-impl Destination for Beginning {
+/// A vector contains the whole output, and grows with each part.
+impl Destination for Vec<u8> {
     fn write(&mut self, _offset: ByteSize, bytes: &[u8]) -> io::Result<()> {
-        self.0.extend_from_slice(bytes);
+        self.extend_from_slice(bytes);
         Ok(())
     }
 
@@ -114,7 +104,7 @@ impl Destination for Beginning {
         let start = offset.as_usize();
         let written = start
             .checked_add(bytes.len())
-            .and_then(|end| self.0.get(start..end))
+            .and_then(|end| self.get(start..end))
             .ok_or(io::ErrorKind::UnexpectedEof)?;
         bytes.copy_from_slice(written);
         Ok(())

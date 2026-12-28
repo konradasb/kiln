@@ -84,29 +84,19 @@ then starts the guest while it still loads the kernel.
 The times are medians of 11 runs with their ranges, on an Apple M4 with other programs running. They
 cover only the decompression, with the file in the page cache, and not the boot.
 
-A kernel compressed with gzip needs one command:
+The command works on any host, also on a Mac, and with every kernel in this table:
 
 ```sh
-gzip -dc vmlinuz >Image
+kiln kernel decompress vmlinuz Image
 ```
 
-The header of an EFI zboot file contains the position and the size of the compressed data. Replace
-`zstd` with `gzip` for the kernels of Rocky Linux, Amazon Linux and Alpine Linux:
+- **The new file must not exist.** The command never replaces a file, and a failure leaves none.
+- **A kernel that is not compressed is copied**, such as that of Debian 13. A script can therefore
+  treat all distributions alike.
+- **Any other file is an error** with the code [`KILN-E0409`](errors.md#kiln-e0409).
 
-```sh
-offset=$(od -An -tu4 -j8 -N4 vmlinuz)
-size=$(od -An -tu4 -j12 -N4 vmlinuz)
-tail -c +$((offset + 1)) vmlinuz | head -c "$size" | zstd -dc >Image
-```
-
-For Ubuntu 26.04, extract the inner file first, and use it in these commands:
-
-```sh
-objcopy -O binary --only-section=.linux /boot/vmlinuz vmlinuz
-```
-
-A unified kernel image also has a section `.linux`. Kiln boots its kernel, but ignores the initramfs
-and the command line in the file. Pass them with `--initramfs` and `--extra-arguments`.
+Kiln also boots the kernel of a unified kernel image, but ignores the initramfs and the command line
+in the file. Pass them with `--initramfs` and `--extra-arguments`.
 
 On x86-64, a `bzImage` decompresses itself in the guest.
 

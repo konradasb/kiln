@@ -52,7 +52,6 @@ impl DeferredSignals {
     }
 
     /// Returns whether no signal has arrived yet.
-    #[cfg(target_os = "linux")]
     pub(crate) fn are_absent(&self) -> bool {
         let mut files = [PollFd::new(&self.file, PollFlags::IN)];
         // A failure is not a signal.

@@ -15,7 +15,7 @@ use crate::error::Corrupt;
 use crate::{CompressedKernel, Compression, DecodeError, FilePart, HEADER_SIZE};
 
 /// The magic number of an `Image`, and its offset.
-const IMAGE_MAGIC: (usize, &[u8]) = (56, b"ARM\x64");
+pub(crate) const IMAGE_MAGIC: (usize, &[u8]) = (56, b"ARM\x64");
 
 /// The magic number at the start of an EFI program.
 const PROGRAM_MAGIC: &[u8] = b"MZ";

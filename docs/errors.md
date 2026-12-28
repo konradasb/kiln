@@ -506,6 +506,8 @@ On x86-64, Kiln boots an ELF file, such as `vmlinux`, or a Linux `bzImage` (3.8 
 64-bit entry point. On aarch64, Kiln boots the format `Image`. The file can be compressed with gzip
 or Zstandard, also in the format EFI zboot. The error says what is wrong with this file.
 
+`kiln kernel decompress` accepts only kernels for aarch64, on every host.
+
 As [firmware](firmware.md), Kiln boots an ELF file with a PVH entry point, such as `CLOUDHV.fd` of
 EDK2. `OVMF.fd` is a build for QEMU, and does not work. Firmware is available only for x86-64
 guests.
@@ -1427,6 +1429,9 @@ Commands are not run through a shell. For pipes, variables or `*`, invoke a shel
 
 `kiln cp` could not read or write a file on the host, and the message says which file and why. The
 copy may be partially complete.
+
+`kiln kernel decompress` reports this error if it cannot write the decompressed kernel, for example
+because the file already exists. It leaves no incomplete file.
 
 If the message says that a name is not a valid file name, the guest sent a name that escapes the
 destination directory of the copy. Kiln rejects it. No Kiln agent sends such names, so do not trust

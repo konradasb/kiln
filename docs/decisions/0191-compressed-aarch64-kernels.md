@@ -52,8 +52,9 @@ their ranges. The decoder read from the page cache and wrote to a buffer.
 
 - **Decompression by the user,** with a better error message. The command depends on the
   distribution, and for Ubuntu 26.04 it needs a tool that extracts a section of an EFI program.
-- **A command that converts a kernel.** Users would have to know that they need it. It can still be
-  added for a fast boot.
+- **A command that converts a kernel,** as the only solution. Users would have to know that they need
+  it. `kiln kernel decompress` was added later for a fast boot, in addition to the decompression at
+  each boot.
 - **`ruzstd` for Zstandard.** It keeps up to 128 MiB of output in the process, and returns none of
   it before the window is full. The header would therefore need a second complete decompression. It
   also contains `unsafe` code. It remains a dependency of the tests, which compare both decoders.

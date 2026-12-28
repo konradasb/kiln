@@ -700,6 +700,7 @@ dependencies = [
  "io-uring",
  "kiln-agent-protocol",
  "kiln-api",
+ "kiln-compressed-kernel",
  "kiln-confinement",
  "kiln-cpu",
  "kiln-cpu-profile",

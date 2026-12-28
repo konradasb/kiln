@@ -2,7 +2,7 @@
 
 Decoder for the compressed aarch64 kernels of Linux distributions.
 
-**Used by** `kiln-boot` on aarch64 · **No `unsafe`**
+**Used by** `kiln-boot` on aarch64, and `kiln kernel decompress` on all platforms · **No `unsafe`**
 
 ## The problem
 
@@ -60,6 +60,8 @@ flowchart LR
   in memory. The caller needs this size to place the kernel, before it decodes the rest.
 - **`CompressedKernel::decode` writes to a `Destination`,** usually the guest memory. The Zstandard
   decoder reads its earlier output from there, so the process never contains a window of 128 MiB.
+- **`Kernel::to_image` returns the kernel in a vector,** for `kiln kernel decompress`. Its caller
+  sets the limit of the output.
 - **Zeros are not written.** New guest memory is already zeroed. The host allocates no memory for a
   block that consists of zeros.
 
@@ -73,7 +75,7 @@ The file is untrusted. A small file can describe a very large output, so everyth
 
 | | Limit |
 |---|---|
-| Output | the size in the header of the kernel, which must fit in the RAM |
+| Output | the size in the header of the kernel, which must fit in the RAM. For `kiln kernel decompress`: 1 GiB |
 | Compressed data | the limit of the output plus 64 KiB |
 | Compressed data for the header | 256 KiB |
 | Block of a Zstandard frame | 128 KiB, as in the specification |
@@ -94,8 +96,8 @@ with macOS 26. Other programs used the machine at the same time.
 | Fedora 44 | Zstandard | 17.7 MB | 80.3 MB | 174 ms (171 to 180) |
 | Ubuntu 26.04 | Zstandard | 23.9 MB | 72.8 MB | 175 ms (172 to 180) |
 
-The guest starts only after the decompression. Decompress a kernel once if the boot time matters
-([instructions](../../docs/guest-distributions.md#decompression-of-a-kernel)).
+The guest starts only after the decompression. Decompress a kernel once with
+`kiln kernel decompress` if the boot time matters ([instructions](../../docs/guest-distributions.md#decompression-of-a-kernel)).
 
 ## How it fails
 
@@ -114,6 +116,7 @@ Firecracker 1.19.0 and Cloud Hypervisor 55.0 load aarch64 kernels with the crate
 | File | Contents |
 |---|---|
 | `container.rs` | the search for the kernel in its file |
+| `image.rs` | the uncompressed kernel in memory |
 | `file_part.rs` | reads within the bounds of a part of a file |
 | `output.rs` | `Destination`, and the limit of the output |
 | `gzip.rs` | the format gzip |

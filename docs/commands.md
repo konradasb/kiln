@@ -37,6 +37,7 @@ names, signals and exit codes.
 | [`kiln migrate`](#kiln-migrate) | Migrate a running VM to another host. |
 | [`kiln disk`](#kiln-disk) | Merge the overlay layers of disks, and convert images. |
 | [`kiln image`](#kiln-image) | Pull, import, list and remove container images. |
+| [`kiln kernel`](#kiln-kernel) | Decompress aarch64 kernels, for a faster boot. |
 | [`kiln cpu`](#kiln-cpu) | Create and check CPU profiles, for guests that move between hosts. |
 | [`kiln serve`](#kiln-serve) | Serve the API for one VM, which a client creates. |
 | [`kiln jail`](#kiln-jail) | Serve the API for one VM in a jail. Requires root. |
@@ -1421,6 +1422,50 @@ the environment of the program, so only the current user can read it.
 
 The guest discards the changes of its root disk when it stops. Replace `temporary_overlay` with
 `overlay` in the spec to keep them.
+
+## kiln kernel
+
+Decompress aarch64 kernels, for a faster boot.
+
+```text
+kiln kernel [OPTIONS] <COMMAND>
+```
+
+| Command | Description |
+|---|---|
+| [`kiln kernel decompress`](#kiln-kernel-decompress) | Decompress an aarch64 kernel once, so that it boots faster. |
+
+```sh
+kiln kernel decompress vmlinuz Image
+```
+
+### kiln kernel decompress
+
+Decompress an aarch64 kernel once, so that it boots faster.
+
+```text
+kiln kernel decompress [OPTIONS] <KERNEL> <OUTPUT>
+```
+
+| Argument | Description |
+|---|---|
+| `<KERNEL>` | Kernel to decompress. The command does not change it. |
+| `<OUTPUT>` | File for the decompressed kernel. It must not exist. |
+
+```sh
+kiln kernel decompress vmlinuz Image
+```
+
+Most distributions compress their kernels for aarch64. Kiln decompresses such a kernel at each boot.
+This command does it once, and writes the kernel in the uncompressed format `Image`. The file can be
+compressed with gzip or Zstandard, also as an EFI program (EFI zboot) or in a unified kernel image.
+Only the kernel of a unified kernel image is written, without its initramfs and command line.
+
+If the kernel is not compressed, the command copies it, so a script needs no check of its own. Other
+files are an error, such as a kernel for x86-64: a `bzImage` decompresses itself in the guest.
+
+The command works on hosts of any architecture. If it fails or Ctrl-C interrupts it, no new file
+remains.
 
 ## kiln cpu
 

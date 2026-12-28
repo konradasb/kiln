@@ -5,7 +5,8 @@
 //! [`find`] locates the kernel in such a file, and [`CompressedKernel::decode`] decompresses it.
 //!
 //! The decoders need no copy of the kernel in this process. They write it to a [`Destination`],
-//! usually the guest memory, and read earlier parts of the kernel from there.
+//! usually the guest memory, and read earlier parts of the kernel from there. [`Kernel::to_image`]
+//! returns the kernel in a vector instead, for programs that write it to a file.
 //!
 //! The files are untrusted. The size of the output is limited by the caller, and the memory of the
 //! decoders by constants.
@@ -18,6 +19,7 @@ mod file_part;
 #[cfg(any(test, feature = "files"))]
 pub mod files;
 mod gzip;
+mod image;
 mod output;
 mod zstandard;
 
@@ -33,7 +35,7 @@ pub use error::DecodeError;
 pub use file_part::FilePart;
 pub use output::Destination;
 
-use output::{Beginning, Extent, Output};
+use output::{Extent, Output};
 
 /// The size of the header of an `Image`.
 pub const HEADER_SIZE: usize = 64;
@@ -71,12 +73,15 @@ impl CompressedKernel<'_> {
     ///
     /// Fails if the file cannot be read, or if its data is invalid.
     pub fn header(&self) -> Result<[u8; HEADER_SIZE], DecodeError> {
-        let mut beginning = Beginning::default();
+        let mut beginning = Vec::new();
         let mut output = Output::new(&mut beginning, ByteSize::from_bytes(u64::MAX));
         self.decode_from(FIRST_BLOCK_LIMIT, &mut output, Extent::Header)?;
-        beginning.header().ok_or(DecodeError::Invalid {
-            problem: "its decompressed data is shorter than the header of a kernel",
-        })
+        beginning
+            .first_chunk()
+            .copied()
+            .ok_or(DecodeError::Invalid {
+                problem: "its decompressed data is shorter than the header of a kernel",
+            })
     }
 
     /// Decodes the complete kernel, and returns its size. Fails if the kernel is larger than
