@@ -100,10 +100,12 @@ impl GuestMemory {
         content.missing.store(0, Ordering::Relaxed);
     }
 
-    /// Records that withheld content is lost. It must be called before the blocked threads
-    /// continue.
+    /// Records that content is lost. If it was withheld, this method must be called before the
+    /// blocked threads continue.
     pub fn declare_lost(&self, cause: Arc<MemoryError>) {
         *self.loss() = Some(cause);
+        // The content of an attached file is never withheld, but its loss must be found too.
+        self.declare_withheld();
     }
 
     /// Checks that all previous reads returned the correct content.
