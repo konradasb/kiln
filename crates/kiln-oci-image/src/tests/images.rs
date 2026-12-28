@@ -27,11 +27,11 @@ const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
 /// A directory that is removed at the end of the test.
-struct Directory(PathBuf);
+pub(super) struct Directory(PathBuf);
 
 impl Directory {
     /// Creates an empty directory.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let path = env::temp_dir().join(format!("kiln-oci-image-{}-{number}", process::id()));
@@ -40,7 +40,7 @@ impl Directory {
     }
 
     /// Writes an archive, and opens it.
-    fn archive(&self, content: &[u8]) -> Result<ImageArchive, ImageError> {
+    pub(super) fn archive(&self, content: &[u8]) -> Result<ImageArchive, ImageError> {
         let path = self.0.join("archive.tar");
         fs::write(&path, content).unwrap();
         ImageArchive::read(File::open(path).unwrap())

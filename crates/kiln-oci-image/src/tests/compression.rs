@@ -1,19 +1,39 @@
 //! Compressed layers.
 
 use miniz_oxide::deflate::compress_to_vec;
-use ruzstd::encoding::{CompressionLevel, compress_to_vec as zstd};
+use ruzstd::encoding::CompressionLevel;
 
 use super::*;
 use crate::limits::MAX_ZSTD_WINDOW;
 
+/// Returns a gzip member with an ordinary header. Level 0 does not compress the content.
+pub(super) fn gzip_with_level(content: &[u8], level: u8) -> Vec<u8> {
+    member(content, &compress_to_vec(content, level), 0, b"")
+}
+
 /// Returns a gzip member. `flags` and `fields` are parts of its header.
 fn gzip(content: &[u8], flags: u8, fields: &[u8]) -> Vec<u8> {
+    member(content, &compress_to_vec(content, 6), flags, fields)
+}
+
+/// Returns a gzip member with compressed data.
+fn member(content: &[u8], data: &[u8], flags: u8, fields: &[u8]) -> Vec<u8> {
     let mut member = vec![0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 3];
     member.extend_from_slice(fields);
-    member.extend(compress_to_vec(content, 6));
+    member.extend_from_slice(data);
     member.extend(crc32fast::hash(content).to_le_bytes());
     member.extend(u32::try_from(content.len()).unwrap().to_le_bytes());
     member
+}
+
+/// Returns a zstd frame.
+pub(super) fn zstd(content: &[u8]) -> Vec<u8> {
+    ruzstd::encoding::compress_to_vec(content, CompressionLevel::Fastest)
+}
+
+/// Returns a layer with 1 MiB of text that repeats after various distances.
+pub(super) fn text_layer() -> Vec<u8> {
+    archive().1
 }
 
 /// Returns an archive with 1 MiB of text that repeats after various distances.
@@ -58,15 +78,14 @@ fn a_gzip_layer_can_have_several_members() {
 #[test]
 fn a_layer_can_be_compressed_with_zstd() {
     let (text, archive) = archive();
-    let frame = |part: &[u8]| zstd(part, CompressionLevel::Fastest);
-    check(&text, frame(&archive));
+    check(&text, zstd(&archive));
     let skipped = [&[0x5a, 0x2a, 0x4d, 0x18, 3, 0, 0, 0][..], b"abc"].concat();
     let (first, second) = archive.split_at(70_000);
     let frames = [
         skipped.clone(),
-        frame(first),
+        zstd(first),
         skipped.clone(),
-        frame(second),
+        zstd(second),
         skipped,
     ];
     check(&text, frames.concat());
@@ -90,7 +109,7 @@ fn damaged_data_is_refused() {
     for length in [5, 1000, end - 3] {
         error(&valid[..length]);
     }
-    let zstd = zstd(&archive[..], CompressionLevel::Fastest);
+    let zstd = zstd(&archive);
     error(&zstd[..zstd.len() / 2]);
     error(&[&valid[..], b"garbage"].concat());
 }
