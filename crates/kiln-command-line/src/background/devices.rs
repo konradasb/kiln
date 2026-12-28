@@ -11,6 +11,7 @@ use std::fs;
 use kiln_api::Vm;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{OpenDisk, open_disk, open_host_device, with_files};
+use kiln_sdk::fork_files::open_vhost;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkBackend, NetworkSpec, VmSpec};
 
 use super::BackgroundVm;
@@ -44,7 +45,13 @@ impl BackgroundVm {
         let id = card.id.as_deref().unwrap_or_default();
         let files = match (card.backend, &card.tap) {
             (NetworkBackend::User, _) => open_user_network(id, &card)?,
-            (NetworkBackend::Tap, Some(tap)) => open_tap(id, tap, card.queues)?,
+            (NetworkBackend::Tap, Some(tap)) => {
+                let mut files = open_tap(id, tap, card.queues)?;
+                if card.vhost {
+                    files.vhost = open_vhost(card.queues)?;
+                }
+                files
+            }
             _ => create_network(id, &card)?,
         };
         let added = self.client.add_network(with_files(card.clone(), files));

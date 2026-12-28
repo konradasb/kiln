@@ -284,7 +284,8 @@ the other end of the tap device:
   packets per second, this takes about 4% of a CPU. Do not pin the VM to a single CPU: the kernel
   thread would then delay the vCPU.
 - **The host** needs `/dev/vhost-net` (`modprobe vhost_net`), and the user that runs Kiln needs
-  access to it. For a [fork](forks.md), this is the user that runs the command or the SDK.
+  access to it. For a [fork](forks.md) and for a card that is [added to a running
+  VM](hotplug.md), this is the user that runs the command or the SDK.
 - **Only for the backend `tap`.** vhost-net cannot be combined with rate limits for the card, the
   [metadata service](metadata.md) or `memory.max`. Use `tc` on the tap device to limit the traffic.
 - **Kiln takes over** while it must observe the memory of the guest. The connections continue, at

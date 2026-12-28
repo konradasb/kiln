@@ -100,7 +100,7 @@
           },
           "network": {
             "$ref": "#/components/schemas/NetworkSpec",
-            "description": "The network card. `vhost` must be `false`. The `id` is the one in the path of the request."
+            "description": "The network card. The `id` is the one in the path of the request."
           },
           "other_queues": {
             "description": "The files of the other queues of the tap device, if the card has several `queues`.",
@@ -119,6 +119,13 @@
               }
             ],
             "description": "A file that the VM keeps open for as long as it has the card, if the backend is `automatic`:\nthe netlink socket that owns the host's packet filter rules."
+          },
+          "vhost": {
+            "description": "Open files of `/dev/vhost-net`, one for each of the `queues`, if the card has `vhost`. No\nother process may use them, and the client must close them after the request.",
+            "items": {
+              "$ref": "#/components/schemas/PassedFile"
+            },
+            "type": "array"
           }
         },
         "required": [

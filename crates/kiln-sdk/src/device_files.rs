@@ -25,7 +25,7 @@ use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
 pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
-use crate::fork_files::{OVERLAY_MODE, create_overlay, open_tap};
+use crate::fork_files::{OVERLAY_MODE, create_overlay, open_tap, open_vhost};
 use crate::{Error, OverlayLocation};
 
 /// The open files of a new disk.
@@ -146,11 +146,12 @@ fn open_overlay(path: &Path) -> Result<(OverlayFiles<OwnedFd>, bool), Error> {
     Ok((files, is_new))
 }
 
-/// Opens the tap device of a network card.
+/// Opens the tap device of a network card, and the files of vhost-net if the card has `vhost`.
 ///
 /// # Errors
 ///
-/// Fails if the backend of the card is not `tap`, or if the device cannot be opened.
+/// Fails if the backend of the card is not `tap`, if the device cannot be opened, or if the card
+/// has `vhost` and the host does not offer vhost-net.
 pub fn open_network(network: NetworkSpec) -> Result<AddNetwork<OwnedFd>, Error> {
     let tap = network.tap.as_deref();
     let Some(tap) = tap.filter(|_| network.backend == NetworkBackend::Tap) else {
@@ -158,7 +159,10 @@ pub fn open_network(network: NetworkSpec) -> Result<AddNetwork<OwnedFd>, Error> 
                       and pass its files";
         return Err(Error::InvalidRequest(detail.to_owned()));
     };
-    let files = open_tap(tap, network.queues)?;
+    let mut files = open_tap(tap, network.queues)?;
+    if network.vhost {
+        files.vhost = open_vhost(network.queues)?;
+    }
     Ok(with_files(network, files))
 }
 
@@ -172,7 +176,7 @@ pub fn with_files(network: NetworkSpec, files: NewNetwork<OwnedFd>) -> AddNetwor
         mtu,
         rules,
         address,
-        vhost: _,
+        vhost,
         tap: _,
         ports: _,
     } = files;
@@ -183,6 +187,7 @@ pub fn with_files(network: NetworkSpec, files: NewNetwork<OwnedFd>) -> AddNetwor
         mtu,
         rules,
         address,
+        vhost,
     }
 }
 

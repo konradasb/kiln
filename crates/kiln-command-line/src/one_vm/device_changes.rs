@@ -95,6 +95,7 @@ impl OneVm {
             mtu,
             rules,
             address,
+            vhost,
         } = new;
         let mut existing = self.named(name)?.spec().networks.iter();
         let is_same = existing.any(|other| {
@@ -114,7 +115,7 @@ impl OneVm {
             rules,
             address,
             ports: card.ports.clone(),
-            vhost: Vec::new(),
+            vhost,
         };
         let network = network(resources, card.backend);
         let network = network.map_err(|detail| problem_at("/network", &detail))?;

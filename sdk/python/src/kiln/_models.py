@@ -1073,10 +1073,7 @@ class AddNetwork:
     """The MTU of the network in bytes."""
 
     network: NetworkSpec
-    """The network card.
-
-    ``vhost`` must be ``false``. The ``id`` is the one in the path of the request.
-    """
+    """The network card. The ``id`` is the one in the path of the request."""
 
     other_queues: list[PassedFile] = field(default_factory=list)
     """The files of the other queues of the tap device, if the card has several ``queues``."""
@@ -1084,6 +1081,12 @@ class AddNetwork:
     rules: PassedFile | None = None
     """A file that the VM keeps open for as long as it has the card, if the backend is
     ``automatic``: the netlink socket that owns the host's packet filter rules.
+    """
+
+    vhost: list[PassedFile] = field(default_factory=list)
+    """Open files of ``/dev/vhost-net``, one for each of the ``queues``, if the card has ``vhost``.
+
+    No other process may use them, and the client must close them after the request.
     """
 
 

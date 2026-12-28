@@ -213,11 +213,13 @@ fn an_invalid_device_has_a_pointer() {
             "{problem}"
         );
     }
-    let queues = r#"{ "network": { "tap": "t" }, "device": { "fd": 0 }, "mtu": 1500,
-                      "other_queues": [{ "fd": 1 }, { "fd": 2 }] }"#;
+    let network = r#"{ "network": { "tap": "t", "vhost": true }, "device": { "fd": 0 }, "mtu": 1500,
+                       "other_queues": [{ "fd": 1 }, { "fd": 2 }], "vhost": [{ "fd": 3 }] }"#;
     let target = "/v1/vms/web/networks/lan";
-    let (_, _, problem) = send_with(service, "PUT", target, queues, files(2));
-    assert_eq!(problem["pointer"], "/other_queues/1/fd");
+    for (count, pointer) in [(2, "/other_queues/1/fd"), (3, "/vhost/0/fd")] {
+        let (_, _, problem) = send_with(service, "PUT", target, network, files(count));
+        assert_eq!(problem["pointer"], pointer);
+    }
 }
 
 #[test]

@@ -104,7 +104,7 @@ The driver needs root and a tap device, so all tests run on the lab host (`cargo
 - `crates/kiln-net/tests/vhost_service.rs`: changes between Kiln and the kernel, a pause, and an
   invalid descriptor;
 - `crates/kiln-vmm/tests/linux_guests/vhost_network.rs`: a Linux guest with two queue pairs, its
-  snapshots, restores and forks;
+  snapshots, restores and forks, and a card that is added to it;
 - `forked_networks.rs` in the same directory, and `crates/kiln/tests/jail/main.rs`.
 
 ## Design decisions

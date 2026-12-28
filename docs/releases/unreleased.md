@@ -84,6 +84,8 @@ the release page on GitHub shows this text.
   networks of a fork request in the API have the new field `vhost`, which Kiln 1.0 refuses: a VM
   with `vhost = true` that Kiln 1.0 has started cannot be forked with the new commands and SDKs. See
   [vhost-net](https://github.com/konradasb/kiln/blob/main/docs/networks.md#vhost-net).
+- A network card with `vhost = true` can be added to a running VM, with `kiln device add` and all
+  SDKs. The request `AddNetwork` of the API has the new field `vhost`.
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

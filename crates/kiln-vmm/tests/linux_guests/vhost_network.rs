@@ -8,11 +8,16 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use kiln_error_codes::ErrorCode;
 use kiln_spec::{MemoryLoad, NetworkSpec, SerialOutput, VmSpec, VsockSpec};
-use kiln_vmm::{Action, Child, ChildNetwork, ChildVsock, SavedVm, Tap, VhostFile, Vm, VmState};
+use kiln_vmm::{
+    Action, Child, ChildNetwork, ChildVsock, HotplugError, SavedVm, Tap, VhostFile, Vm, VmState,
+};
 use rustix::process::{Pid, getpid};
 
+use crate::confined_vm::{ConfinedVm, wait_for};
 use crate::forks::{child, confine, end, no_console, uses};
+use crate::hotplug::{hotplug_spec, start as start_confined};
 use crate::incremental;
 use crate::machine::spec_with_root;
 use crate::multiqueue_network::exchange;
@@ -206,4 +211,61 @@ fn the_kernel_serves_a_child_over_connections_of_its_own() {
     assert!(is_served_for(children[0], &listener, &socket));
     assert_eq!(connections(children[0]), queue_count);
     end(children, end_writer);
+}
+
+/// Adds a network card on `tap0`. With `files`, this passes a file of vhost-net.
+fn add_card(vm: &ConfinedVm, files: bool) -> Result<(), HotplugError> {
+    let network = ChildNetwork::Tap {
+        name: "tap0".to_owned(),
+        tap: Tap::open("tap0", 1).unwrap(),
+        vhost: files
+            .then(|| VhostFile::open().unwrap())
+            .into_iter()
+            .collect(),
+    };
+    let card = NetworkSpec {
+        id: Some("extra".to_owned()),
+        tap: Some("tap0".to_owned()),
+        vhost: true,
+        ..NetworkSpec::default()
+    };
+    vm.call(move |vm| vm.add_network(card, network))
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn the_kernel_serves_a_card_that_a_running_guest_gets() {
+    if has_run_alone() {
+        return;
+    }
+    enter();
+    create_tap("tap0");
+    ip(&["address", "add", "10.200.0.1/24", "dev", "tap0"]);
+    let listener = TcpListener::bind("10.200.0.1:5000").unwrap();
+    let files = Directory::new("vhost-hotplug");
+    let (mut spec, socket) = hotplug_spec(&files);
+    spec.memory.track_changes = true;
+    let vm = start_confined(spec);
+    let has_card = "[ -e /sys/class/net/eth0 ] && echo yes || echo no";
+    wait_for(&socket, has_card, "no");
+    let refused = add_card(&vm, false).unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::InvalidValue);
+
+    add_card(&vm, true).unwrap();
+    wait_for(&socket, has_card, "yes");
+    ask(&socket, SET_ADDRESS);
+    assert!(is_served_by_kernel(&listener, &socket));
+    vm.call(|vm| vm.request_network_removal("extra")).unwrap();
+    wait_for(&socket, has_card, "no");
+    vm.wait_until_no_networks();
+
+    // After the first snapshot, Kiln records all writes for the next one.
+    let saved = Directory::new("vhost-hotplug-saved");
+    let snapshot = saved.files();
+    vm.call(|vm| vm.save(snapshot).unwrap());
+    vm.wait_for_snapshot();
+    add_card(&vm, true).unwrap();
+    wait_for(&socket, has_card, "yes");
+    ask(&socket, SET_ADDRESS);
+    assert!(!is_served_by_kernel(&listener, &socket));
 }

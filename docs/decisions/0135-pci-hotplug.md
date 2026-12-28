@@ -77,7 +77,8 @@ Firecracker's documentation states a little more than 120 ms until a device appe
   and never add one.
 - VMs in a snapshot of an older release do not support hotplug after a restore.
 - vhost-net is not available for an added network card, because the process cannot open
-  `/dev/vhost-net`.
+  `/dev/vhost-net`. [Decision 0234](0234-vhost-net-in-children-and-for-added-cards.md) removes this
+  limit.
 
 **Update of 28 December 2026: rings.** The control thread can no longer create an `io_uring`.
 Another process creates the rings of VMs with hotplug ([0214](0214-rings-from-another-process.md)).

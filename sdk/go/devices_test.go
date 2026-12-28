@@ -140,17 +140,18 @@ func TestAnOpenNetworkIsAdded(t *testing.T) {
 	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
 		return 201, vmDocument("[]")
 	})
-	card := Network{ID: "lan", Tap: "tap9", Queues: 2}
-	backend := ChildNetwork{Device: device, OtherQueues: []*os.File{device}, MTU: 9000}
+	card := Network{ID: "lan", Tap: "tap9", Queues: 2, Vhost: true}
+	files := []*os.File{device, device}
+	backend := ChildNetwork{Device: device, OtherQueues: files[:1], MTU: 9000, Vhost: files}
 	if _, err := client.AddNetwork(t.Context(), "web", card, backend); err != nil {
 		t.Fatal(err)
 	}
 	request := requests()[0]
-	if request.line != "PUT /v1/vms/web/networks/lan" || len(request.files) != 2 {
+	if request.line != "PUT /v1/vms/web/networks/lan" || len(request.files) != 4 {
 		t.Error(request.line, len(request.files))
 	}
-	expectJSON(t, request.body, `{"network":{"id":"lan","tap":"tap9","queues":2},
-		"device":{"fd":0},"other_queues":[{"fd":1}],"mtu":9000}`)
+	expectJSON(t, request.body, `{"network":{"id":"lan","tap":"tap9","queues":2,"vhost":true},
+		"device":{"fd":0},"other_queues":[{"fd":1}],"vhost":[{"fd":2},{"fd":3}],"mtu":9000}`)
 	_, err = client.AddNetwork(t.Context(), "web", Network{ID: "lan"}, ChildNetwork{})
 	if !errors.Is(err, fs.ErrInvalid) {
 		t.Error(err)

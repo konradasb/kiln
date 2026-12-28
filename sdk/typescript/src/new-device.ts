@@ -23,6 +23,7 @@ import type { ChildNetwork } from "./forks.js";
 import { descriptorCount, type PassedFile } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { findVfioFiles } from "./vfio.js";
+import { openVhost } from "./vhost.js";
 
 /** Returns the backend that the spec of a network card describes, if this package can open it. */
 function defaultBackend(card: NetworkSpec): ChildNetwork | undefined {
@@ -97,14 +98,22 @@ export class NewDevice {
       "device" in network
         ? [network.device, ...(network.otherQueues ?? [])].map((file) => this.#pass(file))
         : this.#passTap(network.tap, card.queues ?? 1);
+    const vhost = "device" in network ? (network.vhost ?? []) : await this.#openVhost(card);
     return {
       network: card,
       device,
       other_queues: otherQueues,
+      ...(vhost.length ? { vhost: vhost.map((descriptor) => this.#pass(descriptor)) } : {}),
       mtu,
       rules: network.rules === undefined ? undefined : this.#pass(network.rules),
       address: network.address,
     } as AddNetwork;
+  }
+
+  async #openVhost(card: NetworkSpec): Promise<number[]> {
+    const handles = await openVhost(card);
+    this.#handles.push(...handles);
+    return handles.map(({ fd }) => fd);
   }
 
   /** Opens the files of a PCI device of the host. */

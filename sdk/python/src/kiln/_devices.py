@@ -15,6 +15,7 @@ from . import _models as models
 from ._disk_server import connect
 from ._tap import open_tap
 from ._vfio import find_vfio_files
+from ._vhost import open_vhost
 from .forks import ChildNetwork
 
 
@@ -66,16 +67,22 @@ class NewDevice:
         return models.AddDisk(disk=disk, image=image, overlay=self._overlay(disk))
 
     def network(self, card: models.NetworkSpec, backend: ChildNetwork | None) -> models.AddNetwork:
-        """Opens the tap device of a network card, unless the backend has an open device."""
+        """Opens the tap device of a network card, unless the backend has an open device.
+
+        If the card has ``vhost``, this method also opens ``/dev/vhost-net``.
+        """
         if backend is None:
             if card.tap is None:
                 raise ValueError("the network card requires a tap device or an open device")
             backend = ChildNetwork(tap=card.tap)
         device, others, mtu = backend.device, list(backend.other_queues), backend.mtu
+        vhost = list(backend.vhost)
         if device is None:
             opened, mtu = open_tap(backend.tap or "", card.queues or 1)
             self._opened.extend(opened)
             device, *others = opened
+            vhost = open_vhost(card)
+            self._opened.extend(vhost)
         return models.AddNetwork(
             network=card,
             device=self._pass(device),
@@ -83,6 +90,7 @@ class NewDevice:
             mtu=mtu or 0,
             rules=None if backend.rules is None else self._pass(backend.rules),
             address=backend.address,
+            vhost=[self._pass(connection) for connection in vhost],
         )
 
     def host_device(self, device: models.HostDeviceSpec) -> models.AddHostDevice:

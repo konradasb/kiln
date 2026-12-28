@@ -96,6 +96,11 @@ impl Parts {
     ) -> Result<UnpluggedDevice, MachineError> {
         let position = spec.disks.len().saturating_add(spec.networks.len());
         let mut network: OpenNetwork = network.open(&mut card);
+        let connected = network.connect_to_vhost();
+        connected.map_err(|source| MachineError::Vhost {
+            id: card.id.clone().unwrap_or_default(),
+            source,
+        })?;
         if spec.position_of_addressed_network().is_some() {
             network.lease = None;
         }
@@ -176,6 +181,10 @@ impl Parts {
         }
         self.io_devices.disks.extend(devices.io_devices.disks);
         self.io_devices.networks.extend(devices.io_devices.networks);
+        if self.changes.is_some() {
+            // The log of writes is active, and the host kernel does not report its own.
+            self.io_devices.suspend_vhost();
+        }
         self.host_rules.extend(devices.host_rules);
         self.addresses.extend(devices.addresses);
         self.spec = spec;

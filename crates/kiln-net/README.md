@@ -242,7 +242,8 @@ cargo test -p kiln-net     # on Linux
 - The fuzz target is `fuzz/src/network.rs`: arbitrary queues over both kinds of link.
 - Tests with real guests are in `crates/kiln-vmm/tests/linux_guests/`:
   - `multiqueue_network.rs`: a queue pair for each vCPU, before and after a restore;
-  - `vhost_network.rs`: a card that the kernel serves, with its snapshots, restores and forks;
+  - `vhost_network.rs`: a card that the kernel serves, with its snapshots, restores and forks, and
+    one that a running guest gets;
   - `network.rs`: transfers over TCP, and a tap device that a new process holds;
   - `automatic_network.rs`, `userspace_network.rs`, `passed_files.rs`: the origins of a link;
   - `rate_limits.rs`, `reach.rs`, `metadata.rs`: the optional functions;

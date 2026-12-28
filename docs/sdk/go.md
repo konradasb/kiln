@@ -925,7 +925,7 @@ func (c *Client) AddNetwork(
 
 AddNetwork adds a network card to a running VM, and returns the VM. The guest detects the card without a rescan, but has to configure its address itself. The spec of the VM requires [Lifecycle.Hotplug](#kiln.Lifecycle).
 
-If backend is the zero value, AddNetwork opens the device in [Network.Tap](#kiln.Network). Otherwise it uses backend, as for a child of [Client.Fork](#kiln.Client.Fork). [CreateNetworks](#kiln.CreateNetworks) creates a network for a card with another backend. A card without an ID gets the first free one, such as "net1".
+If backend is the zero value, AddNetwork opens the device in [Network.Tap](#kiln.Network), and /dev/vhost-net if the card has [Network.Vhost](#kiln.Network). Otherwise it uses backend, as for a child of [Client.Fork](#kiln.Client.Fork). [CreateNetworks](#kiln.CreateNetworks) creates a network for a card with another backend. A card without an ID gets the first free one, such as "net1".
 
 <a name="kiln.Client.Agent"></a>
 #### func (\*Client) Agent

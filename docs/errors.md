@@ -722,6 +722,8 @@ the card and the cause.
 - **Permission denied**: the user that runs Kiln needs read and write permission. On most
   distributions, the device belongs to the group `kvm`.
 - **In a jail**, `kiln jail` adds the device only if the host has it when the jail is created.
+- **For a card that is added to a running VM**, the user that runs `kiln device add` or the SDK
+  needs the permission, not the process of the VM.
 
 Without `vhost = true`, Kiln serves the card itself. To restore a saved VM without vhost-net:
 

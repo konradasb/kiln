@@ -15,6 +15,7 @@ use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::forks::map_list;
 use crate::{PassedFile, PassedFiles, Problem};
 
 /// A request to add a disk to a running VM.
@@ -89,7 +90,7 @@ pub struct LayerCounts {
 #[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
 #[schemars(rename = "AddNetwork")]
 pub struct AddNetwork<F = PassedFile> {
-    /// The network card. `vhost` must be `false`. The `id` is the one in the path of the request.
+    /// The network card. The `id` is the one in the path of the request.
     pub network: NetworkSpec,
     /// An open tap device with a 12-byte header before each frame. If the backend is `user`, this
     /// is a stream socket connected to passt, where the length of each frame precedes it as a
@@ -107,6 +108,10 @@ pub struct AddNetwork<F = PassedFile> {
     /// The address at which the host reaches the guest, if the backend is `automatic`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<Ipv4Addr>,
+    /// Open files of `/dev/vhost-net`, one for each of the `queues`, if the card has `vhost`. No
+    /// other process may use them, and the client must close them after the request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vhost: Vec<F>,
 }
 
 /// A request to add a PCI device of the host to a running VM.
@@ -217,10 +222,7 @@ impl<F> AddNetwork<F> {
         mut convert: impl FnMut(F, &str) -> Result<G, E>,
     ) -> Result<AddNetwork<G>, E> {
         let device = convert(self.device, "/device/fd")?;
-        let queues = self.other_queues.into_iter().enumerate();
-        let queues =
-            queues.map(|(position, queue)| convert(queue, &format!("/other_queues/{position}/fd")));
-        let other_queues = queues.collect::<Result<_, _>>()?;
+        let other_queues = map_list(self.other_queues, "/other_queues", &mut convert)?;
         let rules = self.rules.map(|rules| convert(rules, "/rules/fd"));
         Ok(AddNetwork {
             network: self.network,
@@ -229,6 +231,7 @@ impl<F> AddNetwork<F> {
             mtu: self.mtu,
             rules: rules.transpose()?,
             address: self.address,
+            vhost: map_list(self.vhost, "/vhost", &mut convert)?,
         })
     }
 }

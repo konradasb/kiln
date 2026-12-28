@@ -235,13 +235,15 @@ describe("devices", () => {
     const device = await open(join(await newDirectory(t), "tap"), "w");
     t.after(() => device.close());
     const { client, requests } = await fakeKiln(t, () => [201, vmDocument()]);
-    const backend = { device: device.fd, otherQueues: [device.fd], mtu: 9000 };
-    await client.addNetwork("web", { id: "lan", queues: 2 }, { backend });
+    const files = [device.fd, device.fd];
+    const backend = { device: device.fd, otherQueues: [device.fd], vhost: files, mtu: 9000 };
+    await client.addNetwork("web", { id: "lan", queues: 2, vhost: true }, { backend });
     assert.equal(requests[0]?.line, "PUT /v1/vms/web/networks/lan");
     assert.deepEqual(requests[0]?.body, {
-      network: { id: "lan", queues: 2 },
+      network: { id: "lan", queues: 2, vhost: true },
       device: { fd: 0 },
       other_queues: [{ fd: 1 }],
+      vhost: [{ fd: 2 }, { fd: 3 }],
       mtu: 9000,
     });
     await assert.rejects(client.addNetwork("web", { id: "lan" }), TypeError);

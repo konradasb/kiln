@@ -93,7 +93,8 @@ kiln device add web --net ports=8080:80
   $ kiln exec web -- ip route add default via 198.18.0.1
   ```
 
-- **`vhost` is not supported**, because the process of the VM cannot open `/dev/vhost-net`.
+- **With [`vhost`](networks.md#vhost-net),** the client of the request opens `/dev/vhost-net`, and
+  needs access to it: `kiln device add web --net tap=tap1,vhost=true`.
 
 ### Adding a PCI device of the host
 
@@ -221,7 +222,8 @@ the first of them:
   read the answer. If no answer has arrived, the request fails immediately with
   [KILN-E0205](errors.md#kiln-e0205).
 - **For a network card,** `device` is the tap device, `other_queues` has its other queues, and `mtu`
-  is its MTU.
+  is its MTU. If the card has `vhost`, the list `vhost` has an open file of `/dev/vhost-net` for
+  each queue pair. Close them after the request, as for a [fork](forks.md#api).
 - **For a PCI device of the host,** `device` is its file in `/dev/vfio/devices`, and `memory` is
   `/dev/iommu`. If the kernel has no iommufd, `device` is the file of the IOMMU group in
   `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.

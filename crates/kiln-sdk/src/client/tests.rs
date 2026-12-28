@@ -340,6 +340,7 @@ fn an_open_network_can_be_added_and_removed() {
         mtu: 1500,
         rules: None,
         address: None,
+        vhost: Vec::new(),
     };
     let vm = client.add_network_with_files("web", request).unwrap();
     assert_eq!(vm.spec.networks.len(), 1);

@@ -66,6 +66,16 @@ impl ConfinedVm {
         }
     }
 
+    /// Waits until the spec contains no network card.
+    #[track_caller]
+    pub(crate) fn wait_until_no_networks(&self) {
+        let deadline = Instant::now() + PATIENCE;
+        while !self.call(|vm| vm.spec().networks.is_empty()) {
+            assert!(Instant::now() < deadline, "the card stays");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// Waits until the spec contains exactly these disks.
     #[track_caller]
     fn wait_for_disks(&self, expected: &[&str]) {
@@ -228,10 +238,7 @@ fn a_guest_uses_a_network_card_while_it_has_it() {
         assert!(ask(&socket, ping).starts_with("answered"));
         vm.call(|vm| vm.request_network_removal("extra")).unwrap();
         wait_for(&socket, "[ -e /sys/class/net/eth0 ] || echo no", "no");
-        let deadline = Instant::now() + PATIENCE;
-        while !vm.call(|vm| vm.spec().networks.is_empty()) {
-            assert!(Instant::now() < deadline, "the card stays");
-        }
+        vm.wait_until_no_networks();
     }
 }
 

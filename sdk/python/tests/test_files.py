@@ -282,16 +282,18 @@ class DeviceTest(FakeTest):
         device = os.open(self.directory / "tap", os.O_RDWR | os.O_CREAT)
         self.addCleanup(os.close, device)
         client = self.kiln(lambda _: (201, vm_document()))
-        backend = kiln.ChildNetwork(device=device, other_queues=[device], mtu=9000)
-        client.add_network("web", kiln.NetworkSpec(id="lan", queues=2), backend)
+        files = [device, device]
+        backend = kiln.ChildNetwork(device=device, other_queues=[device], vhost=files, mtu=9000)
+        client.add_network("web", kiln.NetworkSpec(id="lan", queues=2, vhost=True), backend)
         request = self.requests[0]
         self.assertEqual(request.line, "PUT /v1/vms/web/networks/lan")
         self.assertEqual(
             request.body,
             {
-                "network": {"id": "lan", "queues": 2},
+                "network": {"id": "lan", "queues": 2, "vhost": True},
                 "device": {"fd": 0},
                 "other_queues": [{"fd": 1}],
+                "vhost": [{"fd": 2}, {"fd": 3}],
                 "mtu": 9000,
             },
         )

@@ -56,9 +56,16 @@ pub enum HotplugError {
          disk convert`"
     )]
     ReferencedFiles,
-    /// The host kernel cannot serve a card that is added to a running VM.
-    #[error("vhost-net is not supported for a network card of a running VM")]
-    Vhost,
+    /// The network has a wrong number of files for vhost-net.
+    #[error(
+        "the network card requires {expected} open files of vhost-net, but its network has {given}"
+    )]
+    Vhost {
+        /// The number of queue pairs, or 0 if the card does not have `vhost`.
+        expected: usize,
+        /// The number of files.
+        given: usize,
+    },
     /// The network has another number of queue pairs than the spec of the card.
     #[error("the network card has {expected} queue pairs, but its network has {given}")]
     Queues {
@@ -120,8 +127,9 @@ impl HotplugError {
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
             Self::NoDevice { .. } => ErrorCode::DeviceNotFound,
             Self::Exists { .. } => ErrorCode::DeviceExists,
-            Self::Layers | Self::ReferencedFiles | Self::Queues { .. } => ErrorCode::InvalidValue,
-            Self::Vhost => ErrorCode::VhostNotOffered,
+            Self::Layers | Self::ReferencedFiles | Self::Queues { .. } | Self::Vhost { .. } => {
+                ErrorCode::InvalidValue
+            }
             Self::Invalid(error) => error.code(),
             Self::Machine(error) => error.code(),
         }
@@ -185,15 +193,17 @@ impl Vm {
         network: ChildNetwork,
     ) -> Result<(), HotplugError> {
         self.check_hotplug()?;
-        if card.vhost {
-            return Err(HotplugError::Vhost);
-        }
-        let given = network.queue_count();
-        if usize::try_from(card.queues) != Ok(given) {
+        let queue_count = network.queue_count();
+        if usize::try_from(card.queues) != Ok(queue_count) {
             return Err(HotplugError::Queues {
                 expected: card.queues,
-                given,
+                given: queue_count,
             });
+        }
+        let expected = if card.vhost { queue_count } else { 0 };
+        let given = network.vhost_file_count();
+        if expected != given {
+            return Err(HotplugError::Vhost { expected, given });
         }
         let mut spec = self.spec.clone();
         check_id(&spec, card.id.as_deref())?;

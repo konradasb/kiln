@@ -30,6 +30,7 @@ type (
 		MTU         int          `json:"mtu"`
 		Rules       *passedFile  `json:"rules,omitempty"`
 		Address     netip.Addr   `json:"address,omitzero"`
+		Vhost       []passedFile `json:"vhost,omitempty"`
 	}
 	addHostDevice struct {
 		HostDevice HostDevice `json:"host_device"`
@@ -168,10 +169,11 @@ func (c *Client) MergeUnlistedLayers(
 // detects the card without a rescan, but has to configure its address itself.
 // The spec of the VM requires [Lifecycle.Hotplug].
 //
-// If backend is the zero value, AddNetwork opens the device in [Network.Tap].
-// Otherwise it uses backend, as for a child of [Client.Fork]. [CreateNetworks]
-// creates a network for a card with another backend. A card without an ID gets
-// the first free one, such as "net1".
+// If backend is the zero value, AddNetwork opens the device in [Network.Tap], and
+// /dev/vhost-net if the card has [Network.Vhost]. Otherwise it uses backend, as
+// for a child of [Client.Fork]. [CreateNetworks] creates a network for a card
+// with another backend. A card without an ID gets the first free one, such as
+// "net1".
 func (c *Client) AddNetwork(
 	ctx context.Context, name string, card Network, backend ChildNetwork,
 ) (*VM, error) {
@@ -193,13 +195,20 @@ func (c *Client) AddNetwork(
 	}
 	var making resources
 	defer making.closeFiles()
+	if backend.Device == nil {
+		vhost, err := making.vhost(card)
+		if err != nil {
+			return nil, fmt.Errorf("kiln: network card %s: %w", card.ID, err)
+		}
+		backend.Vhost = vhost
+	}
 	files, err := making.network(card, backend)
 	if err != nil {
 		return nil, fmt.Errorf("kiln: network card %s: %w", card.ID, err)
 	}
 	body := addNetwork{
 		Network: card, Device: files.Device, OtherQueues: files.OtherQueues,
-		MTU: files.MTU, Rules: files.Rules, Address: files.Address,
+		MTU: files.MTU, Rules: files.Rules, Address: files.Address, Vhost: files.Vhost,
 	}
 	return do[VM](ctx, c, request{
 		method: http.MethodPut, path: vmPath(name, "networks", card.ID), body: body,

@@ -314,7 +314,7 @@ export interface AddNetwork {
   device: PassedFile;
   /** The MTU of the network in bytes. */
   mtu: number;
-  /** The network card. `vhost` must be `false`. The `id` is the one in the path of the request. */
+  /** The network card. The `id` is the one in the path of the request. */
   network: NetworkSpec;
   /** The files of the other queues of the tap device, if the card has several `queues`. */
   other_queues?: PassedFile[];
@@ -323,6 +323,11 @@ export interface AddNetwork {
    * the netlink socket that owns the host's packet filter rules.
    */
   rules?: PassedFile | null;
+  /**
+   * Open files of `/dev/vhost-net`, one for each of the `queues`, if the card has `vhost`. No other
+   * process may use them, and the client must close them after the request.
+   */
+  vhost?: PassedFile[];
 }
 
 /** Changed settings of the balloon. */
