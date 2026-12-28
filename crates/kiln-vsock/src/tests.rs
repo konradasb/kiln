@@ -8,6 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::thread;
 use std::time::Duration;
 
+use kiln_confinement::{Confinement, ThreadKind};
 use kiln_units::ByteSize;
 use kiln_virtio::SessionOrigin;
 use proptest::prelude::*;
@@ -254,17 +255,7 @@ fn guest_data_arrives_after_the_guest_closed_the_connection() {
     let mut guest = Guest::start(&directory);
     let mut program = directory.connect(PORT);
     let ports = guest.accept();
-    // Send until the credit shows that data remains in the buffer.
-    let mut sent = 0;
-    loop {
-        guest.send_data(ports, &[3; 0x1000]);
-        sent += 0x1000;
-        guest.send(ports, Operation::CreditRequest);
-        let packet = guest.packet();
-        if packet.header.credit().forwarded < sent {
-            break;
-        }
-    }
+    let (sent, _) = guest.send_more_than_the_socket_accepts(ports);
     let both = NO_MORE_SENT | NO_MORE_RECEIVED;
     guest.send_with(ports, Operation::Shutdown, both, &[]);
     guest.expect_nothing();
@@ -344,6 +335,33 @@ fn connections_survive_a_pause() {
         guest.send_data(ports, b"still here\n");
         assert_eq!(program.line(), "still here\n");
     }
+}
+
+/// The thread that resumes a VM starts the sessions of its devices. The filter of this thread does
+/// not allow the end of a connection.
+#[test]
+fn the_control_thread_leaves_the_end_of_a_connection_to_the_worker() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let mut program = directory.connect(PORT);
+    let ports = guest.accept();
+    assert_eq!(program.line(), "connected\n");
+    let (sent, forwarded) = guest.send_more_than_the_socket_accepts(ports);
+    guest.send_with(ports, Operation::Shutdown, NO_MORE_SENT, &[]);
+    let queues = guest.device.stop();
+    // The socket then has space for the rest, which only the next session can write.
+    let mut received = vec![0; usize::try_from(forwarded).unwrap()];
+    program.0.read_exact(&mut received).unwrap();
+    let device = &guest.device;
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let confinement = Confinement::new(ThreadKind::Control).unwrap();
+            confinement.apply().unwrap();
+            device.resume(queues);
+        });
+    });
+    program.0.read_to_end(&mut received).unwrap();
+    assert_eq!(received.len(), usize::try_from(sent).unwrap());
 }
 
 #[test]

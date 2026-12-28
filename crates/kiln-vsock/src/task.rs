@@ -100,6 +100,8 @@ pub(crate) struct VsockTask {
     has_pending_programs: bool,
     /// The state of the reset event.
     reset: TransportReset,
+    /// Whether the task has run. The first run checks all connections.
+    has_run: bool,
     /// Reports a protocol violation to the driver.
     signal: Arc<DriverSignal>,
     /// Whether the driver violated the protocol. The task then does nothing until the driver resets
@@ -153,6 +155,7 @@ impl VsockTask {
             list,
             has_pending_programs: true,
             reset,
+            has_run: false,
             signal: session.signal,
             is_broken: false,
         })
@@ -279,6 +282,10 @@ impl Task for VsockTask {
     fn run(&mut self, wakeup: Wakeup) -> Progress {
         if self.is_broken {
             return Progress::Waiting;
+        }
+        if !self.has_run {
+            self.has_run = true;
+            self.connections.wake_all();
         }
         if let Wakeup::Ready(token) = wakeup {
             self.has_pending_programs |= token == LISTENER || token == ARRIVALS;

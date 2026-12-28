@@ -109,17 +109,24 @@ impl Connections {
         Token(FIRST_TOKEN.saturating_add(index))
     }
 
-    /// Registers the event sources of all connections in a new task.
+    /// Registers the event sources of all connections in a new task, which must then call
+    /// [`Self::wake_all`].
     pub(crate) fn attach(&mut self, sources: &Sources) -> io::Result<()> {
-        for index in 0..self.entries.len() {
-            if let Some(Some(entry)) = self.entries.get_mut(index) {
+        for (index, entry) in self.entries.iter_mut().enumerate() {
+            if let Some(entry) = entry {
                 let stream = Arc::clone(&entry.stream);
                 entry.source = Some(sources.add_duplex(stream, Self::token(index))?);
             }
-            // Events may have occurred while no task was active.
-            self.wake(index);
         }
         Ok(())
+    }
+
+    /// Processes the events that may have occurred while no task was active. This can shut down
+    /// streams, for which only the thread of the task has the permission.
+    pub(crate) fn wake_all(&mut self) {
+        for index in 0..self.entries.len() {
+            self.wake(index);
+        }
     }
 
     /// Removes all event sources at the end of a task.

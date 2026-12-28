@@ -235,6 +235,21 @@ impl Guest {
         self.send_with(ports, Operation::Data, 0, data);
     }
 
+    /// Sends data that the host program does not read, until a part remains in the buffer of the
+    /// device. Returns the sizes of the data and of the part in the socket.
+    pub(super) fn send_more_than_the_socket_accepts(&mut self, ports: Ports) -> (u32, u32) {
+        let mut sent = 0;
+        loop {
+            self.send_data(ports, &[3; 0x1000]);
+            sent += 0x1000;
+            self.send(ports, Operation::CreditRequest);
+            let forwarded = self.packet().header.credit().forwarded;
+            if forwarded < sent {
+                return (sent, forwarded);
+            }
+        }
+    }
+
     pub(super) fn send_with(
         &mut self,
         ports: Ports,

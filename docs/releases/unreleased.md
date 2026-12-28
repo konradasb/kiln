@@ -121,6 +121,8 @@ the release page on GitHub shows this text.
   `lifecycle.forkable` or `lifecycle.hotplug`.
 - A resize of a disk with an overlay ended the VM with signal 31, unless its spec had
   `lifecycle.forkable` or `lifecycle.hotplug`.
+- The end of a pause or a snapshot could end such a VM with signal 31 too, if a program in the guest
+  had closed a vsock connection before the program on the host had received all its data.
 - If the file server of a shared directory did not respond within 5 s to a snapshot or a fork, for
   example because of a slow network file system, the running guest lost the directory. The request
   still fails, but the guest keeps the directory.
