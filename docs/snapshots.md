@@ -159,7 +159,7 @@ ID:
 | `pmem.ID` | `path`, `rate_limit`. The [image](pmem.md#snapshots) must have the same size and contents as before |
 | `vsock` | `cid`, `socket`, `host_ports`. The guest is told to read its CID again |
 | `serial` | `output`, `path`, `keep`, `rate_limit`. Overriding `output` replaces all of them |
-| `lifecycle` | `on_stop`, which is `stay` if not given here, `on_reboot`, `on_panic`, `forkable`, `shutdown_timeout_ms` and `deadline`, which [counts from the restore](deadlines.md#copies-of-a-vm) |
+| `lifecycle` | `on_stop`, which is `stay` if not given here, `on_reboot`, `on_panic`, `panic_dump` or `panic_snapshot`, which replace each other, `forkable`, `shutdown_timeout_ms` and `deadline`, which [counts from the restore](deadlines.md#copies-of-a-vm) |
 | `rate_limits` | Any. Each replaces the limit of the same name |
 | `metadata` | The whole document, replacing the one in the snapshot |
 
@@ -303,6 +303,53 @@ $ zstd -dc web.zst | kiln snapshot restore -
   snapshot in which each disk has a `temporary_overlay`, or it fails with `KILN-E0515`.
   `kiln snapshot receive` stores any other stream as a directory first.
 
+## Snapshots at a panic
+
+With `lifecycle.panic_snapshot`, Kiln creates a snapshot when the kernel of the guest panics:
+
+```toml
+[lifecycle]
+panic_snapshot = "/var/crash/web"
+on_panic = "stop"
+```
+
+The VM is paused from the report of the panic until the snapshot is complete. A kernel that resets
+the machine at once is therefore also saved. The VM then stops if `on_panic` is `stop`. Otherwise
+the guest continues, and halts or reboots as its parameter `panic=` requires.
+
+To examine the panicked guest, restore the snapshot in the paused state. A [debugger](debugging.md)
+can attach to this VM, and `kiln dump` writes a [crash dump](crash-dumps.md):
+
+```console
+$ kiln snapshot restore --paused --name web-panic /var/crash/web
+$ kiln dump web-panic web.core
+```
+
+- **Content.** The snapshot is complete, and never incremental. It contains the memory, the state of
+  the devices and all [disks with an overlay](#disks). The restored VM needs new files for
+  persistent overlays, as with any other snapshot.
+- **Kiln creates the directory and its files with the VM**, because a confined process cannot open
+  files. The files are empty until the first panic. The directory above must exist.
+- **The snapshot of the first panic is kept.** Later panics are not saved, even after a reboot, a
+  new start of the VM or `kiln start`. A restored VM may use the files, and the first panic often
+  causes the next ones. To save another panic, move the directory away and create a new process for
+  the VM with `kiln stop` and `kiln start`.
+- **After an error, all files are empty**, for example because the disk is full. Kiln's log contains
+  the reason, `on_panic` takes effect, and the next panic is saved. A kill of the VM also cancels
+  the snapshot.
+- **A snapshot of a client** that is still copying the memory is cancelled by the panic. If it is
+  already copying the disks, it is completed first. The next incremental snapshot has the same
+  parent as without the panic.
+- **Each VM needs its own directory.** Kiln locks it, and refuses a second VM with
+  [KILN-E0431](errors.md#kiln-e0431). Children of a [fork](forks.md) have no directory, and are not
+  saved. A VM that is restored from the snapshot of a panic has none either.
+- **Restrictions.** The option cannot be combined with `panic_dump`, with PCI devices of the host,
+  or with vhost-user devices that have state of their own. A disk with a temporary overlay that is
+  added to the running VM has no file in the directory, so the next panic cannot be saved.
+
+The guest needs a [driver for the pvpanic device](crash-dumps.md#on-a-panic-of-the-guest). The
+snapshot contains all secrets in the memory of the guest, and only the user of Kiln can read it.
+
 ## Compatibility
 
 Every minor release reads the snapshots of at least the two preceding minor releases
@@ -417,3 +464,4 @@ Decision records:
 - [0107](decisions/0107-live-memory-copy-for-snapshots.md): Live memory copy for snapshots
 - [0229](decisions/0229-memory-server-restarts.md): Restarts of memory servers
 - [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server
+- [0239](decisions/0239-snapshots-at-a-guest-panic.md): Snapshots at a guest panic

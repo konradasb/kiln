@@ -86,6 +86,10 @@ the release page on GitHub shows this text.
 - A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
   request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
   disk](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-disk).
+- With `lifecycle.panic_snapshot`, Kiln creates a snapshot when the guest kernel panics, before the
+  guest can reset the machine. The panicked guest can be restored and examined, for example with
+  `kiln dump` or a debugger. See [snapshots at a
+  panic](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#snapshots-at-a-panic).
 - A disk with `direct_io = true` bypasses the page cache of the host, for predictable memory use and
   latency on hosts with many VMs. The option applies to the image, the overlay and the layers, and
   accepts requests of the guest with any alignment. See [direct

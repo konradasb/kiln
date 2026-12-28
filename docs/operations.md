@@ -195,7 +195,7 @@ guest. When the file system is full, the guest gets I/O errors, and the VM conti
 | A VM does not start | `kiln doctor`, then `kiln logs --kiln web` |
 | A VM has stopped | `kiln ps` and `kiln inspect web` show the reason, `kiln logs web` the last console output |
 | The guest hangs | `kiln console web`, and `kiln metrics web` for the CPU time of its vCPUs |
-| The guest kernel hangs or panics | `kiln dump web web.core`, or `lifecycle.panic_dump` in the spec, then a [debugger](crash-dumps.md). [GDB](debugging.md) can also attach to the running VM |
+| The guest kernel hangs or panics | `kiln dump web web.core`, or `lifecycle.panic_dump` in the spec, then a [debugger](crash-dumps.md). A [snapshot at the panic](snapshots.md#snapshots-at-a-panic) also contains the disks. [GDB](debugging.md) can also attach to the running VM |
 | A disk is slow | `kiln_disk_throttled_seconds_total`: a [rate limit](disks.md#rate-limits) may hold it back |
 | `Kiln crashed` in the log | A bug in Kiln. [Report it](https://github.com/konradasb/kiln/issues) with the complete message |
 

@@ -30,4 +30,5 @@ monitor. Firecracker 1.19.0 has no such device.
 - A privileged program in the guest can report a panic that did not happen. With `"stop"`, it can
   stop its own VM, which it can also do with a power-off.
 - A snapshot at the panic, taken by Kiln itself, is not part of this decision. A client can take one
-  when it receives the event.
+  when it receives the event. The option for it came later
+  ([0239](0239-snapshots-at-a-guest-panic.md)).

@@ -475,6 +475,7 @@ lists the tests behind each of Kiln's features.
 | [GDB stub](docs/debugging.md) | ✓ | build option `gdb`, before the boot | build option `guest_debug`, hardware breakpoints only |
 | [Tracing with OpenTelemetry](docs/tracing.md), and [JSON logs](docs/tracing.md#logs) | ✓ | — | its own format, with a build option |
 | Guest panic detection (pvpanic), with an event and an optional stop | ✓ | — | optional; logs an event |
+| [Snapshot on guest panic](docs/snapshots.md#snapshots-at-a-panic) | partial | — | — |
 
 ### Migration and live upgrade
 

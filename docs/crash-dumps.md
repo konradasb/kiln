@@ -70,6 +70,10 @@ These rules apply to the file:
 Debian 13 loads it as a module, so a panic early in the boot is not reported. Without the driver, a
 panic looks like a reboot, and there is no dump.
 
+A [snapshot at the panic](snapshots.md#snapshots-at-a-panic) can be restored, and also contains the
+disks and the state of the devices. `kiln dump` writes a dump of the restored VM. A VM can have a
+snapshot or a dump at a panic, but not both.
+
 A guest with kdump saves a dump itself. Both work together, if `on_panic` is `continue`.
 
 ## Debuggers
