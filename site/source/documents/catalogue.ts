@@ -177,6 +177,7 @@ export const PAGES: readonly DocumentPage[] = NAVIGATION.flatMap(({ pages }) => 
 
 /** The release notes, from the latest release to the first one. */
 export const RELEASE_NOTES: readonly DocumentPage[] = [
+  releaseNotes("1.0.1", "1.0.1", "Kiln 1.0.1"),
   releaseNotes("1.0.0", "1.0.0", "Kiln 1.0.0"),
 ];
 

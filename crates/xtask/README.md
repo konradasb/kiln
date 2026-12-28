@@ -127,9 +127,8 @@ versions and SHA-256 checksums are part of the source code. A file with a differ
 deleted and causes an error.
 
 **Earlier releases.** The tests of upgrades run the programs and agents of the two minor releases
-before the current version. `earlier_releases.rs` lists them with their checksums, and is empty
-until 1.0.0 is published. The tests check that `kiln` manages the VMs of these releases, restores
-their snapshots and works with their agents
+before the current version. `earlier_releases.rs` lists them with their checksums. The tests check
+that `kiln` manages the VMs of these releases, restores their snapshots and works with their agents
 ([rules](../../docs/versions-and-support.md#stored-data-and-mixed-versions)). An architecture
 without an earlier release has none of these tests.
 

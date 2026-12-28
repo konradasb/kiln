@@ -1,6 +1,6 @@
 {
   "name": "kiln-vmm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Client for Kiln virtual machines: start, snapshot, restore and fork them",
   "license": "Apache-2.0",
   "repository": {

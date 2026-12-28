@@ -7,7 +7,7 @@
 pub(super) const PATH: &str = "CHANGELOG.md";
 
 /// The releases, from the latest to the first.
-const RELEASES: [&str; 1] = ["1.0.0"];
+const RELEASES: [&str; 2] = ["1.0.1", "1.0.0"];
 
 /// The text before the first version.
 const INTRODUCTION: &str = "\
@@ -56,7 +56,7 @@ mod tests {
         let read = |path: &str| Ok::<_, Infallible>(format!("Notes of {path}.\n\n## Fixes\n"));
         let Ok(changelog) = changelog(read);
         let (_, sections) = changelog.split_once("\n## ").unwrap();
-        let start = "1.0.0\n\nNotes of docs/releases/1.0.0.md.\n\n### Fixes\n";
+        let start = "1.0.1\n\nNotes of docs/releases/1.0.1.md.\n\n### Fixes\n";
         assert!(sections.starts_with(start), "{sections}");
     }
 
