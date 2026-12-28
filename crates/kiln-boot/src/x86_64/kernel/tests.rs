@@ -91,6 +91,39 @@ fn padding_in_an_elf_file_is_not_loaded() {
 }
 
 #[test]
+fn a_missing_section_table_is_ignored() {
+    let mut elf = with_unwritten_section(elf(0x10_0000, &[7; 0x4000], 0x4000), 0x1000, 0x2000);
+    elf.pop();
+    let file = file_with(&elf);
+    let layout = x86_64_layout(ByteSize::from_mib(32));
+    let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
+    let kernel = place(&memory, &file).unwrap();
+    let sizes: Vec<_> = kernel
+        .placed
+        .images
+        .iter()
+        .map(|image| image.size)
+        .collect();
+    assert_eq!(sizes, [ByteSize::from_kib(16)]);
+}
+
+#[test]
+fn a_bz_image_without_a_number_of_setup_sectors_has_four() {
+    let mut content = bz_image(0x20f, 1, 0x100_0000, 0x1000);
+    content[0x1f1] = 0;
+    content.resize(5 * 512, 0);
+    content.extend([7; 16]);
+    let file = file_with(&content);
+    let layout = x86_64_layout(ByteSize::from_mib(32));
+    let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
+    for image in place(&memory, &file).unwrap().placed.images {
+        image.load(&memory).unwrap();
+    }
+    let start: [u8; 16] = memory.read(GuestAddress::new(0x100_0000)).unwrap();
+    assert_eq!(start, [7; 16]);
+}
+
+#[test]
 fn a_bz_image_needs_memory_for_its_decompressed_size() {
     let (_, end) = load_bytes(&bz_image(0x20f, 1, 0x100_0000, 0x10_0000)).unwrap();
     assert_eq!(end, GuestAddress::new(0x110_0000));
@@ -121,6 +154,13 @@ fn invalid_kernels_are_rejected() {
         let refused = load_bytes(&content);
         assert!(matches!(refused, Err(BootError::InvalidKernel { .. })));
     }
+    let mut large_notes = elf(0x10_0000, &[0; 16], 16);
+    large_notes[64] = 4;
+    large_notes[96..104].copy_from_slice(&(64 * 1024 + 1_u64).to_le_bytes());
+    let refused = load_bytes(&large_notes);
+    assert!(
+        matches!(refused, Err(BootError::InvalidKernel { problem }) if problem.contains("notes"))
+    );
     let outside_ram = load_bytes(&elf(u64::MAX - 8, &[0; 4], 16));
     assert!(matches!(outside_ram, Err(BootError::Memory { .. })));
     for content in [&b""[..], b"#!/bin/sh", &[0; 4096]] {

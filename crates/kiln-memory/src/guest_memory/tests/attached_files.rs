@@ -145,3 +145,16 @@ fn a_truncated_attached_file_is_found_without_an_access() {
     };
     assert!(matches!(*cause, MemoryError::AttachedFileLost));
 }
+
+#[test]
+fn an_unreadable_attached_file_is_a_loss() {
+    let memory = memory();
+    assert!(memory.declare_unreadable().is_none());
+    let disk = file(ByteSize::from_mib(2));
+    attach(&memory, &[(&disk, FileAccess::ReadWrite)]).unwrap();
+    assert!(memory.check_content().is_ok());
+    // The RAM is not from a file, so only the attached file can be the cause.
+    let cause = memory.declare_unreadable().unwrap();
+    assert!(matches!(*cause, MemoryError::AttachedFileLost));
+    assert!(memory.check_content().is_err());
+}
