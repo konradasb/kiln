@@ -82,6 +82,7 @@ kiln-served-image = { path = "crates/kiln-served-image" }
 kiln-shared-directory = { path = "crates/kiln-shared-directory" }
 kiln-snapshot = { path = "crates/kiln-snapshot" }
 kiln-spec = { path = "crates/kiln-spec" }
+kiln-ssh-hosts = { path = "crates/kiln-ssh-hosts" }
 kiln-unix-socket = { path = "crates/kiln-unix-socket" }
 kiln-tap = { path = "crates/kiln-tap" }
 kiln-thread = { path = "crates/kiln-thread" }
@@ -286,6 +287,9 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.kiln-spec]
+opt-level = "z"
+
+[profile.release.package.kiln-ssh-hosts]
 opt-level = "z"
 
 [profile.release.package.kiln-tap]

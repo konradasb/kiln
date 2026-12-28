@@ -1493,6 +1493,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-ssh-hosts"
+version = "1.0.1"
+dependencies = [
+ "kiln-api",
+ "kiln-error-codes",
+ "kiln-sdk",
+ "kiln-spec",
+ "kiln-units",
+ "log",
+ "proptest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "kiln-tap"
 version = "1.0.1"
 dependencies = [

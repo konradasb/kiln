@@ -1,0 +1,28 @@
+[package]
+name = "kiln-ssh-hosts"
+description = "Hosts with VMs that a client reaches over SSH"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+kiln-api.workspace = true
+kiln-error-codes.workspace = true
+kiln-sdk.workspace = true
+kiln-spec.workspace = true
+kiln-units.workspace = true
+log.workspace = true
+rustix = { workspace = true, features = ["event", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+kiln-api = { workspace = true, features = ["simulated-service"] }
+proptest.workspace = true
+
+[lints]
+workspace = true

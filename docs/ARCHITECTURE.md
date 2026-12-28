@@ -274,6 +274,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 |---|---|
 | `kiln-command-line` | The program's commands, and the thread that controls a VM |
 | `kiln` | The program: an allocator and a call into the command line |
+| `kiln-ssh-hosts` | The hosts that a user reaches over SSH: their list, and clients of their VMs |
 | `kiln-sdk` | The Rust client, used by the command line |
 | `kiln-agent` | The guest agent, which runs commands, copies files and connects to servers for the host. In guests from container images, it is also the init process |
 | `kiln-agent-protocol` | The protocol between the host and the guest agent |
