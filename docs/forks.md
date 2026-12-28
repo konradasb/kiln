@@ -70,6 +70,18 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
   remain, because children and snapshots can refer to them. A paused guest writes nothing, so
   further forks add no layers. Layers from temporary overlays are
   [merged differently](#merge-of-temporary-overlays).
+- **Control groups.** A child starts in the control group of its parent. To limit it separately,
+  create it paused, move its process, and resume it. In this example, `/sys/fs/cgroup/web-1` is a
+  control group that exists already:
+
+  ```bash
+  kiln fork --paused web
+  kiln inspect web-1 | jq .process.id > /sys/fs/cgroup/web-1/cgroup.procs
+  kiln resume web-1
+  ```
+
+  From then on, the memory that the child allocates counts for its own group. Memory that it shares
+  with the parent still counts for the group of the VM that allocated it.
 - **Guest addresses.** All clones have the same IP and MAC addresses. If they are to share one
   network, [give each child different addresses](guest-agent.md#host-name-and-addresses-of-a-fork).
 - **Security.** A family of forks belongs to one tenant: its members share memory, a user and a

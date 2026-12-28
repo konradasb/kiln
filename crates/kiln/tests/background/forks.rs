@@ -4,7 +4,8 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
-use std::process::Stdio;
+use std::path::PathBuf;
+use std::process::{self, Stdio};
 
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
@@ -285,6 +286,32 @@ fn children_have_separate_networks() {
         user.kiln(&["rm", "--force", name]);
     }
     user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_paused_child_can_be_moved_to_another_control_group() {
+    let user = User::new();
+    let group = PathBuf::from(format!("/sys/fs/cgroup/kiln-forks-{}", process::id()));
+    user.run_script(&["run", "--detach", FORKABLE], "web", COUNT);
+    user.wait_for_output("web", "COUNT 3\r\n");
+    user.kiln(&["fork", "--paused", "web"]);
+    fs::create_dir(&group).unwrap();
+    let id = user.inspect("web-1")["process"]["id"].to_string();
+    fs::write(group.join("cgroup.procs"), &id).unwrap();
+    let memory = || -> u64 {
+        let size = fs::read_to_string(group.join("memory.current")).unwrap();
+        size.trim_end().parse().unwrap()
+    };
+    let before = memory();
+    user.kiln(&["resume", "web-1"]);
+    wait_until_it_counts(&user, "web-1");
+    assert!(memory() > before);
+    let members = fs::read_to_string(group.join("cgroup.procs")).unwrap();
+    assert_eq!(members, format!("{id}\n"));
+    user.kiln(&["rm", "--force", "web-1", "web"]);
+    // The kernel removes the process from the group soon after its end.
+    wait("an empty group", || fs::remove_dir(&group).is_ok());
 }
 
 #[test]
