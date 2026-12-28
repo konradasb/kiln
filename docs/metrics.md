@@ -93,6 +93,7 @@ not trust the guest. Kiln queries the guest on each request, and the guest has 1
 | `killed` | A client or a signal has killed the VM |
 | `failed` | Kiln or the host failed. This includes a process that the host has killed |
 | `migrated` | The VM runs on the destination of its [migration](migration.md) |
+| `deadline` | The [deadline](deadlines.md) of the VM passed, and its action is `stop` |
 
 - **The reason stays** until the VM is started again or removed. A VM with `lifecycle.on_stop =
   "exit"` has no metrics after its stop, because its process ends.

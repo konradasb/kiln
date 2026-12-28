@@ -61,6 +61,7 @@ list that VM, and commands use its URL.
   `--net`, `--vsock` and the other flags of [`kiln snapshot restore`](snapshots.md#restore) replace
   them.
 - **A paused VM** arrives paused.
+- **A [deadline](deadlines.md#copies-of-a-vm)** keeps its remaining time.
 - **On the same host**, the name of the process replaces the URL. After
   `kiln serve --detach --name web2`, the command is `kiln migrate web web2`. For a process started
   by `kiln serve --socket` or `kiln jail`, use the path of its API socket, which must contain a

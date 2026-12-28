@@ -190,8 +190,9 @@ ends with `.prom`. With `kiln expose`, use an alert on `up` instead.
 
 ### Conditions without an alert
 
-- **A VM that has powered off, rebooted, migrated or was killed by a client.** The guest or a client
-  has asked for this stop. *VMs by state* shows the number of VMs for each reason.
+- **A VM that has powered off, rebooted, migrated, or was killed by a client or at its deadline.**
+  The guest or a client has asked for this stop. *VMs by state* shows the number of VMs for each
+  reason.
 - **A VM whose process ends with it** (`lifecycle.on_stop = "exit"`), such as one in a [systemd
   unit](operations.md#systemd). It has no metrics after its stop. The exit code of the process shows
   whether the VM failed, so use the state of the unit.

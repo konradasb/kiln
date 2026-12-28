@@ -158,7 +158,7 @@ ID:
 | `pmem.ID` | `path`, `rate_limit`. The [image](pmem.md#snapshots) must have the same size and contents as before |
 | `vsock` | `cid`, `socket`, `host_ports`. The guest is told to read its CID again |
 | `serial` | `output`, `path`, `keep`, `rate_limit`. Overriding `output` replaces all of them |
-| `lifecycle` | `on_stop`, which is `stay` if not given here, `on_reboot`, `on_panic`, `forkable` and `shutdown_timeout_ms` |
+| `lifecycle` | `on_stop`, which is `stay` if not given here, `on_reboot`, `on_panic`, `forkable`, `shutdown_timeout_ms` and `deadline`, which [counts from the restore](deadlines.md#copies-of-a-vm) |
 | `rate_limits` | Any. Each replaces the limit of the same name |
 | `metadata` | The whole document, replacing the one in the snapshot |
 

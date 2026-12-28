@@ -61,6 +61,12 @@ the release page on GitHub shows this text.
 - A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
   request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
   disk](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-disk).
+- `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
+  deadline before. The process of the VM enforces it without any client. New are the event
+  `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See
+  [deadlines](https://github.com/konradasb/kiln/blob/main/docs/deadlines.md).
+- Snapshots have the format 4, which Kiln 1.0 cannot read. Snapshots of Kiln 1.0 can still be
+  restored.
 
 ## Fixes
 

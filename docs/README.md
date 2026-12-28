@@ -44,6 +44,7 @@ root file system of the quick start.
 | Page | Content |
 |---|---|
 | [Host operation](operations.md) | Requirements, systemd, capacity, diagnosis, upgrades and backups |
+| [Deadlines](deadlines.md) | Maximum lifetime of a VM, and fencing of a host without a control plane |
 | [Remote access](remote-access.md) | The API over TCP, with mutual TLS |
 | [Versions and support](versions-and-support.md) | Supported releases, stable interfaces and deprecation |
 | [Release notes](releases) | The changes of each release |

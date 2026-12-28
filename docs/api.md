@@ -41,7 +41,7 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
 | `POST /v1/vms` | Creates a VM from a `spec` or a [`snapshot`](snapshots.md#api), and starts it if `start` is true | `Vm` |
 | `POST /v1/migrations` | [Receives a VM](migration.md#api) from another process | a byte stream |
 | `GET /v1/vms/{vm}` | Returns the state, the spec and the process of the VM | `Vm` |
-| `PATCH /v1/vms/{vm}` | [Changes a running VM](#changes-to-a-running-vm) | `Vm` |
+| `PATCH /v1/vms/{vm}` | [Changes a running VM](#changes-to-a-running-vm), or the [deadline](deadlines.md) of any VM | `Vm` |
 | `DELETE /v1/vms/{vm}` | Kills the VM and removes it. The process exits | none |
 | `POST /v1/vms/{vm}/start` | Starts a created or stopped VM | `Vm` |
 | `POST /v1/vms/{vm}/shutdown` | Presses the power button. The guest may take its time, or ignore it | `Vm` |
@@ -83,7 +83,7 @@ VMs created by `kiln run` and `kiln create` have the same API, at `api.sock` in 
 ## States
 
 A VM is `created`, `running`, `paused` or `stopped`. A stopped VM records the reason in `stop`:
-`powered-off`, `rebooted`, `crashed`, `killed`, `failed` or `migrated`.
+`powered-off`, `rebooted`, `crashed`, `killed`, `failed`, `migrated` or `deadline`.
 [States](INTERFACE.md#states) has the state diagram, and describes what the process does after the
 VM has stopped. `panicked` is true if the guest kernel has panicked and the VM still exists, for
 example because the kernel halted.
@@ -110,6 +110,7 @@ curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
 | `rate_limits.NAME` | Replaces the limit of a group |
 | `networks.ID.reach` | Changes [what the guest may reach](networks.md#updating-a-running-vm) |
 | `metadata` | Replaces the [metadata](metadata.md) document |
+| `lifecycle.deadline` | Extends, replaces or removes the [deadline](deadlines.md#changing-a-deadline), also if the VM is stopped |
 
 The spec of the VM contains the new values from then on, including in snapshots.
 
@@ -134,6 +135,7 @@ receives only the events after that one.
 | `panicked` | The guest kernel panicked. The VM continues, unless `lifecycle.on_panic` is `stop` | |
 | `rebooted` | The guest rebooted, and the VM continues | |
 | `shutdown-requested` | The guest was asked to shut down | |
+| `deadline-passed` | The [deadline](deadlines.md) of the VM passed. If the VM was running, `paused` or `stopped` follows | |
 | `stopped` | The VM stopped | `stop`, with the `reason`, and a `problem` for a failure |
 | `memory-restored` | All memory of a restored VM is present | |
 | `memory-resized` | The guest has reached the requested memory size | `size` |

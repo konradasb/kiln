@@ -204,6 +204,12 @@ guest. When the file system is full, the guest gets I/O errors, and the VM conti
   log (`journalctl --dmesg`). It means either a bug in Kiln or a guest that has taken over a thread.
   Treat the guest as compromised, and report the record.
 
+## Loss of the control plane
+
+VMs continue to run if the program that controls them crashes, or if the host loses its network. A
+[deadline](deadlines.md) pauses or kills a VM that no client has confirmed in time. It also limits
+the lifetime of a VM.
+
 ## Failures of the host
 
 - **The VM process is killed**, for example by the out-of-memory killer. `kiln ps` shows the VM as
