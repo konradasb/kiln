@@ -6,6 +6,7 @@ use std::os::unix::fs::FileExt;
 
 use proptest::prelude::*;
 
+use super::received::ReceivedOverlay;
 use super::tests::{COUNT, Scratch, create, open};
 use super::*;
 use crate::SECTOR_SIZE;
@@ -333,6 +334,46 @@ proptest! {
                 }
             }
             prop_assert!(possible.contains(&found), "sector {sector}: {found}, not {possible:?}");
+        }
+    }
+}
+
+proptest! {
+    /// After a crash at any point of the arrival of an overlay, the overlay is either refused, or
+    /// it contains everything.
+    #[test]
+    fn a_crash_during_a_migration_leaves_no_partial_overlay(
+        first in ranges_of_layer(),
+        second in ranges_of_layer(),
+        left in 0..8_usize,
+        kept in prop::collection::vec(any::<bool>(), 64),
+    ) {
+        let (_scratch, file) = Scratch::new();
+        let outline = create(&file).outline(0);
+        let mut received = ReceivedOverlay::create(&file, &outline, Layers::none(COUNT))?;
+        let storage = FailingStorage::new(file.try_clone()?, left);
+        for (sectors, value) in [(&first, 1), (&second, 2)] {
+            for sector in sectors.clone() {
+                let position = received.data_position(sector);
+                storage.storage.borrow_mut().write(position, &[value; 512]);
+            }
+            received.insert(sectors.clone());
+        }
+        let is_complete = received.complete_in(&storage).is_ok();
+        storage.storage.borrow_mut().crash(&mut kept.into_iter().cycle());
+
+        match open(&file) {
+            Ok(overlay) => {
+                for sector in first.clone().chain(second.clone()) {
+                    let place = overlay.run(sector..sector + 1).place;
+                    prop_assert_eq!(place, Place::Overlay);
+                    let mut byte = [0];
+                    file.read_exact_at(&mut byte, position_in(&overlay, place, sector))?;
+                    prop_assert_eq!(byte[0], if second.contains(&sector) { 2 } else { 1 });
+                }
+            }
+            Err(OverlayError::Incomplete) => prop_assert!(!is_complete),
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
         }
     }
 }

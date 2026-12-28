@@ -29,6 +29,8 @@ pub(crate) enum State {
     Frozen,
     /// The overlay does not change any more, but may not be durable yet.
     Freezing,
+    /// The overlay is the copy of another one that a live migration has not completed.
+    Incomplete,
 }
 
 impl State {
@@ -38,6 +40,7 @@ impl State {
             Self::Writable => 0,
             Self::Frozen => 1,
             Self::Freezing => 2,
+            Self::Incomplete => 3,
         }
     }
 }
@@ -149,7 +152,12 @@ impl Header {
 
     /// Returns the state.
     pub(crate) fn state(&self) -> Result<State, OverlayError> {
-        let states = [State::Writable, State::Frozen, State::Freezing];
+        let states = [
+            State::Writable,
+            State::Frozen,
+            State::Freezing,
+            State::Incomplete,
+        ];
         let state = states
             .into_iter()
             .find(|state| self.state == state.number());

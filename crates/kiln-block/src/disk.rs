@@ -4,6 +4,7 @@ mod layering;
 mod opening;
 
 use std::ffi::OsStr;
+use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
@@ -12,12 +13,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kiln_image::{Alignment, Image, ImageAccess, ImagePlace};
 use kiln_image_formats::ImageFormat;
-use kiln_overlay::{ChangesSince, SnapshotBasis};
+use kiln_overlay::{ChangesSince, OverlayOutline, SnapshotBasis};
 use kiln_served_image::{ServedImage, ServerError};
 use kiln_units::ByteSize;
 
 use crate::disk_error::DiskError;
 use crate::disk_ring::DiskFile;
+use crate::disk_transfer::DiskTransfer;
 use crate::disk_writer::{DiskWriter, WrittenTo};
 use crate::formatted_image::FormattedImage;
 use crate::layer_files::OpenLayer;
@@ -237,9 +239,35 @@ impl Disk {
     /// layers.
     pub(crate) fn copy(&self, basis: SnapshotBasis) -> Result<DiskCopy, DiskError> {
         let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
-        // A copy never includes the content of a layer in the spec, and all others are complete.
+        overlay.copy(self.layer_files(), self.listed_layer_count, basis)
+    }
+
+    /// Describes the overlay for its copy on another host. The device can run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the disk has no overlay, or if its state is not accessible.
+    pub(crate) fn overlay_outline(&self) -> Result<OverlayOutline, DiskError> {
+        let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
+        overlay.with_state(|overlay| overlay.outline(self.listed_layer_count))
+    }
+
+    /// Starts to copy the overlay to another host. The device can run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the disk has no overlay, if its state is not accessible, or if the storage has lost
+    /// data.
+    pub(crate) fn begin_transfer(&self) -> Result<DiskTransfer, DiskError> {
+        let overlay = self.overlay().ok_or(DiskError::NotShareable)?;
+        overlay.begin_transfer(self.layer_files(), self.listed_layer_count)
+    }
+
+    /// Returns the files of the layers. A copy never includes the content of a layer in the spec,
+    /// and all others are complete.
+    fn layer_files(&self) -> Vec<Arc<File>> {
         let layers = self.layers.iter().map(|layer| Arc::clone(&layer.file));
-        overlay.copy(layers.collect(), self.listed_layer_count, basis)
+        layers.collect()
     }
 
     /// Continues the change tracking from `changes`, or stops it. Returns the changes until now.

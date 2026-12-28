@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kiln_image::{Alignment, AlignmentError, ImageAccess, ImageError, PageCache};
-use kiln_overlay::{Layers, OverlayError, WhenNew};
+use kiln_overlay::{Layers, OverlayError, OverlayOutline, WhenNew};
 use kiln_served_image::ServedImage;
 
 use super::Disk;
@@ -16,6 +16,7 @@ use crate::layer_files::{
     LayerFile, OpenLayer, check_passed_layer, open_complete_layers, open_layers,
 };
 use crate::overlay_file::{Lifetime, NewOverlay, OverlayFile, PassedOverlay};
+use crate::received_overlay::ReceivedOverlayFile;
 use crate::settling::Settling;
 
 impl Disk {
@@ -92,6 +93,24 @@ impl Disk {
             layers: files,
             ..self
         })
+    }
+
+    /// Creates the file of the overlay that a migration copies to this disk. `outline` describes
+    /// the overlay on the other host, and `layers` are the layers on this one. The disk itself
+    /// stays without an overlay, because the VM opens the complete file later.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file exists or cannot be created, if a layer cannot be used, or if the base or
+    /// the layers differ from those on the other host.
+    pub fn receive_overlay(
+        &self,
+        overlay: &Path,
+        layers: &[LayerFile],
+        outline: &OverlayOutline,
+    ) -> Result<ReceivedOverlayFile, DiskError> {
+        let files = open_layers(layers, self.image.page_cache())?;
+        ReceivedOverlayFile::create(overlay, outline, self.read_layers(&files)?)
     }
 
     /// Adds an overlay that another process has opened. Unlike a [`NewOverlay`], the overlay can

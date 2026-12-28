@@ -163,6 +163,7 @@ impl Layers {
                 State::Frozen => {}
                 State::Freezing => return Err(OverlayError::Freezing),
                 State::Writable => return Err(OverlayError::NotFrozen),
+                State::Incomplete => return Err(OverlayError::Incomplete),
             }
             layers.check_below(&layout, &identity)?;
             layers.push(Layer {

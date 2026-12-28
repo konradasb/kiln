@@ -16,6 +16,7 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod commit;
+mod error;
 mod header;
 mod layers;
 mod layout;
@@ -23,10 +24,14 @@ mod overlay;
 mod sector_map;
 
 pub use commit::{CommitOutcome, MAX_STEPS, Step, StepOutcome, SyncFailed};
+pub use error::OverlayError;
 pub use layers::{Layers, MAX_LAYERS};
 pub use layout::{HEADER_SIZE, SECTOR_SIZE};
-pub use overlay::saving::{ChangesSince, Piece, SavedPart, SnapshotBasis, SnapshotLayer};
+pub use overlay::located::{LocatedSectors, Piece};
+pub use overlay::received::{OverlayOutline, ReceivedOverlay};
+pub use overlay::saving::{ChangesSince, SavedPart, SnapshotBasis, SnapshotLayer};
 pub use overlay::size::OverlaySize;
+pub use overlay::transfer::SectorTransfer;
 pub use overlay::uncopied::UncopiedSectors;
-pub use overlay::{Overlay, OverlayError, Place, Run, WhenNew};
+pub use overlay::{Overlay, Place, Run, WhenNew};
 pub use sector_map::MapPage;

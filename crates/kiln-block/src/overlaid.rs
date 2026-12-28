@@ -35,7 +35,7 @@ use crate::settling::{Settlement, Settling};
 /// The overlay of a disk, as one of its queues uses it.
 pub(crate) struct Overlaid {
     /// The state that all queues share.
-    shared: Arc<Shared>,
+    shared: Arc<SharedOverlay>,
     /// The position of the queue in the shared state.
     index: usize,
     /// The writes that wait for the copy of their sectors.
@@ -43,7 +43,7 @@ pub(crate) struct Overlaid {
 }
 
 /// The state that all queues of a disk share.
-struct Shared {
+pub(crate) struct SharedOverlay {
     /// The state that changes.
     state: Mutex<State>,
     /// The lifetime of the overlay.
@@ -173,7 +173,12 @@ impl State {
     }
 }
 
-impl Shared {
+impl SharedOverlay {
+    /// Calls `access` with the overlay.
+    pub(crate) fn with_overlay<T>(&self, access: impl FnOnce(&mut Overlay) -> T) -> T {
+        access(&mut self.state().overlay)
+    }
+
     /// Returns the state that changes.
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -201,6 +206,7 @@ impl Overlaid {
         count: usize,
         wakeups: &[Arc<EventFd>],
     ) -> io::Result<Vec<Self>> {
+        let mut in_use = file.in_use();
         let state = State {
             overlay: file.take()?,
             below: file.below().cloned(),
@@ -209,11 +215,12 @@ impl Overlaid {
             has_earlier_sync: file.has_earlier_sync(),
             queues: (0..count).map(|_| DurableRequests::default()).collect(),
         };
-        let shared = Arc::new(Shared {
+        let shared = Arc::new(SharedOverlay {
             state: Mutex::new(state),
             lifetime: file.lifetime(),
             wakeups: wakeups.to_vec(),
         });
+        *in_use = Arc::downgrade(&shared);
         let queues = (0..count).map(|index| Self {
             shared: Arc::clone(&shared),
             index,
@@ -404,6 +411,8 @@ impl Overlaid {
 
     /// Returns the overlay to its file, if this is the last queue to end. The queue must be idle.
     pub(crate) fn put_back(self, file: &OverlayFile) {
+        // Another thread that accesses the state has a reference to it, but only with this lock.
+        let _in_use = file.in_use();
         if let Some(shared) = Arc::into_inner(self.shared) {
             let state = shared.state.into_inner();
             let state = state.unwrap_or_else(PoisonError::into_inner);

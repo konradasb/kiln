@@ -1,9 +1,12 @@
 //! The interface of an overlay for the disk device.
 
+pub(crate) mod located;
 #[cfg(kani)]
 mod proofs;
+pub(crate) mod received;
 pub(crate) mod saving;
 pub(crate) mod size;
+pub(crate) mod transfer;
 pub(crate) mod uncopied;
 
 use std::fs::File;
@@ -14,16 +17,17 @@ use std::sync::Arc;
 use kiln_direct_io::AlignedBuffer;
 use rustix::fs::{SeekFrom, seek};
 use rustix::io::Errno;
-use thiserror::Error;
 use zerocopy::IntoBytes;
 
+use crate::OverlayError;
 use crate::commit::{CommitOutcome, Committer, Step, StepOutcome, SyncFailed};
 use crate::header::{Header, Identity, State};
-use crate::layers::{ContentId, Layer, Layers, MAX_LAYERS};
+use crate::layers::{ContentId, Layer, Layers};
 use crate::layout::Layout;
 use crate::sector_map::{MapPage, SectorMap};
 use saving::ChangesSince;
 use size::OverlaySize;
+use transfer::WriteLog;
 
 /// The location of the data of a sector.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,76 +59,6 @@ pub enum WhenNew {
     Create,
     /// Reject the file, because a restored guest relies on its previous writes.
     Refuse,
-}
-
-/// Reasons why an overlay cannot be used.
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum OverlayError {
-    /// The overlay is empty, but must contain data.
-    #[error("the overlay is empty, but the guest has written to it before")]
-    Empty,
-    /// The file has another format.
-    #[error("the file is not an overlay")]
-    NotAnOverlay,
-    /// The format version is not supported.
-    #[error(
-        "the overlay has format version {version}, but this version of Kiln supports only 1 and 2"
-    )]
-    OtherVersion {
-        /// The format version of the overlay.
-        version: u32,
-    },
-    /// The overlay belongs to a base of another size.
-    #[error("the overlay is for a disk image of {overlay} sectors, but this one has {disk}")]
-    OtherDisk {
-        /// The size of the base in the overlay, in sectors.
-        overlay: u64,
-        /// The actual size of the base, in sectors.
-        disk: u64,
-    },
-    /// The content of the file is invalid.
-    #[error("the overlay is damaged: {problem}")]
-    Damaged {
-        /// The problem.
-        problem: &'static str,
-    },
-    /// The overlay is a layer, and must not be written to.
-    #[error("the overlay was frozen by a fork of its VM, and other overlays may depend on it")]
-    Frozen,
-    /// The overlay is being frozen, and is not durable yet.
-    #[error("the overlay is still being frozen after a fork of its VM")]
-    Freezing,
-    /// The overlay is used as a layer, but is still writable.
-    #[error("the overlay is not frozen, so it cannot be a layer")]
-    NotFrozen,
-    /// The overlay does not match the layers below it.
-    #[error("the overlay was created on top of other layers, or the layers are in the wrong order")]
-    OtherLayers,
-    /// The content of a merged layer differs from that of the layers that it would replace.
-    #[error("the file does not contain exactly the layers that it would replace")]
-    OtherMergedLayers,
-    /// The disk would have more than [`MAX_LAYERS`] layers.
-    #[error("a disk can have no more than {MAX_LAYERS} layers")]
-    TooManyLayers,
-    /// A merge requires at least one layer.
-    #[error("no layers to merge")]
-    NoLayers,
-    /// The disk would become smaller, and lose data.
-    #[error("a disk with an overlay cannot become smaller")]
-    Shrinking,
-    /// The map cannot represent the new size of the disk, or the file would be too large.
-    #[error("the overlay has space for a disk of no more than {limit} sectors")]
-    NoRoom {
-        /// The maximum size of the disk, in sectors.
-        limit: u64,
-    },
-    /// The overlay file would exceed the maximum file size.
-    #[error("the disk is too large for an overlay")]
-    DiskTooLarge,
-    /// The host failed to read or write the file.
-    #[error("cannot read or write the overlay")]
-    Access(#[from] io::Error),
 }
 
 /// The storage of an overlay: a file, or a simulation in tests.
@@ -162,6 +96,8 @@ pub struct Overlay {
     /// The sectors written since the last snapshot, if they are tracked. A fork may have moved
     /// their data to a layer.
     changes: Option<Box<ChangesSince>>,
+    /// The sectors written during a transfer of the disk to another host.
+    write_log: WriteLog,
 }
 
 impl Overlay {
@@ -191,12 +127,32 @@ impl Overlay {
             (None, WhenNew::Refuse) => return Err(OverlayError::Empty),
         };
         Ok(Self {
+            map,
+            ..Self::with_size(size, layers)
+        })
+    }
+
+    /// Returns an empty overlay with this size.
+    fn with_size(size: OverlaySize, layers: Layers) -> Self {
+        Self {
             size,
             layers,
-            map,
+            map: SectorMap::default(),
             committer: Committer::default(),
             changes: None,
-        })
+            write_log: WriteLog::default(),
+        }
+    }
+
+    /// Returns the current state of the disk, which locates the data for a copy. Later changes of
+    /// the overlay do not affect it.
+    fn detached(&self) -> Self {
+        // The disk can grow during the copy.
+        let size = OverlaySize::new(self.size.layout(), *self.size.identity());
+        Self {
+            map: self.map.clone(),
+            ..Self::with_size(size, self.layers.clone())
+        }
     }
 
     /// Creates an overlay in an empty file, as the target of a merge of these layers. After the
@@ -212,13 +168,10 @@ impl Overlay {
             id: layers.id(),
             below: layers.below(),
         };
-        let merged = Self {
-            size: OverlaySize::new(layout, identity),
-            layers: Layers::on_top_of(layers.below(), layers.base_sector_count()),
-            map: SectorMap::default(),
-            committer: Committer::default(),
-            changes: None,
-        };
+        let merged = Self::with_size(
+            OverlaySize::new(layout, identity),
+            Layers::on_top_of(layers.below(), layers.base_sector_count()),
+        );
         file.set_len(layout.file_size())?;
         merged.size.write_header(file, State::Writable)?;
         Ok(merged)
@@ -335,10 +288,17 @@ impl Overlay {
     /// data. Sectors beyond the end of the disk are ignored.
     pub fn insert(&mut self, sectors: Range<u64>) {
         let sectors = sectors.start..sectors.end.min(self.size.sector_count());
+        self.track(sectors.clone());
+        self.map.insert(sectors);
+    }
+
+    /// Records that the data of these sectors may have changed, for the next snapshot and for a
+    /// transfer.
+    fn track(&mut self, sectors: Range<u64>) {
         if let Some(changes) = &mut self.changes {
             changes.sectors.insert(sectors.clone());
         }
-        self.map.insert(sectors);
+        self.write_log.insert(sectors);
     }
 
     /// Returns whether the map has changes that are neither in the file nor in the active commit.
@@ -443,8 +403,10 @@ fn read(
     }
     let (layout, identity) = header.check()?;
     layers.check_base(&identity)?;
-    if header.state()? != State::Writable {
-        return Err(OverlayError::Frozen);
+    match header.state()? {
+        State::Writable => {}
+        State::Frozen | State::Freezing => return Err(OverlayError::Frozen),
+        State::Incomplete => return Err(OverlayError::Incomplete),
     }
     layers.check_below(&layout, &identity)?;
     let map = read_map(file, &layout)?;

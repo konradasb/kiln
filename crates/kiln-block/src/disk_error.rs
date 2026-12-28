@@ -72,6 +72,9 @@ pub enum DiskError {
     /// The overlay contains data, but the content of the disk is in a snapshot.
     #[error("the overlay of a restored disk must be new or empty")]
     OverlayNotNew,
+    /// A migration would replace an existing file with the overlay.
+    #[error("the overlay {} already exists, and a migration does not replace it", .0.display())]
+    OverlayExists(PathBuf),
     /// A kept overlay above a temporary layer could not be opened again.
     #[error("a persistent overlay cannot be on top of a temporary one")]
     KeptOnTemporary,

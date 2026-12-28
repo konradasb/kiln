@@ -1,0 +1,228 @@
+//! The file of an overlay that a migration copies to this host.
+//!
+//! The content passes through the page cache of the host, also for a disk with direct I/O. The file
+//! is synced regularly, so that the last sync is short, and removed unless the VM continues here.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::ops::Range;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use kiln_image::{ImageAccess, ImageError, lock};
+use kiln_overlay::{Layers, OverlayOutline, ReceivedOverlay};
+use rustix::fs::{FallocateFlags, fallocate};
+use rustix::io::Errno;
+
+use crate::DiskError;
+use crate::disk_source::size_of;
+use crate::overlay_file::MODE;
+
+/// The amount of data after which the file is synced. The source gives up if this host does not
+/// answer for 10 s, so a sync must not write much.
+const SYNC_INTERVAL: u64 = 32 << 20;
+
+/// The size of the buffer of zeros for a file system without holes.
+const ZEROS: usize = 16 << 10;
+
+/// A new overlay whose content comes from another host. A drop removes the file, unless
+/// [`Self::keep`] was called.
+#[derive(Debug)]
+pub struct ReceivedOverlayFile {
+    /// The path.
+    path: PathBuf,
+    /// The file. It is locked until the overlay is complete.
+    file: File,
+    /// The sectors that have arrived.
+    overlay: ReceivedOverlay,
+    /// The number of bytes that were written since the last sync.
+    unsynced: u64,
+    /// Whether the VM continues on this host.
+    is_kept: bool,
+}
+
+impl ReceivedOverlayFile {
+    /// Creates the file, which must not exist. On return, its name is durable.
+    pub(crate) fn create(
+        path: &Path,
+        outline: &OverlayOutline,
+        layers: Layers,
+    ) -> Result<Self, DiskError> {
+        let mut options = OpenOptions::new();
+        let options = options.read(true).write(true).create_new(true).mode(MODE);
+        let file = options.open(path).map_err(|source| {
+            if source.kind() == ErrorKind::AlreadyExists {
+                DiskError::OverlayExists(path.to_owned())
+            } else {
+                DiskError::Create {
+                    path: path.to_owned(),
+                    source,
+                }
+            }
+        })?;
+        let created = lock(&file, ImageAccess::ReadWrite)
+            .map_err(DiskError::from)
+            .and_then(|()| Ok(ReceivedOverlay::create(&file, outline, layers)?))
+            .and_then(|overlay| {
+                sync_directory_of(path).map_err(ImageError::Open)?;
+                Ok(overlay)
+            });
+        match created {
+            Ok(overlay) => Ok(Self {
+                path: path.to_owned(),
+                file,
+                overlay,
+                unsynced: 0,
+                is_kept: false,
+            }),
+            Err(error) => {
+                remove(path);
+                Err(error)
+            }
+        }
+    }
+
+    /// Returns the path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes the content of these sectors. The sectors come from the other host, and are checked.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a sector is outside the disk, if `data` has another size, or if the file cannot be
+    /// written.
+    pub fn write(&mut self, sectors: Range<u64>, data: &[u8]) -> io::Result<()> {
+        let position = self.position_of(&sectors)?;
+        let size = u64::try_from(data.len()).unwrap_or(u64::MAX);
+        if size != size_of(&sectors) {
+            return Err(invalid("the data has another size than its sectors"));
+        }
+        self.file.write_all_at(data, position)?;
+        self.overlay.insert(sectors);
+        self.note_unsynced(size)
+    }
+
+    /// Fills these sectors with zeros. The sectors come from the other host, and are checked.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a sector is outside the disk, or if the file cannot be written.
+    pub fn clear(&mut self, sectors: Range<u64>) -> io::Result<()> {
+        let position = self.position_of(&sectors)?;
+        if self.overlay.contains_any(sectors.clone()) {
+            clear_range(&self.file, position, size_of(&sectors))?;
+            self.note_unsynced(size_of(&sectors))?;
+        }
+        self.overlay.insert(sectors);
+        Ok(())
+    }
+
+    /// Makes everything durable that has arrived.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be written or synced.
+    pub fn commit(&mut self) -> io::Result<()> {
+        self.unsynced = 0;
+        self.overlay.commit(&self.file)
+    }
+
+    /// Completes the overlay, and unlocks it for the VM. On return, all content is durable.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be written, synced or unlocked.
+    pub fn complete(&mut self) -> io::Result<()> {
+        self.overlay.complete(&self.file)?;
+        self.file.unlock()
+    }
+
+    /// Keeps the file, because the VM continues on this host.
+    pub fn keep(mut self) {
+        self.is_kept = true;
+    }
+
+    /// Returns the position of sectors in the file.
+    fn position_of(&self, sectors: &Range<u64>) -> io::Result<u64> {
+        if sectors.start >= sectors.end || sectors.end > self.overlay.sector_count() {
+            return Err(invalid("a sector is outside the disk"));
+        }
+        Ok(self.overlay.data_position(sectors.start))
+    }
+
+    /// Syncs the file if enough data was written.
+    fn note_unsynced(&mut self, bytes: u64) -> io::Result<()> {
+        self.unsynced = self.unsynced.saturating_add(bytes);
+        if self.unsynced < SYNC_INTERVAL {
+            return Ok(());
+        }
+        self.unsynced = 0;
+        // After an error, the caller gives up, so no later sync hides it.
+        self.file.sync_data()
+    }
+}
+
+/// The VM continues on the other host, so the content is outdated from now on.
+impl Drop for ReceivedOverlayFile {
+    fn drop(&mut self) {
+        if self.is_kept {
+            return;
+        }
+        let path = self.path.display();
+        // Without the lock, another VM uses the file. This does not wait, because a confined thread
+        // may not sleep.
+        if let Err(error) = lock(&self.file, ImageAccess::ReadWrite) {
+            log::warn!("cannot remove the overlay {path}: {error}");
+        } else if let Err(error) = fs::remove_file(&self.path) {
+            // A confined thread may not remove the file, but it can make it unusable.
+            let revoked = self.overlay.revoke(&self.file);
+            log::warn!("cannot remove the overlay {path} of the failed migration: {error}");
+            if let Err(error) = revoked {
+                log::warn!("a VM could use the outdated overlay {path}: {error}");
+            }
+        }
+    }
+}
+
+/// Returns the error for an invalid request of the other host.
+fn invalid(problem: &'static str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, problem)
+}
+
+/// Makes the name of a new file durable.
+fn sync_directory_of(path: &Path) -> io::Result<()> {
+    let directory = match path.parent() {
+        Some(directory) if directory != Path::new("") => directory,
+        _ => Path::new("."),
+    };
+    File::open(directory)?.sync_all()
+}
+
+/// Removes a file that this process has created.
+fn remove(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        log::warn!("cannot remove {}: {error}", path.display());
+    }
+}
+
+/// Fills a range of a file with zeros, with a hole if the file system supports it.
+fn clear_range(file: &File, position: u64, bytes: u64) -> io::Result<()> {
+    let hole = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
+    match fallocate(file, hole, position, bytes) {
+        Err(Errno::OPNOTSUPP) => {}
+        result => return Ok(result?),
+    }
+    let zeros = [0; ZEROS];
+    let (mut position, mut left) = (position, bytes);
+    while left > 0 {
+        let size = usize::try_from(left).unwrap_or(ZEROS).min(ZEROS);
+        file.write_all_at(zeros.get(..size).unwrap_or_default(), position)?;
+        let size = u64::try_from(size).unwrap_or(u64::MAX);
+        position = position.saturating_add(size);
+        left = left.saturating_sub(size);
+    }
+    Ok(())
+}

@@ -15,15 +15,19 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kiln_image::{Alignment, ImageAccess, ImageError, PageCache, lock};
 use kiln_overlay::{
-    ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, StepOutcome, WhenNew,
+    ChangesSince, Layers, Overlay, OverlayError, OverlaySize, SnapshotBasis, StepOutcome,
+    SyncFailed, WhenNew,
 };
 
 use crate::DiskError;
 use crate::copy_guard::CopyGuard;
+use crate::disk_source::DiskSource;
+use crate::disk_transfer::DiskTransfer;
+use crate::overlaid::SharedOverlay;
 use crate::saving::DiskCopy;
 use crate::settling::{Settler, Settling, SettlingSender};
 use open_file::OpenFile;
@@ -39,6 +43,9 @@ pub(crate) struct OverlayFile {
     size: OverlaySize,
     /// The state of the overlay, unless a driver uses the disk.
     spare: Mutex<Option<Overlay>>,
+    /// The state of the overlay while a driver uses the disk. A thread that locks both this field
+    /// and `spare` locks this one first.
+    in_use: Mutex<Weak<SharedOverlay>>,
     /// The lifetime of the file.
     lifetime: Lifetime,
     /// The state of the layer below, if its freeze was not complete when this overlay was created.
@@ -127,6 +134,7 @@ impl OverlayFile {
             file,
             size: overlay.size().clone(),
             spare: Mutex::new(Some(overlay)),
+            in_use: Mutex::default(),
             lifetime,
             below,
             has_earlier_sync: AtomicBool::new(false),
@@ -151,8 +159,50 @@ impl OverlayFile {
         let spare = self.spare();
         let overlay = spare.as_ref().ok_or(DiskError::Busy)?;
         let layer = overlay.snapshot_layer(listed_count, basis)?;
-        let copy = DiskCopy::new(layer, Arc::clone(&self.file.readable), layers);
-        copy.map_err(DiskError::Event)
+        DiskCopy::new(layer, self.source(layers)).map_err(DiskError::Event)
+    }
+
+    /// Starts to copy the disk to another host. `layers` are the files of its layers, of which
+    /// `listed_count` are in the spec.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the state is not accessible, or if the storage has lost data.
+    pub(crate) fn begin_transfer(
+        &self,
+        layers: Vec<Arc<File>>,
+        listed_count: usize,
+    ) -> Result<DiskTransfer, DiskError> {
+        self.check_readable_syncs()?;
+        let mut sectors = self.with_state(Overlay::begin_transfer)??;
+        sectors.add_all_above(listed_count);
+        Ok(DiskTransfer::new(sectors, self.source(layers)))
+    }
+
+    /// Returns the files from which the disk is copied.
+    fn source(&self, layers: Vec<Arc<File>>) -> DiskSource {
+        DiskSource {
+            overlay: Arc::clone(&self.file.readable),
+            layers,
+        }
+    }
+
+    /// Checks that no sync has failed. The device must be at rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage has lost data, or if a driver uses the disk.
+    pub(crate) fn check_syncs(&self) -> Result<(), DiskError> {
+        self.check_readable_syncs()?;
+        Ok(self.with_state(|overlay| overlay.check_syncs())??)
+    }
+
+    /// Checks that no sync through the read-only descriptor has failed.
+    fn check_readable_syncs(&self) -> Result<(), DiskError> {
+        if self.has_failed_sync.load(Ordering::Relaxed) {
+            return Err(OverlayError::from(io::Error::other(SyncFailed)).into());
+        }
+        Ok(())
     }
 
     /// Makes the next driver observe the guard of a copy.
@@ -341,6 +391,34 @@ impl OverlayFile {
         self.has_earlier_sync
             .store(has_earlier_sync, Ordering::Relaxed);
         *spare = Some(overlay);
+    }
+
+    /// Locks the reference to the state that the queues of a driver share. While the lock is held,
+    /// [`Self::with_state`] has no reference to that state.
+    pub(crate) fn in_use(&self) -> MutexGuard<'_, Weak<SharedOverlay>> {
+        self.in_use.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Calls `access` with the state of the overlay, also while a driver uses the disk. The I/O of
+    /// the driver waits in the meantime.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a driver has not returned the state.
+    pub(crate) fn with_state<T>(
+        &self,
+        access: impl FnOnce(&mut Overlay) -> T,
+    ) -> Result<T, DiskError> {
+        let in_use = self.in_use();
+        if let Some(overlay) = &mut *self.spare() {
+            return Ok(access(overlay));
+        }
+        let shared = in_use.upgrade().ok_or(DiskError::Busy)?;
+        let result = shared.with_overlay(access);
+        // The queues can return the state only if they have the last references.
+        drop(shared);
+        drop(in_use);
+        Ok(result)
     }
 
     /// Returns whether the last session has left a sync in flight.

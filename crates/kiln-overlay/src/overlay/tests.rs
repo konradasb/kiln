@@ -8,7 +8,7 @@ use std::{env, fs, process};
 use super::*;
 use crate::header::tests::first_version;
 use crate::layout::SECTORS_IN_PAGE;
-use crate::{HEADER_SIZE, SECTOR_SIZE};
+use crate::{HEADER_SIZE, MAX_LAYERS, SECTOR_SIZE};
 
 /// The disk size in the tests in sectors, which is slightly more than two map pages.
 pub(super) const COUNT: u64 = 2 * SECTORS_IN_PAGE + 100;

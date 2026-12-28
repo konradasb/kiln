@@ -7,7 +7,7 @@ use proptest::prelude::*;
 
 use super::super::tests::{COUNT, Scratch, create};
 use super::*;
-use crate::{Layers, SECTOR_SIZE, WhenNew};
+use crate::{Layers, Piece, Place, SECTOR_SIZE, WhenNew};
 
 /// Fills a sector with one byte value, like a guest write.
 fn write(overlay: &mut Overlay, file: &File, sector: u64, value: u8) {
@@ -36,7 +36,7 @@ fn read(overlay: &Overlay, file: &File, layers: &[File], sector: u64) -> u8 {
 fn save(layer: &SnapshotLayer, own: &File, layers: &[File]) -> (Scratch, File) {
     let (scratch, file) = Scratch::new();
     let (mut next, mut count) = (0, 0);
-    while let Some(piece) = layer.next_piece(next) {
+    while let Some(piece) = layer.contents().next_piece(next) {
         count += piece.sectors.end - piece.sectors.start;
         let from = match piece.place {
             Place::Base | Place::BeyondBase => panic!("{piece:?} is in no overlay"),
@@ -44,7 +44,10 @@ fn save(layer: &SnapshotLayer, own: &File, layers: &[File]) -> (Scratch, File) {
             Place::Overlay => own,
         };
         for sector in piece.sectors.clone() {
-            let position = layer.source_position(piece.place, sector).unwrap();
+            let position = layer
+                .contents()
+                .source_position(piece.place, sector)
+                .unwrap();
             let mut data = [0; 512];
             from.read_exact_at(&mut data, position).unwrap();
             file.write_all_at(&data, layer.data_position(sector))
@@ -85,7 +88,7 @@ fn a_snapshot_has_what_was_written_since_the_last() {
         .snapshot_layer(0, SnapshotBasis::LastSnapshot)
         .unwrap();
     assert_eq!(nothing.part(), SavedPart::Nothing);
-    assert_eq!(nothing.next_piece(0), None);
+    assert_eq!(nothing.contents().next_piece(0), None);
     overlay.set_changes(Some(nothing.changes_afterwards()));
 
     // Overwritten sectors count as changes too.
@@ -99,9 +102,12 @@ fn a_snapshot_has_what_was_written_since_the_last() {
         sectors,
         place: Place::Overlay,
     };
-    assert_eq!(second.next_piece(0), Some(piece(1..2)));
-    assert_eq!(second.next_piece(2), Some(piece(COUNT - 1..COUNT)));
-    assert_eq!(second.next_piece(COUNT), None);
+    assert_eq!(second.contents().next_piece(0), Some(piece(1..2)));
+    assert_eq!(
+        second.contents().next_piece(2),
+        Some(piece(COUNT - 1..COUNT))
+    );
+    assert_eq!(second.contents().next_piece(COUNT), None);
     let (_second, second_file) = save(&second, &file, &[]);
 
     let files = [first_file, second_file];

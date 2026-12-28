@@ -104,6 +104,11 @@ impl Committer {
         self.current.is_some()
     }
 
+    /// Returns whether a sync has failed, so that data may be lost.
+    pub(crate) fn has_lost_data(&self) -> bool {
+        self.has_lost_data
+    }
+
     /// Begins a commit, unless one is active.
     pub(crate) fn begin(&mut self, map: &mut SectorMap) -> Result<(), SyncFailed> {
         if self.has_lost_data {

@@ -9,17 +9,13 @@
 use std::fs::File;
 use std::io;
 use std::ops::{ControlFlow, Range};
-use std::sync::Arc;
 
-use kiln_direct_io::AlignedBuffer;
 use kiln_overlay::{ChangesSince, Piece, Place, SECTOR_SIZE, SavedPart, SnapshotLayer};
 use thiserror::Error;
 
 use crate::copy_guard::CopyGuard;
 use crate::copying::copy_range;
-
-/// The size of the buffer for reads.
-const BUFFER_SIZE: usize = 1 << 20;
+use crate::disk_source::{DiskSource, for_each_piece, size_of};
 
 /// The copy of a disk for a snapshot.
 ///
@@ -29,10 +25,8 @@ const BUFFER_SIZE: usize = 1 << 20;
 pub struct DiskCopy {
     /// The sectors to copy.
     layer: SnapshotLayer,
-    /// The file of the overlay.
-    overlay: Arc<File>,
-    /// The files of the layers, the lowest first.
-    layers: Vec<Arc<File>>,
+    /// The files that contain them.
+    source: DiskSource,
     /// Holds writes of the guest to uncopied sectors.
     guard: CopyGuard,
 }
@@ -108,16 +102,11 @@ impl DiskCopy {
     /// # Errors
     ///
     /// Fails if this process has too many open files.
-    pub(crate) fn new(
-        layer: SnapshotLayer,
-        overlay: Arc<File>,
-        layers: Vec<Arc<File>>,
-    ) -> io::Result<Self> {
+    pub(crate) fn new(layer: SnapshotLayer, source: DiskSource) -> io::Result<Self> {
         Ok(Self {
             guard: CopyGuard::new(layer.uncopied_sectors())?,
             layer,
-            overlay,
-            layers,
+            source,
         })
     }
 
@@ -153,7 +142,7 @@ impl DiskCopy {
         mut goes_on: impl FnMut(u64) -> bool,
     ) -> io::Result<ControlFlow<()>> {
         // The guest may have overwritten the sectors of the overlay since their copy.
-        self.for_each_piece(|piece| match piece.place {
+        for_each_piece(self.layer.contents(), |piece| match piece.place {
             Place::Overlay => Ok(ControlFlow::Continue(())),
             Place::Layer(_) | Place::Base | Place::BeyondBase => {
                 if !goes_on(size_of(&piece.sectors)) {
@@ -167,7 +156,7 @@ impl DiskCopy {
 
     /// Copies sectors to the file of the snapshot.
     fn write_piece(&self, piece: &Piece, target: &File) -> io::Result<()> {
-        let (file, source) = self.source_of(piece)?;
+        let (file, source) = self.source.locate(self.layer.contents(), piece)?;
         let position = self.layer.data_position(piece.sectors.start);
         copy_range(file, target, source, position)
     }
@@ -193,71 +182,22 @@ impl DiskCopy {
     /// Fails if a file cannot be read, or if `write` fails.
     pub fn read(
         &self,
-        mut goes_on: impl FnMut(u64) -> bool,
+        goes_on: impl FnMut(u64) -> bool,
         mut write: impl FnMut(u64, &[u8]) -> io::Result<()>,
     ) -> io::Result<ControlFlow<()>> {
         if self.part() == SavedPart::Nothing {
             return Ok(ControlFlow::Continue(()));
         }
         self.layer.write_metadata(&mut write)?;
-        // The files can be open for direct I/O.
-        let mut buffer = AlignedBuffer::with_room_for(BUFFER_SIZE);
-        let outcome = self.for_each_piece(|piece| {
-            if !goes_on(size_of(&piece.sectors)) {
-                return Ok(ControlFlow::Break(()));
-            }
-            let (file, mut source) = self.source_of(piece)?;
-            let mut target = self.layer.data_position(piece.sectors.start);
-            while source.start < source.end {
-                let left = usize::try_from(source.end.saturating_sub(source.start));
-                let size = left.unwrap_or(usize::MAX).min(BUFFER_SIZE);
-                write(target, buffer.read(file, source.start, size)?)?;
-                let size = u64::try_from(size).unwrap_or(u64::MAX);
-                source.start = source.start.saturating_add(size);
-                target = target.saturating_add(size);
-            }
-            Ok(ControlFlow::Continue(()))
-        })?;
+        let outcome = self
+            .source
+            .read(self.layer.contents(), goes_on, |sector, data| {
+                write(self.layer.data_position(sector), data)
+            })?;
         // After any outcome, the caller does not read the disk again.
         self.guard.end();
         Ok(outcome)
     }
-
-    /// Calls `visit` for each run of sectors in the layer, until it returns a break.
-    fn for_each_piece(
-        &self,
-        mut visit: impl FnMut(&Piece) -> io::Result<ControlFlow<()>>,
-    ) -> io::Result<ControlFlow<()>> {
-        let mut next = 0;
-        while let Some(piece) = self.layer.next_piece(next) {
-            if visit(&piece)?.is_break() {
-                return Ok(ControlFlow::Break(()));
-            }
-            next = piece.sectors.end;
-        }
-        Ok(ControlFlow::Continue(()))
-    }
-
-    /// Returns the file that contains these sectors, and their position in it.
-    fn source_of(&self, piece: &Piece) -> io::Result<(&File, Range<u64>)> {
-        let file = match piece.place {
-            Place::Overlay => Some(&self.overlay),
-            Place::Layer(number) => self.layers.get(number),
-            Place::Base | Place::BeyondBase => None,
-        };
-        let start = self.layer.source_position(piece.place, piece.sectors.start);
-        let source = file.zip(start).map(|(file, start)| {
-            let end = start.saturating_add(size_of(&piece.sectors));
-            (&**file, start..end)
-        });
-        source.ok_or_else(|| io::Error::other("the overlay lacks a sector"))
-    }
-}
-
-/// Returns the size of these sectors in bytes.
-fn size_of(sectors: &Range<u64>) -> u64 {
-    let count = sectors.end.saturating_sub(sectors.start);
-    count.saturating_mul(SECTOR_SIZE)
 }
 
 /// After the end of the copy, no write may wait for it.

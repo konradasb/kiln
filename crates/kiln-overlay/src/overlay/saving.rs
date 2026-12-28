@@ -15,9 +15,9 @@ use std::ops::Range;
 
 use zerocopy::IntoBytes;
 
+use super::located::LocatedSectors;
 use super::uncopied::UncopiedSectors;
-use super::{Overlay, OverlayError, OverlaySize, Place, Storage};
-use crate::commit::Committer;
+use super::{Overlay, OverlayError, Storage};
 use crate::header::{Header, Identity, State};
 use crate::layers::{ContentId, MAX_LAYERS};
 use crate::layout::Layout;
@@ -62,15 +62,6 @@ pub struct ChangesSince {
     pub(super) sectors: SectorMap,
 }
 
-/// Consecutive sectors to copy from one location.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Piece {
-    /// The sectors.
-    pub sectors: Range<u64>,
-    /// The location of their data.
-    pub place: Place,
-}
-
 /// The plan of a layer for a snapshot. During the copy, the guest must not overwrite the sectors in
 /// [`Self::uncopied_sectors`]. All other writes are safe.
 #[derive(Debug)]
@@ -78,9 +69,7 @@ pub struct SnapshotLayer {
     /// The part of the disk in the layer.
     part: SavedPart,
     /// The sectors in the layer.
-    sectors: SectorMap,
-    /// The state of the disk at the time of the snapshot, which locates the data.
-    source: Overlay,
+    contents: LocatedSectors,
     /// The layout of the file. A layer never grows, so it has no reserve.
     layout: Layout,
     /// The other contents of the header.
@@ -99,17 +88,14 @@ impl ChangesSince {
 
 impl Overlay {
     /// Records a failed write. The write may have modified some of the sectors that the overlay
-    /// already contained, so the next snapshot must include them.
+    /// already contained, so the next snapshot must include them, and a transfer must repeat them.
     pub fn note_failed_write(&mut self, sectors: Range<u64>) {
-        let Some(changes) = &mut self.changes else {
-            return;
-        };
         let end = sectors.end.min(self.size.sector_count());
         let mut next = sectors.start;
         while next < end {
             let stretch = self.map.stretch(next..end);
             if stretch.is_present {
-                changes.sectors.insert(next..stretch.end);
+                self.track(next..stretch.end);
             }
             next = stretch.end;
         }
@@ -140,8 +126,7 @@ impl Overlay {
         if listed_count >= MAX_LAYERS {
             return Err(OverlayError::TooManyLayers);
         }
-        let current = self.size.layout();
-        let sector_count = current.sector_count();
+        let sector_count = self.size.sector_count();
         let layout = Layout::compact(sector_count).ok_or(OverlayError::DiskTooLarge)?;
         let listed = self.layers.id_of_lowest(listed_count);
         let last = match basis {
@@ -176,15 +161,7 @@ impl Overlay {
         };
         Ok(SnapshotLayer {
             part,
-            sectors,
-            source: Self {
-                // The disk can grow during the copy.
-                size: OverlaySize::new(current, *self.size.identity()),
-                layers: self.layers.clone(),
-                map: self.map.clone(),
-                committer: Committer::default(),
-                changes: None,
-            },
+            contents: LocatedSectors::new(sectors, self.detached()),
             layout,
             identity: Identity {
                 base_sector_count: self.layers.base_sector_count(),
@@ -215,7 +192,7 @@ impl Overlay {
     }
 
     /// Returns the sectors above the lowest `layer_count` layers.
-    fn above(&self, layer_count: usize) -> SectorMap {
+    pub(super) fn above(&self, layer_count: usize) -> SectorMap {
         let mut sectors = self.map.clone();
         for map in self.layers.maps().skip(layer_count) {
             sectors.insert_all(map);
@@ -234,7 +211,7 @@ impl SnapshotLayer {
     /// Returns the number of sectors to copy.
     #[must_use]
     pub fn sector_count(&self) -> u64 {
-        self.sectors.count()
+        self.contents.count()
     }
 
     /// Returns the state of the change tracking for the disk after the snapshot.
@@ -243,29 +220,18 @@ impl SnapshotLayer {
         self.changes.clone()
     }
 
-    /// Returns the next sectors to copy, starting at `from`.
+    /// Returns the sectors to copy.
     #[must_use]
-    pub fn next_piece(&self, from: u64) -> Option<Piece> {
-        let sectors = self.sectors.next_run(from)?;
-        let run = self.source.run(sectors.clone());
-        Some(Piece {
-            sectors: sectors.start..run.end,
-            place: run.place,
-        })
+    pub fn contents(&self) -> &LocatedSectors {
+        &self.contents
     }
 
     /// Returns the sectors of the layer whose data is in the overlay itself. The guest overwrites
     /// only those in place. The files of the layers below never change.
     #[must_use]
     pub fn uncopied_sectors(&self) -> UncopiedSectors {
-        UncopiedSectors::new(self.sectors.intersection(&self.source.map))
-    }
-
-    /// Returns the position of the data of a sector in the file of its location, unless no file
-    /// contains the sector.
-    #[must_use]
-    pub fn source_position(&self, place: Place, sector: u64) -> Option<u64> {
-        self.source.data_position(place, sector)
+        let LocatedSectors { sectors, source } = &self.contents;
+        UncopiedSectors::new(sectors.intersection(&source.map))
     }
 
     /// Returns the position of the data of a sector in the file of the layer. Consecutive sectors
@@ -293,7 +259,7 @@ impl SnapshotLayer {
     ) -> io::Result<()> {
         let header = Header::new(&self.layout, State::Frozen, &self.identity);
         write(0, header.as_bytes())?;
-        for (index, page) in self.sectors.pages() {
+        for (index, page) in self.contents.sectors.pages() {
             write(Layout::page_position(index), page.as_bytes())?;
         }
         Ok(())

@@ -24,6 +24,8 @@ mod disk_error;
     reason = "no safe library creates a ring in another process"
 )]
 mod disk_ring;
+mod disk_source;
+mod disk_transfer;
 mod disk_writer;
 mod fetching;
 mod formatted_image;
@@ -36,6 +38,7 @@ mod memory_files;
 mod merging;
 mod overlaid;
 mod overlay_file;
+mod received_overlay;
 mod request;
 #[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
 mod ring;
@@ -72,6 +75,7 @@ pub use converting::convert_image;
 pub use copy_guard::CopyGuard;
 pub use disk::Disk;
 pub use disk_error::DiskError;
+pub use disk_transfer::{DiskPass, DiskTransfer};
 pub use disk_writer::DiskWriter;
 use fetching::Fetching;
 use formatted_reads::FormattedReads;
@@ -80,13 +84,16 @@ pub use kiln_image::PageCache;
 pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
 };
-pub use kiln_overlay::{ChangesSince, OverlayError, SavedPart, SnapshotBasis, WhenNew};
+pub use kiln_overlay::{
+    ChangesSince, OverlayError, OverlayOutline, SavedPart, SnapshotBasis, WhenNew,
+};
 pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings};
 pub use layer_files::LayerFile;
 pub use merging::{UnlistedLayers, merge_layers, write_merged_layers};
 use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
+pub use received_overlay::ReceivedOverlayFile;
 use request::MAX_CLEARED_SECTORS;
 pub use ring_server::socket_connection::SocketTypes;
 pub use ring_supply::RingSupply;
@@ -362,6 +369,39 @@ impl Block {
     pub fn guard_copy(&self, guard: CopyGuard) {
         if let Some(overlay) = self.storage().disk.overlay() {
             overlay.guard_copy(guard);
+        }
+    }
+
+    /// Describes the overlay for its copy on another host. The device can run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the disk has no overlay, or if the device is currently being stopped or started.
+    pub fn overlay_outline(&self) -> Result<OverlayOutline, DiskError> {
+        self.storage().disk.overlay_outline()
+    }
+
+    /// Starts to copy the overlay to another host. The device can run, and logs all writes until
+    /// the transfer is dropped. The disk must keep its size and its layers during that time.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the disk has no overlay, if the device is currently being stopped or started, or if
+    /// the storage has lost data of the guest.
+    pub fn begin_transfer(&self) -> Result<DiskTransfer, DiskError> {
+        self.storage().disk.begin_transfer()
+    }
+
+    /// Checks that the overlay contains all data that the guest has written, that is, that no sync
+    /// has failed. The device must be at rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the storage has lost data.
+    pub fn check_syncs(&self) -> Result<(), DiskError> {
+        match self.storage().disk.overlay() {
+            Some(overlay) => overlay.check_syncs(),
+            None => Ok(()),
         }
     }
 

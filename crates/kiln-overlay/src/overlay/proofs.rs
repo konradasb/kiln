@@ -17,13 +17,10 @@ impl Overlay {
             id: ContentId::BASE,
             below: ContentId::BASE,
         };
-        Self {
-            size: OverlaySize::new(layout, identity),
-            layers: Layers::none(base_sector_count),
-            map: SectorMap::default(),
-            committer: Committer::default(),
-            changes: None,
-        }
+        Self::with_size(
+            OverlaySize::new(layout, identity),
+            Layers::none(base_sector_count),
+        )
     }
 
     /// Returns the first position behind the data.

@@ -25,6 +25,7 @@ mod failed_writes;
 mod forks;
 mod formatted_images;
 mod memory_files;
+mod migrating_disks;
 mod open_flushes;
 mod overlays;
 mod passed_files;

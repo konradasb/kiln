@@ -185,6 +185,12 @@ sequenceDiagram
 The sync can take a long time on a slow disk, so a separate process does it. Only flushes wait for
 it.
 
+**Migrations.** A migration can copy an overlay to another host in several passes, while the guest
+runs. The overlay logs each write after its completion, and the next pass copies its sectors again.
+Unlike for a snapshot, no write waits for the copy, because the other host needs only the last
+content. The other host syncs the new file after every 32 MiB, so that the last sync before the
+start of the guest is short. A failed migration removes the file.
+
 **Open flushes.** A flush of an overlay does not delay a fork or a snapshot. The device returns the
 flush to the queue, and the parent, the child or the restored VM repeats it. The guest does not
 notice this. A sync in flight continues, and the device waits for its result before the next commit.
@@ -267,6 +273,7 @@ to them only if the guest memory is shared, because no such device can be added 
 | Another process truncates the image | I/O error for requests beyond the new end |
 | Failed sync of an overlay | All later flushes fail, because data may be lost. This includes a sync that was in flight during a fork or a snapshot |
 | End of the settler process before its sync | Flushes of the parent and the children fail |
+| Migration to a host that has a file with the name of the copied overlay | The migration fails, and the file is unchanged |
 | Damaged compressed cluster in an image | I/O error for reads of this cluster, and a warning in the log |
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
 | Direct I/O on a file system without support for it | The VM is not created |
@@ -321,6 +328,8 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `overlaid.rs`, `overlay_file.rs`, `overlay_file/open_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
 | `settling.rs` | Durability of a layer after a fork |
 | `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
+| `disk_transfer.rs`, `received_overlay.rs` | The source and the destination of an overlay that a migration copies |
+| `disk_source.rs` | Reads of the files of a disk for both kinds of copies |
 | `disk_writer.rs` | Durability of a disk before a snapshot |
 | `merging.rs` | Merge of several layers into one |
 | `activity.rs` | I/O statistics |
