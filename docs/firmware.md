@@ -92,7 +92,7 @@ Several VMs can use one seed disk at the same time, because they only read it.
 
 | Distribution | Name in the test | Image | Kernel | Result |
 |---|---|---|---|---|
-| Debian 13 | `debian-13` | `debian-13-generic-amd64.qcow2` | | not tested yet |
+| Debian 13 | `debian-13` | `debian-13-generic-amd64.qcow2` | 6.12.122 | all features work |
 | Ubuntu 24.04 | `ubuntu-24.04` | `ubuntu-24.04-server-cloudimg-amd64.img` | | not tested yet |
 | Ubuntu 26.04 | `ubuntu-26.04` | `ubuntu-26.04-server-cloudimg-amd64.img` | | not tested yet |
 | Fedora 44 | `fedora-44` | `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2` | | not tested yet |
