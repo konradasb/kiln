@@ -7,11 +7,18 @@
 use std::io;
 use std::ops::Range;
 use std::os::fd::{AsFd, AsRawFd};
+use std::ptr;
 
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::written_pages::PAGE;
 use crate::{GuestMemory, MemoryError};
+
+/// An element without a buffer.
+const UNUSED: libc::iovec = libc::iovec {
+    iov_base: ptr::null_mut(),
+    iov_len: 0,
+};
 
 /// Validated buffers in guest memory for vectored system calls. The kernel accepts at most 1024
 /// buffers per call.
@@ -19,7 +26,9 @@ use crate::{GuestMemory, MemoryError};
 pub struct IoBuffers {
     /// The memory, which remains mapped for as long as this value exists.
     memory: GuestMemory,
-    /// The buffers as addresses in this process. The first ones may already be removed.
+    /// The buffers as addresses in this process, after an unused element. The first buffers may
+    /// already be removed. The element before the others is therefore always free, and holds the head
+    /// in [`Self::write_after`].
     vectors: Vec<libc::iovec>,
     /// The guest addresses of the buffers.
     addresses: Vec<GuestAddress>,
@@ -37,7 +46,7 @@ impl IoBuffers {
     pub fn new(memory: GuestMemory) -> Self {
         Self {
             memory,
-            vectors: Vec::new(),
+            vectors: vec![UNUSED],
             addresses: Vec::new(),
             removed: 0,
         }
@@ -84,7 +93,7 @@ impl IoBuffers {
     pub fn advance(&mut self, size: ByteSize) {
         let mut left = size.as_usize();
         while let (Some(vector), Some(address)) = (
-            self.vectors.get_mut(self.removed),
+            self.vectors.get_mut(self.removed.saturating_add(1)),
             self.addresses.get_mut(self.removed),
         ) {
             if vector.iov_len > left {
@@ -102,10 +111,10 @@ impl IoBuffers {
 
     /// Removes this many buffers from the front.
     pub fn remove_front(&mut self, count: usize) {
-        self.removed = self.removed.saturating_add(count).min(self.vectors.len());
+        self.removed = self.removed.saturating_add(count).min(self.addresses.len());
         // Moving the remaining buffers each time would cost more than the system call.
         if self.removed >= self.vectors().len() {
-            self.vectors.drain(..self.removed);
+            self.vectors.drain(1..=self.removed);
             self.addresses.drain(..self.removed);
             self.removed = 0;
         }
@@ -113,7 +122,7 @@ impl IoBuffers {
 
     /// Removes all buffers.
     pub fn clear(&mut self) {
-        self.vectors.clear();
+        self.vectors.truncate(1);
         self.addresses.clear();
         self.removed = 0;
     }
@@ -123,15 +132,24 @@ impl IoBuffers {
     /// references, because the guest can change the content.
     #[must_use]
     pub fn vectors(&self) -> &[libc::iovec] {
-        self.vectors.get(self.removed..).unwrap_or_default()
+        let first = self.removed.saturating_add(1);
+        self.vectors.get(first..).unwrap_or_default()
     }
 
     /// Marks the first `size` bytes of the buffers as written by the kernel. It must be called
     /// after each such system call has completed.
     pub fn mark_written(&self, size: ByteSize) {
+        self.mark_first_written(usize::MAX, size);
+    }
+
+    /// Like [`Self::mark_written`], for at most the first `count` buffers.
+    fn mark_first_written(&self, count: usize, size: ByteSize) {
+        if !self.memory.tracks_written_pages() {
+            return;
+        }
         let mut left = size;
         let addresses = self.addresses.iter().skip(self.removed);
-        for (vector, address) in self.vectors().iter().zip(addresses) {
+        for (vector, address) in self.vectors().iter().zip(addresses).take(count) {
             if left == ByteSize::ZERO {
                 break;
             }
@@ -149,22 +167,44 @@ impl IoBuffers {
     ///
     /// Fails if the file cannot be read, or if a non-blocking file has no data.
     pub fn read_from(&mut self, file: impl AsFd, overflow: &mut [u8]) -> io::Result<ByteSize> {
+        self.read_into_first(usize::MAX, file, overflow)
+    }
+
+    /// Like [`Self::read_from`], but uses at most the first `count` buffers. The kernel validates
+    /// the whole list, so a short list is faster if little data is expected.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read, or if a non-blocking file has no data.
+    pub fn read_into_first(
+        &mut self,
+        count: usize,
+        file: impl AsFd,
+        overflow: &mut [u8],
+    ) -> io::Result<ByteSize> {
+        let count = count.min(self.vectors().len());
+        let end = self.removed.saturating_add(1).saturating_add(count);
         self.vectors.push(libc::iovec {
             iov_base: overflow.as_mut_ptr().cast(),
             iov_len: overflow.len(),
         });
+        let last = self.vectors.len().saturating_sub(1);
+        // The buffer after the others makes room for `overflow` until the call has returned.
+        self.vectors.swap(end, last);
         let vectors = self.vectors();
         // The system call fails if the count exceeds the limit of the kernel.
-        let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
+        let vector_count = libc::c_int::try_from(count.saturating_add(1));
+        let vector_count = vector_count.unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
-        // SAFETY: there are at least `count` vectors. Each except the last is a validated range of
-        // guest memory, which `self.memory` keeps mapped. No reference to it exists, so the kernel
-        // may write to it. The last vector is `overflow`, which is borrowed exclusively.
-        let result = unsafe { libc::readv(file, vectors.as_ptr(), count) };
+        // SAFETY: there are at least `vector_count` vectors. Each except the last is a validated
+        // range of guest memory, which `self.memory` keeps mapped. No reference to it exists, so the
+        // kernel may write to it. The last vector is `overflow`, which is borrowed exclusively.
+        let result = unsafe { libc::readv(file, vectors.as_ptr(), vector_count) };
         let size = transferred(result);
+        self.vectors.swap(end, last);
         self.vectors.pop();
         if let Ok(size) = size {
-            self.mark_written(size);
+            self.mark_first_written(count, size);
         }
         size
     }
@@ -282,21 +322,20 @@ impl IoBuffers {
     pub fn write_after(&mut self, head: &[u8], file: impl AsFd) -> io::Result<ByteSize> {
         self.wait_for_content().map_err(io::Error::other)?;
         // The kernel only reads `head`.
-        let head = libc::iovec {
-            iov_base: head.as_ptr().cast_mut().cast(),
-            iov_len: head.len(),
-        };
-        self.vectors.insert(self.removed, head);
-        let vectors = self.vectors();
+        if let Some(free) = self.vectors.get_mut(self.removed) {
+            *free = libc::iovec {
+                iov_base: head.as_ptr().cast_mut().cast(),
+                iov_len: head.len(),
+            };
+        }
+        let vectors = self.vectors.get(self.removed..).unwrap_or_default();
         let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `count` vectors. The first is `head`, which is borrowed. Each
         // other vector is a validated range of guest memory, which `self.memory` keeps mapped. The
         // kernel only reads the vectors, and tolerates concurrent changes by the guest.
         let result = unsafe { libc::writev(file, vectors.as_ptr(), count) };
-        let size = transferred(result);
-        self.vectors.remove(self.removed);
-        size
+        transferred(result)
     }
 
     /// Writes the buffers to a file. Returns the number of bytes written.
@@ -354,6 +393,7 @@ mod tests {
     use std::sync::Arc;
 
     use rustix::fs::{MemfdFlags, memfd_create};
+    use rustix::io::{pread, pwrite};
 
     use super::*;
     use crate::{Backing, RamRange};
@@ -389,6 +429,39 @@ mod tests {
         assert_eq!(bytes, b"cdefgfg");
         let error = buffers.read_from_position(&file, u64::MAX).unwrap_err();
         assert_eq!(error.raw_os_error(), Some(libc::EINVAL));
+    }
+
+    #[test]
+    fn a_short_list_leaves_the_other_buffers_unchanged() {
+        let memory = memory();
+        let mut buffers = IoBuffers::new(memory.clone());
+        for address in [0x1000, 0x2000, 0x3000] {
+            add(&mut buffers, address, 2).unwrap();
+        }
+        // The first buffer is only removed, so its element is still in the list.
+        buffers.remove_front(1);
+        let file = memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap();
+        pwrite(&file, b"abcdef", 0).unwrap();
+        let mut overflow = [0; 8];
+        let size = buffers.read_into_first(1, &file, &mut overflow).unwrap();
+        assert_eq!(
+            (size, &overflow[..4]),
+            (ByteSize::from_bytes(6), &b"cdef"[..])
+        );
+        let mut bytes = Vec::new();
+        buffers.append_to(ByteSize::ZERO, &mut bytes).unwrap();
+        assert_eq!(bytes, *b"ab\0\0");
+        // The head replaces the removed buffer.
+        let copy = memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap();
+        let written = buffers.write_after(b"head", &copy).unwrap();
+        assert_eq!(written, ByteSize::from_bytes(8));
+        let mut content = [0; 8];
+        pread(&copy, &mut content, 0).unwrap();
+        assert_eq!(&content, b"headab\0\0");
+        buffers.remove_front(5);
+        assert_eq!(buffers.vectors().len(), 0);
+        add(&mut buffers, 0x4000, 2).unwrap();
+        assert_eq!(buffers.vectors().len(), 1);
     }
 
     #[test]

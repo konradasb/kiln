@@ -277,6 +277,13 @@ impl GuestMemory {
         }
     }
 
+    /// Returns whether [`Self::track_written_pages`] was called.
+    pub(crate) fn tracks_written_pages(&self) -> bool {
+        // The regions are tracked one after another, and the last one may be missing for a moment.
+        let mut regions = self.shared.regions.iter();
+        regions.any(|region| region.written.get().is_some())
+    }
+
     /// Returns the pages written since the previous call, and resets them. The result is empty if
     /// writes are not tracked.
     #[must_use]
@@ -539,16 +546,19 @@ impl GuestMemory {
         size: ByteSize,
         access: impl FnOnce(&'a Region, usize) -> Option<T>,
     ) -> Result<T, MemoryError> {
-        let regions = &self.shared.regions;
-        let after = regions.partition_point(|region| region.range.start <= address);
-        after
-            .checked_sub(1)
-            .and_then(|index| regions.get(index))
-            .and_then(|region| {
-                let offset = address.checked_offset_from(region.range.start)?;
-                access(region, offset.as_usize())
-            })
+        self.find(address)
+            .and_then(|(region, offset)| access(region, offset))
             .ok_or_else(|| MemoryError::OutOfBounds { address, size })
+    }
+
+    /// Returns the region of an address and the offset in this region. The address may also be the
+    /// end of the region, for an empty range.
+    fn find(&self, address: GuestAddress) -> Option<(&Region, usize)> {
+        // Most guests have one to three regions, for which a binary search is slower.
+        self.shared.regions.iter().find_map(|region| {
+            let offset = address.checked_offset_from(region.range.start)?;
+            (offset <= region.range.size).then(|| (region, offset.as_usize()))
+        })
     }
 }
 

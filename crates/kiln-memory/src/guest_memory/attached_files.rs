@@ -127,12 +127,16 @@ impl GuestMemory {
         wanted: FileAccess,
         access: impl FnOnce(&'a Region, usize) -> Option<T>,
     ) -> Result<T, MemoryError> {
-        let mut files = self.files().iter();
-        // Most guests have no files, and most addresses are in RAM.
-        let Some(file) = files.find(|file| file.region.range.contains(address)) else {
-            return self.access(address, size, access);
-        };
         let outside = || MemoryError::OutOfBounds { address, size };
+        // Most addresses are in RAM.
+        if let Some((region, offset)) = self.find(address) {
+            let is_there = region.has(offset, size);
+            let result = is_there.then(|| access(region, offset)).flatten();
+            return result.ok_or_else(outside);
+        }
+        let mut files = self.files().iter();
+        let file = files.find(|file| file.region.range.contains(address));
+        let file = file.ok_or_else(outside)?;
         if wanted == FileAccess::ReadWrite && file.access == FileAccess::ReadOnly {
             return Err(outside());
         }
