@@ -110,12 +110,18 @@ impl User {
         user
     }
 
+    /// Selects the directories of this user for a command, such as a shell that runs `kiln`.
+    pub(crate) fn select_directories(&self, command: &mut Command) {
+        command
+            .env("XDG_RUNTIME_DIR", &self.directory)
+            .env("KILN_IMAGES", self.directory.join("images"));
+    }
+
     pub(crate) fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
+        self.select_directories(&mut command);
         command
             .args(arguments)
-            .env("XDG_RUNTIME_DIR", &self.directory)
-            .env("KILN_IMAGES", self.directory.join("images"))
             .env("DOCKER_CONFIG", &self.directory)
             .env("KILN_KERNEL", lab_kernel());
         command.stdin(Stdio::null());

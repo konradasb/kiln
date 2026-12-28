@@ -233,6 +233,9 @@ logs are lost, and so are the changes in temporary overlays.
 - **A VM belongs to one runtime directory.** The one of root is `/run/user/0/kiln` in a login
   session, and `/run/kiln` with `sudo` and in services. `XDG_RUNTIME_DIR=/run kiln ps` lists the VMs
   in the latter from a login session.
+- **All commands need the same `KILN_IMAGES`**, if it is set. `kiln rm` with another value does not
+  find the record of the VM, so the VM exists again as stopped. `kiln rm` with the original value
+  removes it.
 - **`kiln rm --stopped` removes all these VMs**, with their data from container images.
 - **Disks and other files must exist** at the same paths when a VM starts. Otherwise, `kiln start`
   fails with the path, and the VM stays stopped.

@@ -288,7 +288,11 @@ fn failed_forks_leave_no_files() {
         user.expect_failure(&[&["fork"], arguments, &["web"]].concat(), code, error);
     }
     let files = fs::read_dir(&user.directory).unwrap();
-    assert_eq!(files.count(), 3, "the disk, its overlay and the VMs");
+    assert_eq!(
+        files.count(),
+        4,
+        "the disk, its overlay, the VMs and the image store"
+    );
     let states = user.list();
     assert_eq!(states.len(), 2, "{states:?}");
     user.kiln(&["rm", "--force", "web", "other"]);

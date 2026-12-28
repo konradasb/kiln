@@ -98,7 +98,7 @@ fn a_vm_moves_through_a_pipe() {
     let shell = |script: &str| {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]).env("KILN", &kiln);
-        command.env("XDG_RUNTIME_DIR", &user.directory);
+        user.select_directories(&mut command);
         Outcome::of(command)
     };
     let copied = shell(&format!(
@@ -189,7 +189,7 @@ fn a_large_snapshot_reports_its_progress() {
     let mut command = Command::new("/bin/sh");
     command.args(["-c", &format!("$KILN snapshot create web - | {reader}")]);
     command.env("KILN", kiln_program());
-    command.env("XDG_RUNTIME_DIR", &user.directory);
+    user.select_directories(&mut command);
     let created = Outcome::of(command);
     assert_eq!(created.code, Some(0), "{created:?}");
     let id = created.error;

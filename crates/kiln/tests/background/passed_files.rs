@@ -17,8 +17,7 @@ fn command_with(user: &User, redirections: &str, arguments: &str) -> Command {
         "exec setpriv --reuid=65534 --regid={group} --clear-groups {} {arguments} {redirections}",
         program.display()
     ));
-    command.env("XDG_RUNTIME_DIR", &user.directory);
-    command.env("KILN_IMAGES", user.directory.join("images"));
+    user.select_directories(&mut command);
     command
 }
 

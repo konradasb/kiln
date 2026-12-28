@@ -30,7 +30,7 @@ fn ignoring(user: &User, signal: &str, arguments: &[&str]) -> Command {
     let mut shell = Command::new("/bin/sh");
     shell.args(["-c", &format!("trap '' {signal}; exec \"$0\" \"$@\"")]);
     shell.arg(command.get_program()).args(command.get_args());
-    shell.env("XDG_RUNTIME_DIR", &user.directory);
+    user.select_directories(&mut shell);
     shell
 }
 
