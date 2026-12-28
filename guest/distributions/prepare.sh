@@ -17,6 +17,8 @@ if command -v systemctl >/dev/null; then
     systemctl enable systemd-networkd.service
   fi
   systemctl set-default multi-user.target
+  # At the first boot, this service of some distributions waits for answers on the console.
+  systemctl mask systemd-firstboot.service
 else
   install -m 755 kiln-agent.initd /etc/init.d/kiln-agent
   rc-update add kiln-agent default
@@ -26,6 +28,10 @@ version=$(ls /lib/modules)
 if command -v dracut >/dev/null; then
   # Without the option, the initramfs has only the drivers for the machine of this container.
   dracut --no-hostonly --force --quiet --kver "$version" "/boot/initramfs-$version.img"
+elif command -v mkinitcpio >/dev/null; then
+  # `autodetect` selects drivers in the same way. `kms` would then add those of all graphics cards.
+  mkinitcpio --kernel "$version" --skiphooks autodetect,kms \
+    --generate "/boot/initramfs-$version.img"
 fi
 
 # Copies the first of these files that exists.
@@ -43,6 +49,7 @@ copy_first() {
   return 1
 }
 mkdir /kiln
-copy_first /kiln/kernel "/boot/vmlinuz-$version" "/lib/modules/$version/vmlinuz" /boot/vmlinuz-virt
+copy_first /kiln/kernel "/boot/vmlinuz-$version" "/lib/modules/$version/vmlinuz" \
+  "/lib/modules/$version/Image" /boot/vmlinuz-virt
 copy_first /kiln/initramfs "/boot/initrd.img-$version" "/boot/initramfs-$version.img" \
   /boot/initramfs-virt

@@ -19,7 +19,7 @@ use crate::environment::{Environment, Files, Job, Program};
 use crate::process::{self, ProcessError};
 
 /// The distributions, which are the names of the stages in the `Dockerfile`.
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 10] = [
     "debian-13",
     "ubuntu-24.04",
     "ubuntu-26.04",
@@ -28,7 +28,12 @@ const NAMES: [&str; 8] = [
     "rocky-9",
     "rocky-10",
     "amazon-2023",
+    "opensuse-16.1",
+    "arch",
 ];
+
+/// The distributions whose official images exist only for x86-64.
+const ONLY_X86_64: [&str; 1] = ["arch"];
 
 /// The directory with the sources, relative to the workspace root.
 const SOURCES_DIRECTORY: &str = "guest/distributions";
@@ -40,7 +45,7 @@ const ARCHIVES_DIRECTORY: &str = ".lab/distributions";
 /// The distributions to test.
 #[derive(Args, Debug)]
 pub(crate) struct Options {
-    /// Names of the distributions [default: all].
+    /// Names of the distributions [default: all that exist for the architecture].
     #[arg(value_parser = PossibleValuesParser::new(NAMES))]
     names: Vec<String>,
 }
@@ -49,11 +54,7 @@ pub(crate) struct Options {
 pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box<dyn Error>> {
     environment.check_tests()?;
     let architecture = environment.architecture()?;
-    let names = if options.names.is_empty() {
-        NAMES.map(str::to_owned).to_vec()
-    } else {
-        options.names.clone()
-    };
+    let names = select(architecture, &options.names)?;
     let archives = build_archives(architecture, &names)?;
     environment.run(&[Job {
         files: vec![
@@ -71,6 +72,19 @@ pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box
         variables: &[],
         results: &["distribution-logs"],
     }])
+}
+
+/// Returns the requested distributions, or all that exist for an architecture if none is requested.
+fn select(architecture: Architecture, requested: &[String]) -> Result<Vec<String>, String> {
+    let exists = |name: &str| architecture == Architecture::X86_64 || !ONLY_X86_64.contains(&name);
+    if requested.is_empty() {
+        let names = NAMES.into_iter().filter(|name| exists(name));
+        return Ok(names.map(str::to_owned).collect());
+    }
+    match requested.iter().find(|name| !exists(name)) {
+        Some(name) => Err(format!("{name} has no official image for aarch64")),
+        None => Ok(requested.to_vec()),
+    }
 }
 
 /// Builds an archive for each distribution, one after another: together, their containers would
@@ -159,5 +173,24 @@ mod tests {
         let mut names = NAMES;
         names.sort_unstable();
         assert_eq!(stages, names);
+    }
+
+    #[test]
+    fn only_distributions_of_the_architecture_are_selected() {
+        let select = |architecture, requested: &[&str]| {
+            let requested: Vec<_> = requested.iter().map(|name| (*name).to_owned()).collect();
+            super::select(architecture, &requested)
+        };
+        assert_eq!(select(Architecture::X86_64, &[]).unwrap(), NAMES);
+        let all = select(Architecture::Aarch64, &[]).unwrap();
+        assert_eq!(all.len(), NAMES.len() - 1);
+        assert!(!all.contains(&"arch".to_owned()));
+        assert_eq!(select(Architecture::X86_64, &["arch"]).unwrap(), ["arch"]);
+        assert_eq!(
+            select(Architecture::Aarch64, &["rocky-9"]).unwrap(),
+            ["rocky-9"]
+        );
+        let error = select(Architecture::Aarch64, &["rocky-9", "arch"]).unwrap_err();
+        assert!(error.contains("arch"), "{error}");
     }
 }

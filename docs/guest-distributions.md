@@ -62,6 +62,8 @@ The tests ran on 26 and 27 December 2026:
 | `kiln stop`, on Alpine Linux | the service `acpid` |
 | Shared directories on Amazon Linux 2023 | the package `kernel6.12-modules-extra`, or that of another kernel version |
 | Initramfs of Fedora, Rocky Linux and Amazon Linux | `hostonly="no"` in `/etc/dracut.conf`, if the initramfs is created on another machine |
+| Initramfs of openSUSE, if created on another machine | `hostonly="no"` in a file such as `/etc/dracut.conf.d/90-generic.conf`. The configuration of the distribution overrides `/etc/dracut.conf` |
+| Initramfs of Arch Linux, if created on another machine | `mkinitcpio` without the hook `autodetect` |
 
 To run a single program, start a [container image](oci-images.md) directly. This section is about guests
 with an init system. Container images of a distribution contain neither a kernel nor an init system. The [Dockerfile of
@@ -108,5 +110,6 @@ cargo xtask distributions fedora-44     # one of them
 ```
 
 The task needs Docker, and root on a Linux host with KVM, or a Mac with an M3 or later. It builds
-each distribution from its current packages, so a later run can test a newer kernel. The [README of
+each distribution from its current packages, so a later run can test a newer kernel. On aarch64, it
+omits Arch Linux, which has no official image for this architecture. The [README of
 xtask](../crates/xtask/README.md) describes the hosts on which it can run.

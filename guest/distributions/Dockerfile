@@ -50,6 +50,19 @@ RUN echo 'hostonly="no"' >/etc/dracut.conf \
     dracut iproute kernel6.12 kernel6.12-modules-extra \
     systemd systemd-networkd systemd-resolved systemd-udev
 
+# The configuration of the distribution sets `hostonly`, and overrides /etc/dracut.conf.
+FROM opensuse/leap:16.1 AS opensuse-16.1
+RUN mkdir -p /etc/dracut.conf.d \
+  && printf 'hostonly="no"\nhostonly_cmdline="no"\n' >/etc/dracut.conf.d/90-generic.conf \
+  && zypper --non-interactive --quiet install --no-recommends \
+    dbus-1 dracut iproute2 kernel-default systemd systemd-networkd systemd-resolved udev
+
+# The image exists only for x86-64. The base system contains systemd and iproute2. Pacman restricts
+# its downloads with Landlock and seccomp, which are missing if Docker emulates the processor.
+FROM archlinux:base AS arch
+RUN pacman --sync --refresh --sysupgrade --noconfirm --noprogressbar --disable-sandbox \
+    linux mkinitcpio
+
 FROM ${DISTRIBUTION} AS system
 COPY --from=programs --chmod=755 kiln-agent /usr/sbin/
 COPY --from=packages kiln-agent.service /tmp/files/
