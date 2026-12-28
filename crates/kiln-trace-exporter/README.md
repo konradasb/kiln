@@ -55,6 +55,8 @@ flowchart LR
 
 - **The collector is missing.** After the timeout, the batch is lost, with a warning in the log. The
   queue in the socket fills in the meantime, and the VM process then drops spans.
+- **An address of the collector does not answer**, for example its IPv6 address. Each address gets
+  an equal share of the remaining timeout, so the batch still reaches the next one.
 - **The configuration is invalid**, for example an `https` address. The command prints a warning,
   and continues without an export.
 - **A compromised VM process sends invalid packets.** The exporter ignores them. It checks each

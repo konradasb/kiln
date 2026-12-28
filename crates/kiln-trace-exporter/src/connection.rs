@@ -45,13 +45,22 @@ impl Connection {
             }
             Address::Tcp(addresses) => {
                 let mut result = Err(ErrorKind::NotFound.into());
-                for address in addresses {
-                    result = Self::open_tcp(*address, deadline);
+                let counts = (1..=addresses.len()).rev();
+                for (address, count) in addresses.iter().zip(counts) {
+                    // An address that does not answer leaves an equal share of the time to each of
+                    // the others.
+                    let now = Instant::now();
+                    let count = u32::try_from(count).unwrap_or(u32::MAX);
+                    let share = deadline.saturating_duration_since(now) / count;
+                    result = Self::open_tcp(*address, now + share);
                     if result.is_ok() {
                         break;
                     }
                 }
-                result
+                result.map(|connection| Self {
+                    deadline,
+                    ..connection
+                })
             }
         }
     }
@@ -141,4 +150,66 @@ fn new_socket(family: AddressFamily) -> io::Result<OwnedFd> {
     let socket = socket(family, SocketType::STREAM, None)?;
     ioctl_fionbio(&socket, true)?;
     Ok(socket)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::time::Duration;
+
+    use rustix::net::{bind, getsockname, listen};
+
+    use super::*;
+
+    /// A port that does not answer, because its queue of connections is full.
+    struct SilentPort {
+        /// The address.
+        address: SocketAddr,
+        /// The listener and the connections in its queue.
+        _sockets: Vec<OwnedFd>,
+    }
+
+    impl SilentPort {
+        /// Opens a port, and connects to it until a connection is not accepted.
+        fn new() -> Self {
+            let listener = new_socket(AddressFamily::INET).unwrap();
+            bind(&listener, &SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+            listen(&listener, 1).unwrap();
+            let address = SocketAddr::try_from(getsockname(&listener).unwrap()).unwrap();
+            let mut sockets = vec![listener];
+            loop {
+                let deadline = Instant::now() + Duration::from_millis(100);
+                match Connection::open_tcp(address, deadline) {
+                    Ok(connection) => sockets.push(connection.socket),
+                    Err(error) => {
+                        assert_eq!(error.kind(), ErrorKind::TimedOut);
+                        break;
+                    }
+                }
+            }
+            Self {
+                address,
+                _sockets: sockets,
+            }
+        }
+    }
+
+    #[test]
+    fn an_address_that_does_not_answer_leaves_time_for_the_others() {
+        let silent = SilentPort::new();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let answering = listener.local_addr().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let addresses = Address::Tcp(vec![silent.address, silent.address, answering]);
+        let connection = Connection::open(&addresses, deadline).unwrap();
+        // The whole remaining time is left for the request.
+        assert_eq!(connection.deadline, deadline);
+
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(300);
+        let addresses = Address::Tcp(vec![silent.address; 3]);
+        let error = Connection::open(&addresses, deadline).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+    }
 }
