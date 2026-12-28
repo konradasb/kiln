@@ -78,8 +78,10 @@ fn refusal(mut spec: VmSpec) -> kiln_vmm::MachineError {
     PausedMachine::new(spec, None).unwrap_err()
 }
 
+/// CPU profiles exist only for x86-64.
 #[test]
 #[ignore = "needs a lab host"]
+#[cfg(target_arch = "x86_64")]
 fn the_guest_can_address_all_images() {
     // With addresses of 36 bits, the memory ends below 64 GiB.
     let with_image = |name: &str, size: u64| {

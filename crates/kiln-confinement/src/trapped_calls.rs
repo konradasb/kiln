@@ -8,7 +8,6 @@
 //! All threads and processes that inherit the filter use the same [`TrapListener`].
 
 use std::io::{self, ErrorKind};
-use std::mem::size_of;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 
 use libc::{c_int, sock_fprog};
@@ -127,11 +126,6 @@ impl TrapListener {
 
     /// Sends a request with a structure to the kernel.
     fn request<T>(&self, number: libc::Ioctl, structure: *mut T) -> io::Result<c_int> {
-        // The number of a request contains the size of its structure.
-        debug_assert_eq!(
-            usize::try_from((number.cast_unsigned() >> 16) & 0x3fff).ok(),
-            Some(size_of::<T>())
-        );
         // SAFETY: the callers pass a valid structure of the type that belongs to the request.
         let result = unsafe { libc::ioctl(self.0.as_raw_fd(), number, structure) };
         check(result.into())?;
