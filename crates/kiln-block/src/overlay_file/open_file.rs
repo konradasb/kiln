@@ -140,12 +140,6 @@ impl NewOverlay {
         Ok(Self { location, file })
     }
 
-    /// Returns the writable and the read-only descriptor, to be sent to the VM process.
-    #[must_use]
-    pub fn files(&self) -> (&File, &File) {
-        (&self.file.writable, &self.file.readable)
-    }
-
     /// Returns the location.
     #[must_use]
     pub fn location(&self) -> &OverlayLocation {

@@ -76,19 +76,6 @@ impl<'a> WritableHostRange<'a> {
             written,
         }
     }
-
-    /// Returns the address in this process. It must not be converted to a reference, because the
-    /// guest can change the content.
-    #[must_use]
-    pub fn as_mut_ptr(&self) -> *mut u8 {
-        self.range.start.as_ptr()
-    }
-
-    /// Returns the size.
-    #[must_use]
-    pub fn size(&self) -> ByteSize {
-        self.range.size
-    }
 }
 
 impl Drop for WritableHostRange<'_> {

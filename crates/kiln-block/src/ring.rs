@@ -117,9 +117,7 @@ pub(crate) trait Submission {
 
     /// Returns whether the operation may continue after the end of the session. It must use no
     /// memory, and the next session must process its result.
-    fn may_outlive_session(&self) -> bool {
-        false
-    }
+    fn may_outlive_session(&self) -> bool;
 }
 
 impl Operation<'_> {

@@ -14,7 +14,7 @@ use kiln_virtio::{Buffers, Chain, QueueError};
 use crate::activity::DiskOperation;
 use crate::disk::SECTOR_SIZE;
 use crate::disk_ring::DiskFile;
-use crate::ring::{Clearing, Operation, Submission};
+use crate::ring::{Clearing, Operation};
 
 mod demand;
 #[cfg(kani)]
@@ -455,8 +455,9 @@ impl Request {
     }
 }
 
-impl Submission for Request {
-    fn operation(&self) -> Result<Operation<'_>, QueueError> {
+impl Request {
+    /// Returns the operation for the located part.
+    pub(crate) fn operation(&self) -> Result<Operation<'_>, QueueError> {
         match self.action {
             Action::Read(_) => Ok(Operation::Read {
                 file: self.part.file,
