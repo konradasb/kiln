@@ -72,7 +72,10 @@ After a reboot, all blocks are unplugged. The new driver plugs them again.
   size.
 - **The guest has no virtio-mem driver:** the size does not change.
 - **The host cannot provide or remove a block:** the whole request is rolled back, and the driver
-  can try again.
+  can try again. If the host also refuses the rollback, the driver gets an error, after which Linux
+  stops using the device. The guest keeps its current memory.
+- **The vCPUs and a passed-through device have different memory,** because the host refused to undo
+  half of a change: the VM ends with KILN-E0104.
 - **The guest shrinks too far:** the kernel can run out of memory for its own data, and fail to grow
   again or panic. [docs/memory.md](../../docs/memory.md#memory-hotplug) describes the safe range.
 - **The driver sends invalid requests:** requests for unknown blocks are rejected. After a violation

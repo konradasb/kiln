@@ -1,6 +1,7 @@
 //! The devices for the guest's memory: the balloon and the hotplug memory.
 
 use kiln_balloon::{Balloon, BalloonSettings};
+use kiln_hypervisor::HypervisorError;
 use kiln_memory_hotplug::{MemoryHotplug, RequestObserver};
 use kiln_spec::{BalloonSpec, VmSpec};
 use kiln_units::ByteSize;
@@ -53,5 +54,9 @@ impl DeviceAssembly<'_> {
 impl RequestObserver for EventSender {
     fn request_fulfilled(&self, plugged: ByteSize) {
         self.send(MachineEvent::MemoryResized { plugged });
+    }
+
+    fn memory_not_restored(&self, source: HypervisorError) {
+        self.send(MachineEvent::MemoryNotRestored { source });
     }
 }

@@ -58,6 +58,10 @@ impl RequestObserver for Requests {
         let left = self.0.fetch_sub(1, Ordering::Relaxed);
         assert!(left > 0, "more notifications than requests");
     }
+
+    fn memory_not_restored(&self, error: HypervisorError) {
+        unreachable!("the simulated hypervisor can undo each change: {error}");
+    }
 }
 
 /// The host side, which requests memory sizes.

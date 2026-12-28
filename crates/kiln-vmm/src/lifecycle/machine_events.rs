@@ -76,6 +76,9 @@ impl Vm {
                 let error = MachineError::Memory(MemoryError::Lost { cause: source });
                 self.end(StopReason::Failed, Some(error));
             }
+            MachineEvent::MemoryNotRestored { source } => {
+                self.end(StopReason::Failed, Some(source.into()));
+            }
             MachineEvent::DiskNotServed { id, path, source } => {
                 let source = source.into();
                 self.end(
@@ -180,8 +183,10 @@ impl Vm {
             match event {
                 MachineEvent::EndKey => is_wanted = false,
                 MachineEvent::MemoryRestored => self.is_memory_restored = true,
-                // This event occurs only once.
-                MachineEvent::DiskNotServed { .. } => failure = Some(event),
+                // These events occur only once.
+                MachineEvent::DiskNotServed { .. } | MachineEvent::MemoryNotRestored { .. } => {
+                    failure = Some(event);
+                }
                 _ => {}
             }
         }

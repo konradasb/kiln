@@ -10,11 +10,15 @@ use kiln_units::{ByteSize, GuestAddress};
 
 use crate::request::{Answer, BlockRange, Request};
 
-/// An observer for guests that reach the requested size.
+/// An observer of the device. Its methods must not block.
 pub trait RequestObserver: Debug + Send + Sync {
     /// The guest has reached the requested size, `plugged`. This method is called at most once per
-    /// request of the host, independent of the behaviour of the guest. It must not block.
+    /// request of the host, independent of the behaviour of the guest.
     fn request_fulfilled(&self, plugged: ByteSize);
+
+    /// The host could neither change the memory nor restore its previous state
+    /// ([`HypervisorError::MemoryNotRestored`]). The VM must end.
+    fn memory_not_restored(&self, error: HypervisorError);
 }
 
 /// The last request of the host.
@@ -152,11 +156,14 @@ impl Blocks {
             return Some(Answer::Refused);
         }
         for block in self.each(range) {
-            if let Err(error) = self.plug_one(block) {
-                log::warn!("cannot plug the memory block at {}: {error}", block.start);
-                // A request either succeeds completely, or has no effect.
-                self.unplug_each(self.each(range).take_while(|other| *other != block));
-                return Some(Answer::Busy);
+            if let Err(answer) = self.plug_or_answer(block) {
+                // After `Busy`, the driver knows that none of the blocks is plugged. After
+                // `Invalid`, Linux stops using the device.
+                let plugged = self.each(range).take_while(|other| *other != block);
+                return Some(match self.unplug_each(plugged) {
+                    Answer::Done => answer,
+                    _ => Answer::Invalid,
+                });
             }
         }
         Some(Answer::Done)
@@ -168,17 +175,12 @@ impl Blocks {
             return None;
         };
         for block in self.each(range) {
-            if let Err(error) = self.unplug_one(block) {
-                log::warn!("cannot unplug the memory block at {}: {error}", block.start);
+            if let Err(answer) = self.unplug_or_answer(block) {
                 // After `Busy`, the driver continues to use all blocks. After `Invalid`, Linux
                 // stops using the device.
                 let mut unplugged = self.each(range).take_while(|other| *other != block);
-                let is_restored = unplugged.all(|block| self.plug_one(block).is_ok());
-                return Some(if is_restored {
-                    Answer::Busy
-                } else {
-                    Answer::Invalid
-                });
+                let is_restored = unplugged.all(|block| self.plug_or_answer(block).is_ok());
+                return Some(if is_restored { answer } else { Answer::Invalid });
             }
         }
         Some(Answer::Done)
@@ -187,19 +189,46 @@ impl Blocks {
     /// Unplugs these blocks in order, and stops at the first error.
     fn unplug_each(&self, blocks: impl Iterator<Item = RamRange>) -> Answer {
         for block in blocks {
-            if let Err(error) = self.unplug_one(block) {
-                log::warn!("cannot unplug the memory block at {}: {error}", block.start);
-                return Answer::Busy;
+            if let Err(answer) = self.unplug_or_answer(block) {
+                return answer;
             }
         }
         Answer::Done
+    }
+
+    /// Plugs one block, or returns the answer for the driver after an error.
+    fn plug_or_answer(&self, block: RamRange) -> Result<(), Answer> {
+        let plugged = self.plug_one(block);
+        plugged.map_err(|error| self.answer_to_error("plug", block, error))
+    }
+
+    /// Unplugs one block, or returns the answer for the driver after an error.
+    fn unplug_or_answer(&self, block: RamRange) -> Result<(), Answer> {
+        let unplugged = self.unplug_one(block);
+        unplugged.map_err(|error| self.answer_to_error("unplug", block, error))
+    }
+
+    /// Reports that the host cannot change a block, and returns the answer for the driver.
+    fn answer_to_error(&self, action: &str, block: RamRange, error: HypervisorError) -> Answer {
+        log::warn!(
+            "cannot {action} the memory block at {}: {error}",
+            block.start
+        );
+        if matches!(error, HypervisorError::MemoryNotRestored { .. }) {
+            self.observer.memory_not_restored(error);
+            return Answer::Invalid;
+        }
+        Answer::Busy
     }
 
     /// Plugs one block.
     fn plug_one(&self, block: RamRange) -> Result<(), HypervisorError> {
         self.memory.plug(block)?;
         if let Err(error) = self.controller.plug_memory(&self.memory, block) {
-            self.memory.unplug(block)?;
+            // Otherwise the guest may still have access to the block.
+            if !matches!(error, HypervisorError::MemoryNotRestored { .. }) {
+                self.memory.unplug(block)?;
+            }
             return Err(error);
         }
         let size = block.size.as_u64();

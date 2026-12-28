@@ -1,5 +1,6 @@
 //! Tests of the device with a simulated driver.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use kiln_memory::{Backing, RamRange, pluggable_range, x86_64_layout};
@@ -30,16 +31,33 @@ const REFUSED: [u16; 2] = [1, 0];
 const BUSY: [u16; 2] = [2, 0];
 const INVALID: [u16; 2] = [3, 0];
 
-/// A simulated hypervisor that supports at most `limit` blocks, and cannot remove the `stuck` one.
-#[derive(Debug)]
+/// A simulated hypervisor that supports at most `limit` blocks, cannot remove the `stuck` one, and
+/// fails halfway for the `torn` one.
+#[derive(Debug, Default)]
 struct Slots {
     limit: usize,
     stuck: Mutex<Option<GuestAddress>>,
+    torn: Mutex<Option<GuestAddress>>,
     used: Mutex<Vec<GuestAddress>>,
+}
+
+impl Slots {
+    /// Fails if a change of the block cannot be completed or undone.
+    fn check(&self, range: RamRange) -> Result<(), HypervisorError> {
+        if *self.torn.lock().unwrap() != Some(range.start) {
+            return Ok(());
+        }
+        let refused = || Box::new(HypervisorError::TooManyMemoryRanges);
+        Err(HypervisorError::MemoryNotRestored {
+            source: refused(),
+            refusal: refused(),
+        })
+    }
 }
 
 impl PluggableMemoryController for Slots {
     fn plug_memory(&self, memory: &GuestMemory, range: RamRange) -> Result<(), HypervisorError> {
+        self.check(range)?;
         memory.host_range(range.start, range.size)?;
         let mut used = self.used.lock().unwrap();
         assert!(!used.contains(&range.start));
@@ -51,6 +69,7 @@ impl PluggableMemoryController for Slots {
     }
 
     fn unplug_memory(&self, range: RamRange) -> Result<(), HypervisorError> {
+        self.check(range)?;
         if *self.stuck.lock().unwrap() == Some(range.start) {
             return Err(HypervisorError::Refused {
                 action: "remove memory",
@@ -64,13 +83,25 @@ impl PluggableMemoryController for Slots {
     }
 }
 
-/// The number of blocks at each notification of the observer.
+/// The notifications of the observer.
 #[derive(Clone, Debug, Default)]
-struct Fulfilled(Arc<Mutex<Vec<u64>>>);
+struct Notifications {
+    /// The number of blocks at each fulfilled request.
+    fulfilled: Arc<Mutex<Vec<u64>>>,
+    /// The number of changes that the host could not undo.
+    torn_count: Arc<AtomicUsize>,
+}
 
-impl RequestObserver for Fulfilled {
+impl RequestObserver for Notifications {
     fn request_fulfilled(&self, plugged: ByteSize) {
-        self.0.lock().unwrap().push(plugged.as_u64() / BLOCK);
+        self.fulfilled
+            .lock()
+            .unwrap()
+            .push(plugged.as_u64() / BLOCK);
+    }
+
+    fn memory_not_restored(&self, _error: HypervisorError) {
+        self.torn_count.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -79,7 +110,7 @@ struct Guest {
     device: DeviceUnderTest<MemoryHotplug>,
     memory: GuestMemory,
     slots: Arc<Slots>,
-    fulfilled: Fulfilled,
+    notifications: Notifications,
 }
 
 impl Guest {
@@ -96,23 +127,23 @@ impl Guest {
     fn with_memory(memory: GuestMemory, requested_blocks: u64) -> Self {
         let slots = Arc::new(Slots {
             limit: 6,
-            stuck: Mutex::default(),
             used: Mutex::new(memory.plugged_blocks().map(|block| block.start).collect()),
+            ..Slots::default()
         });
-        let fulfilled = Fulfilled::default();
+        let notifications = Notifications::default();
         let device = MemoryHotplug::new(
             Arc::new(Worker::start("test").unwrap()),
             memory.clone(),
             slots.clone(),
             ByteSize::from_bytes(requested_blocks * BLOCK),
-            Box::new(fulfilled.clone()),
+            Box::new(notifications.clone()),
         );
         let device = DeviceUnderTest::start(device.unwrap(), FEATURE_UNPLUGGED_INACCESSIBLE);
         Self {
             device,
             memory,
             slots,
-            fulfilled,
+            notifications,
         }
     }
 
@@ -201,7 +232,7 @@ fn a_guest_gets_no_more_than_it_should_have() {
 fn it_is_said_once_that_a_guest_has_what_it_should_have() {
     let mut guest = Guest::new(2);
     let has_heard = |guest: &Guest, expected: &[u64]| {
-        assert_eq!(*guest.fulfilled.0.lock().unwrap(), expected);
+        assert_eq!(*guest.notifications.fulfilled.lock().unwrap(), expected);
     };
     guest.ask(PLUG, 0, 1);
     has_heard(&guest, &[]);
@@ -283,6 +314,30 @@ fn a_failed_request_to_unplug_leaves_all_blocks() {
 }
 
 #[test]
+fn a_driver_stops_after_a_request_to_plug_that_cannot_be_undone() {
+    let mut guest = Guest::new(16);
+    assert_eq!(guest.ask(PLUG, 0, 4), DONE);
+    *guest.slots.stuck.lock().unwrap() = Some(GuestAddress::new(START + 9 * BLOCK));
+    // The host supports only the first two of these blocks, and keeps the second one.
+    assert_eq!(guest.ask(PLUG, 8, 4), INVALID);
+    assert_eq!(guest.blocks(), [0, 1, 2, 3, 9]);
+    assert_eq!(guest.notifications.torn_count.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn the_owner_learns_of_memory_in_an_unknown_state() {
+    let mut guest = Guest::new(4);
+    assert_eq!(guest.ask(PLUG, 0, 2), DONE);
+    for (kind, first) in [(PLUG, 2), (UNPLUG, 1)] {
+        let before = guest.notifications.torn_count.load(Ordering::Relaxed);
+        *guest.slots.torn.lock().unwrap() = Some(GuestAddress::new(START + first * BLOCK));
+        assert_eq!(guest.ask(kind, first, 1), INVALID);
+        let after = guest.notifications.torn_count.load(Ordering::Relaxed);
+        assert_eq!(after, before + 1);
+    }
+}
+
+#[test]
 fn a_driver_without_room_for_the_answer_gets_nothing() {
     let guest = &mut Guest::new(4);
     let mut request = [0; 24];
@@ -316,13 +371,9 @@ fn blocks_outlive_the_device_with_the_memory() {
 fn memory_that_cannot_grow_needs_no_device() {
     let memory = x86_64_layout(ByteSize::from_mib(2));
     let memory = GuestMemory::new(&memory, Backing::Private).unwrap();
-    let slots = Arc::new(Slots {
-        limit: 0,
-        stuck: Mutex::default(),
-        used: Mutex::default(),
-    });
+    let slots = Arc::new(Slots::default());
     let worker = Arc::new(Worker::start("test").unwrap());
-    let observer = Box::new(Fulfilled::default());
+    let observer = Box::new(Notifications::default());
     assert!(MemoryHotplug::new(worker, memory, slots, ByteSize::ZERO, observer).is_none());
 }
 
@@ -343,5 +394,8 @@ fn a_request_that_comes_while_the_driver_asks_is_not_mixed_up_with_the_last_one(
         }
     });
     // The guest never plugged the block, so only the requests for zero bytes were fulfilled.
-    assert_eq!(*guest.fulfilled.0.lock().unwrap(), vec![0; REQUESTS]);
+    assert_eq!(
+        *guest.notifications.fulfilled.lock().unwrap(),
+        vec![0; REQUESTS]
+    );
 }

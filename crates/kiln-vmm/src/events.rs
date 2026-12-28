@@ -79,6 +79,12 @@ pub enum MachineEvent {
         /// The size of the memory that was added since the boot.
         plugged: ByteSize,
     },
+    /// The host failed to add or remove memory, and could not undo the change. The vCPUs and the
+    /// devices of the host may access different memory.
+    MemoryNotRestored {
+        /// The cause.
+        source: HypervisorError,
+    },
     /// The guest has released a device, and expects its removal.
     DeviceEjected,
     /// The guest has released a vCPU, which must stop.
