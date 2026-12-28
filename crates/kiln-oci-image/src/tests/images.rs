@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, process};
 
 use super::*;
+use crate::limits::{MAX_ARCHIVE_IMAGES, MAX_ARCHIVE_PATHS, MAX_PATH_LENGTH};
 use crate::verification::{MemoryDisk, check_disk, docker_archive};
 use crate::{
     Architecture, BlobSource, Digest, DiskSettings, Image, ImageArchive, LayoutDirectory,
@@ -310,6 +311,72 @@ fn an_archive_of_docker_is_read() {
     let image = archive.image(&Selection::default()).unwrap();
     let error = file_content(&image, &archive).unwrap_err();
     assert!(matches!(error, ImageError::WrongDigest { .. }), "{error}");
+}
+
+/// Returns an archive of `docker save` with this manifest, and with other files.
+fn archive_with_manifest(manifest: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = ArchiveWriter::default();
+    for (path, content) in files {
+        writer.add(&file(path, "").0, content);
+    }
+    writer.add(&file("manifest.json", "").0, manifest.as_bytes());
+    writer.finish()
+}
+
+#[test]
+fn only_the_configuration_of_the_selected_image_is_read() {
+    let directory = Directory::new();
+    let manifest = r#"[{"Config":"missing","RepoTags":["first:1"],"Layers":[]},
+        {"Config":"invalid","RepoTags":["second:2"],"Layers":[]},
+        {"Config":"valid","RepoTags":["third:3"],"Layers":["layer"]}]"#;
+    let layer = layer(&[file("file", "content")]);
+    let configuration = format!(r#"{{"rootfs":{{"diff_ids":["{}"]}}}}"#, Digest::of(&layer));
+    let files: [(&str, &[u8]); 3] = [
+        ("invalid", b"{"),
+        ("valid", configuration.as_bytes()),
+        ("layer", &layer),
+    ];
+    let archive = archive_with_manifest(manifest, &files);
+    let archive = directory.archive(&archive).unwrap();
+    let image = archive.image(&named("third:3")).unwrap();
+    assert_eq!(file_content(&image, &archive).unwrap(), "content");
+    let error = archive.image(&named("first:1")).unwrap_err();
+    assert!(matches!(error, ImageError::Missing(_)), "{error}");
+    let error = archive.image(&named("second:2")).unwrap_err();
+    assert!(matches!(error, ImageError::Document { .. }), "{error}");
+    let error = archive.image(&Selection::default()).unwrap_err();
+    let ImageError::SeveralImages(names) = error else {
+        panic!("{error}");
+    };
+    assert_eq!(names, ["first:1", "second:2", "third:3"]);
+}
+
+#[test]
+fn an_archive_has_a_maximum_number_of_images() {
+    let directory = Directory::new();
+    for (count, is_accepted) in [(MAX_ARCHIVE_IMAGES, true), (MAX_ARCHIVE_IMAGES + 1, false)] {
+        let images = vec![r#"{"Config":"a","Layers":[]}"#; count];
+        let manifest = format!("[{}]", images.join(","));
+        let result = directory.archive(&archive_with_manifest(&manifest, &[]));
+        assert_eq!(result.is_ok(), is_accepted);
+        if let Err(error) = result {
+            assert!(matches!(error, ImageError::ArchiveImages), "{error}");
+        }
+    }
+}
+
+#[test]
+fn the_paths_in_an_archive_have_a_maximum_total_length() {
+    let directory = Directory::new();
+    let target = "a".repeat(MAX_PATH_LENGTH);
+    for kind in *b"12" {
+        let mut writer = ArchiveWriter::default();
+        for number in 0..=MAX_ARCHIVE_PATHS.as_usize() / target.len() {
+            writer.add(&special(&number.to_string(), kind, &target).0, b"");
+        }
+        let error = directory.archive(&writer.finish()).unwrap_err();
+        assert!(matches!(error, ImageError::ArchivePaths), "{error}");
+    }
 }
 
 #[test]

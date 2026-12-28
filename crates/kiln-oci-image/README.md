@@ -129,6 +129,9 @@ size of a document (4 MiB) and the memory for all files (1 GiB). A decompressed 
 as large as the largest disk, 1 TiB by default. The paths of all files together can follow at most
 256 MiB of symbolic links, which limits the time for the resolution of paths.
 
+An archive with images can contain at most 100,000 files, whose paths have at most 32 MiB in total,
+and at most 1,000 images. Only the configuration of the selected image is read.
+
 ## Compared with Firecracker and Cloud Hypervisor
 
 **Firecracker 1.19.0** and **Cloud Hypervisor 55.0** have no support for container images. Their users

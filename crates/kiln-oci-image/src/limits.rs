@@ -3,6 +3,12 @@
 //! An image is chosen by its author, and so is each number in it. These limits keep the memory and
 //! the time of a conversion proportional to what an ordinary image needs. The largest public images
 //! have about 100 layers and one million files.
+//!
+//! The documents and the table of contents of an archive are read in the process of the caller,
+//! which is not confined. The layers are read in a confined process. The limits for documents and
+//! archives must therefore bound the work by themselves.
+
+use kiln_units::ByteSize;
 
 /// The maximum number of layers of an image.
 pub(crate) const MAX_LAYERS: usize = 500;
@@ -13,6 +19,14 @@ pub const MAX_DOCUMENT_SIZE: u64 = 4 << 20;
 /// The maximum number of files in an archive that contains an image. An image needs a few for each
 /// layer.
 pub(crate) const MAX_ARCHIVE_FILES: usize = 100_000;
+
+/// The maximum total length of the paths and the targets of links in an archive that contains an
+/// image. [`MAX_ARCHIVE_FILES`] paths with a digest need about 10 MB.
+pub(crate) const MAX_ARCHIVE_PATHS: ByteSize = ByteSize::from_mib(32);
+
+/// The maximum number of images in an archive of `docker save`. A manifest with the size
+/// [`MAX_DOCUMENT_SIZE`] could otherwise describe more than 100,000 images.
+pub(crate) const MAX_ARCHIVE_IMAGES: usize = 1000;
 
 /// The maximum memory for the names and properties of files, in bytes. It is counted over all
 /// layers, including the files that a later layer removes.

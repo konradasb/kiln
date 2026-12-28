@@ -8,7 +8,9 @@ use crate::architecture::Architecture;
 use crate::digest::Digest;
 use crate::ext4::VolumeError;
 use crate::layer::{FileError, LayerError};
-use crate::limits::{MAX_ARCHIVE_FILES, MAX_DOCUMENT_SIZE, MAX_LAYERS};
+use crate::limits::{
+    MAX_ARCHIVE_FILES, MAX_ARCHIVE_IMAGES, MAX_ARCHIVE_PATHS, MAX_DOCUMENT_SIZE, MAX_LAYERS,
+};
 use crate::tar::TarError;
 
 /// The reason why an image cannot be used.
@@ -32,6 +34,12 @@ pub enum ImageError {
     /// The archive contains too many files.
     #[error("the archive contains more than {MAX_ARCHIVE_FILES} files")]
     ArchiveFiles,
+    /// The paths in the archive are too long in total.
+    #[error("the paths of the files in the archive need more than {MAX_ARCHIVE_PATHS}")]
+    ArchivePaths,
+    /// The archive contains too many images.
+    #[error("the archive contains more than {MAX_ARCHIVE_IMAGES} images")]
+    ArchiveImages,
     /// The directory or the archive does not contain an image.
     #[error(
         "found neither `index.json` nor `manifest.json`, so this is not an OCI layout or an archive of `docker save`"

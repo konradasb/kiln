@@ -3,6 +3,7 @@
 //! The archive is read once to find the positions of its files. The parts of an image are then read
 //! directly from these positions, without temporary files.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read};
@@ -18,7 +19,7 @@ use crate::documents::{ConfigurationDocument, DockerManifest};
 use crate::error::ImageError;
 use crate::image::{Image, Selection, is_same_name, parse};
 use crate::layout_directory::{BLOB_DIRECTORY, INDEX_NAME};
-use crate::limits::{MAX_ARCHIVE_FILES, MAX_PATH_LENGTH};
+use crate::limits::{MAX_ARCHIVE_FILES, MAX_ARCHIVE_IMAGES, MAX_ARCHIVE_PATHS, MAX_PATH_LENGTH};
 use crate::tar::{EntryKind, Skip, TarReader};
 
 /// The name of the list of images in an archive of `docker save`.
@@ -98,6 +99,7 @@ impl Members {
     /// Reads the headers of an archive.
     fn read(archive: FilePart) -> Result<Self, ImageError> {
         let mut members = Self::default();
+        let mut path_bytes_left = MAX_ARCHIVE_PATHS.as_usize();
         let mut reader = TarReader::new(archive);
         while let Some(entry) = reader.next_entry().map_err(ImageError::Archive)? {
             if members.files.len().saturating_add(members.links.len()) >= MAX_ARCHIVE_FILES {
@@ -112,6 +114,19 @@ impl Members {
                 continue;
             }
             let path = join(b"", &entry.path);
+            let target = match &entry.kind {
+                EntryKind::SymbolicLink(target) => {
+                    let directory = path.iter().rposition(|byte| *byte == b'/');
+                    let directory = directory.and_then(|end| path.get(..end));
+                    join(directory.unwrap_or_default(), target)
+                }
+                EntryKind::HardLink(target) => join(b"", target),
+                _ => Vec::new(),
+            };
+            path_bytes_left = path_bytes_left
+                .checked_sub(path.len())
+                .and_then(|left| left.checked_sub(target.len()))
+                .ok_or(ImageError::ArchivePaths)?;
             match entry.kind {
                 // No tool stores a part of an image as a sparse file, and its content would not be
                 // contiguous.
@@ -124,14 +139,8 @@ impl Members {
                     };
                     members.files.insert(path, part);
                 }
-                EntryKind::SymbolicLink(target) => {
-                    let directory = path.iter().rposition(|byte| *byte == b'/');
-                    let directory = directory.and_then(|end| path.get(..end));
-                    let target = join(directory.unwrap_or_default(), &target);
+                EntryKind::SymbolicLink(_) | EntryKind::HardLink(_) => {
                     members.links.insert(path, target);
-                }
-                EntryKind::HardLink(target) => {
-                    members.links.insert(path, join(b"", &target));
                 }
                 _ => {}
             }
@@ -175,29 +184,27 @@ fn join(directory: &[u8], path: &[u8]) -> Vec<u8> {
     names.join(&b'/')
 }
 
-/// An image in an archive of `docker save`.
-#[derive(Debug)]
-struct DockerImage {
-    /// The names.
-    names: Vec<String>,
-    /// The image.
-    image: Image,
-}
-
 /// The images in an archive.
 #[derive(Debug)]
 enum Contents {
     /// The index of an OCI layout.
     Layout(Vec<u8>),
     /// The images from `docker save`.
-    Docker(Vec<DockerImage>),
+    Docker {
+        /// The paths of their parts.
+        manifests: Vec<DockerManifest>,
+        /// The files at these paths.
+        members: Members,
+    },
 }
 
 /// A tar archive with images.
 #[derive(Debug)]
 pub struct ImageArchive {
-    /// The parts of the images.
-    blobs: HashMap<Digest, FilePart>,
+    /// The parts of the images. An archive of `docker save` contains digests only in the
+    /// configurations, so these are the layers of the images that were selected so far. No borrow
+    /// outlives a statement.
+    blobs: RefCell<HashMap<Digest, FilePart>>,
     /// The images.
     contents: Contents,
 }
@@ -230,49 +237,40 @@ impl ImageArchive {
         if let Some(index) = members.file(INDEX_NAME) {
             let index = read_limited(index.clone(), "index")?;
             return Ok(Self {
-                blobs: layout_blobs(&members),
+                blobs: RefCell::new(layout_blobs(&members)),
                 contents: Contents::Layout(index),
             });
         }
         let manifest = members.file(DOCKER_MANIFEST_NAME);
         let manifest = manifest.ok_or(ImageError::NoImage)?;
         let manifest = read_limited(manifest.clone(), "manifest")?;
-        let mut blobs = HashMap::new();
-        let images = parse::<Vec<DockerManifest>>(&manifest, "manifest")?
-            .into_iter()
-            .map(|image| docker_image(image, &members, &mut blobs))
-            .collect::<Result<_, _>>()?;
+        let manifests = parse::<Vec<DockerManifest>>(&manifest, "manifest")?;
+        if manifests.len() > MAX_ARCHIVE_IMAGES {
+            return Err(ImageError::ArchiveImages);
+        }
         Ok(Self {
-            blobs,
-            contents: Contents::Docker(images),
+            blobs: RefCell::default(),
+            contents: Contents::Docker { manifests, members },
         })
     }
 
-    /// Finds an image.
+    /// Finds an image. Its layers can be opened afterwards.
     ///
     /// # Errors
     ///
-    /// Fails if the archive does not contain such an image.
+    /// Fails if the archive does not contain such an image, or if the image is invalid or
+    /// incomplete.
     pub fn image(&self, selection: &Selection) -> Result<Image, ImageError> {
-        let images = match &self.contents {
+        let (manifests, members) = match &self.contents {
             Contents::Layout(index) => return Image::from_index(index, self, selection),
-            Contents::Docker(images) => images,
+            Contents::Docker { manifests, members } => (manifests, members),
         };
-        let names = || images.iter().flat_map(|image| image.names.iter().cloned());
-        let image = match (&selection.name, images.as_slice()) {
-            (Some(name), _) => images
-                .iter()
-                .find(|image| image.names.iter().any(|other| is_same_name(other, name)))
-                .ok_or_else(|| ImageError::NoSuchImage {
-                    name: name.clone(),
-                    available: names().collect(),
-                })?,
-            (None, []) => return Err(ImageError::NoImage),
-            (None, [image]) => image,
-            (None, _) => return Err(ImageError::SeveralImages(names().collect())),
-        };
-        image.image.check_architecture(selection.architecture)?;
-        Ok(image.image.clone())
+        // A configuration can have several megabytes, so only that of the selected image is read.
+        let manifest = select_manifest(manifests, selection)?;
+        let (image, layers) = docker_image(manifest, members)?;
+        image.check_architecture(selection.architecture)?;
+        self.blobs.borrow_mut().extend(layers);
+        Ok(image)
     }
 }
 
@@ -280,8 +278,8 @@ impl BlobSource for ImageArchive {
     type Reader = FilePart;
 
     fn open(&self, digest: &Digest) -> io::Result<FilePart> {
-        let part = self.blobs.get(digest);
-        Ok(part.ok_or(io::ErrorKind::NotFound)?.clone())
+        let part = self.blobs.borrow().get(digest).cloned();
+        Ok(part.ok_or(io::ErrorKind::NotFound)?)
     }
 }
 
@@ -295,35 +293,52 @@ fn layout_blobs(members: &Members) -> HashMap<Digest, FilePart> {
     files.collect()
 }
 
-/// Reads an image from `docker save`, and adds its layers to `blobs`. Their digests are only in the
+/// Returns the manifest with the selected name, or the only one.
+fn select_manifest<'manifests>(
+    manifests: &'manifests [DockerManifest],
+    selection: &Selection,
+) -> Result<&'manifests DockerManifest, ImageError> {
+    let names = || {
+        let names = manifests.iter().flat_map(DockerManifest::names);
+        names.map(|name| name.escape_debug().to_string()).collect()
+    };
+    match (&selection.name, manifests) {
+        (Some(name), _) => manifests
+            .iter()
+            .find(|manifest| manifest.names().any(|other| is_same_name(other, name)))
+            .ok_or_else(|| ImageError::NoSuchImage {
+                name: name.clone(),
+                available: names(),
+            }),
+        (None, []) => Err(ImageError::NoImage),
+        (None, [manifest]) => Ok(manifest),
+        (None, _) => Err(ImageError::SeveralImages(names())),
+    }
+}
+
+/// Reads an image from `docker save`. Returns it with its layers, whose digests are only in the
 /// configuration.
 fn docker_image(
-    manifest: DockerManifest,
+    manifest: &DockerManifest,
     members: &Members,
-    blobs: &mut HashMap<Digest, FilePart>,
-) -> Result<DockerImage, ImageError> {
+) -> Result<(Image, Vec<(Digest, FilePart)>), ImageError> {
     let configuration = members.required_file(&manifest.config)?.clone();
     let configuration = read_limited(configuration, "configuration")?;
     let digest = Digest::of(&configuration);
     let configuration = parse::<ConfigurationDocument>(&configuration, "configuration")?;
-    let layers = &configuration.rootfs.diff_ids;
-    if layers.len() != manifest.layers.len() {
+    let digests = configuration.rootfs.diff_ids.len();
+    if digests != manifest.layers.len() {
         return Err(ImageError::LayerCount {
             layers: manifest.layers.len(),
-            digests: layers.len(),
+            digests,
         });
     }
-    for (digest, path) in layers.iter().zip(&manifest.layers) {
-        blobs.insert(*digest, members.required_file(path)?.clone());
-    }
-    let names = manifest.repo_tags.unwrap_or_default();
-    let references = names.iter().filter_map(|name| name.parse().ok()).collect();
+    let references = manifest.names().filter_map(|name| name.parse().ok());
     let image = Image::from_docker_configuration(digest, configuration)?;
-    Ok(DockerImage {
-        names: names
-            .iter()
-            .map(|name| name.escape_debug().to_string())
-            .collect(),
-        image: image.with_names(references),
-    })
+    let image = image.with_names(references.collect());
+    let layers = image.layer_digests().zip(&manifest.layers);
+    let layers = layers
+        .map(|(digest, path)| Ok((*digest, members.required_file(path)?.clone())))
+        .collect::<Result<_, ImageError>>()?;
+    Ok((image, layers))
 }

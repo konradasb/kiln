@@ -159,9 +159,16 @@ pub(crate) struct DockerManifest {
     pub(crate) config: String,
     /// The names of the image.
     #[serde(default)]
-    pub(crate) repo_tags: Option<Vec<String>>,
+    repo_tags: Option<Vec<String>>,
     /// The paths of the layers in the archive, from the lowest to the highest.
     pub(crate) layers: Vec<String>,
+}
+
+impl DockerManifest {
+    /// Returns the names of the image.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.repo_tags.iter().flatten().map(String::as_str)
+    }
 }
 
 /// The configuration of an image.
