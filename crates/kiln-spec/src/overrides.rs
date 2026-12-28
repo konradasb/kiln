@@ -19,9 +19,10 @@ use crate::error::Step;
 use crate::paths::{self, PathField};
 use crate::reader::{UnknownFields, read_value};
 use crate::{
-    BalloonOverrides, DiskSpec, HugePages, Metadata, NetworkBackend, NetworkSpec, OnPanic,
-    OnReboot, OnStop, PmemOverrides, PublishedPort, RateLimitSpec, SerialOutput, SerialSpec,
-    ShareOverrides, SpecError, VhostUserOverrides, VmSpec, VsockSpec, schema,
+    BalloonOverrides, BootSpec, DiskSpec, HugePages, LifecycleSpec, MemorySpec, Metadata,
+    NetworkBackend, NetworkSpec, OnPanic, OnReboot, OnStop, PmemOverrides, PublishedPort,
+    RateLimitSpec, SerialOutput, SerialSpec, ShareOverrides, SpecError, VhostUserOverrides, VmSpec,
+    VsockSpec, schema,
 };
 
 /// Host resources that differ from those of the saved VM. The fields are those of the spec whose
@@ -303,15 +304,8 @@ impl SpecOverrides {
         // the overrides.
         spec.clear_descriptors();
         replace_optional(&mut spec.name, name.as_ref());
-        replace_optional(&mut spec.boot.kernel, boot.kernel.as_ref());
-        replace_optional(&mut spec.boot.firmware, boot.firmware.as_ref());
-        replace_optional(&mut spec.boot.initramfs, boot.initramfs.as_ref());
-        replace(
-            &mut spec.memory.track_changes,
-            memory.track_changes.as_ref(),
-        );
-        replace(&mut spec.memory.huge_pages, memory.huge_pages.as_ref());
-        replace(&mut spec.memory.prefault, memory.prefault.as_ref());
+        boot.apply_to(&mut spec.boot);
+        memory.apply_to(&mut spec.memory);
         if let Some(balloon) = balloon {
             let known = known_device(spec.balloon.as_mut(), "balloon")?;
             replace(&mut known.size, balloon.size.as_ref());
@@ -345,18 +339,7 @@ impl SpecOverrides {
             vsock.apply_to(known_device(spec.vsock.as_mut(), "vsock")?);
         }
         serial.apply_to(&mut spec.serial);
-        replace_optional(&mut spec.lifecycle.on_stop, lifecycle.on_stop.as_ref());
-        replace(&mut spec.lifecycle.on_reboot, lifecycle.on_reboot.as_ref());
-        replace(&mut spec.lifecycle.on_panic, lifecycle.on_panic.as_ref());
-        replace_optional(
-            &mut spec.lifecycle.panic_dump,
-            lifecycle.panic_dump.as_ref(),
-        );
-        replace(&mut spec.lifecycle.forkable, lifecycle.forkable.as_ref());
-        replace(
-            &mut spec.lifecycle.shutdown_timeout_ms,
-            lifecycle.shutdown_timeout_ms.as_ref(),
-        );
+        lifecycle.apply_to(&mut spec.lifecycle);
         spec.rate_limits.extend(rate_limits.clone());
         replace_optional(&mut spec.metadata, metadata.as_ref());
         spec.require_replacements()
@@ -427,6 +410,39 @@ impl SpecOverrides {
             .chain(paths::within("serial", serial))
             .chain(paths::within("lifecycle", lifecycle))
             .collect()
+    }
+}
+
+impl BootOverrides {
+    /// Changes the paths of the boot images.
+    fn apply_to(&self, spec: &mut BootSpec) {
+        replace_optional(&mut spec.kernel, self.kernel.as_ref());
+        replace_optional(&mut spec.firmware, self.firmware.as_ref());
+        replace_optional(&mut spec.initramfs, self.initramfs.as_ref());
+    }
+}
+
+impl MemoryOverrides {
+    /// Changes the settings of guest memory.
+    fn apply_to(&self, spec: &mut MemorySpec) {
+        replace(&mut spec.track_changes, self.track_changes.as_ref());
+        replace(&mut spec.huge_pages, self.huge_pages.as_ref());
+        replace(&mut spec.prefault, self.prefault.as_ref());
+    }
+}
+
+impl LifecycleOverrides {
+    /// Changes the reactions to lifecycle events.
+    fn apply_to(&self, spec: &mut LifecycleSpec) {
+        replace_optional(&mut spec.on_stop, self.on_stop.as_ref());
+        replace(&mut spec.on_reboot, self.on_reboot.as_ref());
+        replace(&mut spec.on_panic, self.on_panic.as_ref());
+        replace_optional(&mut spec.panic_dump, self.panic_dump.as_ref());
+        replace(&mut spec.forkable, self.forkable.as_ref());
+        replace(
+            &mut spec.shutdown_timeout_ms,
+            self.shutdown_timeout_ms.as_ref(),
+        );
     }
 }
 
