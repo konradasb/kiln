@@ -20,5 +20,8 @@ rustix = { workspace = true, features = ["net"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["thread"] }
+
 [lints]
 workspace = true

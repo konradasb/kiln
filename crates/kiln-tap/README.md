@@ -88,7 +88,8 @@ kernel for it and reports the answer.
   opening the existing device.
 - **The device is in another network namespace.** The name is then not found. A passed file still
   works, but the kernel does not report the MTU of its device. The crate logs a warning and assumes
-  1500 bytes.
+  1500 bytes. An interface of this namespace can have the same name, so the crate compares the MAC
+  addresses before it reads the MTU by name.
 
 ## Compared with Firecracker and Cloud Hypervisor
 

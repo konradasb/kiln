@@ -236,7 +236,9 @@ impl Tap {
     /// `IFF_NO_PI` and `IFF_VNET_HDR`. A macvtap device works too.
     ///
     /// The MTU is read from the device if this thread is in the same network namespace. Otherwise,
-    /// the MTU of Ethernet is assumed, because the kernel does not report the real one.
+    /// the MTU of Ethernet is assumed, because the kernel does not report the real one. The
+    /// namespace counts as the same if it contains an interface with the name and the MAC address
+    /// of the device.
     ///
     /// # Errors
     ///
@@ -248,10 +250,7 @@ impl Tap {
             return Err(TapError::WrongHeaders);
         }
         requests::set_header_size(&file).map_err(TapError::NotATap)?;
-        let any_socket = socket(AddressFamily::INET, SocketType::DGRAM, None);
-        let mtu = any_socket.map_err(io::Error::from);
-        let mtu = mtu.and_then(|socket| requests::read_mtu(&socket, name));
-        let mtu = mtu.unwrap_or_else(|error| {
+        let mtu = read_mtu_of_passed(&file, name).unwrap_or_else(|error| {
             log::warn!(
                 "the MTU of a tap device is unknown, and assumed to be {ETHERNET_MTU}: {error}"
             );
@@ -383,6 +382,23 @@ impl Tap {
     }
 }
 
+/// Returns the MTU of a device that another program has opened, if it is in the network namespace
+/// of this thread. `name` is its name.
+///
+/// The kernel reports an MTU only for a name, which another interface can have in this namespace.
+/// It reports the namespace of a device only to a process with `CAP_NET_ADMIN`, so the MAC
+/// addresses are compared instead.
+fn read_mtu_of_passed(file: &File, name: [u8; requests::NAME_SIZE]) -> io::Result<u16> {
+    let any_socket = socket(AddressFamily::INET, SocketType::DGRAM, None)?;
+    let found = requests::read_mac_address(&any_socket, name)?;
+    if found != requests::read_mac_address(file, name)? {
+        return Err(io::Error::other(
+            "the device is in another network namespace",
+        ));
+    }
+    requests::read_mtu(&any_socket, name)
+}
+
 /// Returns the result of a request to a tap device. With the feature `socket`, the file can be a
 /// socket, for which every request succeeds without an effect.
 fn unless_socket(result: io::Result<()>) -> io::Result<()> {
@@ -429,7 +445,37 @@ fn open_queue(
 
 #[cfg(test)]
 mod tests {
+    use rustix::thread::{UnshareFlags, unshare_unsafe};
+
     use super::*;
+
+    /// Moves this thread to a new network namespace, and creates a tap device there.
+    #[expect(unsafe_code, reason = "a thread leaves the network of the others")]
+    fn tap_in_new_namespace(name: &str, mtu: u16) -> Tap {
+        // SAFETY: Only the network of this thread changes. Files, which would be unsafe, stay
+        // shared.
+        unsafe { unshare_unsafe(UnshareFlags::NEWNET) }.unwrap();
+        let tap = Tap::create(name, 1).unwrap();
+        let any_socket = socket(AddressFamily::INET, SocketType::DGRAM, None).unwrap();
+        requests::set_mtu(&any_socket, requests::name_bytes(name).unwrap(), mtu).unwrap();
+        tap
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn the_mtu_of_a_passed_device_is_not_that_of_another_one() {
+        let test = || {
+            let tap = tap_in_new_namespace("kiln-passed", 1400);
+            let passed_mtu = || {
+                let file = tap.queue(0).try_clone_to_owned().unwrap();
+                Tap::from_passed(file).unwrap().mtu()
+            };
+            assert_eq!(passed_mtu(), 1400);
+            let _other = tap_in_new_namespace("kiln-passed", 1300);
+            assert_eq!(passed_mtu(), ETHERNET_MTU);
+        };
+        thread::spawn(test).join().unwrap();
+    }
 
     #[test]
     fn names_that_no_device_has_are_refused() {

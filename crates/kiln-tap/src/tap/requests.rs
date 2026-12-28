@@ -37,6 +37,9 @@ const GET_DEVICE: c_ulong = 0x8004_54d2;
 /// `SIOCGIFMTU`: reads the MTU of a network interface.
 const GET_MTU: c_ulong = 0x8921;
 
+/// `SIOCGIFHWADDR`: reads the MAC address of a network interface.
+const GET_MAC_ADDRESS: c_ulong = 0x8927;
+
 /// `TUNSETQUEUE`: attaches a queue to its device again, or detaches it.
 const SET_QUEUE: c_ulong = 0x4004_54d9;
 
@@ -69,6 +72,19 @@ struct MtuRequest {
     mtu: c_int,
     /// Padding to the size of `struct ifreq`.
     _unused: [u8; 20],
+}
+
+/// `struct ifreq` for requests that use the MAC address.
+#[repr(C)]
+struct MacAddressRequest {
+    /// The interface name, padded with zeros.
+    name: [u8; NAME_SIZE],
+    /// The type of the interface.
+    _interface_type: u16,
+    /// The MAC address.
+    mac_address: [u8; 6],
+    /// Padding to the size of `struct ifreq`.
+    _unused: [u8; 16],
 }
 
 /// `struct ifreq` for `SIOCETHTOOL`.
@@ -238,6 +254,22 @@ pub(super) fn read_mtu(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> io::Resul
     u16::try_from(request.mtu).map_err(io::Error::other)
 }
 
+/// Returns the MAC address of a network interface. The kernel accepts the file of a tap device, for
+/// which it ignores the name, and any socket.
+pub(super) fn read_mac_address(file: impl AsFd, name: [u8; NAME_SIZE]) -> io::Result<[u8; 6]> {
+    let mut request = MacAddressRequest {
+        name,
+        _interface_type: 0,
+        mac_address: [0; 6],
+        _unused: [0; 16],
+    };
+    // SAFETY: The file is open. The ioctl reads and writes a `struct ifreq`, and
+    // `MacAddressRequest` has the same size and layout.
+    let result = unsafe { ioctl_with_mut_ref(&file.as_fd(), GET_MAC_ADDRESS, &mut request) };
+    check(result)?;
+    Ok(request.mac_address)
+}
+
 /// Sets the size of the header in front of each frame to that of the virtio header.
 pub(super) fn set_header_size(file: &File) -> io::Result<()> {
     // SAFETY: The file is open, and the ioctl reads a `c_int`.
@@ -261,6 +293,22 @@ pub(super) fn set_offloads(file: &File, flags: c_uint) -> io::Result<()> {
     check(result)
 }
 
+/// Sets the MTU of a network interface in bytes. The kernel accepts any socket for this request.
+#[cfg(test)]
+pub(super) fn set_mtu(any_socket: &OwnedFd, name: [u8; NAME_SIZE], mtu: u16) -> io::Result<()> {
+    /// `SIOCSIFMTU`: sets the MTU of a network interface.
+    const SET_MTU: c_ulong = 0x8922;
+    let request = MtuRequest {
+        name,
+        mtu: mtu.into(),
+        _unused: [0; 20],
+    };
+    // SAFETY: The socket is open. The ioctl reads a `struct ifreq`, and `MtuRequest` has the same
+    // size and layout.
+    let result = unsafe { ioctl_with_ref(any_socket, SET_MTU, &request) };
+    check(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +317,7 @@ mod tests {
     fn a_request_is_as_long_as_the_kernel_thinks() {
         assert_eq!(size_of::<InterfaceRequest>(), size_of::<libc::ifreq>());
         assert_eq!(size_of::<MtuRequest>(), size_of::<libc::ifreq>());
+        assert_eq!(size_of::<MacAddressRequest>(), size_of::<libc::ifreq>());
         assert_eq!(size_of::<ChannelsRequest>(), size_of::<libc::ifreq>());
         assert_eq!(size_of::<Channels>(), 36);
     }
