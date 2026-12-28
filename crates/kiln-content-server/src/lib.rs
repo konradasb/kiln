@@ -48,6 +48,7 @@ mod gate;
 mod listener;
 mod process_limit;
 mod read_only;
+mod refusal_log;
 mod runs;
 mod signal;
 #[cfg(test)]

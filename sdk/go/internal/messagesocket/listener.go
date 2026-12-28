@@ -51,6 +51,14 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 		log = slog.Default()
 	}
 	processes := processes{limit: a.Limit}
+	refusals := refusals{log: func(omitted int) {
+		if omitted == 0 {
+			log.Error(a.Failure, "error", errTooMany)
+		} else {
+			log.Error(a.Failure, "error", errTooMany, "omitted", omitted)
+		}
+	}}
+	defer refusals.close()
 	var connections sync.WaitGroup
 	defer connections.Wait()
 	ctx, cancel := context.WithCancel(ctx)
@@ -73,13 +81,15 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 			return err
 		default:
 			process, err := peerOf(connection)
-			if err == nil && !processes.enter(process) {
-				err = errTooMany
-				// The buffer of a new connection has space for this message.
-				_, _ = connection.Write([]byte(refusal))
-			}
 			if err != nil {
 				log.Error(a.Failure, "error", err)
+				connection.Close()
+				continue
+			}
+			if !processes.enter(process) {
+				// The buffer of a new connection has space for this message.
+				_, _ = connection.Write([]byte(refusal))
+				refusals.add()
 				connection.Close()
 				continue
 			}

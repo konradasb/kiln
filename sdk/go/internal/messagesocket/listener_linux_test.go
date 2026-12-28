@@ -59,6 +59,7 @@ func TestAProcessCannotHaveTooManyConnections(t *testing.T) {
 	if _, err := refused.Read(make([]byte, 1)); err != io.EOF {
 		t.Errorf("the connection is open: %v", err)
 	}
+	connect()
 	first.Close()
 	// The server counts the first connection until it has noticed the end.
 	third, message := connect()
@@ -72,7 +73,9 @@ func TestAProcessCannotHaveTooManyConnections(t *testing.T) {
 	if err := <-served; err != nil {
 		t.Error(err)
 	}
-	if !strings.Contains(log.String(), errTooMany.Error()) {
+	// The first refusal has a message of its own, and the others share one.
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], errTooMany.Error()) || !strings.Contains(lines[1], "omitted=") {
 		t.Errorf("the log contains %s", &log)
 	}
 }

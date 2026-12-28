@@ -2,12 +2,12 @@
 
 use std::fmt::Display;
 use std::io;
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::os::fd::{AsFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::thread::{Builder, scope};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_message_socket::displayable;
 use kiln_unix_socket::{ListenError, SocketPath, listen_for_packets, send_with_files};
@@ -17,6 +17,7 @@ use rustix::net::{SocketFlags, accept_with};
 
 use crate::error::Panicked;
 use crate::process_limit::ProcessLimit;
+use crate::refusal_log::RefusalLog;
 use crate::signal::wait;
 use crate::{Cancellation, ServerError};
 
@@ -26,6 +27,9 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// The answer to a connection beyond the limit. It is valid in both protocols.
 const REFUSAL: &str =
     r#"{"failed":{"message":"this process has too many connections to the server"}}"#;
+
+/// The logged reason for the refusal of such a connection.
+const TOO_MANY: &str = "its process has too many connections";
 
 /// A socket at which Kiln finds a server. Its path is removed on drop.
 #[derive(Debug)]
@@ -55,17 +59,26 @@ impl Listener {
         })
     }
 
-    /// Waits for a connection. Returns `None` after the cancellation.
-    fn accept(&self, stop: &Cancellation) -> io::Result<Option<OwnedFd>> {
+    /// Waits for a connection. Returns `None` after the cancellation. Logs the number of omitted
+    /// refusals when it is due, as failures to do `task`.
+    fn accept(
+        &self,
+        stop: &Cancellation,
+        refusals: &mut RefusalLog,
+        task: &str,
+    ) -> io::Result<Option<OwnedFd>> {
         while !stop.is_cancelled() {
+            if let Some(omitted) = refusals.take_due(Instant::now()) {
+                report_omitted(task, omitted);
+            }
             let events = [
                 (self.socket.as_fd(), PollFlags::IN),
                 (stop.as_fd(), PollFlags::IN),
             ];
-            wait(events, None)?;
+            wait(events, refusals.deadline())?;
             match accept_with(&self.socket, SocketFlags::CLOEXEC) {
                 Ok(connection) => return Ok(Some(connection)),
-                // The cancellation was the event, or the client has given up.
+                // The cancellation or the deadline was the event, or the client has given up.
                 Err(Errno::AGAIN | Errno::INTR | Errno::CONNABORTED) => {}
                 Err(error @ (Errno::MFILE | Errno::NFILE | Errno::NOBUFS | Errno::NOMEM)) => {
                     log::error!("cannot accept the connection of a VM: {error}");
@@ -89,6 +102,7 @@ impl Listener {
     ) -> io::Result<()> {
         let connections = stop.child()?;
         let limit = ProcessLimit::new(limit.get());
+        let mut refusals = RefusalLog::default();
         let handle = |socket, _admission| {
             // The panic of a callback ends only the connection that it belongs to.
             let served = catch_unwind(AssertUnwindSafe(|| serve(socket, &connections)));
@@ -100,7 +114,7 @@ impl Listener {
         };
         scope(|scope| {
             let result = loop {
-                let socket = match self.accept(stop) {
+                let socket = match self.accept(stop, &mut refusals, task) {
                     Ok(Some(socket)) => socket,
                     Ok(None) => break Ok(()),
                     Err(error) => break Err(error),
@@ -110,7 +124,9 @@ impl Listener {
                     Ok(None) => {
                         // The buffer of a new connection has space for this message.
                         let _ = send_with_files(&socket, REFUSAL.as_bytes(), &[]);
-                        report(task, &"its process has too many connections");
+                        if refusals.admit(Instant::now()) {
+                            report(task, &TOO_MANY);
+                        }
                         continue;
                     }
                     Err(error) => {
@@ -124,6 +140,9 @@ impl Listener {
                     report(task, &error);
                 }
             };
+            if let Some(omitted) = refusals.take_all() {
+                report_omitted(task, omitted);
+            }
             connections.cancel();
             drop(self);
             result
@@ -134,6 +153,11 @@ impl Listener {
 /// Logs an error, which can contain text from a client.
 fn report(task: &str, error: &impl Display) {
     log::error!("cannot {task}: {}", displayable(&error.to_string()));
+}
+
+/// Logs the number of refused connections that have no message of their own.
+fn report_omitted(task: &str, omitted: NonZeroU64) {
+    log::error!("cannot {task}: {TOO_MANY} ({omitted} similar messages omitted)");
 }
 
 #[cfg(test)]
