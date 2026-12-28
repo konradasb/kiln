@@ -376,5 +376,8 @@ fn report(result: Result<(), InterruptError>) {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests;

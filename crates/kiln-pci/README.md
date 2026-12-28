@@ -112,12 +112,17 @@ only in a VM with UEFI firmware, which finds the devices through these ports.
 
 ```bash
 cargo test -p kiln-pci    # on Linux
+cargo xtask prove
 ```
 
 - Unit tests are next to the code. A property test makes arbitrary writes to a configuration space
   and compares the page with the function after each.
 - The fuzz target `registers` in `fuzz/src/registers.rs` does the same with virtio devices on the
   bus.
+- The modules `proofs` prove with Kani, for any access of at most 4 bytes, that a write changes only
+  writable bits and that a BAR stays aligned. They also prove that each ECAM address leads to one
+  register, that each accepted BAR is entirely in a window, and that an access to the MSI-X table
+  covers the registers at its offset.
 
 ## Design decisions
 

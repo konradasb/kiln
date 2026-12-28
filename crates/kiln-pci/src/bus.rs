@@ -477,5 +477,8 @@ impl ConfigurationAddress {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests;

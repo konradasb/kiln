@@ -206,8 +206,9 @@ impl Configuration {
 
     /// Writes as the guest does. Read-only bits keep their values.
     pub fn write(&mut self, offset: usize, data: &[u8]) {
-        let registers = self.bytes.iter_mut().zip(&self.writable).skip(offset);
-        for ((byte, writable), value) in registers.zip(data) {
+        let bytes = self.bytes.get_mut(offset..).unwrap_or_default();
+        let writable = self.writable.get(offset..).unwrap_or_default();
+        for ((byte, writable), value) in bytes.iter_mut().zip(writable).zip(data) {
             *byte = *byte & !writable | value & writable;
         }
     }
@@ -239,6 +240,9 @@ impl Configuration {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests {

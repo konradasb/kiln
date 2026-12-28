@@ -139,3 +139,6 @@ impl BusDevice for ConfigurationPorts {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;
