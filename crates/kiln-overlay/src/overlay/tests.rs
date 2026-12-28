@@ -85,6 +85,9 @@ fn a_file_that_is_no_overlay_is_left_alone() {
     };
     let error = refusal(&|file| file.set_len(100).unwrap());
     assert!(matches!(error, OverlayError::NotAnOverlay), "{error}");
+    // The file ends within the first page of the map.
+    let error = refusal(&|file| file.set_len(Layout::page_position(0) + 100).unwrap());
+    assert!(error.to_string().ends_with("truncated"), "{error}");
     let error = refusal(&|file| file.set_len(1 << 20).unwrap());
     assert!(matches!(error, OverlayError::Damaged { .. }), "{error}");
     let error = refusal(&|file| file.write_all_at(&[0; 4096], 0).unwrap());
@@ -283,6 +286,58 @@ fn a_freeze_that_is_interrupted_can_be_ended() {
     create(&file).commit(&file).unwrap();
     Layers::end_interrupted_freeze(&file).unwrap();
     open(&file).unwrap();
+}
+
+#[test]
+fn a_freeze_that_does_not_begin_leaves_the_overlay_writable() {
+    let (scratch, file) = Scratch::new();
+    let mut overlay = create(&file);
+    overlay.insert(0..1);
+    overlay.commit(&file).unwrap();
+    let read_only = File::open(&scratch.0).unwrap();
+    overlay.begin_freeze(&read_only).unwrap_err();
+    overlay.insert(1..2);
+    overlay.commit(&file).unwrap();
+    assert_eq!(open(&file).unwrap().run(0..COUNT).end, 2);
+}
+
+#[test]
+fn layers_are_only_replaced_by_the_same_content() {
+    let [first, second, top, merged, other] = [(); 5].map(|()| Scratch::new());
+    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
+    let layers = frozen(&second.1, layers, 5..15);
+    let mut overlay = Overlay::open(&top.1, COUNT, layers.clone(), WhenNew::Create).unwrap();
+    let mut target = Overlay::for_merged(&merged.1, &layers).unwrap();
+    target.insert(0..15);
+    target.finish_freeze(&merged.1).unwrap();
+    let replaced = layers.with_lowest_merged(2, &merged.1).unwrap();
+    assert_eq!(replaced.count(), 1);
+    let lowest = Layers::open([&first.1], COUNT).unwrap();
+    let error = overlay.replace_layers(lowest).unwrap_err();
+    assert!(matches!(error, OverlayError::OtherLayers), "{error}");
+    assert_eq!(overlay.layers().count(), 2);
+    overlay.replace_layers(replaced).unwrap();
+    assert_eq!(runs(&overlay)[0], (Place::Layer(0), 15));
+
+    // The file contains more layers than it would replace, starts above another layer, has not
+    // been completed, or is no overlay.
+    let above = Layers::open_part(&[Arc::new(second.1)]).unwrap();
+    let mut target = Overlay::for_merged(&other.1, &above).unwrap();
+    let refusal = |count, file: &File| layers.with_lowest_merged(count, file).unwrap_err();
+    let error = refusal(1, &merged.1);
+    assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
+    let error = refusal(2, &other.1);
+    assert!(matches!(error, OverlayError::NotFrozen), "{error}");
+    target.finish_freeze(&other.1).unwrap();
+    let error = refusal(2, &other.1);
+    assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
+    other.1.set_len(100).unwrap();
+    let error = refusal(2, &other.1);
+    assert!(matches!(error, OverlayError::NotAnOverlay), "{error}");
+    for count in [0, 3] {
+        let error = refusal(count, &merged.1);
+        assert!(matches!(error, OverlayError::NoLayers), "{error}");
+    }
 }
 
 /// Returns all runs of an overlay.
