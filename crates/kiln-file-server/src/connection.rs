@@ -40,7 +40,8 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// Fails if the host has reached its limit of processes or descriptors.
+    /// Fails if the host has reached its limit of processes or descriptors, or if it cannot confine
+    /// the server to the directory.
     pub fn start_server(
         directory: &OwnedFd,
         access: Access,

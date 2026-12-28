@@ -32,7 +32,9 @@ The reference lists the [fields of a shared directory](vm.schema.json#shares).
 ## Requirements
 
 - **The guest needs** Linux 5.4 or later with `CONFIG_VIRTIO_FS`.
-- **The host needs** no other program, no shared guest memory and no privileges.
+- **The host needs** Landlock, or Kiln must run as root. Without both, a guest that takes over the
+  file server could open other files of the user. `kiln doctor` reports whether the host has
+  Landlock. No other program, no shared guest memory and no privileges are necessary.
 
 ## Behaviour
 
@@ -151,5 +153,6 @@ Each directory has its own server process, which can access no other files.
 Decision records:
 
 - [0099](decisions/0099-shared-host-directories.md): Shared host directories
-- [0147](decisions/0147-extended-attributes-in-shared-directories.md): Extended attributes in shared directories
+- [0147](decisions/0147-extended-attributes-in-shared-directories.md): Extended attributes in shared
+  directories
 - [0148](decisions/0148-direct-access-to-shared-files.md): Direct access to shared files

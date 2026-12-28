@@ -13,7 +13,7 @@ programs.
 | x86-64 processor with VT-x or AMD-V, or aarch64 processor with GICv3, and `/dev/kvm` | every VM |
 | Kernel with pages of 4 KiB, the default of most aarch64 distributions | [every VM](errors.md#kiln-e0109) |
 | `io_uring` | fast disks. [Disks also work without it](#hosts-without-io_uring) |
-| Landlock | defence in depth. VMs also run without it |
+| Landlock | [shared directories](shared-directories.md) of VMs that do not run as root, and defence in depth for all VMs |
 | `/dev/net/tun` | tap devices and networks created by Kiln |
 | `/dev/vhost-net` | network cards with [`vhost = true`](networks.md#vhost-net) |
 | `passt` from May 2026 or later | [networks without privileges](networks.md#userspace-networking). Older versions work, but uploads are slow |

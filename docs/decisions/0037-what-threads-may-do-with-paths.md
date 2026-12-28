@@ -22,9 +22,10 @@ the host, such as that of a session bus.
 - **No signal restrictions.** Each thread is confined separately, so Landlock could prevent the
   control thread from interrupting the vCPUs. The seccomp filters allow no system call that can
   send a signal to another process ([0212](0212-signals-from-timers.md)).
-- **A host without Landlock still runs VMs**, behind the seccomp filters. `kiln doctor` reports
-  this and what to change. Linux 6.12 supports everything Kiln uses, and an older kernel enforces
-  the part that it supports.
+- **A host without Landlock still runs VMs**, behind the seccomp filters, except VMs with a shared
+  directory that do not run as root. Nothing else would confine their file servers. `kiln doctor`
+  reports this and what to change. Linux 6.12 supports everything Kiln uses, and an older kernel
+  enforces the part that it supports.
 - **The `landlock` crate**, written by the Landlock maintainers. It adds one other small crate and
   spares Kiln three system calls in `unsafe` code.
 

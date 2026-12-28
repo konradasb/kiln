@@ -62,7 +62,8 @@ flowchart LR
 
 1. gives up the terminal, the session and every inherited descriptor except the directory and the
    socket;
-2. makes the directory its root with `chroot`, if it is permitted to;
+2. makes the directory its root with `chroot`, if it is permitted to. If it is not, and the host has
+   no Landlock, the start fails before the fork;
 3. keeps at most the capabilities `CAP_CHOWN`, `CAP_DAC_OVERRIDE` and `CAP_FOWNER`;
 4. applies Landlock rules that allow only this directory, and a system call filter;
 5. handles requests until the socket is closed, and exits.

@@ -647,6 +647,9 @@ server for it cannot be started. The message gives the tag of the share, the pat
 - **No such file or directory, or not a directory**: `path` has to be an existing directory. Kiln
   does not create it.
 - **Permission denied**: the user who runs Kiln needs read and execute permission for the directory.
+- **The host has no Landlock**: Kiln cannot confine the file server to the directory. Enable
+  Landlock in the kernel of the host, for example with the kernel argument `lsm=landlock,...`. `kiln
+  doctor` reports its state.
 - **The file server has exited**: its log message precedes this one, on the standard error of the VM
   process or in the journal.
 

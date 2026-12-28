@@ -4,11 +4,11 @@
 //! programs. It must be forked before the guest runs. It drops all unnecessary privileges before it
 //! handles the first request.
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
-use kiln_confinement::{Confinement, FileAccess, ThreadKind};
+use kiln_confinement::{Confinement, FileAccess, PathRulesSupport, ThreadKind, path_rules_support};
 use rustix::fs::Mode;
 use rustix::io::Errno;
 use rustix::process::{
@@ -34,13 +34,14 @@ const MAX_DESCRIPTORS: usize = 16 << 10;
 ///
 /// # Errors
 ///
-/// Fails if the host refuses to fork.
+/// Fails if the host refuses to fork, or if it cannot confine the server to the directory.
 pub(crate) fn start(
     directory: &OwnedFd,
     access: Access,
     extended_attributes: ExtendedAttributes,
     socket: &UnixStream,
 ) -> io::Result<()> {
+    require_barrier(capabilities(None)?.effective, path_rules_support())?;
     let kept = [directory.as_raw_fd(), socket.as_raw_fd()];
     let main = || {
         let serve = || -> io::Result<()> {
@@ -56,6 +57,18 @@ pub(crate) fn start(
     // allocator of Kiln supports after a fork. It needs no other thread.
     unsafe { kiln_fork::fork(&kept, main) }?;
     Ok(())
+}
+
+/// Fails if neither `chroot` nor Landlock can confine a server to its directory. A guest that takes
+/// over the server could then open all files of the user.
+fn require_barrier(effective: CapabilitySet, rules: PathRulesSupport) -> io::Result<()> {
+    if effective.contains(CapabilitySet::SYS_CHROOT) || rules != PathRulesSupport::Missing {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        ErrorKind::Unsupported,
+        "the host has no Landlock, so Kiln cannot confine the file server to the directory",
+    ))
 }
 
 /// Forks a server for the child of a VM. The new process serves `socket`.
@@ -149,4 +162,20 @@ fn drop_capabilities() -> io::Result<()> {
         },
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_requires_chroot_or_landlock() {
+        let (none, root) = (CapabilitySet::empty(), CapabilitySet::SYS_CHROOT);
+        for support in [PathRulesSupport::Full, PathRulesSupport::Partial] {
+            require_barrier(none, support).unwrap();
+        }
+        require_barrier(root, PathRulesSupport::Missing).unwrap();
+        let error = require_barrier(none, PathRulesSupport::Missing).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+    }
 }
