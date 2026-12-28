@@ -50,9 +50,6 @@ pub struct SharedDirectory {
 }
 
 impl SharedDirectory {
-    /// The maximum length of a tag, in bytes.
-    pub const MAX_TAG_SIZE: usize = TAG_SIZE;
-
     /// Starts a thread with this name for one device. It must serve no other device, because it
     /// waits for the storage of the host while it transfers the content of a file.
     ///
@@ -65,7 +62,7 @@ impl SharedDirectory {
     }
 
     /// Returns a device whose queues this worker of [`Self::start_worker`] serves. The guest mounts
-    /// the directory by its tag, which is truncated to [`Self::MAX_TAG_SIZE`] bytes.
+    /// the directory by its tag, which is truncated to 36 bytes, the size of its register.
     #[must_use]
     pub fn new(worker: Arc<Worker>, tag: &str, connection: Connection) -> Self {
         let mut registers = [0; REGISTERS_SIZE];
