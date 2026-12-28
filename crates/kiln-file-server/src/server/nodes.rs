@@ -315,7 +315,7 @@ impl Nodes {
     /// host.
     pub(super) fn open(&mut self, id: u64, flags: OFlags) -> Result<OwnedFd, Errno> {
         if id == ROOT {
-            return openat(&self.root, c".", ALWAYS | flags, Mode::empty());
+            return open_again(&self.root, flags);
         }
         let node = self.node(id)?;
         if node.is_unlinked {
@@ -477,6 +477,11 @@ impl Nodes {
             name.clone_into(&mut node.name);
         }
     }
+}
+
+/// Opens an open directory again with these flags.
+pub(super) fn open_again(directory: &OwnedFd, flags: OFlags) -> Result<OwnedFd, Errno> {
+    openat(directory, c".", ALWAYS | flags, Mode::empty())
 }
 
 /// Returns `ESTALE`, the error for a moved or replaced file. Linux repeats the lookup after this

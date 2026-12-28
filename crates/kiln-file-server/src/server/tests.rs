@@ -565,3 +565,30 @@ fn a_directory_is_not_passed() {
         assert_eq!(guest.grant_for_read(handle), None);
     }
 }
+
+#[test]
+fn a_forked_server_keeps_a_removed_directory_open() {
+    let mut share = Share::new(Access::ReadWrite);
+    fs::create_dir(share.path("removed")).unwrap();
+    let node = share.look_up(fuse::ROOT, "removed").unwrap().node;
+    let opened = share.send(Operation::OpenDirectory, node, &[&[0; 8]]);
+    let handle = fuse::Opened::read_from_bytes(&opened.unwrap())
+        .unwrap()
+        .handle;
+    share
+        .send(Operation::RemoveDirectory, fuse::ROOT, &[&text("removed")])
+        .unwrap();
+    let request = fuse::Transfer {
+        handle,
+        size: 512,
+        ..Default::default()
+    };
+    let parts = [request.as_bytes()];
+    // Linux has no entries for such a directory, not even `.`. The C library of the guest treats
+    // this error as the end.
+    let of_parent = share.send(Operation::ReadDirectory, node, &parts);
+    assert_eq!(of_parent, Err(Errno::NOENT));
+    share.server.separate();
+    let of_child = share.send(Operation::ReadDirectory, node, &parts);
+    assert_eq!(of_child, of_parent);
+}

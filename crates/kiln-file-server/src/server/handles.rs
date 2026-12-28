@@ -8,7 +8,7 @@ use std::rc::Rc;
 use rustix::fs::OFlags;
 use rustix::io::Errno;
 
-use super::nodes::{MAX_NODES, Nodes};
+use super::nodes::{MAX_NODES, Nodes, open_again};
 use crate::saved::SavedHandle;
 
 /// The flags of `open` that remain in effect while the file is open.
@@ -120,13 +120,16 @@ impl Handles {
         handles.filter_map(|handle| handle.file.as_deref())
     }
 
-    /// Closes the descriptors of all directories, which are opened again on their next use. A
-    /// forked server needs its own descriptors, because the position in a directory belongs to the
-    /// descriptor and is shared with the parent.
+    /// Replaces the descriptors of all directories. A forked server needs its own, because the
+    /// position in a directory belongs to the descriptor and is shared with the parent. This also
+    /// works for a directory that no longer has a name.
     pub(super) fn separate_directories(&mut self) {
         for handle in self.handles.values_mut() {
-            if handle.flags.contains(OFlags::DIRECTORY) {
-                handle.file = None;
+            if let Some(file) = &handle.file
+                && handle.flags.contains(OFlags::DIRECTORY)
+            {
+                // After an error, the next use of the handle opens the directory by its name.
+                handle.file = open_again(file, handle.flags).ok().map(Rc::new);
             }
         }
     }
