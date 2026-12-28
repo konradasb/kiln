@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{Seek, SeekFrom};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_event_loop::Step;
 use kiln_unix_socket::send_with_files;
@@ -282,13 +282,21 @@ fn only_one_file_of_an_incomplete_reply_stays_open() {
     for _ in 0..7 {
         send_with_files(&sharing.server, &[0], &[attached.as_fd(); 64]).unwrap();
     }
-    std::thread::sleep(Duration::from_millis(50));
     let is_attached = |link: &Path| link.to_string_lossy().contains(name);
-    let descriptors = std::fs::read_dir("/proc/self/fd").unwrap();
-    // Other tests can close their files at the same time.
-    let links = descriptors.filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok());
+    let open_count = || {
+        let descriptors = std::fs::read_dir("/proc/self/fd").unwrap();
+        // Other tests can close their files at the same time.
+        let links = descriptors.filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok());
+        links.filter(|link| is_attached(link)).count()
+    };
+    // The device receives the messages in this time, but can still be closing their files.
+    std::thread::sleep(Duration::from_millis(50));
+    let deadline = Instant::now() + Duration::from_secs(10);
     // One descriptor belongs to this test.
-    assert!(links.filter(|link| is_attached(link)).count() <= 2);
+    while open_count() > 2 {
+        assert!(Instant::now() < deadline, "{} files are open", open_count());
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
