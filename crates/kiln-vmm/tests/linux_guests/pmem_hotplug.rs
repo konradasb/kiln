@@ -49,13 +49,19 @@ impl ConfinedVm {
         self.call(move |vm| vm.add_pmem(spec, file))
     }
 
-    /// Adds a pmem device whose image another device has just released.
+    /// Adds a pmem device whose image another device of this VM has just released. The last user of
+    /// the image, such as a transfer of a disk, can need a moment longer.
+    ///
+    /// The calling test must have started with [`has_run_alone`]. The servers of another VM in the
+    /// same process would inherit the image, and keep it locked until that VM ends.
     #[track_caller]
     pub(crate) fn add_pmem_again(&self, id: &str, image: &Path) {
-        until_unlocked(|| {
-            self.add_pmem(id, image, false)
-                .map_err(|error| error.code())
-        });
+        let deadline = Instant::now() + PATIENCE;
+        while let Err(error) = self.add_pmem(id, image, false) {
+            assert_eq!(error.code(), ErrorCode::DiskInUse, "{error}");
+            assert!(Instant::now() < deadline, "the image stays locked");
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Requests the removal of a pmem device, and waits until only the others are in the spec.
@@ -115,21 +121,6 @@ pub(crate) fn unmount(directory: &str) -> String {
     format!("busybox umount /tmp/{directory}")
 }
 
-/// Repeats an attempt to use an image that another device has just released. A child of another test
-/// in this process can still have the file open until it has closed all files of its parent.
-#[track_caller]
-fn until_unlocked<T>(mut attempt: impl FnMut() -> Result<T, ErrorCode>) -> T {
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        match attempt() {
-            Ok(result) => return result,
-            Err(code) => assert_eq!(code, ErrorCode::DiskInUse),
-        }
-        assert!(Instant::now() < deadline, "the image stays locked");
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
 /// Returns whether this process has mapped an image.
 fn is_mapped(image: &Path) -> bool {
     let inode = fs::metadata(image).unwrap().ino().to_string();
@@ -141,6 +132,9 @@ fn is_mapped(image: &Path) -> bool {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_guest_uses_a_pmem_device_while_it_has_it() {
+    if has_run_alone() {
+        return;
+    }
     let files = Directory::new("pmem-hotplug");
     let image = ext4("pmem-hotplug");
     let (spec, socket) = hotplug_spec(&files);
@@ -183,6 +177,9 @@ fn a_guest_uses_a_pmem_device_while_it_has_it() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_pmem_device_can_leave_during_transfers_of_a_disk() {
+    if has_run_alone() {
+        return;
+    }
     let files = Directory::new("pmem-busy");
     let image = ext4("pmem-busy");
     let (spec, socket) = hotplug_spec(&files);
@@ -235,6 +232,9 @@ fn a_reboot_completes_the_removal_of_a_pmem_device() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_moved_guest_finds_its_images_at_the_same_addresses() {
+    if has_run_alone() {
+        return;
+    }
     let files = Directory::new("pmem-moved-guest");
     let (first, second) = (ext4("pmem-first"), ext4("pmem-second"));
     let (spec, socket) = hotplug_spec(&files);
@@ -253,17 +253,14 @@ fn a_moved_guest_finds_its_images_at_the_same_addresses() {
     drop(vm);
 
     let restored = files.0.join("restored");
-    let restore = || restore_with(&saved, moved(&restored)).map_err(|error| error.code());
-    let mut vm = until_unlocked(restore);
+    let mut vm = restore_with(&saved, moved(&restored)).unwrap();
     vm.act(Action::Resume).unwrap();
     let change = "busybox cat /tmp/two/name; echo changed >/tmp/two/name; busybox sync";
     assert_eq!(ask(&restored, change), format!("saved\n{DONE}"));
 
     // The new device gets the free address before the other one.
-    until_unlocked(|| {
-        let (spec, file) = extra("third", first.path(), false);
-        vm.add_pmem(spec, file).map_err(|error| error.code())
-    });
+    let (spec, file) = extra("third", first.path(), false);
+    vm.add_pmem(spec, file).unwrap();
     wait_for(&restored, &mount_new("three"), "mounted");
     assert_eq!(ask(&restored, "echo third >/tmp/three/name"), DONE);
     let migrated = files.0.join("migrated");
@@ -370,6 +367,8 @@ fn a_failed_connection_releases_the_image() {
         .collect();
     let (spec, socket) = hotplug_spec(&files);
     let vm = start(spec);
+    // Otherwise the guest could find an added disk before its root disk.
+    wait_for(&socket, LIST_IMAGES, NO_IMAGES);
     let mut free = images.iter();
     // The spec limits the number of pmem devices, but not that of disks.
     for number in 0..8 {

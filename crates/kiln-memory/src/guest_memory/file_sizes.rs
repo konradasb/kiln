@@ -60,7 +60,7 @@ impl SizedFile {
 }
 
 /// The files with the RAM of the guest whose sizes can be compared, until the memory is cleared.
-/// Those of the attached files are in their [`AttachedFile`](super::AttachedFile).
+/// Those of the attached files are in their [`AttachedFile`].
 #[derive(Debug, Default)]
 pub(super) struct FileSizes(Mutex<Vec<SizedFile>>);
 
