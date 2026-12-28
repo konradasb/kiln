@@ -67,7 +67,7 @@ such as `dnsmasq`, or configure the address in the guest.
 |---|---|
 | `lib.rs` | `Lease`, and the choice of the response |
 | `message.rs` | the DHCP format |
-| `frame.rs` | the headers of Ethernet, IPv4 and UDP |
+| `frame.rs` | the parser for requests, and the frame of a response |
 
 ## Tests
 

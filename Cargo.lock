@@ -840,6 +840,7 @@ dependencies = [
 name = "kiln-dhcp"
 version = "1.0.1"
 dependencies = [
+ "kiln-packet-headers",
  "proptest",
 ]
 
@@ -1153,6 +1154,7 @@ name = "kiln-metadata"
 version = "1.0.1"
 dependencies = [
  "httparse",
+ "kiln-packet-headers",
  "proptest",
  "rustix",
  "serde_json",
@@ -1231,11 +1233,16 @@ dependencies = [
 name = "kiln-packet-filter"
 version = "1.0.1"
 dependencies = [
+ "kiln-packet-headers",
  "log",
  "proptest",
  "serde",
  "thiserror",
 ]
+
+[[package]]
+name = "kiln-packet-headers"
+version = "1.0.1"
 
 [[package]]
 name = "kiln-paging"

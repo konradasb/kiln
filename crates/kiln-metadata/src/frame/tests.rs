@@ -1,5 +1,7 @@
 //! Tests of the headers, and guest frames for other tests.
 
+use kiln_packet_headers::ether_type::{ARP, IPV4};
+use kiln_packet_headers::protocol::TCP;
 use proptest::prelude::*;
 
 use super::*;

@@ -67,6 +67,7 @@ kiln-message-socket = { path = "crates/kiln-message-socket" }
 kiln-oci-image = { path = "crates/kiln-oci-image" }
 kiln-overlay = { path = "crates/kiln-overlay" }
 kiln-packet-filter = { path = "crates/kiln-packet-filter" }
+kiln-packet-headers = { path = "crates/kiln-packet-headers" }
 kiln-paging = { path = "crates/kiln-paging" }
 kiln-passthrough = { path = "crates/kiln-passthrough" }
 kiln-pci = { path = "crates/kiln-pci" }

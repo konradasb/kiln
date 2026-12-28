@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 httparse.workspace = true
+kiln-packet-headers.workspace = true
 rustix = { workspace = true, features = ["rand"] }
 serde_json.workspace = true
 

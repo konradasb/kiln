@@ -6,6 +6,10 @@
 
 use std::net::Ipv4Addr;
 
+use kiln_packet_headers::{
+    ETHERNET_SIZE, Fragmentation, IPV4_SIZE, Ipv4Header, checksum, ether_type, protocol,
+};
+
 use crate::ADDRESS;
 
 /// A MAC address.
@@ -14,23 +18,8 @@ type HardwareAddress = [u8; 6];
 /// The MAC address of the service in ARP replies. The last four bytes are `kiln` in ASCII.
 const HARDWARE_ADDRESS: HardwareAddress = [0x02, 0x00, b'k', b'i', b'l', b'n'];
 
-/// The size of the Ethernet header.
-const ETHERNET_SIZE: usize = 14;
-
-/// The size of the IPv4 header without options.
-const IPV4_SIZE: usize = 20;
-
 /// The size of the TCP header without options.
 const TCP_SIZE: usize = 20;
-
-/// The `EtherType` of IPv4.
-const IPV4: [u8; 2] = [0x08, 0x00];
-
-/// The `EtherType` of ARP.
-const ARP: [u8; 2] = [0x08, 0x06];
-
-/// The IP protocol number of TCP.
-const TCP: u8 = 6;
 
 /// The hop limit of responses. With a value of one, the guest cannot forward them, for example to
 /// containers with a separate network.
@@ -101,8 +90,8 @@ pub(crate) enum Incoming<'frame> {
 /// Returns whether a frame with these first bytes is addressed to the service.
 pub(crate) fn is_for_service(head: &[u8]) -> bool {
     let receiver = match head.get(12..ETHERNET_SIZE) {
-        Some(kind) if kind == IPV4 => head.get(30..34),
-        Some(kind) if kind == ARP => head.get(38..42),
+        Some(kind) if kind == ether_type::IPV4 => head.get(30..34),
+        Some(kind) if kind == ether_type::ARP => head.get(38..42),
         _ => None,
     };
     receiver == Some(&ADDRESS.octets())
@@ -117,7 +106,7 @@ impl<'frame> Incoming<'frame> {
         let (ethernet, packet) = frame.split_first_chunk::<ETHERNET_SIZE>()?;
         let (receiver, rest) = ethernet.split_first_chunk()?;
         let (card, kind) = rest.split_first_chunk()?;
-        if kind == ARP {
+        if kind == ether_type::ARP {
             return Self::parse_question(packet);
         }
         // A multicast address is not valid as the sender of the response.
@@ -132,7 +121,7 @@ impl<'frame> Incoming<'frame> {
         let size = usize::from(u16::from_be_bytes([ip[2], ip[3]]));
         // The fragment offset and the flags, except for "don't fragment".
         let part = u16::from_be_bytes([ip[6], ip[7]]) & 0xbfff;
-        if ip[0] != 0x45 || part != 0 || ip[9] != TCP {
+        if ip[0] != 0x45 || part != 0 || ip[9] != protocol::TCP {
             return None;
         }
         let message = packet.get(IPV4_SIZE..size)?;
@@ -237,7 +226,7 @@ pub(crate) fn tell_card(card: HardwareAddress, address: Ipv4Addr) -> Vec<u8> {
     let mut frame = Vec::with_capacity(42);
     frame.extend(card);
     frame.extend(HARDWARE_ADDRESS);
-    frame.extend(ARP);
+    frame.extend(ether_type::ARP);
     frame.extend(ANSWER);
     frame.extend(HARDWARE_ADDRESS);
     frame.extend(ADDRESS.octets());
@@ -255,27 +244,20 @@ impl Peer {
     /// Returns the frame that carries a segment to the guest. The payload must fit into one packet.
     pub(crate) fn frame(&self, segment: &Segment<'_>) -> Vec<u8> {
         let message = self.message(segment);
-        let size = u16::try_from(message.len().saturating_add(IPV4_SIZE)).unwrap_or(u16::MAX);
-        let [size_high, size_low] = size.to_be_bytes();
-        // The flag 0x40 means "don't fragment".
-        let mut ip = [
-            0x45, 0, size_high, size_low, 0, 0, 0x40, 0, HOP_LIMIT, TCP, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0,
-        ];
-        ip[12..16].copy_from_slice(&ADDRESS.octets());
-        ip[16..].copy_from_slice(&self.address.octets());
-        let sum = checksum(&[&ip]);
-        ip[10..12].copy_from_slice(&sum);
-
-        let mut frame = Vec::with_capacity(
-            ETHERNET_SIZE
-                .saturating_add(IPV4_SIZE)
-                .saturating_add(message.len()),
-        );
+        let packet_size = message.len().saturating_add(IPV4_SIZE);
+        let ip = Ipv4Header {
+            packet_size: u16::try_from(packet_size).unwrap_or(u16::MAX),
+            fragmentation: Fragmentation::Forbidden,
+            hop_limit: HOP_LIMIT,
+            protocol: protocol::TCP,
+            sender: ADDRESS,
+            receiver: self.address,
+        };
+        let mut frame = Vec::with_capacity(ETHERNET_SIZE.saturating_add(packet_size));
         frame.extend(self.card);
         frame.extend(self.own_card);
-        frame.extend(IPV4);
-        frame.extend(ip);
+        frame.extend(ether_type::IPV4);
+        frame.extend(ip.to_bytes());
         frame.extend(message);
         frame
     }
@@ -303,7 +285,7 @@ impl Peer {
         let sum = checksum(&[
             &ADDRESS.octets(),
             &self.address.octets(),
-            &u16::from(TCP).to_be_bytes(),
+            &u16::from(protocol::TCP).to_be_bytes(),
             &size.to_be_bytes(),
             &message,
         ]);
@@ -312,22 +294,6 @@ impl Peer {
         }
         message
     }
-}
-
-/// Returns the Internet checksum of the concatenated parts. Only the last part may have an odd
-/// size.
-fn checksum(parts: &[&[u8]]) -> [u8; 2] {
-    let words = parts.iter().flat_map(|part| part.chunks(2));
-    // The sum cannot overflow, because a packet has at most 64 KiB.
-    let sum = words.fold(0_u32, |sum, word| {
-        let word = u16::from_be_bytes([word[0], word.get(1).copied().unwrap_or(0)]);
-        sum.wrapping_add(word.into())
-    });
-    let [a, b, c, d] = sum.to_be_bytes();
-    let (high, low) = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
-    let (folded, carry) = high.overflowing_add(low);
-    let folded = folded.wrapping_add(carry.into());
-    (!folded).to_be_bytes()
 }
 
 #[cfg(test)]

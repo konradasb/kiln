@@ -1,8 +1,9 @@
 use std::net::Ipv4Addr;
 
+use kiln_packet_headers::checksum;
 use proptest::prelude::*;
 
-use super::{Lease, MAX_FRAME_SIZE, frame};
+use super::{Lease, MAX_FRAME_SIZE};
 
 /// The lease of the tests.
 const LEASE: Lease = Lease {
@@ -137,8 +138,7 @@ fn padding_after_the_message_and_between_options_is_skipped() {
 fn the_header_checksum_is_correct() {
     let offer = LEASE.response_to(&request(1, &[])).unwrap();
     // The sum over a header with its checksum is zero.
-    let header = offer[14..].first_chunk().unwrap();
-    assert_eq!(frame::checksum(header), [0; 2]);
+    assert_eq!(checksum(&[&offer[14..34]]), [0; 2]);
 }
 
 proptest! {

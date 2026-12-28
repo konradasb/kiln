@@ -291,6 +291,7 @@ Python and TypeScript SDKs are not crates, and live in `sdk`
 | `kiln-packet-filter` | Decides which guest frames may leave the guest's network |
 | `kiln-dhcp` | Answers the DHCP requests of a guest on a network that Kiln creates |
 | `kiln-metadata` | Serves host-provided metadata to a guest over HTTP, with its own TCP endpoint |
+| `kiln-packet-headers` | Ethernet, IPv4 and UDP headers of packets that Kiln sends to a guest |
 | `kiln-metrics` | Zero-cost counters, and their Prometheus text format |
 | `kiln-crash-report` | Crash reports for panics, fatal signals and failed allocations, without locks |
 | `kiln-core-file` | ELF core files of a guest, for debuggers of its kernel |
