@@ -418,6 +418,8 @@ kiln update web --set 'metadata={"name":"web"}'         # replaces the document
 kiln update web --set disks.disk0.rate_limit.bandwidth=50MiB
 kiln update web --set 'disks.disk0.rate_limit={}'         # no limit
 kiln update web --set memory.size=4GiB
+kiln update web --set 'lifecycle.deadline={"after_ms":30000,"action":"pause"}'
+kiln update web --set 'lifecycle.deadline={}'             # no deadline
 ```
 
 ## kiln device
