@@ -79,6 +79,13 @@ const VHOST_START: &[u32] = &[
     0x4008_af22, // `VHOST_SET_VRING_ERR`
 ];
 
+/// The requests that connect a process to vhost-net, with a file that a client has opened.
+pub(super) const VHOST_CONNECT: &[u32] = &[
+    0xaf01,      // `VHOST_SET_OWNER`
+    0x8008_af00, // `VHOST_GET_FEATURES`
+    0x4008_af23, // `VHOST_SET_VRING_BUSYLOOP_TIMEOUT`
+];
+
 /// `TCSETS2`: sets the modes of a terminal.
 const SET_TERMINAL: u32 = 0x402c_542b;
 

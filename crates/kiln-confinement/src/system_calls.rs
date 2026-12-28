@@ -552,7 +552,10 @@ fn for_new_devices() -> Rules {
         ),
         (
             libc::SYS_ioctl,
-            one_of(Argument::Second, requests::HOST_DEVICE_SETUP),
+            one_of(
+                Argument::Second,
+                &[requests::HOST_DEVICE_SETUP, requests::VHOST_CONNECT].concat(),
+            ),
         ),
         // For the answer of the ring server. A forkable VM also connects to a forked file server.
         (libc::SYS_socketpair, vec![connected_pair()]),
