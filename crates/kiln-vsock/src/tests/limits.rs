@@ -1,0 +1,174 @@
+//! Tests of the limits of the device, and of guests and host programs that end early.
+
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+use super::guest::{EVENT_QUEUE, RECEIVE_QUEUE, ROOM_COUNT, TRANSMIT_QUEUE};
+use super::*;
+
+/// The maximum number of connections of a device.
+const MAX_CONNECTIONS: u32 = 1024;
+
+/// The number of queued resets that stops the processing of packets from the guest.
+const MAX_RESETS: u64 = 256;
+
+/// Both directions of a connection.
+const BOTH: u32 = NO_MORE_SENT | NO_MORE_RECEIVED;
+
+/// Lets this process open a file for each connection. The usual limit is 1024.
+fn allow_many_files() {
+    let limit = getrlimit(Resource::Nofile);
+    let raised = Rlimit {
+        current: limit.maximum,
+        ..limit
+    };
+    setrlimit(Resource::Nofile, raised).unwrap();
+}
+
+/// Sends data on a connection until the socket of the host program is full, and data remains in the
+/// buffer of the device. Returns the number of bytes.
+fn fill_buffer(guest: &mut Guest, ports: Ports) -> u32 {
+    let mut sent = 0;
+    loop {
+        guest.send_data(ports, &[3; 0x1000]);
+        sent += 0x1000;
+        guest.send(ports, Operation::CreditRequest);
+        if guest.packet().header.credit().forwarded < sent {
+            return sent;
+        }
+    }
+}
+
+#[test]
+fn the_number_of_connections_is_limited() {
+    allow_many_files();
+    let directory = Directory::new();
+    let _listener = UnixListener::bind(directory.path("host")).unwrap();
+    let mut guest = Guest::start(&directory);
+    let ports = |guest| Ports { guest, ..PORTS };
+    for port in 0..MAX_CONNECTIONS {
+        guest.send(ports(port), Operation::Request);
+        guest.expect(Operation::Response);
+    }
+    // Neither side can open another connection.
+    guest.send(ports(MAX_CONNECTIONS), Operation::Request);
+    let refused = guest.expect(Operation::Reset).ports_to_guest();
+    assert_eq!(refused, ports(MAX_CONNECTIONS));
+    let mut program = HostProgram::connect(&directory.path("guest"));
+    assert_eq!(program.line(), "refused too-many-connections\n");
+    assert_eq!(program.line(), "");
+    assert_eq!(guest.activity().connections, u64::from(MAX_CONNECTIONS));
+
+    // The end of a connection makes room for another.
+    guest.send(ports(5), Operation::Reset);
+    guest.send(ports(MAX_CONNECTIONS), Operation::Request);
+    guest.expect(Operation::Response);
+}
+
+#[test]
+fn a_guest_without_receive_buffers_cannot_queue_unlimited_resets() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let ports = |guest| Ports { host: 1, guest };
+    let count = u32::try_from(ROOM_COUNT + MAX_RESETS).unwrap();
+    // The test does not take the packets, so the receive buffers are used up.
+    for port in 0..count {
+        guest.send(ports(port), Operation::Request);
+    }
+    let header = Header::from_guest(CID, ports(count), Operation::Request);
+    guest.queue_raw(header.as_bytes(), &[]);
+    thread::sleep(Duration::from_millis(20));
+    let answers = guest.device.drivers[TRANSMIT_QUEUE].take_used().unwrap();
+    assert_eq!(answers, []);
+    // With receive buffers, the device continues, and no reset is missing.
+    for port in 0..=count {
+        assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports(port));
+    }
+    guest.device.answers(TRANSMIT_QUEUE, 1);
+}
+
+#[test]
+fn a_receive_buffer_without_room_for_data_is_reported() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    guest.device.ask(RECEIVE_QUEUE, &[], &[(guest::EVENT, 44)]);
+    // The other buffers come first.
+    for _ in 0..=ROOM_COUNT {
+        guest.queue_raw(
+            Header::from_guest(CID, PORTS, Operation::Request).as_bytes(),
+            &[],
+        );
+    }
+    guest.device.wait_until_broken();
+}
+
+#[test]
+fn a_host_program_can_end_at_any_time() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    // Before the guest accepts the connection.
+    let program = directory.connect(PORT);
+    let ports = guest.expect(Operation::Request).ports_to_guest();
+    drop(program);
+    guest.send(ports, Operation::Response);
+    assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
+
+    // With data in the buffer of the device.
+    let program = directory.connect(PORT);
+    let ports = guest.accept();
+    fill_buffer(&mut guest, ports);
+    drop(program);
+    assert_eq!(guest.expect(Operation::Reset).ports_to_guest(), ports);
+
+    // With such data, after the guest has closed the connection. The guest expects no packet.
+    let program = directory.connect(PORT);
+    let ports = guest.accept();
+    fill_buffer(&mut guest, ports);
+    guest.send_with(ports, Operation::Shutdown, BOTH, &[]);
+    guest.send(ports, Operation::Reset);
+    drop(program);
+    guest.expect_nothing();
+    assert_eq!(guest.activity().connections, 0);
+}
+
+#[test]
+fn a_passed_program_that_has_ended_is_not_served() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let (near, far) = UnixStream::pair().unwrap();
+    drop(far);
+    guest.device.device.add_host_program(near, b"welcome\n");
+    guest.expect_nothing();
+}
+
+/// Starts a device whose driver has enabled all queues except `missing`.
+fn start_without(missing: usize, directory: &Directory) -> Guest {
+    let guest = Guest::start_as(SessionOrigin::Resumed, directory);
+    let mut queues = guest.device.stop();
+    queues.retain(|active| active.index != missing);
+    guest.device.resume(queues);
+    guest
+}
+
+#[test]
+fn a_driver_can_omit_queues() {
+    // The device cannot send the reset event of a restored guest, but still serves connections.
+    let directory = Directory::new();
+    let mut guest = start_without(EVENT_QUEUE, &directory);
+    let mut program = directory.connect(PORT);
+    guest.accept();
+    assert_eq!(program.line(), "connected\n");
+
+    for missing in [RECEIVE_QUEUE, TRANSMIT_QUEUE] {
+        let directory = Directory::new();
+        let mut guest = start_without(missing, &directory);
+        let header = Header::from_guest(CID, PORTS, Operation::Request);
+        guest.queue_raw(header.as_bytes(), &[]);
+        guest.expect_nothing();
+        assert!(!guest.device.signal.is_broken());
+    }
+
+    // A device without queues cannot work.
+    drop(guest.device.stop());
+    guest.device.resume(Vec::new());
+    guest.device.wait_until_broken();
+}

@@ -6,6 +6,7 @@ use std::net::{Shutdown, TcpListener};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::thread;
+use std::time::Duration;
 
 use kiln_units::ByteSize;
 use kiln_virtio::SessionOrigin;
@@ -15,6 +16,7 @@ use crate::packet::{Credit, Header, NO_MORE_RECEIVED, NO_MORE_SENT, Operation, P
 use crate::*;
 
 mod guest;
+mod limits;
 
 use guest::{CID, Directory, Guest, HostProgram, MAPPED_PORT};
 

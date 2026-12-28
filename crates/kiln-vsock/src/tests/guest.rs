@@ -20,14 +20,14 @@ pub(super) const CID: u32 = 7;
 /// The host port that is mapped to the socket `host` in the [`Directory`].
 pub(super) const MAPPED_PORT: u32 = 5000;
 
-const RECEIVE_QUEUE: usize = 0;
-const TRANSMIT_QUEUE: usize = 1;
-const EVENT_QUEUE: usize = 2;
+pub(super) const RECEIVE_QUEUE: usize = 0;
+pub(super) const TRANSMIT_QUEUE: usize = 1;
+pub(super) const EVENT_QUEUE: usize = 2;
 
 const DATA: u64 = DeviceUnderTest::<Vsock>::DATA;
 
 /// The number of receive buffers. Each has a size of `BUFFER_SIZE`.
-const ROOM_COUNT: u64 = 32;
+pub(super) const ROOM_COUNT: u64 = 32;
 const BUFFER_SIZE: u64 = 0x2000;
 const HEADER: u64 = 44;
 
@@ -36,7 +36,7 @@ const OUTGOING: u64 = DATA + ROOM_COUNT * BUFFER_SIZE;
 const OUTGOING_COUNT: u64 = 32;
 
 /// The address of the event buffer.
-const EVENT: u64 = OUTGOING + OUTGOING_COUNT * BUFFER_SIZE;
+pub(super) const EVENT: u64 = OUTGOING + OUTGOING_COUNT * BUFFER_SIZE;
 
 /// A temporary directory for sockets, which is removed after the test.
 pub(super) struct Directory(PathBuf);
