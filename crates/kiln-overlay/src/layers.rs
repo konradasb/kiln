@@ -187,6 +187,17 @@ impl Layers {
         Ok(header.state()? == State::Freezing)
     }
 
+    /// Returns the size of the header and the map at the start of a layer, in bytes. [`Self::open`]
+    /// reads nothing beyond them. This function reads only the first [`HEADER_SIZE`] bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read or is not an overlay.
+    pub fn metadata_size(file: &File) -> Result<u64, OverlayError> {
+        let (layout, _) = read_header(file)?.check()?;
+        Ok(layout.data_start())
+    }
+
     /// Completes an interrupted freeze, after a crash of the host or of the responsible process.
     /// The layer contains at least the last durable state. No process may use the overlay, or an
     /// overlay on top of it. The latter contains no durable data, because its commits wait for the

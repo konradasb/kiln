@@ -24,7 +24,7 @@ mod sector_map;
 
 pub use commit::{CommitOutcome, MAX_STEPS, Step, StepOutcome, SyncFailed};
 pub use layers::{Layers, MAX_LAYERS};
-pub use layout::SECTOR_SIZE;
+pub use layout::{HEADER_SIZE, SECTOR_SIZE};
 pub use overlay::saving::{ChangesSince, Piece, SavedPart, SnapshotBasis, SnapshotLayer};
 pub use overlay::size::OverlaySize;
 pub use overlay::uncopied::UncopiedSectors;

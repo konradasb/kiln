@@ -1,5 +1,6 @@
 //! Tests of overlays in files.
 
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process};
@@ -263,6 +264,23 @@ fn there_are_only_so_many_layers() {
     assert!(matches!(error, OverlayError::TooManyLayers), "{error}");
     overlay.commit(&file).unwrap();
     Overlay::open(&file, COUNT, layers, WhenNew::Refuse).unwrap();
+}
+
+#[test]
+fn a_layer_can_be_read_without_its_data() {
+    let [(_scratch, file), (_other_scratch, sparse)] = [(); 2].map(|()| Scratch::new());
+    let layers = frozen(&file, Layers::none(COUNT), 3..10);
+    let size = Layers::metadata_size(&file).unwrap();
+    let mut metadata = vec![0; usize::try_from(size).unwrap()];
+    file.read_exact_at(&mut metadata, 0).unwrap();
+    sparse.set_len(file.metadata().unwrap().len()).unwrap();
+    sparse.write_all_at(&metadata, 0).unwrap();
+    let opened = Layers::open([&sparse], COUNT).unwrap();
+    assert_eq!(opened.id(), layers.id());
+    assert_eq!(opened.run(3..COUNT), layers.run(3..COUNT));
+
+    let error = Layers::metadata_size(&File::open("/dev/null").unwrap()).unwrap_err();
+    assert!(!matches!(error, OverlayError::OtherLayers), "{error}");
 }
 
 #[test]

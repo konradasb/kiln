@@ -7,6 +7,9 @@
 /// The size of a sector, in bytes.
 pub const SECTOR_SIZE: u64 = 512;
 
+/// The size of the header, in bytes.
+pub const HEADER_SIZE: u64 = PAGE_SIZE;
+
 /// The size of the header and of a map page, in bytes.
 pub(crate) const PAGE_SIZE: u64 = 4096;
 
