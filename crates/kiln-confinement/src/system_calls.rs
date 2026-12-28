@@ -137,7 +137,7 @@ const PAGER: &[c_long] = &[
 /// - It creates new event files when a VM restarts.
 /// - It receives the files of a snapshot from a client, and generates a random snapshot ID.
 /// - It finds the memory that a restored guest has used, and the resident part of free memory.
-/// - It resizes disks.
+/// - It resizes disks. The new size of a disk with an overlay is in the header of the overlay.
 /// - It asks file servers for their state, and sends them a socket for the answer.
 const CONTROL: &[c_long] = &[
     libc::SYS_accept4,
@@ -151,6 +151,7 @@ const CONTROL: &[c_long] = &[
     libc::SYS_mincore,
     libc::SYS_ppoll,
     libc::SYS_pread64,
+    libc::SYS_pwrite64,
     libc::SYS_recvfrom,
     libc::SYS_recvmsg,
     #[cfg(target_arch = "x86_64")]
@@ -296,8 +297,6 @@ const NEW_DEVICE: &[c_long] = &[
     libc::SYS_fstatfs,
     libc::SYS_landlock_create_ruleset,
     libc::SYS_landlock_restrict_self,
-    // For the header of a new overlay.
-    libc::SYS_pwrite64,
     libc::SYS_seccomp,
     libc::SYS_sendmsg,
 ];

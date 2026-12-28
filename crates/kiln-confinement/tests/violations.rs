@@ -282,11 +282,25 @@ fn only_a_control_thread_and_a_device_client_pass_a_socket() {
     }
 }
 
-/// The registers of a PCI device of the host are in a file at an offset.
+/// The registers of a PCI device of the host are in a file at an offset. So is the size of a disk
+/// with an overlay, which every control thread can change.
 #[test]
-fn only_a_vcpu_with_passthrough_writes_at_an_offset() {
-    let status = try_in_thread("passthrough", "write at an offset");
-    assert!(status.success(), "{status}");
-    let status = try_in_thread("vcpu", "write at an offset");
-    assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
+fn only_threads_that_change_files_or_registers_write_at_an_offset() {
+    let writers = [
+        "passthrough",
+        "loader",
+        "control",
+        "hotplug",
+        "forking",
+        "converter",
+        "downloader",
+    ];
+    for (kind, _) in KINDS {
+        let status = try_in_thread(kind, "write at an offset");
+        if writers.contains(&kind) {
+            assert!(status.success(), "{kind}: {status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
 }

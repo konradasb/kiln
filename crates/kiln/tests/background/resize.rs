@@ -82,6 +82,27 @@ fn a_disk_can_be_resized() {
     user.kiln(&["rm", "--force", "web"]);
 }
 
+/// The new size is in the header of the overlay, which the control thread writes. Without
+/// `lifecycle.forkable` and `lifecycle.hotplug`, this thread has the narrowest system call filter.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_without_forks_and_hotplug_survives_the_growth_of_an_overlay() {
+    let user = User::new();
+    let path = user.directory.join("disk");
+    File::create(&path).unwrap().set_len(1 << 20).unwrap();
+    let overlay = user.directory.join("overlay");
+    let files = format!("path={},overlay={}", path.display(), overlay.display());
+    let disk = format!("--disk=id=data,{files}");
+    user.run_script_with(&["run", "--detach"], "web", COUNT, &[&disk]);
+    user.kiln(&["resize", "web", "--disk=data=2MiB"]);
+    let vm = user.inspect("web");
+    assert_eq!(
+        (&vm["state"], &vm["disks"]["data"]["size"]),
+        (&"running".into(), &"2MiB".into())
+    );
+    user.kiln(&["rm", "--force", "web"]);
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_fork_has_a_disk_of_the_same_size() {

@@ -21,7 +21,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `Pager` | loads the memory of a restored guest | 30 |
 | `Worker` | processes the queues of devices | 42 |
 | `Loader` | loads boot images, writes snapshots | 48 |
-| `Control` | handles events, serves the API | 50 |
+| `Control` | handles events, serves the API | 51 |
 | `HotplugControl` | the same, for a VM with hotplug | 68 |
 | `ForkingControl` | the same, for a VM that can fork | 89 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
@@ -177,7 +177,7 @@ This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervi
 | Filter for each kind of thread | yes | yes | yes |
 | System calls of a vCPU thread | 30 | 29 | 45 |
 | vCPU thread may open files | no | `open` | `open`, `openat` |
-| System calls of the main or API thread | 45; 65 with hotplug; 87 if the VM can fork | 60 | 106 |
+| System calls of the main or API thread | 51; 68 with hotplug; 89 if the VM can fork | 60 | 106 |
 | That thread may open files | no | yes | yes |
 | Device threads may create an `io_uring` | no | yes | no |
 | Landlock | always | no | optional; paths are configured by the user |
