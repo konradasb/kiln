@@ -86,7 +86,8 @@ the release page on GitHub shows this text.
   original directory.
 - `kiln snapshot restore` creates the overlay and the initramfs of a VM from a container image in
   the image store of the current user, even if the original VM belongs to another store. Previously,
-  the restored VM used the paths of the original VM.
+  the restored VM used the paths of the original VM. The same applies to the temporary overlay of a
+  VM that ran in the foreground.
 - A fork, or a new disk for a running VM, could fail with `KILN-E0105` and "Invalid argument".
 - With `io_uring`, a fork or a snapshot no longer waits for open flushes of a disk with an overlay.
   Previously, the guest was paused until the storage had finished, and the request failed with

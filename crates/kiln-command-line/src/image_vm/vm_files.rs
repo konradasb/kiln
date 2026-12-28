@@ -73,6 +73,15 @@ impl VmFiles {
         disks.filter_map(|disk| disk.id.clone()).collect()
     }
 
+    /// Returns the IDs of the disks in a spec whose temporary overlay Kiln has placed in the
+    /// directory of a store for the files of all VMs.
+    pub(super) fn temporary_disks_in(spec: &VmSpec, store: &ImageStore) -> Vec<String> {
+        let parent = store.vm_directory();
+        let disks = spec.disks.iter();
+        let disks = disks.filter(|disk| disk.temporary_overlay.as_ref() == Some(&parent));
+        disks.filter_map(|disk| disk.id.clone()).collect()
+    }
+
     /// Returns the path of the initramfs in a spec if Kiln has created it in a store.
     pub(super) fn initramfs_in<'spec>(
         spec: &'spec VmSpec,

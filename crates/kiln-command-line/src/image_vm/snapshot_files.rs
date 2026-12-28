@@ -3,8 +3,8 @@
 //! Kiln creates the overlay and the initramfs of such a VM, and removes them with the VM. A
 //! snapshot therefore contains both. A restored VM receives an overlay and an initramfs of its own,
 //! so that it depends neither on the original VM nor on its files. These are always in the image
-//! store of the current user, even if the original VM belongs to another store. A stream has no
-//! place for the initramfs.
+//! store of the current user, even if the original VM belongs to another store. The same applies to
+//! the temporary overlay of a VM in the foreground. A stream has no place for the initramfs.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -56,15 +56,22 @@ impl RestoredFiles {
             .chain(VmFiles::original_store(saved))
             .collect();
         let mut is_needed = false;
-        let own_disks = stores
+        let kept = stores
             .iter()
-            .flat_map(|store| VmFiles::disks_in(saved, store));
-        for id in own_disks {
+            .flat_map(|store| VmFiles::disks_in(saved, store))
+            .map(|id| (id, Some(files.overlay()), None));
+        // The directory for all VMs exists once the VM has files.
+        let temporary = stores
+            .iter()
+            .flat_map(|store| VmFiles::temporary_disks_in(saved, store))
+            .map(|id| (id, None, Some(files.parent())));
+        for (id, overlay, temporary_overlay) in kept.chain(temporary) {
             // Without the content of the disk, only the original overlay is suitable.
             if disks.contains(&id) {
                 let disk = overrides.disks.entry(id).or_default();
                 if disk.overlay.is_none() && disk.temporary_overlay.is_none() {
-                    disk.overlay = Some(files.overlay());
+                    disk.overlay = overlay;
+                    disk.temporary_overlay = temporary_overlay;
                     is_needed = true;
                 }
             }
@@ -226,6 +233,28 @@ mod tests {
         assert_eq!(overrides.disks["root"].overlay, Some(vm_files.overlay()));
         assert!(!overrides.disks.contains_key("own"));
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_temporary_overlay_of_kiln_is_in_the_store_of_the_user() {
+        let store_of_user = image::store_of_user().unwrap();
+        for store in [
+            store_of_user.clone(),
+            ImageStore::new("/other/images".into()),
+        ] {
+            let mut spec = spec(store.clone());
+            let directories = [store.vm_directory(), "/var/tmp".into()];
+            for (disk, directory) in spec.disks.iter_mut().zip(directories) {
+                disk.overlay = None;
+                disk.temporary_overlay = Some(directory);
+            }
+            let mut overrides = SpecOverrides::default();
+            assert!(plan_from(&spec, &["root", "own"], None, &mut overrides).is_some());
+            let root = &overrides.disks["root"];
+            assert_eq!(root.temporary_overlay, Some(store_of_user.vm_directory()));
+            assert_eq!(root.overlay, None);
+            assert!(!overrides.disks.contains_key("own"));
+        }
     }
 
     #[test]
