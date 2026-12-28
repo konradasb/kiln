@@ -890,7 +890,8 @@ part is affected.
 If it is the processor or a vCPU, this host lacks a CPU feature that was advertised to the guest, or
 has a vulnerability that the guest was not told of. The message lists the features by the names that
 Linux gives them. Restore the VM on a host with the same kind of processor as the one that saved it,
-or a newer one from the same vendor, and with a kernel at least as new. A guest examines its
+or a newer one from the same vendor, and with a kernel at least as new. `kiln cpu check SNAPSHOT`
+makes this comparison on any host without a restore. A guest examines its
 processor only at boot, so without this check it would resume and fail later, or go on without a
 mitigation that it needs. New VMs can avoid this with a [CPU profile](cpu-profiles.md), which limits
 them to what all hosts offer.

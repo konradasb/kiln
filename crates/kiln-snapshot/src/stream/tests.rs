@@ -120,6 +120,20 @@ fn zeros_are_omitted() {
 }
 
 #[test]
+fn a_stream_is_recognised_by_its_first_line() {
+    assert!(is_snapshot_stream(&stream(&memory(), b"disk")[..]));
+    assert!(is_snapshot_stream(&b"{\"kiln_snapshot_stream\":2}\n"[..]));
+    for other in [
+        "",
+        "{}\n",
+        "{\"features\":[\"aes\"]}\n",
+        "{\n  \"level\": \"x86-64-v3\"\n}\n",
+    ] {
+        assert!(!is_snapshot_stream(other.as_bytes()), "{other}");
+    }
+}
+
+#[test]
 fn an_incomplete_stream_leaves_no_directory() {
     let directory = Directory::new("incomplete");
     let stream = stream(&memory(), b"disk");

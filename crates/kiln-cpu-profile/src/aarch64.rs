@@ -8,12 +8,16 @@
 //! pointer authentication, follow from the processor model, which must be the same on all hosts of
 //! a guest.
 
+mod address_size;
+mod detected_processor;
 mod feature_set;
 mod feature_table;
 mod id_register;
 mod main_id;
 mod profile;
 
+pub use address_size::{arm_address_bits, limit_arm_addresses};
+pub use detected_processor::DetectedArmProcessor;
 pub use feature_set::{ArmFeatureSet, UnnamedFeatures};
 pub use id_register::ArmIdRegister;
 pub use main_id::MainId;

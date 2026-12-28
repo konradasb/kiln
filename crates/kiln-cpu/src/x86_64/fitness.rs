@@ -8,8 +8,8 @@ use kiln_cpu_profile::FeatureSet;
 use thiserror::Error;
 
 use crate::x86_64::cpuid_table::CpuidTable;
-use crate::x86_64::host_processor::address_bits;
-use crate::x86_64::{HostProcessor, ProcessorDescription, feature_words, hyper_v};
+use crate::x86_64::feature_words::detect;
+use crate::x86_64::{HostProcessor, ProcessorDescription};
 
 /// Error of a guest that cannot continue on a host.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
@@ -40,25 +40,20 @@ pub enum UnfitProcessor {
 ///
 /// Fails if the host is not compatible.
 pub fn check(guest: &ProcessorDescription, host: &HostProcessor) -> Result<(), UnfitProcessor> {
-    let mut guest_table = CpuidTable::new(&guest.cpuid);
-    hyper_v::remove(&mut guest_table);
-    let host_table = CpuidTable::new(&host.cpuid);
-    if guest_table.vendor() != host_table.vendor() {
+    let guest = detect(&CpuidTable::new(&guest.cpuid), guest.arch_capabilities);
+    let host = detect(&CpuidTable::new(&host.cpuid), Some(host.arch_capabilities));
+    if guest.vendor != host.vendor {
         return Err(UnfitProcessor::OtherVendor);
     }
-    let known = feature_words::read(&guest_table, guest.arch_capabilities.unwrap_or(0));
-    let offered = feature_words::read(&host_table, host.arch_capabilities);
-    let vulnerabilities = FeatureSet::vulnerabilities();
-    let missing = known.without(&offered).without(&vulnerabilities);
+    let missing = guest.required_features().without(&host.features);
     if !missing.is_empty() {
         return Err(UnfitProcessor::Lacks(missing));
     }
-    let unknown = (offered & vulnerabilities).without(&known);
-    // Without the register, the guest derives the vulnerabilities from the processor model.
-    if guest.arch_capabilities.is_some() && !unknown.is_empty() {
+    let unknown = host.features & guest.excluded_vulnerabilities();
+    if !unknown.is_empty() {
         return Err(UnfitProcessor::Vulnerable(unknown));
     }
-    let [guest, host] = [guest_table, host_table].map(|table| address_bits(&table));
+    let (guest, host) = (guest.address_bits, host.address_bits);
     if guest > host {
         return Err(UnfitProcessor::ShorterAddresses { guest, host });
     }
@@ -70,6 +65,7 @@ mod tests {
     use kiln_hypervisor::CpuidLeaf;
 
     use super::*;
+    use crate::x86_64::hyper_v;
 
     /// Returns a processor of a vendor with these features.
     fn processor(vendor: [u8; 4], more_features: u32, address_bits: u32) -> ProcessorDescription {

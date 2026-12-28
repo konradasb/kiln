@@ -95,7 +95,9 @@ leaves it paused.
   two VMs restored from one snapshot can still produce the same random numbers. Programs that keep
   random numbers, keys or tokens in memory keep them in every copy.
 - **The host CPU must have every feature that the guest was given.** To move guests between
-  different processors, start them with a [CPU profile](cpu-profiles.md).
+  different processors, start them with a [CPU profile](cpu-profiles.md). `kiln cpu check SNAPSHOT`
+  tells whether a host has these features, and `kiln snapshot inspect` lists them
+  ([requirements of a snapshot](cpu-profiles.md#requirements-of-a-snapshot)).
 
 ### Memory loading
 

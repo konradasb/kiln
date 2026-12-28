@@ -2,11 +2,13 @@
 
 use kiln_core_file::Registers;
 use kiln_file_server::SavedFiles;
+use kiln_hypervisor::Kvm;
 use kiln_packet_filter::ResolvedAddress;
 use kiln_spec::VmSpec;
 use kiln_virtio::PciTransportState;
 use serde::{Deserialize, Serialize};
 
+use super::MachineError;
 use super::architecture::{self, BoardState, SavedClocks, SavedVcpu};
 use super::memory_layout::GrownMemory;
 
@@ -39,6 +41,16 @@ pub struct MachineState {
 }
 
 impl MachineState {
+    /// Checks that the processor of this host can continue the guest, with the comparison of a
+    /// restore. Neither the memory nor the devices of the guest are necessary.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the processor is not suitable, or if KVM is not available.
+    pub fn check_processor(&self) -> Result<(), MachineError> {
+        architecture::check_host(&self.vcpus, &self.clocks, &Kvm::open()?)
+    }
+
     /// Returns the registers of each vCPU for a crash dump.
     pub(crate) fn processor_registers(&self) -> Vec<Registers> {
         let vcpus = self.vcpus.iter();

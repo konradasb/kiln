@@ -16,7 +16,8 @@ const SIZES: [(u64, u32); 8] = [
 ];
 
 /// Returns the size in bits. An unknown value counts as the largest known size.
-pub(super) fn bits(register: u64) -> u32 {
+#[must_use]
+pub fn arm_address_bits(register: u64) -> u32 {
     let mut sizes = SIZES.iter().rev();
     let known = sizes.find(|(value, _)| *value <= register & FIELD);
     known.map_or(0, |(_, bits)| *bits)
@@ -24,8 +25,9 @@ pub(super) fn bits(register: u64) -> u32 {
 
 /// Returns the value of the register with addresses of at most `most` bits. The sizes have steps,
 /// so the result can be smaller than the maximum.
-pub(super) fn limit(register: u64, most: u32) -> u64 {
-    if bits(register) <= most {
+#[must_use]
+pub fn limit_arm_addresses(register: u64, most: u32) -> u64 {
+    if arm_address_bits(register) <= most {
         return register;
     }
     let mut sizes = SIZES.iter().rev();
@@ -39,11 +41,11 @@ mod tests {
 
     #[test]
     fn a_limit_selects_the_next_smaller_size() {
-        assert_eq!(bits(0xabc5), 48);
-        assert_eq!(bits(0xf), 56);
-        assert_eq!(limit(0xabc5, 48), 0xabc5);
-        assert_eq!(limit(0xabc5, 52), 0xabc5);
-        assert_eq!(limit(0xabc5, 47), 0xabc4);
-        assert_eq!(limit(0xabc5, 36), 0xabc1);
+        assert_eq!(arm_address_bits(0xabc5), 48);
+        assert_eq!(arm_address_bits(0xf), 56);
+        assert_eq!(limit_arm_addresses(0xabc5, 48), 0xabc5);
+        assert_eq!(limit_arm_addresses(0xabc5, 52), 0xabc5);
+        assert_eq!(limit_arm_addresses(0xabc5, 47), 0xabc4);
+        assert_eq!(limit_arm_addresses(0xabc5, 36), 0xabc1);
     }
 }

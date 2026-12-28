@@ -20,11 +20,6 @@ impl CpuidTable {
     }
 
     /// Returns all leaves.
-    pub(super) fn leaves(&self) -> &[CpuidLeaf] {
-        &self.leaves
-    }
-
-    /// Returns all leaves.
     pub(super) fn into_leaves(self) -> Vec<CpuidLeaf> {
         self.leaves
     }
@@ -32,11 +27,8 @@ impl CpuidTable {
     /// Returns the vendor of the processor, which determines the location of some fields.
     pub(super) fn vendor(&self) -> CpuVendor {
         let mut leaves = self.leaves.iter();
-        match leaves.find(|leaf| leaf.function == 0) {
-            // The first letters of "AuthenticAMD" and "HygonGenuine".
-            Some(leaf) if [*b"Auth", *b"Hygo"].contains(&leaf.ebx.to_le_bytes()) => CpuVendor::Amd,
-            _ => CpuVendor::Intel,
-        }
+        let leaf = leaves.find(|leaf| leaf.function == 0);
+        CpuVendor::of_name(leaf.map_or(0, |leaf| leaf.ebx))
     }
 
     /// Returns the leaf for a function and an index.

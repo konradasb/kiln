@@ -1,7 +1,7 @@
 //! The processors that the vCPUs of a machine present to the guest.
 
 use kiln_cpu::{CpuSettings, HostProcessor, OptionalFeatures, ProcessorDescription, Visibility};
-use kiln_hypervisor::{ARCH_CAPABILITIES, CpuidLeaf, Kvm, Vcpu, VcpuState};
+use kiln_hypervisor::{ARCH_CAPABILITIES, CpuidLeaf, Hypervisor, Kvm, Vcpu, VcpuState};
 use kiln_spec::CpuSpec;
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +167,27 @@ pub(in crate::machine) fn check_described(
     _kvm: &Kvm,
 ) -> Result<(), MachineError> {
     Ok(kiln_cpu::check(guest, host)?)
+}
+
+/// Checks that the processor of this host can continue a saved guest, without a restore.
+///
+/// # Errors
+///
+/// Fails if the processor of the host lacks a feature that the guest knows, or cannot provide the
+/// frequency of the guest's time stamp counter.
+pub(in crate::machine) fn check_host(
+    saved: &[SavedVcpu],
+    clocks: &SavedClocks,
+    kvm: &Kvm,
+) -> Result<(), MachineError> {
+    let host = HostProcessor::read(kvm)?;
+    for vcpu in saved {
+        kiln_cpu::check(&vcpu.processor(), &host)?;
+    }
+    clocks.check(u32::try_from(saved.len()).unwrap_or(u32::MAX))?;
+    // KVM scales the counter per vCPU, so the check requires a temporary VM.
+    let vm = kvm.create_vm()?;
+    Ok(vm.create_vcpu(0)?.set_tsc_khz(clocks.tsc_khz)?)
 }
 
 /// Returns the size of the physical addresses of a guest in bits.

@@ -17,6 +17,12 @@ impl MainId {
     pub const fn new(value: u32) -> Self {
         Self(value)
     }
+
+    /// Returns the ID in a value of `MIDR_EL1`. The upper half of the register is reserved.
+    #[must_use]
+    pub fn of_register(value: u64) -> Self {
+        Self(u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0))
+    }
 }
 
 impl Display for MainId {

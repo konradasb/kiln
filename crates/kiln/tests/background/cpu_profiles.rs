@@ -1,7 +1,8 @@
 //! Tests of CPU profiles: the output for the host, and the CPU features in the guest.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
+use std::process::Stdio;
 
 use serde_json::Value;
 
@@ -70,6 +71,40 @@ fn the_host_profile_contains_all_features() {
         user.kiln(&["rm", "--force", name]);
     }
     user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_host_can_check_a_snapshot_before_the_restore() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", &flags_and_count());
+    let flags = flags(&user, "web");
+    let path = |name: &str| user.directory.join(name).to_str().unwrap().to_owned();
+    let (directory, stream) = (path("snapshot"), path("stream"));
+    user.kiln(&["snapshot", "create", "web", &directory]);
+    let mut creation = user.command(&["snapshot", "create", "web", "-"]);
+    creation.stdout(File::create(&stream).unwrap());
+    assert!(creation.status().unwrap().success());
+    user.kiln(&["rm", "--force", "web"]);
+
+    for snapshot in [&directory, &stream] {
+        let answer = user.kiln(&["cpu", "check", snapshot]);
+        assert!(answer.contains("can continue the VM"), "{answer}");
+        let document = user.kiln(&["snapshot", "inspect", snapshot]);
+        let document: Value = serde_json::from_str(&document).unwrap();
+        let cpu = &document["cpu"];
+        let features = cpu["features"].as_array().unwrap().iter();
+        let features: BTreeSet<_> = features.filter_map(Value::as_str).collect();
+        let known = ["aes", "sha2", "avx2", "sha_ni", "xsave", "atomics"];
+        for flag in known.into_iter().filter(|flag| flags.contains(*flag)) {
+            assert!(features.contains(flag), "{flag}: {cpu}");
+        }
+    }
+    let mut check = user.command(&["cpu", "check", "-"]);
+    check.stdin(File::open(&stream).unwrap());
+    assert!(check.stdout(Stdio::null()).status().unwrap().success());
+
+    user.expect_failure(&["cpu", "check", &path("absent")], 1, "KILN-E0207");
 }
 
 /// Restores the VM `web` from a snapshot, and reboots it. The guest must have these features each

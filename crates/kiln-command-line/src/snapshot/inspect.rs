@@ -1,29 +1,39 @@
 //! `kiln snapshot inspect`: the metadata of a snapshot.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kiln_api::Snapshot;
+use kiln_cpu_profile::CpuVendor;
 use kiln_snapshot::{Description, ReadError, STATE_FILE, SnapshotStream, read_state};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::cpu_requirements::CpuRequirements;
 use super::stream_file::{not_opened, open_stream};
 use crate::Error;
 use crate::failure::Failure;
-use crate::output_format::write_document;
+use crate::output_format::{Format, write_document};
+use crate::terminal_text::escape;
 
 /// The arguments of `kiln snapshot inspect`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
-Example:
-  kiln snapshot inspect web.snapshot | jq .spec.disks")]
+Examples:
+  kiln snapshot inspect web.snapshot | jq .spec.disks
+  kiln snapshot inspect web.snapshot --output table
+
+`cpu` describes the processor that a host needs to restore the snapshot, with the names of `kiln cpu
+profile`. `kiln cpu check` compares it with the processor of a host.")]
 pub(super) struct Inspect {
     /// Directory of the snapshot, a file with a stream, or - for a stream on standard input.
     #[arg(value_name = "SNAPSHOT")]
     snapshot: PathBuf,
+    /// Output format. The table does not contain the spec.
+    #[arg(short, long, value_enum, default_value = "json")]
+    output: Format,
 }
 
 /// The metadata of a snapshot and of its VM.
@@ -32,21 +42,73 @@ struct InspectedSnapshot {
     /// The metadata of the snapshot.
     #[serde(flatten)]
     snapshot: Snapshot,
+    /// The requirements for the processor of a host, if the state describes them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu: Option<CpuRequirements>,
     /// The spec of the VM.
     spec: Value,
 }
 
 impl Inspect {
-    /// Prints the metadata. This does not parse the machine state, so it also works for snapshots
-    /// that this host cannot restore.
+    /// Prints the metadata. This does not validate the machine state, so it also works for
+    /// snapshots that this host cannot restore.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let (description, mut state) = read(&self.snapshot)?;
         let inspected = InspectedSnapshot {
             snapshot: Snapshot::from(&description),
+            cpu: CpuRequirements::read(&description.architecture, &mut state),
             spec: state["spec"].take(),
         };
-        Ok(write_document(output, &inspected)?)
+        match self.output {
+            Format::Table => write_lines(output, &inspected)?,
+            Format::Json => write_document(output, &inspected)?,
+        }
+        Ok(())
     }
+}
+
+/// Writes a line for each known value, without the spec.
+fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Result<()> {
+    let InspectedSnapshot { snapshot, cpu, .. } = inspected;
+    let list = |values: &[String]| (!values.is_empty()).then(|| values.join(" "));
+    let mut lines = vec![
+        ("id", Some(snapshot.id.clone())),
+        ("parent", snapshot.parent.clone()),
+        ("created", Some(snapshot.created.clone())),
+        ("kiln version", Some(snapshot.kiln.clone())),
+        ("architecture", Some(snapshot.architecture.clone())),
+        ("memory size", Some(snapshot.memory_size.to_string())),
+        ("disks", list(&snapshot.disks)),
+    ];
+    if let Some(cpu) = cpu {
+        let vendor = cpu.vendor.map(|vendor| match vendor {
+            CpuVendor::Intel => "intel".to_owned(),
+            CpuVendor::Amd => "amd".to_owned(),
+        });
+        lines.extend([
+            ("cpu vendor", vendor),
+            ("cpu model (midr)", cpu.midr.map(|midr| midr.to_string())),
+            ("cpu address bits", Some(cpu.address_bits.to_string())),
+            ("cpu features", list(&cpu.features)),
+            // The descriptions contain spaces.
+            (
+                "cpu features without name",
+                (!cpu.unnamed_features.is_empty()).then(|| cpu.unnamed_features.join(", ")),
+            ),
+            (
+                "excluded vulnerabilities",
+                list(&cpu.excluded_vulnerabilities),
+            ),
+        ]);
+    }
+    for (name, value) in lines {
+        if let Some(value) = value {
+            // A line feed in the value would look like the end of the line.
+            let value = escape(&value).replace('\n', "\\n");
+            writeln!(output, "{name:25}  {value}")?;
+        }
+    }
+    Ok(())
 }
 
 /// Reads the state from a snapshot directory or stream.
@@ -66,5 +128,62 @@ fn not_read(path: &Path, error: &ReadError) -> Failure {
         code: error.code(),
         detail: format!("cannot read {}: {error}", path.display()),
         fix: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns the path of a snapshot of Kiln 1.0.
+    fn released() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiln-vmm/tests/snapshots/1.0/full")
+    }
+
+    /// Returns the output for this snapshot.
+    fn inspect(output: Format) -> String {
+        let inspect = Inspect {
+            snapshot: released(),
+            output,
+        };
+        let mut printed = Vec::new();
+        inspect.run(&mut printed).unwrap();
+        String::from_utf8(printed).unwrap()
+    }
+
+    #[test]
+    fn both_formats_contain_the_required_features() {
+        let document: Value = serde_json::from_str(&inspect(Format::Json)).unwrap();
+        assert_eq!(document["architecture"], "x86_64");
+        assert!(document["spec"]["cpu"].is_object());
+        let features = document["cpu"]["features"].as_array().unwrap();
+        let features: Vec<_> = features.iter().filter_map(Value::as_str).collect();
+        assert!(features.contains(&"sha_ni"), "{features:?}");
+
+        let table = inspect(Format::Table);
+        let line = table.lines().find(|line| line.starts_with("cpu features "));
+        let (_, listed) = line.unwrap().split_at(27);
+        assert_eq!(listed, features.join(" "));
+        assert!(
+            table.contains("\ncpu vendor                 intel\n"),
+            "{table}"
+        );
+    }
+
+    #[test]
+    fn control_characters_of_the_snapshot_are_escaped() {
+        let (description, _) = read(&released()).unwrap();
+        let mut snapshot = Snapshot::from(&description);
+        snapshot.kiln = "\u{1b}[31m1\n2".to_owned();
+        let inspected = InspectedSnapshot {
+            snapshot,
+            cpu: None,
+            spec: Value::Null,
+        };
+        let mut printed = Vec::new();
+        write_lines(&mut printed, &inspected).unwrap();
+        let printed = String::from_utf8(printed).unwrap();
+        let expected = "kiln version               \\u001b[31m1\\n2\n";
+        assert!(printed.contains(expected), "{printed}");
     }
 }

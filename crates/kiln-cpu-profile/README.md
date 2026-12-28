@@ -99,8 +99,9 @@ list, they stay hidden. `kiln cpu profile` prints a warning with their location,
 | `feature_set.rs` | `FeatureSet` |
 | `feature_table.rs` | the words with features, and the name of each bit |
 | `feature_word.rs` | where a word is: `cpuid` function, index and register |
+| `detected_processor.rs` | `DetectedProcessor`: the processor as a guest detects it, from the answers of `cpuid` |
 | `architecture.rs` | the architecture of a profile |
-| `aarch64/` | the same parts for aarch64: `feature_table.rs`, `feature_set.rs`, `id_register.rs` and `profile.rs`, and `main_id.rs` for the processor model |
+| `aarch64/` | the same parts for aarch64: `feature_table.rs`, `feature_set.rs`, `id_register.rs`, `detected_processor.rs` and `profile.rs`, `main_id.rs` for the processor model, and `address_size.rs` for the size of physical addresses |
 | `dependencies.rs` | features that need others, and the parts of the XSAVE state that belong to them |
 
 `kiln-cpu` reads the host's features, writes those of the guest, and compares a saved guest with a

@@ -218,7 +218,7 @@ The Kiln column has one of these values:
 | Persistent UEFI variables, and Secure Boot | no | no (#8430) | deferred | | |
 | Boot order for the firmware | no | no (#8192) | deferred | | |
 | Configurable guest TSC rate | only on restore | no (#9447) | deferred | | |
-| [CPU templates and profiles](cpu-profiles.md) | yes | experimental | works | A guest with a level finds no other features, also after a restore and a restart; one with the profile of its host misses nothing; the profile that several hosts have in common, for random sets of features. No restore on another processor model yet | Intel |
+| [CPU templates and profiles](cpu-profiles.md) | yes | experimental | works | A guest with a level finds no other features, also after a restore and a restart; one with the profile of its host misses nothing; the profile that several hosts have in common, for random sets of features; a check of a snapshot before its restore, also with a feature that no processor has. No restore on another processor model yet | Intel |
 | aarch64 guests | yes | yes | works | All tests with Linux guests on Apple Silicon, and the benchmarks on AWS Graviton3 | arm64 |
 | Scalable vectors (SVE) for aarch64 guests | with a custom template | yes | works | A guest continues with the contents of its vectors in another VM; a guest whose profile hides SVE, also after a restore and a restart | arm64 |
 | [vCPU hotplug](hotplug.md#vcpus) | no | yes | works | Linux receives vCPUs and releases them, also those of the boot; a reboot, a snapshot and a fork with a pending request; pauses during a change; a vCPU that the guest may not use does not run, and its start is an error; arbitrary register accesses | Intel, arm64 |

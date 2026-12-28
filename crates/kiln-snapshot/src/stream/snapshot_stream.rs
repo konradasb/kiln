@@ -161,6 +161,13 @@ fn read_preamble(
     Ok(())
 }
 
+/// Returns whether `input` starts like a snapshot stream of any version.
+#[must_use]
+pub fn is_snapshot_stream(input: impl Read) -> bool {
+    let preamble = read_preamble(&mut RecordReader::new(input));
+    matches!(preamble, Ok(()) | Err(StreamError::TooNew(_)))
+}
+
 /// Reads the next record. The checksum in the last one is verified.
 fn read_record(
     records: &mut RecordReader<impl Read, RunningChecksum>,

@@ -4,14 +4,14 @@
 //! from a vCPU, not from the hypervisor. All vCPUs of a VM share these registers, and they are
 //! constant after the first vCPU has run.
 
-mod address_size;
 mod description;
 mod errors;
 
 use std::fmt::{self, Display, Formatter};
 
 use kiln_cpu_profile::{
-    ArmFeatureSet, ArmIdRegister, CpuArchitecture, CpuProfile, MainId, UnnamedFeatures,
+    ArmFeatureSet, ArmIdRegister, CpuArchitecture, CpuProfile, DetectedArmProcessor, MainId,
+    UnnamedFeatures, arm_address_bits, limit_arm_addresses,
 };
 use kiln_hypervisor::{
     FeatureRegister, Hypervisor, HypervisorError, RegisterId, Vcpu, VcpuStart, Vm, WritableFeatures,
@@ -137,7 +137,7 @@ impl HostProcessor {
             if let Some(bits) = profile.address_bits
                 && register == ArmIdRegister::Memory0
             {
-                wanted = address_size::limit(wanted, bits);
+                wanted = limit_arm_addresses(wanted, bits);
             }
             let writable = self.writable_bits(register);
             *value = wanted & writable | *value & !writable;
@@ -182,7 +182,7 @@ impl ProcessorFeatures {
     /// Fails if the hypervisor cannot return the features.
     pub fn of_new_vcpu(vcpu: &dyn Vcpu) -> Result<Self, HypervisorError> {
         Ok(Self {
-            main_id: main_id(vcpu.register(RegisterId::MAIN_ID)?),
+            main_id: MainId::of_register(vcpu.register(RegisterId::MAIN_ID)?),
             registers: FeatureRegisters::read(|register| vcpu.register(register_id(register)))?,
         })
     }
@@ -195,18 +195,17 @@ impl ProcessorFeatures {
     /// Fails if the host is not compatible.
     pub fn check(&self, guest: &ProcessorDescription) -> Result<(), UnfitProcessor> {
         let host = self.main_id;
-        let main_id = guest.register(RegisterId::MAIN_ID).map(main_id);
-        if let Some(guest) = main_id.filter(|guest| *guest != host) {
+        // KVM rejects a saved state without the registers.
+        let value = |register| guest.register(register_id(register));
+        let guest = DetectedArmProcessor::read(guest.register(RegisterId::MAIN_ID), value);
+        if let Some(guest) = guest.main_id.filter(|guest| *guest != host) {
             return Err(UnfitProcessor::OtherModel { guest, host });
         }
-        // KVM rejects a saved state without the registers.
-        let value = |register| guest.register(register_id(register)).unwrap_or(0);
-        let missing = ArmFeatureSet::read(value).without(self.registers.features());
+        let missing = guest.features.without(self.registers.features());
         if !missing.is_empty() {
             return Err(UnfitProcessor::Lacks(missing));
         }
-        let guest = address_size::bits(value(ArmIdRegister::Memory0));
-        let host = self.address_bits();
+        let (guest, host) = (guest.address_bits, self.address_bits());
         if guest > host {
             return Err(UnfitProcessor::ShorterAddresses { guest, host });
         }
@@ -215,7 +214,7 @@ impl ProcessorFeatures {
 
     /// Returns the size of physical addresses in bits.
     fn address_bits(&self) -> u32 {
-        address_size::bits(self.registers.value(ArmIdRegister::Memory0))
+        arm_address_bits(self.registers.value(ArmIdRegister::Memory0))
     }
 }
 
@@ -298,11 +297,6 @@ fn register_id(register: ArmIdRegister) -> RegisterId {
 fn feature_register(register: ArmIdRegister) -> FeatureRegister {
     let (crm, op2) = register.encoding();
     FeatureRegister::new(crm, op2)
-}
-
-/// Returns the model from the value of `MIDR_EL1`. The upper half of the register is reserved.
-fn main_id(value: u64) -> MainId {
-    MainId::new(u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0))
 }
 
 #[cfg(test)]

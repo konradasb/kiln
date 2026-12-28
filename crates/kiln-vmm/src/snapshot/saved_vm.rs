@@ -78,16 +78,16 @@ impl SavedVm {
         })
     }
 
-    /// Returns the spec in the snapshot stream `input`. Reads only the beginning of the stream,
-    /// with the checks of [`Self::open`].
+    /// Returns the machine state in the snapshot stream `input`. Reads only the beginning of the
+    /// stream, with the checks of [`Self::open`].
     ///
     /// # Errors
     ///
     /// Fails like [`Self::open`].
-    pub fn spec_in_stream(input: impl Read) -> Result<VmSpec, RestoreError> {
+    pub fn state_in_stream(input: impl Read) -> Result<MachineState, RestoreError> {
         let stream = SnapshotStream::open(input)?;
         let (_, state) = read_machine(stream.state(), Path::new(STATE_FILE))?;
-        Ok(state.spec)
+        Ok(state)
     }
 
     /// Sets the directories of the ancestors of an incremental snapshot, up to a full one. They can
@@ -102,6 +102,12 @@ impl SavedVm {
     #[must_use]
     pub fn description(&self) -> &Description {
         &self.description
+    }
+
+    /// Returns the machine state.
+    #[must_use]
+    pub fn state(&self) -> &MachineState {
+        &self.state
     }
 
     /// Returns the spec of the future VM.

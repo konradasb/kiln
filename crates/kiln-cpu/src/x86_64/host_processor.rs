@@ -84,7 +84,7 @@ impl HostProcessor {
             hyper_v: Visibility::Hidden,
         };
         features::describe(&mut table, optional_features, None);
-        feature_words::read(&table, self.arch_capabilities)
+        feature_words::detect(&table, Some(self.arch_capabilities)).features
     }
 
     /// Returns the size of physical addresses in bits.

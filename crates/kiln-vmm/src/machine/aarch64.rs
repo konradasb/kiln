@@ -24,5 +24,6 @@ pub(super) use firmware::Firmware;
 pub use firmware::platform;
 pub(super) use platform_devices::{BoardState, PlatformDevices};
 pub(super) use processors::{
-    GuestProcessors, HostProcessor, SavedVcpu, check_described, check_saved, guest_address_bits,
+    GuestProcessors, HostProcessor, SavedVcpu, check_described, check_host, check_saved,
+    guest_address_bits,
 };

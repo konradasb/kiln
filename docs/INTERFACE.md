@@ -265,7 +265,7 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | `disk convert`, `disk inspect` | Convert an [image](disks.md#image-formats) to a raw one, and print its format, size and referenced files |
 | `version` | The version, and with `--output json` the response of `GET /v1/version` |
 | `config validate`, `config schema`, `config openapi` | Validate a spec file, and print the schemas of the spec and of the API |
-| `cpu profile`, `cpu common`, `cpu check` | Create and check [CPU profiles](cpu-profiles.md), which let guests move between hosts with different processors |
+| `cpu profile`, `cpu common`, `cpu check` | Create and check [CPU profiles](cpu-profiles.md), which let guests move between hosts with different processors. `cpu check` also checks whether a host can [continue the VM in a snapshot](cpu-profiles.md#requirements-of-a-snapshot) |
 
 ### Flags
 

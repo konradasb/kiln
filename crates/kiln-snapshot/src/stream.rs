@@ -25,7 +25,7 @@ use thiserror::Error;
 use crate::{ReadError, RecordError};
 
 pub use receiving::{ReceiveError, receive_snapshot};
-pub use snapshot_stream::{SnapshotSink, SnapshotStream};
+pub use snapshot_stream::{SnapshotSink, SnapshotStream, is_snapshot_stream};
 pub use writer::StreamWriter;
 
 /// The version of the stream format that this crate writes and reads.

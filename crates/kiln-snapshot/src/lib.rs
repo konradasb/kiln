@@ -36,7 +36,7 @@ pub use snapshot_directory::{FileError, SnapshotDirectory, add_file};
 pub use state_file::{ReadError, WriteError, read_description, read_state, write_state};
 pub use stream::{
     ReceiveError, STREAM_FORMAT, SnapshotSink, SnapshotStream, StreamError, StreamWriter,
-    receive_snapshot,
+    is_snapshot_stream, receive_snapshot,
 };
 pub use working_set::{WorkingSet, WorkingSetError};
 

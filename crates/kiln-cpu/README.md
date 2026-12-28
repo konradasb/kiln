@@ -82,6 +82,9 @@ the guest with the host before the restore, and requires:
 - no vulnerability for which the guest has not enabled a mitigation;
 - physical addresses that are at least as long.
 
+[`kiln-cpu-profile`](../kiln-cpu-profile/README.md) decodes the leaves of the guest, also for
+`kiln snapshot inspect`, which runs on hosts of any architecture.
+
 ## How it works on aarch64
 
 1. **`HostProcessor`** reads the feature registers of a new vCPU, and the mask of the
@@ -123,7 +126,6 @@ In `src/aarch64/`:
 | File | Contents |
 |---|---|
 | `aarch64.rs` | `HostProcessor` for profiles, and `ProcessorFeatures` for the comparison before a restore |
-| `address_size.rs` | the size of physical addresses |
 | `errors.rs` | the differences between a profile or a guest and the host |
 
 In `src/x86_64/`:

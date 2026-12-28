@@ -7,7 +7,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_memory::{Backing, GuestMemory, x86_64_layout};
 use kiln_spec::{SavedClock, VsockSpec};
 use kiln_units::ByteSize;
-use kiln_vmm::{PausedMachine, RestingMachine, RestoredDisks};
+use kiln_vmm::{MachineState, PausedMachine, RestingMachine, RestoredDisks};
 use serde_json::Value;
 
 use crate::restore::{save, scripted};
@@ -56,6 +56,17 @@ const PROCESSOR_CHANGES: [(&str, Change); 4] = [
         distributor[0][1] = 0x1234_5678.into();
     }),
 ];
+
+/// The changes that make a processor unsuitable. A check without a restore also detects them.
+const UNSUITABLE: &[&str] = if cfg!(target_arch = "x86_64") {
+    &[
+        "clocks that do not run",
+        "a feature that no processor has",
+        "a processor by the other vendor",
+    ]
+} else {
+    &["clocks of another frequency"]
+};
 
 /// Returns the CPUID leaf of the last vCPU for this function.
 #[cfg(target_arch = "x86_64")]
@@ -124,12 +135,21 @@ fn an_invalid_state_is_refused() {
             devices[1]["transport"] = first;
         }),
     ];
+    let check = |state: &Value| {
+        let state: MachineState = serde_json::from_value(state.clone()).unwrap();
+        state.check_processor()
+    };
+    check(&good).unwrap();
     for (change, apply) in changes.into_iter().chain(PROCESSOR_CHANGES) {
         let mut wrong = good.clone();
         apply(&mut wrong);
         let error = restore(&wrong, &memory).unwrap_err();
         println!("{change}: {error}");
         assert_eq!(error.code(), ErrorCode::StateNotRestorable, "{change}");
+        if UNSUITABLE.contains(&change) {
+            let expected = error.to_string();
+            assert_eq!(check(&wrong).unwrap_err().to_string(), expected, "{change}");
+        }
     }
     let small = x86_64_layout(ByteSize::from_mib(64));
     let small = GuestMemory::new(&small, Backing::Private).unwrap();

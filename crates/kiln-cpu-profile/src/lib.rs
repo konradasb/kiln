@@ -18,15 +18,20 @@ mod aarch64;
 mod architecture;
 mod common_profile;
 mod dependencies;
+mod detected_processor;
 mod feature_set;
 mod feature_table;
 mod feature_word;
 mod level;
 mod profile;
 
-pub use aarch64::{ArmFeatureSet, ArmIdRegister, MainId, UnnamedFeatures};
+pub use aarch64::{
+    ArmFeatureSet, ArmIdRegister, DetectedArmProcessor, MainId, UnnamedFeatures, arm_address_bits,
+    limit_arm_addresses,
+};
 pub use architecture::CpuArchitecture;
 pub use common_profile::NoCommonProfile;
+pub use detected_processor::{CpuidAnswer, DetectedProcessor, HYPERVISOR_LEAF_DISTANCE};
 pub use feature_set::FeatureSet;
 pub use feature_table::ALIASES;
 pub use feature_word::{FeatureWord, Half, Place, Register};

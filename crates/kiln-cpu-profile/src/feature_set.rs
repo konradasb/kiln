@@ -70,6 +70,14 @@ impl FeatureSet {
         self.bits().filter_map(|(word, bit)| word.name(bit))
     }
 
+    /// Returns a description of each feature: its name, or the position of an unnamed one.
+    pub fn descriptions(&self) -> impl Iterator<Item = String> {
+        self.bits().map(|(word, bit)| match word.name(bit) {
+            Some(name) => name.to_owned(),
+            None => format!("bit {bit} of {}", word.place),
+        })
+    }
+
     /// Returns the unnamed features. The components of the extended state are excluded, because
     /// they follow from other features.
     #[must_use]
@@ -150,16 +158,8 @@ impl std::ops::BitAnd for FeatureSet {
 /// Lists the features by name, and unnamed ones by their position.
 impl Display for FeatureSet {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        for (position, (word, bit)) in self.bits().enumerate() {
-            if position > 0 {
-                formatter.write_str(", ")?;
-            }
-            match word.name(bit) {
-                Some(name) => formatter.write_str(name)?,
-                None => write!(formatter, "bit {bit} of {}", word.place)?,
-            }
-        }
-        Ok(())
+        let descriptions: Vec<_> = self.descriptions().collect();
+        formatter.write_str(&descriptions.join(", "))
     }
 }
 

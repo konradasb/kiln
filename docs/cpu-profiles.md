@@ -120,6 +120,38 @@ without = ["ecv", "tcr2"]
   authentication (`paca`, `pacg`). They follow from the processor model.
 - **There are no levels.**
 
+## Requirements of a snapshot
+
+`kiln cpu check` compares this host with the guest in a snapshot, before you move or restore the
+snapshot. The argument is a snapshot directory, a file with a stream, or `-` for a stream on
+standard input:
+
+```sh
+kiln cpu check web.snapshot
+ssh other kiln snapshot create web - | kiln cpu check -
+```
+
+The comparison is [that of a restore](#checks-at-restore), and the error lists the missing features.
+The command also checks the frequency of the time stamp counter. It reads only the machine state,
+and does not check the memory, the disks and the other resources of the VM.
+
+`kiln snapshot inspect` prints what the snapshot requires, on any host and also on a Mac. The field
+`cpu` of the JSON output uses the names of a profile:
+
+```sh
+kiln snapshot inspect web.snapshot | jq .cpu
+kiln snapshot inspect web.snapshot --output table
+```
+
+| Field | Meaning |
+|---|---|
+| `vendor` | The vendor of the processor. Only for x86-64 |
+| `midr` | The processor model, `MIDR_EL1`. Only for aarch64 |
+| `address_bits` | The minimum physical address width |
+| `features` | The features that the host must have |
+| `unnamed_features` | Other required features, for which this version of Kiln has no name, by their position. Only for x86-64 |
+| `excluded_vulnerabilities` | Vulnerabilities that the host must not have. Only for x86-64 |
+
 ## Checks at restore
 
 With or without a profile, Kiln compares the guest's processor with the host's before a restore. The
@@ -146,7 +178,7 @@ restore fails with [`KILN-E0501`](errors.md#kiln-e0501) in these cases:
 
 | Crate | Content |
 |---|---|
-| [`kiln-cpu-profile`](../crates/kiln-cpu-profile/README.md) | profiles, levels and the comparison with a host |
+| [`kiln-cpu-profile`](../crates/kiln-cpu-profile/README.md) | profiles, levels, the comparison with a host, and the processor as a guest detects it |
 | [`kiln-cpu`](../crates/kiln-cpu/README.md) | the features and registers of vCPUs |
 
 Decision records:

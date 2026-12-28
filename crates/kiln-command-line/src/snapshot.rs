@@ -3,6 +3,7 @@
 //! VMs run only on Linux, so on another system the command can save a remote VM, but not restore
 //! one.
 
+mod cpu_requirements;
 mod create;
 mod inspect;
 #[cfg(target_os = "linux")]
@@ -64,7 +65,7 @@ enum Command {
     /// Merge a chain of incremental snapshots.
     #[cfg(target_os = "linux")]
     Merge(Merge),
-    /// Print the metadata and the spec of a snapshot as JSON.
+    /// Print the metadata of a snapshot, its requirements for the CPU of a host, and its spec.
     Inspect(Inspect),
 }
 

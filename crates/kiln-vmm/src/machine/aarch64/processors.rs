@@ -178,6 +178,24 @@ pub(in crate::machine) fn check_described(
     Ok(host.features().check(guest)?)
 }
 
+/// Checks that the processor of this host can continue a saved guest, without a restore.
+///
+/// # Errors
+///
+/// Fails if the processor of the host lacks a feature that the guest knows, or if its counter has
+/// another frequency.
+pub(in crate::machine) fn check_host(
+    saved: &[SavedVcpu],
+    clocks: &SavedClocks,
+    kvm: &Kvm,
+) -> Result<(), MachineError> {
+    // All vCPUs have the same features.
+    let first = saved.first().ok_or(NO_VCPU)?;
+    let description = ProcessorDescription::of_saved_vcpu(&first.state);
+    check_described(&description, &HostProcessor {}, kvm)?;
+    clocks.check(u32::try_from(saved.len()).unwrap_or(u32::MAX))
+}
+
 /// Returns the size of the physical addresses of a guest in bits.
 #[expect(
     clippy::unnecessary_wraps,

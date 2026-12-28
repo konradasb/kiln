@@ -68,7 +68,7 @@ impl SourcePath {
 
 impl SnapshotSource {
     /// Opens a directory, a stream in a file or a named pipe, or standard input.
-    pub(super) fn open(path: &Path) -> Result<Self, Failure> {
+    pub(crate) fn open(path: &Path) -> Result<Self, Failure> {
         if path.is_dir() {
             return Ok(Self::Directory(absolute(path)?));
         }
@@ -76,6 +76,15 @@ impl SnapshotSource {
             input: open_stream(path)?,
             beginning: Vec::new(),
         }))
+    }
+
+    /// Checks that the processor of this host can continue the VM.
+    pub(crate) fn check_processor(self) -> Result<(), Failure> {
+        let checked = match self {
+            Self::Directory(path) => SavedVm::open(&path)?.state().check_processor(),
+            Self::Stream(relay) => SavedVm::state_in_stream(relay)?.check_processor(),
+        };
+        Ok(checked?)
     }
 
     /// Reads the description of the VM in the snapshot.
@@ -92,7 +101,7 @@ impl SnapshotSource {
                 }
             }
             Self::Stream(relay) => Contents {
-                spec: SavedVm::spec_in_stream(relay)?,
+                spec: SavedVm::state_in_stream(relay)?.spec,
                 disks: Vec::new(),
             },
         })

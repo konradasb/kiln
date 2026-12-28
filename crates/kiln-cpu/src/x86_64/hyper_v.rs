@@ -8,15 +8,13 @@
 //! The leaves of both interfaces start at the same number. KVM and Linux therefore search for the
 //! leaves of KVM in steps of 256. A Linux guest finds both interfaces, and uses the one of KVM.
 
-use kiln_hypervisor::{CpuidLeaf, HYPER_V_INTERFACE, HYPER_V_SIGNATURE, declares_hyper_v};
+use kiln_cpu_profile::HYPERVISOR_LEAF_DISTANCE;
+use kiln_hypervisor::{CpuidLeaf, HYPER_V_INTERFACE, HYPER_V_SIGNATURE};
 
 use crate::x86_64::cpuid_table::CpuidTable;
 
 /// The first leaf of a hypervisor. It contains the highest leaf and the name.
 const FIRST: u32 = 0x4000_0000;
-
-/// The distance between the leaves of two interfaces.
-const DISTANCE: u32 = 0x100;
 
 /// The highest leaf of the Hyper-V interface.
 const LAST: u32 = 0x4000_0005;
@@ -82,11 +80,11 @@ const fn bits(positions: &[u32]) -> u32 {
 /// Adds the Hyper-V interface, and moves the leaves of KVM behind it.
 pub(super) fn add(table: &mut CpuidTable) {
     table.change_all(|leaf| {
-        if (FIRST..FIRST | DISTANCE).contains(&leaf.function) {
+        if (FIRST..FIRST | HYPERVISOR_LEAF_DISTANCE).contains(&leaf.function) {
             if leaf.function == FIRST {
-                leaf.eax |= DISTANCE;
+                leaf.eax |= HYPERVISOR_LEAF_DISTANCE;
             }
-            leaf.function |= DISTANCE;
+            leaf.function |= HYPERVISOR_LEAF_DISTANCE;
         }
     });
     let [name_1, name_2, name_3] = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
@@ -110,23 +108,6 @@ pub(super) fn add(table: &mut CpuidTable) {
         };
         table.replace(function, [leaf]);
     }
-}
-
-/// Removes the Hyper-V interface, if the guest has it, and moves the leaves of KVM back. The result
-/// can be compared with the processor of a host.
-pub(super) fn remove(table: &mut CpuidTable) {
-    if !declares_hyper_v(table.leaves()) {
-        return;
-    }
-    (FIRST..=LAST).for_each(|function| table.remove(function));
-    table.change_all(|leaf| {
-        if (FIRST | DISTANCE..FIRST | DISTANCE << 1).contains(&leaf.function) {
-            leaf.function &= !DISTANCE;
-            if leaf.function == FIRST {
-                leaf.eax &= !DISTANCE;
-            }
-        }
-    });
 }
 
 #[cfg(test)]
@@ -167,16 +148,6 @@ mod tests {
         let name = table.answer(FIRST, None).unwrap();
         assert_eq!(name.ebx.to_le_bytes(), *b"Linu");
         assert_eq!(name.edx.to_le_bytes(), *b"M Hv");
-        remove(&mut table);
-        assert_eq!(table.into_leaves(), kvm);
-    }
-
-    #[test]
-    fn a_guest_without_the_interface_stays_unchanged() {
-        let kvm = [leaf(FIRST, 0x4000_0001), leaf(0x4000_0001, 0x0100_7efb)];
-        let mut table = CpuidTable::new(&kvm);
-        remove(&mut table);
-        assert_eq!(table.into_leaves(), kvm);
     }
 
     #[test]
