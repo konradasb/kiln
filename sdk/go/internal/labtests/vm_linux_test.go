@@ -102,6 +102,34 @@ func TestTheConsoleReachesTheGuest(t *testing.T) {
 	t.Error("the guest did not answer")
 }
 
+func TestADebuggerStopsTheGuest(t *testing.T) {
+	h := newHost(t)
+	vmm := h.launch("web")
+	_, err := vmm.Run(h.ctx, h.spec("web", startAgent))
+	h.check(err)
+	h.check(h.agent("web").Ready(h.ctx))
+	debugger, err := vmm.Debugger(h.ctx, "web")
+	h.check(err)
+	defer debugger.Close()
+	h.check(debugger.SetDeadline(time.Now().Add(patience)))
+	if _, err := vmm.Debugger(h.ctx, "web"); !errors.Is(err, kiln.ErrDebuggerAttached) {
+		t.Error(err)
+	}
+	// The packet asks for the reason of the stop, which is a trap of the first vCPU.
+	_, err = io.WriteString(debugger, "$?#3f")
+	h.check(err)
+	want := "+$T05thread:1;"
+	reply := make([]byte, len(want))
+	_, err = io.ReadFull(debugger, reply)
+	h.check(err)
+	if string(reply) != want {
+		t.Errorf("got %q", reply)
+	}
+	// The guest continues without a debugger.
+	h.check(debugger.Close())
+	h.check(h.agent("web").Command("true").Run(h.ctx))
+}
+
 func TestCommandsRunInTheGuest(t *testing.T) {
 	h := newHost(t)
 	_, err := h.launch("web").Run(h.ctx, h.spec("web", startAgent))

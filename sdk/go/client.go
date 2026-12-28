@@ -11,6 +11,9 @@ import (
 // consoleProtocol is the protocol of a console connection after the upgrade.
 const consoleProtocol = "kiln-console"
 
+// debuggerProtocol is the protocol of a debugger connection after the upgrade.
+const debuggerProtocol = "kiln-debugger"
+
 // vsockProtocol is the protocol of a vsock connection after the upgrade.
 const vsockProtocol = "kiln-vsock"
 
@@ -199,6 +202,18 @@ func (c *Client) Metrics(ctx context.Context) (string, error) {
 // VM stops. The context applies only until Console returns.
 func (c *Client) Console(ctx context.Context, name string) (io.ReadWriteCloser, error) {
 	return c.upgrade(ctx, request{path: vmPath(name, "console")}, consoleProtocol)
+}
+
+// Debugger attaches a debugger to the kernel of a guest. The connection carries
+// the remote protocol of GDB, which
+// https://github.com/konradasb/kiln/blob/main/docs/debugging.md describes. The
+// VM is paused until the debugger continues it. After the end of the connection,
+// the guest continues, unless the VM was paused before. The context applies only
+// until Debugger returns.
+//
+// It fails with [ErrDebuggerAttached] if the VM already has a debugger.
+func (c *Client) Debugger(ctx context.Context, name string) (net.Conn, error) {
+	return c.upgrade(ctx, request{path: vmPath(name, "debugger")}, debuggerProtocol)
 }
 
 // DialGuest connects to a vsock port of a guest, like the function [DialGuest].

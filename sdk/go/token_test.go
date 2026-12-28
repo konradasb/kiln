@@ -103,12 +103,17 @@ func TestUpgradedConnectionsCarryTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer console.Close()
+	debugger, err := client.Debugger(t.Context(), "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer debugger.Close()
 	program, err := client.DialGuest(t.Context(), "web", 80)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer program.Close()
-	for _, conn := range []io.ReadWriter{console, program} {
+	for _, conn := range []io.ReadWriter{console, debugger, program} {
 		io.WriteString(conn, "hello\n")
 		if line, err := bufio.NewReader(conn).ReadString('\n'); line != "hello\n" {
 			t.Errorf("got %q, %v", line, err)

@@ -108,6 +108,9 @@ the release page on GitHub shows this text.
   on the host. A disk server can also provide the `layers` of a disk, with the new field
   `layer_server`. The protocol of disk servers is unchanged. See [disks from a
   server](https://github.com/konradasb/kiln/blob/main/docs/snapshots.md#disks-from-a-server).
+- The Go SDK can attach a debugger to the kernel of a guest: `Client.Debugger` returns a connection
+  with the remote protocol of GDB. See
+  [debugging](https://github.com/konradasb/kiln/blob/main/docs/debugging.md#api).
 
 ## Fixes
 
