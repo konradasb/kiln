@@ -12,8 +12,8 @@ the release page on GitHub shows this text.
 - `kiln attach` attaches the terminal to the program of a background VM from a container image, and
   Ctrl-] detaches without ending the program. `kiln run --detach` and `kiln create` keep a terminal
   or an input for it with `-t` and `-i`. VMs that were created by Kiln 1.0 do not support the
-  command. See
-  [background programs](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#background-programs).
+  command. See [background
+  programs](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#background-programs).
 - `kiln snapshot inspect` prints the CPU features that a host needs to restore the snapshot, and has
   a text output with `--output table`. `kiln cpu check` also accepts a snapshot, and names the
   features that this host lacks. See [requirements of a
@@ -39,6 +39,10 @@ the release page on GitHub shows this text.
   `diskserver` removes the write permissions of the group and of other users from the cache file. A
   panic in a function of the caller ends one connection, not the server. The window of a memory
   server is at most 64 offers, and a memory has at most 67,108,864 chunks.
+- A process can have at most 256 connections to a server of the Go package `memoryserver`, and 64 to
+  one of `diskserver`. If your program opens the connections of more VMs, increase
+  `ConnectionsPerProcess`. The VMs that share a disk image take turns, so that one VM with many
+  requests does not delay the others.
 - An archive of `docker save` can contain at most 1,000 images, and at most 32 MiB of paths and link
   targets.
 
