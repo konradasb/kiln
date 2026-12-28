@@ -3,13 +3,17 @@
 //! Layers have up to several gigabytes, so a connection can fail in the middle. The next attempt
 //! then requests only the rest. A layer is complete when it has the size and the digest in the
 //! manifest.
+//!
+//! A file can also contain the start of its layer from an earlier download. This part is untrusted:
+//! it is read again for the digest. If the digest of the complete layer is wrong, the part may be
+//! the cause, and the whole layer is downloaded once more.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::{panic, thread};
+use std::{mem, panic, thread};
 
 use kiln_oci_image::{Digest, ImageReference, IncrementalDigest};
 use kiln_units::ByteSize;
@@ -33,16 +37,18 @@ pub struct LayerFile<'file> {
     pub digest: Digest,
     /// The size in the manifest.
     pub size: ByteSize,
-    /// An empty file. During the download, its size is the number of downloaded bytes.
+    /// A file for reading and writing. It is empty, or contains the start of the layer from an
+    /// earlier download. During the download, its size is the number of downloaded bytes.
     pub file: &'file File,
 }
 
 impl Registry {
-    /// Downloads layers, and compares their digests.
+    /// Downloads the missing parts of layers, and compares the digests of the complete layers.
     ///
     /// # Errors
     ///
-    /// Fails if a layer cannot be downloaded or written. The files are then incomplete.
+    /// Fails if a layer cannot be downloaded or written. The files are then incomplete, and another
+    /// call can continue the download.
     pub fn download_layers(
         &self,
         reference: &ImageReference,
@@ -99,6 +105,8 @@ struct Download<'download> {
     position: u64,
     /// The digest of these bytes.
     digest: IncrementalDigest,
+    /// Whether some of these bytes are from an earlier download.
+    has_earlier_part: bool,
 }
 
 impl<'download> Download<'download> {
@@ -114,13 +122,54 @@ impl<'download> Download<'download> {
             is_cancelled,
             position: 0,
             digest: IncrementalDigest::default(),
+            has_earlier_part: false,
         }
     }
 
-    /// Downloads the layer with as many attempts as necessary.
+    /// Downloads the missing part of the layer, and compares the digest of the whole layer.
     fn run(mut self, client: &mut HttpClient<'_>) -> Result<(), Failure> {
-        let mut attempts = Attempts::new(Phase::Transfer);
+        self.read_earlier_part()?;
+        self.fetch(client)?;
+        let mut digest = mem::take(&mut self.digest).finish();
+        if self.has_earlier_part && digest != self.layer.digest {
+            log::debug!("downloading the layer {} from its start", self.layer.digest);
+            self.restart()?;
+            self.fetch(client)?;
+            digest = mem::take(&mut self.digest).finish();
+        }
+        let part = format!("the layer {}", self.layer.digest);
+        Ok(check_digest(&part, &self.layer.digest, &digest)?)
+    }
+
+    /// Reads the part of the layer that the file already contains. Discards the content of a file
+    /// that is unreadable or larger than the layer.
+    fn read_earlier_part(&mut self) -> Result<(), Failure> {
+        let mut file = self.layer.file;
+        if file.rewind().is_err() {
+            return self.restart();
+        }
+        let mut piece = vec![0; PIECE_SIZE];
         loop {
+            let Ok(count) = file.read(&mut piece) else {
+                return self.restart();
+            };
+            if count == 0 {
+                return Ok(());
+            }
+            let Some(end) = self.end_after(count) else {
+                return self.restart();
+            };
+            self.digest.update(piece.get(..count).unwrap_or_default());
+            self.position = end;
+            self.has_earlier_part = true;
+        }
+    }
+
+    /// Downloads the missing part of the layer with as many attempts as necessary.
+    fn fetch(&mut self, client: &mut HttpClient<'_>) -> Result<(), Failure> {
+        let mut attempts = Attempts::new(Phase::Transfer);
+        // A layer without a size in the manifest needs a request too, which then fails.
+        while !(self.has_earlier_part && self.position == self.layer.size.as_u64()) {
             let start = self.position;
             let Err(failure) = self.attempt(client) else {
                 break;
@@ -133,9 +182,13 @@ impl<'download> Download<'download> {
             }
             attempts.wait(failure)?;
         }
-        let part = format!("the layer {}", self.layer.digest);
-        let digest = self.digest.finish();
-        Ok(check_digest(&part, &self.layer.digest, &digest)?)
+        Ok(())
+    }
+
+    /// Returns the position after `count` further bytes, unless the layer is smaller.
+    fn end_after(&self, count: usize) -> Option<u64> {
+        let end = self.position.checked_add(u64::try_from(count).ok()?)?;
+        (end <= self.layer.size.as_u64()).then_some(end)
     }
 
     /// Requests the missing part of the layer, and writes it to the file.
@@ -183,10 +236,7 @@ impl<'download> Download<'download> {
                 }
                 return Err(interruption(origin, "the server has closed the connection"));
             }
-            let end = u64::try_from(count).ok();
-            let end = end.and_then(|count| self.position.checked_add(count));
-            let end = end.filter(|end| *end <= size);
-            let end = end.ok_or_else(|| wrong_size(origin))?;
+            let end = self.end_after(count).ok_or_else(|| wrong_size(origin))?;
             self.write(piece)?;
             self.position = end;
         }
@@ -204,6 +254,7 @@ impl<'download> Download<'download> {
     fn restart(&mut self) -> Result<(), Failure> {
         self.position = 0;
         self.digest = IncrementalDigest::default();
+        self.has_earlier_part = false;
         let emptied = self.layer.file.set_len(0);
         Ok(emptied.map_err(|error| RegistryError::Storage(error.to_string()))?)
     }

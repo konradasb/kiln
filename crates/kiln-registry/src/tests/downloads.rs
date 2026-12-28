@@ -127,3 +127,106 @@ fn a_file_that_cannot_be_written_is_an_error() {
     assert!(matches!(error, Err(RegistryError::Storage(_))), "{error:?}");
     assert_eq!(io::copy(&mut &file, &mut io::sink()).unwrap(), 0);
 }
+
+/// Downloads the test image to files that `existing` creates from the correct content. Returns the
+/// result and the ranges of the requests for layers.
+fn download_again(
+    registry: &TestRegistry,
+    existing: impl Fn(&[u8]) -> Vec<u8>,
+) -> (Result<(), RegistryError>, Vec<Option<String>>) {
+    let blobs = image().blobs;
+    let reference = reference(registry);
+    let client = client(&reference, Secret::None);
+    let documents = client.find_image(&reference, Architecture::HOST).unwrap();
+    let layers = documents.image(Architecture::HOST).unwrap();
+    let directory = Directory::new();
+    let open = |digest: &Digest| {
+        let path = directory.0.join(digest.digits());
+        fs::write(&path, existing(&blobs[digest])).unwrap();
+        File::options().read(true).write(true).open(path).unwrap()
+    };
+    let files: Vec<_> = layers
+        .layer_files()
+        .map(|(digest, size)| (digest, size, open(&digest)))
+        .collect();
+    let targets: Vec<_> = files
+        .iter()
+        .map(|(digest, size, file)| LayerFile {
+            digest: *digest,
+            size: *size,
+            file,
+        })
+        .collect();
+    let before = registry.requests().len();
+    let result = client.download_layers(&reference, &documents, &targets);
+    if result.is_ok() {
+        for (digest, ..) in &files {
+            let content = fs::read(directory.0.join(digest.digits())).unwrap();
+            assert!(content == blobs[digest]);
+        }
+    }
+    let requests = registry.requests().split_off(before);
+    let ranges = requests.iter().map(|request| request.header("range"));
+    let mut ranges: Vec<_> = ranges.map(|range| range.map(str::to_owned)).collect();
+    ranges.sort();
+    (result, ranges)
+}
+
+#[test]
+fn a_later_download_requests_only_the_rest() {
+    let registry = changing(|_, response| response);
+    let (result, ranges) = download_again(&registry, |content| {
+        content[..content.len().min(70_000)].to_vec()
+    });
+    result.unwrap();
+    // The layer of 10 bytes is complete. The empty file could also be a download without a start.
+    let rest = Some("bytes=70000-".to_owned());
+    assert_eq!(ranges, [None, rest.clone(), rest]);
+}
+
+#[test]
+fn complete_layers_are_not_requested_again() {
+    let registry = changing(|_, response| response);
+    let (result, ranges) = download_again(&registry, <[u8]>::to_vec);
+    result.unwrap();
+    // The empty file could also be a download without a start.
+    assert_eq!(ranges, [None]);
+}
+
+#[test]
+fn a_damaged_part_of_a_layer_is_replaced() {
+    let registry = changing(|_, response| response);
+    let damaged = |content: &[u8]| {
+        let mut part = content[..content.len().min(70_000)].to_vec();
+        if let Some(byte) = part.first_mut() {
+            *byte ^= 1;
+        }
+        part
+    };
+    let (result, ranges) = download_again(&registry, damaged);
+    result.unwrap();
+    let rest = Some("bytes=70000-".to_owned());
+    assert_eq!(ranges, [None, None, None, None, rest.clone(), rest]);
+}
+
+#[test]
+fn a_file_that_is_larger_than_its_layer_is_replaced() {
+    let registry = changing(|_, response| response);
+    let (result, ranges) = download_again(&registry, |content| [content, b"more"].concat());
+    result.unwrap();
+    assert_eq!(ranges, [None, None, None, None]);
+}
+
+#[test]
+fn a_registry_with_wrong_content_is_refused_after_a_damaged_part() {
+    let registry = changing(|_, mut response| {
+        response.body.fill(7);
+        response
+    });
+    let (result, _) = download_again(&registry, |content| vec![7; content.len().min(5)]);
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, RegistryError::WrongDigest { .. }),
+        "{error:?}"
+    );
+}
