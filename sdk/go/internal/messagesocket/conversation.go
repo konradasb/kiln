@@ -1,0 +1,74 @@
+package messagesocket
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+)
+
+// Hold calls converse with the packets of a VM, and then closes the connection.
+// The next packet is received when converse has taken the previous one. A VM that
+// does not read the messages of the server blocks converse, so it cannot make
+// further requests.
+//
+// The context of converse ends with the connection. Its cause is then the result
+// of the conversation, except that Hold returns nil if the VM has closed the
+// connection.
+//
+// If the conversation fails, failed returns the last message for the VM. It
+// returns nil if the error is not a failure, and Hold then returns nil too.
+func Hold(
+	ctx context.Context, connection Connection,
+	converse func(ctx context.Context, received <-chan []byte) error, failed func(error) any,
+) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	received := make(chan []byte)
+	var receiver sync.WaitGroup
+	receiver.Go(func() {
+		for {
+			packet, err := connection.Receive()
+			if err != nil {
+				cancel(err)
+				return
+			}
+			select {
+			case received <- packet:
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+	err := converse(ctx, received)
+	// Errors that result from the end of the connection, such as a cancelled
+	// fetch, are not reported.
+	if cause := context.Cause(ctx); cause != nil {
+		err = cause
+	}
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	if err != nil {
+		if message := failed(err); message == nil {
+			err = nil
+		} else {
+			// If this fails, the end of the connection indicates the failure.
+			_ = connection.SendLast(message)
+		}
+	}
+	cancel(err)
+	err = errors.Join(err, connection.Close())
+	receiver.Wait()
+	return err
+}
+
+// Next waits for a message of a VM.
+func Next[Message comparable](ctx context.Context, received <-chan []byte) (Message, error) {
+	select {
+	case packet := <-received:
+		return Parse[Message](packet)
+	case <-ctx.Done():
+		var none Message
+		return none, context.Cause(ctx)
+	}
+}

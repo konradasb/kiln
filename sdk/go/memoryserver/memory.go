@@ -10,7 +10,9 @@ import (
 // pageSize is the alignment of positions and sizes.
 const pageSize = 4096
 
-// VM describes a VM that requests its memory.
+// VM describes a VM that requests its memory. The values come from the VM
+// process, which is untrusted. Check them before you use them, for example in a
+// path.
 type VM struct {
 	// Snapshot is the ID of the snapshot, which is in the first line of its file
 	// "state".
@@ -77,6 +79,18 @@ func (m *Memory) chunks() int {
 func (m *Memory) part(first, count int) part {
 	position := int64(first) * m.ChunkSize
 	return part{Position: position, Size: min(int64(count)*m.ChunkSize, m.Size-position)}
+}
+
+// chunkRange contains the chunks from first up to, but not including, end.
+type chunkRange struct{ first, end int }
+
+// overlapping returns the chunks that overlap a memory range.
+func (m *Memory) overlapping(part part) (chunkRange, error) {
+	if err := part.check(m.Size); err != nil {
+		return chunkRange{}, err
+	}
+	last := (part.Position + part.Size - 1) / m.ChunkSize
+	return chunkRange{first: int(part.Position / m.ChunkSize), end: int(last) + 1}, nil
 }
 
 // Chunk is the content of a chunk of memory. [File], [Bytes] and [Zeros] create

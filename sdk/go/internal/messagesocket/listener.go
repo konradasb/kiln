@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// farewell is the time limit for the last message to a VM.
-const farewell = time.Second
-
 // pause is the delay before another accept, if the host lacks resources for a
 // connection.
 const pause = 100 * time.Millisecond

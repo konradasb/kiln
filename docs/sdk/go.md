@@ -4143,6 +4143,11 @@ Chunks that a vCPU waits for have priority. The others are prefetched in the ord
 
 If a chunk cannot be fetched, the VM is killed, because a guest cannot continue with a part of its memory missing. Fetch should therefore retry as long as success is possible.
 
+VM processes are untrusted, because a guest may have taken one over. The package therefore limits what a VM process can do to the server and to other VMs:
+
+  - An invalid message ends the connection.
+  - The server processes no further messages of a VM that does not read the answers.
+
 The file docs/memory-server-protocol.md in the repository of Kiln describes the protocol.
 
 ### Index of package memoryserver
@@ -4272,7 +4277,7 @@ ServeConnection provides the VM at the other end with its memory, and closes the
 <a name="memoryserver.VM"></a>
 ### type VM
 
-VM describes a VM that requests its memory.
+VM describes a VM that requests its memory. The values come from the VM process, which is untrusted. Check them before you use them, for example in a path.
 
 ```go
 type VM struct {
@@ -4326,6 +4331,11 @@ If a piece cannot be fetched, the guest gets an I/O error for the read, and the 
 
 A server can be restarted while VMs run. They connect to the new server, which must use the same cache file.
 
+VM processes are untrusted, because a guest may have taken one over. The package therefore limits what a VM process can do to the server and to other VMs:
+
+  - An invalid message ends the connection.
+  - The server processes no further messages of a VM that does not read the answers.
+
 The file docs/disk-server-protocol.md in the repository of Kiln describes the protocol.
 
 ### Index of package diskserver
@@ -4372,9 +4382,9 @@ Server provides VMs with their disks.
 ```go
 type Server struct {
     // Open returns the image with a name, which is in the field Server.Image of
-    // the disk. VMs that share a cache file must get the same Image. An error
-    // prevents the start of the VM, which reports it. The context ends when the VM
-    // ends.
+    // the disk. The name comes from the VM process, so check it before you use it in
+    // a path. VMs that share a cache file must get the same Image. An error prevents
+    // the start of the VM, which reports it. The context ends when the VM ends.
     Open func(ctx context.Context, name string) (*Image, error)
     // Log receives the errors of [Server.Serve]. Nil means [slog.Default].
     Log *slog.Logger

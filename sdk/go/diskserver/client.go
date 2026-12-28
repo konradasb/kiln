@@ -1,14 +1,14 @@
 package diskserver
 
-import "context"
+// maxErrors is the number of unsent reports from which on a failure has no
+// message. A VM that does not read its reports would otherwise fill the memory of
+// the server with messages.
+const maxErrors = 1024
 
 // client is a VM that uses an image. The lock of the image protects its state.
 type client struct {
-	// attached is closed after image has been set.
-	attached chan struct{}
-	image    *Image
-	// waiting contains the pieces that the guest waits for.
-	waiting map[int]struct{}
+	// waiting contains whether the guest waits for each piece.
+	waiting []bool
 	// news contains the reports that were not sent yet.
 	news []news
 	// wake receives a value after an addition to news.
@@ -23,28 +23,17 @@ type news struct {
 	failure string
 }
 
-// newClient returns a client that is not attached to an image.
-func newClient() *client {
-	return &client{
-		attached: make(chan struct{}),
-		waiting:  make(map[int]struct{}),
-		wake:     make(chan struct{}, 1),
-	}
+// newClient returns a client of an image with this number of pieces.
+func newClient(pieces int) *client {
+	return &client{waiting: make([]bool, pieces), wake: make(chan struct{}, 1)}
 }
 
-// want requests a range that the guest waits for.
-func (c *client) want(ctx context.Context, part part) error {
-	select {
-	case <-c.attached:
-		return c.image.want(c, part)
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
-}
-
-// tell adds a report. Adjacent ranges of ready pieces become one report.
+// tell adds a report. Adjacent ranges with the same result become one report.
 func (c *client) tell(report news) {
-	if last := len(c.news) - 1; last >= 0 && report.failure == "" && c.news[last].failure == "" &&
+	if report.failure != "" && len(c.news) >= maxErrors {
+		report.failure = "the piece cannot be fetched"
+	}
+	if last := len(c.news) - 1; last >= 0 && report.failure == c.news[last].failure &&
 		c.news[last].first+c.news[last].count == report.first {
 		c.news[last].count += report.count
 	} else {

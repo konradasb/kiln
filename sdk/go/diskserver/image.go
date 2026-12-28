@@ -21,6 +21,9 @@ const (
 	maxPieceSize = 16 << 20
 	// maxPieces is the maximum number of pieces of a disk.
 	maxPieces = 64 << 20
+	// piecesAtOnce is the maximum number of pieces that are requested while the
+	// lock is held, so that a VM with a large request does not delay the others.
+	piecesAtOnce = 4096
 )
 
 // Source describes the content of an image, and how to fetch it. The image
@@ -154,7 +157,8 @@ func NewImage(cache *os.File, source Source) (*Image, error) {
 }
 
 // attach adds a client, and reports the ready pieces to it.
-func (i *Image) attach(client *client) {
+func (i *Image) attach() *client {
+	client := newClient(len(i.ready))
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if len(i.clients) == 0 {
@@ -166,9 +170,8 @@ func (i *Image) attach(client *client) {
 			client.tell(news{first: index, count: 1})
 		}
 	}
-	client.image = i
-	close(client.attached)
 	i.fetch()
+	return client
 }
 
 // detach removes a client. Without clients, all fetches are cancelled.
@@ -188,26 +191,44 @@ func (i *Image) want(client *client, part part) error {
 	if part.Position < 0 || part.Size <= 0 || part.Size > i.source.Size-part.Position || !aligned {
 		return fmt.Errorf("the range of %d bytes at %d is invalid", part.Size, part.Position)
 	}
+	next := int((end-1)/i.source.PieceSize) + 1
+	for first := int(part.Position / i.source.PieceSize); first < next; first += piecesAtOnce {
+		i.wantPieces(client, first, min(first+piecesAtOnce, next))
+	}
+	i.expect(next)
+	return nil
+}
+
+// wantPieces requests the missing pieces from first up to, but not including,
+// next.
+func (i *Image) wantPieces(client *client, first, next int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	next := int((end-1)/i.source.PieceSize) + 1
-	for index := int(part.Position / i.source.PieceSize); index < next; index++ {
+	for index := first; index < next; index++ {
 		// The client has a report of each ready piece, or will receive it.
 		if i.ready[index] {
 			continue
 		}
-		client.waiting[index] = struct{}{}
+		client.waiting[index] = true
 		i.queue.Want(index)
-		if !i.waited[index] && i.source.Waited != nil {
-			i.source.Waited(index)
+		if !i.waited[index] {
+			i.waited[index] = true
+			if i.source.Waited != nil {
+				i.source.Waited(index)
+			}
 		}
-		i.waited[index] = true
 	}
+	i.fetch()
+}
+
+// expect prefetches the pieces after a range that a guest waits for.
+func (i *Image) expect(next int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	for index := next; index < min(next+i.source.ReadAhead, len(i.ready)); index++ {
 		i.queue.Expect(index)
 	}
 	i.fetch()
-	return nil
 }
 
 // newsFor removes the reports for a client.
@@ -291,7 +312,7 @@ func (i *Image) finish(used context.Context, index int, ahead bool, err error) {
 		}
 	}
 	for client := range i.clients {
-		_, waiting := client.waiting[index]
+		waiting := client.waiting[index]
 		switch {
 		case err != nil && waiting && used.Err() != nil:
 			// This client arrived after the fetch had been cancelled.
@@ -300,7 +321,7 @@ func (i *Image) finish(used context.Context, index int, ahead bool, err error) {
 		case err == nil || waiting:
 			client.tell(report)
 		}
-		delete(client.waiting, index)
+		client.waiting[index] = false
 	}
 	i.fetch()
 }

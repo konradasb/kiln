@@ -38,6 +38,13 @@
 // continue with a part of its memory missing. Fetch should therefore retry as
 // long as success is possible.
 //
+// VM processes are untrusted, because a guest may have taken one over. The
+// package therefore limits what a VM process can do to the server and to other
+// VMs:
+//   - An invalid message ends the connection.
+//   - The server processes no further messages of a VM that does not read the
+//     answers.
+//
 // The file docs/memory-server-protocol.md in the repository of Kiln describes
 // the protocol.
 package memoryserver

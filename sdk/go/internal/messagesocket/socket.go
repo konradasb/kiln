@@ -13,8 +13,12 @@ import (
 	"time"
 )
 
-// patience is the time limit for the first message of a VM.
-const patience = 10 * time.Second
+const (
+	// patience is the time limit for the first message of a VM.
+	patience = 10 * time.Second
+	// farewell is the time limit for the last message to a VM.
+	farewell = time.Second
+)
 
 // Connection is a connection to Kiln.
 type Connection interface {
@@ -23,6 +27,8 @@ type Connection interface {
 	Receive() ([]byte, error)
 	// Send sends a message, with a file if it is not nil.
 	Send(message any, file *os.File) error
+	// SendLast sends the final message, if Kiln receives it soon.
+	SendLast(message any) error
 	io.Closer
 }
 
@@ -76,6 +82,13 @@ func (s *socket) Send(message any, file *os.File) error {
 		_, _, failure = s.WriteMsgUnix(packet, syscall.UnixRights(int(descriptor)), nil)
 	})
 	return errors.Join(err, gone(failure))
+}
+
+func (s *socket) SendLast(message any) error {
+	if err := s.SetWriteDeadline(time.Now().Add(farewell)); err != nil {
+		return err
+	}
+	return s.Send(message, nil)
 }
 
 // gone converts the errors of a connection that Kiln has closed into io.EOF.

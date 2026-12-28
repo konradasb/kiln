@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"sync"
@@ -19,8 +18,8 @@ type session struct {
 	connection messagesocket.Connection
 	memory     *Memory
 	queue      *fetchqueue.Queue
-	// waited contains the chunks that the guest has waited for.
-	waited map[int]bool
+	// waited contains whether the guest has waited for each chunk.
+	waited []bool
 	// parallel is the maximum number of concurrent fetches. window is the maximum
 	// number of chunks that are being fetched or offered.
 	parallel, window int
@@ -49,51 +48,25 @@ type fetched struct {
 // serve provides a VM with its memory until the VM has received all of it or
 // has ended. It then closes the connection.
 func serve(ctx context.Context, connection messagesocket.Connection, server *Server) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	received := make(chan []byte)
-	var receiver sync.WaitGroup
-	receiver.Go(func() {
-		for {
-			packet, err := connection.Receive()
-			if err != nil {
-				cancel(err)
-				return
-			}
-			select {
-			case received <- packet:
-			case <-ctx.Done():
-				return
-			}
-		}
+	converse := func(ctx context.Context, received <-chan []byte) error {
+		return converse(ctx, connection, server, received)
+	}
+	return messagesocket.Hold(ctx, connection, converse, func(err error) any {
+		return toKiln{Failed: messagesocket.Failure(err)}
 	})
-	err := converse(ctx, connection, server, received)
-	// Errors that result from the end of the connection, such as a cancelled
-	// fetch, are not reported.
-	if cause := context.Cause(ctx); cause != nil {
-		err = cause
-	}
-	if errors.Is(err, io.EOF) {
-		err = nil
-	}
-	if err != nil {
-		// If this fails, the end of the connection indicates the failure.
-		_ = connection.Send(toKiln{Failed: messagesocket.Failure(err)}, nil)
-	}
-	cancel(err)
-	err = errors.Join(err, connection.Close())
-	receiver.Wait()
-	return err
 }
 
 // converse exchanges messages with a VM. It returns nil after the VM has
 // received all of its memory.
 func converse(ctx context.Context, connection messagesocket.Connection, server *Server, received <-chan []byte) error {
-	message, err := next(ctx, received)
+	message, err := messagesocket.Next[fromKiln](ctx, received)
 	if err != nil {
 		return err
 	}
 	hello := message.Hello
 	switch {
+	case message.Failed != nil:
+		return fmt.Errorf("Kiln failed: %s", message.Failed.Message)
 	case hello == nil:
 		return errors.New("the first message is not `hello`")
 	case !slices.Contains(hello.Versions, version):
@@ -114,28 +87,18 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 	if err := connection.Send(toKiln{Welcome: &welcome{Version: version}}, nil); err != nil {
 		return err
 	}
-	parallel := server.parallel()
+	parallel, chunks := server.parallel(), memory.chunks()
 	s := session{
 		connection: connection,
 		memory:     memory,
-		queue:      fetchqueue.New(memory.chunks()),
-		waited:     make(map[int]bool),
+		queue:      fetchqueue.New(chunks),
+		waited:     make([]bool, chunks),
 		parallel:   parallel,
 		window:     hello.Window,
 		fetched:    make(chan fetched, parallel),
 		offers:     make(map[uint64]Chunk),
 	}
 	return s.run(ctx, received)
-}
-
-// next waits for a message.
-func next(ctx context.Context, received <-chan []byte) (fromKiln, error) {
-	select {
-	case packet := <-received:
-		return messagesocket.Parse[fromKiln](packet)
-	case <-ctx.Done():
-		return fromKiln{}, context.Cause(ctx)
-	}
 }
 
 // run processes messages after the handshake.
@@ -218,7 +181,14 @@ func (s *session) sayZeros() error {
 func (s *session) answer(message fromKiln) error {
 	switch {
 	case message.Want != nil:
-		return s.each(*message.Want, s.want)
+		chunks, err := s.memory.overlapping(*message.Want)
+		if err != nil {
+			return err
+		}
+		for index := chunks.first; index < chunks.end; index++ {
+			s.want(index)
+		}
+		return nil
 	case message.Soon != nil:
 		return s.expect(message.Soon.Ranges)
 	case message.Taken != nil:
@@ -238,9 +208,11 @@ func (s *session) answer(message fromKiln) error {
 
 // want requests a chunk that the guest waits for.
 func (s *session) want(index int) {
-	if s.memory.Waited != nil && !s.waited[index] {
+	if !s.waited[index] {
 		s.waited[index] = true
-		s.memory.Waited(index)
+		if s.memory.Waited != nil {
+			s.memory.Waited(index)
+		}
 	}
 	s.queue.Want(index)
 }
@@ -248,25 +220,17 @@ func (s *session) want(index int) {
 // expect gives the chunks in these ranges priority over earlier ones to
 // prefetch.
 func (s *session) expect(ranges []part) error {
-	var chunks []int
+	var expected []int
 	for _, part := range ranges {
-		if err := s.each(part, func(index int) { chunks = append(chunks, index) }); err != nil {
+		chunks, err := s.memory.overlapping(part)
+		if err != nil {
 			return err
 		}
+		for index := chunks.first; index < chunks.end; index++ {
+			expected = append(expected, index)
+		}
 	}
-	s.queue.Prefer(chunks)
-	return nil
-}
-
-// each calls a function for every chunk that overlaps a range.
-func (s *session) each(part part, do func(index int)) error {
-	if err := part.check(s.memory.Size); err != nil {
-		return err
-	}
-	last := (part.Position + part.Size - 1) / s.memory.ChunkSize
-	for index := part.Position / s.memory.ChunkSize; index <= last; index++ {
-		do(int(index))
-	}
+	s.queue.Prefer(expected)
 	return nil
 }
 

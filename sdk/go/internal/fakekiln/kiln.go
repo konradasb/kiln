@@ -75,6 +75,11 @@ func (k *Kiln[Message]) Send(message any, file *os.File) error {
 	return nil
 }
 
+// SendLast records the final message of the server.
+func (k *Kiln[Message]) SendLast(message any) error {
+	return k.Send(message, nil)
+}
+
 // Close closes the connection for the server.
 func (k *Kiln[Message]) Close() error {
 	k.close.Do(func() { close(k.closed) })

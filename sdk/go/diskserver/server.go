@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"slices"
@@ -15,9 +14,9 @@ import (
 // Server provides VMs with their disks.
 type Server struct {
 	// Open returns the image with a name, which is in the field Server.Image of
-	// the disk. VMs that share a cache file must get the same Image. An error
-	// prevents the start of the VM, which reports it. The context ends when the VM
-	// ends.
+	// the disk. The name comes from the VM process, so check it before you use it in
+	// a path. VMs that share a cache file must get the same Image. An error prevents
+	// the start of the VM, which reports it. The context ends when the VM ends.
 	Open func(ctx context.Context, name string) (*Image, error)
 	// Log receives the errors of [Server.Serve]. Nil means [slog.Default].
 	Log *slog.Logger
@@ -48,89 +47,34 @@ func (s *Server) ServeConnection(ctx context.Context, connection *net.UnixConn) 
 // serve provides a VM with a disk until the VM or the context ends. It then
 // closes the connection.
 func (s *Server) serve(ctx context.Context, connection messagesocket.Connection) error {
-	conversation, end := context.WithCancelCause(ctx)
-	defer end(nil)
-	hellos := make(chan hello, 1)
-	client := newClient()
-	received := make(chan struct{})
-	go func() {
-		defer close(received)
-		end(receive(conversation, connection, hellos, client))
-	}()
-	err := s.converse(conversation, connection, hellos, client)
-	// Errors that result from the end of the connection, such as a cancelled
-	// Open, are not reported.
-	if cause := context.Cause(conversation); cause != nil {
-		err = cause
+	converse := func(ctx context.Context, received <-chan []byte) error {
+		return s.converse(ctx, connection, received)
 	}
-	switch {
-	case ctx.Err() != nil || errors.Is(err, io.EOF):
-		err = nil
-	case err != nil:
-		// If this fails, the end of the connection indicates the failure.
-		_ = connection.Send(toKiln{Failed: messagesocket.Failure(err)}, nil)
-	}
-	end(err)
-	err = errors.Join(err, connection.Close())
-	<-received
-	return err
+	return messagesocket.Hold(ctx, connection, converse, func(err error) any {
+		if ctx.Err() != nil {
+			// The VM continues with the next server.
+			return nil
+		}
+		return toKiln{Failed: messagesocket.Failure(err)}
+	})
 }
 
-// receive processes the messages of a VM until the connection ends. It never
-// waits for the VM to read messages, so neither side can block the other.
-func receive(
-	ctx context.Context, connection messagesocket.Connection, hellos chan<- hello, client *client,
-) error {
-	for first := true; ; first = false {
-		packet, err := connection.Receive()
-		if err != nil {
-			return err
-		}
-		message, err := messagesocket.Parse[fromKiln](packet)
-		switch {
-		case err != nil:
-			return err
-		case message.Failed != nil:
-			return fmt.Errorf("Kiln failed: %s", message.Failed.Message)
-		case first && message.Hello == nil:
-			return errors.New("the first message is not `hello`")
-		case first:
-			hellos <- *message.Hello
-		case message.Hello != nil:
-			return errors.New("unexpected second `hello`")
-		default:
-			if err := client.want(ctx, *message.Want); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-// converse sends messages to a VM until the context ends.
+// converse exchanges messages with a VM until the context ends.
 func (s *Server) converse(
-	ctx context.Context, connection messagesocket.Connection, hellos <-chan hello, client *client,
+	ctx context.Context, connection messagesocket.Connection, received <-chan []byte,
 ) error {
-	var hello hello
-	select {
-	case hello = <-hellos:
-	case <-ctx.Done():
-		return nil
-	}
-	if !slices.Contains(hello.Versions, version) {
-		return fmt.Errorf("the protocol versions %v are not supported, only %d", hello.Versions, version)
-	}
-	image, err := s.Open(ctx, hello.Image)
+	message, err := messagesocket.Next[fromKiln](ctx, received)
 	if err != nil {
 		return err
 	}
-	if image == nil {
-		return fmt.Errorf("the image %q does not exist", hello.Image)
-	}
-	welcome := welcome{Version: version, DiskBytes: image.source.Size, PieceBytes: image.source.PieceSize}
-	if err := connection.Send(toKiln{Welcome: &welcome}, image.cache); err != nil {
+	image, err := s.open(ctx, message)
+	if err != nil {
 		return err
 	}
-	image.attach(client)
+	if err := welcomeTo(connection, image); err != nil {
+		return err
+	}
+	client := image.attach()
 	defer image.detach(client)
 	for {
 		for _, news := range image.newsFor(client) {
@@ -140,8 +84,51 @@ func (s *Server) converse(
 		}
 		select {
 		case <-client.wake:
+		case packet := <-received:
+			if err := answer(image, client, packet); err != nil {
+				return err
+			}
 		case <-ctx.Done():
-			return nil
+			return context.Cause(ctx)
 		}
+	}
+}
+
+// open returns the image that the first message of a VM names.
+func (s *Server) open(ctx context.Context, message fromKiln) (*Image, error) {
+	hello := message.Hello
+	switch {
+	case message.Failed != nil:
+		return nil, fmt.Errorf("Kiln failed: %s", message.Failed.Message)
+	case hello == nil:
+		return nil, errors.New("the first message is not `hello`")
+	case !slices.Contains(hello.Versions, version):
+		return nil, fmt.Errorf("the protocol versions %v are not supported, only %d", hello.Versions, version)
+	}
+	image, err := s.Open(ctx, hello.Image)
+	if err == nil && image == nil {
+		err = fmt.Errorf("the image %q does not exist", hello.Image)
+	}
+	return image, err
+}
+
+// welcomeTo offers an image to a VM.
+func welcomeTo(connection messagesocket.Connection, image *Image) error {
+	welcome := welcome{Version: version, DiskBytes: image.source.Size, PieceBytes: image.source.PieceSize}
+	return connection.Send(toKiln{Welcome: &welcome}, image.cache)
+}
+
+// answer processes a message after the first.
+func answer(image *Image, client *client, packet []byte) error {
+	message, err := messagesocket.Parse[fromKiln](packet)
+	switch {
+	case err != nil:
+		return err
+	case message.Want != nil:
+		return image.want(client, *message.Want)
+	case message.Failed != nil:
+		return fmt.Errorf("Kiln failed: %s", message.Failed.Message)
+	default:
+		return errors.New("unexpected second `hello`")
 	}
 }

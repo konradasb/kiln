@@ -41,6 +41,13 @@
 // A server can be restarted while VMs run. They connect to the new server, which
 // must use the same cache file.
 //
+// VM processes are untrusted, because a guest may have taken one over. The
+// package therefore limits what a VM process can do to the server and to other
+// VMs:
+//   - An invalid message ends the connection.
+//   - The server processes no further messages of a VM that does not read the
+//     answers.
+//
 // The file docs/disk-server-protocol.md in the repository of Kiln describes the
 // protocol.
 package diskserver
