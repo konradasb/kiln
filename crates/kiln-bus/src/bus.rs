@@ -136,6 +136,9 @@ impl Bus {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;

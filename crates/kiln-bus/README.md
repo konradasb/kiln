@@ -89,7 +89,11 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 
 ```bash
 cargo test -p kiln-bus
+cargo xtask prove
 ```
 
 A property test adds devices with arbitrary ranges and compares each address with a simple table.
 Other tests cover accesses across the end of a range and at the end of the address space.
+
+`bus/proofs.rs` proves with Kani that an access reaches a device only if the access is entirely in
+its range, and that no two devices share an address. The bus has three devices at any addresses.
