@@ -5,6 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_error_codes::ErrorCode;
 use kiln_snapshot::SnapshotId;
 use kiln_spec::{MemoryLoad, SavedClock, SerialOutput};
 use kiln_units::ByteSize;
@@ -13,6 +14,7 @@ use serde_json::json;
 
 use crate::machine::spec_with_root;
 use crate::overlays::start;
+use crate::panic_snapshots::SmallFileSystem;
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome};
 
@@ -101,4 +103,34 @@ fn a_snapshot_contains_the_latest_version_of_each_page() {
         }
         vm.kill();
     }
+}
+
+/// The memory does not fit, so the first copy fails while the guest is running.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_live_copy_that_fills_the_disk_leaves_empty_files() {
+    let output = ScratchFile::new("live-copy-full");
+    let full = SmallFileSystem::new("live-copy-full-disk", "4m");
+    let directory = Directory(full.0.0.join("snapshot"));
+    fs::create_dir(&directory.0).unwrap();
+    let mut spec = spec_with_root();
+    spec.memory.size = ByteSize::from_mib(128);
+    spec.serial.output = SerialOutput::File;
+    spec.serial.path = Some(output.path().to_owned());
+    spec.boot.extra_arguments = Some(format!("init=/bin/sh -- -c \"{REPLACE_AND_CHECK}\""));
+    let mut vm = start(spec);
+    wait_for_checks(&mut vm, output.path(), 1);
+    vm.save(directory.files()).unwrap();
+    let error = outcome(&mut vm).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotWritten, "{error}");
+    for file in fs::read_dir(&directory.0).unwrap() {
+        assert_eq!(file.unwrap().metadata().unwrap().len(), 0);
+    }
+
+    // The VM is unchanged, so the next snapshot is complete.
+    full.resize("512m");
+    vm.save(directory.files()).unwrap();
+    outcome(&mut vm).unwrap();
+    vm.kill();
+    check(&directory, &[]);
 }

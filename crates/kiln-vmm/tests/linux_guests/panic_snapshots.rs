@@ -135,18 +135,18 @@ fn a_killed_vm_saves_the_next_panic() {
 }
 
 /// A file system in memory, which is unmounted on drop.
-struct SmallFileSystem(Directory);
+pub(crate) struct SmallFileSystem(pub(crate) Directory);
 
 impl SmallFileSystem {
     /// Mounts a file system of this size.
-    fn new(name: &str, size: &str) -> Self {
+    pub(crate) fn new(name: &str, size: &str) -> Self {
         let mounted = Self(Directory::new(name));
         mounted.mount(&["-t", "tmpfs", "-o", &format!("size={size}"), "tmpfs"]);
         mounted
     }
 
     /// Changes the size.
-    fn resize(&self, size: &str) {
+    pub(crate) fn resize(&self, size: &str) {
         self.mount(&["-o", &format!("remount,size={size}")]);
     }
 

@@ -158,6 +158,9 @@ the release page on GitHub shows this text.
 
 ## Fixes
 
+- A snapshot of a running VM whose files fill the disk leaves these files empty, as documented.
+  Previously, they kept the part of the memory that was written while the guest ran. `kiln snapshot
+  create` always removed them, but clients of the API had to do so themselves.
 - `kiln run` and `kiln create` accept a VM with UEFI firmware. Previously, they required a kernel or
   a container image, and `kiln run --firmware` failed with `KILN-E0206`.
 - TypeScript SDK: a request with both `signal` and the `timeoutMs` of the client could lose its time

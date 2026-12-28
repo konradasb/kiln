@@ -47,8 +47,14 @@ pub(crate) enum PassPages {
 }
 
 impl MemoryPass {
-    /// Copies the pages. Returns their size in bytes.
+    /// Copies the pages. Returns their size in bytes. An error ends the snapshot.
     pub(crate) fn write(&self, events: &EventSender) -> Result<u64, SnapshotError> {
+        let written = self.write_to_target(events);
+        written.inspect_err(|_| self.target.clear_files())
+    }
+
+    /// Copies the pages. After an error, the target can have a part of them.
+    fn write_to_target(&self, events: &EventSender) -> Result<u64, SnapshotError> {
         let parts: Vec<Range<u64>> = match &self.pages {
             PassPages::All => self.memory.parts_with_content(),
             PassPages::Changed(pages) | PassPages::Again(pages) => {

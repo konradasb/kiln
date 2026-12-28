@@ -98,6 +98,15 @@ impl SnapshotTarget {
         }
     }
 
+    /// Removes the content of the files after an error. An incomplete snapshot is useless, and may
+    /// have filled the disk.
+    pub(super) fn clear_files(&self) {
+        if let Self::Files(files) = self {
+            // The error of the snapshot is the more important one.
+            let _ = files.clear();
+        }
+    }
+
     /// Returns whether this is the target of a crash dump, which is never restored.
     pub(crate) fn is_dump(&self) -> bool {
         matches!(self, Self::Dump(_))
