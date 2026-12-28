@@ -170,7 +170,10 @@ fn an_image_is_removed_with_its_disks_in_all_formats() {
     let image = store.add("one", &["one"]).unwrap();
     for extension in ["ext4", "json"] {
         let file = image.disk.with_extension(extension);
-        let name = file.to_str().unwrap().replace("-v1.", "-v0.");
+        let name = file
+            .to_str()
+            .unwrap()
+            .replace(&format!("-v{FORMAT_VERSION}."), "-v0.");
         fs::copy(&file, name).unwrap();
     }
     assert_eq!(store.names(), ["one:latest", "one:latest"]);

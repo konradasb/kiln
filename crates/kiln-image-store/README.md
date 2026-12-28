@@ -42,7 +42,7 @@ sequenceDiagram
     P->>P: confine itself
     P->>S: decompress, check the digests, write the disk
     P-->>C: exit code, message
-    C->>S: fsync, rename to sha256-DIGEST-v1.ext4
+    C->>S: fsync, rename to sha256-DIGEST-vN.ext4
 ```
 
 ### The confined processes
