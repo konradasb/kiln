@@ -105,7 +105,7 @@ pub(crate) fn enter(root: &Path) -> Result<(), JailError> {
 }
 
 /// Adds the device nodes and the writable directory that a VM needs. Existing files stay as they
-/// are.
+/// are, except for outdated device nodes.
 pub(crate) fn fill(
     devices: &[HostDevice],
     writable_directory: &Path,
@@ -116,17 +116,42 @@ pub(crate) fn fill(
         if let Some(directory) = path.parent() {
             make_directories(directory)?;
         }
-        let rights = Mode::RUSR | Mode::WUSR;
-        let result = mknodat(CWD, path, FileType::CharacterDevice, rights, device.number);
-        if is_new(result.map_err(Into::into), "create the device", path)? {
-            give(path, user)?;
-        }
+        make_device(path, device.number, user)?;
     }
     if let Some(parent) = writable_directory.parent() {
         make_directories(parent)?;
     }
     if make_directory(writable_directory, PRIVATE)? {
         give(writable_directory, user)?;
+    }
+    Ok(())
+}
+
+/// Creates the node of a character device for the user of the jail.
+///
+/// The directory can contain a node of an earlier jail, which had another user or existed before
+/// the last boot. The kernel assigns some device numbers at boot, such as that of
+/// `/dev/userfaultfd`. Such a node is replaced. A file that is not a character device stays as it
+/// is.
+fn make_device(path: &Path, number: Dev, user: JailUser) -> Result<(), JailError> {
+    if let Ok(existing) = fs::symlink_metadata(path) {
+        let is_same_device = existing.rdev() == number;
+        let is_owned = (existing.uid(), existing.gid()) == (user.user_id, user.group_id);
+        if !existing.file_type().is_char_device() || (is_same_device && is_owned) {
+            return Ok(());
+        }
+        match fs::remove_file(path) {
+            Ok(()) => {}
+            // The node cannot be replaced if the root is read-only, or if the node is a mount
+            // point. Its creator is then responsible for the permissions.
+            Err(_) if is_same_device => return Ok(()),
+            Err(source) => return Err(refused("replace the device", path, source)),
+        }
+    }
+    let rights = Mode::RUSR | Mode::WUSR;
+    let result = mknodat(CWD, path, FileType::CharacterDevice, rights, number);
+    if is_new(result.map_err(Into::into), "create the device", path)? {
+        give(path, user)?;
     }
     Ok(())
 }
@@ -194,5 +219,48 @@ pub(crate) fn refused(action: &'static str, path: &Path, source: io::Error) -> J
         action,
         path: path.to_owned(),
         source,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process;
+
+    use rustix::fs::makedev;
+
+    use super::*;
+
+    /// The user of the jail.
+    const USER: JailUser = JailUser {
+        user_id: 61_234,
+        group_id: 61_235,
+    };
+
+    #[test]
+    #[ignore = "needs root"]
+    fn an_outdated_device_node_is_replaced() {
+        let root = std::env::temp_dir().join(format!("kiln-devices-{}", process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = root.join("userfaultfd");
+        let (old, new) = (makedev(10, 100), makedev(10, 101));
+        let other_user = JailUser {
+            user_id: 61_236,
+            ..USER
+        };
+        for (number, user) in [(old, other_user), (old, USER), (new, USER), (new, USER)] {
+            make_device(&path, number, user).unwrap();
+            let node = fs::symlink_metadata(&path).unwrap();
+            assert!(node.file_type().is_char_device());
+            assert_eq!(node.rdev(), number);
+            assert_eq!((node.uid(), node.gid()), (user.user_id, user.group_id));
+            assert_eq!(node.mode() & 0o777, 0o600);
+        }
+
+        // Other files stay as they are.
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "content").unwrap();
+        make_device(&path, new, USER).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "content");
+        fs::remove_dir_all(root).unwrap();
     }
 }

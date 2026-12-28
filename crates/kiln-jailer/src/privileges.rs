@@ -58,7 +58,10 @@ pub(crate) fn drop_all(user: JailUser) -> Result<(), JailError> {
     let user = Uid::from_raw(user.user_id);
     set_thread_groups(&[]).map_err(refused("drop the supplementary groups"))?;
     set_thread_res_gid(group, group, group).map_err(refused("change to the group"))?;
-    // The kernel clears the remaining capability sets when no user ID is root any more.
+    // The kernel clears the effective, permitted and ambient sets when no user ID is root any more.
+    // The inheritable set remains, but has no effect: it adds a capability only for a program whose
+    // file has the same inheritable capability, and `no_new_privs` disables the capabilities of
+    // files.
     set_thread_res_uid(user, user, user).map_err(refused("change to the user"))?;
     set_no_new_privs(true).map_err(refused("set no_new_privs"))
 }

@@ -76,6 +76,11 @@ jail. Therefore the jail contains no copy of it, and nothing in the jail has to 
 created. If root created `dev/kvm` from outside, a link named `dev` could redirect it to a directory
 of the host. From inside the jail, every link ends in the jail.
 
+**Device nodes of this boot and this user.** The directory can outlive its jail. The kernel assigns
+the numbers of some devices at boot, such as that of `/dev/userfaultfd`, so an older node can refer
+to another device. A node with another number or owner is therefore replaced. All other existing
+files stay as they are.
+
 **A `/proc` with one process.** Kiln reads its own page table, `/proc/self/pagemap`, to find the
 guest memory that is in use. The jail therefore has a process file system. It is read-only, and its
 mount options hide all other processes and all files that describe the host.
@@ -104,6 +109,8 @@ error and exits. The VM does not exist yet at this point.
 
 - **A device node is missing on the host,** for example `/dev/kvm`. The jail is created without it,
   and Kiln reports the missing device when a client creates a VM.
+- **An outdated device node is in a read-only root.** The jail is not created (`KILN-E0802`). A node
+  with the right number is accepted there, whatever its owner is.
 - **A PCI device does not exist on the host.** The jail is not created (`KILN-E0426`). A device that
   is not bound to `vfio-pci` is no error of the jail. Kiln reports the driver when a client creates
   a VM.

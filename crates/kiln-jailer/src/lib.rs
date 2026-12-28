@@ -36,7 +36,8 @@ const OWN_PROGRAM: &str = "/proc/self/exe";
 /// The settings of a jail.
 #[derive(Clone, Debug)]
 pub struct Jail {
-    /// The directory that becomes the root. Existing files in it stay as they are.
+    /// The directory that becomes the root. Existing files in it stay as they are, except for
+    /// outdated device nodes.
     pub root: PathBuf,
     /// A directory in the jail that the user can write to. It is created if it is missing.
     pub writable_directory: PathBuf,
