@@ -70,7 +70,7 @@ directory, reads the current file, and replaces it with a new one.
 
 | Threat | Measure |
 |---|---|
-| A destination or a host name is an option of `ssh` | Both begin with a letter or a digit, or the destination with `ssh://`. The user part and the host part of a destination cannot begin with `-` either. `--` precedes the destination |
+| A destination or a host name is an option of `ssh` | Neither can begin with `-`, and no `-` can follow an `@` or `ssh://` directly. `--` precedes the destination |
 | An argument is shell code on the host | Every argument is quoted for the shell of the host. Tests pass arbitrary bytes through a real shell |
 | A host impersonates another one | `ssh` checks host keys as configured by the user. No option of this crate affects the check |
 | A compromised host uses the SSH agent of the user | The agent, the display and configured ports are not forwarded |
