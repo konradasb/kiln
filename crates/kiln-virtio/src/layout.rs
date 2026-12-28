@@ -122,3 +122,6 @@ pub(crate) fn at(start: GuestAddress, index: u16, entry_size: u64) -> GuestAddre
     let offset = u64::from(index).saturating_mul(entry_size);
     GuestAddress::new(start.as_u64().saturating_add(offset))
 }
+
+#[cfg(kani)]
+mod proofs;

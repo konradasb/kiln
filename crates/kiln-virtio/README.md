@@ -207,6 +207,7 @@ already bounds the work.
 ```bash
 cargo test -p kiln-virtio      # Linux only
 cargo xtask fuzz virtqueue
+cargo xtask prove
 RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
 ```
 
@@ -214,6 +215,10 @@ RUSTFLAGS="--cfg loom" cargo test -p kiln-virtio --test notification_model
 - Property tests write random values to the queues and registers.
 - The fuzz target `virtqueue` does the same with a queue. The fuzz targets of the devices use the
   same driver.
+- The modules `proofs` prove with Kani that the device accesses only the validated parts of a queue,
+  for every size and position, and that the parts of a chain of three buffers are exactly its bytes.
+  Further proofs cover the descriptors, indirect tables and indexes of a guest that writes any
+  values at any time.
 - The models in `tests/notification_model` check the memory barriers with
   [loom](https://github.com/tokio-rs/loom), also on a Mac. They run the code of `queue.rs` and
   `driver.rs` in every order of the memory accesses that the C11 memory model allows, except load

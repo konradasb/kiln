@@ -25,7 +25,7 @@
 )]
 
 // `rustfmt` formats these files as a part of the library. From here, it would not find their unit
-// tests.
+// tests and proofs.
 #[rustfmt::skip]
 #[path = "../../src/chain.rs"]
 mod chain;
@@ -33,6 +33,7 @@ mod chain;
 mod descriptor;
 #[path = "../../src/driver.rs"]
 mod driver;
+#[rustfmt::skip]
 #[path = "../../src/layout.rs"]
 mod layout;
 mod memory;

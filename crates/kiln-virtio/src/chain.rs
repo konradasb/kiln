@@ -195,6 +195,9 @@ impl<'chain> Buffers<'chain> {
     }
 }
 
+#[cfg(kani)]
+mod proofs;
+
 // The model in `tests/notification_model` includes this file without its unit tests.
 #[cfg(test)]
 #[cfg(not(loom))]
