@@ -4,6 +4,7 @@ use std::os::unix::net::UnixDatagram;
 use std::time::{Duration, Instant};
 
 use kiln_rate_limit::{Rate, RateLimit};
+use kiln_vhost::VhostNet;
 use kiln_virtio::DeviceUnderTest;
 
 use super::*;
@@ -211,4 +212,33 @@ fn frames_continue_after_the_removal_of_a_limit() {
     assert_eq!(guest.answers(1, 1).len(), 1);
     assert_eq!(far[0].recv(&mut frame).unwrap(), 12 + 60);
     assert!(started.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_failed_start_of_the_kernel_loses_no_position() {
+    let (device, far) = device(1);
+    let device = device
+        .with_vhost(vec![VhostNet::failing_after_one_chain()])
+        .unwrap();
+    // The kernel must not start before the queue has chains.
+    device.suspend_vhost().unwrap();
+    let mut guest = DeviceUnderTest::start(device, FEATURES);
+    let buffers = [DATA, DATA + 0x1000];
+    let heads = buffers.map(|buffer| guest.ask(0, &[], &[(buffer, 0x1000)]));
+    let queues = guest.stop();
+    guest.device.resume_vhost();
+    // The new task tries to start the kernel before it receives a frame.
+    guest.resume(queues);
+    far[0].send(&[7; 30]).unwrap();
+    // The kernel has returned the first chain, whose entry in the used ring is still zero.
+    assert_eq!(heads[0], 0);
+    assert_eq!(guest.answers(0, 2), [(0, 0), (heads[1].into(), 30)]);
+    assert_eq!(guest.read(buffers[0] + 12, 18), [0; 18]);
+    assert_eq!(guest.read(buffers[1] + 12, 18), [7; 18]);
+
+    guest.write(DATA, &[0; 20]);
+    guest.ask(1, &[(DATA, 20)], &[]);
+    guest.answers(1, 1);
+    assert_eq!(far[0].recv(&mut [0; 64]).unwrap(), 20);
+    assert!(!guest.signal.is_broken());
 }

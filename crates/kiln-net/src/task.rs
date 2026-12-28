@@ -9,7 +9,7 @@ use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::MemoryState;
 use kiln_metadata::MetadataService;
 use kiln_packet_filter::PacketFilter;
-use kiln_vhost::StartError;
+use kiln_vhost::{PairPositions, StartError};
 use kiln_virtio::{ActiveQueue, AdaptivePolling, DriverSignal, QueueError, Session};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -207,8 +207,8 @@ impl NetworkTask {
         })
     }
 
-    /// Passes the pair to the kernel, if the kernel can serve it now. Otherwise, returns the time
-    /// of the next attempt, if no event announces it.
+    /// Passes the pair to the kernel, if the kernel can serve it now. Otherwise, returns when the
+    /// task must continue, if no event announces it.
     fn pass_to_kernel(&mut self) -> Progress {
         let (Some(kernel), Some(receiver), Some(transmitter)) =
             (&self.kernel, &mut self.receiver, &self.transmitter)
@@ -240,6 +240,14 @@ impl NetworkTask {
                 log::warn!("vhost-net cannot serve a network, so Kiln serves it: {error}");
                 self.kernel = None;
             }
+            Err(StartError::Returned { source, positions }) => {
+                log::warn!("vhost-net cannot serve a network, so Kiln serves it: {source}");
+                self.kernel = None;
+                self.continue_at(positions);
+                // The kernel may have handled notifications of either queue, so the next pass must
+                // serve both.
+                return Progress::More;
+            }
             // The kernel and Kiln must not serve the same queues.
             Err(error) => {
                 log::error!("vhost-net cannot serve a network: {error}");
@@ -256,12 +264,16 @@ impl NetworkTask {
         let Some(positions) = kernel.and_then(|kernel| kernel.take_back()) else {
             return Ok(false);
         };
-        let positions = positions?;
+        self.continue_at(positions?);
+        Ok(true)
+    }
+
+    /// Continues both queues at the positions that the kernel has reached.
+    fn continue_at(&mut self, positions: PairPositions) {
         if let (Some(receiver), Some(transmitter)) = (&mut self.receiver, &mut self.transmitter) {
             receiver.continue_at(positions.receive);
             transmitter.continue_at(positions.transmit);
         }
-        Ok(true)
     }
 
     /// Continues to serve the pair after the kernel. Returns whether the kernel had stopped.

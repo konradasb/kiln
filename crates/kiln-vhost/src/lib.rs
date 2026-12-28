@@ -12,17 +12,23 @@
 #![deny(unsafe_code)]
 #![warn(clippy::arithmetic_side_effects)]
 
+mod driver;
 mod requests;
+#[cfg(any(test, feature = "simulation"))]
+mod simulation;
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::sync::{Mutex, PoisonError};
 
+use driver::Driver;
 use kiln_memory::GuestMemory;
 use kiln_virtio::{Queue, features};
-use requests::{MemoryRegion, MemoryTable, RingAddresses, RingFile, RingState};
+use requests::{MemoryRegion, MemoryTable, RingState};
 use rustix::fs::{Dev, FileType, fstat, makedev};
+#[cfg(any(test, feature = "simulation"))]
+use simulation::SimulatedDriver;
 use thiserror::Error;
 use vmm_sys_util::eventfd::EventFd;
 
@@ -72,10 +78,19 @@ pub enum VhostError {
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum StartError {
-    /// The driver, or the state of the queues, does not permit the service. The driver does not
-    /// access the queues.
+    /// The driver, or the state of the queues, does not permit the service. The driver has not
+    /// accessed the queues.
     #[error(transparent)]
     Refused(#[from] io::Error),
+    /// The service failed after its start, and the driver has returned the queues. It may already
+    /// have returned chains, so another implementation must continue at these positions.
+    #[error("{source}")]
+    Returned {
+        /// The reason why the service failed.
+        source: io::Error,
+        /// The positions that the driver has reached.
+        positions: PairPositions,
+    },
     /// The service failed after its start, and the driver did not return the queues. Nothing else
     /// may serve them until [`VhostNet::stop`] or [`VhostNet::release`] succeeds.
     #[error("{source}, and vhost-net does not return the queues: {refusal}")]
@@ -173,7 +188,7 @@ impl VhostFile {
                 .map_err(VhostError::Thread)?;
         }
         Ok(VhostNet {
-            file,
+            driver: Driver::Kernel(file),
             memory: Mutex::new(None),
         })
     }
@@ -194,8 +209,8 @@ fn is_vhost_net(kind: FileType, device: Dev) -> bool {
 /// process.
 #[derive(Debug)]
 pub struct VhostNet {
-    /// The open device file.
-    file: File,
+    /// The driver, with the open device file.
+    driver: Driver,
     /// The memory that the driver accesses. It must outlive the file, so it is declared after it:
     /// the kernel thread ends when the file is closed.
     memory: Mutex<Option<GuestMemory>>,
@@ -220,9 +235,20 @@ impl VhostNet {
     pub fn refusing() -> io::Result<Self> {
         Ok(Self {
             // This device does not know the requests.
-            file: File::open("/dev/null")?,
+            driver: Driver::Kernel(File::open("/dev/null")?),
             memory: Mutex::new(None),
         })
+    }
+
+    /// Returns a connection to a simulated driver whose start always fails, for tests. The driver
+    /// serves one chain of the receive queue, and then refuses the transmit queue.
+    #[cfg(any(test, feature = "simulation"))]
+    #[must_use]
+    pub fn failing_after_one_chain() -> Self {
+        Self {
+            driver: Driver::Simulated(SimulatedDriver::default()),
+            memory: Mutex::new(None),
+        }
     }
 
     /// Starts to serve a queue pair with a queue of a tap device, which must take part in the
@@ -233,7 +259,7 @@ impl VhostNet {
     ///
     /// Fails if a queue is not at rest, if the guest memory has too many regions, or if the kernel
     /// refuses a request. The driver then does not serve the pair, unless the error is
-    /// [`StartError::NotReturned`].
+    /// [`StartError::NotReturned`]. After [`StartError::Returned`], the positions have changed.
     pub fn start(
         &self,
         features: u64,
@@ -242,13 +268,14 @@ impl VhostNet {
         tap: BorrowedFd<'_>,
         errors: &EventFd,
     ) -> Result<(), StartError> {
-        requests::set_features(&self.file, features & FEATURES_OF_QUEUES)?;
         let memory = receive.queue.memory();
-        requests::set_memory(&self.file, &*table_of(memory)?)?;
+        let table = table_of(memory)?;
+        self.driver
+            .describe_guest(features & FEATURES_OF_QUEUES, &table)?;
         // A single assignment leaves the value valid even after a panic.
         *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some(memory.clone());
-        self.set_up(RECEIVE, receive, errors)?;
-        self.set_up(TRANSMIT, transmit, errors)?;
+        self.driver.describe_queue(RECEIVE, receive, errors)?;
+        self.driver.describe_queue(TRANSMIT, transmit, errors)?;
         self.serve(receive.notifications, transmit.notifications, tap)
     }
 
@@ -259,8 +286,9 @@ impl VhostNet {
         transmit_notifications: &EventFd,
         tap: BorrowedFd<'_>,
     ) -> Result<(), StartError> {
-        self.attach(RECEIVE, tap.as_raw_fd())?;
-        self.attach(TRANSMIT, tap.as_raw_fd())
+        self.driver.attach(RECEIVE, tap.as_raw_fd())?;
+        self.driver
+            .attach(TRANSMIT, tap.as_raw_fd())
             .map_err(|error| self.error_after(&[RECEIVE], error))?;
         // The queues may contain chains without a pending notification.
         let notified = receive_notifications.write(1);
@@ -272,44 +300,17 @@ impl VhostNet {
     /// Returns the error for a start that failed with `source`, after an attempt to detach the
     /// queues that were already attached.
     fn error_after(&self, attached: &[u32], source: io::Error) -> StartError {
-        match self.detach(attached) {
-            Ok(()) => StartError::Refused(source),
+        match self.detach(attached).and_then(|()| self.positions()) {
+            Ok(positions) => StartError::Returned { source, positions },
             Err(refusal) => StartError::NotReturned { source, refusal },
         }
     }
 
-    /// Describes a queue to the driver, which does not serve it yet.
-    fn set_up(&self, index: u32, served: ServedQueue<'_>, errors: &EventFd) -> io::Result<()> {
-        let state = served.queue.state();
-        let state = state.ok_or(io::ErrorKind::ResourceBusy)?;
-        let number = |value: u16| RingState {
-            index,
-            number: value.into(),
-        };
-        requests::set_size(&self.file, number(state.layout.size))?;
-        requests::set_position(&self.file, number(state.position))?;
-        let parts = state.layout.host_ranges(served.queue.memory());
-        let parts = parts.map_err(io::Error::other)?;
-        let [descriptors, available, used] = parts.map(|part| part.as_ptr().expose_provenance());
-        let addresses = RingAddresses::new(index, descriptors, available, used);
-        requests::set_addresses(&self.file, &addresses)?;
-        let file = |file: Option<&EventFd>| RingFile {
-            index,
-            file: file.map_or(NO_FILE, AsRawFd::as_raw_fd),
-        };
-        requests::set_error_event(&self.file, file(Some(errors)))?;
-        requests::set_interrupt(&self.file, file(served.interrupt))?;
-        requests::set_notifications(&self.file, file(Some(served.notifications)))
-    }
-
-    /// Attaches a queue to a file, which starts its service, or detaches it.
-    fn attach(&self, index: u32, file: RawFd) -> io::Result<()> {
-        requests::set_backend(&self.file, RingFile { index, file })
-    }
-
     /// Detaches these queues. The driver ignores this for a queue that is not attached.
     fn detach(&self, queues: &[u32]) -> io::Result<()> {
-        let outcomes = queues.iter().map(|index| self.attach(*index, NO_FILE));
+        let outcomes = queues
+            .iter()
+            .map(|index| self.driver.attach(*index, NO_FILE));
         // Neither queue stays attached because of an error of the other one.
         outcomes.fold(Ok(()), Result::and)
     }
@@ -332,13 +333,14 @@ impl VhostNet {
     /// still serve the pair.
     pub fn stop(&self) -> io::Result<PairPositions> {
         self.release()?;
-        let position = |index| {
-            let position = requests::position(&self.file, index)?;
-            u16::try_from(position).map_err(io::Error::other)
-        };
+        self.positions()
+    }
+
+    /// Returns the positions of both queues, which must be detached.
+    fn positions(&self) -> io::Result<PairPositions> {
         Ok(PairPositions {
-            receive: position(RECEIVE)?,
-            transmit: position(TRANSMIT)?,
+            receive: self.driver.position(RECEIVE)?,
+            transmit: self.driver.position(TRANSMIT)?,
         })
     }
 }
@@ -380,12 +382,28 @@ mod tests {
     #[test]
     fn a_failed_start_reports_its_cause_and_who_has_the_queues() {
         let refusing = VhostNet::refusing().unwrap();
-        let cause = || io::Error::other("the first error");
-        let error = refusing.error_after(&[], cause());
+        let events = [(); 2].map(|()| EventFd::new(0).unwrap());
+        let tap = File::open("/dev/null").unwrap();
+        let serve = |vhost: &VhostNet| {
+            let started = vhost.serve(&events[0], &events[1], tap.as_fd());
+            started.unwrap_err()
+        };
+        let error = serve(&refusing);
         assert!(matches!(error, StartError::Refused(_)), "{error}");
-        assert_eq!(error.to_string(), "the first error");
 
-        let error = refusing.error_after(&[RECEIVE], cause());
+        let failing = VhostNet::failing_after_one_chain();
+        let expected = PairPositions {
+            receive: 1,
+            transmit: 0,
+        };
+        let error = serve(&failing);
+        assert!(
+            matches!(error, StartError::Returned { positions, .. } if positions == expected),
+            "{error}"
+        );
+
+        let cause = io::Error::other("the first error");
+        let error = refusing.error_after(&[RECEIVE], cause);
         assert!(matches!(error, StartError::NotReturned { .. }), "{error}");
         assert!(error.to_string().starts_with("the first error"), "{error}");
     }

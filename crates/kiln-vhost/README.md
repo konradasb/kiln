@@ -74,6 +74,9 @@ signals an error event if one is invalid. This crate validates the addresses of 
   kernel, and sets `DEVICE_NEEDS_RESET`.
 - **The kernel refuses the queues**, for example because the queue of the tap device is detached.
   `kiln-net` logs a warning, and serves the pair itself.
+- **The start fails after the kernel has accepted a queue** (`StartError::Returned`). The kernel may
+  already have served some of its chains. The error therefore contains the positions of both queues
+  after their detachment, at which `kiln-net` continues.
 - **The kernel does not return the queues** after an error (`StartError::NotReturned`). Two threads
   must not serve the same queues, so `kiln-net` sets `DEVICE_NEEDS_RESET`. Each new session of the
   driver first tries to detach the queues again.
@@ -98,11 +101,15 @@ the queues.
 | File | Contents |
 |---|---|
 | `lib.rs` | `VhostFile`: an open device file without an owner. `VhostNet`: starts and stops the service of a queue pair |
+| `driver.rs` | the requests for a queue pair, to the driver or to its simulation |
 | `requests.rs` | the ioctls and their structures |
+| `simulation.rs` | a driver for tests, whose start fails after the first queue |
 
 ## Tests
 
-The driver needs root and a tap device, so all tests run on the lab host (`cargo xtask test`):
+`cargo test -p kiln-vhost -p kiln-net` tests failed starts with a simulated driver, on Linux. The
+real driver needs root and a tap device, so all other tests run on the lab host (`cargo xtask
+test`):
 
 - `crates/kiln-net/tests/vhost_service.rs`: changes between Kiln and the kernel, a pause, and an
   invalid descriptor;

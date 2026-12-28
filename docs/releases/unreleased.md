@@ -41,6 +41,8 @@ the release page on GitHub shows this text.
 - With vhost-net, a TCP request and its response take 37 µs instead of 48 µs on an Intel Pentium
   J5040. The kernel thread polls for up to 20 µs before it sleeps, and can therefore occupy up to
   one CPU of the host while a guest exchanges small messages without a pause.
+- If the host kernel refuses the second queue of a network card with vhost-net, Kiln continues after
+  the frames that the kernel has already transferred. Previously, Kiln used their buffers again.
 - Without vhost-net, a guest sends more TCP data to the host: 72.8 Gbit/s instead of 69.4 Gbit/s on
   `c8a.metal-24xl`.
 - A snapshot with disks can be restored in a jail from open files that the client passes. Overlays,

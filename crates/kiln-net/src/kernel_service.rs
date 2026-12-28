@@ -104,7 +104,8 @@ impl KernelService {
     /// # Errors
     ///
     /// Fails if an interrupt of the queues has no event, or if the kernel refuses the queues. After
-    /// [`StartError::NotReturned`], the task must not serve the queues.
+    /// [`StartError::NotReturned`], the task must not serve the queues. After
+    /// [`StartError::Returned`], it must continue at the positions in the error.
     pub(crate) fn start(
         &self,
         features: u64,
