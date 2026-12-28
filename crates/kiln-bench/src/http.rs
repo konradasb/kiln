@@ -20,6 +20,10 @@ const RESPONSE_TIMEOUT: Duration = Duration::from_secs(300);
 /// The time limit until a VMM serves its API.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The interval between two attempts to connect to a new VMM. A result that includes the start of a
+/// VMM has an error of up to this interval.
+const CONNECTION_INTERVAL: Duration = Duration::from_micros(50);
+
 /// The maximum size of a response body.
 const BODY_LIMIT: u64 = 1024 * 1024;
 
@@ -68,7 +72,7 @@ impl ApiSocket {
                     let request = format!("connect to {}", path.display());
                     return Err(ApiError::Connection { request, source });
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(1)),
+                Err(_) => std::thread::sleep(CONNECTION_INTERVAL),
             }
         }
     }
