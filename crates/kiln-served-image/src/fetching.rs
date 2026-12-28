@@ -13,11 +13,12 @@
 //! The wants of the guest are independent of the connection. Each has its own deadline, and is sent
 //! again over a new connection.
 
+use std::io::{self, ErrorKind};
+use std::mem;
 use std::ops::Range;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use std::{io, mem};
 
 use kiln_disk_protocol::{Failure, KilnMessage, Part, ServerMessage};
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
@@ -27,7 +28,7 @@ use kiln_units::ByteSize;
 use crate::connection::{Connection, greet, report, welcome};
 use crate::piece_set::PieceSet;
 use crate::want::{Outcome, Want};
-use crate::{OnTimeout, ServerError, Shared, StopRequest, lock};
+use crate::{OnTimeout, ServerError, Shared, SocketConnector, StopRequest, lock};
 
 /// The time between two attempts to connect.
 const RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -44,6 +45,8 @@ pub(crate) struct FetchTask {
     shared: Arc<Shared>,
     /// Tells the VMM to stop the VM, unless it was called.
     stop_vm: Option<StopRequest>,
+    /// Connects to the server if this thread may not do so.
+    connector: SocketConnector,
     /// The registration of the socket.
     sources: Sources,
     /// The state of the connection.
@@ -92,6 +95,7 @@ impl FetchTask {
         shared: Arc<Shared>,
         connection: Option<Connection>,
         stop_vm: StopRequest,
+        connector: SocketConnector,
         sources: Sources,
     ) -> io::Result<Self> {
         let link = match connection {
@@ -102,6 +106,7 @@ impl FetchTask {
             asked: PieceSet::new(shared.pieces.count()),
             shared,
             stop_vm: Some(stop_vm),
+            connector,
             sources,
             link,
             connection_number: 1,
@@ -142,7 +147,13 @@ impl FetchTask {
     /// Connects to the server.
     fn connect(&mut self) -> Result<Socket, ServerError> {
         self.connection_number = self.connection_number.saturating_add(1);
-        let connection = greet(&self.shared.settings, connect_now)?;
+        let connection = greet(&self.shared.settings, |path| match &self.shared.directory {
+            Some(directory) => {
+                let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+                (self.connector)(directory.as_fd(), name)
+            }
+            None => connect_now(path),
+        })?;
         Socket::new(connection, &self.sources).map_err(|source| ServerError::Connect {
             path: self.shared.settings.socket.clone(),
             source,

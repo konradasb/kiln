@@ -1,8 +1,13 @@
-use std::fs::File;
-use std::thread;
+use std::fs::{self, File};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::{env, process, thread};
 
 use io_uring::opcode;
 use kiln_confinement::ThreadKind;
+use kiln_disk_protocol::DiskServer;
+use rustix::fs::OFlags;
 
 use super::*;
 use crate::disk_ring::DiskFile;
@@ -100,10 +105,94 @@ fn a_child_uses_the_server_after_an_invalid_message_of_its_parent() {
     in_confined_thread(supply, ThreadKind::ForkingControl, |supply, file| {
         let child = supply.for_child().unwrap();
         let server = supply.server.as_ref().unwrap();
-        send_with_files(server, &[7; 100], &[file.as_fd()]).unwrap();
+        send_with_files(server, &[7; 1000], &[file.as_fd()]).unwrap();
         for _ in 0..3 {
             read(&mut child.create(&[file.as_fd()], SIZE).unwrap());
         }
         assert!(supply.create(&[file.as_fd()], SIZE).is_err());
     });
+}
+
+/// A directory with a disk server, which is removed on drop.
+struct ServerDirectory(PathBuf);
+
+impl ServerDirectory {
+    fn new(name: &str) -> (Self, DiskServer) {
+        let path = env::temp_dir().join(format!("kiln-ring-supply-{}-{name}", process::id()));
+        fs::create_dir(&path).unwrap();
+        let server = DiskServer::listen(&path.join("socket")).unwrap();
+        (Self(path), server)
+    }
+
+    /// Opens the directory only for path resolution, as a client does.
+    fn open(&self) -> File {
+        let mut options = File::options();
+        let flags = OFlags::PATH | OFlags::DIRECTORY;
+        let options = options.read(true).custom_flags(flags.bits().cast_signed());
+        options.open(&self.0).unwrap()
+    }
+}
+
+impl Drop for ServerDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_confined_thread_connects_through_the_server() {
+    let (directory, server) = ServerDirectory::new("connects");
+    let opened = directory.open();
+    let outside = directory.0.join("socket");
+    let supply = RingSupply::with_server().unwrap();
+    // A connection exists before the disk server accepts it, so a silent one delays nothing.
+    in_confined_thread(supply, ThreadKind::HotplugControl, move |supply, file| {
+        let connect = |name: &OsStr| supply.connect(opened.as_fd(), name);
+        for _ in 0..3 {
+            connect("socket".as_ref()).unwrap();
+        }
+        let error = connect("missing".as_ref()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        let error = connect(outside.as_os_str()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        let error = supply.connect(file.as_fd(), "socket".as_ref()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotADirectory);
+        // The server still creates rings.
+        read(&mut supply.create(&[file.as_fd()], SIZE).unwrap());
+    });
+    for _ in 0..3 {
+        server.accept().unwrap();
+    }
+}
+
+#[test]
+fn a_child_connects_through_the_server_of_its_parent() {
+    let (directory, server) = ServerDirectory::new("child");
+    let opened = directory.open();
+    let supply = RingSupply::with_server().unwrap();
+    in_confined_thread(supply, ThreadKind::ForkingControl, move |supply, _| {
+        let child = supply.for_child().unwrap();
+        child.connect(opened.as_fd(), "socket".as_ref()).unwrap();
+    });
+    server.accept().unwrap();
+}
+
+/// A thread that a guest has taken over can send a message that this program would not.
+#[test]
+fn the_server_refuses_a_path_instead_of_a_name() {
+    let (directory, _server) = ServerDirectory::new("path");
+    let opened = directory.open();
+    let path = directory.0.join("socket");
+    let supply = RingSupply::with_server().unwrap();
+    let (answer, sender) = UnixStream::pair().unwrap();
+    let mut bytes = Message::Connection.to_bytes();
+    let path = path.as_os_str().as_bytes();
+    bytes[0] = 3;
+    bytes[1..=path.len()].copy_from_slice(path);
+    let files = [sender.as_fd(), opened.as_fd()];
+    send_with_files(supply.server.as_ref().unwrap(), &bytes, &files).unwrap();
+    drop(sender);
+    let mut result = [0; 4];
+    (&answer).read_exact(&mut result).unwrap();
+    assert_ne!(i32::from_ne_bytes(result), 0);
 }

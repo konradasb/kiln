@@ -2,14 +2,16 @@
 
 use std::fs::File;
 use std::os::fd::OwnedFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::{env, fs, process, thread};
 
-use kiln_disk_protocol::{Client, DiskServer, KilnMessage, Part, ServerMessage};
+use kiln_disk_protocol::{Client, DiskServer, KilnMessage, Part, ServerMessage, greet};
 use kiln_event_loop::Step;
+use kiln_message_socket::connect_now;
 use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::io::ioctl_fionbio;
 use vmm_sys_util::eventfd::EFD_NONBLOCK;
 
 use super::*;
@@ -59,6 +61,25 @@ fn event() -> Arc<EventFd> {
     Arc::new(EventFd::new(EFD_NONBLOCK).unwrap())
 }
 
+/// Returns the connector of an image that connects to its server itself.
+fn no_connector() -> SocketConnector {
+    Box::new(|_, _| unreachable!("the image has no directory"))
+}
+
+/// Opens the directory of a socket.
+fn directory_of(socket: &Path) -> OwnedFd {
+    File::open(socket.parent().unwrap()).unwrap().into()
+}
+
+fn settings(socket: &Path) -> ServerSettings {
+    ServerSettings {
+        socket: socket.to_owned(),
+        image: "debian".to_owned(),
+        timeout: LONG,
+        on_timeout: OnTimeout::FailRead,
+    }
+}
+
 impl Lab {
     fn new(timeout: Duration, on_timeout: OnTimeout) -> Self {
         let path = socket_path();
@@ -77,7 +98,9 @@ impl Lab {
         let worker = Arc::new(Worker::stepped().unwrap());
         let (sender, stops) = channel();
         let stop_vm = Box::new(move |error| sender.send(error).unwrap());
-        image.start_stepped(Arc::clone(&worker), stop_vm).unwrap();
+        image
+            .start_stepped(Arc::clone(&worker), stop_vm, no_connector())
+            .unwrap();
         Self {
             path,
             server,
@@ -284,7 +307,7 @@ fn a_shared_image_has_the_ready_pieces_and_its_own_connection() {
     lab.image = child;
     let stop_vm = Box::new(|error| unreachable!("{error}"));
     lab.image
-        .start_stepped(Arc::clone(&lab.worker), stop_vm)
+        .start_stepped(Arc::clone(&lab.worker), stop_vm, no_connector())
         .unwrap();
     let cache = lab.cache.try_clone().unwrap();
     lab.accept_again(&cache);
@@ -342,4 +365,77 @@ fn an_unusable_offer_is_refused() {
         assert!(error.contains(reason), "{error}");
         fs::remove_file(path).unwrap();
     }
+}
+
+#[test]
+fn a_passed_connection_is_replaced_through_the_directory() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    let greeting = {
+        let path = lab.path.clone();
+        thread::spawn(move || greet(&path, "debian", LONG).unwrap())
+    };
+    let mut client = lab.server.accept().unwrap();
+    client.greet(pieces(), &lab.cache).unwrap();
+    // The messages after the answer wait in the socket.
+    let ready = ServerMessage::Ready(part(0..1));
+    client.send(&ready, None).unwrap();
+    let files = ServerFiles {
+        connection: greeting.join().unwrap(),
+        directory: directory_of(&lab.path),
+    };
+    let (image, _) = ServedImage::from_files(settings(&lab.path), files).unwrap();
+    lab.client = client;
+    lab.image = image;
+
+    let (sender, names) = channel();
+    let path = lab.path.clone();
+    let connector = Box::new(move |directory: BorrowedFd<'_>, name: &OsStr| {
+        assert!(
+            File::from(directory.try_clone_to_owned()?)
+                .metadata()?
+                .is_dir()
+        );
+        sender.send(name.to_owned()).unwrap();
+        connect_now(&path)
+    });
+    let stop_vm = Box::new(|error| unreachable!("{error}"));
+    lab.image
+        .start_stepped(Arc::clone(&lab.worker), stop_vm, connector)
+        .unwrap();
+    let want = lab.want(1..2, &event());
+    assert!(lab.image.is_ready(&(0..PIECE)));
+    assert_eq!(lab.wanted(), part(1..2));
+    assert!(names.try_recv().is_err());
+
+    lab.disconnect();
+    let cache = lab.cache.try_clone().unwrap();
+    lab.accept_again(&cache);
+    assert_eq!(names.recv().unwrap(), lab.path.file_name().unwrap());
+    assert_eq!(lab.wanted(), part(1..2));
+    lab.say(&ServerMessage::Ready(part(1..2)));
+    assert_eq!(want.outcome(), Some(Outcome::Ready));
+    // A forked VM needs the directory too.
+    assert!(lab.image.share().directory().is_some());
+}
+
+#[test]
+fn unusable_files_are_refused_without_a_wait() {
+    let lab = Lab::new(LONG, OnTimeout::FailRead);
+    let refuse = |connection: OwnedFd, directory: OwnedFd| {
+        let files = ServerFiles {
+            connection,
+            directory,
+        };
+        ServedImage::from_files(settings(&lab.path), files).unwrap_err()
+    };
+    let silent = || connect_now(&lab.path).unwrap();
+    let error = refuse(silent(), directory_of(&lab.path));
+    assert!(matches!(error, ServerError::NotGreeted), "{error}");
+    let error = refuse(silent(), cache_file(PIECE).into());
+    assert!(matches!(error, ServerError::NotADirectory), "{error}");
+    // A read from a blocking socket could wait without end.
+    let blocking = silent();
+    ioctl_fionbio(&blocking, false).unwrap();
+    let error = refuse(blocking, directory_of(&lab.path));
+    assert!(matches!(error, ServerError::NotGreeted), "{error}");
 }

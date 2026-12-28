@@ -71,11 +71,18 @@ then repeats the open wants. If all pieces are ready, it no longer needs a serve
 
 **Forks.** A forked VM starts with a copy of the bitmap, and opens its own connection to the server.
 
+**Running VMs.** The process of a running VM can neither wait for a server nor connect to its socket.
+For a new disk, it receives a connection on which the server has already answered, and the open
+directory of the socket. `take_over` never waits. The caller supplies a function that connects to
+the socket again, which `kiln-block` implements with its
+[ring server](../kiln-block/README.md#the-ring-server).
+
 ## How it fails
 
 | Case | Effect |
 |---|---|
 | No valid `welcome` within the timeout at the start | The disk cannot be created |
+| No answer yet on the connection of a new disk | The disk is refused immediately |
 | The server ends or violates the protocol | The connection is closed, and established again |
 | A restarted server offers another file | The connection is refused, and attempted again |
 | The server reports a piece as `unavailable` | The waiting reads fail with an I/O error |
@@ -112,3 +119,4 @@ driver.
 ## Design decisions
 
 - [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocol, and rejected alternatives
+- [0228](../../docs/decisions/0228-hotplug-of-served-disks.md): disks of a running VM

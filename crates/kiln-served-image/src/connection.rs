@@ -9,9 +9,7 @@ use std::time::Instant;
 use kiln_disk_protocol::{Failure, KilnMessage, Pieces, ServerMessage, VERSION};
 use kiln_image::ImageError;
 use kiln_message_socket::{MessageError, MessageSocket, connect};
-use rustix::event::{PollFd, Timespec, poll};
-use rustix::fs::fstat;
-use rustix::io::Errno;
+use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
 
 use crate::{ServerError, ServerSettings};
 
@@ -36,24 +34,31 @@ pub(crate) struct Offered {
 /// Connects to the server and waits until it has offered the image.
 pub(crate) fn establish(settings: &ServerSettings) -> Result<(Connection, Offered), ServerError> {
     let started = Instant::now();
-    let mut connection = greet(settings, |path| connect(path, settings.timeout))?;
-    loop {
-        if let Some(offered) = welcome(&mut connection)? {
-            return Ok((connection, offered));
-        }
-        let rest = settings.timeout.saturating_sub(started.elapsed());
-        if rest.is_zero() {
-            return Err(ServerError::Silent {
-                timeout: settings.timeout,
-            });
-        }
-        let mut files = [PollFd::new(&connection, connection.awaited())];
-        // A timeout that exceeds the maximum of Linux is treated as none.
-        match poll(&mut files, Timespec::try_from(rest).ok().as_ref()) {
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(MessageError::Connection(error.into()).into()),
-        }
+    let timeout = settings.timeout;
+    let mut connection = greet(settings, |path| connect(path, timeout))?;
+    let rest = timeout.saturating_sub(started.elapsed());
+    connection
+        .wait_within(rest)
+        .map_err(MessageError::Connection)?;
+    let offered = welcome(&mut connection)?.ok_or(ServerError::Silent { timeout })?;
+    Ok((connection, offered))
+}
+
+/// Takes over a connection that a client has established with [`kiln_disk_protocol::greet`]. The
+/// server must have answered already, because this function does not wait.
+pub(crate) fn take_over(socket: OwnedFd) -> Result<(Connection, Offered), ServerError> {
+    let is_non_blocking = fcntl_getfl(&socket).is_ok_and(|flags| flags.contains(OFlags::NONBLOCK));
+    if !is_non_blocking {
+        return Err(ServerError::NotGreeted);
     }
+    let mut connection = Connection::new(socket);
+    let offered = welcome(&mut connection)?.ok_or(ServerError::NotGreeted)?;
+    Ok((connection, offered))
+}
+
+/// Returns whether a file is a directory.
+pub(crate) fn is_directory(file: &OwnedFd) -> bool {
+    fstat(file).is_ok_and(|status| FileType::from_raw_mode(status.st_mode).is_dir())
 }
 
 /// Connects to the server with `connect`, and sends `hello`.
@@ -66,10 +71,7 @@ pub(crate) fn greet(
         source,
     })?;
     let mut connection = Connection::new(socket);
-    connection.queue(KilnMessage::Hello {
-        versions: vec![VERSION],
-        image: settings.image.clone(),
-    });
+    connection.queue(KilnMessage::hello(&settings.image));
     connection.flush()?;
     Ok(connection)
 }

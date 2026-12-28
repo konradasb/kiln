@@ -22,6 +22,15 @@ pub enum ServerError {
         /// The error of the host.
         source: io::Error,
     },
+    /// The socket that a client has passed for a new disk cannot be used.
+    #[error(
+        "the passed socket is not a non-blocking connection on which the disk server has answered \
+         `hello`"
+    )]
+    NotGreeted,
+    /// The file that a client has passed as the directory of the socket is not a directory.
+    #[error("the passed file is not the directory of the socket of the disk server")]
+    NotADirectory,
     /// The server reported a failure.
     #[error("the disk server failed: {message}")]
     Failed {

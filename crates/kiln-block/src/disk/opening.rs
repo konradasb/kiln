@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 
 use kiln_image::{Image, ImageAccess, ImageError, WhenInUse};
 use kiln_image_formats::ImageFormat;
-use kiln_served_image::{ServedImage, ServerSettings};
+use kiln_served_image::{ServedImage, ServerFiles, ServerSettings};
 use kiln_units::ByteSize;
 
 use super::{Disk, SECTOR_SIZE, whole_sectors};
@@ -70,7 +70,29 @@ impl Disk {
     ///
     /// Fails if the server does not provide the image, or if its file cannot be used.
     pub fn from_server(settings: ServerSettings, id: &str) -> Result<Self, DiskError> {
-        let (server, image) = ServedImage::connect(settings)?;
+        Self::from_served_image(ServedImage::connect(settings)?, id)
+    }
+
+    /// Returns the disk like [`Self::from_server`], for a process that can neither connect to the
+    /// server nor wait for it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server has not answered on the passed connection, if it does not provide the
+    /// image, or if its file cannot be used.
+    pub fn from_server_files(
+        settings: ServerSettings,
+        files: ServerFiles,
+        id: &str,
+    ) -> Result<Self, DiskError> {
+        Self::from_served_image(ServedImage::from_files(settings, files)?, id)
+    }
+
+    /// Returns the disk with the image of a server.
+    fn from_served_image(
+        (server, image): (ServedImage, Image),
+        id: &str,
+    ) -> Result<Self, DiskError> {
         Ok(Self {
             server: Some(Arc::new(server)),
             ..Self::from_image(image, id)?

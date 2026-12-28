@@ -1,7 +1,9 @@
 //! The messages of a disk server, which is an external program, and reads of a guest between them.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::ops::Range;
+use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -158,7 +160,10 @@ pub fn disk_server(data: &[u8]) {
     };
     let worker = Arc::new(Worker::stepped().unwrap());
     let stop_vm = Box::new(|error| unreachable!("{error}"));
-    image.start_stepped(Arc::clone(&worker), stop_vm).unwrap();
+    let connector = Box::new(|_: BorrowedFd<'_>, _: &OsStr| unreachable!("no directory"));
+    image
+        .start_stepped(Arc::clone(&worker), stop_vm, connector)
+        .unwrap();
     let event = Arc::new(EventFd::new(EFD_NONBLOCK).unwrap());
     let mut model = Model {
         pieces,

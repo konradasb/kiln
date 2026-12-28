@@ -25,7 +25,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `HotplugControl` | the same, for a VM with hotplug | 65 |
 | `ForkingControl` | the same, for a VM that can fork | 87 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
-| `RingServer` | creates the rings of a confined VM in a separate process | 31 |
+| `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 35 |
 | `FileServer` | serves a shared directory in a separate process | 61 |
 | `TraceExporter` | sends trace spans to a collector; no guest in the process | 33 |
 | `ImageConverter` | converts a container image to a disk; no guest in the process | 32 |
@@ -119,7 +119,8 @@ model](../../docs/threat-model.md#vms-without-a-jail) lists what remains reachab
 thread to connect to Unix sockets. The kernel cannot restrict the paths, so only these threads get
 the permission: the worker of a vsock device with `host_ports`, the threads that reconnect to a
 vhost-user back end, a disk server or a memory server, and the control thread of a forkable VM whose
-children may contain such a thread.
+children may contain such a thread. A disk server of a disk that was added to a running VM does not
+need the permission: the ring server connects to it.
 
 **Some calls go to another process.** The control thread of a forkable VM, or of one with hotplug,
 needs rings for new disks. Its filter passes `io_uring_setup` to the
@@ -141,7 +142,8 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   is a worker that also passes or receives files over Unix sockets. All except the shared directory
   reconnect if the other process restarts.
 - **`RingServer`.** This process creates the rings of a confined VM. It accepts any files from the
-  VM, and restricts each ring to them.
+  VM, and restricts each ring to them. It also connects to Unix sockets for the VM, but only in a
+  directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.
 - **`TraceExporter`.** This process receives spans from the VM process and connects to a collector

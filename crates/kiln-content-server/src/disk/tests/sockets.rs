@@ -1,5 +1,7 @@
 //! Tests with a listening socket and with Kiln's own client.
 
+use std::ffi::OsStr;
+use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
@@ -61,7 +63,10 @@ fn kiln_continues_with_a_restarted_server() {
             let disk = disk.get_or_insert_with(|| {
                 let (disk, _) = connect("debian").unwrap();
                 let stop_vm = Box::new(|error| unreachable!("{error}"));
-                disk.start_stepped(Arc::clone(&worker), stop_vm).unwrap();
+                let connector =
+                    Box::new(|_: BorrowedFd<'_>, _: &OsStr| unreachable!("no directory"));
+                disk.start_stepped(Arc::clone(&worker), stop_vm, connector)
+                    .unwrap();
                 disk
             });
             let positions = 3 * round * PIECE..(3 * round + 2) * PIECE;

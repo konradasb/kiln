@@ -161,12 +161,15 @@ const CONTROL: &[c_long] = &[
 ];
 
 /// Additional system calls of a ring server. It receives the files of a disk, and creates an
-/// `io_uring` that can access only these.
+/// `io_uring` that can access only these. It also connects to a disk server: it changes its working
+/// directory to that of the socket, connects, and sends the connection to the VM.
 const RING_SERVER: &[c_long] = &[
+    libc::SYS_fchdir,
     libc::SYS_io_uring_register,
     libc::SYS_io_uring_setup,
     libc::SYS_ppoll,
     libc::SYS_recvmsg,
+    libc::SYS_sendmsg,
     libc::SYS_sendto,
 ];
 
@@ -442,7 +445,7 @@ fn of(kind: ThreadKind) -> Rules {
     for call in [libc::SYS_mmap, libc::SYS_mprotect] {
         rules.insert(call, vec![not_executable()]);
     }
-    if kind == ThreadKind::Gateway {
+    if matches!(kind, ThreadKind::Gateway | ThreadKind::RingServer) {
         allow_also(&mut rules, for_host_sockets());
     }
     if kind == ThreadKind::TraceExporter {

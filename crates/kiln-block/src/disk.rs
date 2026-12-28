@@ -3,6 +3,7 @@
 mod layering;
 mod opening;
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -20,6 +21,7 @@ use crate::disk_writer::{DiskWriter, WrittenTo};
 use crate::formatted_image::FormattedImage;
 use crate::memory_files::is_in_memory;
 use crate::overlay_file::{Lifetime, OverlayFile};
+use crate::ring_supply::RingSupply;
 use crate::saving::DiskCopy;
 
 /// The size of a sector. Requests use sectors as their unit.
@@ -59,16 +61,25 @@ pub struct Disk {
 impl Disk {
     /// Starts the thread that maintains the connection to the disk server, if there is one.
     /// `stop_vm` is called if a read exceeds the timeout, and the settings of the server require a
-    /// stop of the VM.
+    /// stop of the VM. `rings` provides new connections if this process may not connect to the
+    /// server.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a thread.
-    pub fn start_fetching(&self, stop_vm: StopRequest) -> Result<(), DiskError> {
-        match &self.server {
-            Some(server) => server.start(stop_vm).map_err(DiskError::ServerThread),
-            None => Ok(()),
-        }
+    pub fn start_fetching(
+        &self,
+        stop_vm: StopRequest,
+        rings: &Arc<RingSupply>,
+    ) -> Result<(), DiskError> {
+        let Some(server) = &self.server else {
+            return Ok(());
+        };
+        let rings = Arc::clone(rings);
+        let connector =
+            Box::new(move |directory: BorrowedFd<'_>, name: &OsStr| rings.connect(directory, name));
+        let started = server.start(stop_vm, connector);
+        started.map_err(DiskError::ServerThread)
     }
 
     /// Unlocks the disk for other VMs, although a ring may keep its file open for a while.
@@ -113,6 +124,7 @@ impl Disk {
         let overlay = self.overlay.iter().map(|overlay| overlay.readable());
         let below = self.overlay.iter().filter_map(|overlay| overlay.below());
         let below = below.map(AsFd::as_fd);
+        let server = self.server.iter().filter_map(|server| server.directory());
         let synced = self
             .image
             .synced_file()
@@ -122,6 +134,7 @@ impl Disk {
             .chain(synced)
             .chain(overlay)
             .chain(below)
+            .chain(server)
     }
 
     /// Returns the files for requests: the base, the overlay if there is one, the layers, and the

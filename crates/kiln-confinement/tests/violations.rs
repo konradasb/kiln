@@ -155,6 +155,9 @@ fn a_connection_to_the_host_needs_a_permission() {
         let status = try_in_thread(kind, "use a permitted socket");
         assert!(status.success(), "{kind}: {status}");
     }
+    // This process connects on behalf of a VM with hotplug.
+    let status = try_in_thread("ring-server", "use a socket of this host");
+    assert!(status.success(), "{status}");
 }
 
 /// The filter of the control thread allows the removal of files, and cannot see their paths.

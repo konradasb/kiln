@@ -645,6 +645,7 @@ dependencies = [
  "kiln-image",
  "kiln-image-formats",
  "kiln-memory",
+ "kiln-message-socket",
  "kiln-metrics",
  "kiln-overlay",
  "kiln-rate-limit",

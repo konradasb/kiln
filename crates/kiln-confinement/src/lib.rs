@@ -74,8 +74,9 @@ pub enum ThreadKind {
     /// of a VM, including [`Self::HotplugControl`], and those for creating a VM. It can neither open files nor start
     /// programs.
     ForkingControl,
-    /// The only thread of a process that creates the `io_uring` instances of a confined VM. It
-    /// restricts each of them to the files of one disk.
+    /// The only thread of a process that creates the `io_uring` instances of a confined VM, and
+    /// connects to the disk servers of its new disks. It restricts each instance to the files of one
+    /// disk, and connects only to sockets in directories that a client has passed.
     RingServer,
     /// Forwards data between remote clients and a VM, in a process without a guest.
     Gateway,

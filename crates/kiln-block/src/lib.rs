@@ -78,7 +78,7 @@ pub use kiln_image_formats::{
     ConversionError, FormatError, ImageFormat, ImageOutline, Unsupported,
 };
 pub use kiln_overlay::{ChangesSince, OverlayError, SavedPart, SnapshotBasis, WhenNew};
-pub use kiln_served_image::{OnTimeout, ServerError, ServerSettings, StopRequest};
+pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings, StopRequest};
 pub use merging::{merge_layers, write_merged_layers};
 use overlaid::Overlaid;
 use overlay_file::Lifetime;

@@ -221,6 +221,12 @@ in the first argument connects a call with its request. If a container already h
 the kernel refuses a second one, and new disks use synchronous system calls
 ([0214](../../docs/decisions/0214-rings-from-another-process.md)).
 
+The server also connects to the disk server of a disk that was added to a running VM, after a
+restart of the disk server. The filter of the VM process does not allow `connect`, because it could
+not restrict the path. The VM process sends the open directory of the socket and the name of the
+socket, and receives the connection
+([0228](../../docs/decisions/0228-hotplug-of-served-disks.md)).
+
 ## How it fails
 
 | Event | Result |
@@ -237,7 +243,7 @@ the kernel refuses a second one, and new disks use synchronous system calls
 | Disk server that does not deliver a piece within the timeout | I/O error in the guest, or a stop of the VM, as configured |
 | Disk in use by another VM | The VM is not created |
 | Host without `io_uring` | The disk uses synchronous system calls |
-| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue |
+| Ring server that ends | New disks and forks of VMs with disks fail, and existing disks continue. A disk that was added with a disk server cannot connect to it again |
 
 Linux reports a write error only once for each open file. A snapshot therefore syncs a writable disk
 through a second descriptor. Otherwise, the snapshot could consume an error that the guest's next
@@ -272,6 +278,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
 | `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
 | `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
+| `ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
 | `slow_writes.rs` | The reaction to writes that wait for the storage |

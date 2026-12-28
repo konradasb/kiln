@@ -39,6 +39,8 @@ Intel Pentium J5040. With this step, all 854,000 calls succeeded.
 - **Kiln maps the memory of a ring itself.** The `io-uring` crate can use a ring from another
   process, but cannot exclude its memory from forks. A child would keep the ring of its parent and
   the files of its disk open.
+- **Since [0228](0228-hotplug-of-served-disks.md),** the server also connects to the disk servers of
+  new disks. It therefore runs on hosts without `io_uring` too.
 
 A pair of Unix sockets must now be of type `SOCK_STREAM`. A datagram socket could also send messages
 to other sockets of the host.

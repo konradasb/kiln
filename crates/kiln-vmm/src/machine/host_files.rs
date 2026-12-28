@@ -61,7 +61,8 @@ pub(super) struct HostFiles {
 pub(super) struct DeviceFiles {
     /// The disks, in the order of the spec.
     pub(super) disks: Vec<Disk>,
-    /// The source of the `io_uring` instances of the disks.
+    /// The source of the `io_uring` instances of the disks, and of new connections to the disk
+    /// servers of disks that were added to the running VM.
     pub(super) rings: Arc<RingSupply>,
     /// The networks, in the order of the spec.
     pub(super) networks: Vec<OpenNetwork>,
@@ -82,7 +83,8 @@ pub(super) struct DeviceFiles {
 pub(super) struct Servers {
     /// The file servers of the shared directories, in the order of the spec.
     pub(super) files: Vec<Connection>,
-    /// The source of the `io_uring` instances of the disks.
+    /// The source of the `io_uring` instances of the disks, and of new connections to the disk
+    /// servers of disks that were added to the running VM.
     pub(super) rings: Arc<RingSupply>,
 }
 
@@ -109,7 +111,8 @@ impl Servers {
         !spec.shares.is_empty() || Self::need_rings(spec)
     }
 
-    /// Returns whether the machine may create disks after its confinement.
+    /// Returns whether the machine may create disks after its confinement. Only the ring server can
+    /// then create rings, and connect to disk servers.
     fn need_rings(spec: &VmSpec) -> bool {
         spec.lifecycle.forkable || spec.lifecycle.hotplug
     }

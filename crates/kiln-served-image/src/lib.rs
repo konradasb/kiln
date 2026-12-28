@@ -18,9 +18,11 @@ mod fetching;
 mod piece_set;
 mod want;
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::ops::Range;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -32,7 +34,7 @@ use kiln_image::{Image, ImageAccess, WhenInUse};
 use kiln_units::ByteSize;
 use vmm_sys_util::eventfd::EventFd;
 
-use connection::{Connection, FileIdentity};
+use connection::{Connection, FileIdentity, Offered};
 pub use error::ServerError;
 use fetching::FetchTask;
 use piece_set::PieceSet;
@@ -65,6 +67,20 @@ pub enum OnTimeout {
 /// connection, and must not block.
 pub type StopRequest = Box<dyn Fn(ServerError) + Send>;
 
+/// Connects to the socket with this name in a directory, on behalf of a thread that may not connect
+/// to sockets of the host. This function runs in the thread of the connection.
+pub type SocketConnector = Box<dyn Fn(BorrowedFd<'_>, &OsStr) -> io::Result<OwnedFd> + Send>;
+
+/// The files of a served image that is added to a running VM, whose process can neither open the
+/// socket of the server nor wait for its answer.
+#[derive(Debug)]
+pub struct ServerFiles {
+    /// A non-blocking connection on which the server has answered `hello`.
+    pub connection: OwnedFd,
+    /// The directory of the socket, for later connections. It can be open with `O_PATH`.
+    pub directory: OwnedFd,
+}
+
 /// An image that a disk server fetches on demand.
 #[derive(Debug)]
 pub struct ServedImage {
@@ -90,6 +106,9 @@ struct Fetcher {
 pub(crate) struct Shared {
     /// The settings.
     settings: ServerSettings,
+    /// The directory of the socket, if a client has passed it. This process then needs a
+    /// [`SocketConnector`] for each new connection.
+    directory: Option<Arc<OwnedFd>>,
     /// The identity of the cache file, which stays the same after a restart of the server.
     identity: FileIdentity,
     /// The division of the image into pieces.
@@ -109,11 +128,41 @@ impl ServedImage {
     /// Fails if the server does not provide the image within the timeout, or if its file cannot be
     /// used.
     pub fn connect(settings: ServerSettings) -> Result<(Self, Image), ServerError> {
-        let (mut connection, offered) = connection::establish(&settings)?;
-        let image = image_in(offered.file, &offered.pieces)
+        let established = connection::establish(&settings)?;
+        Self::with_connection(established, settings, None, WhenInUse::Wait)
+    }
+
+    /// Returns the image of a server to which a client has connected. This function waits neither
+    /// for the server nor for other users of the cache file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server has not answered yet, if it does not provide the image, or if its file
+    /// cannot be used.
+    pub fn from_files(
+        settings: ServerSettings,
+        files: ServerFiles,
+    ) -> Result<(Self, Image), ServerError> {
+        if !connection::is_directory(&files.directory) {
+            return Err(ServerError::NotADirectory);
+        }
+        let taken = connection::take_over(files.connection)?;
+        let directory = Some(Arc::new(files.directory));
+        Self::with_connection(taken, settings, directory, WhenInUse::Refuse)
+    }
+
+    /// Returns the image that a server has offered.
+    fn with_connection(
+        (mut connection, offered): (Connection, Offered),
+        settings: ServerSettings,
+        directory: Option<Arc<OwnedFd>>,
+        when_in_use: WhenInUse,
+    ) -> Result<(Self, Image), ServerError> {
+        let image = image_in(offered.file, &offered.pieces, when_in_use)
             .inspect_err(|error| connection::report(&mut connection, error))?;
         let shared = Shared {
             settings,
+            directory,
             identity: offered.identity,
             pieces: offered.pieces,
             ready: PieceSet::new(offered.pieces.count()),
@@ -137,6 +186,7 @@ impl ServedImage {
     pub fn share(&self) -> Self {
         let shared = Shared {
             settings: self.shared.settings.clone(),
+            directory: self.shared.directory.clone(),
             identity: self.shared.identity,
             pieces: self.shared.pieces,
             ready: self.shared.ready.clone(),
@@ -145,19 +195,32 @@ impl ServedImage {
         Self::new(shared, None)
     }
 
+    /// Returns the directory of the socket, which the process of a forked VM must inherit. There is
+    /// none if this process connects to the server by itself.
+    #[must_use]
+    pub fn directory(&self) -> Option<BorrowedFd<'_>> {
+        self.shared.directory.as_deref().map(AsFd::as_fd)
+    }
+
     /// Starts the thread that maintains the connection, unless it is running. Without it, no piece
-    /// becomes ready. `stop_vm` is called if [`OnTimeout::StopVm`] applies.
+    /// becomes ready. `stop_vm` is called if [`OnTimeout::StopVm`] applies. `connector` is used only
+    /// for an image with a [directory](Self::directory). The thread of any other image connects to
+    /// the server itself, which the filter of the calling thread must permit.
     ///
     /// # Errors
     ///
     /// Fails if the host cannot create a thread.
-    pub fn start(&self, stop_vm: StopRequest) -> io::Result<()> {
+    pub fn start(&self, stop_vm: StopRequest, connector: SocketConnector) -> io::Result<()> {
         let is_running = lock(&self.fetcher).is_some();
         if is_running {
             return Ok(());
         }
-        let worker = Worker::start_with_host_sockets(ThreadKind::DeviceClient, "disk-server")?;
-        self.start_in(Arc::new(worker), stop_vm)
+        let (kind, name) = (ThreadKind::DeviceClient, "disk-server");
+        let worker = match self.shared.directory {
+            Some(_) => Worker::start_as(kind, name)?,
+            None => Worker::start_with_host_sockets(kind, name)?,
+        };
+        self.start_in(Arc::new(worker), stop_vm, connector)
     }
 
     /// Maintains the connection in a stepped worker, for tests.
@@ -166,16 +229,27 @@ impl ServedImage {
     ///
     /// Fails if the worker cannot register the connection.
     #[cfg(any(test, feature = "stepped"))]
-    pub fn start_stepped(&self, worker: Arc<Worker>, stop_vm: StopRequest) -> io::Result<()> {
-        self.start_in(worker, stop_vm)
+    pub fn start_stepped(
+        &self,
+        worker: Arc<Worker>,
+        stop_vm: StopRequest,
+        connector: SocketConnector,
+    ) -> io::Result<()> {
+        self.start_in(worker, stop_vm, connector)
     }
 
     /// Maintains the connection in this worker.
-    fn start_in(&self, worker: Arc<Worker>, stop_vm: StopRequest) -> io::Result<()> {
+    fn start_in(
+        &self,
+        worker: Arc<Worker>,
+        stop_vm: StopRequest,
+        connector: SocketConnector,
+    ) -> io::Result<()> {
         let connection = lock(&self.connection).take();
         let shared = Arc::clone(&self.shared);
-        let task =
-            worker.run(|sources| FetchTask::new(shared, connection, stop_vm, sources.clone()))?;
+        let task = worker.run(|sources| {
+            FetchTask::new(shared, connection, stop_vm, connector, sources.clone())
+        })?;
         *lock(&self.fetcher) = Some(Fetcher {
             task,
             _worker: worker,
@@ -206,8 +280,8 @@ impl ServedImage {
 }
 
 /// Returns the image in a cache file.
-fn image_in(file: File, pieces: &Pieces) -> Result<Image, ServerError> {
-    let image = Image::from_file(file, ImageAccess::ReadOnly, WhenInUse::Wait)?;
+fn image_in(file: File, pieces: &Pieces, when_in_use: WhenInUse) -> Result<Image, ServerError> {
+    let image = Image::from_file(file, ImageAccess::ReadOnly, when_in_use)?;
     let (actual, wanted) = (image.size()?, ByteSize::from_bytes(pieces.disk_size()));
     if actual != wanted {
         return Err(ServerError::FileSize { actual, wanted });

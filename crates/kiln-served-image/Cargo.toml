@@ -20,12 +20,12 @@ kiln-image.workspace = true
 kiln-message-socket.workspace = true
 kiln-units.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs"] }
+rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-event-loop = { workspace = true, features = ["stepped"] }
 proptest.workspace = true
 

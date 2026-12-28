@@ -25,7 +25,7 @@ impl DeviceAssembly<'_> {
                 source,
             });
         });
-        disk.start_fetching(stop_vm)
+        disk.start_fetching(stop_vm, &self.done.io_devices.rings)
             .map_err(|source| error_of_disk(spec, source))?;
         let io_method = IoMethod::of_disk(&disk, &self.done.io_devices.rings);
         let queues = self.done.workers.of_disk(io_method, spec.queues)?;

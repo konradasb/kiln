@@ -11,6 +11,7 @@ fn server() -> (Server, UnixStream) {
     let server = Server {
         clients: vec![Client::new(socket.into())],
         listener: None,
+        root: root_directory().unwrap(),
     };
     (server, client)
 }
@@ -39,10 +40,21 @@ fn messages_survive_their_conversion() {
         token: 0x0102_0304_0506_0708,
         size: 0x090a,
     };
-    for message in [Message::Listener, Message::Connection, ring] {
+    let socket = Message::Socket(SocketName::new("disks.sock".as_ref()).unwrap());
+    for message in [Message::Listener, Message::Connection, ring, socket] {
         assert_eq!(Message::from_bytes(&message.to_bytes()), Some(message));
     }
-    assert_eq!(Message::from_bytes(&[3; MESSAGE_SIZE]), None);
+    assert_eq!(Message::from_bytes(&[4; MESSAGE_SIZE]), None);
+}
+
+#[test]
+fn the_name_of_a_socket_cannot_leave_its_directory() {
+    let longest = "x".repeat(SocketName::SIZE - 1);
+    assert!(SocketName::new(longest.as_ref()).is_some());
+    let too_long = "x".repeat(SocketName::SIZE);
+    for name in ["", "/run/other.sock", "a/b", &too_long] {
+        assert_eq!(SocketName::new(name.as_ref()), None, "{name}");
+    }
 }
 
 #[test]

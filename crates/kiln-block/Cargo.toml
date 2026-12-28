@@ -15,6 +15,7 @@ kiln-fork.workspace = true
 kiln-image.workspace = true
 kiln-image-formats.workspace = true
 kiln-memory.workspace = true
+kiln-message-socket.workspace = true
 kiln-metrics.workspace = true
 kiln-overlay.workspace = true
 kiln-rate-limit.workspace = true

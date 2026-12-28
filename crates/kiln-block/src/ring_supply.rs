@@ -3,8 +3,9 @@
 //! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a forked
 //! VM. The control thread is confined by then, and must not be able to create a ring itself, because
 //! the filter cannot check the restrictions of the ring. The rings then come from the
-//! [ring server](crate::ring_server).
+//! [ring server](crate::ring_server), as do the connections to the disk servers of new disks.
 
+use std::ffi::OsStr;
 use std::io::{self, ErrorKind, Read};
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -18,9 +19,10 @@ use zerocopy::IntoBytes;
 
 use crate::disk_ring;
 use crate::kernel_queues::{KernelQueues, RingDescription};
-use crate::ring_server::{self, Message};
+use crate::ring_server::{self, Message, socket_connection};
 
-/// Creates the `io_uring` instances of the disks of a VM.
+/// Creates the `io_uring` instances of the disks of a VM, and connects a confined VM to the disk
+/// servers of new disks.
 #[derive(Debug)]
 pub struct RingSupply {
     /// The current source.
@@ -63,12 +65,11 @@ impl RingSupply {
     ///
     /// Fails if the host cannot create a process.
     pub fn with_server() -> io::Result<Self> {
-        let supply = Self::until_confinement();
-        let server = match supply.source() {
-            Source::Nowhere => None,
-            Source::ThisThread | Source::Server => Some(ring_server::start()?),
-        };
-        Ok(Self { server, ..supply })
+        Ok(Self {
+            // The connections to disk servers also need it on a host that forbids `io_uring`.
+            server: Some(ring_server::start()?),
+            ..Self::until_confinement()
+        })
     }
 
     /// Confines the calling thread, which is the control thread of the VM. The rings come from the
@@ -78,11 +79,12 @@ impl RingSupply {
     ///
     /// Fails if the confinement fails.
     pub fn confine(&self, confinement: &Confinement) -> Result<(), ConfinementError> {
-        let source = if let Some(server) = &self.server {
-            hand_over(server, confinement)?
-        } else {
-            confinement.apply()?;
-            Source::Nowhere
+        let source = match &self.server {
+            Some(server) if self.has_rings() => hand_over(server, confinement)?,
+            _ => {
+                confinement.apply()?;
+                Source::Nowhere
+            }
         };
         *self.lock() = source;
         Ok(())
@@ -128,6 +130,17 @@ impl RingSupply {
             _ => return Err(ErrorKind::PermissionDenied.into()),
         };
         KernelQueues::map(ring, description)
+    }
+
+    /// Connects to the socket with this name in an open directory, without waiting for its server.
+    /// The ring server does so on behalf of the caller, whose filter does not allow it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if no program accepts the connection now, or if there is no ring server.
+    pub(crate) fn connect(&self, directory: BorrowedFd<'_>, name: &OsStr) -> io::Result<OwnedFd> {
+        let server = self.server.as_ref().ok_or(ErrorKind::PermissionDenied)?;
+        socket_connection::request(server, directory, name)
     }
 
     /// Returns the current source.
@@ -198,7 +211,7 @@ fn request(
 }
 
 /// Sends a message with files to the server.
-fn send(server: &OwnedFd, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
+pub(crate) fn send(server: &OwnedFd, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
     send_with_files(server, &message.to_bytes(), files).map(drop)
 }
 

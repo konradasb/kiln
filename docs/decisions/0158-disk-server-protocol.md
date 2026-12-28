@@ -69,7 +69,8 @@ queue depth 32 (file: 174,489). These are medians of 3 runs of 2 s with `fio` an
 - *A snapshot, a fork or a reboot waits for the unfinished reads.* It fails after 5 s, as for any
   other device that does not complete its requests.
 - *A disk with a server cannot be added to a running VM.* The confined thread that adds the device
-  also serves the clients of the VM, and must not wait for the server.
+  also serves the clients of the VM, and must not wait for the server. Since
+  [0228](0228-hotplug-of-served-disks.md), the client waits instead.
 
 **Rejected.**
 

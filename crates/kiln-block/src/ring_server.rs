@@ -1,4 +1,5 @@
-//! The process that creates the `io_uring` instances of a confined VM.
+//! The process that creates the `io_uring` instances of a confined VM, and connects to its disk
+//! servers.
 //!
 //! ```text
 //!   control thread                              ring server
@@ -13,13 +14,20 @@
 //! The server also serves all forks of the VM, which inherit the filter. Each VM has a connection of
 //! its own, and the server ends when all of them are closed.
 //!
+//! A confined VM may not connect to sockets either. The server therefore also establishes the
+//! [connections to disk servers](socket_connection).
+//!
 //! The guest of a VM may have taken over its process, and must not affect the other VMs:
 //!
-//! - The only effect of a request is a ring that can access the files in it.
+//! - The only effect of a request is a ring that can access the files in the request, or a
+//!   connection to a socket in the directory in the request.
 //! - A system call belongs to the request with the same random token. No VM can therefore answer the
 //!   call of another one.
 //! - Each connection has at most one pending request, and an invalid message ends only its own
 //!   connection.
+
+pub(crate) mod socket_connection;
+
 use std::io::{self, ErrorKind};
 use std::mem;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -28,22 +36,25 @@ use std::os::unix::net::UnixStream;
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendFlags, send};
-use rustix::process::setsid;
+use rustix::process::{fchdir, setsid};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
-use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities, set_name};
+use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
+use socket_connection::SocketName;
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
 /// call. The request is much closer to the start of the queue, unless a VM sends messages without
 /// end.
 const MAX_ROUNDS: usize = 1024;
 
-/// The size of a message.
-const MESSAGE_SIZE: usize = 11;
+/// The size of a message, which consists of its type and the fields of this type. Unused bytes are
+/// zero.
+const MESSAGE_SIZE: usize = 1 + SocketName::SIZE;
 
 /// A message to the server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,35 +71,49 @@ pub(crate) enum Message {
         /// The minimum number of entries.
         size: u16,
     },
+    /// Requests a connection to the socket with this name. The first file is a socket for the
+    /// result, and the second one is the directory.
+    Socket(SocketName),
 }
 
 impl Message {
     /// Returns the message as bytes.
     pub(crate) fn to_bytes(self) -> [u8; MESSAGE_SIZE] {
-        let (kind, token, size) = match self {
-            Self::Listener => (0, 0, 0),
-            Self::Ring { token, size } => (1, token, size),
-            Self::Connection => (2, 0, 0),
+        let mut bytes = [0; MESSAGE_SIZE];
+        let [kind, fields @ ..] = &mut bytes;
+        *kind = match self {
+            Self::Listener => 0,
+            Self::Ring { token, size } => {
+                let (first, others) = fields.split_at_mut(size_of::<u64>());
+                let (second, _) = others.split_at_mut(size_of::<u16>());
+                first.copy_from_slice(&token.to_le_bytes());
+                second.copy_from_slice(&size.to_le_bytes());
+                1
+            }
+            Self::Connection => 2,
+            Self::Socket(name) => {
+                *fields = *name.as_bytes();
+                3
+            }
         };
-        let mut bytes = [kind; MESSAGE_SIZE];
-        let (_, fields) = bytes.split_at_mut(1);
-        let (first, second) = fields.split_at_mut(size_of::<u64>());
-        first.copy_from_slice(&token.to_le_bytes());
-        second.copy_from_slice(&size.to_le_bytes());
         bytes
     }
 
     /// Returns the message in `bytes`, if it is valid.
-    fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let (kind, fields) = bytes.split_first()?;
-        let (token, size) = fields.split_first_chunk()?;
+    fn from_bytes(bytes: &[u8; MESSAGE_SIZE]) -> Option<Self> {
+        let [kind, fields @ ..] = bytes;
         match kind {
             0 => Some(Self::Listener),
-            1 => Some(Self::Ring {
-                token: u64::from_le_bytes(*token),
-                size: u16::from_le_bytes(size.try_into().ok()?),
-            }),
+            1 => {
+                let (token, others) = fields.split_first_chunk()?;
+                let (size, _) = others.split_first_chunk()?;
+                Some(Self::Ring {
+                    token: u64::from_le_bytes(*token),
+                    size: u16::from_le_bytes(*size),
+                })
+            }
             2 => Some(Self::Connection),
+            3 => Some(Self::Socket(SocketName::from_bytes(*fields))),
             _ => None,
         }
     }
@@ -149,6 +174,8 @@ struct Server {
     clients: Vec<Client>,
     /// The listener for the system calls, once it has been received.
     listener: Option<TrapListener>,
+    /// The working directory of this process.
+    root: OwnedFd,
 }
 
 /// Starts the server in a new process. Returns the socket for messages.
@@ -181,24 +208,24 @@ fn run(socket: OwnedFd) -> io::Result<()> {
     // Other programs may wait until all copies of the VM's input and output are closed.
     dup2_stdin(&socket)?;
     dup2_stdout(&socket)?;
-    let none = CapabilitySet::empty();
-    set_capabilities(
-        None,
-        CapabilitySets {
-            effective: none,
-            permitted: none,
-            inheritable: none,
-        },
-    )?;
+    let root = root_directory()?;
+    fchdir(&root)?;
     Confinement::new(ThreadKind::RingServer)?.apply()?;
     let mut server = Server {
         clients: vec![Client::new(socket)],
         listener: None,
+        root,
     };
     while !server.clients.is_empty() {
         server.serve_once()?;
     }
     Ok(())
+}
+
+/// Opens the root directory, only for changes of the working directory.
+fn root_directory() -> io::Result<OwnedFd> {
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    Ok(open("/", flags, Mode::empty())?)
 }
 
 impl Server {
@@ -299,6 +326,11 @@ impl Server {
                     answer,
                     files: files.collect(),
                 });
+            }
+            (Message::Socket(name), Some(answer)) => {
+                if let Some(directory) = files.next() {
+                    socket_connection::answer(&answer, &directory, &name, &self.root);
+                }
             }
             _ => log::debug!("the ring server ignores an invalid message"),
         }
