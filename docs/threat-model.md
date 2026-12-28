@@ -106,6 +106,9 @@ can also reach:
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
   reports whether the host has Landlock.
 
+A process of root keeps at most the capabilities `CAP_IPC_LOCK` and `CAP_DAC_OVERRIDE`. With the
+second one, the permissions of files and sockets do not apply to it.
+
 A [jail](jail.md) with a separate user for each VM limits both. The process can then reach only the
 sockets and files in its root directory, and its own network namespace.
 

@@ -1,6 +1,6 @@
 # kiln-confinement
 
-Seccomp filters and Landlock rules for each kind of thread.
+Seccomp filters, Landlock rules and capabilities for each kind of thread.
 
 **Used by** `kiln-vmm`, `kiln-event-loop`, `kiln-file-server`, `kiln-trace-exporter`,
 `kiln-image-store`, `kiln-command-line` · **Linux only** · **No `unsafe`**
@@ -22,8 +22,8 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `Worker` | processes the queues of devices | 42 |
 | `Loader` | loads boot images, writes snapshots | 48 |
 | `Control` | handles events, serves the API | 45 |
-| `HotplugControl` | the same, for a VM with hotplug | 63 |
-| `ForkingControl` | the same, for a VM that can fork | 85 |
+| `HotplugControl` | the same, for a VM with hotplug | 65 |
+| `ForkingControl` | the same, for a VM that can fork | 87 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
 | `RingServer` | creates the rings of a confined VM in a separate process | 31 |
 | `FileServer` | serves a shared directory in a separate process | 61 |
@@ -43,7 +43,7 @@ that Kiln emulates took 3.37 µs instead of 3.12 µs without a filter (medians o
 on the same processor, measured with such a list). Most device accesses, such as doorbells, are
 handled in the kernel and are not affected.
 
-## Background: seccomp and Landlock
+## Background: seccomp, Landlock and capabilities
 
 **seccomp.** A thread can install a filter, a small program that the kernel runs at the start of
 each system call. The filter sees the number of the system call and its arguments, and decides
@@ -56,6 +56,9 @@ the address of the path. The path itself can change after the check, so no filte
 **Landlock** closes this gap. A thread gives up its access to files except in certain directories.
 The kernel checks this where it resolves the path. Newer versions of Landlock cover TCP ports and
 abstract Unix sockets too. Like seccomp, Landlock needs no privileges and cannot be undone.
+
+**Capabilities** divide the power of root into parts, such as `CAP_NET_ADMIN` for the configuration
+of networks. The kernel checks them for each thread, and a thread can give them up permanently.
 
 **Open files are not affected** by either mechanism. A confined thread can continue to use a disk
 image that was opened before.
@@ -74,6 +77,7 @@ sequenceDiagram
     P->>P: Confinement::new(kind)
     P->>T: start
     T->>K: apply the Landlock rules
+    T->>K: drop capabilities
     T->>K: install the seccomp filter
     Note over T: from here on, the thread serves the guest
     T->>K: openat("/etc/shadow")
@@ -95,6 +99,14 @@ running, and would hide mistakes in the rules.
 
 **The Landlock rules deny every path.** The only exception is the control thread. It may remove
 files from the directories that contain the VM's sockets, and the runtime directory of the VM.
+
+**A process of root loses most capabilities.** The threads of a VM keep at most two:
+
+- `CAP_IPC_LOCK`, because the guest memory that PCI devices of the host access is pinned;
+- `CAP_DAC_OVERRIDE`, in the threads that remove or connect to Unix sockets, which can belong to
+  other users.
+
+In a jail, the process has no capabilities from the start.
 
 **The rules cannot be disabled.** There is no option for it, so all tests run with the rules.
 
@@ -163,7 +175,7 @@ This table describes the default filters of Firecracker 1.19.0 and Cloud Hypervi
 | Filter for each kind of thread | yes | yes | yes |
 | System calls of a vCPU thread | 30 | 29 | 45 |
 | vCPU thread may open files | no | `open` | `open`, `openat` |
-| System calls of the main or API thread | 45; 63 with hotplug; 83 if the VM can fork | 60 | 106 |
+| System calls of the main or API thread | 45; 65 with hotplug; 87 if the VM can fork | 60 | 106 |
 | That thread may open files | no | yes | yes |
 | Device threads may create an `io_uring` | no | yes | no |
 | Landlock | always | no | optional; paths are configured by the user |
@@ -179,12 +191,13 @@ reflect the conditions on arguments that all three use.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `ThreadKind`, and `Confinement` with both mechanisms |
+| `lib.rs` | `ThreadKind`, and `Confinement` with all mechanisms |
 | `system_calls.rs` | the seccomp rules of each kind of thread |
 | `system_calls/program.rs` | the filter program for a set of rules |
 | `system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
 | `system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
 | `paths.rs` | the Landlock rules |
+| `capabilities.rs` | the capabilities that each kind of thread keeps |
 | `trapped_calls.rs` | system calls that another process answers |
 
 The threads apply the rules where they start: `kiln-vmm` for vCPUs, loader and pager,

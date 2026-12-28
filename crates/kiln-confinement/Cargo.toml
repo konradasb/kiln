@@ -1,6 +1,6 @@
 [package]
 name = "kiln-confinement"
-description = "Seccomp filters and Landlock rules for each kind of thread"
+description = "Seccomp filters, Landlock rules and capabilities for each kind of thread"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ publish.workspace = true
 landlock.workspace = true
 libc.workspace = true
 log.workspace = true
+rustix.workspace = true
 seccompiler.workspace = true
 thiserror.workspace = true
 

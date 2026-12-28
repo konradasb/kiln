@@ -278,6 +278,8 @@ const IMAGE_DOWNLOADER: &[c_long] = &[
 /// threads of the device, which apply their own, narrower rules. It passes the files of a disk to
 /// the process that creates its rings.
 const NEW_DEVICE: &[c_long] = &[
+    libc::SYS_capget,
+    libc::SYS_capset,
     libc::SYS_epoll_create1,
     libc::SYS_fstatfs,
     libc::SYS_landlock_create_ruleset,

@@ -1,11 +1,13 @@
-//! Seccomp filters and Landlock rules for each kind of thread.
+//! Seccomp filters, Landlock rules and capabilities for each kind of thread.
 //!
-//! Two mechanisms of the kernel limit what a guest can do with a compromised thread:
+//! Three mechanisms of the kernel limit what a guest can do with a compromised thread:
 //!
 //! - **A seccomp filter** allows only the system calls that the thread needs. Any other call kills
 //!   the process with `SIGSYS`, and the kernel log records its number.
 //! - **Landlock rules** restrict access to paths, which a filter cannot see. A denied access fails
 //!   with `EACCES`.
+//! - **Capabilities** are dropped, except those that the thread needs. This only matters for a
+//!   process that runs as root.
 //!
 //! This crate contains the rules of all threads, so that they can be audited in one place. The
 //! rules cannot be disabled, so every test that starts a confined thread also tests its rules.
@@ -22,6 +24,7 @@ compile_error!(
      Build it for x86_64-unknown-linux-musl or aarch64-unknown-linux-musl."
 );
 
+mod capabilities;
 mod paths;
 mod system_calls;
 #[expect(
@@ -103,6 +106,9 @@ pub enum ConfinementError {
     /// The kernel rejected a filter that passes system calls to another process.
     #[error("the host cannot pass system calls to another process")]
     Listener(#[source] io::Error),
+    /// The kernel rejected the change of the capabilities.
+    #[error("the host does not allow Kiln to drop its capabilities")]
+    Capabilities(#[source] io::Error),
     /// The kernel rejected the Landlock rules.
     #[error("the host rejected the Landlock rules")]
     PathRules(#[from] RulesetError),
@@ -143,7 +149,7 @@ pub(crate) enum NewRings {
     Trapped,
 }
 
-/// The seccomp filter and the Landlock rules of a thread.
+/// The seccomp filter, the Landlock rules and the capabilities of a thread.
 #[derive(Debug)]
 pub struct Confinement {
     /// The kind of the thread.
@@ -238,13 +244,20 @@ impl Confinement {
     ///
     /// Fails if the kernel rejects the filter or the rules.
     pub fn apply(&self) -> Result<(), ConfinementError> {
-        // The filter denies the system calls of Landlock, so the rules are applied first.
-        self.path_rules.apply()?;
+        self.apply_all_but_filter()?;
         if cfg!(fuzzing) {
             // Fuzz targets are linked with glibc, which issues other system calls.
             return Ok(());
         }
         Ok(seccompiler::apply_filter(&self.filter)?)
+    }
+
+    /// Applies the Landlock rules, and drops the capabilities. This must precede the filter, which
+    /// denies the necessary system calls.
+    fn apply_all_but_filter(&self) -> Result<(), ConfinementError> {
+        self.path_rules.apply()?;
+        capabilities::drop_unneeded(self.kind, self.host_sockets)
+            .map_err(ConfinementError::Capabilities)
     }
 
     /// Like [`Self::apply`], but the filter passes each call of `io_uring_setup` to the returned
@@ -260,7 +273,7 @@ impl Confinement {
     /// Fails under the same conditions as [`Self::apply`].
     pub fn apply_with_trapped_rings(&self) -> Result<Option<TrapListener>, ConfinementError> {
         let filter = system_calls::filter(self.kind, self.host_sockets, NewRings::Trapped)?;
-        self.path_rules.apply()?;
+        self.apply_all_but_filter()?;
         match TrapListener::install(&filter) {
             Ok(listener) => Ok(Some(listener)),
             Err(error) if error.kind() == ErrorKind::ResourceBusy => {
