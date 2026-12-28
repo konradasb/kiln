@@ -78,6 +78,7 @@ import {
 } from "./remote.js";
 import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
+import { withTimeLimit } from "./time-limit.js";
 import { withoutUnacceptedVhost } from "./vhost.js";
 
 const MAX_EVENT_SIZE = 1 << 20;
@@ -909,11 +910,7 @@ export class Client {
   /** Returns the signal for a request, which includes the timeout. */
   #signal(options: RequestOptions = {}): AbortSignal | undefined {
     const { timeoutMs } = this.#options;
-    if (timeoutMs === undefined) {
-      return options.signal;
-    }
-    const timeout = AbortSignal.timeout(timeoutMs);
-    return options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    return timeoutMs === undefined ? options.signal : withTimeLimit(options.signal, timeoutMs);
   }
 }
 

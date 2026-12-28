@@ -10,6 +10,7 @@ import { OutputTooLargeError, PortClosedError } from "./errors.js";
 import { connectToPort, type GuestVsock, vsockAt } from "./guest.js";
 import { connectToServer, type GuestConnection } from "./guest-connection.js";
 import { AgentConnection, MessageKind } from "./messages.js";
+import { withTimeLimit } from "./time-limit.js";
 
 const PORT = 1023;
 const DEFAULT_PATIENCE_MS = 10_000;
@@ -252,7 +253,7 @@ export class Agent {
    */
   async connect(port: number, options: RequestOptions = {}): Promise<GuestConnection> {
     const { signal } = options;
-    const either = this.#withPatience(signal);
+    const either = withTimeLimit(signal, this.#patienceMs);
     let closed: PortClosedError | undefined;
     while (true) {
       try {
@@ -305,18 +306,12 @@ export class Agent {
 
   async #connect(signal: AbortSignal | undefined): Promise<AgentConnection> {
     try {
-      const either = this.#withPatience(signal);
+      const either = withTimeLimit(signal, this.#patienceMs);
       return new AgentConnection(await connectToPort(this.#vsock, PORT, either));
     } catch (error) {
       signal?.throwIfAborted();
       throw error;
     }
-  }
-
-  /** Returns a signal that is also aborted after the time limit for the agent. */
-  #withPatience(signal: AbortSignal | undefined): AbortSignal {
-    const patience = AbortSignal.timeout(this.#patienceMs);
-    return signal ? AbortSignal.any([signal, patience]) : patience;
   }
 }
 

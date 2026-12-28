@@ -115,6 +115,8 @@ the release page on GitHub shows this text.
 
 ## Fixes
 
+- TypeScript SDK: a request with both `signal` and the `timeoutMs` of the client could lose its time
+  limit, and then wait without an end.
 - `kiln rm` removes the data of a VM from a container image even if `KILN_IMAGES` has another value
   than at the creation of the VM. `kiln start`, `kiln fork` and `kiln snapshot create` also use the
   original directory.
