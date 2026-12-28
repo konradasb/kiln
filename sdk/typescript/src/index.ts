@@ -128,6 +128,7 @@ export type {
 } from "./documents.js";
 export { ErrorCode } from "./documents.js";
 export {
+  AccessDeniedError,
   AgentError,
   AgentTooOldError,
   ConnectionLostError,
@@ -149,5 +150,5 @@ export { connectToGuest } from "./guest.js";
 export { GuestConnection } from "./guest-connection.js";
 export { type Jail, pathInJail } from "./jail.js";
 export { type LaunchOptions, launch, launchInJail, Process } from "./launch.js";
-export type { Credentials } from "./remote.js";
+export type { Credentials, TokenCredentials } from "./remote.js";
 export { parseSize } from "./sizes.js";

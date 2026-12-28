@@ -44,7 +44,8 @@ try {
   `tsc`.
 - **`launchInJail` is the jailed variant of `launch`.** The VM process has no privileges, and sees
   nothing of the host except one directory.
-- **`Client.remote` controls a VM on another host,** over mutual TLS. Its method `agent` runs
+- **`Client.remote` controls a VM on another host,** over mutual TLS. With an access token instead of
+  a certificate, it does the same with VMs behind a gateway. The method `agent` of the client runs
   commands in the guest. See
   [remote access](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md).
 - **`Agent.connect` connects to a TCP server in the guest,** which needs no network card. The result is

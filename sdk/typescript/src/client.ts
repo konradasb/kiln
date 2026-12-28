@@ -28,6 +28,7 @@ import {
   socketOf,
   type Target,
   upgrade,
+  withoutRequest,
 } from "./connection.js";
 import { filesOfSnapshot, filesOfSpec } from "./descriptors.js";
 import type {
@@ -65,7 +66,12 @@ import { connectToDestination } from "./migration.js";
 import { freeId, hasDevice, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
 import type { PassedFile } from "./relay.js";
-import { type Credentials, type RemoteHost, readRemoteHost } from "./remote.js";
+import {
+  type Credentials,
+  type RemoteHost,
+  readRemoteHost,
+  type TokenCredentials,
+} from "./remote.js";
 import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
 
@@ -97,7 +103,8 @@ export class Client {
   }
 
   /**
-   * Returns the client for a VM that `kiln expose` serves on another host.
+   * Returns the client for a VM on another host, which `kiln expose` serves there, or a gateway that
+   * serves several VMs.
    *
    * This reads the credentials, but does not connect yet:
    *
@@ -114,10 +121,23 @@ export class Client {
    * {@link addNetwork}, {@link recordWorkingSet} and paths such as `/dev/fd/5` reject with a
    * {@link NotPossibleRemotelyError}. If the host refuses the certificate of the client, the first
    * request rejects with a {@link ConnectionLostError}.
+   *
+   * The address can also be a URL with a path, which precedes that of the API. Its default port is
+   * 443. A gateway can identify its clients by access tokens:
+   *
+   * ```ts
+   * const client = await Client.remote("https://gateway.example/team", {
+   *   token: await readFile("/run/secrets/kiln-token", "utf8"),
+   * });
+   * ```
+   *
+   * The client sends the token with each request, only to this host and only over TLS. It never
+   * follows a redirection. If the gateway refuses the token, a request rejects with an
+   * {@link AccessDeniedError}. A client keeps its token, so create another client for a new one.
    */
   static async remote(
     address: string,
-    credentials: Credentials,
+    credentials: Credentials | TokenCredentials,
     options?: ClientOptions,
   ): Promise<Client> {
     return new Client(await readRemoteHost(address, credentials), options);
@@ -455,7 +475,7 @@ export class Client {
         start.signal,
       );
       response.once("close", forwardAbort(options.signal, start));
-      return response;
+      return typeof this.#server === "string" ? response : withoutRequest(response);
     } finally {
       stopWatching();
     }

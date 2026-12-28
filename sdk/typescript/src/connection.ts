@@ -2,12 +2,13 @@
 
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { connect, type Socket } from "node:net";
-import type { Duplex } from "node:stream";
+import { type Duplex, PassThrough, pipeline, type Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { parseDocument } from "./checked-document.js";
 import type { Problem } from "./documents.js";
 import {
+  AccessDeniedError,
   ConnectionLostError,
   InvalidResponseError,
   KilnError,
@@ -91,10 +92,34 @@ export async function send(
   signal?: AbortSignal,
 ): Promise<IncomingMessage> {
   const { response } = await exchange(target, request, signal);
-  if ((response.statusCode ?? 0) >= 300) {
-    throw new ProblemError(parseDocument<Problem>("Problem", await readBody(response, signal)));
+  if (hasFailed(response)) {
+    throw await errorIn(response, signal);
   }
   return response;
+}
+
+function hasFailed({ statusCode = 0 }: IncomingMessage): boolean {
+  return statusCode >= 300;
+}
+
+/** Returns the error in the response to a request that failed. */
+async function errorIn(response: IncomingMessage, signal?: AbortSignal): Promise<KilnError> {
+  const { statusCode } = response;
+  if (statusCode === 401) {
+    // Only a gateway sends this status. Its text is not in the error, because it could repeat the
+    // access token.
+    response.destroy();
+    return new AccessDeniedError(
+      "the server refused the access token or the certificate of this client",
+    );
+  }
+  const body = await readBody(response, signal);
+  try {
+    return new ProblemError(parseDocument<Problem>("Problem", body));
+  } catch {
+    // A gateway that cannot reach the VM may send a page for a browser.
+    return new InvalidResponseError(`HTTP status ${statusCode} without a Kiln error`);
+  }
 }
 
 /** Has a process switch from HTTP to another protocol, and returns the connection. */
@@ -119,10 +144,10 @@ export async function upgradeWith(
   if (upgraded !== undefined) {
     return upgraded as Socket;
   }
-  const body = await readBody(response, signal);
-  if ((response.statusCode ?? 0) >= 300) {
-    throw new ProblemError(parseDocument<Problem>("Problem", body));
+  if (hasFailed(response)) {
+    throw await errorIn(response, signal);
   }
+  response.destroy();
   throw new InvalidResponseError(`the response does not switch to ${protocol}`);
 }
 
@@ -144,13 +169,15 @@ async function exchange(
   const stopWatching = onAbort(signal, (reason) => connection.destroy(reason));
   // The relay has completed the document if it had to create networks.
   const body = document === undefined ? "" : JSON.stringify(document);
+  const { server } = target;
+  const isLocal = typeof server === "string";
   try {
     return await new Promise<Exchange>((resolve, reject) => {
       const request = httpRequest({
         method,
-        path,
+        path: isLocal ? path : server.address.basePath + path,
         headers: {
-          Host: "kiln",
+          ...(isLocal ? { Host: "kiln" } : server.headers),
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
           Connection: "close",
@@ -222,6 +249,17 @@ export async function readBody(response: IncomingMessage, signal?: AbortSignal):
     throw connectionError(error);
   }
   return Buffer.concat(pieces, size).toString();
+}
+
+/**
+ * Returns the body of a response as a separate stream. The response refers to its request, so
+ * printing it would show the access token.
+ */
+export function withoutRequest(response: IncomingMessage): Readable {
+  const body = new PassThrough();
+  // An error of the response reaches the reader of the body.
+  pipeline(response, body, () => {});
+  return body;
 }
 
 /** Returns the error for a failure of a connection. */

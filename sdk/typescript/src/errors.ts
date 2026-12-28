@@ -46,6 +46,9 @@ export class ProblemError extends KilnError {
  */
 export class NotConnectedError extends KilnError {}
 
+/** The server of a remote VM refused the access token or the certificate of the client. */
+export class AccessDeniedError extends KilnError {}
+
 /** The request requires open files, which cannot be sent to another host. */
 export class NotPossibleRemotelyError extends KilnError {}
 

@@ -34,6 +34,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 
 **Classes**
 
+- [`AccessDeniedError`](#accessdeniederror)
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
@@ -121,6 +122,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`StartOptions`](#startoptions)
 - [`Stop`](#stop-1)
 - [`TerminalSize`](#terminalsize)
+- [`TokenCredentials`](#tokencredentials)
 - [`UpdateVm`](#updatevm)
 - [`Version`](#version-1)
 - [`VhostUserOverrides`](#vhostuseroverrides)
@@ -172,6 +174,16 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`pathInJail()`](#pathinjail)
 
 ## Classes
+
+### AccessDeniedError
+
+The server of a remote VM refused the access token or the certificate of the client.
+
+#### Extends
+
+- [`KilnError`](#kilnerror)
+
+***
 
 ### Agent
 
@@ -1218,7 +1230,8 @@ https://github.com/konradasb/kiln/blob/main/docs/tracing.md.
 
 > `static` **remote**(`address`, `credentials`, `options?`): `Promise`\<[`Client`](#client)\>
 
-Returns the client for a VM that `kiln expose` serves on another host.
+Returns the client for a VM on another host, which `kiln expose` serves there, or a gateway that
+serves several VMs.
 
 This reads the credentials, but does not connect yet:
 
@@ -1236,12 +1249,25 @@ All paths in requests are those of the host of the VM, except for the directory 
 [NotPossibleRemotelyError](#notpossibleremotelyerror). If the host refuses the certificate of the client, the first
 request rejects with a [ConnectionLostError](#connectionlosterror).
 
+The address can also be a URL with a path, which precedes that of the API. Its default port is
+443. A gateway can identify its clients by access tokens:
+
+```ts
+const client = await Client.remote("https://gateway.example/team", {
+  token: await readFile("/run/secrets/kiln-token", "utf8"),
+});
+```
+
+The client sends the token with each request, only to this host and only over TLS. It never
+follows a redirection. If the gateway refuses the token, a request rejects with an
+[AccessDeniedError](#accessdeniederror). A client keeps its token, so create another client for a new one.
+
 ###### Parameters
 
 | Parameter | Type |
 | ------ | ------ |
 | `address` | `string` |
-| `credentials` | [`Credentials`](#credentials) |
+| `credentials` | [`Credentials`](#credentials) \| [`TokenCredentials`](#tokencredentials) |
 | `options?` | [`ClientOptions`](#clientoptions) |
 
 ###### Returns
@@ -1463,6 +1489,7 @@ Any error of this package, except for wrong arguments and the reason of an abort
 #### Extended by
 
 - [`CommandError`](#commanderror)
+- [`AccessDeniedError`](#accessdeniederror)
 - [`AgentError`](#agenterror)
 - [`ConnectionLostError`](#connectionlosterror)
 - [`InvalidResponseError`](#invalidresponseerror)
@@ -2729,6 +2756,19 @@ The size of a terminal, in characters.
 | ------ | ------ | ------ |
 | <a id="property-columns"></a> `columns` | `number` | The number of characters in a line. |
 | <a id="property-rows"></a> `rows` | `number` | The number of lines. |
+
+***
+
+### TokenCredentials
+
+The credentials of a client for a gateway that identifies its clients by access tokens.
+
+#### Properties
+
+| Property | Type | Description |
+| ------ | ------ | ------ |
+| <a id="property-hostauthority-1"></a> `hostAuthority?` | `string` | The path of the certificates of the authorities that sign the certificate of the gateway. The client then trusts no other authority. Without this path, the client trusts the authorities that Node.js trusts by default. |
+| <a id="property-token"></a> `token` | `string` | The access token, which the client sends as a bearer token (RFC 6750). White space at both ends is ignored, so the content of a file can be used unchanged. |
 
 ***
 

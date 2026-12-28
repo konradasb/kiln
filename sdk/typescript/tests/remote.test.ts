@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
-import { createServer as createTlsServer } from "node:tls";
-import { promisify } from "node:util";
 import { crc32 } from "node:zlib";
 
 import {
   Client,
   ConnectionLostError,
-  type Credentials,
   ErrorCode,
   InvalidResponseError,
   KilnError,
@@ -22,6 +17,7 @@ import {
   ProblemError,
 } from "../src/index.js";
 import { storeSnapshot } from "../src/snapshot-stream.js";
+import { createCertificates, credentials, removeCertificates, serveRemotely } from "./encrypted.js";
 import {
   type Answer,
   answering,
@@ -31,26 +27,6 @@ import {
   type ReceivedRequest,
   vmDocument,
 } from "./fakes.js";
-
-const CREATE_CERTIFICATES = `
-authority() {
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
-        -subj "/CN=$1" -keyout $1.key -out $1.pem
-}
-sign() {
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-        -subj "/CN=$1" -keyout $1.key -out $1.csr
-    openssl x509 -req -in $1.csr -CA $2.pem -CAkey $2.key -set_serial $3 -days 2 \
-        -extfile extensions -out $1.pem
-}
-set -e
-echo "subjectAltName=IP:127.0.0.1" >extensions
-authority ours
-authority other
-sign host ours 1
-sign client ours 2
-sign stranger other 3
-`;
 
 const HEAD = "HTTP/1.1 200 X\r\nConnection: close\r\n\r\n";
 
@@ -91,45 +67,6 @@ const VALID = stream(
   ...[file("disk-a", 5), data(0, "di"), data(3, "k")],
 );
 
-let certificates = "";
-
-function credentials(name = "client", trusted = "ours"): Credentials {
-  return {
-    certificate: join(certificates, `${name}.pem`),
-    key: join(certificates, `${name}.key`),
-    hostAuthority: join(certificates, `${trusted}.pem`),
-  };
-}
-
-/** Starts a host, and returns its address. */
-async function serveRemotely(
-  t: TestContext,
-  handle: (connection: Socket) => unknown,
-): Promise<string> {
-  const failures: unknown[] = [];
-  const connections = new Set<Socket>();
-  const [cert, key, ca] = await Promise.all(
-    ["host.pem", "host.key", "ours.pem"].map((name) => readFile(join(certificates, name))),
-  );
-  const options = { cert, key, ca, requestCert: true, rejectUnauthorized: true };
-  const server = createTlsServer(options, (connection) => {
-    connections.add(connection);
-    connection.on("error", () => {});
-    Promise.resolve(handle(connection)).catch((error) => failures.push(error));
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => {
-    server.close();
-    for (const connection of connections) {
-      connection.destroy();
-    }
-    assert.deepEqual(failures, []);
-  });
-  const address = server.address();
-  assert.ok(address !== null && typeof address === "object");
-  return `127.0.0.1:${address.port}`;
-}
-
 /** Returns a client for a remote process with these responses. */
 async function remoteKiln(
   t: TestContext,
@@ -157,11 +94,8 @@ async function* piecesOf(content: string, size: number): AsyncGenerator<Buffer> 
 }
 
 describe("Client.remote", () => {
-  before(async () => {
-    certificates = mkdtempSync(join(tmpdir(), "kiln"));
-    await promisify(execFile)("sh", ["-c", CREATE_CERTIFICATES], { cwd: certificates });
-  });
-  after(() => rmSync(certificates, { recursive: true }));
+  before(createCertificates);
+  after(removeCertificates);
 
   test("a remote VM answers", async (t) => {
     const client = await remoteKiln(t, ({ line }) =>
