@@ -42,6 +42,7 @@ mod snapshots;
 mod tracing;
 mod upgrades;
 mod user;
+mod vhost_net;
 
 use crate::user::{COUNT, User, wait};
 

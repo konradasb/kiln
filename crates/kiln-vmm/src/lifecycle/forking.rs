@@ -313,18 +313,29 @@ fn check_networks(
                 given: queue_count,
             });
         }
-        let expected = if card.vhost { queue_count } else { 0 };
-        let given = network.vhost_file_count();
-        if given != 0 && given != expected {
-            return Err(ForkError::Vhost {
-                child,
-                card: id,
-                expected,
-                given,
-            });
-        }
+        check_vhost_files(name, card, queue_count, network.vhost_file_count())?;
     }
     Ok(())
+}
+
+/// Checks the number of files with which the host kernel is to serve a network card of a child.
+/// Without files, Kiln serves the card.
+fn check_vhost_files(
+    child: &str,
+    card: &NetworkSpec,
+    queue_count: usize,
+    given: usize,
+) -> Result<(), ForkError> {
+    let expected = if card.vhost { queue_count } else { 0 };
+    if given == 0 || given == expected {
+        return Ok(());
+    }
+    Err(ForkError::Vhost {
+        child: child.to_owned(),
+        card: card.id.clone().unwrap_or_default(),
+        expected,
+        given,
+    })
 }
 
 /// Checks that there is a new overlay for each disk with an overlay, and that no persistent overlay
@@ -385,5 +396,26 @@ mod tests {
             unshareable_device(&spec).unwrap(),
             "the writable disk `disk2` without an overlay"
         );
+    }
+
+    #[test]
+    fn a_child_has_all_files_of_vhost_net_or_none() {
+        let check = |vhost, given| {
+            let card = NetworkSpec {
+                id: Some("net0".to_owned()),
+                vhost,
+                ..NetworkSpec::default()
+            };
+            check_vhost_files("web-1", &card, 2, given)
+        };
+        for (vhost, given) in [(true, 2), (true, 0), (false, 0)] {
+            assert!(check(vhost, given).is_ok(), "{vhost}, {given}");
+        }
+        for (vhost, given, expected) in [(true, 1, 2), (true, 3, 2), (false, 2, 0)] {
+            let error = check(vhost, given).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::InvalidValue);
+            let count = format!("requires {expected} open files");
+            assert!(error.to_string().contains(&count), "{error}");
+        }
     }
 }
