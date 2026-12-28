@@ -163,14 +163,12 @@ impl PageSet {
     }
 
     /// Returns the first page in the set, starting at `page`.
-    #[must_use]
-    pub fn next_present(&self, page: u64) -> Option<u64> {
+    pub(crate) fn next_present(&self, page: u64) -> Option<u64> {
         self.next_bit(page, |word| word)
     }
 
     /// Returns the first page of the guest that is not in the set, starting at `page`.
-    #[must_use]
-    pub fn next_absent(&self, page: u64) -> Option<u64> {
+    pub(crate) fn next_absent(&self, page: u64) -> Option<u64> {
         // The unused bits after the last page look like absent pages.
         self.next_bit(page, |word| !word)
             .filter(|page| *page < self.page_count)

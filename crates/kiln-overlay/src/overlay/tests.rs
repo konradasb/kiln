@@ -129,7 +129,7 @@ fn a_sync_that_fails_is_never_forgotten() {
     assert!(overlay.next_step().is_none());
     let outcome = overlay.end_step(StepOutcome::Failed);
     assert_eq!(outcome, Some(CommitOutcome::Failed));
-    assert!(!overlay.is_committing());
+    assert!(!overlay.committer.is_active());
     assert_eq!(overlay.begin_commit(), Err(SyncFailed));
     overlay.commit(&file).unwrap_err();
 }

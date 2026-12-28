@@ -145,10 +145,4 @@ impl ImageMap {
     pub fn has_blocks(&self) -> bool {
         !self.blocks.is_empty()
     }
-
-    /// Returns the number of extents.
-    #[must_use]
-    pub fn extent_count(&self) -> usize {
-        self.starts.len()
-    }
 }

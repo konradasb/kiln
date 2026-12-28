@@ -69,8 +69,7 @@ impl LazyMemory {
     }
 
     /// Returns the size of the missing memory.
-    #[must_use]
-    pub fn missing_size(&self) -> ByteSize {
+    fn missing_size(&self) -> ByteSize {
         self.missing.values().fold(ByteSize::ZERO, |sum, piece| {
             sum.checked_add(piece.size).unwrap_or(sum)
         })

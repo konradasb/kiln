@@ -98,8 +98,7 @@ fn is_default_queue_size(size: &u32) -> bool {
 
 impl VhostUserType {
     /// Returns the minimum number of queues.
-    #[must_use]
-    pub fn min_queues(self) -> u32 {
+    fn min_queues(self) -> u32 {
         match self {
             Self::Block | Self::Entropy | Self::I2c => 1,
             Self::Network | Self::FileSystem | Self::Console | Self::Gpio => 2,

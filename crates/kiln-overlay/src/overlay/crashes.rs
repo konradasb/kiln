@@ -117,7 +117,7 @@ impl Model {
                 size.adopt(&layout, &RefCell::new(&mut self.storage))
                     .unwrap();
             }
-            Event::Flush if !self.overlay.is_committing() => {
+            Event::Flush if !self.overlay.committer.is_active() => {
                 self.overlay.begin_commit().unwrap();
                 let newest =
                     |(sector, history): (&u64, &Vec<u8>)| (*sector, history[history.len() - 1]);

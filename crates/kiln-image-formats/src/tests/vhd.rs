@@ -65,7 +65,7 @@ fn a_fixed_disk_is_in_the_file() {
     };
     write_vhd(&file, settings, &[block]).unwrap();
     let map = read_map(ImageFormat::Vhd, &file, &[]).unwrap();
-    assert_eq!((map.sector_count(), map.extent_count()), (3, 1));
+    assert_eq!((map.sector_count(), map.starts.len()), (3, 1));
     assert!(content_of(ImageFormat::Vhd, &file, &[]) == content);
     let outline = ImageOutline::read(ImageFormat::Vhd, &file).unwrap();
     assert_eq!((outline.size.as_u64(), outline.cluster_size), (1536, None));

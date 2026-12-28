@@ -87,7 +87,7 @@ fn adjacent_clusters_share_an_extent() {
         .map(|index| (index, Cluster::Data(&data)))
         .collect();
     let map = read_map(ImageFormat::Qcow2, &image(disk(100), &clusters), &[]).unwrap();
-    assert_eq!(map.extent_count(), 1);
+    assert_eq!(map.starts.len(), 1);
     assert!(!map.has_blocks());
     let run = map.run(130..200);
     assert_eq!(run.end, 200);

@@ -344,22 +344,16 @@ impl Overlay {
         self.map.has_changes()
     }
 
-    /// Begins a commit of all sectors inserted so far. If a commit is active already, this function
-    /// has no effect, and the active commit may not include all sectors. Check
-    /// [`Self::is_committing`] first. The caller executes the steps that [`Self::next_step`]
-    /// returns.
+    /// Begins a commit of all sectors inserted so far. The caller executes the steps that
+    /// [`Self::next_step`] returns. If a commit is active already, this function has no effect, and
+    /// the active commit may not include all sectors. The caller therefore has to complete the
+    /// active commit first.
     ///
     /// # Errors
     ///
     /// Fails if a previous sync failed.
     pub fn begin_commit(&mut self) -> Result<(), SyncFailed> {
         self.committer.begin(&mut self.map)
-    }
-
-    /// Returns whether a commit is active.
-    #[must_use]
-    pub fn is_committing(&self) -> bool {
-        self.committer.is_active()
     }
 
     /// Returns the next step of the commit that can start now. Up to
