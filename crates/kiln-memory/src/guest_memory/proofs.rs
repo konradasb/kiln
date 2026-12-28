@@ -33,6 +33,7 @@ impl GuestMemory {
                 files: AttachedFiles::default(),
                 file: None,
                 present: OnceLock::new(),
+                write_log: OnceLock::new(),
                 content: Content::default(),
                 sizes: FileSizes::default(),
                 stays_here: false,
