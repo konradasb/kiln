@@ -375,9 +375,7 @@ impl<'a> ServedQueues<'a> {
             Service::Entropy(byte) => {
                 let mut buffers = chain.writable();
                 let size = buffers.size().as_usize();
-                for _ in 0..size {
-                    buffers.write(memory, byte).unwrap();
-                }
+                buffers.write(memory, &*vec![*byte; size]).unwrap();
                 size.try_into().unwrap()
             }
             Service::Network => 0,
@@ -406,21 +404,17 @@ fn execute_on_disk(memory: &GuestMemory, chain: &Chain, content: &mut [u8]) -> u
     // The last byte is the status, and zero stands for a success.
     let size = to_guest.size().as_usize() - 1;
     match kind {
-        READ => {
-            for byte in &content[start..start + size] {
-                to_guest.write(memory, byte).unwrap();
-            }
-        }
+        READ => to_guest
+            .write(memory, &content[start..start + size])
+            .unwrap(),
         WRITE => {
             let size = from_guest.size().as_usize();
             let target = &mut content[start..start + size];
             from_guest.read_bytes(memory, target).unwrap();
         }
         _ => {
-            let mut skipped = to_guest.take(ByteSize::from_usize(size)).unwrap();
-            for _ in 0..size {
-                skipped.write(memory, &0_u8).unwrap();
-            }
+            let skipped = to_guest.take(ByteSize::from_usize(size)).unwrap();
+            skipped.clear(memory).unwrap();
         }
     }
     to_guest.write(memory, &0_u8).unwrap();
