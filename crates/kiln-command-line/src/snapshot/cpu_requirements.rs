@@ -162,20 +162,28 @@ impl ArmRegister {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use kiln_cpu_profile::ArmIdRegister;
+    use kiln_snapshot::read_state;
     use serde_json::json;
 
     use super::*;
-    use crate::snapshot::inspect;
 
     #[test]
     fn the_snapshots_of_all_releases_name_their_features() {
-        let snapshots = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiln-vmm/tests/snapshots");
-        for release in ["0.2", "0.3", "1.0"] {
-            let path = snapshots.join(release).join("full");
-            let (description, mut state) = inspect::read(&path).unwrap();
+        macro_rules! released {
+            ($release:literal) => {
+                (
+                    $release,
+                    &include_bytes!(concat!(
+                        "../../../kiln-vmm/tests/snapshots/",
+                        $release,
+                        "/full/state"
+                    ))[..],
+                )
+            };
+        }
+        for (release, state) in [released!("0.2"), released!("0.3"), released!("1.0")] {
+            let (description, mut state) = read_state(state).unwrap();
             let read = CpuRequirements::read(&description.architecture, &mut state).unwrap();
             assert_eq!(read.vendor, Some(CpuVendor::Intel), "{release}");
             assert!((36..=52).contains(&read.address_bits), "{read:?}");

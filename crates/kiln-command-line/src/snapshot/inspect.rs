@@ -53,17 +53,28 @@ impl Inspect {
     /// Prints the metadata. This does not validate the machine state, so it also works for
     /// snapshots that this host cannot restore.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let (description, mut state) = read(&self.snapshot)?;
-        let inspected = InspectedSnapshot {
-            snapshot: Snapshot::from(&description),
+        let (description, state) = read(&self.snapshot)?;
+        let inspected = InspectedSnapshot::new(&description, state);
+        Ok(inspected.write(self.output, output)?)
+    }
+}
+
+impl InspectedSnapshot {
+    /// Selects the values for the user from the state of a snapshot.
+    fn new(description: &Description, mut state: Value) -> Self {
+        Self {
+            snapshot: Snapshot::from(description),
             cpu: CpuRequirements::read(&description.architecture, &mut state),
             spec: state["spec"].take(),
-        };
-        match self.output {
-            Format::Table => write_lines(output, &inspected)?,
-            Format::Json => write_document(output, &inspected)?,
         }
-        Ok(())
+    }
+
+    /// Writes the values in a format.
+    fn write(&self, format: Format, output: &mut dyn Write) -> io::Result<()> {
+        match format {
+            Format::Table => write_lines(output, self),
+            Format::Json => write_document(output, self),
+        }
     }
 }
 
@@ -135,19 +146,15 @@ fn not_read(path: &Path, error: &ReadError) -> Failure {
 mod tests {
     use super::*;
 
-    /// Returns the path of a snapshot of Kiln 1.0.
-    fn released() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiln-vmm/tests/snapshots/1.0/full")
-    }
+    /// The state of a snapshot of Kiln 1.0.
+    const RELEASED: &[u8] = include_bytes!("../../../kiln-vmm/tests/snapshots/1.0/full/state");
 
     /// Returns the output for this snapshot.
-    fn inspect(output: Format) -> String {
-        let inspect = Inspect {
-            snapshot: released(),
-            output,
-        };
+    fn inspect(format: Format) -> String {
+        let (description, state) = read_state(RELEASED).unwrap();
         let mut printed = Vec::new();
-        inspect.run(&mut printed).unwrap();
+        let inspected = InspectedSnapshot::new(&description, state);
+        inspected.write(format, &mut printed).unwrap();
         String::from_utf8(printed).unwrap()
     }
 
@@ -172,7 +179,7 @@ mod tests {
 
     #[test]
     fn control_characters_of_the_snapshot_are_escaped() {
-        let (description, _) = read(&released()).unwrap();
+        let (description, _): (_, Value) = read_state(RELEASED).unwrap();
         let mut snapshot = Snapshot::from(&description);
         snapshot.kiln = "\u{1b}[31m1\n2".to_owned();
         let inspected = InspectedSnapshot {
