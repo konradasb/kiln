@@ -248,6 +248,10 @@ fn open_memory(directory: &SavedDirectory, expected: u64) -> Result<File, Restor
     Ok(file)
 }
 
+/// The maximum memory size of an incremental snapshot, 8 TiB. The set of its changed pages then has
+/// 256 MiB. KVM accepts no larger memory region.
+const MAX_MEMORY_BYTES: u64 = 8 << 40;
+
 /// Reads the set of pages in an incremental snapshot.
 fn read_changed_pages(
     directory: &SavedDirectory,
@@ -261,6 +265,10 @@ fn read_changed_pages(
     if description.page_bytes != PAGE_SIZE {
         return Err(unsuitable("the page size is not 4 KiB"));
     }
+    // The memory file can be sparse, so its size does not limit that of the set.
+    if description.memory_bytes > MAX_MEMORY_BYTES {
+        return Err(unsuitable("the memory size exceeds 8 TiB"));
+    }
     let page_count = description.page_count();
     let mut bytes = Vec::new();
     // One additional byte detects a file that is too long.
@@ -273,4 +281,36 @@ fn read_changed_pages(
     }
     PageSet::from_bytes(&bytes, page_count)
         .map_err(|_| unsuitable("the number of pages differs from the memory size"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn the_set_of_changed_pages_has_a_maximum_size() {
+        let description = |memory_bytes: u64| -> Description {
+            let json = serde_json::json!({
+                "id": "00000000000000000000000000000001",
+                "kiln": "1.0.0",
+                "architecture": "x86_64",
+                "created": "2026-12-28T12:00:00Z",
+                "memory_bytes": memory_bytes,
+                "page_bytes": PAGE_SIZE,
+            });
+            serde_json::from_value(json).unwrap()
+        };
+        let missing = SavedDirectory::at(Path::new("/nonexistent"));
+        let read = |size| read_changed_pages(&missing, &description(size));
+        // The size is checked before the file is opened.
+        let accepted = read(MAX_MEMORY_BYTES).unwrap_err();
+        assert!(
+            !matches!(accepted, RestoreError::Unsuitable { .. }),
+            "{accepted}"
+        );
+        let refused = read(MAX_MEMORY_BYTES + PAGE_SIZE).unwrap_err();
+        assert!(refused.to_string().contains("exceeds 8 TiB"), "{refused}");
+    }
 }
