@@ -157,7 +157,11 @@ class FakeTest(unittest.TestCase):
                 # The time limit of the client may end between its connection and its first line.
                 return
             self.assertEqual(line, b"connect 1023\n")
-            connection.sendall(b"connected\n")
+            try:
+                connection.sendall(b"connected\n")
+            except BrokenPipeError:
+                # The time limit may also end before the answer.
+                return
             converse(FakeGuest(self, connection))
 
         return Agent(self.serve(handle))
@@ -201,8 +205,10 @@ class FakeGuest:
         self._connection.send(content)
 
     def wait_for_end(self) -> None:
-        while self._connection.receive(1024):
-            pass
+        # Linux reports a reset if the client has left without reading everything.
+        with contextlib.suppress(ConnectionResetError):
+            while self._connection.receive(1024):
+                pass
 
 
 def _read_request(connection: socket.socket) -> Request:

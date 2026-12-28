@@ -12,11 +12,21 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from fakes import FakeGuest, FakeTest
 
 import kiln
+from kiln._connection import Deadline
 from kiln._messages import MAX_CONTENT_SIZE, Kind
+
+
+def time_for_one_attempt() -> contextlib.AbstractContextManager[Any]:
+    """Ends the time limit of a client when it waits for its second attempt to connect.
+
+    A short limit could end before the first attempt has failed.
+    """
+    return mock.patch.object(Deadline, "sleep", side_effect=TimeoutError)
 
 
 class GuestTest(FakeTest):
@@ -41,8 +51,8 @@ class GuestTest(FakeTest):
             self.assertEqual(connection.recv(100), b"hello")
 
     def test_a_failed_connection_reports_the_reason(self) -> None:
-        with self.assertRaises(kiln.PortClosedError):
-            kiln.connect_to_guest(self.answering(b"refused port-closed\n"), 80, timeout=0.2)
+        with time_for_one_attempt(), self.assertRaises(kiln.PortClosedError):
+            kiln.connect_to_guest(self.answering(b"refused port-closed\n"), 80)
         with self.assertRaisesRegex(kiln.KilnError, "refused: reset"):
             kiln.connect_to_guest(self.answering(b"refused reset\n"), 80)
         with self.assertRaises(kiln.ConnectionLostError):
@@ -158,10 +168,8 @@ class GuestConnectionTest(FakeTest):
         self.refusing("port-closed", "port-closed").connect(80).close()
 
     def test_a_failed_connection_reports_the_reason(self) -> None:
-        closed = self.refusing(*["port-closed"] * 100)
-        closed.patience = 0.1
-        with self.assertRaises(kiln.PortClosedError):
-            closed.connect(80)
+        with time_for_one_attempt(), self.assertRaises(kiln.PortClosedError):
+            self.refusing("port-closed").connect(80)
         with self.assertRaisesRegex(kiln.AgentTooOldError, "a newer kiln-agent"):
             self.refusing("invalid-request").connect(80)
         silent = self.agent(lambda guest: guest.wait_for_end())
