@@ -13,10 +13,17 @@ use serde_json::{Value, json};
 
 use super::{GROUP, Jailed, Root, USER, ask, request, wait_until};
 
-/// Writes to the second disk, and later copies the data from the disk itself to another block.
+/// Writes to the second disk, unless it already has the data, and waits for a restore. Then copies
+/// the data from the disk itself to another block. The kernel reports the restore in its log, which
+/// also contains this script. The brackets exclude the script from the matches.
 const SCRIPT: &str = "busybox mount -t proc proc /proc; \
-                      echo first | busybox dd of=/dev/vdb bs=4096 conv=sync,fsync; \
-                      busybox sleep 5; echo 3 > /proc/sys/vm/drop_caches; \
+                      busybox grep -q first /dev/vdb || { \
+                        echo first | busybox dd of=/dev/vdb bs=4096 conv=sync,fsync; \
+                        until busybox dmesg | busybox grep -q 'virtual machine [f]ork'; do \
+                          busybox usleep 20000; \
+                        done; \
+                      }; \
+                      echo 3 > /proc/sys/vm/drop_caches; \
                       busybox dd if=/dev/vdb of=/dev/vdb bs=4096 count=1 seek=8 conv=fsync";
 
 /// A directory whose files the jailed user may use, but cannot reach by their paths.
