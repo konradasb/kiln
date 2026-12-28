@@ -9,6 +9,7 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
@@ -101,13 +102,20 @@ impl TestHost {
         self.host.client(vm).with_timeout(PATIENCE)
     }
 
+    /// Returns the process IDs of the relays that have been started.
+    fn relays(&self) -> Vec<String> {
+        let relays = fs::read_to_string(self.directory.join("relays")).unwrap();
+        relays.lines().map(str::to_owned).collect()
+    }
+
     /// Waits until no process of a connection exists.
     fn wait_for_the_end_of_connections(&self) {
         let deadline = Instant::now() + PATIENCE;
-        let marker = self.directory.join("connected");
-        while marker.exists() {
-            assert!(Instant::now() < deadline, "a connection remains");
-            thread::sleep(Duration::from_millis(1));
+        for id in self.relays() {
+            while exists(&id) {
+                assert!(Instant::now() < deadline, "a connection remains");
+                thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 }
@@ -118,6 +126,12 @@ impl Drop for TestHost {
         self.server.take().unwrap().join().unwrap();
         let _ = fs::remove_dir_all(&self.directory);
     }
+}
+
+/// Returns whether a process exists.
+fn exists(id: &str) -> bool {
+    let signal = Command::new("kill").args(["-0", id]).output();
+    signal.unwrap().status.success()
 }
 
 /// Writes an executable shell script.
@@ -156,9 +170,14 @@ fn stand_in_for_kiln() {
     process::exit(0);
 }
 
-/// Acts as `kiln relay`. The file `connected` exists meanwhile.
+/// Acts as `kiln relay`, and records its process ID.
 fn relay(output: &mut fs::File) {
-    fs::write("connected", "").unwrap();
+    let mut relays = fs::OpenOptions::new();
+    let relays = relays.append(true).create(true).open("relays");
+    relays
+        .unwrap()
+        .write_all(format!("{}\n", process::id()).as_bytes())
+        .unwrap();
     let mut api = UnixStream::connect("api").unwrap();
     writeln!(output, "\n{RELAY_READY}").unwrap();
     let mut sender = api.try_clone().unwrap();
@@ -169,7 +188,6 @@ fn relay(output: &mut fs::File) {
     });
     let _ = io::copy(&mut api, output);
     drop(input);
-    let _ = fs::remove_file("connected");
 }
 
 #[test]
@@ -202,7 +220,7 @@ fn an_idle_connection_ends_with_its_client() {
     let host = TestHost::start();
     let mut events = host.client("web").events("web", None).unwrap();
     events.next().unwrap().unwrap();
-    assert!(host.directory.join("connected").exists());
+    assert!(exists(&host.relays()[0]));
     drop(events);
     host.wait_for_the_end_of_connections();
 }

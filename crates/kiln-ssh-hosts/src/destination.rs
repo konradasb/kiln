@@ -54,11 +54,15 @@ impl FromStr for Destination {
             Some((user, host)) => (Some(user), host),
             None => (None, address),
         };
-        let is_part = |part: &str| !part.is_empty() && !part.starts_with('-');
+        // An address in brackets is one of IPv6.
+        let is_first = |byte: &u8| byte.is_ascii_alphanumeric() || b"_[".contains(byte);
+        let is_part = |part: &str| part.as_bytes().first().is_some_and(is_first);
         let is_valid = text.len() <= MAX_LENGTH
             && text.bytes().all(is_allowed)
             && is_part(host)
             && user.is_none_or(is_part)
+            // The same applies if a program splits at the first `@`.
+            && !address.contains("@-")
             // Outside a URL, a slash would hide a missing scheme.
             && !address.trim_end_matches('/').contains('/')
             && (has_scheme || !address.ends_with('/'));
@@ -124,6 +128,8 @@ mod tests {
             "ssh://",
             "@fra1",
             "root@",
+            "a@-v@fra1",
+            "root@:22",
             "fra1 true",
             "fra1;true",
             "$(true)",
