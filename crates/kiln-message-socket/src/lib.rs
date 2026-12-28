@@ -53,6 +53,17 @@ pub enum MessageError {
     Connection(io::Error),
 }
 
+/// The result of an attempt to send a message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sending {
+    /// The message is in the socket buffer.
+    Sent,
+    /// The socket buffer is full. Another attempt can succeed after the event `POLLOUT`.
+    Full,
+    /// The other program has closed the connection. Its last messages can still be received.
+    Closed,
+}
+
 /// A connection over which this process sends messages of the type `Sent`, and receives messages of
 /// the type `Received`.
 #[derive(Debug)]
@@ -114,18 +125,37 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
     /// Fails if the connection fails for another reason.
     pub fn flush(&mut self) -> Result<(), MessageError> {
         while let Some(message) = self.unsent.front() {
-            match send_with_files(&*self.socket, &serde_json::to_vec(message)?, &[]) {
-                Ok(_) => {}
-                Err(error) if is_for_later(&error) => break,
-                Err(error) if is_closed(&error) => {
+            match self.send_now(message, None)? {
+                Sending::Sent => {}
+                Sending::Full => break,
+                Sending::Closed => {
                     self.unsent.clear();
                     break;
                 }
-                Err(error) => return Err(MessageError::Connection(error)),
             }
             self.unsent.pop_front();
         }
         Ok(())
+    }
+
+    /// Attempts to send a message, optionally with a file. The message precedes those in the send
+    /// queue.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection fails for a reason other than its end.
+    pub fn send_now(
+        &self,
+        message: &Sent,
+        file: Option<BorrowedFd<'_>>,
+    ) -> Result<Sending, MessageError> {
+        let packet = serde_json::to_vec(message)?;
+        match send_with_files(&*self.socket, &packet, file.as_slice()) {
+            Ok(_) => Ok(Sending::Sent),
+            Err(error) if is_for_later(&error) => Ok(Sending::Full),
+            Err(error) if is_closed(&error) => Ok(Sending::Closed),
+            Err(error) => Err(MessageError::Connection(error)),
+        }
     }
 
     /// Sends all messages, if the other program receives them within this time.

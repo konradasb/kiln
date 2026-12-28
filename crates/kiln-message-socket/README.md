@@ -2,8 +2,8 @@
 
 Connections for JSON messages and open files to programs on the same host.
 
-**Used by** `kiln-paging`, `kiln-served-image`, `kiln-memory-protocol` and `kiln-disk-protocol` ·
-**Linux only** · **No `unsafe`**
+**Used by** `kiln-paging`, `kiln-served-image`, `kiln-content-server`, `kiln-memory-protocol` and
+`kiln-disk-protocol` · **Linux only** · **No `unsafe`**
 
 ## The problem
 
@@ -23,7 +23,8 @@ have to find the end of a message.
 - **A message can carry an open file.** The kernel gives the receiver a descriptor of its own, even
   for a file that the receiver could not open itself. Large data therefore stays in files.
 - **Sending never blocks.** If the socket buffer is full, the message stays in a queue. The caller
-  waits for the events that `awaited` returns, and calls `flush` again.
+  waits for the events that `awaited` returns, and calls `flush` again. `send_now` bypasses the
+  queue, and can attach a file.
 - **Receiving never blocks.** `receive` returns nothing if no message has arrived.
 
 Only `connect` waits. Its timeout limits the wait for a program that listens, but does not accept

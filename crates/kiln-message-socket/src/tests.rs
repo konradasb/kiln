@@ -70,6 +70,25 @@ fn messages_wait_for_space_in_the_socket() {
 }
 
 #[test]
+fn a_message_is_sent_with_a_file_or_not_at_all() {
+    let (socket, other) = pair();
+    let null = File::open("/dev/null").unwrap();
+    let message = "file".to_owned();
+    let mut sent = 0;
+    while socket.send_now(&message, Some(null.as_fd())).unwrap() == Sending::Sent {
+        sent += 1;
+    }
+    let mut files = Vec::new();
+    for _ in 0..sent {
+        receive_with_files(&other, &mut [0; 64], &mut files).unwrap();
+    }
+    assert_eq!(files.len(), sent);
+    assert_eq!(socket.send_now(&message, None).unwrap(), Sending::Sent);
+    drop(other);
+    assert_eq!(socket.send_now(&message, None).unwrap(), Sending::Closed);
+}
+
+#[test]
 fn the_last_messages_arrive_after_the_end_of_the_connection() {
     let (mut socket, other) = pair();
     socket.queue("unread".to_owned());
