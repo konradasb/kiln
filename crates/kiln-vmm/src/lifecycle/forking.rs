@@ -1,4 +1,5 @@
 //! Forking of a VM: the VM is paused, its children are created, and the VM resumes.
+#![expect(unsafe_code, reason = "a fork is unsafe")]
 
 use std::io;
 
@@ -166,10 +167,6 @@ impl Vm {
     /// Forks this process once for each child. Each child continues at the current state of the VM.
     /// The VM is paused in the meantime.
     ///
-    /// The allocator of the program must support forks. Otherwise, a child can wait forever for a
-    /// lock that another thread of its parent held. For the same reason, no other thread of the
-    /// program may start or end during the call: the standard library takes a global lock for both.
-    ///
     /// For each disk with an overlay, the current overlay becomes a read-only layer that all VMs
     /// share. This VM therefore also needs a new overlay for each such disk, in the order of the
     /// spec. A new overlay is unused if the guest has not written to the previous one:
@@ -180,16 +177,32 @@ impl Vm {
     ///
     /// Fails if the VM is not forkable, is neither running nor paused, or if its state cannot be
     /// saved. No child exists in these cases.
-    pub fn fork(
+    ///
+    /// # Safety
+    ///
+    /// A child has a copy of the memory of this process, but only the calling thread. A lock that
+    /// another thread holds during the call is therefore never released in the child:
+    ///
+    /// - The allocator of the program must support forks, as those of musl and Kiln do.
+    /// - No other thread of the program may start or end during the call, because the standard
+    ///   library takes a global lock for both.
+    /// - The function of each child must meet the requirements of [`ChildMain`](crate::ChildMain).
+    pub unsafe fn fork(
         &mut self,
         children: Vec<Child<'_>>,
         overlays: Vec<NewOverlay>,
     ) -> Result<Forked, ForkError> {
-        try_in_span("vm.fork", || self.perform_fork(children, overlays))
+        // SAFETY: the caller guarantees the same.
+        let fork = || unsafe { self.perform_fork(children, overlays) };
+        try_in_span("vm.fork", fork)
     }
 
     /// Forks this process within the span of the fork.
-    fn perform_fork(
+    ///
+    /// # Safety
+    ///
+    /// The requirements are those of [`Self::fork`].
+    unsafe fn perform_fork(
         &mut self,
         children: Vec<Child<'_>>,
         overlays: Vec<NewOverlay>,
@@ -213,7 +226,8 @@ impl Vm {
         })?;
         let mut settlers = Vec::new();
         let was_restoring = matches!(machine.memory().state(), MemoryState::Restoring { .. });
-        let children = machine.fork(children, overlays, &mut settlers);
+        // SAFETY: the caller guarantees the same.
+        let children = unsafe { machine.fork(children, overlays, &mut settlers) };
         // The children need all of the memory, so the fork has loaded it.
         self.is_memory_restored |= was_restoring && children.is_ok();
         let machine = machine.wake();
@@ -223,7 +237,8 @@ impl Vm {
         match children {
             Ok(children) => Ok(Forked {
                 children,
-                settler: settle_in_the_background(settlers),
+                // SAFETY: the caller guarantees that the allocator supports forks.
+                settler: unsafe { settle_in_the_background(settlers) },
             }),
             Err(error) => {
                 // The caller does not receive the process IDs, so this process does the work

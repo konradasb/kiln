@@ -48,7 +48,8 @@ const PIECE: ByteSize = ByteSize::from_mib(2);
 
 /// The main function of a child process. It receives the VM and the inherited files, and returns
 /// the exit code of the process. Only the calling thread exists in the child. The function may use
-/// memory of the parent, but no other files of the parent, because they are closed. The current
+/// memory of the parent, but no other files of the parent, because they are closed. The function
+/// must not wait for a thread of the parent, or for a lock that such a thread can hold. The current
 /// trace is that of the fork, until the function leaves it with [`kiln_trace::enter`].
 pub type ChildMain<'a> = Box<dyn FnOnce(Result<Vm, MachineError>, Vec<OwnedFd>) -> u8 + 'a>;
 
@@ -165,7 +166,11 @@ impl RestingMachine {
     /// Fails if the machine state cannot be saved, if memory was lost, if this process has reached
     /// its limit of open files, or if an overlay cannot be frozen. No child exists in these cases,
     /// but some disks may already have new overlays.
-    pub(crate) fn fork(
+    ///
+    /// # Safety
+    ///
+    /// The requirements are those of [`Vm::fork`].
+    pub(crate) unsafe fn fork(
         &mut self,
         children: Vec<Child<'_>>,
         overlays: Vec<NewOverlay>,
@@ -203,14 +208,21 @@ impl RestingMachine {
         let huge_pages = self.memory().huge_pages();
         let forks = children.into_iter();
         let forks = forks
-            .map(|(state, files, own_files, run)| self.fork_once(state, files, own_files, run))
+            // SAFETY: the caller guarantees the same.
+            .map(|(state, files, own_files, run)| unsafe {
+                self.fork_once(state, files, own_files, run)
+            })
             .collect();
         self.parts.loader.end_fork(huge_pages);
         Ok(forks)
     }
 
     /// Forks this process for one child.
-    fn fork_once(
+    ///
+    /// # Safety
+    ///
+    /// The requirements are those of [`Vm::fork`].
+    unsafe fn fork_once(
         &self,
         state: MachineState,
         files: HostFiles,
@@ -250,10 +262,10 @@ impl RestingMachine {
             run(vm, own_files)
         };
         // SAFETY: The new machine uses only the state, the guest memory and the files in `kept`,
-        // and the documentation of `ChildMain` requires the same of `run`. No other thread is
-        // changing any of these, because all threads are waiting, except the console thread, which
-        // does not access them. The console thread may be allocating memory, so the documentation
-        // of `Vm::fork` requires an allocator that supports forks.
+        // and the caller guarantees the same for `run`. No other thread is changing any of these,
+        // because all threads are waiting, except the console thread, which does not access them.
+        // The console thread may be allocating memory, but the caller guarantees that the allocator
+        // supports forks, and that no thread starts or ends.
         unsafe { kiln_fork::fork(&kept, main) }
     }
 
@@ -382,7 +394,11 @@ impl RestingMachine {
 /// Forks a process that makes the frozen layers durable, so that neither this VM nor its children
 /// wait for the storage. Returns the process, or `None` if there is no work. If the fork fails,
 /// this process does the work itself and returns `None`.
-pub(crate) fn settle_in_the_background(settlers: Vec<Settler>) -> Option<Pid> {
+///
+/// # Safety
+///
+/// The allocator of the program must support forks.
+pub(crate) unsafe fn settle_in_the_background(settlers: Vec<Settler>) -> Option<Pid> {
     if settlers.is_empty() {
         return None;
     }
@@ -396,8 +412,8 @@ pub(crate) fn settle_in_the_background(settlers: Vec<Settler>) -> Option<Pid> {
         settlers.take().map_or(0, settle)
     };
     // SAFETY: The function uses only its settlers, whose files are in `kept`, and whose overlays no
-    // other thread uses. In addition, it only allocates memory and writes to the log, like the
-    // function for the fork of a machine.
+    // other thread uses. In addition, it only writes to the log and allocates memory, which the
+    // caller guarantees to be possible.
     let process = unsafe { kiln_fork::fork(&kept, main) };
     match process {
         Ok(process) => Some(process),

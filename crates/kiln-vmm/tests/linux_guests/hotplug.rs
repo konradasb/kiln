@@ -21,7 +21,7 @@ use crate::confined_vm::{ConfinedVm, PATIENCE, wait_for};
 use crate::forks::{Console, child, confine, end, uses};
 use crate::machine::spec_with_root;
 use crate::network_namespace::enter_with_tap;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore};
 use crate::vsock::ask;
@@ -397,7 +397,7 @@ fn a_child_can_release_the_devices_of_its_parent() {
             }),
             ..child("child", child_output, end_reader.into())
         };
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         // The parent keeps its disk.
         for _ in 0..5 {
             assert_eq!(console.after("DISK "), "FIRST");

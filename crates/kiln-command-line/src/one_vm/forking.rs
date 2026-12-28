@@ -56,6 +56,7 @@ struct ChildPlan<'a> {
 
 impl OneVm {
     /// Forks the VM, which must exist.
+    #[expect(unsafe_code, reason = "a fork is unsafe")]
     pub(super) fn fork_vm(
         &mut self,
         name: &str,
@@ -85,7 +86,11 @@ impl OneVm {
         });
         let children = children.collect::<Result<Vec<_>, _>>()?;
         let overlays = overlays(request.disks, &spec, "")?;
-        let forked = self.change(|vm| vm.fork(children, overlays)).transpose();
+        // SAFETY: the program has an allocator that supports forks, as `run` requires. No thread
+        // starts or ends during the fork, because the threads of a VM process run as long as the
+        // VM. A child uses only its VM and the files that it receives.
+        let forked = self.change(|vm| unsafe { vm.fork(children, overlays) });
+        let forked = forked.transpose();
         let forked = forked.map_err(Failure::from)?;
         let processes = forked.into_iter().flat_map(|forked| forked.children);
         let children = names.into_iter().zip(processes);

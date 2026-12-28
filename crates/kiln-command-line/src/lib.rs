@@ -2,7 +2,7 @@
 //!
 //! Every command has a module. `run`, `serve` and `jail` have a VM in their own process, and share
 //! the control thread. The other commands are clients of such a process.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 // Messages must have the format that the user requested. The module `diagnostics` writes them.
 #![deny(clippy::print_stderr)]
 
@@ -360,6 +360,9 @@ pub fn command_reference() -> String {
 
 /// Runs the command of this process's arguments, and returns the exit code. In a process that a
 /// completion script has started, prints the candidates and ends the process instead.
+///
+/// The allocator of the program must support forks, because a VM process forks itself for
+/// `kiln fork`.
 pub fn run() -> ExitCode {
     completion::answer_shell();
     #[cfg(target_os = "linux")]

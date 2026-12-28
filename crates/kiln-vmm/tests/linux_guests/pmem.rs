@@ -22,7 +22,7 @@ use crate::forks::{child, confine, end, no_console};
 use crate::machine::{run, spec, spec_with_root};
 use crate::migration::{migrate, moved};
 use crate::overlays::start;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, restore_with, save_paused};
 use crate::vsock::ask;
@@ -260,7 +260,7 @@ fn a_child_reads_the_image_of_its_parent() {
             vsock: Some(vsock),
             ..child("child", console, OwnedFd::from(end_reader))
         };
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     })

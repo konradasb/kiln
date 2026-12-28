@@ -15,7 +15,7 @@ use rustix::process::{Pid, Signal, kill_process};
 
 use crate::forks::{Console, child, confine, end};
 use crate::machine::{run_script, spec_with_root};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::restore::{moved, save};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::Directory;
@@ -335,7 +335,7 @@ fn forks_share_the_directory_and_keep_their_open_files() {
         let children = files.into_iter().zip(["one", "two"]);
         let children = children
             .map(|(files, name)| child(name, files, end_reader.try_clone().unwrap().into()));
-        let forked = vm.fork(children.collect(), Vec::new()).unwrap();
+        let forked = fork(&mut vm, children.collect(), Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     })

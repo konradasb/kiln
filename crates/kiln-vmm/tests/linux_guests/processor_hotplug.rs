@@ -12,7 +12,7 @@ use kiln_vmm::{Action, GuestResourceError, NewSizes, Vm};
 use crate::confined_vm::{ConfinedVm, PATIENCE, wait_for};
 use crate::forks::{Console, child, confine, end};
 use crate::machine::spec_with_root;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, outcome, restore};
 use crate::vsock::ask;
 
@@ -230,7 +230,7 @@ fn a_child_changes_its_vcpus_independently() {
             run(Ok(vm), files)
         });
         confine(&vm);
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     })

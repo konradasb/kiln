@@ -18,7 +18,7 @@ use crate::automatic_network::{
 use crate::forks::{Console, child, confine, end};
 use crate::machine::spec_with_root;
 use crate::network_namespace::ip;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::reach::{ASK_PUBLIC_NAME, OBEY, ask};
 use crate::restore::moved;
 
@@ -207,7 +207,7 @@ fn each_child_has_its_own_network() {
                 networks: vec![network],
                 ..child("child", files, end_reader.try_clone().unwrap().into())
             });
-        let forked = vm.fork(children.collect(), Vec::new()).unwrap();
+        let forked = fork(&mut vm, children.collect(), Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     });

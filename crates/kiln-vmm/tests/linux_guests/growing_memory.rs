@@ -18,7 +18,7 @@ use crate::incremental::{id, restore_tracked, save};
 use crate::machine::spec_with_root;
 use crate::memory_server::{from_server, is_restoring, serve};
 use crate::overlays::start;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, restore, save_paused};
 use crate::vsock::ask;
 
@@ -332,7 +332,7 @@ fn a_child_has_the_hotplug_memory_of_its_parent() {
     let (children, vm) = thread::spawn(move || {
         confine(&vm);
         let child = child("child", child_files, end_reader.into());
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     })

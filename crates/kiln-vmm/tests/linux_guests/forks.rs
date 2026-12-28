@@ -28,7 +28,7 @@ use crate::huge_pages::mapping;
 use crate::identity::{listening, look, wait_for_reseeding};
 use crate::lazy_restore::wait_until_stopped;
 use crate::machine::{spec, spec_with_root};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome};
 use crate::vsock::ask;
@@ -187,7 +187,7 @@ fn a_parent_and_its_children_continue_from_the_same_state() {
         let children = files.into_iter().zip(["one", "two", "three"]);
         let children = children
             .map(|(files, name)| child(name, files, end_reader.try_clone().unwrap().into()));
-        let forked = vm.fork(children.collect(), Vec::new()).unwrap();
+        let forked = fork(&mut vm, children.collect(), Vec::new()).unwrap();
         assert_eq!(vm.state(), VmState::Running);
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
@@ -248,7 +248,8 @@ fn a_child_can_have_children() {
                 let console = output_to(files.pop().unwrap());
                 let end = files.pop().unwrap();
                 assert_eq!(vm.name(), "child");
-                let forked = vm.fork(
+                let forked = fork(
+                    &mut vm,
                     vec![child("grandchild", console, end.try_clone().unwrap())],
                     Vec::new(),
                 );
@@ -256,7 +257,7 @@ fn a_child_can_have_children() {
                 run_until_closed(&mut vm, end)
             }),
         };
-        let forked = vm.fork(vec![has_a_child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![has_a_child], Vec::new()).unwrap();
         forked.children.into_iter().map(Result::unwrap).collect()
     })
     .join()
@@ -289,9 +290,12 @@ fn a_fork_loads_the_missing_memory_of_the_parent() {
     let (mut console, files) = Console::new();
     let children = thread::spawn(move || {
         confine(&vm);
-        let forked = vm
-            .fork(vec![child("child", files, end_reader.into())], Vec::new())
-            .unwrap();
+        let forked = fork(
+            &mut vm,
+            vec![child("child", files, end_reader.into())],
+            Vec::new(),
+        )
+        .unwrap();
         assert_eq!(vm.state(), VmState::Paused);
         forked.children.into_iter().map(Result::unwrap).collect()
     })
@@ -336,7 +340,7 @@ fn a_truncated_snapshot_stops_a_fork() {
             }),
             ..child("child", console, end_reader.into())
         };
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         forked.children.into_iter().map(Result::unwrap).collect()
     })
     .join()
@@ -393,7 +397,7 @@ fn a_snapshot_of_a_child_is_complete() {
             }),
             ..child("child", files, end_reader.into())
         };
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         forked.children.into_iter().map(Result::unwrap).collect()
     })
     .join()
@@ -424,7 +428,7 @@ fn a_refused_fork_has_an_error_code() {
     }
     let code = |spec: VmSpec| {
         let mut vm = Vm::new(spec, None).unwrap();
-        vm.fork(Vec::new(), Vec::new()).unwrap_err().code()
+        fork(&mut vm, Vec::new(), Vec::new()).unwrap_err().code()
     };
     assert_eq!(code(spec()), ErrorCode::NotForkable);
     let mut forkable = spec();
@@ -496,10 +500,13 @@ fn each_child_has_its_own_identity() {
             child_at(first, None, end_reader.try_clone().unwrap().into()),
             child_at(second, GuestCid::new(4242).ok(), end_reader.into()),
         ];
-        let refused = vm
-            .fork(vec![child("deaf", console, unused_end.into())], Vec::new())
-            .unwrap_err();
-        let forked = vm.fork(children, Vec::new()).unwrap();
+        let refused = fork(
+            &mut vm,
+            vec![child("deaf", console, unused_end.into())],
+            Vec::new(),
+        )
+        .unwrap_err();
+        let forked = fork(&mut vm, children, Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (refused.code(), children, vm)
     });
@@ -558,7 +565,7 @@ fn a_parent_regains_its_huge_pages_after_its_child_has_ended() {
     let forking = thread::spawn(move || {
         confine(&vm);
         let child = child_at(socket, None, end_reader.into());
-        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        let forked = fork(&mut vm, vec![child], Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     });

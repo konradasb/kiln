@@ -3,7 +3,7 @@
 VM assembly and lifecycle: boot, pause, snapshot, restore and fork.
 
 **Used by** [`kiln-command-line`](../kiln-command-line/README.md), which runs one VM in each process
-· **Linux on x86-64 and aarch64** · **`unsafe`** in one module, for forks
+· **Linux on x86-64 and aarch64** · **`unsafe`** only for forks
 
 ## The problem
 
@@ -201,7 +201,9 @@ of the guest stop until it runs, and are then set together.
 
 `Vm::fork` brings the machine to rest, reads its state, and calls `fork` once for each child. Each
 child then creates a machine from this state, as in a restore, but keeps the guest memory of the
-process. The parent resumes. An idle child has 0.4 MiB of private memory.
+process. The parent resumes. An idle child has 0.4 MiB of private memory. The function is `unsafe`,
+because the program must use an allocator that supports forks, and must not start or end a thread in
+the meantime.
 
 Children need new network devices, sockets and overlays. The client creates and passes these,
 because neither the parent nor a child can open files.

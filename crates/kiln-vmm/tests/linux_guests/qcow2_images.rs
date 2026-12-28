@@ -21,7 +21,7 @@ use crate::confined_vm::{ConfinedVm, wait_for};
 use crate::forks::{child, confine, end, no_console};
 use crate::machine::spec_with_root;
 use crate::overlays::start;
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, outcome, restore_with};
 use crate::vsock::ask;
 
@@ -150,7 +150,7 @@ fn linux_boots_from_a_qcow2_image_with_an_overlay() {
             overlays: vec![of_child],
             ..child("child", console, end_reader.into())
         };
-        let forked = vm.fork(vec![child], vec![of_parent]).unwrap();
+        let forked = fork(&mut vm, vec![child], vec![of_parent]).unwrap();
         let children = forked.children.into_iter().map(Result::unwrap);
         (children.chain(forked.settler).collect::<Vec<_>>(), vm)
     })

@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::confined_vm::ConfinedVm;
 use crate::forks::{child, confine, end, no_console};
 use crate::overlays::{READ, empty_disk, serving, start, write};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, save_paused};
 use crate::vsock::ask;
 
@@ -63,9 +63,9 @@ fn each_guest_has_its_own_disk_after_a_fork() {
             overlays,
             ..child(name, console, end_reader.try_clone().unwrap().into())
         };
-        let refused = vm.fork(vec![child(without)], Vec::new()).unwrap_err();
+        let refused = fork(&mut vm, vec![child(without)], Vec::new()).unwrap_err();
         assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
-        let forked = vm.fork(of_children.map(child).into(), vec![of_parent]);
+        let forked = fork(&mut vm, of_children.map(child).into(), vec![of_parent]);
         let forked = forked.unwrap();
         let children = forked.children.into_iter().map(Result::unwrap);
         // The settler must also exit successfully.
@@ -143,14 +143,14 @@ fn temporary_files_are_removed_with_the_last_guest() {
     };
     let (forked, mut vm) = thread::spawn(move || {
         confine(&vm);
-        let refused = vm.fork(Vec::new(), kept).unwrap_err();
+        let refused = fork(&mut vm, Vec::new(), kept).unwrap_err();
         assert_eq!(refused.code(), ErrorCode::InvalidValue, "{refused}");
         let child = Child {
             vsock: Some(vsock),
             overlays: of_child,
             ..child("child", console, end_reader.into())
         };
-        (vm.fork(vec![child], of_parent).unwrap(), vm)
+        (fork(&mut vm, vec![child], of_parent).unwrap(), vm)
     })
     .join()
     .unwrap();
@@ -211,7 +211,7 @@ fn a_running_guest_keeps_its_disk_with_a_merged_layer() {
                 overlays: vec![of_child],
                 ..child(next, console, end)
             };
-            vm.fork(vec![child], vec![of_parent])
+            fork(vm, vec![child], vec![of_parent])
         });
         let forked = forked.unwrap();
         children.extend(forked.children.into_iter().map(Result::unwrap));

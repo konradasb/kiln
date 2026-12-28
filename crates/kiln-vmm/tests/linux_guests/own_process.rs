@@ -9,6 +9,8 @@ use std::env::{current_exe, var_os};
 use std::process::Command;
 use std::thread;
 
+use kiln_vmm::{Child, ForkError, Forked, NewOverlay, Vm};
+
 /// The environment variable that marks a process with a single test. Without it, each process would
 /// start another one, without end.
 const MARK: &str = "KILN_TEST_RUNS_ALONE";
@@ -40,4 +42,19 @@ pub(crate) fn has_run_with(mut command: Command) -> bool {
         String::from_utf8_lossy(&output.stderr)
     );
     true
+}
+
+/// Forks a VM. The calling test must have started with [`has_run_alone`], and must not start or end
+/// a thread at the same time.
+#[expect(unsafe_code, reason = "a fork is unsafe")]
+pub(crate) fn fork(
+    vm: &mut Vm,
+    children: Vec<Child<'_>>,
+    overlays: Vec<NewOverlay>,
+) -> Result<Forked, ForkError> {
+    assert!(var_os(MARK).is_some(), "other tests run in this process");
+    // SAFETY: the tests use the allocator of musl, which supports forks. No other test of this
+    // process starts or ends a thread, as the check above shows, and the calling test does not
+    // either. The children use only their VMs and the files that they receive.
+    unsafe { vm.fork(children, overlays) }
 }

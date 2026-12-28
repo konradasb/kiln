@@ -14,7 +14,7 @@ use serde_json::json;
 use crate::forks::{child, confine, end, no_console};
 use crate::network_block_device::NetworkBlockDevice;
 use crate::overlays::{empty_disk, serving, start};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 use crate::saved_disks::{DISK, change, content, restore, save};
 use crate::snapshots::Directory;
 use crate::vsock::ask;
@@ -161,7 +161,7 @@ fn a_fork_does_not_wait_for_a_flush() {
                 ..child(name, no_console(), end_reader.try_clone().unwrap().into())
             };
             // A device that does not come to rest would fail the fork.
-            let forked = vm.fork(vec![child], vec![of_parent]).unwrap();
+            let forked = fork(&mut vm, vec![child], vec![of_parent]).unwrap();
             processes.extend(forked.children.into_iter().map(Result::unwrap));
             processes.extend(forked.settler);
         }

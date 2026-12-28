@@ -15,7 +15,7 @@ use crate::automatic_network::{
 use crate::forks::{Console, child, confine, end};
 use crate::machine::spec_with_root;
 use crate::network_namespace::{MTU, enter_with_tap, ip};
-use crate::own_process::has_run_alone;
+use crate::own_process::{fork, has_run_alone};
 
 /// The number of children.
 const CHILDREN: usize = 4;
@@ -93,7 +93,7 @@ fn a_parent_and_its_children_use_the_network_at_the_same_time() {
                 networks: vec![ChildNetwork::Automatic(network)],
                 ..child("child", files, end_reader.try_clone().unwrap().into())
             });
-        let forked = vm.fork(children.collect(), Vec::new()).unwrap();
+        let forked = fork(&mut vm, children.collect(), Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (children, vm)
     });
@@ -167,7 +167,11 @@ fn a_child_cannot_have_a_different_type_of_network() {
             files: vec![end],
             run: Box::new(|_, _| 1),
         };
-        let refused = vm.fork(vec![without("cut-off", unused_end.into())], Vec::new());
+        let refused = fork(
+            &mut vm,
+            vec![without("cut-off", unused_end.into())],
+            Vec::new(),
+        );
         let [same, larger] = taps.map(|(name, tap)| ChildNetwork::Tap {
             name: name.to_owned(),
             tap,
@@ -189,7 +193,7 @@ fn a_child_cannot_have_a_different_type_of_network() {
                 ..without("larger", larger_end.into())
             },
         ];
-        let forked = vm.fork(children, Vec::new()).unwrap();
+        let forked = fork(&mut vm, children, Vec::new()).unwrap();
         let children: Vec<_> = forked.children.into_iter().map(Result::unwrap).collect();
         (refused.unwrap_err().code(), children)
     });
