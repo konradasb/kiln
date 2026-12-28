@@ -104,13 +104,28 @@ impl BackgroundVm {
 }
 
 /// Checks that this process can open the layers of a disk. A file descriptor in the spec was only
-/// valid for the request that created the VM.
+/// valid for the request that created the VM, and a disk server provides no complete file.
 fn check_paths(disk: &DiskSpec) -> Result<(), Failure> {
+    let id = disk.id.as_deref().unwrap_or_default();
+    let mut layers = disk.layers.iter();
+    if let Some(served) = layers.find(|path| disk.served_layer(path).is_some()) {
+        return Err(Failure {
+            fix: Some(
+                "merge the files of the layers where the disk server has them, with `kiln disk \
+                 merge --output FILE LAYER...`"
+                    .to_owned(),
+            ),
+            ..invalid(format!(
+                "the layer `{}` of the disk `{id}` comes from a disk server, so this command \
+                 cannot open it",
+                served.display()
+            ))
+        });
+    }
     let mut layers = disk.layers.iter();
     let Some(passed) = layers.find(|path| PassedPath::parse(path).is_some()) else {
         return Ok(());
     };
-    let id = disk.id.as_deref().unwrap_or_default();
     Err(Failure {
         code: ErrorCode::InvalidValue,
         detail: format!(
@@ -190,6 +205,8 @@ fn disk_to_merge<'spec>(
 
 #[cfg(test)]
 mod tests {
+    use kiln_spec::LayerServerSpec;
+
     use super::*;
 
     /// Returns a spec with disks with these numbers of layers.
@@ -214,6 +231,21 @@ mod tests {
         let failure = check_paths(&disk).unwrap_err();
         assert_eq!(failure.code, ErrorCode::InvalidValue);
         assert!(failure.detail.contains("disk0"), "{}", failure.detail);
+    }
+
+    #[test]
+    fn served_layers_cannot_be_merged() {
+        let mut disk = spec(&[2]).disks.remove(0);
+        disk.set_layer_server(LayerServerSpec::new("/run/s"));
+        check_paths(&disk).unwrap();
+        disk.layers[0] = "/run/s/first".into();
+        let failure = check_paths(&disk).unwrap_err();
+        assert_eq!(failure.code, ErrorCode::InvalidValue);
+        assert!(
+            failure.detail.contains("/run/s/first"),
+            "{}",
+            failure.detail
+        );
     }
 
     #[test]

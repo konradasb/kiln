@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Step;
 use crate::paths::{self, PathField};
-use crate::{DiskServerSpec, PublishedPort, RateLimitSpec, SpecError, schema};
+use crate::{DiskServerSpec, LayerServerSpec, PublishedPort, RateLimitSpec, SpecError, schema};
 
 /// A disk.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -44,9 +44,13 @@ pub struct DiskSpec {
     /// Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when
     /// the VM was forked. Any number of VMs can share them. Layers from temporary overlays have no
     /// path and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client
-    /// sends with the request.
+    /// sends with the request. With `layer_server`, `SOCKET/IMAGE` is an image of this server.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<PathBuf>,
+    /// The disk server for the layers whose path begins with that of its socket. It provides the
+    /// file of each layer on demand while the guest runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_server: Option<LayerServerSpec>,
     /// Whether the disk is read-only for the guest.
     #[serde(default)]
     pub read_only: bool,
@@ -257,6 +261,7 @@ impl DiskSpec {
             overlay: None,
             temporary_overlay: None,
             layers: Vec::new(),
+            layer_server: None,
             read_only: false,
             queues: one(),
             format: DiskFormat::Raw,
@@ -286,6 +291,8 @@ impl DiskSpec {
     /// Returns all paths with the locations of their fields.
     pub(crate) fn paths_mut(&mut self) -> impl Iterator<Item = PathField<'_>> {
         let path = (vec![Step::Field("path".into())], &mut self.path);
+        let layer_server = self.layer_server.iter_mut();
+        let layer_server = layer_server.flat_map(LayerServerSpec::paths_mut);
         [path]
             .into_iter()
             .chain(paths::optional([
@@ -293,6 +300,7 @@ impl DiskSpec {
                 ("temporary_overlay", &mut self.temporary_overlay),
             ]))
             .chain(paths::list("layers", &mut self.layers))
+            .chain(paths::within("layer_server", layer_server))
             .chain(paths::list("referenced_files", &mut self.referenced_files))
     }
 }

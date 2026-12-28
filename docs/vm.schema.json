@@ -351,8 +351,19 @@
             "null"
           ]
         },
+        "layer_server": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LayerServerSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The disk server for the layers whose path begins with that of its socket. It provides the\nfile of each layer on demand while the guest runs."
+        },
         "layers": {
-          "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client\nsends with the request.",
+          "description": "Read-only overlays between the disk and `overlay`, the lowest first, which were frozen when\nthe VM was forked. Any number of VMs can share them. Layers from temporary overlays have no\npath and are not listed. `/dev/fd/N/NAME` is a file in an open directory that the client\nsends with the request. With `layer_server`, `SOCKET/IMAGE` is an image of this server.",
           "items": {
             "type": "string"
           },
@@ -495,6 +506,34 @@
           "type": "integer"
         }
       },
+      "type": "object"
+    },
+    "LayerServerSpec": {
+      "additionalProperties": false,
+      "description": "A disk server that provides layers on demand.",
+      "properties": {
+        "on_timeout": {
+          "$ref": "#/$defs/OnDiskTimeout",
+          "default": "fail",
+          "description": "The action if a read exceeds the timeout."
+        },
+        "socket": {
+          "description": "The path of the Unix socket of the disk server.",
+          "type": "string"
+        },
+        "timeout_ms": {
+          "description": "How long a read of the guest waits for the server, in milliseconds. The same limit applies\nto the connection for each layer before the guest runs. The default is 60000.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "socket"
+      ],
       "type": "object"
     },
     "LifecycleSpec": {

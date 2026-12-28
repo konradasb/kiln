@@ -148,10 +148,15 @@ fn settings_of(disk: &DiskSpec, server: &DiskServerSpec) -> ServerSettings {
         socket: disk.path.clone(),
         image: server.image.clone(),
         timeout: server.timeout(),
-        on_timeout: match server.on_timeout {
-            OnDiskTimeout::Fail => OnTimeout::FailRead,
-            OnDiskTimeout::Stop => OnTimeout::StopVm,
-        },
+        on_timeout: action_on(server.on_timeout),
+    }
+}
+
+/// Returns the action for this setting.
+fn action_on(on_timeout: OnDiskTimeout) -> OnTimeout {
+    match on_timeout {
+        OnDiskTimeout::Fail => OnTimeout::FailRead,
+        OnDiskTimeout::Stop => OnTimeout::StopVm,
     }
 }
 
@@ -230,7 +235,7 @@ fn with_overlay(
     passed: &PassedFiles,
 ) -> Result<Disk, DiskError> {
     let reopenable = |path, purpose| passed.reopenable(path, purpose).map_err(ImageError::Open);
-    let layers = layer_files(&spec.layers, passed)?;
+    let layers = listed_layers(spec, passed)?;
     if let Some(path) = &spec.overlay {
         let path = reopenable(path, Use::Write)?;
         return match (origin, saved) {
@@ -245,17 +250,31 @@ fn with_overlay(
     }
     let directory = spec.temporary_overlay.as_deref().unwrap_or(Path::new("/"));
     let overlay = NewOverlay::create_temporary(&reopenable(directory, Use::Read)?)?;
-    let saved = layer_files(saved.unwrap_or_default(), passed)?;
-    disk.with_new_overlay(overlay, &layers, &saved)
+    let saved = saved.unwrap_or_default().iter();
+    let saved: Result<Vec<_>, _> = saved.map(|path| layer_file(path, passed)).collect();
+    disk.with_new_overlay(overlay, &layers, &saved?)
 }
 
-/// Returns the files of layers, and opens those that refer to passed files.
-fn layer_files(paths: &[PathBuf], passed: &PassedFiles) -> Result<Vec<LayerFile>, DiskError> {
-    let files = paths.iter().map(|path| {
-        passed.layer(path).map_err(|error| DiskError::Layer {
-            path: path.clone(),
-            source: Box::new(ImageError::Open(error).into()),
-        })
+/// Returns the layers in the spec of a disk, which are files or come from its disk server.
+fn listed_layers(spec: &DiskSpec, passed: &PassedFiles) -> Result<Vec<LayerFile>, DiskError> {
+    let layers = spec.layers.iter().map(|path| {
+        let Some((server, image)) = spec.served_layer(path) else {
+            return layer_file(path, passed);
+        };
+        Ok(LayerFile::Served(ServerSettings {
+            socket: server.socket.clone(),
+            image: image.to_owned(),
+            timeout: server.timeout(),
+            on_timeout: action_on(server.on_timeout),
+        }))
     });
-    files.collect()
+    layers.collect()
+}
+
+/// Returns the file of a layer, and opens it if the path refers to a passed file.
+fn layer_file(path: &Path, passed: &PassedFiles) -> Result<LayerFile, DiskError> {
+    passed.layer(path).map_err(|error| DiskError::Layer {
+        path: path.to_owned(),
+        source: Box::new(ImageError::Open(error).into()),
+    })
 }

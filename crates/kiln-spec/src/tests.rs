@@ -41,6 +41,7 @@ const EVERYTHING: &str = r#"
     size = "20GiB"
     overlay = "web.overlay"
     layers = ["warm.overlay"]
+    layer_server = { socket = "layers.sock", timeout_ms = 5000 }
     read_only = false
     queues = 4
     format = "raw"
@@ -709,6 +710,10 @@ fn the_error_for_a_relative_path_contains_its_location() {
         (
             "disks = [{ path = '/a', overlay = 'b' }]",
             "/disks/0/overlay",
+        ),
+        (
+            "disks = [{ path = '/a', overlay = '/b', layer_server.socket = 'c' }]",
+            "/disks/0/layer_server/socket",
         ),
         ("vsock.socket = 'a'", "/vsock/socket"),
         (

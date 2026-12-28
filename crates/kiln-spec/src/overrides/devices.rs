@@ -12,8 +12,8 @@ use super::{replace, replace_optional};
 use crate::error::Step;
 use crate::paths::{self, PathField};
 use crate::{
-    DiskSpec, NetworkBackend, NetworkSpec, PublishedPort, RateLimitSpec, SerialOutput, SerialSpec,
-    SpecError, VsockSpec, schema,
+    DiskSpec, LayerServerSpec, NetworkBackend, NetworkSpec, PublishedPort, RateLimitSpec,
+    SerialOutput, SerialSpec, SpecError, VsockSpec, schema,
 };
 
 /// The changed host side of a disk.
@@ -36,6 +36,10 @@ pub struct DiskOverrides {
     /// that was passed as an open file, such as `/dev/fd/N/NAME`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layers: Option<Vec<PathBuf>>,
+    /// The disk server for layers, in place of the previous one. The layers from the previous
+    /// server keep the names of their images, unless `layers` replaces them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer_server: Option<LayerServerSpec>,
     /// All further files of an image that is not `raw`, such as backing files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referenced_files: Option<Vec<PathBuf>>,
@@ -128,6 +132,7 @@ impl DiskOverrides {
             ("overlay", self.overlay.is_some()),
             ("temporary_overlay", self.temporary_overlay.is_some()),
             ("layers", self.layers.is_some()),
+            ("layer_server", self.layer_server.is_some()),
         ];
         let given = of_overlay.into_iter().find(|(_, is_given)| *is_given);
         if let Some((name, _)) = given.filter(|_| !disk.has_overlay()) {
@@ -140,6 +145,9 @@ impl DiskOverrides {
         if self.overlay.is_some() || self.temporary_overlay.is_some() {
             disk.overlay.clone_from(&self.overlay);
             disk.temporary_overlay.clone_from(&self.temporary_overlay);
+        }
+        if let Some(server) = &self.layer_server {
+            disk.set_layer_server(server.clone());
         }
         replace(&mut disk.layers, self.layers.as_ref());
         replace(&mut disk.referenced_files, self.referenced_files.as_ref());

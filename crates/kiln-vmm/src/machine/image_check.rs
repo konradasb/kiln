@@ -46,10 +46,13 @@ fn check_disk(disk: &DiskSpec, passed: &PassedFiles) -> Result<(), MachineError>
         checked.map_err(|error| error_of_overlay(disk, error.into()))?;
     }
     disk.layers.iter().try_for_each(|path| {
-        let checked = match PassedPath::parse(path) {
+        let checked = if let Some((server, _)) = disk.served_layer(path) {
+            check(&server.socket, Use::Write, passed)
+        } else if PassedPath::parse(path).is_some() {
             // This also opens a file in a passed directory.
-            Some(_) => passed.layer(path).map(drop).map_err(ImageError::Open),
-            None => check(path, Use::Read, passed),
+            passed.layer(path).map(drop).map_err(ImageError::Open)
+        } else {
+            check(path, Use::Read, passed)
         };
         checked.map_err(|error| error_of_overlay(disk, error.into()))
     })
@@ -105,6 +108,16 @@ mod tests {
         ] {
             assert!(fails(json!({ "disks": [disk] })), "{disk}");
         }
+        let served = |socket| {
+            fails(json!({ "disks": [{
+                "path": present,
+                "layers": [format!("{socket}/first")],
+                "layer_server": { "socket": socket },
+                "temporary_overlay": "/tmp",
+            }] }))
+        };
+        assert!(!served("/dev/null"));
+        assert!(served(missing));
         assert!(fails(json!({ "pmem": [{ "path": missing }] })));
     }
 

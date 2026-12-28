@@ -19,6 +19,7 @@ mod disk_format;
 mod disk_server;
 mod error;
 mod host_device;
+mod layer_server;
 mod memory;
 mod metadata;
 mod overrides;
@@ -50,6 +51,7 @@ pub use kiln_cpu_profile::{
     CpuArchitecture, CpuLevel, CpuProfile, CpuSignature, CpuVendor, MainId,
 };
 pub use kiln_packet_filter::Destination;
+pub use layer_server::LayerServerSpec;
 pub use memory::{HugePages, MemorySpec};
 pub use metadata::Metadata;
 pub use overrides::{

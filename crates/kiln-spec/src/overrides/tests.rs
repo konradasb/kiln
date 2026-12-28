@@ -201,6 +201,34 @@ fn a_temporary_overlay_can_replace_an_overlay() {
 }
 
 #[test]
+fn layers_follow_their_disk_server() {
+    let mut spec = saved();
+    spec.disks[1].set_layer_server(LayerServerSpec::new("/old.sock"));
+    spec.disks[1].layers.push("/old.sock/first".into());
+    let overridden = |overrides: Value| {
+        let mut spec = spec.clone();
+        let overrides = json!({ "disks": { "data": overrides } });
+        let overrides = SpecOverrides::from_value(overrides).unwrap();
+        overrides.apply_to(&mut spec).unwrap();
+        spec.validate().unwrap();
+        let disk = spec.disks.remove(1);
+        (disk.layer_server.unwrap().socket, disk.layers)
+    };
+    let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+    let server = json!({ "socket": "/new.sock", "on_timeout": "stop" });
+    let moved = overridden(json!({ "layer_server": server }));
+    let expected = paths(&["/a.overlay", "/new.sock/first"]);
+    assert_eq!(moved, ("/new.sock".into(), expected));
+    let layers = ["/new.sock/second"];
+    let replaced = overridden(json!({ "layer_server": server, "layers": layers }));
+    assert_eq!(replaced, ("/new.sock".into(), paths(&layers)));
+
+    // The first disk has no overlay.
+    let error = restored(json!({ "disks": { "disk0": { "layer_server": server } } })).unwrap_err();
+    assert_eq!(error.pointer(), "/disks/disk0/layer_server");
+}
+
+#[test]
 fn changes_visible_to_the_guest_are_refused() {
     let unknown = ErrorCode::UnknownField;
     let invalid = ErrorCode::InvalidValue;
@@ -292,6 +320,10 @@ fn relative_paths_are_detected_in_all_fields() {
         (
             json!({ "disks": { "a": { "layers": ["/x", "x"] } } }),
             "/disks/a/layers/1",
+        ),
+        (
+            json!({ "disks": { "a": { "layer_server": { "socket": "x" } } } }),
+            "/disks/a/layer_server/socket",
         ),
         (json!({ "vsock": { "socket": "x" } }), "/vsock/socket"),
         (

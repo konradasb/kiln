@@ -12,7 +12,7 @@ use crate::{DiskSpec, PassedPath, SpecError};
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The maximum length of the name of an image, in bytes. The name is part of a message.
-const MAX_IMAGE_NAME: usize = 4096;
+pub(crate) const MAX_IMAGE_NAME: usize = 4096;
 
 /// An image that a disk server fetches on demand.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -54,10 +54,15 @@ impl DiskServerSpec {
     /// Returns the timeout of a read.
     #[must_use]
     pub fn timeout(&self) -> Duration {
-        self.timeout_ms.map_or(DEFAULT_TIMEOUT, |timeout| {
-            Duration::from_millis(timeout.get().into())
-        })
+        timeout_of(self.timeout_ms)
     }
+}
+
+/// Returns the timeout of a read with this setting.
+pub(crate) fn timeout_of(timeout_ms: Option<NonZeroU32>) -> Duration {
+    timeout_ms.map_or(DEFAULT_TIMEOUT, |timeout| {
+        Duration::from_millis(timeout.get().into())
+    })
 }
 
 impl DiskSpec {

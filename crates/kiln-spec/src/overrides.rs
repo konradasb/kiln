@@ -18,9 +18,9 @@ use serde_json::Value;
 use crate::paths::{self, PathField};
 use crate::reader::{UnknownFields, read_value};
 use crate::{
-    BalloonOverrides, BootSpec, DeadlineSpec, HugePages, LifecycleSpec, MemorySpec, Metadata,
-    OnPanic, OnReboot, OnStop, PmemOverrides, RateLimitSpec, ShareOverrides, SpecError,
-    VhostUserOverrides, VmSpec,
+    BalloonOverrides, BootSpec, DeadlineSpec, HugePages, LayerServerSpec, LifecycleSpec,
+    MemorySpec, Metadata, OnPanic, OnReboot, OnStop, PmemOverrides, RateLimitSpec, ShareOverrides,
+    SpecError, VhostUserOverrides, VmSpec,
 };
 pub use devices::{DiskOverrides, NetworkOverrides, SerialOverrides, VsockOverrides};
 
@@ -279,7 +279,12 @@ impl SpecOverrides {
             let layers = paths::list("layers", layers);
             let referenced = disk.referenced_files.as_deref_mut().unwrap_or_default();
             let referenced = paths::list("referenced_files", referenced);
-            let fields = paths::optional(fields).chain(layers).chain(referenced);
+            let layer_server = disk.layer_server.iter_mut();
+            let layer_server = layer_server.flat_map(LayerServerSpec::paths_mut);
+            let fields = paths::optional(fields)
+                .chain(layers)
+                .chain(paths::within("layer_server", layer_server))
+                .chain(referenced);
             paths::within(id.clone(), fields)
         });
         let networks = networks.iter_mut().flat_map(|(id, card)| {

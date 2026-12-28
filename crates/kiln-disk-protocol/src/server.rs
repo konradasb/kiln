@@ -40,6 +40,33 @@ impl DiskServer {
 }
 
 impl Client {
+    /// Waits for `hello`. Returns the name of the image, which is untrusted.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the first message has a different type, or the connection is closed.
+    pub fn hello(&mut self) -> io::Result<String> {
+        let hello = self.receive()?.ok_or(ErrorKind::UnexpectedEof)?;
+        let KilnMessage::Hello { image, .. } = hello else {
+            return Err(ErrorKind::InvalidData.into());
+        };
+        Ok(image)
+    }
+
+    /// Answers `hello` with `welcome` and the cache file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection is closed.
+    pub fn welcome(&mut self, pieces: Pieces, cache: &File) -> io::Result<()> {
+        let welcome = ServerMessage::Welcome {
+            version: VERSION,
+            disk_bytes: pieces.disk_size(),
+            piece_bytes: pieces.piece_size(),
+        };
+        self.send(&welcome, Some(cache))
+    }
+
     /// Waits for `hello`, and answers with `welcome` and the cache file. Returns the name of the
     /// image.
     ///
@@ -47,16 +74,8 @@ impl Client {
     ///
     /// Fails if the first message has a different type, or the connection is closed.
     pub fn greet(&mut self, pieces: Pieces, cache: &File) -> io::Result<String> {
-        let hello = self.receive()?.ok_or(ErrorKind::UnexpectedEof)?;
-        let KilnMessage::Hello { image, .. } = hello else {
-            return Err(ErrorKind::InvalidData.into());
-        };
-        let welcome = ServerMessage::Welcome {
-            version: VERSION,
-            disk_bytes: pieces.disk_size(),
-            piece_bytes: pieces.piece_size(),
-        };
-        self.send(&welcome, Some(cache))?;
+        let image = self.hello()?;
+        self.welcome(pieces, cache)?;
         Ok(image)
     }
 
@@ -69,6 +88,15 @@ impl Client {
     pub fn serve(&mut self, image: &File, cache: &File, piece_size: u64) -> io::Result<Vec<Part>> {
         let pieces = Pieces::new(image.metadata()?.len(), piece_size).map_err(io::Error::other)?;
         self.greet(pieces, cache)?;
+        self.answer_wants(image, cache)
+    }
+
+    /// Does the same as [`Self::serve`] after `welcome`.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::serve`].
+    pub fn answer_wants(&mut self, image: &File, cache: &File) -> io::Result<Vec<Part>> {
         let mut wanted = Vec::new();
         while let Some(message) = self.receive()? {
             let KilnMessage::Want(part) = message else {

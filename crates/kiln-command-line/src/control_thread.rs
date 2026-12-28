@@ -84,7 +84,8 @@ fn confine(own_paths: &OwnPaths, vm: &Vm) -> Result<(), ConfinementError> {
 /// threads inherit the filter of this thread. A fork can change the `host_ports` of a vsock device,
 /// and a child connects to the disk servers of its parent.
 fn can_children_connect(spec: &VmSpec) -> bool {
-    let has_server = spec.disks.iter().any(|disk| disk.server.is_some());
+    let mut disks = spec.disks.iter();
+    let has_server = disks.any(|disk| disk.server.is_some() || disk.layer_server.is_some());
     spec.lifecycle.forkable && (spec.vsock.is_some() || has_server)
 }
 
