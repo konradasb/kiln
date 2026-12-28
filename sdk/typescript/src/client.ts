@@ -76,6 +76,7 @@ import {
 } from "./remote.js";
 import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
+import { withoutUnacceptedVhost } from "./vhost.js";
 
 const MAX_EVENT_SIZE = 1 << 20;
 
@@ -567,9 +568,10 @@ export class Client {
    */
   async fork(name: string, children: readonly Child[], options: ForkOptions = {}): Promise<Forks> {
     socketOf(this.#target());
+    const vm = await this.vm(name, options);
     const forking = await Forking.prepare({
       parent: this,
-      vm: await this.vm(name, options),
+      vm: await withoutUnacceptedVhost(vm, () => this.version(options)),
       children,
       overlays: options.overlays ?? {},
       paused: options.paused ?? false,

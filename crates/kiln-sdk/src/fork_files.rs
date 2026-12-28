@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf, absolute};
 use std::process;
 
 use kiln_api::{NewNetwork, NewOverlay};
-use kiln_spec::NetworkSpec;
+use kiln_spec::{NetworkSpec, VmSpec};
 
-use crate::{Error, OverlayLocation};
+use crate::{Client, Error, OverlayLocation};
 
 /// The device file of the driver vhost-net.
 pub(crate) const VHOST_NET: &str = "/dev/vhost-net";
@@ -71,6 +71,22 @@ pub fn open_vhost(queues: u32) -> Result<Vec<OwnedFd>, Error> {
         file.map(OwnedFd::from).map_err(Error::Vhost)
     };
     (0..queues).map(open).collect()
+}
+
+/// Returns the spec of a parent for [`open_vhost_of_child`]. `client` is that of its process. If
+/// this process is from Kiln 1.0, it refuses the files, so no card has `vhost` in the result.
+///
+/// # Errors
+///
+/// Fails if a card has `vhost`, and the process does not report its version.
+pub fn without_unaccepted_vhost(client: &Client, mut parent: VmSpec) -> Result<VmSpec, Error> {
+    let has_vhost = parent.networks.iter().any(|card| card.vhost);
+    if has_vhost && !client.version()?.accepts_vhost_files() {
+        for card in &mut parent.networks {
+            card.vhost = false;
+        }
+    }
+    Ok(parent)
 }
 
 /// Opens the files of [`open_vhost`] for a child of the network card `parent`. There are none if

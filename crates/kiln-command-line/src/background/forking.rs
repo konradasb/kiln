@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use kiln_api::{CreateForks, ForkedChild, Vm, VmState};
 use kiln_error_codes::ErrorCode;
-use kiln_sdk::fork_files::OverlayNames;
+use kiln_sdk::fork_files::{OverlayNames, without_unaccepted_vhost};
 use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 
@@ -109,6 +109,8 @@ impl BackgroundVm {
         recorded: &mut Vm,
         names: &mut OverlayNames,
     ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        // The recorded specs of the children keep `vhost`, for their next start.
+        let parent = without_unaccepted_vhost(&self.client.quick(), recorded.spec.clone())?;
         let mut own = NewOverlays::default();
         let mut request = CreateForks {
             children: Vec::new(),
@@ -117,7 +119,7 @@ impl BackgroundVm {
         };
         let mut children = Vec::new();
         for (index, claim) in claims {
-            let (child, sent) = NewVm::prepare(claim, index, &recorded.spec, options, names)?;
+            let (child, sent) = NewVm::prepare(claim, index, &parent, options, names)?;
             children.push(child);
             request.children.push(sent);
         }

@@ -7,10 +7,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::{fs, thread};
 
-use kiln_api::{CreateVm, NewChild, NewNetwork, Vm, VmOrigin};
+use kiln_api::{CreateVm, NewChild, NewNetwork, SnapshotFormats, Version, VmOrigin};
 use kiln_error_codes::ErrorCode;
-use kiln_spec::DiskSpec;
+use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
 use kiln_unix_socket::receive_with_files;
+use serde::Serialize;
 
 use super::*;
 use crate::client::tests::{Served, request, socket};
@@ -167,20 +168,20 @@ fn a_failed_fork_leaves_no_files() {
     assert!(directory.names().is_empty(), "{:?}", directory.names());
 }
 
-/// Responds to each request for the VM with `vm`, and closes the connection of a fork without a
+/// Responds to each `GET` request with `document`, and closes the connection of a fork without a
 /// response.
-fn serve_without_forks(listener: &UnixListener, vm: &Vm, requests: usize) {
-    let vm = serde_json::to_string(vm).unwrap();
+fn serve_without_forks(listener: &UnixListener, document: &impl Serialize, requests: usize) {
+    let document = serde_json::to_string(document).unwrap();
     for _ in 0..requests {
         let (mut stream, _) = listener.accept().unwrap();
         let mut bytes = [0; 4096];
         // This closes the received files.
         let count = receive_with_files(&stream, &mut bytes, &mut Vec::new()).unwrap();
         if bytes[..count].starts_with(b"GET ") {
-            let length = vm.len();
+            let length = document.len();
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{vm}"
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{document}"
             )
             .unwrap();
         }
@@ -212,6 +213,53 @@ fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
             fs::remove_file(directory.path(name)).unwrap();
         }
     }
+}
+
+#[test]
+fn an_old_process_gets_no_files_of_vhost_net() {
+    let card = |vhost| NetworkSpec {
+        vhost,
+        ..NetworkSpec::default()
+    };
+    for (api, accepts) in [("1.3", false), ("1.4", true)] {
+        let path = socket();
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut version = Version::new("1.0.1", &[], SnapshotFormats::default());
+        api.clone_into(&mut version.api);
+        // The server answers only one request, that for the version.
+        let answering = thread::spawn(move || serve_without_forks(&listener, &version, 1));
+        let client = Client::new(&path);
+        for (vhost, expected) in [(false, false), (true, accepts)] {
+            let parent = VmSpec {
+                networks: vec![card(vhost)],
+                ..VmSpec::default()
+            };
+            let parent = without_unaccepted_vhost(&client, parent).unwrap();
+            assert_eq!(parent.networks, [card(expected)], "{api}");
+        }
+        answering.join().unwrap();
+        fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn a_fork_asks_for_the_version_if_a_card_has_vhost() {
+    let served = Served::start();
+    let directory = Directory::new();
+    let mut vm = served.client.create(&directory.request()).unwrap();
+    vm.spec.networks = vec![NetworkSpec {
+        vhost: true,
+        ..NetworkSpec::default()
+    }];
+    let path = socket();
+    let listener = UnixListener::bind(&path).unwrap();
+    let answering = thread::spawn(move || serve_without_forks(&listener, &vm, 2));
+    let children = vec![directory.child("a")];
+    let error = Client::new(&path).fork("web", children, &ForkOptions::default());
+    // The answer to the second request is a VM instead of a version.
+    assert!(matches!(error, Err(Error::InvalidResponse(_))), "{error:?}");
+    answering.join().unwrap();
+    fs::remove_file(path).unwrap();
 }
 
 /// Returns a child with only a socket.

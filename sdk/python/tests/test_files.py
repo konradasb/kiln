@@ -6,11 +6,13 @@ import stat
 import sys
 import threading
 import unittest
+from functools import partial
 
 from fakes import NOT_FOUND, Answer, FakeTest, Request, vm_document
 
 import kiln
 from kiln._vfio import find_vfio_files
+from kiln._vhost import without_unaccepted_vhost
 
 SNAPSHOT = {
     "id": "s2",
@@ -443,6 +445,34 @@ class ForkTest(FakeTest):
         self.assertEqual((b["vsock"]["socket"], b["vsock"]["cid"]), (path("b.v"), 9))
         self.assertEqual(b["disks"]["disk0"]["overlay"], path("b.o"))
         self.assertEqual(len(self.requests[1].files), 21)
+
+    def test_an_old_process_gets_no_files_of_vhost_net(self) -> None:
+        self.vm["spec"]["networks"] = [{"id": "net0", "tap": "tap0", "vhost": True}]
+        vm = self.forkable(b"").vm("web")
+
+        def version(api: str) -> kiln.Version:
+            formats = kiln.SnapshotFormats(writes=3, reads=[3])
+            return kiln.Version(version="1", api=api, features=[], snapshot_format=formats)
+
+        for api, accepts in [("1.3", False), ("1.4", True), ("1.10", True), ("", False)]:
+            parent = without_unaccepted_vhost(vm, partial(version, api))
+            self.assertEqual(parent.spec.networks[0].vhost, accepts, api)
+
+    def test_a_fork_asks_for_the_version_if_a_card_has_vhost(self) -> None:
+        device = os.open(self.path("tap"), os.O_RDWR | os.O_CREAT)
+        self.addCleanup(os.close, device)
+        child = kiln.Child(
+            "a", self.path("a.s"), networks={"net0": kiln.ChildNetwork(device=device, mtu=1500)}
+        )
+        for vhost in (False, True):
+            self.vm["spec"]["networks"] = [{"id": "net0", "tap": "tap0", "vhost": vhost}]
+            client = self.forkable((404, NOT_FOUND))
+            self.requests.clear()
+            # The fake process answers with a VM instead of a version.
+            with self.assertRaises(kiln.KilnError):
+                client.fork("web", [child])
+            lines = [request.line for request in self.requests]
+            self.assertEqual("GET /v1/version" in lines, vhost, lines)
 
     def test_a_fork_needs_a_place_for_the_overlay_of_a_passed_one(self) -> None:
         for field in ("overlay", "temporary_overlay"):

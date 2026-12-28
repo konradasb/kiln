@@ -10,9 +10,12 @@ import {
   DiskServerError,
   InvalidResponseError,
   ProblemError,
+  type Version,
+  type Vm,
   type VmSpec,
 } from "../src/index.js";
 import { findVfioFiles } from "../src/vfio.js";
+import { withoutUnacceptedVhost } from "../src/vhost.js";
 import { type Answer, fakeKiln, NOT_FOUND, newDirectory, vmDocument } from "./fakes.js";
 
 const SNAPSHOT = {
@@ -396,6 +399,46 @@ describe("forks", () => {
     const { writable, readable } = a.disks.disk0;
     assert.equal(await readFile(path("web.o.3"), "utf8"), `file ${writable.fd}`);
     assert.notEqual(writable.fd, readable.fd);
+  });
+
+  test("an old process gets no files of vhost-net", async () => {
+    const networks = [{ id: "net0", tap: "tap0", vhost: true }];
+    const vm = vmDocument([]) as { spec: object };
+    const parent = { ...vm, spec: { ...vm.spec, networks } } as unknown as Vm;
+    for (const [api, accepts] of [
+      ["1.3", false],
+      ["1.4", true],
+      ["1.10", true],
+      ["", false],
+    ] as const) {
+      const { spec } = await withoutUnacceptedVhost(parent, async () => ({ api }) as Version);
+      assert.equal(spec.networks?.[0]?.vhost, accepts, api);
+    }
+    const plain = { spec: {} } as Vm;
+    const unexpected = () => Promise.reject(new Error("no card has vhost"));
+    assert.equal(await withoutUnacceptedVhost(plain, unexpected), plain);
+  });
+
+  test("a fork asks for the version if a card has vhost", async (t) => {
+    const directory = await newDirectory(t);
+    const device = await open(join(directory, "tap"), "w+");
+    t.after(() => device.close());
+    const networks = { net0: { device: device.fd, mtu: 1500 } };
+    const child = { name: "a", socket: join(directory, "a.s"), networks };
+    for (const vhost of [false, true]) {
+      const vm = vmDocument();
+      const spec = { ...vm.spec, networks: [{ id: "net0", tap: "tap0", vhost }] };
+      const { client, requests } = await fakeKiln(t, ({ line }) => {
+        if (line === "GET /v1/version") {
+          const snapshot_format = { writes: 3, reads: [3] };
+          return [200, { version: "1.0.1", api: "1.3", features: [], snapshot_format }];
+        }
+        return line.startsWith("GET") ? [200, { ...vm, spec }] : [404, NOT_FOUND];
+      });
+      await assert.rejects(client.fork("web", [child]), ProblemError);
+      const lines = requests.map(({ line }) => line);
+      assert.equal(lines.includes("GET /v1/version"), vhost, lines.join());
+    }
   });
 
   test("a fork needs a place for the overlay of a passed one", async (t) => {

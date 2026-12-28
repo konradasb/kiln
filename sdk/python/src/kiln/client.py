@@ -58,6 +58,7 @@ from ._models import (
 )
 from ._passed_networks import pass_networks
 from ._remote import Credentials, RemoteHost, TokenCredentials, relay_connection
+from ._vhost import without_unaccepted_vhost
 from .agent import Agent
 from .errors import (
     ConnectionLostError,
@@ -590,7 +591,7 @@ class Client:
 
         with Forking(
             self._require_local(),
-            self.vm(name),
+            without_unaccepted_vhost(self.vm(name), self.version),
             children,
             overlays or {},
             new_client,

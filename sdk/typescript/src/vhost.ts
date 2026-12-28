@@ -2,7 +2,7 @@
 
 import { type FileHandle, open } from "node:fs/promises";
 
-import type { NetworkSpec } from "./documents.js";
+import type { NetworkSpec, Version, Vm } from "./documents.js";
 
 const VHOST_NET = "/dev/vhost-net";
 
@@ -21,4 +21,25 @@ export async function openVhost({ vhost, queues }: NetworkSpec): Promise<FileHan
     throw error;
   }
   return handles;
+}
+
+/**
+ * Returns the parent of a fork without `vhost` if its process refuses the files, as Kiln 1.0 does.
+ * Kiln then serves the cards of the children itself. `version` is called only if a card has
+ * `vhost`.
+ */
+export async function withoutUnacceptedVhost(vm: Vm, version: () => Promise<Version>): Promise<Vm> {
+  const cards = vm.spec.networks ?? [];
+  if (!cards.some(({ vhost }) => vhost) || acceptsFiles((await version()).api)) {
+    return vm;
+  }
+  return {
+    ...vm,
+    spec: { ...vm.spec, networks: cards.map((card) => ({ ...card, vhost: false })) },
+  };
+}
+
+/** Returns whether the API has the files of vhost-net, which are new in version 1.4. */
+function acceptsFiles(api: string): boolean {
+  return Number(/^1\.(\d+)$/.exec(api)?.[1] ?? 0) >= 4;
 }

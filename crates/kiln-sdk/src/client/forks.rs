@@ -11,7 +11,7 @@ use kiln_unix_socket::MAX_PASSED_FILES;
 
 use super::{Client, path_of, read, to_json};
 use crate::endpoint::Endpoint;
-use crate::fork_files::OverlayNames;
+use crate::fork_files::{OverlayNames, without_unaccepted_vhost};
 use crate::{Child, ChildState, ChildVm, Error, ForkOptions, ForkedVms};
 use created_files::CreatedFiles;
 
@@ -63,7 +63,7 @@ impl Client {
         if self.socket().is_none() {
             return Err(Error::FilesNotSent);
         }
-        let spec = self.vm(name)?.spec;
+        let spec = without_unaccepted_vhost(self, self.vm(name)?.spec)?;
         let mut names = OverlayNames::default();
         let mut of_parent = CreatedFiles::default();
         let mut request = CreateForks {

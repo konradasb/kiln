@@ -315,6 +315,16 @@ fn the_version_and_the_openapi_document_are_served() {
 }
 
 #[test]
+fn only_a_process_since_version_1_4_of_the_api_accepts_files_of_vhost_net() {
+    let mut version = Version::new("1.2.3", &[], SnapshotFormats::default());
+    assert!(version.accepts_vhost_files());
+    for (api, accepts) in [("1.3", false), ("1.4", true), ("1.10", true), ("", false)] {
+        api.clone_into(&mut version.api);
+        assert_eq!(version.accepts_vhost_files(), accepts, "{api}");
+    }
+}
+
+#[test]
 fn a_vm_has_exactly_one_source() {
     let service = &mut SimulatedService::default();
     let both = r#"{ "spec": { "boot": { "kernel": "/k" } }, "snapshot": { "path": "/s" } }"#;

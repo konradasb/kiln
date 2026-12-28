@@ -137,7 +137,8 @@ open files with its request, as for a [snapshot](snapshots.md#api). The
 - **`vhost`** of a network contains an open file of `/dev/vhost-net` for each queue pair, if the
   card of the parent has [`vhost`](networks.md#vhost-net): `[{ "fd": 9 }]`. Open the device anew for
   each file, and close the files after the request. Otherwise, they keep the memory of the child
-  allocated after its end. Without `vhost`, Kiln serves the card of the child itself.
+  allocated after its end. Without `vhost`, Kiln serves the card of the child itself. The field
+  exists since version 1.4 of the API, which `GET /v1/version` returns in `api`.
 - **The response** contains the current state of the parent in `vm`. In `children` it contains the
   `process` of each child, or a `problem` if the host refused to create one. The other children are
   still created.

@@ -241,6 +241,9 @@ func (c *Client) Fork(
 	if err != nil {
 		return nil, err
 	}
+	if err := c.omitUnacceptedVhost(ctx, &vm.Spec); err != nil {
+		return nil, err
+	}
 
 	var making resources
 	defer making.closeFiles()

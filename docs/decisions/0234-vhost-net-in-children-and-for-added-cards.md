@@ -29,6 +29,11 @@ refers to them. The process that is to use a file connects it to its own address
   the spec of the child has `vhost = false`. The command line and the SDKs pass none if the host
   does not offer the device. If the host refuses the connection in the child, for example because of
   a limit on threads, Kiln logs a warning and serves the card.
+- **A process of Kiln 1.0 gets no files.** It refuses unknown fields, and can still run after an
+  upgrade of the program. The command line and the SDKs therefore read the version of its API from
+  `GET /v1/version`, if a card of the parent has `vhost`. The field exists since version 1.4. The
+  names in `features` do not help, because they describe what a VM can use, not what a request can
+  contain.
 - **An added card requires the files**, because the client explicitly requests vhost-net for it. A
   failure is an error, as at the start of a VM.
 - **A card that is added while the write log is on** is served by Kiln, like the other cards of the

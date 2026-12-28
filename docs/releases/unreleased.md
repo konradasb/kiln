@@ -81,8 +81,8 @@ the release page on GitHub shows this text.
   the SDKs open `/dev/vhost-net` for each child. If they cannot, Kiln serves the card itself, as
   before. A child that the kernel serves has no `kiln_network` metrics, and needs two files for each
   queue pair of the card, so a program with an SDK can fork fewer children with one request. The
-  networks of a fork request in the API have the new field `vhost`, which Kiln 1.0 refuses: a VM
-  with `vhost = true` that Kiln 1.0 has started cannot be forked with the new commands and SDKs. See
+  networks of a fork request in the API have the new field `vhost`, from version 1.4 of the API. If
+  the process of the VM is still from Kiln 1.0, Kiln serves the cards of its children itself. See
   [vhost-net](https://github.com/konradasb/kiln/blob/main/docs/networks.md#vhost-net).
 - A network card with `vhost = true` can be added to a running VM, with `kiln device add` and all
   SDKs. The request `AddNetwork` of the API has the new field `vhost`.

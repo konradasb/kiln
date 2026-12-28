@@ -314,6 +314,14 @@ impl Version {
     pub fn has(&self, feature: Feature) -> bool {
         self.features.iter().any(|name| name == feature.name())
     }
+
+    /// Returns whether the process accepts [`NewNetwork::vhost`](crate::NewNetwork::vhost), which
+    /// is new in version 1.4 of the API. An earlier process refuses a request with this field.
+    #[must_use]
+    pub fn accepts_vhost_files(&self) -> bool {
+        let minor = self.api.strip_prefix("1.");
+        minor.is_some_and(|minor| minor.parse::<u32>().is_ok_and(|minor| minor >= 4))
+    }
 }
 
 /// The VMs of a Kiln process.
