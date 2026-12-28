@@ -51,3 +51,26 @@ pub(crate) fn memory_table(
     table.extend(regions.as_bytes());
     Ok((table, vec![file.as_fd(); regions.len()]))
 }
+
+#[cfg(test)]
+mod tests {
+    use kiln_memory::{Backing, RamRange};
+    use kiln_units::ByteSize;
+
+    use super::*;
+
+    #[test]
+    fn the_number_of_regions_is_limited() {
+        for (count, is_supported) in [(MAX_REGIONS, true), (MAX_REGIONS + 1, false)] {
+            let starts = (0..).step_by(4 << 20).take(count);
+            let ranges: Vec<_> = starts
+                .map(|start| RamRange {
+                    start: GuestAddress::new(start),
+                    size: ByteSize::from_mib(2),
+                })
+                .collect();
+            let memory = GuestMemory::new(&ranges, Backing::Memfd).unwrap();
+            assert_eq!(memory_table(&memory).is_ok(), is_supported, "{count}");
+        }
+    }
+}

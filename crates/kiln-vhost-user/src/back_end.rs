@@ -119,15 +119,12 @@ impl BackEnd {
         })
     }
 
-    /// Creates a record of the requests in flight, if the back end supports it.
+    /// Creates a record of the requests in flight. The back end must support it.
     pub(crate) fn new_record(
         &mut self,
         queue_count: u16,
         queue_size: u16,
-    ) -> Result<Option<RequestRecord>, BackEndError> {
-        if !self.has_records() {
-            return Ok(None);
-        }
+    ) -> Result<RequestRecord, BackEndError> {
         let wanted = RecordLayout {
             size: 0,
             position: 0,
@@ -143,7 +140,7 @@ impl BackEnd {
                 problem: "the record of the requests in flight is incomplete",
             });
         };
-        Ok(Some(RequestRecord { layout, file }))
+        Ok(RequestRecord { layout, file })
     }
 
     /// Returns whether the back end can continue the requests in a record.

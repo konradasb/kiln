@@ -186,6 +186,30 @@ fn registers_state_the_queues_of_the_guest() {
 }
 
 #[test]
+fn registers_of_other_devices_count_only_the_queues_for_requests() {
+    let path = socket("other-registers");
+    let _back_end = TestBackEnd::start(&path, Service::Network, FEATURES);
+    let counts = [
+        (DeviceKind::FileSystem, 40, Some(36..40)),
+        (DeviceKind::Scsi, 36, Some(0..4)),
+        (DeviceKind::Sound, 12, None),
+    ];
+    for (kind, size, count) in counts {
+        let mut settings = settings(path.clone(), kind);
+        // Two more than the default, which contains one for requests.
+        settings.queue_count += 2;
+        let device = VhostUser::connect(settings).unwrap();
+        let mut expected = vec![0; size];
+        if let Some(count) = count {
+            expected[count].copy_from_slice(&3_u32.to_le_bytes());
+        }
+        let mut registers = vec![0xff; size];
+        device.read_configuration(0, &mut registers);
+        assert_eq!(registers, expected, "{kind}");
+    }
+}
+
+#[test]
 fn a_network_card_has_the_address_of_its_settings() {
     let path = socket("network-registers");
     let _back_end = TestBackEnd::start(&path, Service::Network, FEATURES);

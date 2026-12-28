@@ -182,3 +182,20 @@ fn a_stopped_device_survives_the_loss_of_its_back_end() {
     device.answers(0, 1);
     assert_sector(&device, 0, 6);
 }
+
+#[test]
+fn a_device_without_queues_waits_for_its_driver() {
+    let path = socket("without-queues");
+    let _back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = start(path, DeviceKind::Block);
+    let queues = device.stop();
+    device.resume(Vec::new());
+    assert!(device.stop().is_empty());
+    assert!(!device.signal.is_broken());
+    // The back end is still connected.
+    let mut device = device;
+    device.resume(queues);
+    read_sector(&mut device, 0, 5);
+    device.answers(0, 1);
+    assert_sector(&device, 0, 5);
+}

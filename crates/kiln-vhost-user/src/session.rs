@@ -146,9 +146,6 @@ impl SessionTask {
             }
             Err(error) => {
                 self.lose(&error);
-                if self.phase == Phase::Broken {
-                    return Progress::Waiting;
-                }
                 let time = Instant::now().checked_add(RETRY_INTERVAL);
                 time.map_or(Progress::Waiting, Progress::Paused)
             }
@@ -179,7 +176,8 @@ impl SessionTask {
             self.record = None;
         } else if self.record.is_none() {
             let settings = &self.shared.settings;
-            self.record = back_end.new_record(settings.queue_count, settings.queue_size)?;
+            let record = back_end.new_record(settings.queue_count, settings.queue_size)?;
+            self.record = Some(record);
         }
         let Some(memory) = self.queues.first().map(|queue| queue.queue.memory()) else {
             // The driver has not enabled a queue.
@@ -244,9 +242,7 @@ impl SessionTask {
         }
         self.sockets.clear();
         let back_end = self.back_end.take();
-        if self.phase != Phase::Broken
-            && back_end.is_some_and(|back_end| back_end.may_have_requests)
-        {
+        if back_end.is_some_and(|back_end| back_end.may_have_requests) {
             self.phase = Phase::Lost;
         }
     }

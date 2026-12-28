@@ -1,26 +1,42 @@
 //! Tests of the connection with a peer that violates the protocol.
 
 use std::io::{Read, Write};
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::thread;
 
 use kiln_event_loop::Progress;
+use kiln_unix_socket::send_with_files;
 use zerocopy::IntoBytes;
 
 use super::*;
+use crate::back_end::BackEnd;
 use crate::connection::{Connection, receive};
-use crate::message::{Answer, CONFIGURATION_CHANGED, Header, Request};
+use crate::message::{Answer, CONFIGURATION_CHANGED, Header, RecordLayout, Request};
 
 /// The time limit of the connections.
 const TIME_LIMIT: Duration = Duration::from_millis(100);
 
+/// Returns a connection and its peer.
+fn connected() -> (Connection, UnixStream) {
+    let (own, other) = UnixStream::pair().unwrap();
+    own.set_nonblocking(true).unwrap();
+    (Connection::new(own, TIME_LIMIT), other)
+}
+
 /// Asks for the features, and returns the error if the peer sends these bytes.
 fn error_after(bytes: &[u8]) -> BackEndError {
-    let (own, mut other) = UnixStream::pair().unwrap();
-    own.set_nonblocking(true).unwrap();
+    let (mut connection, mut other) = connected();
     other.write_all(bytes).unwrap();
-    let mut connection = Connection::new(own, TIME_LIMIT);
     connection.ask(Request::Features, &[]).unwrap_err()
+}
+
+/// Passes the socket for requests of the back end to the peer, and returns it.
+fn request_socket(connection: &mut Connection, other: &UnixStream) -> UnixStream {
+    connection.accept_requests().unwrap();
+    let deadline = Instant::now() + TIME_LIMIT;
+    let mut message = receive(other, deadline, "the socket", |_| Ok(())).unwrap();
+    message.files.pop().unwrap().into()
 }
 
 /// Returns the header of a reply to the request for the features.
@@ -56,10 +72,8 @@ fn a_message_that_is_not_the_reply_is_refused() {
 
 #[test]
 fn a_closed_connection_is_reported() {
-    let (own, other) = UnixStream::pair().unwrap();
-    own.set_nonblocking(true).unwrap();
+    let (mut connection, other) = connected();
     drop(other);
-    let mut connection = Connection::new(own, TIME_LIMIT);
     assert!(matches!(connection.check(), Err(BackEndError::Closed)));
     let error = connection.ask(Request::Features, &[]).unwrap_err();
     assert!(matches!(error, BackEndError::Closed), "{error}");
@@ -67,9 +81,7 @@ fn a_closed_connection_is_reported() {
 
 #[test]
 fn a_rejected_request_is_reported() {
-    let (own, mut other) = UnixStream::pair().unwrap();
-    own.set_nonblocking(true).unwrap();
-    let mut connection = Connection::new(own, TIME_LIMIT);
+    let (mut connection, mut other) = connected();
     connection.expect_results();
     let header = Header::of_reply(Request::Begin.number(), 8);
     let reply = [header.as_bytes(), 1_u64.as_bytes()].concat();
@@ -87,14 +99,92 @@ fn a_rejected_request_is_reported() {
 }
 
 #[test]
+fn a_reply_with_the_wrong_size_or_files_is_refused() {
+    let (mut connection, mut other) = connected();
+    connection.expect_results();
+    let header = Header::of_reply(Request::Begin.number(), 4);
+    let result = [header.as_bytes(), &[0; 4]].concat();
+    other.write_all(&result).unwrap();
+    let error = connection.tell(Request::Begin, &[], &[]).unwrap_err();
+    assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
+
+    let (mut connection, other) = connected();
+    let message = [reply(8).as_bytes(), &[0; 8]].concat();
+    send_with_files(&other, &message, &[other.as_fd(); 2]).unwrap();
+    let error = connection.ask(Request::Features, &[]).unwrap_err();
+    assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
+}
+
+#[test]
+fn a_reply_without_a_request_is_refused() {
+    let (connection, mut other) = connected();
+    connection.check().unwrap();
+    other.write_all(reply(0).as_bytes()).unwrap();
+    let error = connection.check().unwrap_err();
+    assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
+}
+
+#[test]
+fn a_record_without_a_file_is_refused() {
+    let (connection, mut other) = connected();
+    let layout = RecordLayout {
+        size: 4096,
+        position: 0,
+        queue_count: 1,
+        queue_size: 16,
+        padding: 0,
+    };
+    let replies = [
+        (Request::Features, HAS_PROTOCOL_FEATURES.as_bytes()),
+        (
+            Request::ProtocolFeatures,
+            protocol::REQUEST_RECORD.as_bytes(),
+        ),
+        (Request::NewRecord, layout.as_bytes()),
+    ];
+    for (request, payload) in replies {
+        let size = u32::try_from(payload.len()).unwrap();
+        let header = Header::of_reply(request.number(), size);
+        let message = [header.as_bytes(), payload].concat();
+        other.write_all(&message).unwrap();
+    }
+    let mut back_end = BackEnd::negotiate(connection).unwrap();
+    let error = back_end.new_record(1, 16).unwrap_err();
+    assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
+}
+
+#[test]
+fn a_peer_that_reads_nothing_is_a_timeout() {
+    let (mut connection, _other) = connected();
+    let error = loop {
+        if let Err(error) = connection.tell(Request::Memory, &[0; 1024], &[]) {
+            break error;
+        }
+    };
+    assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
+}
+
+#[test]
+fn only_the_socket_for_requests_ends_after_an_invalid_request() {
+    let request = Header::of_request(CONFIGURATION_CHANGED, Answer::Needed, 0);
+    let large = Header::of_request(CONFIGURATION_CHANGED, Answer::NotNeeded, 1025);
+    for header in [request, large] {
+        let (mut connection, other) = connected();
+        let mut requests = request_socket(&mut connection, &other);
+        requests.write_all(header.as_bytes()).unwrap();
+        connection.answer_requests();
+        // After the first request, the socket still contains the answer, so its end is an error.
+        drop(requests);
+        assert_eq!(connection.answer_requests(), Progress::Waiting);
+        assert!(connection.request_socket().is_none());
+        connection.check().unwrap();
+    }
+}
+
+#[test]
 fn a_flood_of_requests_does_not_extend_the_time_limit() {
-    let (own, other) = UnixStream::pair().unwrap();
-    own.set_nonblocking(true).unwrap();
-    let mut connection = Connection::new(own, TIME_LIMIT);
-    connection.accept_requests().unwrap();
-    let deadline = Instant::now() + TIME_LIMIT;
-    let mut message = receive(&other, deadline, "the socket", |_| Ok(())).unwrap();
-    let mut requests = UnixStream::from(message.files.pop().unwrap());
+    let (mut connection, other) = connected();
+    let mut requests = request_socket(&mut connection, &other);
     let mut answers = requests.try_clone().unwrap();
     let flood = thread::spawn(move || {
         let request = Header::of_request(CONFIGURATION_CHANGED, Answer::Needed, 0);
