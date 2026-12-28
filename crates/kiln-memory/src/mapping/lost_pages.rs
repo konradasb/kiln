@@ -38,6 +38,9 @@ static ENTRIES: [Entry; 64] = [const { Entry::new() }; 64];
 
 /// A watched range.
 struct Entry {
+    /// The number of ranges that have used this entry. Each new range increments it before it
+    /// changes the addresses.
+    generation: AtomicUsize,
     /// The first address, or [`FREE`] or [`TAKEN`].
     start: AtomicUsize,
     /// The end address, exclusive.
@@ -52,6 +55,7 @@ impl Entry {
     /// Returns an unused entry.
     const fn new() -> Self {
         Self {
+            generation: AtomicUsize::new(0),
             start: AtomicUsize::new(FREE),
             end: AtomicUsize::new(0),
             is_lost: AtomicBool::new(false),
@@ -61,10 +65,12 @@ impl Entry {
 
     /// Returns whether the range contains an address.
     fn has(&self, address: usize) -> bool {
+        let generation = self.generation.load(Ordering::Acquire);
         let start = self.start.load(Ordering::Acquire);
         let end = self.end.load(Ordering::Acquire);
-        // If the entry is reused at this moment, the end may belong to another range.
-        let is_whole = self.start.load(Ordering::Acquire) == start;
+        // If the entry was reused in the meantime, the addresses may belong to different ranges. A
+        // load that returned an address of a later range makes its generation visible here.
+        let is_whole = self.generation.load(Ordering::Acquire) == generation;
         start > TAKEN && is_whole && (start..end).contains(&address)
     }
 }
@@ -97,6 +103,7 @@ impl Watch {
             })?,
         };
         if let Some(entry) = watch.entry() {
+            entry.generation.fetch_add(1, Ordering::Release);
             entry.is_lost.store(false, Ordering::Relaxed);
             entry.signal.store(NO_SIGNAL, Ordering::Relaxed);
             entry.end.store(range.end, Ordering::Release);
@@ -242,6 +249,7 @@ mod tests {
         drop(watch);
         assert!(!has(0x1000));
     }
+
     #[test]
     fn a_sent_signal_neither_marks_a_loss_nor_removes_the_handler() {
         let watch = Watch::new(0x5000..0x6000).unwrap();
