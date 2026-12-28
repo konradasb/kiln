@@ -50,6 +50,10 @@ its properties and the location of its content. The location is a list of *exten
 contiguous ranges of blocks. Each group has a table of inodes, and bitmaps of its used blocks and
 inodes. With the feature `flex_bg`, these structures can be anywhere on the disk.
 
+A directory is a file with a list of names and the numbers of their inodes. A large directory also
+has a *hash index* (htree). This is a tree that leads from the hash of a name to the block with the
+name, so that the kernel does not search all blocks.
+
 ## How it works
 
 ```mermaid
@@ -96,9 +100,25 @@ one, so the memory does not depend on the number or the size of the layers.
 The same image and settings always give the same bytes. `FORMAT_VERSION` changes when a new version of
 this crate writes another disk for the same image.
 
-The disk has no `lost+found`, which `e2fsck` creates when it needs the directory. Directories have no
-hash index. The kernel creates one when a directory with a single block grows, but not for a directory
-that is already larger.
+The disk has no `lost+found`, which `e2fsck` creates when it needs the directory.
+
+### Large directories
+
+A directory that needs more than one block of 4 KiB gets a hash index. The kernel would create one
+only when a directory with a single block grows, and not for a directory that is already larger. On an
+Intel Pentium J5040, the first `stat` of a file in a directory with 30,000 files takes 651 µs without an
+index, and 22.4 µs with an index from `e2fsck -D`
+([0245](../../docs/decisions/0245-hash-indexes-of-directories.md)).
+
+- **The layout is determined before the first block is written.** The names are sorted by their
+  hashes and divided into blocks. The index comes first, and its size follows from the number of
+  blocks.
+- **A fifth of each block stays free**, so that a new file in the guest does not divide a block.
+- **Names with equal hashes can fill several blocks.** A bit in the index tells the kernel to search
+  the next block too.
+- **A directory with more than 4,194,304 files has no index**, which limits the memory for the sorting
+  to 128 MiB. The same applies to a directory with more than 258,570 blocks of names, because the
+  index has at most two levels.
 
 ### Paths in an image
 
@@ -162,6 +182,8 @@ create a disk with other programs, or use a project such as Kata Containers.
 | `ext4.rs` | `Volume`: a filesystem that is being written |
 | `ext4/block_allocator.rs`, `ext4/file_content.rs`, `ext4/disk_file.rs` | the content of files |
 | `ext4/metadata.rs`, `ext4/geometry.rs`, `ext4/inode_numbering.rs` | the last step: the size of the disk, inodes and groups |
+| `ext4/metadata/directories.rs`, `ext4/directory.rs` | directories |
+| `ext4/directory_index.rs`, `ext4/name_hash.rs` | the hash index of a directory, and the hash of a name |
 | `ext4/*.rs` | one structure of ext4 each |
 | `limits.rs`, `error.rs` | limits and errors |
 | `verification.rs`, `verification/` | a checker for disks and a writer of archives, only for tests |
@@ -173,7 +195,11 @@ cargo test -p kiln-oci-image
 ```
 
 - `verification/disk_check.rs` is a separate reader of ext4. It checks all checksums, bitmaps and
-  counters, and that no block belongs to two files. Every test of a conversion uses it.
+  counters, and that no block belongs to two files. It finds each name in an index like the kernel.
+  Every test of a conversion uses it.
+- `ext4/directory_index/tests.rs` is a property test of the index with many equal hashes.
+  `tests/directories.rs` converts directories of all sizes, and contains 30 names with the same real
+  hash.
 - `tests/model.rs` is a property test. It compares random layers with a simple model of their effect.
 - `tests/damage.rs` modifies archives at random. Each is refused, or gives a correct disk.
 - `tests/format_version.rs` fails if the disks change and the version of the format does not. It
@@ -186,3 +212,4 @@ cargo test -p kiln-oci-image
 - [0200](../../docs/decisions/0200-oci-images.md): images as ext4 disks, and rejected alternatives
 - [0224](../../docs/decisions/0224-faster-decompression-of-image-layers.md): `zlib-rs` for gzip
   layers, and why the next layer is not decompressed ahead of time
+- [0245](../../docs/decisions/0245-hash-indexes-of-directories.md): hash indexes of directories

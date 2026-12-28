@@ -15,8 +15,7 @@ pub(super) const OFFSET: u64 = 1024;
 /// The magic number.
 const MAGIC: u16 = 0xef53;
 
-/// Features that a kernel may ignore: a journal, extended attributes, and indexes for directories
-/// that the guest creates.
+/// Features that a kernel may ignore: a journal, extended attributes, and indexes of directories.
 const COMPATIBLE_FEATURES: u32 = 0x4 | 0x8 | 0x20;
 
 /// Features that a kernel must know: file types in directories, extents, positions with 64 bits,
@@ -146,7 +145,7 @@ pub(super) struct Superblock {
     last_orphan: U32,
     /// Random numbers for the hash of names.
     hash_seed: [u8; 16],
-    /// The hash of names: 1 for half of MD4.
+    /// The hash of names in directories that the guest creates: 1 for half of MD4.
     hash_version: u8,
     /// The type of the copy in `journal_location`: 1 for an inode.
     journal_backup_type: u8,

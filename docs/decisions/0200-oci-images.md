@@ -173,8 +173,6 @@ The client for registries, the confined downloads and `kiln image pull` add 153 
 
 - Two images with a common base occupy the space of the base twice, in the store and in memory.
 - A file that a later layer replaces occupies storage until the end of the conversion.
-- Directories with more than one block have no hash index, so a lookup in a directory with many
-  thousand files is slower than after `mke2fs`.
 - A real-time signal cannot be the stop signal of a program. Such images need `systemd` as process 1,
   which this init process does not replace.
 - `kiln run` can attach to a program once, at its start. `kiln attach` attaches to a running program

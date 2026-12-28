@@ -30,8 +30,8 @@ fn the_same_version_always_gives_the_same_disk() {
     let image = MemoryImage::for_architecture("", &varied_layers());
     let disk = image.convert(ByteSize::from_gib(1)).unwrap();
     let actual = (FORMAT_VERSION, digest_of_disk(&disk));
-    let expected = "sha256:31c8a61d44c63dee2c2468f03eae80dab947636fa2280368dd47fab08758ed6b";
-    assert_eq!(actual, (1, expected.to_owned()));
+    let expected = "sha256:6c25b7526710e52f1062bb342cc18f2e8e5bd2edfb19018894da7f1b67b7e26d";
+    assert_eq!(actual, (2, expected.to_owned()));
 }
 
 /// An archive of `docker save` identifies its layers by their content without compression. Their

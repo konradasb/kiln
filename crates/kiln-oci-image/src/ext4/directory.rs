@@ -4,13 +4,14 @@ use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32};
 use zerocopy::{Immutable, IntoBytes, Unaligned};
 
+use super::directory_index::{self, LEAF_SIZE};
 use super::{BLOCK_SIZE_USIZE, VolumeError};
 
 /// The size of the end of a block, which contains the checksum.
 const TAIL_SIZE: usize = 12;
 
 /// The space for entries in a block.
-const CAPACITY: usize = BLOCK_SIZE_USIZE - TAIL_SIZE;
+pub(super) const CAPACITY: usize = BLOCK_SIZE_USIZE - TAIL_SIZE;
 
 /// The size of the fixed part of an entry.
 const HEADER_SIZE: usize = 8;
@@ -52,7 +53,7 @@ impl FileType {
 /// The fixed part of an entry.
 #[derive(Immutable, IntoBytes, Unaligned)]
 #[repr(C)]
-struct Header {
+pub(super) struct Header {
     /// The number of the inode.
     inode: U32,
     /// The distance to the next entry.
@@ -61,6 +62,28 @@ struct Header {
     name_length: u8,
     /// The type of the file.
     kind: u8,
+}
+
+impl Header {
+    /// Returns the header of an entry with a size, which is at most that of a block.
+    pub(super) fn new(inode: u32, size: usize, name_length: u8, kind: FileType) -> Self {
+        Self {
+            inode: U32::new(inode),
+            length: length_field(size),
+            name_length,
+            kind: kind.number(),
+        }
+    }
+
+    /// Returns the header of an unused entry.
+    pub(super) fn unused(size: usize) -> Self {
+        Self {
+            inode: U32::ZERO,
+            length: length_field(size),
+            name_length: 0,
+            kind: 0,
+        }
+    }
 }
 
 /// The end of a block. It looks like an unused entry to old kernels.
@@ -80,18 +103,27 @@ struct Tail {
 }
 
 /// Returns the size of the entry for a name with this length.
-fn entry_size(name_length: usize) -> usize {
+pub(super) fn entry_size(name_length: usize) -> usize {
     HEADER_SIZE.saturating_add(name_length).next_multiple_of(4)
 }
 
-/// Returns the maximum number of blocks for a directory with names of these lengths.
-pub(super) fn max_blocks(name_lengths: impl Iterator<Item = usize>) -> usize {
+/// Returns the size of all entries of a directory with names of these lengths.
+pub(super) fn entries_size(name_lengths: impl Iterator<Item = usize>) -> usize {
     let own_entries = entry_size(1).saturating_add(entry_size(2));
-    let size = name_lengths
+    name_lengths
         .map(entry_size)
-        .fold(own_entries, usize::saturating_add);
-    // Less than one entry is unused at the end of a block.
-    size.div_ceil(CAPACITY.saturating_sub(MAX_ENTRY_SIZE))
+        .fold(own_entries, usize::saturating_add)
+}
+
+/// Returns the maximum number of blocks for a directory with entries of this size, with or without
+/// an index.
+pub(super) fn max_blocks(entries_size: usize) -> usize {
+    if entries_size <= CAPACITY {
+        return 1;
+    }
+    // Less than one entry is missing in a block, except in the last one.
+    let blocks = entries_size.div_ceil(LEAF_SIZE.saturating_sub(MAX_ENTRY_SIZE));
+    blocks.saturating_add(directory_index::block_count(blocks))
 }
 
 /// A writer of the blocks of a directory.
@@ -135,12 +167,8 @@ where
         if self.end.saturating_add(size) > CAPACITY {
             self.finish_block()?;
         }
-        let header = Header {
-            inode: U32::new(inode),
-            length: length_field(size),
-            name_length: name.len().try_into().unwrap_or(u8::MAX),
-            kind: kind.number(),
-        };
+        let name_length = name.len().try_into().unwrap_or(u8::MAX);
+        let header = Header::new(inode, size, name_length, kind);
         let place = self.block.get_mut(self.end..).unwrap_or_default();
         if let Some((start, rest)) = place.split_at_mut_checked(HEADER_SIZE) {
             start.copy_from_slice(header.as_bytes());
@@ -153,13 +181,9 @@ where
         Ok(())
     }
 
-    /// Writes the last block.
-    pub(super) fn finish(mut self) -> Result<(), VolumeError> {
-        self.finish_block()
-    }
-
-    /// Extends the last entry to the end of the block, adds the checksum, and writes the block.
-    fn finish_block(&mut self) -> Result<(), VolumeError> {
+    /// Extends the last entry to the end of the block, adds the checksum, and writes the block. The
+    /// block must have an entry.
+    pub(super) fn finish_block(&mut self) -> Result<(), VolumeError> {
         let length = length_field(CAPACITY.saturating_sub(self.last));
         let position = self.last.saturating_add(4);
         let field = self.block.get_mut(position..position.saturating_add(2));

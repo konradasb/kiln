@@ -148,7 +148,11 @@ $ kiln image remove hello-world
   selects another directory. With `sudo`, Kiln uses the store of root.
 - **Kiln never removes an image by itself.** `kiln image remove` refuses while a VM needs the disk.
   Kiln does not know all snapshots: a snapshot can be restored only while the disk of its image
-  exists. A new import of the same image creates the same disk again, byte for byte.
+  exists. A new import of the same image creates the same disk again, byte for byte, if it has the
+  same version of the format, such as `-v2` in the name of the file.
+- **An update of Kiln leaves the existing disks as they are.** `kiln run` continues to use them.
+  After an update with a new version of the format, `kiln image pull` or `kiln image import` converts
+  the image again. The new disk is then used for new VMs.
 - **The storage** is that of the files without compression. The free space of the disk occupies
   none.
 
@@ -284,5 +288,6 @@ must be able to open them. Use a new initramfs for each VM if their options diff
 Decision records:
 
 - [0200](decisions/0200-oci-images.md): OCI images as root disks
+- [0245](decisions/0245-hash-indexes-of-directories.md): Hash indexes of directories in converted images
 - [0225](decisions/0225-clients-of-a-running-program.md): Clients of a running program
 - [0241](decisions/0241-continued-image-downloads.md): Continued image downloads

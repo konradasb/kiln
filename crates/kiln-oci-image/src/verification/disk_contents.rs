@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::directory_index::{half_md4, read_indexed, read_linear};
 use super::memory_disk::{BLOCK, MemoryDisk};
 
 /// The type of a file.
@@ -42,6 +43,8 @@ pub struct FoundFile {
     pub links: u16,
     /// The extended attributes.
     pub attributes: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// Whether the file is a directory with an index.
+    pub has_index: bool,
 }
 
 /// The files on a disk, and the blocks that they use.
@@ -100,6 +103,8 @@ pub(super) struct Reader<'disk> {
     pub(super) disk: &'disk MemoryDisk,
     /// The start of all checksums.
     pub(super) seed: u32,
+    /// The seed for the hash of names.
+    pub(super) hash_seed: Vec<u8>,
     /// The number of inodes in each group.
     pub(super) inodes_per_group: u32,
     /// The first block of the table of each group.
@@ -146,7 +151,7 @@ impl Reader<'_> {
         while let Some((path, inode, parent)) = pending.pop() {
             let (file, blocks) = self.read_inode(inode);
             if file.kind == FoundKind::Directory {
-                let entries = self.read_directory(inode, parent, &blocks);
+                let entries = self.read_directory(&file, parent, &blocks);
                 let subdirectories = entries.iter().filter(|(_, _, kind)| *kind == 2).count();
                 assert_eq!(usize::from(file.links), subdirectories + 2);
                 for (name, child, _) in entries {
@@ -211,6 +216,7 @@ impl Reader<'_> {
             size,
             links: u16_at(&inode, 26),
             attributes,
+            has_index: u32_at(&inode, 32) & 0x1000 != 0,
         };
         (file, blocks)
     }
@@ -284,31 +290,26 @@ impl Reader<'_> {
 
     /// Reads the names in a directory, with the inodes and the types.
     fn read_directory(
-        &mut self,
-        inode: u32,
+        &self,
+        file: &FoundFile,
         parent: u32,
         blocks: &[(u32, u64)],
     ) -> Vec<(Vec<u8>, u32, u8)> {
-        let seed = checksum(checksum(self.seed, &inode.to_le_bytes()), &[0; 4]);
-        let mut entries = Vec::new();
-        for (_, block) in blocks {
-            let content = self.disk.bytes(block * BLOCK as u64, BLOCK);
-            assert_eq!(
-                checksum(seed, &content[..BLOCK - 12]),
-                u32_at(&content, BLOCK - 4)
-            );
-            let mut position = 0;
-            while position < BLOCK - 12 {
-                let length = usize::from(u16_at(&content, position + 4));
-                let name_length = usize::from(content[position + 6]);
-                assert!(length >= name_length + 8 && length.is_multiple_of(4));
-                let name = content[position + 8..position + 8 + name_length].to_vec();
-                entries.push((name, u32_at(&content, position), content[position + 7]));
-                position += length;
-            }
-            assert_eq!(position, BLOCK - 12);
-        }
-        assert_eq!(entries[0], (b".".to_vec(), inode, 2));
+        let seed = checksum(checksum(self.seed, &file.inode.to_le_bytes()), &[0; 4]);
+        assert!(blocks.iter().map(|(at, _)| *at).eq(0..blocks.len() as u32));
+        assert_eq!(file.size, (blocks.len() * BLOCK) as u64);
+        // Only an extremely large directory has several blocks without an index.
+        assert_eq!(file.has_index, blocks.len() > 1, "inode {}", file.inode);
+        let blocks: Vec<_> = blocks
+            .iter()
+            .map(|(_, block)| self.disk.bytes(block * BLOCK as u64, BLOCK))
+            .collect();
+        let mut entries = if file.has_index {
+            read_indexed(&blocks, seed, |name| half_md4(name, &self.hash_seed))
+        } else {
+            read_linear(&blocks, seed)
+        };
+        assert_eq!(entries[0], (b".".to_vec(), file.inode, 2));
         assert_eq!(entries[1], (b"..".to_vec(), parent, 2));
         entries.split_off(2)
     }

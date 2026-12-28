@@ -44,6 +44,8 @@ pub fn check_disk(disk: &MemoryDisk) -> DiskContents {
         groups * u64::from(inodes_per_group)
     );
     let seed = checksum(u32::MAX, &superblock[0x68..0x78]);
+    // The hash of names is half MD4 with signed bytes.
+    assert_eq!((superblock[0xfc], u32_at(&superblock, 0x160)), (1, 1));
 
     let descriptors: Vec<Vec<u8>> = (0..groups)
         .map(|group| disk.bytes(BLOCK as u64 + group * 64, 64))
@@ -51,6 +53,7 @@ pub fn check_disk(disk: &MemoryDisk) -> DiskContents {
     let mut reader = Reader {
         disk,
         seed,
+        hash_seed: superblock[0xec..0xfc].to_vec(),
         inodes_per_group,
         inode_tables: descriptors
             .iter()

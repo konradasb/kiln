@@ -1,9 +1,10 @@
-//! A check of a disk with `e2fsck`. The test does nothing on a host without this program.
+//! Checks of disks with `e2fsck`. The tests do nothing on a host without this program.
 
 use std::fs::{self, File};
 use std::process::{Command, Stdio};
 use std::{env, process};
 
+use super::directories::{directories_layer, write_equal_hashes};
 use super::*;
 use crate::{Architecture, DiskSettings, Image, write_disk};
 
@@ -84,31 +85,50 @@ pub(super) fn varied_layers() -> [Vec<u8>; 2] {
     [writer.finish(), upper]
 }
 
-#[test]
-fn e2fsck_finds_no_error() {
+/// Creates a disk with a function, and checks it with `e2fsck`.
+fn check_with_e2fsck(name: &str, write: impl Fn(&File)) {
     let Some(program) = PROGRAMS.into_iter().find(|program| is_installed(program)) else {
         println!("skipped, because `e2fsck` is not installed");
         return;
     };
-    let store = MemoryImage::new(&varied_layers());
+    let path = env::temp_dir().join(format!("kiln-oci-image-{name}-{}", process::id()));
+    write(&File::create(&path).unwrap());
+    let output = Command::new(program)
+        .arg("-fn")
+        .arg(&path)
+        .output()
+        .unwrap();
+    fs::remove_file(&path).unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{text}");
+    // A message about a problem would be another line.
+    assert_eq!(text.lines().count(), 6, "{text}");
+}
+
+/// Converts layers to a disk with free space, and checks it with `e2fsck`.
+fn check_layers_with_e2fsck(name: &str, layers: &[Vec<u8>], free_space: ByteSize) {
+    let store = MemoryImage::new(layers);
     let image = Image::from_manifest(&store.manifest, &store, Architecture::HOST).unwrap();
-    let path = env::temp_dir().join(format!("kiln-oci-image-e2fsck-{}", process::id()));
+    let settings = DiskSettings {
+        free_space,
+        max_size: ByteSize::from_gib(20),
+    };
+    check_with_e2fsck(name, |disk| {
+        write_disk(&image, image.open_layers(&store).unwrap(), disk, settings).unwrap();
+    });
+}
+
+#[test]
+fn e2fsck_finds_no_error() {
     for free_space in [0, 100, 9000] {
-        let disk = File::create(&path).unwrap();
-        let settings = DiskSettings {
-            free_space: ByteSize::from_mib(free_space),
-            max_size: ByteSize::from_gib(20),
-        };
-        write_disk(&image, image.open_layers(&store).unwrap(), &disk, settings).unwrap();
-        let output = Command::new(program)
-            .arg("-fn")
-            .arg(&path)
-            .output()
-            .unwrap();
-        fs::remove_file(&path).unwrap();
-        let text = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success(), "{text}");
-        // A message about a problem would be another line.
-        assert_eq!(text.lines().count(), 6, "{text}");
+        let free_space = ByteSize::from_mib(free_space);
+        check_layers_with_e2fsck("varied", &varied_layers(), free_space);
     }
+}
+
+#[test]
+fn e2fsck_finds_no_error_in_an_index() {
+    let free_space = ByteSize::from_bytes(0);
+    check_layers_with_e2fsck("directories", &[directories_layer()], free_space);
+    check_with_e2fsck("equal-hashes", write_equal_hashes);
 }

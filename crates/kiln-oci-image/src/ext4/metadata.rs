@@ -4,6 +4,8 @@
 //! chosen here. The inodes are written in the order of their numbers, one after the other, and are
 //! never in memory together.
 
+mod directories;
+
 use kiln_crc32c::continue_crc32c;
 use kiln_units::ByteSize;
 use zerocopy::IntoBytes;
@@ -11,7 +13,7 @@ use zerocopy::IntoBytes;
 use super::attributes::{self, INODE_SPACE};
 use super::bitmap::{block_bitmap, inode_bitmap};
 use super::block_allocator::{BlockAllocator, Extent};
-use super::directory::{self, DirectoryWriter, FileType};
+use super::directory;
 use super::disk_file::{BufferedWriter, DiskFile};
 use super::extent_tree::{self, ROOT_SIZE};
 use super::geometry::{self, BLOCKS_PER_GROUP, Demand, Geometry};
@@ -27,7 +29,7 @@ use super::{
     MAX_LINKS, Volume, VolumeError,
 };
 use crate::digest::Digest;
-use crate::file_tree::{Directory, FileTree, Node, NodeContent, NodeId};
+use crate::file_tree::{FileTree, Node, NodeContent, NodeId};
 use crate::tar::Timestamp;
 
 /// The positions of the structures of each group.
@@ -60,6 +62,8 @@ struct MetadataWriter<'disk, D> {
     uuid: [u8; 16],
     /// The start of all checksums.
     seed: u32,
+    /// The seed for the hash of names.
+    hash_seed: [u8; 16],
 }
 
 /// Writes everything that is not the content of a file.
@@ -82,13 +86,12 @@ pub(super) fn write<D: DiskFile>(
     let size = ByteSize::from_bytes(geometry.blocks().saturating_mul(BLOCK_SIZE_U64));
     volume.disk.set_size(size).map_err(VolumeError::Disk)?;
 
-    let (uuid, hash_seed) = identifiers(identity);
-    let mut writer = MetadataWriter::new(volume, geometry, max_groups, uuid)?;
+    let mut writer = MetadataWriter::new(volume, geometry, max_groups, identity)?;
     let journal = writer.write_journal()?;
     for ((node, parent), number) in numbering.files.iter().zip(inode_numbers()) {
         writer.write_node(tree, &numbering, *node, (number, *parent))?;
     }
-    writer.finish(used_inodes, hash_seed, journal)
+    writer.finish(used_inodes, journal)
 }
 
 /// Returns the maximum number of blocks for directories, long symbolic links, attributes and trees
@@ -99,7 +102,8 @@ fn pending_blocks(tree: &FileTree, numbering: &Numbering) -> u64 {
         let has_block = matches!(node.attributes, EncodedAttributes::Block(_));
         let content = match &node.content {
             NodeContent::Directory(directory) => {
-                directory::max_blocks(directory.names().map(<[u8]>::len))
+                let names = directory.names().map(<[u8]>::len);
+                directory::max_blocks(directory::entries_size(names))
             }
             NodeContent::File { extents, .. } => extent_tree::block_count(extents.len()),
             NodeContent::SymbolicLink(_) => 1,
@@ -117,18 +121,6 @@ fn identifiers(identity: &Digest) -> ([u8; 16], [u8; 16]) {
     uuid[6] = uuid[6] & 0x0f | 0x80;
     uuid[8] = uuid[8] & 0x3f | 0x80;
     (uuid, hash_seed)
-}
-
-/// Returns the type of a file for the entry in its directory.
-fn file_type(content: &NodeContent) -> FileType {
-    match content {
-        NodeContent::Directory(_) => FileType::Directory,
-        NodeContent::File { .. } => FileType::File,
-        NodeContent::SymbolicLink(_) => FileType::SymbolicLink,
-        NodeContent::CharacterDevice(_) => FileType::CharacterDevice,
-        NodeContent::BlockDevice(_) => FileType::BlockDevice,
-        NodeContent::Pipe => FileType::Pipe,
-    }
 }
 
 /// The content of a file: the type, the size, the number of blocks, and the location.
@@ -161,7 +153,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
         volume: Volume<'disk, D>,
         geometry: Geometry,
         max_groups: u32,
-        uuid: [u8; 16],
+        identity: &Digest,
     ) -> Result<Self, VolumeError> {
         let mut allocator = volume.allocator;
         // A disk with the maximum size would have had more descriptors.
@@ -189,6 +181,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
                     inode_table,
                     directories: 0,
                 });
+        let (uuid, hash_seed) = identifiers(identity);
         Ok(Self {
             disk: volume.disk,
             writer: volume.writer,
@@ -198,6 +191,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
             groups: groups.collect(),
             uuid,
             seed: continue_crc32c(u32::MAX, &uuid),
+            hash_seed,
         })
     }
 
@@ -338,44 +332,6 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
         Ok(properties)
     }
 
-    /// Writes a directory. Returns its content and the number of its subdirectories.
-    fn write_directory(
-        &mut self,
-        tree: &FileTree,
-        numbering: &Numbering,
-        directory: &Directory,
-        (number, parent): (u32, u32),
-    ) -> Result<(WrittenContent, u32), VolumeError> {
-        let mut extents = Vec::new();
-        let mut blocks = 0_u64;
-        let mut subdirectories = 0_u32;
-        let seed = inode::checksum_seed(self.seed, number);
-        let mut writer = DirectoryWriter::new(seed, |block| {
-            extent_tree::append(&mut extents, self.write_block(block)?);
-            blocks = blocks.saturating_add(1);
-            Ok(())
-        });
-        writer.add(b".", number, FileType::Directory)?;
-        writer.add(b"..", parent, FileType::Directory)?;
-        for (name, child) in directory.entries() {
-            let kind = file_type(&tree.node(child).content);
-            if kind == FileType::Directory {
-                subdirectories = subdirectories.saturating_add(1);
-            }
-            writer.add(name, numbering.inode(child), kind)?;
-        }
-        writer.finish()?;
-        let size = blocks.saturating_mul(BLOCK_SIZE_U64);
-        let (location, blocks) = self.write_extents(&extents, number)?;
-        let content = WrittenContent {
-            kind: inode::DIRECTORY,
-            size,
-            blocks,
-            location,
-        };
-        Ok((content, subdirectories))
-    }
-
     /// Writes a symbolic link. A short target is in the inode.
     fn write_symbolic_link(
         &mut self,
@@ -417,14 +373,6 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
         (group, index % per_group)
     }
 
-    /// Counts an inode as a directory.
-    fn count_directory(&mut self, number: u32) {
-        let (group, _) = self.place_of_inode(number);
-        if let Some(group) = self.groups.get_mut(group) {
-            group.directories = group.directories.saturating_add(1);
-        }
-    }
-
     /// Writes an inode to the table of its group.
     fn write_inode(&mut self, number: u32, properties: &Properties) -> Result<(), VolumeError> {
         let inode = Inode::new(properties, inode::checksum_seed(self.seed, number));
@@ -442,7 +390,6 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
     fn finish(
         mut self,
         used_inodes: u32,
-        hash_seed: [u8; 16],
         journal_location: [u8; ROOT_SIZE],
     ) -> Result<DiskSummary, VolumeError> {
         self.inode_writer.flush(self.disk)?;
@@ -455,7 +402,7 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
             free_inodes: self.geometry.inodes().saturating_sub(used_inodes),
             overhead: overhead.try_into().unwrap_or(0),
             uuid: self.uuid,
-            hash_seed,
+            hash_seed: self.hash_seed,
             journal_location,
             journal_size: self.geometry.journal_blocks().saturating_mul(BLOCK_SIZE),
         };

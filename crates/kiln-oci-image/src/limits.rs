@@ -32,6 +32,10 @@ pub(crate) const MAX_ARCHIVE_IMAGES: usize = 1000;
 /// layers, including the files that a later layer removes.
 pub(crate) const MAX_TREE_MEMORY: usize = 1 << 30;
 
+/// The maximum number of files in a directory with an index. The conversion sorts them in memory,
+/// for which it needs up to 128 MiB. A larger directory has no index.
+pub(crate) const MAX_INDEXED_FILES: usize = 1 << 22;
+
 /// The maximum size of an extended header in a tar archive, in bytes. Go has the same limit.
 pub(crate) const MAX_EXTENDED_HEADER_SIZE: u64 = 1 << 20;
 

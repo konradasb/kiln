@@ -159,6 +159,11 @@ impl Directory {
         entries.map(|(name, entry)| (&**name, entry.node))
     }
 
+    /// Returns the number of files.
+    pub(crate) fn file_count(&self) -> usize {
+        self.entries.len()
+    }
+
     /// Returns the names.
     pub(crate) fn names(&self) -> impl Iterator<Item = &[u8]> {
         self.entries().map(|(name, _)| name)

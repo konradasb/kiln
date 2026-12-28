@@ -31,6 +31,9 @@ pub(super) const SYMBOLIC_LINK: u16 = 0o120_000;
 /// Flag: the content is described by extents.
 const USES_EXTENTS: u32 = 0x8_0000;
 
+/// Flag: the directory has an index.
+const HAS_INDEX: u32 = 0x1000;
+
 /// The size of the fields after the first 128 bytes.
 pub(super) const EXTRA_SIZE: u16 = 32;
 
@@ -47,6 +50,8 @@ pub(super) enum Location {
     None,
     /// The inode contains the root of a tree of extents.
     Extents([u8; ROOT_SIZE]),
+    /// The same for a directory with an index.
+    IndexedExtents([u8; ROOT_SIZE]),
     /// The inode contains the content itself, which is the target of a symbolic link.
     Inline([u8; ROOT_SIZE]),
     /// The file is a device.
@@ -155,6 +160,7 @@ impl Inode {
         let (location, flags) = match properties.location {
             Location::None => ([0; ROOT_SIZE], 0),
             Location::Extents(root) => (root, USES_EXTENTS),
+            Location::IndexedExtents(root) => (root, USES_EXTENTS | HAS_INDEX),
             Location::Inline(content) => (content, 0),
             Location::Device(number) => (device(number), 0),
         };

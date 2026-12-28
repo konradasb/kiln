@@ -15,6 +15,7 @@
 )]
 
 mod archive_writer;
+pub(crate) mod directory_index;
 mod disk_check;
 mod disk_contents;
 mod memory_disk;

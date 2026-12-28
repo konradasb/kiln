@@ -114,6 +114,11 @@ the release page on GitHub shows this text.
   [deadlines](https://github.com/konradasb/kiln/blob/main/docs/deadlines.md).
 - Snapshots have the format 4, which Kiln 1.0 cannot read. Snapshots of Kiln 1.0 can still be
   restored.
+- Converted container images contain hash indexes for directories with more than one block, so the
+  guest no longer searches all blocks of a large directory for a file. The disks have the version 2
+  of their format. Existing disks remain in use, until `kiln image pull` or `kiln image import`
+  creates a new one for new VMs. See [stored
+  images](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#stored-images).
 - The disks in a snapshot can come from a disk server, with `kiln snapshot restore --disk-server
   SOCKET` or `snapshot.disk_server` in the API. The guest starts before the files of its disks are
   on the host. A disk server can also provide the `layers` of a disk, with the new field

@@ -2,6 +2,7 @@
 
 mod compression;
 mod damage;
+mod directories;
 mod files;
 mod format_version;
 mod images;

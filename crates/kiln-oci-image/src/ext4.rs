@@ -7,6 +7,7 @@ mod attributes;
 mod bitmap;
 mod block_allocator;
 mod directory;
+mod directory_index;
 mod disk_file;
 mod extent_tree;
 mod file_content;
@@ -16,6 +17,7 @@ mod inode;
 mod inode_numbering;
 mod journal;
 mod metadata;
+mod name_hash;
 mod superblock;
 
 use std::io::{self, Read};
