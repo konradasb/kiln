@@ -67,15 +67,13 @@ class GuestConnectionTest(FakeTest):
         waiting = list(reasons)
 
         def converse(guest: FakeGuest) -> None:
-            try:
+            # The patience of the client may end before its request, or before the answer.
+            with contextlib.suppress(kiln.AgentError, BrokenPipeError):
                 guest.expect(Kind.REQUEST, {"connect": {"port": 80}})
-            except kiln.AgentError:
-                # The patience of the client may end between its connection and its request.
-                return
-            if waiting:
-                guest.say(Kind.REFUSED, {"reason": waiting.pop(0), "message": "no"})
-            else:
-                guest.say(Kind.CONNECTED, {})
+                if waiting:
+                    guest.say(Kind.REFUSED, {"reason": waiting.pop(0), "message": "no"})
+                else:
+                    guest.say(Kind.CONNECTED, {})
 
         return self.agent(converse)
 
