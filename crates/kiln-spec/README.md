@@ -114,7 +114,7 @@ contains an existing location.
 | `src/boot.rs`, `src/cpu.rs`, `src/memory.rs`, `src/balloon.rs`, `src/devices.rs`, `src/share.rs`, `src/rate_limit.rs`, `src/metadata.rs`, `src/published_port.rs` | the parts of the document |
 | [`src/validation.rs`](src/validation.rs) | checks of the complete document |
 | [`src/reader.rs`](src/reader.rs), [`src/reader/tree.rs`](src/reader/tree.rs), [`src/error.rs`](src/error.rs) | the deserializer, the parsed JSON and the errors |
-| [`src/overrides.rs`](src/overrides.rs) | changes to the spec in a restore |
+| [`src/overrides.rs`](src/overrides.rs), [`src/overrides/devices.rs`](src/overrides/devices.rs) | changes to the spec in a restore |
 | `src/saved_memory.rs`, `src/saved_clock.rs` | options of a restore |
 | [`src/descriptors.rs`](src/descriptors.rs), `src/paths.rs` | file descriptors and paths |
 | `src/schema.rs` | the JSON Schema |

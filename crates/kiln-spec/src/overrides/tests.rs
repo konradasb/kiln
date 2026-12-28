@@ -1,9 +1,11 @@
 //! Tests of overrides.
 
 use kiln_error_codes::ErrorCode;
+use kiln_units::ByteSize;
 use serde_json::json;
 
 use super::*;
+use crate::{NetworkBackend, SerialSpec};
 
 /// Returns the spec of a saved VM.
 fn saved() -> VmSpec {
