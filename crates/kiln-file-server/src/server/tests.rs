@@ -253,6 +253,7 @@ fn number_of(operation: Operation) -> u32 {
 
 mod extended_attributes;
 mod name_changes;
+mod requests;
 mod restores;
 
 #[test]

@@ -252,3 +252,6 @@ fn status_in(payload: &[u8]) -> io::Result<()> {
         Err(_) => Err(ErrorKind::InvalidData.into()),
     }
 }
+
+#[cfg(test)]
+mod tests;
