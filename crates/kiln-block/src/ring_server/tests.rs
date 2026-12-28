@@ -57,11 +57,11 @@ fn a_call_finds_its_request_among_unread_messages() {
     assert_eq!(server.request_of(2).unwrap().unwrap().size, 16);
     assert_eq!(server.request_of(1).unwrap().unwrap().size, 8);
     assert!(server.request_of(1).unwrap().is_none());
-    // Only the latest request of a VM counts.
+    // The search for a request replaces an earlier one of the same VM.
     request(&first, 3, 8);
     request(&first, 4, 8);
-    assert!(server.request_of(3).unwrap().is_none());
     assert!(server.request_of(4).unwrap().is_some());
+    assert!(server.request_of(3).unwrap().is_none());
 }
 
 #[test]
