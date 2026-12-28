@@ -10,8 +10,8 @@ use std::os::unix::net::UnixStream;
 pub const CONSOLE_PROTOCOL: &str = "kiln-console";
 
 /// The name of the vsock protocol for the header `Upgrade`. After the response, the connection is
-/// equivalent to one to the vsock socket of the VM: the client sends `connect PORT` and a line feed,
-/// and receives a line with the result.
+/// equivalent to one to the vsock socket of the VM: the client sends `connect PORT` and a line
+/// feed, and receives a line with the result.
 pub const VSOCK_PROTOCOL: &str = "kiln-vsock";
 
 /// The name of the debugger protocol for the header `Upgrade`. After the response, the connection

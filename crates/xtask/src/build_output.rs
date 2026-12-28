@@ -5,8 +5,8 @@
 //! lose data. Each task that builds therefore first removes the largest outputs if they exceed a
 //! limit or if space is short. Cargo builds them again from the sources.
 //!
-//! A task uses its programs long after Cargo has built them, for example until it has copied them to
-//! a host. Each task therefore holds a shared lock until its end, and only a task that is alone
+//! A task uses its programs long after Cargo has built them, for example until it has copied them
+//! to a host. Each task therefore holds a shared lock until its end, and only a task that is alone
 //! removes outputs.
 
 use std::fs::{self, File, TryLockError};
@@ -30,8 +30,8 @@ const LOW_SPACE_KIB: u64 = 15 * KIB_PER_GIB;
 /// The free space without which no task starts.
 const MIN_SPACE_KIB: u64 = 5 * KIB_PER_GIB;
 
-/// The lock file of all tasks that build, relative to the workspace root. It is outside of `target`,
-/// which `cargo clean` removes.
+/// The lock file of all tasks that build, relative to the workspace root. It is outside of
+/// `target`, which `cargo clean` removes.
 const LOCK_FILE: &str = ".lab/build-output.lock";
 
 /// The beginning of the names of Cargo's lock files.
@@ -137,8 +137,8 @@ fn open_lock(path: &Path) -> io::Result<File> {
     File::create(path)
 }
 
-/// Locks a file exclusively, and returns whether this succeeded. It fails while another task holds a
-/// lock of any kind.
+/// Locks a file exclusively, and returns whether this succeeded. It fails while another task holds
+/// a lock of any kind.
 fn try_lock_alone(lock: &File) -> io::Result<bool> {
     match lock.try_lock() {
         Ok(()) => Ok(true),

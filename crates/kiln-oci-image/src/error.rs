@@ -124,7 +124,8 @@ pub enum ImageError {
 }
 
 impl ImageError {
-    /// Returns whether the storage of the host has failed or is full. The image can be correct then.
+    /// Returns whether the storage of the host has failed or is full. The image can be correct
+    /// then.
     #[must_use]
     pub fn is_storage_failure(&self) -> bool {
         matches!(

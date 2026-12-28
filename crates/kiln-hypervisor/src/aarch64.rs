@@ -83,8 +83,8 @@ pub trait VmArchitecture {
     /// Fails if a vCPU is running.
     fn reset_interrupt_controller(&self) -> Result<(), HypervisorError>;
 
-    /// Creates the vCPUs without the scalable vector extension (SVE), which they otherwise have if the
-    /// host supports it. The caller must do this before the initialisation of the first vCPU.
+    /// Creates the vCPUs without the scalable vector extension (SVE), which they otherwise have if
+    /// the host supports it. The caller must do this before the initialisation of the first vCPU.
     fn hide_scalable_vectors(&self);
 
     /// Returns the bits of the feature registers that [`VcpuRegisters::set_register`] can change

@@ -5,8 +5,8 @@
 //! button, the VM identity, and the method for reset and power-off. Kiln has none of the power
 //! management registers of a PC, so the tables declare a hardware-reduced ACPI platform.
 //!
-//! The tables are supported for x86-64 and aarch64. The crate does not depend on the architecture of
-//! the host, so that its tests run everywhere.
+//! The tables are supported for x86-64 and aarch64. The crate does not depend on the architecture
+//! of the host, so that its tests run everywhere.
 #![forbid(unsafe_code)]
 #![cfg(target_os = "linux")]
 
@@ -76,7 +76,8 @@ impl Platform {
 pub enum Architecture {
     /// The hardware of a PC.
     X86_64(PcHardware),
-    /// The hardware of an Arm server, whose firmware interface PSCI resets the VM and powers it off.
+    /// The hardware of an Arm server, whose firmware interface PSCI resets the VM and powers it
+    /// off.
     Aarch64(ArmHardware),
 }
 
@@ -98,7 +99,8 @@ pub struct PcHardware {
 pub struct ArmHardware {
     /// The affinity of each vCPU: the value of its register `MPIDR_EL1`.
     pub vcpus: Vec<u64>,
-    /// The levels of the CPU caches, starting with the first. The list is empty if they are unknown.
+    /// The levels of the CPU caches, starting with the first. The list is empty if they are
+    /// unknown.
     pub caches: Vec<CacheLevel>,
     /// The interrupt controller. The interrupts of devices are its interrupt IDs, from 32.
     pub interrupt_controller: GicAddresses,
@@ -188,16 +190,16 @@ pub struct PowerPorts {
     pub off: u8,
 }
 
-/// The memory for the tables on a PC, which is the location that PC firmware uses. Kernels do not use
-/// this part of the first MiB as RAM. A kernel that does not receive the address of the root pointer
-/// searches for it from the start of this range, in steps of 16 bytes.
+/// The memory for the tables on a PC, which is the location that PC firmware uses. Kernels do not
+/// use this part of the first MiB as RAM. A kernel that does not receive the address of the root
+/// pointer searches for it from the start of this range, in steps of 16 bytes.
 pub const PC_AREA: RamRange = RamRange {
     start: GuestAddress::new(0xe_0000),
     size: ByteSize::from_kib(128),
 };
 
-/// Writes the tables to `area` in guest memory, and returns the address of the root pointer, which is
-/// the start of the area.
+/// Writes the tables to `area` in guest memory, and returns the address of the root pointer, which
+/// is the start of the area.
 ///
 /// # Errors
 ///

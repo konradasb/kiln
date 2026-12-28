@@ -77,8 +77,8 @@ impl Transmitter {
     /// Sends a bounded number of frames, as far as the rate limits allow. Further frames stay in
     /// the queue, so the guest slows down.
     ///
-    /// A frame is dropped if its virtio header is invalid, if the link does not accept it, or if the
-    /// filter rejects it.
+    /// A frame is dropped if its virtio header is invalid, if the link does not accept it, or if
+    /// the filter rejects it.
     ///
     /// If the queue is empty, `polling` decides whether to look at it again at once. The driver
     /// sends no notifications meanwhile.
@@ -307,9 +307,9 @@ impl CopiedStart {
     }
 }
 
-/// Returns the response to a frame if it contains a DHCP request. For almost all frames, only the MAC
-/// address of the receiver is read. The guest can change its memory after that, but any frame is
-/// allowed here, and the response is computed from a copy.
+/// Returns the response to a frame if it contains a DHCP request. For almost all frames, only the
+/// MAC address of the receiver is read. The guest can change its memory after that, but any frame
+/// is allowed here, and the response is computed from a copy.
 fn dhcp_response(
     lease: &Lease,
     mut frame: Buffers<'_>,

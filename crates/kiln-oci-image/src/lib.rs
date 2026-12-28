@@ -7,8 +7,8 @@
 //!
 //! [`ManifestDocument`] is for a client of a registry, which downloads the documents one by one.
 //!
-//! An image is untrusted. The crate never uses a path of an image on the host: the layers are merged
-//! in memory, and their content is only written to the disk.
+//! An image is untrusted. The crate never uses a path of an image on the host: the layers are
+//! merged in memory, and their content is only written to the disk.
 #![forbid(unsafe_code)]
 
 mod architecture;

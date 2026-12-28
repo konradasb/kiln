@@ -71,6 +71,8 @@ Names follow the [Rust API Guidelines](https://rust-lang.github.io/api-guideline
   - `arithmetic_side_effects` in guest-facing code;
   - `missing_docs` and the rustdoc lints.
 - `rustfmt` with a committed `rustfmt.toml`.
+- A line of a comment has at most 100 columns, except for tables and URLs.
+  `rustfmt` ignores comments, so `cargo xtask check` measures them.
 - Pin the stable toolchain in `rust-toolchain.toml`; use edition 2024.
 
 ## Documentation

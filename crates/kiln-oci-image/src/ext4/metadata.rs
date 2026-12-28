@@ -91,8 +91,8 @@ pub(super) fn write<D: DiskFile>(
     writer.finish(used_inodes, hash_seed, journal)
 }
 
-/// Returns the maximum number of blocks for directories, long symbolic links, attributes and trees of
-/// extents.
+/// Returns the maximum number of blocks for directories, long symbolic links, attributes and trees
+/// of extents.
 fn pending_blocks(tree: &FileTree, numbering: &Numbering) -> u64 {
     let blocks = numbering.files.iter().map(|(id, _)| {
         let node = tree.node(*id);

@@ -56,8 +56,8 @@ impl<'scope, R: Read + Send + 'scope> ReadAhead<'scope, R> {
         })
     }
 
-    /// Discards the rest of the content and ends the thread. Returns the source, and its error if it
-    /// has failed.
+    /// Discards the rest of the content and ends the thread. Returns the source, and its error if
+    /// it has failed.
     pub(crate) fn finish(mut self) -> (R, io::Result<()>) {
         let result = loop {
             match self.fill_buf().map(<[u8]>::len) {
@@ -133,8 +133,8 @@ fn read_chunks<R: Read>(
     }
 }
 
-/// Reads until the chunk is full or the source ends. Returns the number of bytes, and the error that
-/// occurred after them.
+/// Reads until the chunk is full or the source ends. Returns the number of bytes, and the error
+/// that occurred after them.
 fn fill(source: &mut impl Read, chunk: &mut [u8]) -> (usize, Option<io::Error>) {
     let mut length = 0;
     while let Some(rest) = chunk.get_mut(length..).filter(|rest| !rest.is_empty()) {

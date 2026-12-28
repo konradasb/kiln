@@ -1,9 +1,9 @@
 //! The reaction to writes that wait for the storage.
 //!
-//! A write to the page cache normally only copies the data. It waits for the storage if the host has
-//! too many modified pages, or during a commit of the file system. The worker then cannot process
-//! other requests to the disk. After such a write, the kernel therefore receives the writes for a
-//! while, and its threads wait in place of the worker.
+//! A write to the page cache normally only copies the data. It waits for the storage if the host
+//! has too many modified pages, or during a commit of the file system. The worker then cannot
+//! process other requests to the disk. After such a write, the kernel therefore receives the writes
+//! for a while, and its threads wait in place of the worker.
 
 use std::time::{Duration, Instant};
 

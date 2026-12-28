@@ -1,8 +1,8 @@
 //! Certificate authorities for one registry.
 //!
 //! A company often signs the certificate of its registry itself. Docker and Podman then expect the
-//! certificate of the authority in a directory with the name of the registry, so that no other server
-//! is trusted because of it.
+//! certificate of the authority in a directory with the name of the registry, so that no other
+//! server is trusted because of it.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -26,8 +26,8 @@ pub(crate) fn files_for(registry: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Returns the files with authorities in a directory, in the order of their names. Other files belong
-/// to certificates of the client.
+/// Returns the files with authorities in a directory, in the order of their names. Other files
+/// belong to certificates of the client.
 fn files_in(directory: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(directory).into_iter().flatten().flatten();
     let paths = entries.map(|entry| entry.path());

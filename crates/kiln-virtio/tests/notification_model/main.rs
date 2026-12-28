@@ -2,8 +2,8 @@
 //!
 //! Before a side sleeps, it requests a notification and then checks the ring again. The other side
 //! writes the ring and then checks whether a notification was requested. Without a full memory
-//! barrier between the two steps on both sides, each side can miss the write of the other. Both then
-//! sleep forever.
+//! barrier between the two steps on both sides, each side can miss the write of the other. Both
+//! then sleep forever.
 //!
 //! The race is too short for a stress test. Loom instead runs a model once for each order of the
 //! memory accesses and for each value that a load may return under the C11 memory model. Loom does
@@ -88,8 +88,8 @@ fn queue_after_one_chain(request: Request) -> (Driver, Queue) {
     let mut driver = Driver::new(&memory, GuestAddress::new(0), 2);
     let state = driver.queue_state(matches!(request, Request::EventIndex));
     let mut queue = Queue::new(memory, &state).unwrap();
-    // This disables all notifications with flags. The event indexes remain zero, so they select only
-    // the first chain.
+    // This disables all notifications with flags. The event indexes remain zero, so they select
+    // only the first chain.
     driver.set_wants_interrupts(false).unwrap();
     queue.pause_notifications().unwrap();
     add_chain(&mut driver);

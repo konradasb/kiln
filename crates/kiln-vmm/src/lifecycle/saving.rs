@@ -107,9 +107,9 @@ impl Vm {
     ///
     /// Fails if the VM is neither running nor paused, if the files of the target are not empty or
     /// do not match the disks, if a vhost-user device has state of its own, if the VM has a PCI
-    /// device of the host, or if the result of the previous snapshot has not been read. This method or the result is an error if a device does
-    /// not complete its requests in time; the VM continues in this case. If the machine itself
-    /// fails, the VM has stopped.
+    /// device of the host, or if the result of the previous snapshot has not been read. This method
+    /// or the result is an error if a device does not complete its requests in time; the VM
+    /// continues in this case. If the machine itself fails, the VM has stopped.
     pub fn save(&mut self, target: impl Into<SnapshotTarget>) -> Result<(), SnapshotError> {
         let target = target.into();
         target.check()?;
@@ -241,8 +241,8 @@ impl Vm {
         }
     }
 
-    /// Returns the result of the last snapshot or crash dump once: its description or its error. Returns `None`
-    /// while the snapshot is in progress.
+    /// Returns the result of the last snapshot or crash dump once: its description or its error.
+    /// Returns `None` while the snapshot is in progress.
     pub fn take_snapshot_outcome(&mut self) -> Option<Result<Saved, SnapshotError>> {
         self.snapshot_outcome.take()
     }

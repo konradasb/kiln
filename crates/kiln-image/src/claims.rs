@@ -34,8 +34,8 @@ pub(crate) fn claim(path: &Path) -> Result<File, ImageError> {
     })
 }
 
-/// Locks a file: exclusively for a writer, and shared for readers. The lock belongs to the open file
-/// description, and ends when its last descriptor is closed.
+/// Locks a file: exclusively for a writer, and shared for readers. The lock belongs to the open
+/// file description, and ends when its last descriptor is closed.
 ///
 /// # Errors
 ///

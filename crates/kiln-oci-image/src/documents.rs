@@ -37,7 +37,8 @@ const CONFIGURATION_TYPES: [&str; 2] = [
     "application/vnd.docker.container.image.v1+json",
 ];
 
-/// The starts of the media types of a layer. The rest is the compression, which Kiln detects itself.
+/// The starts of the media types of a layer. The rest is the compression, which Kiln detects
+/// itself.
 const LAYER_TYPES: [&str; 4] = [
     "application/vnd.oci.image.layer.v1.tar",
     "application/vnd.oci.image.layer.nondistributable.v1.tar",

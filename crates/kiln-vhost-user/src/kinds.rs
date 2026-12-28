@@ -43,7 +43,8 @@ pub fn default_queue_count(kind: DeviceKind) -> u16 {
 }
 
 /// Returns whether a back end returns the chains of a queue in the order in which they became
-/// available. A new back end can then continue at the first chain that the old one has not returned.
+/// available. A new back end can then continue at the first chain that the old one has not
+/// returned.
 pub(crate) fn is_in_order(kind: DeviceKind) -> bool {
     kind == DeviceKind::Network
 }

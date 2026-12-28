@@ -15,8 +15,8 @@ use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
 use rustix::process::{Pid, Signal, kill_process};
 
 /// Maximum time until a process exits. A deadlocked process never exits.
-/// The guest prints up to 75 kB, which takes 17 seconds with nested virtualization, and several times
-/// as long during other tests.
+/// The guest prints up to 75 kB, which takes 17 seconds with nested virtualization, and several
+/// times as long during other tests.
 const DEADLINE: Duration = Duration::from_secs(180);
 
 /// The arguments of `kiln run` for a Linux guest with this shell command.

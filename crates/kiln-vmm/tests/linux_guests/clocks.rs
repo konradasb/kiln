@@ -168,8 +168,8 @@ fn no_time_passes_for_a_guest_whose_clock_continues() {
     check_after_a_month("same-time", "", SavedClock::Continue, 0.0);
 }
 
-/// The scheduler of Linux can overflow if a task appears to have run for more than a day while a task
-/// with the highest priority waits. The guest then crashes.
+/// The scheduler of Linux can overflow if a task appears to have run for more than a day while a
+/// task with the highest priority waits. The guest then crashes.
 #[cfg(target_arch = "x86_64")]
 #[test]
 #[ignore = "needs a lab host"]

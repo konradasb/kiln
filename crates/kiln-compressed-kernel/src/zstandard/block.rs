@@ -132,8 +132,8 @@ impl DecodedBlock {
             history.read_back(distance, self.extend(count)?)?;
             left = left.saturating_sub(count);
         }
-        // If a part is left, the block contains its start by now. After each copy, the match repeats
-        // itself, so the next copy can be twice as long.
+        // If a part is left, the block contains its start by now. After each copy, the match
+        // repeats itself, so the next copy can be twice as long.
         let start = self.size.saturating_sub(sequence.offset);
         while left > 0 {
             let count = left.min(self.size.saturating_sub(start));

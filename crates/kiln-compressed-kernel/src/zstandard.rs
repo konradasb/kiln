@@ -85,8 +85,8 @@ pub(crate) fn decode(
 
 /// Reads the header of a frame.
 ///
-/// The header declares the size of the history that the decoder has to keep. This decoder ignores it,
-/// because it can read the complete output.
+/// The header declares the size of the history that the decoder has to keep. This decoder ignores
+/// it, because it can read the complete output.
 fn read_frame_header(source: &mut impl Read) -> Result<FrameHeader, DecodeError> {
     if read(source)? != MAGIC {
         return Err(Corrupt.into());

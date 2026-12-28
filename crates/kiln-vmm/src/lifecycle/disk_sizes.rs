@@ -1,7 +1,7 @@
 //! The sizes of a VM's disks, which can change while the VM is running.
 //!
-//! A disk has the size of its file or block device, or the size in its overlay. The spec contains at
-//! most a minimum, so the two cannot contradict each other when the VM is started again.
+//! A disk has the size of its file or block device, or the size in its overlay. The spec contains
+//! at most a minimum, so the two cannot contradict each other when the VM is started again.
 
 use std::sync::Arc;
 

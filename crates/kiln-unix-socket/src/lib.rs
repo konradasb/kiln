@@ -73,7 +73,8 @@ impl UnboundSocket {
     /// Creates a socket of this type.
     fn with_type(kind: SocketType) -> io::Result<Self> {
         let socket = non_blocking_socket(kind)?;
-        // On Linux, `bind` gives the file the permissions of the socket, without those in the umask.
+        // On Linux, `bind` gives the file the permissions of the socket, without those in the
+        // umask.
         #[cfg(target_os = "linux")]
         rustix::fs::fchmod(&socket, rustix::fs::Mode::from_raw_mode(PERMISSIONS))?;
         Ok(Self(socket))

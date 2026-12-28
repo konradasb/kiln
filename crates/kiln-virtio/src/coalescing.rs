@@ -42,8 +42,8 @@ const SLEEP: Duration = Duration::from_micros(50);
 /// the driver has a CPU of its own again.
 const BATCHES_BEFORE_POLL: u16 = 64;
 
-/// The maximum number of failed attempts to poll before the device tries to sleep, after many sleeps
-/// that failed. Every such trial delays several requests by [`SLEEP`].
+/// The maximum number of failed attempts to poll before the device tries to sleep, after many
+/// sleeps that failed. Every such trial delays several requests by [`SLEEP`].
 const MAX_POLLS_BEFORE_SLEEP: u16 = 16;
 
 /// The number of successive stalls after which the target falls.

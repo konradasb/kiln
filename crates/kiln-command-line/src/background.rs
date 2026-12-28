@@ -299,8 +299,9 @@ impl BackgroundVm {
         }
     }
 
-    /// Returns the metrics of the VM in the Prometheus text format. If its process was killed, these
-    /// are only its state and the reason, because the counters were in the memory of the process.
+    /// Returns the metrics of the VM in the Prometheus text format. If its process was killed,
+    /// these are only its state and the reason, because the counters were in the memory of the
+    /// process.
     pub(crate) fn metrics(&self) -> Result<String, Failure> {
         match self.client.metrics() {
             Err(failure) if failure.code == ErrorCode::ProcessGone => {

@@ -26,8 +26,8 @@ impl<'map, 'source, R: Read> FileContent<'map, 'source, R> {
         }
     }
 
-    /// Returns the next blocks that contain a part, up to the next hole. All blocks before them must
-    /// be written.
+    /// Returns the next blocks that contain a part, up to the next hole. All blocks before them
+    /// must be written.
     pub(super) fn next_blocks(&self) -> Option<Range<u32>> {
         let mut parts = self.segments.iter().map(|segment| {
             let end = segment.offset.saturating_add(segment.length);

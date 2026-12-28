@@ -23,8 +23,8 @@ impl BarWindow {
         Self { bus, start }
     }
 
-    /// Returns the window for large BARs, above the RAM. A bus has at most one, which remains at the
-    /// addresses of the first call. The guest must not run yet.
+    /// Returns the window for large BARs, above the RAM. A bus has at most one, which remains at
+    /// the addresses of the first call. The guest must not run yet.
     #[must_use]
     pub fn above_ram(bus: Arc<PciBus>, addresses: BusRange) -> Self {
         let start = bus.high_addresses.get_or_init(|| addresses).start;

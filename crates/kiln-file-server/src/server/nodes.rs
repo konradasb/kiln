@@ -7,8 +7,9 @@
 //!
 //! The names also make the table independent of the process: a snapshot contains them, and a
 //! restored server opens each file on its first use. Until then, the first file with the name and
-//! type of a node counts as its file, unless the snapshot shows that it is another one. The guest can change names meanwhile, so the server identifies
-//! the restored nodes with a name before each change of this name.
+//! type of a node counts as its file, unless the snapshot shows that it is another one. The guest
+//! can change names meanwhile, so the server identifies the restored nodes with a name before each
+//! change of this name.
 
 mod identity;
 mod restored_names;
@@ -211,8 +212,8 @@ impl Nodes {
         Ok(id)
     }
 
-    /// Returns the node of the file with these attributes, which was found under this name. If there
-    /// are several, the one with this name takes precedence.
+    /// Returns the node of the file with these attributes, which was found under this name. If
+    /// there are several, the one with this name takes precedence.
     fn node_of(&self, found: &Stat, parent: u64, name: &CStr) -> Option<u64> {
         let inode = Inode::of(found);
         let kind = FileType::from_raw_mode(found.st_mode);
@@ -330,8 +331,8 @@ impl Nodes {
     ///
     /// # Errors
     ///
-    /// Fails with `ESTALE` if the guest has removed the name, or the file has been moved or replaced
-    /// on the host.
+    /// Fails with `ESTALE` if the guest has removed the name, or the file has been moved or
+    /// replaced on the host.
     pub(super) fn place(&mut self, id: u64) -> Result<(Rc<OwnedFd>, CString), Errno> {
         let node = self.node(id)?;
         if node.is_unlinked {
@@ -428,8 +429,8 @@ impl Nodes {
     }
 
     /// Returns the node of the file with this name, if the guest has looked it up. Opens its
-    /// descriptor, so that the file remains usable after the removal of the name. `directory` is the
-    /// open parent directory.
+    /// descriptor, so that the file remains usable after the removal of the name. `directory` is
+    /// the open parent directory.
     pub(super) fn known_as(
         &mut self,
         parent: u64,
@@ -449,8 +450,8 @@ impl Nodes {
         one == other || inode(one).is_some_and(|known| inode(other) == Some(known))
     }
 
-    /// Records that the guest has given an unused name to a file. A restored node with this name has
-    /// therefore lost its file, and must not refer to the new one.
+    /// Records that the guest has given an unused name to a file. A restored node with this name
+    /// has therefore lost its file, and must not refer to the new one.
     pub(super) fn named(&mut self, parent: u64, name: &CStr) {
         for id in self.restored.nodes(parent, name) {
             self.lose_file(id);

@@ -17,8 +17,8 @@ use crate::{Disk, RingSupply};
 pub enum IoMethod {
     /// `io_uring` for all requests that can wait for the storage.
     IoUring,
-    /// `io_uring`, except for small writes and for compressed parts of an image. The worker processes
-    /// them itself, and may wait for the storage.
+    /// `io_uring`, except for small writes and for compressed parts of an image. The worker
+    /// processes them itself, and may wait for the storage.
     SynchronousWrites,
     /// Synchronous system calls. The worker executes all requests, and waits for the storage.
     Synchronous,

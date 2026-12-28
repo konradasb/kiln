@@ -49,8 +49,8 @@ pub(crate) enum Metric {
     /// Kiln, forked from a running VM. Thirty runs start 6,000 VMs, so this metric is not measured
     /// by default.
     CloneDensity,
-    /// Start of 1,000 guests from one snapshot, 100 at a time. It needs a large host, so this metric
-    /// is not measured by default.
+    /// Start of 1,000 guests from one snapshot, 100 at a time. It needs a large host, so this
+    /// metric is not measured by default.
     Fleet,
     /// Restores of up to 500 guests at once in jails with a network. It needs a large host, so this
     /// metric is not measured by default.

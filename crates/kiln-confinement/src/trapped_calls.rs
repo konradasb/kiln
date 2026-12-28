@@ -2,8 +2,8 @@
 //!
 //! A seccomp filter sees only the arguments of a system call, and not the memory to which they
 //! point. It can therefore not tell a harmless `io_uring` from one that can create sockets. Instead
-//! of a decision, the filter can stop the calling thread and pass the call to another process, which
-//! answers it with a file descriptor of its own or with an error (`SECCOMP_RET_USER_NOTIF`).
+//! of a decision, the filter can stop the calling thread and pass the call to another process,
+//! which answers it with a file descriptor of its own or with an error (`SECCOMP_RET_USER_NOTIF`).
 //!
 //! All threads and processes that inherit the filter use the same [`TrapListener`].
 

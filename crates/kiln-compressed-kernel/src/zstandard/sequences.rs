@@ -1,7 +1,7 @@
 //! The sequences of a block. Each sequence copies literals, and then a match from the history.
 //!
-//! A sequence consists of three numbers. Each number is the symbol of a [`StateTable`], which stands
-//! for a range of numbers, followed by the position in this range.
+//! A sequence consists of three numbers. Each number is the symbol of a [`StateTable`], which
+//! stands for a range of numbers, followed by the position in this range.
 
 use super::bits::BackwardBits;
 use super::state_table::{Limits, StateDecoder, StateTable};

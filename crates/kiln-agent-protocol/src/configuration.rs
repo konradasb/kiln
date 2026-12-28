@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 /// The path of the configuration in the initramfs.
 pub const CONFIGURATION_PATH: &str = "/kiln.json";
 
-/// The first of the 256 vsock ports of the host with which the init process reports the exit code of
-/// the program. The init process attempts a connection to this port plus the exit code. The host
+/// The first of the 256 vsock ports of the host with which the init process reports the exit code
+/// of the program. The init process attempts a connection to this port plus the exit code. The host
 /// refuses the connection, so the report needs neither a host program nor a buffer.
 pub const FIRST_EXIT_PORT: u32 = 0x6b69_0000;
 

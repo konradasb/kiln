@@ -21,8 +21,9 @@ fn digest_of_disk(disk: &MemoryDisk) -> String {
 }
 
 /// The store of converted images identifies a disk by the digest of its image and by the version of
-/// the format. If this test fails because the disks have changed, increment the version. A change of the
-/// test image also changes the disk, because its identifier comes from the digest of the manifest.
+/// the format. If this test fails because the disks have changed, increment the version. A change
+/// of the test image also changes the disk, because its identifier comes from the digest of the
+/// manifest.
 #[test]
 fn the_same_version_always_gives_the_same_disk() {
     // The architecture of the host would change the digest of the image, and so the disk.

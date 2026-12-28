@@ -1,7 +1,7 @@
 //! The generated parts of the README and of the benchmark documentation, and the changelog.
 //!
-//! These documents repeat facts whose source is another file. This task copies them, and a test fails
-//! while a copy is out of date, so `cargo xtask check` fails too.
+//! These documents repeat facts whose source is another file. This task copies them, and a test
+//! fails while a copy is out of date, so `cargo xtask check` fails too.
 
 mod benchmark_chart;
 mod benchmark_table;

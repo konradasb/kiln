@@ -1,10 +1,10 @@
 //! Connections to disk servers for a confined VM.
 //!
 //! The filter of the VM process does not allow `connect`, because it could not restrict the paths:
-//! a guest that has taken over the process could then connect to every socket of the host's user. The
-//! ring server connects instead. It accepts only the name of a socket in an open directory, never a
-//! path. A VM process cannot open directories, so it can reach only sockets in the directories that a
-//! client has passed to it.
+//! a guest that has taken over the process could then connect to every socket of the host's user.
+//! The ring server connects instead. It accepts only the name of a socket in an open directory,
+//! never a path. A VM process cannot open directories, so it can reach only sockets in the
+//! directories that a client has passed to it.
 
 use std::ffi::{CStr, OsStr};
 use std::io::{self, ErrorKind, IoSlice};

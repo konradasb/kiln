@@ -158,8 +158,8 @@ impl GuestAgent {
         self
     }
 
-    /// Sets the maximum size of the output that [`run`](Self::run) keeps in memory, for the standard
-    /// output and the standard error together. The default is 16 MiB.
+    /// Sets the maximum size of the output that [`run`](Self::run) keeps in memory, for the
+    /// standard output and the standard error together. The default is 16 MiB.
     #[must_use]
     pub fn with_max_output(mut self, max_output: ByteSize) -> Self {
         self.max_output = max_output;
@@ -479,8 +479,8 @@ impl RunningCommand {
         self.send(&FromHost::Control(control))
     }
 
-    /// Closes the connection, even if other threads are using it. A command that is still running is
-    /// killed, as on drop.
+    /// Closes the connection, even if other threads are using it. A command that is still running
+    /// is killed, as on drop.
     pub fn close(&self) {
         // The connection may be closed already.
         let _ = self.connection.shutdown(Shutdown::Both);

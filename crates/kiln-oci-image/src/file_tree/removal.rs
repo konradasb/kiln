@@ -1,8 +1,8 @@
 //! The removal of files by later layers.
 //!
 //! A layer removes a file of the layers below it with a *whiteout*: an empty file whose name starts
-//! with `.wh.`. The file `.wh..wh..opq` removes everything in its directory. Neither affects files of
-//! the same layer, whatever their order in the archive.
+//! with `.wh.`. The file `.wh..wh..opq` removes everything in its directory. Neither affects files
+//! of the same layer, whatever their order in the archive.
 
 use std::mem;
 

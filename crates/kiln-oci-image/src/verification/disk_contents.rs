@@ -49,8 +49,8 @@ pub struct FoundFile {
 pub struct DiskContents {
     /// The files by their paths. The root directory has an empty path.
     pub files: BTreeMap<Vec<u8>, FoundFile>,
-    /// The user of each block, if it has one: the number of an inode, or zero for a structure of the
-    /// disk.
+    /// The user of each block, if it has one: the number of an inode, or zero for a structure of
+    /// the disk.
     pub(super) used: Vec<Option<u32>>,
 }
 

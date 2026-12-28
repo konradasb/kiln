@@ -25,8 +25,8 @@ pub enum ImageFormat {
 pub struct ImageOutline {
     /// The size of the disk.
     pub size: ByteSize,
-    /// The size of a cluster or block, the unit of allocation in the image, unless the image contains
-    /// the whole disk in order.
+    /// The size of a cluster or block, the unit of allocation in the image, unless the image
+    /// contains the whole disk in order.
     pub cluster_size: Option<ByteSize>,
     /// The files that the image refers to, as they are in the image. They can refer to further
     /// files.

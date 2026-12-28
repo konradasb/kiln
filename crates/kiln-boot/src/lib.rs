@@ -1,18 +1,19 @@
 //! Kernel, initramfs and firmware loader.
 //!
-//! By default, a guest starts without firmware. This crate places the kernel, the initramfs and the boot parameters in
-//! guest memory, and determines the initial state of the first vCPU, like a boot loader.
+//! By default, a guest starts without firmware. This crate places the kernel, the initramfs and the
+//! boot parameters in guest memory, and determines the initial state of the first vCPU, like a boot
+//! loader.
 //!
 //! Each architecture has a module with its kernel formats, boot protocols and boot parameters. Both
 //! modules define [`BootPlan`] and [`EntryState`]. See decision 0112.
 //!
 //! On x86-64, a kernel can be an ELF file, such as `vmlinux`, or a `bzImage`. ELF files with a PVH
 //! entry point use the PVH protocol. All other kernels use the 64-bit boot protocol of Linux. On
-//! aarch64, a kernel has the format `Image`, which can be compressed, and receives its parameters in
-//! a device tree.
+//! aarch64, a kernel has the format `Image`, which can be compressed, and receives its parameters
+//! in a device tree.
 //!
-//! On x86-64, UEFI firmware can start instead of a kernel, and then loads the boot loader of a disk.
-//! For this crate, such firmware is an ELF file with a PVH entry point.
+//! On x86-64, UEFI firmware can start instead of a kernel, and then loads the boot loader of a
+//! disk. For this crate, such firmware is an ELF file with a PVH entry point.
 #![forbid(unsafe_code)]
 #![cfg(target_os = "linux")]
 

@@ -25,8 +25,8 @@ const IS_ENABLED: u64 = 1;
 /// The bits of the register that are not part of the address. A record is aligned to 64 bytes.
 const NOT_ADDRESS: u64 = 0x3f;
 
-/// The shortest time that is reported. A shorter one has no more effect on the scheduler than a busy
-/// host, and a VM that is paused only briefly resumes without additional work.
+/// The shortest time that is reported. A shorter one has no more effect on the scheduler than a
+/// busy host, and a VM that is paused only briefly resumes without additional work.
 pub(super) const SHORTEST: Duration = Duration::from_secs(1);
 
 /// The records of the vCPUs that have one. The first field of a record is the stolen time in

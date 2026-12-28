@@ -27,9 +27,9 @@ use crate::vmm::{GuestSize, Vmm};
 
 /// The idle time of a guest before a snapshot.
 ///
-/// The guest kernel defers part of its work after boot by up to 20 ms. If this work is still pending
-/// in the snapshot, every restored guest repeats it (decision 0180), and writes to up to 3 MiB more
-/// of its memory.
+/// The guest kernel defers part of its work after boot by up to 20 ms. If this work is still
+/// pending in the snapshot, every restored guest repeats it (decision 0180), and writes to up to 3
+/// MiB more of its memory.
 pub(crate) const IDLE_TIME: Duration = Duration::from_secs(1);
 
 /// The error of a measurement.

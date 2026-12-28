@@ -1,8 +1,8 @@
 //! VHDX, the format of Hyper-V since 2012.
 //!
-//! The specification is \[MS-VHDX\] of Microsoft. The first MiB of the file contains two copies of a
-//! header and of a table of regions. One region contains the properties of the disk, and another the
-//! location of each block. The blocks are aligned to 1 MiB.
+//! The specification is \[MS-VHDX\] of Microsoft. The first MiB of the file contains two copies of
+//! a header and of a table of regions. One region contains the properties of the disk, and another
+//! the location of each block. The blocks are aligned to 1 MiB.
 //!
 //! A program that changes the tables first writes the changes to a log. This module does not read
 //! the log, and refuses an image whose log is in use.
@@ -33,8 +33,8 @@ const ALIGNMENT: u64 = 1 << 20;
 /// bitmaps.
 const CHUNK_SIZE: u64 = (1 << 23) * SECTOR_SIZE;
 
-/// The maximum number of blocks. That is enough for a disk of 4 TiB with the smallest blocks, and of
-/// 128 TiB with the usual blocks of 32 MiB.
+/// The maximum number of blocks. That is enough for a disk of 4 TiB with the smallest blocks, and
+/// of 128 TiB with the usual blocks of 32 MiB.
 const MAX_BLOCKS: u64 = 4 << 20;
 
 /// The states of a block in the lowest three bits of its table entry.

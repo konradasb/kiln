@@ -40,8 +40,8 @@ impl ImageFileError {
     }
 }
 
-/// Writes the content of an image to a new sparse raw file. `referenced` contains the files that the
-/// image may refer to.
+/// Writes the content of an image to a new sparse raw file. `referenced` contains the files that
+/// the image may refer to.
 ///
 /// # Errors
 ///
@@ -58,8 +58,8 @@ pub fn convert_image(
     converted.map_err(|source| unusable(image, source))
 }
 
-/// Reads the format of an image and the properties in its header. Without `format`, the signature in
-/// the file determines the format, which is unreliable for an image from an untrusted guest.
+/// Reads the format of an image and the properties in its header. Without `format`, the signature
+/// in the file determines the format, which is unreliable for an image from an untrusted guest.
 ///
 /// # Errors
 ///

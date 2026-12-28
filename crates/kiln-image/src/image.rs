@@ -190,8 +190,8 @@ impl Image {
         self.synced.as_ref()
     }
 
-    /// Returns all open files of the image, except the claim, which is not inherited by the children
-    /// of a fork.
+    /// Returns all open files of the image, except the claim, which is not inherited by the
+    /// children of a fork.
     pub fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let synced = self.synced.iter().map(|file| file.as_fd());
         iter::once(self.file.as_fd()).chain(synced)

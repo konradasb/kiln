@@ -1,8 +1,8 @@
 //! The output of the decoders.
 //!
 //! Compressed data refers to earlier output: the *history*. The history of a kernel that is
-//! compressed with `zstd -22` can have 128 MiB. The decoders therefore read it from the destination,
-//! instead of a copy in this process.
+//! compressed with `zstd -22` can have 128 MiB. The decoders therefore read it from the
+//! destination, instead of a copy in this process.
 
 use std::io;
 

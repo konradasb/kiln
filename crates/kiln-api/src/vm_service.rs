@@ -13,8 +13,8 @@ use crate::{
 ///
 /// Each method returns after the operation is complete, unless documented otherwise.
 pub trait VmService {
-    /// Completes the work that [`Self::create`] postponed until after its response. The server calls
-    /// this method before every request, because another client can send one immediately.
+    /// Completes the work that [`Self::create`] postponed until after its response. The server
+    /// calls this method before every request, because another client can send one immediately.
     fn finish_creation(&mut self) {}
 
     /// Creates a VM, and starts it if requested. `files` are the open files that the request refers
@@ -84,8 +84,8 @@ pub trait VmService {
     ///
     /// # Errors
     ///
-    /// Fails if the VM does not exist or does not support hotplug, or if the device cannot be passed
-    /// through. The VM is unchanged then.
+    /// Fails if the VM does not exist or does not support hotplug, or if the device cannot be
+    /// passed through. The VM is unchanged then.
     fn add_host_device(
         &mut self,
         name: &str,

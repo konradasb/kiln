@@ -48,15 +48,15 @@ impl From<CompressionError> for io::Error {
     }
 }
 
-/// Decompresses an archive with images, or copies it if it is not compressed. [`ImageArchive`] needs a
-/// file that supports reads at any position.
+/// Decompresses an archive with images, or copies it if it is not compressed. [`ImageArchive`]
+/// needs a file that supports reads at any position.
 ///
 /// [`ImageArchive`]: crate::ImageArchive
 ///
 /// # Errors
 ///
-/// Fails if the compressed data is invalid or has more than `max_size` bytes without compression, or
-/// if the source or the destination fails.
+/// Fails if the compressed data is invalid or has more than `max_size` bytes without compression,
+/// or if the source or the destination fails.
 pub fn decompress(
     source: impl Read + Send,
     destination: &mut impl Write,

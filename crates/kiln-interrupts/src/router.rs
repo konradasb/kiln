@@ -178,8 +178,8 @@ impl InterruptRouter {
         Ok(())
     }
 
-    /// Sets the message of a level-triggered pin. No event uses this route. KVM reports the end of an
-    /// interrupt only if a pin has a route with its vector.
+    /// Sets the message of a level-triggered pin. No event uses this route. KVM reports the end of
+    /// an interrupt only if a pin has a route with its vector.
     #[cfg(target_arch = "x86_64")]
     pub(crate) fn route_pin(
         &self,

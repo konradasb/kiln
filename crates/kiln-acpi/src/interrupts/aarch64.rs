@@ -42,8 +42,9 @@ pub(super) fn content(
     Ok(content)
 }
 
-/// Returns the entry of a vCPU, which the guest can use now or only later. The absent fields are zero: the addresses for older GICs and other
-/// methods to start a vCPU, and the interrupts of the performance monitors and the hypervisor mode.
+/// Returns the entry of a vCPU, which the guest can use now or only later. The absent fields are
+/// zero: the addresses for older GICs and other methods to start a vCPU, and the interrupts of the
+/// performance monitors and the hypervisor mode.
 fn cpu_interface(index: u32, affinity: u64, is_usable: bool) -> [u8; 82] {
     /// Flag: the vCPU is usable.
     const ENABLED: u8 = 1 << 0;

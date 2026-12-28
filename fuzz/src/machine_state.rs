@@ -190,8 +190,9 @@ fn restore(saved: &Saved, input: &Input) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns whether KVM has ended the VM. It does so if a vCPU cannot enter system management mode, for
-/// example because its state does not fit into RAM. The state of the VM is no longer available then.
+/// Returns whether KVM has ended the VM. It does so if a vCPU cannot enter system management mode,
+/// for example because its state does not fit into RAM. The state of the VM is no longer available
+/// then.
 fn is_ended(machine: &RestingMachine) -> bool {
     let Err(MachineError::Hypervisor(HypervisorError::Refused { source, .. })) = machine.state()
     else {

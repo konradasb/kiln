@@ -11,8 +11,8 @@
 //! Linux does not allow a ring to be sent over a socket. The seccomp filter of the control thread
 //! therefore passes `io_uring_setup` to this process, which can answer the call with a file.
 //!
-//! The server also serves all forks of the VM, which inherit the filter. Each VM has a connection of
-//! its own, and the server ends when all of them are closed.
+//! The server also serves all forks of the VM, which inherit the filter. Each VM has a connection
+//! of its own, and the server ends when all of them are closed.
 //!
 //! A confined VM may not connect to sockets either. The server therefore also establishes the
 //! [connections to disk servers](socket_connection).
@@ -21,8 +21,8 @@
 //!
 //! - The only effect of a request is a ring that can access the files in the request, or a
 //!   connection to a socket in the directory in the request.
-//! - A system call belongs to the request with the same random token. No VM can therefore answer the
-//!   call of another one.
+//! - A system call belongs to the request with the same random token. No VM can therefore answer
+//!   the call of another one.
 //! - Each connection has at most one pending request, and an invalid message ends only its own
 //!   connection.
 

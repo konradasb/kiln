@@ -203,9 +203,9 @@ impl ServedImage {
     }
 
     /// Starts the thread that maintains the connection, unless it is running. Without it, no piece
-    /// becomes ready. `stop_vm` is called if [`OnTimeout::StopVm`] applies. `connector` is used only
-    /// for an image with a [directory](Self::directory). The thread of any other image connects to
-    /// the server itself, which the filter of the calling thread must permit.
+    /// becomes ready. `stop_vm` is called if [`OnTimeout::StopVm`] applies. `connector` is used
+    /// only for an image with a [directory](Self::directory). The thread of any other image
+    /// connects to the server itself, which the filter of the calling thread must permit.
     ///
     /// # Errors
     ///

@@ -18,8 +18,8 @@ use crate::{HypervisorError, RegisterId, VcpuAvailability};
 /// The size of the largest register that KVM supports, in bytes.
 const MAX_REGISTER_SIZE: usize = 256;
 
-/// The number of registers for which the first request has space. This is the maximum of [`RegList`].
-/// A vCPU has fewer, also with SVE, which replaces 32 registers with 50 others.
+/// The number of registers for which the first request has space. This is the maximum of
+/// [`RegList`]. A vCPU has fewer, also with SVE, which replaces 32 registers with 50 others.
 const EXPECTED_REGISTERS: usize = 500;
 
 /// The state of a stopped vCPU, without its counters.
@@ -173,8 +173,8 @@ impl Register {
         })
     }
 
-    /// Writes the register. The vector lengths are constant since the initialisation of the vCPU, so
-    /// this method only compares them.
+    /// Writes the register. The vector lengths are constant since the initialisation of the vCPU,
+    /// so this method only compares them.
     fn write(&self, vcpu: &VcpuFd) -> Result<(), HypervisorError> {
         if self.id != RegisterId::VECTOR_LENGTHS {
             return write_register(vcpu, self.id, self.value.as_bytes());
@@ -227,8 +227,8 @@ fn register_ids(vcpu: &VcpuFd) -> Result<Vec<RegisterId>, HypervisorError> {
                     .map(RegisterId::new)
                     .collect());
             }
-            // The request returns the number of registers. This number is constant for a vCPU, so the
-            // second request succeeds.
+            // The request returns the number of registers. This number is constant for a vCPU, so
+            // the second request succeeds.
             Err(error) if error.errno() == libc::E2BIG && capacity == EXPECTED_REGISTERS => {
                 let count = usize::try_from(list.as_fam_struct_ref().n);
                 capacity = count.unwrap_or(EXPECTED_REGISTERS);

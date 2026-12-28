@@ -11,8 +11,8 @@ use crate::image::{parse, select_platform};
 /// What to download after a document.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ManifestDocument {
-    /// The document is an index. The digest is that of the document for the architecture, which can be
-    /// another index.
+    /// The document is an index. The digest is that of the document for the architecture, which can
+    /// be another index.
     Index(Digest),
     /// The document is the manifest of an image. The digest is that of the configuration.
     Manifest(Digest),
@@ -36,8 +36,8 @@ impl ManifestDocument {
     ///
     /// # Errors
     ///
-    /// Fails if the document is neither an index nor a manifest, or if an index has no image for the
-    /// architecture.
+    /// Fails if the document is neither an index nor a manifest, or if an index has no image for
+    /// the architecture.
     pub fn read(content: &[u8], architecture: Architecture) -> Result<Self, ImageError> {
         let document = parse::<Document>(content, "manifest")?;
         match (document.manifests, document.config) {
@@ -49,8 +49,8 @@ impl ManifestDocument {
                 }
             }
             (None, Some(configuration)) => Ok(Self::Manifest(configuration.digest)),
-            // A document with both would be another image for another program. The oldest format of Docker
-            // has neither.
+            // A document with both would be another image for another program. The oldest format of
+            // Docker has neither.
             _ => Err(ImageError::MediaType(document.media_type)),
         }
     }

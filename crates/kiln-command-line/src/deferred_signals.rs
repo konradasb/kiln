@@ -6,8 +6,8 @@
 //! the shell sees the usual exit status.
 //!
 //! The removal of a VM is not cancelled, because its process ends first. It only blocks the signals
-//! until the directory of the VM is removed too. A command that removes several VMs in several threads
-//! blocks the signals before it starts the threads.
+//! until the directory of the VM is removed too. A command that removes several VMs in several
+//! threads blocks the signals before it starts the threads.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -29,8 +29,8 @@ const END_SIGNALS: &[Signal] = if cfg!(target_os = "macos") {
     &[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP]
 };
 
-/// Defers the signals until drop. If one has arrived by then, it ends the process, unless the signals
-/// were already blocked before.
+/// Defers the signals until drop. If one has arrived by then, it ends the process, unless the
+/// signals were already blocked before.
 #[derive(Debug)]
 pub(crate) struct DeferredSignals {
     /// The signals that this thread blocked before.

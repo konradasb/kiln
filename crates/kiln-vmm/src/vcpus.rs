@@ -352,8 +352,8 @@ impl PausedVcpus {
         Ok(self)
     }
 
-    /// Withholds the vCPUs with an unavailable index from the guest, and makes the others available.
-    /// The caller must do this before the resumption.
+    /// Withholds the vCPUs with an unavailable index from the guest, and makes the others
+    /// available. The caller must do this before the resumption.
     ///
     /// # Errors
     ///
@@ -431,8 +431,9 @@ impl RunningVcpus {
         Ok(())
     }
 
-    /// Withholds the vCPUs with an unavailable index from the guest, and makes the others available.
-    /// Skips the vCPUs that are running, so the caller must pause the unavailable ones first.
+    /// Withholds the vCPUs with an unavailable index from the guest, and makes the others
+    /// available. Skips the vCPUs that are running, so the caller must pause the unavailable ones
+    /// first.
     ///
     /// # Errors
     ///

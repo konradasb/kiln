@@ -185,8 +185,8 @@ impl Mapping {
         Ok(())
     }
 
-    /// Maps `length` bytes of private memory. Linux 6.7 and later usually align a large mapping to a
-    /// huge page. The address space must otherwise be reserved first, with three system calls
+    /// Maps `length` bytes of private memory. Linux 6.7 and later usually align a large mapping to
+    /// a huge page. The address space must otherwise be reserved first, with three system calls
     /// instead of one.
     fn of_new_memory(length: usize, pages: Pages) -> io::Result<Self> {
         let protection = ProtFlags::READ | ProtFlags::WRITE;

@@ -234,8 +234,8 @@ impl EncodedAttributes {
     }
 }
 
-/// Writes entries and values. `header` is the size of the header, and `base` the value offset of the
-/// first entry. Returns the hash of all attributes, or nothing if there is not enough space.
+/// Writes entries and values. `header` is the size of the header, and `base` the value offset of
+/// the first entry. Returns the hash of all attributes, or nothing if there is not enough space.
 fn encode(attributes: &[Attribute], space: &mut [u8], header: usize, base: usize) -> Option<u32> {
     let mut entry_start = header;
     let mut value_start = space.len();

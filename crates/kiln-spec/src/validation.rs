@@ -344,8 +344,8 @@ impl NetworkSpec {
         }
     }
 
-    /// Checks that a socket is set only for the backend that connects to it, and that no other field
-    /// configures the program at the socket.
+    /// Checks that a socket is set only for the backend that connects to it, and that no other
+    /// field configures the program at the socket.
     fn check_socket(&self) -> Result<(), SpecError> {
         let (problem, field) = if self.socket.is_none() {
             return Ok(());

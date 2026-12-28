@@ -1,5 +1,5 @@
-//! The requests for the memory that devices can access: groups and containers, and the address spaces
-//! of an iommufd.
+//! The requests for the memory that devices can access: groups and containers, and the address
+//! spaces of an iommufd.
 #![expect(unsafe_code, reason = "the requests have no safe interface")]
 
 use std::ffi::CString;

@@ -1,7 +1,7 @@
 //! The caches of the vCPUs.
 //!
-//! The first level is part of the node of a vCPU. Each further level has a node of its own, to which
-//! the previous level refers. Linux recognises a shared cache by references to the same node.
+//! The first level is part of the node of a vCPU. Each further level has a node of its own, to
+//! which the previous level refers. Linux recognises a shared cache by references to the same node.
 
 use kiln_cpu_caches::{Cache, CacheKind, CacheLevel, CacheSharing};
 use kiln_units::ByteSize;

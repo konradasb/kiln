@@ -8,8 +8,8 @@
 //! little memory with many VMs, but it can reclaim unmapped pages more easily. The mapped memory of
 //! a VM process also no longer grows with each feature of the program.
 //!
-//! An idle server does the opposite: it maps its program in advance, so that the first request causes
-//! no page faults in code that has not run before.
+//! An idle server does the opposite: it maps its program in advance, so that the first request
+//! causes no page faults in code that has not run before.
 #![cfg(target_os = "linux")]
 #![deny(unsafe_code)]
 

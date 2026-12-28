@@ -1,8 +1,8 @@
 //! The clock of an aarch64 machine with ACPI, which returns the time of the host.
 //!
-//! Linux has no ACPI driver for a real-time clock on aarch64. It calls the function `GetTime` of the
-//! EFI firmware instead. The function of `kiln-efi` copies the time from this device, which presents
-//! it in the format of EFI. The clock cannot be set.
+//! Linux has no ACPI driver for a real-time clock on aarch64. It calls the function `GetTime` of
+//! the EFI firmware instead. The function of `kiln-efi` copies the time from this device, which
+//! presents it in the format of EFI. The clock cannot be set.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

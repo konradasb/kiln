@@ -1,8 +1,8 @@
 //! Completion of commands, options and VM names in a shell.
 //!
-//! `kiln completion` prints a short script for the shell. On each completion, the script runs `kiln`
-//! with [`REQUEST`] in its environment, and `kiln` prints the candidates. The candidates therefore
-//! always belong to the installed version, and include the VMs that exist at this time.
+//! `kiln completion` prints a short script for the shell. On each completion, the script runs
+//! `kiln` with [`REQUEST`] in its environment, and `kiln` prints the candidates. The candidates
+//! therefore always belong to the installed version, and include the VMs that exist at this time.
 
 use std::ffi::OsStr;
 use std::io::{self, Write};

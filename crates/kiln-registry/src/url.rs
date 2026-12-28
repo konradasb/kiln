@@ -1,7 +1,8 @@
 //! The URLs of registries.
 //!
-//! A URL can come from a server, which redirects a request with it. The parser therefore accepts only
-//! what a request can contain without a change: no user name, no spaces and no control characters.
+//! A URL can come from a server, which redirects a request with it. The parser therefore accepts
+//! only what a request can contain without a change: no user name, no spaces and no control
+//! characters.
 
 use std::fmt::{self, Display, Formatter};
 use std::net::IpAddr;

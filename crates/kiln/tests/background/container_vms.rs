@@ -97,8 +97,8 @@ fn commands_forks_and_snapshots_work_with_images() {
     let greeting = script("web", "echo $GREETING; echo web >/name");
     assert_eq!(greeting, "hello\n");
 
-    // A snapshot after the fork would need the files of the VM, because the fork makes the overlay a
-    // layer.
+    // A snapshot after the fork would need the files of the VM, because the fork makes the overlay
+    // a layer.
     let snapshot = user.directory.join("snapshot");
     let snapshot = snapshot.to_str().unwrap();
     user.kiln(&["snapshot", "create", "web", snapshot]);

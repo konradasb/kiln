@@ -94,8 +94,8 @@ impl GuestMemory {
         })
     }
 
-    /// Requests the page size of the memory from the kernel, and excludes the memory from core dumps,
-    /// because it is confidential.
+    /// Requests the page size of the memory from the kernel, and excludes the memory from core
+    /// dumps, because it is confidential.
     ///
     /// # Errors
     ///

@@ -11,7 +11,8 @@ pub(super) fn measurement(value: f64) -> String {
     }
 }
 
-/// Returns a value with two decimals, with one from 100 on, or with none and separators from 1,000 on.
+/// Returns a value with two decimals, with one from 100 on, or with none and separators from 1,000
+/// on.
 pub(crate) fn exact(value: f64) -> String {
     if value < 100.0 {
         return format!("{value:.2}");

@@ -108,7 +108,8 @@ impl GuestMemory {
     }
 
     /// Like [`Self::write_to_file`], but writes only the parts of the memory at these positions,
-    /// which count from the start of the memory. All other parts become holes, regardless of the content of the memory.
+    /// which count from the start of the memory. All other parts become holes, regardless of the
+    /// content of the memory.
     ///
     /// The data stays in the page cache until the caller syncs the file. An earlier write-back is
     /// slower on SSDs, see decision 0181.

@@ -24,7 +24,8 @@ pub(super) struct RemoteAddress {
     pub(super) host_header: String,
     /// The host in the form that its certificate must contain.
     pub(super) name: ServerName<'static>,
-    /// The path before that of the API. It is empty or starts with a slash, and never ends with one.
+    /// The path before that of the API. It is empty or starts with a slash, and never ends with
+    /// one.
     pub(super) base_path: String,
 }
 

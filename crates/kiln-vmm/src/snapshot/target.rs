@@ -33,8 +33,8 @@ pub enum SnapshotTarget {
 pub enum DumpTarget {
     /// A regular file, open for writing and empty.
     File(File),
-    /// A pipe, a stream socket or a regular file. The VM is paused until the reader has accepted all
-    /// of the dump.
+    /// A pipe, a stream socket or a regular file. The VM is paused until the reader has accepted
+    /// all of the dump.
     Stream {
         /// The open file.
         output: File,

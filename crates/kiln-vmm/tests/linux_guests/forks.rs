@@ -109,7 +109,8 @@ fn counting_spec() -> VmSpec {
     spec.cpu.count = 2;
     spec.memory.size = ByteSize::from_mib(128);
     spec.lifecycle.forkable = true;
-    // After a fork, Linux reports new random numbers, possibly in the middle of a line of the guest.
+    // After a fork, Linux reports new random numbers, possibly in the middle of a line of the
+    // guest.
     spec.boot.extra_arguments = Some(format!("quiet init=/bin/sh -- -c \"{COUNT}\""));
     spec
 }

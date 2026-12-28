@@ -3,12 +3,14 @@
 //! Each check that compiles code has its own target directory. With a common directory, the checks
 //! would wait for the build lock of Cargo.
 
+mod comment_width;
 mod list;
 mod report;
 mod selection;
 mod tool;
 
 use std::collections::BTreeSet;
+use std::io;
 use std::panic::resume_unwind;
 use std::thread;
 use std::time::Instant;
@@ -47,6 +49,9 @@ pub(crate) enum CheckError {
     /// The program of a check did not start.
     #[error(transparent)]
     Process(#[from] ProcessError),
+    /// A source file could not be read.
+    #[error("cannot read the source files: {0}")]
+    Source(#[source] io::Error),
     /// The tools of a Node.js package could not be installed.
     #[error(transparent)]
     Tools(#[from] ToolsError),
@@ -97,13 +102,20 @@ fn run_one(check: &Check) -> Result<Report, CheckError> {
     command
         .args(check.arguments)
         .current_dir(process::workspace_root());
-    let output = command.output().map_err(|source| ProcessError::Start {
+    let mut output = command.output().map_err(|source| ProcessError::Start {
         command: process::command_line(&command),
         source,
     })?;
+    let mut has_passed = check.tool.has_passed(&output);
+    if matches!(check.tool, Tool::CargoFormat) {
+        let comments = comment_width::violations(process::workspace_root());
+        let comments = comments.map_err(CheckError::Source)?;
+        has_passed &= comments.is_empty();
+        output.stdout.extend(comments.into_bytes());
+    }
     Ok(Report {
         name: check.name,
-        has_passed: check.tool.has_passed(&output),
+        has_passed,
         output,
         elapsed: started.elapsed(),
     })

@@ -1,7 +1,7 @@
 //! JSON values that borrow their strings from the text of the document.
 //!
-//! In contrast to `serde_json::Value`, a [`Tree`] copies only the strings with escape sequences, and
-//! keeps the fields of an object in a list. A request to create a VM therefore needs fewer
+//! In contrast to `serde_json::Value`, a [`Tree`] copies only the strings with escape sequences,
+//! and keeps the fields of an object in a list. A request to create a VM therefore needs fewer
 //! allocations. See decision 0207.
 
 use std::borrow::Cow;

@@ -24,7 +24,8 @@ const MAX_NAME: u32 = 1023;
 /// The exponents of the smallest and the largest cluster size: 512 bytes and 2 MiB.
 const CLUSTER_BITS: std::ops::RangeInclusive<u32> = 9..=21;
 
-/// The smallest cluster size with extended level 2 entries: 16 KiB. A subcluster then has 512 bytes.
+/// The smallest cluster size with extended level 2 entries: 16 KiB. A subcluster then has 512
+/// bytes.
 const MIN_EXTENDED_CLUSTER_BITS: u32 = 14;
 
 /// The features that a reader must know.

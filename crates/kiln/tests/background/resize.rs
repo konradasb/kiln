@@ -1,4 +1,5 @@
-//! Tests of changes to the number of vCPUs, the memory size, the disk size and the rate limits of a running VM.
+//! Tests of changes to the number of vCPUs, the memory size, the disk size and the rate limits of a
+//! running VM.
 
 use std::fs::File;
 

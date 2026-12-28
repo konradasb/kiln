@@ -46,8 +46,8 @@ pub(super) struct Add {
         default_missing_value = "backend=automatic"
     )]
     networks: Vec<Fields>,
-    /// Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as in
-    /// `kiln run --host-device`. Can be repeated.
+    /// Add a PCI device of the host, which must be bound to `vfio-pci`: its address, or fields as
+    /// in `kiln run --host-device`. Can be repeated.
     #[arg(long = "host-device", value_name = "ADDRESS|FIELDS")]
     host_devices: Vec<Fields>,
 }

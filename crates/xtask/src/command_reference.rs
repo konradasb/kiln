@@ -1,7 +1,8 @@
 //! Writes the reference of all commands in `docs/commands.md`.
 //!
-//! The text comes from the definition of the command line. Most commands exist only on Linux, so the
-//! generator runs in a container on a Mac. A test of `kiln-command-line` compares the file on Linux.
+//! The text comes from the definition of the command line. Most commands exist only on Linux, so
+//! the generator runs in a container on a Mac. A test of `kiln-command-line` compares the file on
+//! Linux.
 
 use std::error::Error;
 use std::fs;

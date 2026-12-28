@@ -162,8 +162,8 @@ fn a_dump_contains_the_memory_and_the_registers() {
     let streamed = CoreFile(bytes.split_off(b"before".len()));
     assert_eq!(streamed.notes(), (kernel, counters));
     let (one, other) = (core.pages(), streamed.pages());
-    // KVM writes the time to one page, and vsock the reset of its connections to another. Either can
-    // have been a page of zeros before, which is not in the map.
+    // KVM writes the time to one page, and vsock the reset of its connections to another. Either
+    // can have been a page of zeros before, which is not in the map.
     let addresses: BTreeSet<_> = one.keys().chain(other.keys()).collect();
     let differences = addresses
         .into_iter()

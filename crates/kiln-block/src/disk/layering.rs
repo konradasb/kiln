@@ -176,8 +176,8 @@ impl Disk {
     ///
     /// # Errors
     ///
-    /// Fails if there is no overlay, if the spec does not have this number of layers, or if the file does not contain
-    /// exactly these layers.
+    /// Fails if there is no overlay, if the spec does not have this number of layers, or if the
+    /// file does not contain exactly these layers.
     pub(crate) fn with_merged_layer(
         &self,
         count: usize,

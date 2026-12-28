@@ -4,8 +4,8 @@
 //! This does not slow down interrupts: when the guest programs a line, Kiln converts the entry into
 //! a message, and passes only this message to KVM for each interrupt.
 //!
-//! The devices of Kiln have edge-triggered interrupts. If the guest selects level-triggered mode for
-//! their lines, it also gets one message for each signal. Only PCI devices of the host have
+//! The devices of Kiln have edge-triggered interrupts. If the guest selects level-triggered mode
+//! for their lines, it also gets one message for each signal. Only PCI devices of the host have
 //! level-triggered interrupts ([`LevelSource`]).
 
 mod redirection;
@@ -132,7 +132,8 @@ impl IoApic {
     /// devices use them, and Linux initialises each line with several accesses that cause exits.
     pub const LEGACY_LINES: u32 = 8;
 
-    /// The first line for the pins of PCI devices. Linux gives the lines below 16 to legacy devices.
+    /// The first line for the pins of PCI devices. Linux gives the lines below 16 to legacy
+    /// devices.
     pub const FIRST_PCI_LINE: u32 = 16;
 
     /// The number of lines for the pins of PCI devices.

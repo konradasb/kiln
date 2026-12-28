@@ -69,8 +69,8 @@ impl Board {
     ///
     /// # Errors
     ///
-    /// Fails if the board does not support hotplug, if there is no free slot, or if the device cannot
-    /// be passed through. The device is then returned to the host.
+    /// Fails if the board does not support hotplug, if there is no free slot, or if the device
+    /// cannot be passed through. The device is then returned to the host.
     pub(in crate::machine) fn plug_host_device(
         &mut self,
         device: SlotlessDevice,
@@ -101,8 +101,8 @@ impl Board {
         Ok(())
     }
 
-    /// Returns the devices that the guest has ejected since the last call. They can be removed in this
-    /// order.
+    /// Returns the devices that the guest has ejected since the last call. They can be removed in
+    /// this order.
     pub(in crate::machine) fn take_ejected(&self) -> Vec<SlotDevice> {
         let ejected = self.platform.slot_controller();
         let ejected = ejected.map(|controller| controller.take_ejected());
@@ -176,8 +176,8 @@ impl Board {
         self.free_slots.insert(position, slot);
     }
 
-    /// Returns the devices in some slots, with the last ones first. The caller can remove the devices
-    /// in this order without a change of the remaining positions.
+    /// Returns the devices in some slots, with the last ones first. The caller can remove the
+    /// devices in this order without a change of the remaining positions.
     fn devices_in(&self, is_wanted: impl Fn(Slot) -> bool) -> Vec<SlotDevice> {
         let transports = self.transports.iter().map(|(slot, _)| *slot).enumerate();
         let transports = transports.map(|(position, slot)| (SlotDevice::Virtio(position), slot));

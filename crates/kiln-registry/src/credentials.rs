@@ -1,8 +1,9 @@
 //! The credentials of the user, from the configurations of Docker and Podman.
 //!
 //! `docker login` stores them in `~/.docker/config.json`, or passes them to a *credential helper*.
-//! `podman login` has a file of its own in the same format. A helper is a program such as `docker-credential-ecr-login`, which also creates passwords that are valid for a
-//! short time. This module starts such programs, so it does not work in a confined process.
+//! `podman login` has a file of its own in the same format. A helper is a program such as
+//! `docker-credential-ecr-login`, which also creates passwords that are valid for a short time.
+//! This module starts such programs, so it does not work in a confined process.
 
 mod files;
 mod helper;
@@ -63,8 +64,8 @@ impl fmt::Debug for Secret {
 pub struct Credentials {
     /// The secret.
     pub(crate) secret: Secret,
-    /// The reason why the credentials could not be read. Public images do not need them, so this is an
-    /// error only if the registry denies access.
+    /// The reason why the credentials could not be read. Public images do not need them, so this is
+    /// an error only if the registry denies access.
     pub(crate) problem: Option<String>,
 }
 
@@ -81,8 +82,8 @@ struct Configuration {
     creds_store: String,
 }
 
-/// The secrets for a registry in the configuration. Docker writes an empty entry if a helper has the
-/// secret.
+/// The secrets for a registry in the configuration. Docker writes an empty entry if a helper has
+/// the secret.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Entry {

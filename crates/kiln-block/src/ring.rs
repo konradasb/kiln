@@ -268,8 +268,8 @@ impl<Request: Submission> Ring<Request> {
         self.requests.free.len() == self.requests.slots.len()
     }
 
-    /// Returns whether the session can end: no request is in flight, except one that may outlive the
-    /// session.
+    /// Returns whether the session can end: no request is in flight, except one that may outlive
+    /// the session.
     pub(crate) fn can_rest(&self) -> bool {
         self.is_idle() || self.outliving().is_some()
     }

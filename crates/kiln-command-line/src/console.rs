@@ -100,8 +100,8 @@ impl Session {
             if ready.has_input && self.read_input()? == Input::EndKey {
                 return Ok(End::User);
             }
-            // A stopped VM accepts no input, but its remaining output is still available. The end of
-            // the output ends the session.
+            // A stopped VM accepts no input, but its remaining output is still available. The end
+            // of the output ends the session.
             self.send();
             if !self.print(output)? {
                 return Ok(End::Guest);

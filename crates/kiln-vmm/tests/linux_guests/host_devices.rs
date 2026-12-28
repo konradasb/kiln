@@ -103,7 +103,8 @@ fn a_guest_has_a_device_of_the_host_also_after_a_reboot() {
 #[test]
 #[ignore = "needs a lab host"]
 fn bars_with_64_bits_are_above_the_ram() {
-    /// Prints the start and the flags of the BARs of all devices, after the kernel has enabled them.
+    /// Prints the start and the flags of the BARs of all devices, after the kernel has enabled
+    /// them.
     const BARS: &str = "for d in /sys/bus/pci/devices/*; do echo 1 2> /dev/null > $d/enable; \
                         [ $(cat $d/vendor) = 0x1af4 ] || head -n 6 $d/resource; done";
     /// The flag of a memory BAR with 64 bits in Linux (`IORESOURCE_MEM_64`).

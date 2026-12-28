@@ -160,8 +160,8 @@ fn data_range(sector: u64, size: ByteSize, sector_count: u64) -> Option<DataRang
     })
 }
 
-/// Returns the range of a discard or write-zeroes request and its flags, or the status of an invalid
-/// request. The driver may send only one segment.
+/// Returns the range of a discard or write-zeroes request and its flags, or the status of an
+/// invalid request. The driver may send only one segment.
 fn segment_range(
     memory: &GuestMemory,
     mut readable: Buffers<'_>,

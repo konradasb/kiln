@@ -1,8 +1,8 @@
 //! The access of devices to the registers of each other, without the memory of the guest between
 //! them.
 //!
-//! A network card can write into the memory of a GPU, for example. The guest gives it the address of
-//! the registers on its bus, so the IOMMU has to translate this address like one of the memory.
+//! A network card can write into the memory of a GPU, for example. The guest gives it the address
+//! of the registers on its bus, so the IOMMU has to translate this address like one of the memory.
 
 use std::io;
 use std::sync::Arc;

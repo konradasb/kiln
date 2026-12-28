@@ -22,7 +22,8 @@ const DIRECTORY: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 /// The size that each entry in a copied directory counts towards the maximum size. It is the block
-/// size of common filesystems. Without it, a sender could create an unlimited number of empty files.
+/// size of common filesystems. Without it, a sender could create an unlimited number of empty
+/// files.
 const ENTRY_SIZE: ByteSize = ByteSize::from_kib(4);
 
 /// The destination of a copy.

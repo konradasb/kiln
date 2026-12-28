@@ -130,7 +130,8 @@ impl Queue {
 
 impl Drop for Queue {
     fn drop(&mut self) {
-        // SAFETY: the queue exists, and is not used after this call. The call waits for its request.
+        // SAFETY: the queue exists, and is not used after this call. The call waits for its
+        // request.
         unsafe { libc::syscall(libc::SYS_io_destroy, self.handle) };
     }
 }

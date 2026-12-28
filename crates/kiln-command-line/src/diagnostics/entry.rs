@@ -119,8 +119,8 @@ impl<'message> Entry<'message> {
         }
     }
 
-    /// Returns the text for people. A logged message is always one line, because it can contain text
-    /// of the guest.
+    /// Returns the text for people. A logged message is always one line, because it can contain
+    /// text of the guest.
     pub(super) fn to_text(&self) -> String {
         if let Some(text) = &self.text {
             return text.clone();

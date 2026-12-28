@@ -256,8 +256,8 @@ impl Spec {
     }
 }
 
-/// Imports an image. A signal such as Ctrl-C ends this process only after the incomplete files have been
-/// removed.
+/// Imports an image. A signal such as Ctrl-C ends this process only after the incomplete files have
+/// been removed.
 pub(crate) fn import(
     store: &ImageStore,
     source: &ImageSource,

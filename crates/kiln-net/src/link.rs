@@ -185,8 +185,8 @@ impl LinkAccess<'_> {
         }
     }
 
-    /// Sends a frame that consists of `start` followed by the content of `rest`. A stream overwrites
-    /// the virtio header in `start`.
+    /// Sends a frame that consists of `start` followed by the content of `rest`. A stream
+    /// overwrites the virtio header in `start`.
     ///
     /// # Errors
     ///

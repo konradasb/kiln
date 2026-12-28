@@ -379,8 +379,8 @@ impl Overlaid {
     }
 
     /// Takes the requests of this queue that wait for a commit, or whose commit has just ended.
-    /// They must be repeated. If the task of this queue executes a commit, the commit ends without a
-    /// result, and its sync can still be in flight.
+    /// They must be repeated. If the task of this queue executes a commit, the commit ends without
+    /// a result, and its sync can still be in flight.
     pub(crate) fn withdraw(&mut self, has_sync_in_flight: bool) -> Vec<Request> {
         let mut state = self.shared.state();
         // The sync can also be one of an earlier session.

@@ -306,8 +306,8 @@ impl Tap {
             .map(AsFd::as_fd)
     }
 
-    /// Returns the file of the first queue, and those of the others. Another process can receive the
-    /// files and continue to use the device.
+    /// Returns the file of the first queue, and those of the others. Another process can receive
+    /// the files and continue to use the device.
     #[must_use]
     pub fn into_files(self) -> (OwnedFd, Vec<OwnedFd>) {
         let others = self.others.into_iter().map(OwnedFd::from);
@@ -340,9 +340,9 @@ impl Tap {
         Ok(())
     }
 
-    /// Returns a tap device that uses datagram sockets instead, one for each queue. Each datagram is
-    /// a frame with its virtio header. The sockets must be in non-blocking mode. A socket receives
-    /// frames even if its queue does not take part.
+    /// Returns a tap device that uses datagram sockets instead, one for each queue. Each datagram
+    /// is a frame with its virtio header. The sockets must be in non-blocking mode. A socket
+    /// receives frames even if its queue does not take part.
     #[cfg(feature = "socket")]
     #[must_use]
     pub fn from_sockets(

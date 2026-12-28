@@ -154,9 +154,9 @@ impl Client {
         self.add(name, "networks", id, &request, &files)
     }
 
-    /// Adds a PCI device of the host to a running VM, and returns the VM. The guest detects the device
-    /// without a rescan. The device must be bound to `vfio-pci`, and the VM needs `lifecycle.hotplug`
-    /// in its spec.
+    /// Adds a PCI device of the host to a running VM, and returns the VM. The guest detects the
+    /// device without a rescan. The device must be bound to `vfio-pci`, and the VM needs
+    /// `lifecycle.hotplug` in its spec.
     ///
     /// The first such device pins the whole memory of the guest, so the response takes longer for a
     /// larger VM. Without an ID, the device gets the first free one, such as `host0`.

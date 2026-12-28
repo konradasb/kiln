@@ -92,7 +92,8 @@ pub(crate) fn pack_python(parts: &[(&str, &str)], program: &Path) -> Result<(), 
     Ok(process::run(&mut command)?)
 }
 
-/// Bundles a TypeScript program with the TypeScript SDK. `source` is relative to the workspace root.
+/// Bundles a TypeScript program with the TypeScript SDK. `source` is relative to the workspace
+/// root.
 pub(crate) fn bundle_typescript(source: &str, program: &Path) -> Result<(), Box<dyn Error>> {
     node_package::install_tools()?;
     let root = process::workspace_root();

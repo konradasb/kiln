@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 /// A function that returns the value of an environment variable.
 type Variables<'environment> = &'environment dyn Fn(&str) -> Option<OsString>;
 
-/// Returns the paths of the files that can exist, in the order of their use: the file of Docker, and
-/// then those of Podman, Buildah and Skopeo.
+/// Returns the paths of the files that can exist, in the order of their use: the file of Docker,
+/// and then those of Podman, Buildah and Skopeo.
 pub(super) fn paths(variables: Variables<'_>) -> Vec<PathBuf> {
     let directory = |name| {
         let value = variables(name).filter(|value| !value.is_empty());

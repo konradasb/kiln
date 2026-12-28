@@ -27,8 +27,8 @@ pub struct IoBuffers {
     /// The memory, which remains mapped for as long as this value exists.
     memory: GuestMemory,
     /// The buffers as addresses in this process, after an unused element. The first buffers may
-    /// already be removed. The element before the others is therefore always free, and holds the head
-    /// in [`Self::write_after`].
+    /// already be removed. The element before the others is therefore always free, and holds the
+    /// head in [`Self::write_after`].
     vectors: Vec<libc::iovec>,
     /// The guest addresses of the buffers.
     addresses: Vec<GuestAddress>,
@@ -197,8 +197,8 @@ impl IoBuffers {
         let vector_count = vector_count.unwrap_or(libc::c_int::MAX);
         let file = file.as_fd().as_raw_fd();
         // SAFETY: there are at least `vector_count` vectors. Each except the last is a validated
-        // range of guest memory, which `self.memory` keeps mapped. No reference to it exists, so the
-        // kernel may write to it. The last vector is `overflow`, which is borrowed exclusively.
+        // range of guest memory, which `self.memory` keeps mapped. No reference to it exists, so
+        // the kernel may write to it. The last vector is `overflow`, which is borrowed exclusively.
         let result = unsafe { libc::readv(file, vectors.as_ptr(), vector_count) };
         let size = transferred(result);
         self.vectors.swap(end, last);

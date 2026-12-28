@@ -1,8 +1,8 @@
 //! The PCI devices of the host that a jailed VM uses with VFIO.
 //!
-//! Kiln finds the files of such a device through sysfs, which a jail does not contain. The jail gets
-//! only the entries of sysfs that identify its devices, and the device nodes of VFIO for them. Both
-//! are in file systems in memory, so they end with the jail and are never out of date.
+//! Kiln finds the files of such a device through sysfs, which a jail does not contain. The jail
+//! gets only the entries of sysfs that identify its devices, and the device nodes of VFIO for them.
+//! Both are in file systems in memory, so they end with the jail and are never out of date.
 
 use std::ffi::CStr;
 use std::fs;

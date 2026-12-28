@@ -1,8 +1,8 @@
 //! The interrupt controller of a VM: a `GICv3` with an interrupt translation service (ITS), which
 //! KVM emulates.
 //!
-//! KVM allocates the per-vCPU parts of the controller when it starts. All vCPUs must therefore exist
-//! before the start, and no vCPU can be created after it.
+//! KVM allocates the per-vCPU parts of the controller when it starts. All vCPUs must therefore
+//! exist before the start, and no vCPU can be created after it.
 
 use kvm_bindings::{
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,

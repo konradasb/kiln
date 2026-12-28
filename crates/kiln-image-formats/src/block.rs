@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use crate::image_map::SECTOR_SIZE;
 
-/// The maximum window of a zstd frame. A compressor needs no larger window than a cluster, which has
-/// at most 2 MiB, but the zstd specification recommends that a decoder accepts 8 MiB.
+/// The maximum window of a zstd frame. A compressor needs no larger window than a cluster, which
+/// has at most 2 MiB, but the zstd specification recommends that a decoder accepts 8 MiB.
 const MAX_WINDOW: u64 = 8 << 20;
 
 /// The size of the marker in front of a compressed grain of a VMDK image: the first sector of the
@@ -78,8 +78,8 @@ impl Block {
         self.position
     }
 
-    /// Returns the size of the stored form, with other data behind it if the format does not contain
-    /// the exact size.
+    /// Returns the size of the stored form, with other data behind it if the format does not
+    /// contain the exact size.
     #[must_use]
     pub fn stored_size(&self) -> usize {
         size_in_memory(self.size)

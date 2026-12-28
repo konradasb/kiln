@@ -4,9 +4,9 @@
 //! Panics and integer overflows in the libraries of Kiln are also failures. The programs in
 //! `fuzz_targets/` pass the functions to libFuzzer, and `cargo xtask fuzz` runs them.
 //!
-//! All targets except `disk_server`, `machine_state`, `file_server` and `vhost_user` do not depend on
-//! time or on the order in which threads run, so they are deterministic. An input that found a bug is added to
-//! `regressions/`, and every test run repeats it.
+//! All targets except `disk_server`, `machine_state`, `file_server` and `vhost_user` do not depend
+//! on time or on the order in which threads run, so they are deterministic. An input that found a
+//! bug is added to `regressions/`, and every test run repeats it.
 #![forbid(unsafe_code)]
 #![cfg(target_os = "linux")]
 #![expect(

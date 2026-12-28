@@ -108,8 +108,8 @@ impl Client {
     /// `address` has the same forms as for [`remote`](Self::remote), and the same requests are
     /// possible.
     ///
-    /// The client sends the token with each request, only to the host in `address` and only over TLS.
-    /// It never follows a redirection. If the gateway refuses the token, a request fails with
+    /// The client sends the token with each request, only to the host in `address` and only over
+    /// TLS. It never follows a redirection. If the gateway refuses the token, a request fails with
     /// [`Error::AccessDenied`]. A client keeps its token, so create another client for a new one.
     ///
     /// ```no_run

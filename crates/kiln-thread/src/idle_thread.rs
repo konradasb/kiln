@@ -1,8 +1,8 @@
 //! Threads that are started before their work is known.
 //!
-//! The start of a thread takes 0.1 ms. It takes longer while other threads modify the address space,
-//! because the new stack needs the same lock. A server can start its threads before a request
-//! arrives.
+//! The start of a thread takes 0.1 ms. It takes longer while other threads modify the address
+//! space, because the new stack needs the same lock. A server can start its threads before a
+//! request arrives.
 
 use std::io;
 use std::sync::mpsc::{Sender, channel};

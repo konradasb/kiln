@@ -12,8 +12,8 @@ use super::VolumeError;
 /// The capacity of the buffer for adjacent writes, in bytes.
 const BUFFER_SIZE: usize = 1 << 20;
 
-/// The unit in which zeros are detected, in bytes. This is the size of a block in most file systems of
-/// hosts. Larger units need up to 8% more storage for an image, and are not faster.
+/// The unit in which zeros are detected, in bytes. This is the size of a block in most file systems
+/// of hosts. Larger units need up to 8% more storage for an image, and are not faster.
 const ZEROS_UNIT: usize = 4 << 10;
 
 /// The size of the writes that replace content with zeros, in bytes.

@@ -10,8 +10,8 @@ use crate::DecodeError;
 use crate::error::Corrupt;
 use crate::output::{Extent, Output};
 
-/// The size of the output buffer, which is also the history. It must be a power of two, and at least
-/// 32 KiB, the maximum distance of a reference.
+/// The size of the output buffer, which is also the history. It must be a power of two, and at
+/// least 32 KiB, the maximum distance of a reference.
 const BUFFER: usize = 128 << 10;
 
 /// The start of each file: the magic number, and the only defined compression method.

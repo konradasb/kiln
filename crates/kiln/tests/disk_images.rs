@@ -18,8 +18,8 @@ const CLUSTER: usize = 1 << 16;
 struct Images(PathBuf);
 
 impl Images {
-    /// Creates the images. The disk has three clusters: one in the image, one with zeros, and one in
-    /// the backing file.
+    /// Creates the images. The disk has three clusters: one in the image, one with zeros, and one
+    /// in the backing file.
     fn new(name: &str) -> Self {
         let directory = env::temp_dir().join(format!("kiln-{name}-{}", process::id()));
         fs::create_dir(&directory).unwrap();

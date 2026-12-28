@@ -10,8 +10,8 @@ use thiserror::Error;
 
 use crate::process::{CPU_TIME, MEMORY};
 
-/// The reason why an operation on the store has failed. The text can contain characters from an image
-/// that change a terminal.
+/// The reason why an operation on the store has failed. The text can contain characters from an
+/// image that change a terminal.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum StoreError {

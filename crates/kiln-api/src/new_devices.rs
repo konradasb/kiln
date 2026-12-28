@@ -1,7 +1,8 @@
 //! Requests to add a disk, a network card or a PCI device of the host to a running VM.
 //!
 //! The confined process of the VM cannot open files, so the client sends the open files of the
-//! device with the request. The documents are generic over the type of a file, like those of a fork.
+//! device with the request. The documents are generic over the type of a file, like those of a
+//! fork.
 
 use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
@@ -70,9 +71,9 @@ pub struct UseMergedLayer<F = PassedFile> {
 pub struct AddNetwork<F = PassedFile> {
     /// The network card. `vhost` must be `false`. The `id` is the one in the path of the request.
     pub network: NetworkSpec,
-    /// An open tap device with a 12-byte header before each frame. If the backend is `user`, this is
-    /// a stream socket connected to passt, where the length of each frame precedes it as a 32-bit
-    /// big-endian number.
+    /// An open tap device with a 12-byte header before each frame. If the backend is `user`, this
+    /// is a stream socket connected to passt, where the length of each frame precedes it as a
+    /// 32-bit big-endian number.
     pub device: F,
     /// The files of the other queues of the tap device, if the card has several `queues`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -91,8 +92,9 @@ pub struct AddNetwork<F = PassedFile> {
 /// A request to add a PCI device of the host to a running VM.
 ///
 /// VFIO has two interfaces. With the newer one, `device` is the file of the device in
-/// `/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of the
-/// IOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.
+/// `/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of
+/// the IOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the
+/// group.
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "F: Deserialize<'de>"))]
 #[schemars(rename = "AddHostDevice")]

@@ -206,7 +206,8 @@ fn a_connection_waits_for_the_server() {
     fs::remove_file(socket).unwrap();
 }
 
-/// Returns the error of a connection to an agent that replies with `answer`, if any, and then waits.
+/// Returns the error of a connection to an agent that replies with `answer`, if any, and then
+/// waits.
 fn failure(answer: Option<FromGuest>) -> AgentError {
     let handle = move |stream: UnixStream| {
         if let Some(answer) = answer {

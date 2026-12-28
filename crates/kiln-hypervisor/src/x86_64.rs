@@ -1,8 +1,8 @@
 //! The interface for x86-64: registers, `cpuid` and clocks, independent of the hypervisor.
 //!
 //! Each architecture has a module with the traits [`HostFeatures`], [`VmArchitecture`] and
-//! [`VcpuRegisters`], and with the types [`ClockReading`] and [`VcpuClock`]. The common traits build
-//! on them. See decision 0112.
+//! [`VcpuRegisters`], and with the types [`ClockReading`] and [`VcpuClock`]. The common traits
+//! build on them. See decision 0112.
 
 mod clocks;
 mod hyper_v;
@@ -20,8 +20,8 @@ pub use registers::{
 use crate::HypervisorError;
 
 /// The number of interrupt lines, from line 0, that belong to the pins of the interrupt controller.
-/// On x86-64, this is the maximum number of pins of the I/O APIC, which Kiln emulates. KVM reports the
-/// end of the interrupts of these lines.
+/// On x86-64, this is the maximum number of pins of the I/O APIC, which Kiln emulates. KVM reports
+/// the end of the interrupts of these lines.
 pub const INTERRUPT_PINS: u32 = 24;
 
 /// The processor features that the hypervisor offers on this host.

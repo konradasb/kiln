@@ -14,7 +14,8 @@ const BREAKPOINT_INSTRUCTION: u32 = 0x3c;
 /// An address in RAM for data.
 const DATA: u64 = RAM + 0x1000;
 
-/// Runs the guest until a trap. Returns the exception class, and the offset of the next instruction.
+/// Runs the guest until a trap. Returns the exception class, and the offset of the next
+/// instruction.
 fn run_to_trap(guest: &mut Guest, motion: Motion, hardware: &[HardwareBreakpoint]) -> (u32, u64) {
     let debugging = Debugging {
         motion,

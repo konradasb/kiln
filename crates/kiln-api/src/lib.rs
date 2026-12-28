@@ -8,8 +8,8 @@
 //! or the arrival of a migrated VM, the connection belongs to the service. After an event request,
 //! the server sends events until the VM is deleted or the client disconnects.
 //!
-//! The server itself never blocks and starts no thread. The caller polls the files of the server together
-//! with its own, and then calls [`Server::serve`].
+//! The server itself never blocks and starts no thread. The caller polls the files of the server
+//! together with its own, and then calls [`Server::serve`].
 #![forbid(unsafe_code)]
 
 mod connection;

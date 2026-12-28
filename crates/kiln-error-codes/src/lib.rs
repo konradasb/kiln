@@ -4,8 +4,8 @@
 //! explain` works offline and matches the online documentation. The tests check that every code has
 //! a section.
 //!
-//! The title of a section and the comment of its variant can differ. The title is a short message for
-//! users, and the comment states the exact condition for callers of the API.
+//! The title of a section and the comment of its variant can differ. The title is a short message
+//! for users, and the comment states the exact condition for callers of the API.
 #![forbid(unsafe_code)]
 
 mod page;

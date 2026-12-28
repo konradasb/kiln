@@ -233,8 +233,8 @@ impl Guest {
         let _ = self.interrupts.take_interrupts();
     }
 
-    /// Takes the device from the guest, and gives it to the next one in the same VM. The reset gives
-    /// the device its original state, so the next guest must see the same device.
+    /// Takes the device from the guest, and gives it to the next one in the same VM. The reset
+    /// gives the device its original state, so the next guest must see the same device.
     fn reboot(&mut self) {
         self.function.stop();
         self.mapped.expect_none();

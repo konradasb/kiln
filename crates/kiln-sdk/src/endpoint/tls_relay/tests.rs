@@ -39,8 +39,8 @@ fn start_with<T: Send + 'static>(
     (start(stream).unwrap(), host)
 }
 
-/// Receives data until its end, and returns its size. The network is full almost until then, because
-/// the host reads slowly.
+/// Receives data until its end, and returns its size. The network is full almost until then,
+/// because the host reads slowly.
 fn receive_all(stream: &mut HostStream) -> io::Result<usize> {
     let mut size = 0;
     loop {

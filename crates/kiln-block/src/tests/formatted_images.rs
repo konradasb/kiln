@@ -14,8 +14,8 @@ const CLUSTER: usize = 4096;
 struct Qcow2(Image);
 
 impl Qcow2 {
-    /// Creates an image with the content of [`content`]. The clusters are alternately compressed, in
-    /// the image and in the backing file, and are not in order.
+    /// Creates an image with the content of [`content`]. The clusters are alternately compressed,
+    /// in the image and in the backing file, and are not in order.
     fn new(method: IoMethod) -> Self {
         let raw = Image::with_method(method);
         let image = Self(raw);

@@ -14,8 +14,8 @@ use zerocopy::IntoBytes;
 use crate::BackEndError;
 use crate::message::{Region, RegionCount};
 
-/// The difference between a guest address and its address in the table. Some back ends regard a zero
-/// as a missing address.
+/// The difference between a guest address and its address in the table. Some back ends regard a
+/// zero as a missing address.
 const OFFSET: u64 = 1 << 44;
 
 /// The maximum number of regions that every back end supports.

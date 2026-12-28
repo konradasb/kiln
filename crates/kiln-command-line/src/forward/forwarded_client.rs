@@ -1,7 +1,7 @@
 //! The connection of one client to a server in the guest.
 //!
-//! Each direction ends on its own, as with a direct connection. An error of one side becomes a reset
-//! of the other side, so that neither takes incomplete data for complete.
+//! Each direction ends on its own, as with a direct connection. An error of one side becomes a
+//! reset of the other side, so that neither takes incomplete data for complete.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};

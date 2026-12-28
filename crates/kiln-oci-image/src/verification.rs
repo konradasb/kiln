@@ -1,8 +1,8 @@
 //! Tools for tests: a checker that reads complete disks, and a writer of archives.
 //!
-//! Both are separate implementations of the formats, and share no code with the rest of the crate. A
-//! mistake in the understanding of a format is the remaining risk, which the tests with `e2fsck` and
-//! `tar` cover.
+//! Both are separate implementations of the formats, and share no code with the rest of the crate.
+//! A mistake in the understanding of a format is the remaining risk, which the tests with `e2fsck`
+//! and `tar` cover.
 #![expect(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

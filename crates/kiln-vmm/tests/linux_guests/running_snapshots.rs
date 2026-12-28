@@ -25,8 +25,8 @@ const FILL_MIB: u32 = 64;
 /// The maximum size in MiB of this data, for hosts with faster storage.
 const MAX_FILL_MIB: u32 = FILL_MIB << 3;
 
-/// The maximum number of attempts to end a guest during a copy. A busy host can delay the end of the
-/// guest beyond the end of the copy, whatever the size of the data.
+/// The maximum number of attempts to end a guest during a copy. A busy host can delay the end of
+/// the guest beyond the end of the copy, whatever the size of the data.
 const MAX_ATTEMPTS: u32 = 20;
 
 /// A VM with much data on its second disk.

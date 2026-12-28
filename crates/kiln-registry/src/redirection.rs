@@ -1,8 +1,8 @@
 //! Requests that a server redirects to another one.
 //!
 //! Registries redirect the download of a layer to a storage service. The target is chosen by the
-//! server, so a redirection must neither carry the secret of the registry to another server nor turn
-//! the encryption off.
+//! server, so a redirection must neither carry the secret of the registry to another server nor
+//! turn the encryption off.
 
 use crate::authorization::Authorization;
 use crate::connection::Connection;
@@ -40,8 +40,9 @@ pub(crate) struct Fetched {
     pub(crate) response: Response<Connection>,
 }
 
-/// Sends a request with a secret, and follows redirections. Only the server of the first URL receives
-/// the secret, and only until it redirects to another server, which could choose the next URL.
+/// Sends a request with a secret, and follows redirections. Only the server of the first URL
+/// receives the secret, and only until it redirects to another server, which could choose the next
+/// URL.
 pub(crate) fn fetch(
     client: &mut HttpClient<'_>,
     plain_hosts: &PlainHosts,

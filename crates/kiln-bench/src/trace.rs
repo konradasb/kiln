@@ -32,8 +32,8 @@ impl KernelTrace {
         Ok(trace)
     }
 
-    /// Records only those events of this name that satisfy a condition in the syntax of tracefs, such
-    /// as `common_pid != 5`.
+    /// Records only those events of this name that satisfy a condition in the syntax of tracefs,
+    /// such as `common_pid != 5`.
     pub(crate) fn filter(&self, event: &str, condition: &str) -> io::Result<()> {
         self.set(&format!("events/{event}/filter"), condition)
     }

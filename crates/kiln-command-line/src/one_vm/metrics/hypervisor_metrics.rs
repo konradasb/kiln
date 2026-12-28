@@ -7,8 +7,8 @@ use kiln_vmm::{Statistic, StatisticValue};
 
 use super::Numbers;
 
-/// The number of buckets of KVM in one bucket of the metric, whose limits therefore grow by a factor
-/// of four.
+/// The number of buckets of KVM in one bucket of the metric, whose limits therefore grow by a
+/// factor of four.
 const MERGED_BUCKETS: usize = 2;
 
 /// The first bucket of KVM with a limit of its own in the metric: 2^10 ns, about 1 µs.
@@ -60,8 +60,8 @@ impl Numbers<'_> {
     }
 }
 
-/// Returns buckets with their limits, and the number of longer events. The bucket `n` of KVM has the
-/// limit 2^n ns, and the last one has none.
+/// Returns buckets with their limits, and the number of longer events. The bucket `n` of KVM has
+/// the limit 2^n ns, and the last one has none.
 fn merged_buckets(counts: &[u64]) -> (Vec<(Duration, u64)>, u64) {
     let Some((longer, counts)) = counts.split_last() else {
         return (Vec::new(), 0);

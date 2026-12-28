@@ -1,8 +1,8 @@
 //! The resolution of paths in a layer.
 //!
-//! The directories of a path can be symbolic links, which are followed inside the tree. The last name
-//! is not resolved: an entry replaces a symbolic link, and does not write to its target. Docker and
-//! containerd do the same.
+//! The directories of a path can be symbolic links, which are followed inside the tree. The last
+//! name is not resolved: an entry replaces a symbolic link, and does not write to its target.
+//! Docker and containerd do the same.
 
 use super::{FileTree, LayerNumber, NodeContent, NodeId, TreeError, implicit_directory};
 use crate::limits::{MAX_LINKS_IN_PATH, MAX_NAME_LENGTH, MAX_PATH_LENGTH};

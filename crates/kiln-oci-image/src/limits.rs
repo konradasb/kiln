@@ -47,9 +47,9 @@ pub(crate) const MAX_NAME_LENGTH: usize = 255;
 /// The maximum number of symbolic links in the resolution of a path. Linux has the same limit.
 pub(crate) const MAX_LINKS_IN_PATH: usize = 40;
 
-/// The maximum total length of the symbolic links that the paths of all files follow, in bytes. Without
-/// it, an image of a few megabytes could keep the conversion busy for hours. An image with one million
-/// files below a link such as `lib` needs about 10 MB.
+/// The maximum total length of the symbolic links that the paths of all files follow, in bytes.
+/// Without it, an image of a few megabytes could keep the conversion busy for hours. An image with
+/// one million files below a link such as `lib` needs about 10 MB.
 pub(crate) const MAX_FOLLOWED_BYTES: usize = 1 << 28;
 
 /// The maximum window of a zstd frame, in bytes. The program `zstd` has the same limit by default.

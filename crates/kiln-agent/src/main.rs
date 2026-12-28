@@ -32,8 +32,8 @@ use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    // The kernel passes unknown parameters of its command line as arguments, so they have no meaning
-    // here.
+    // The kernel passes unknown parameters of its command line as arguments, so they have no
+    // meaning here.
     if init::is_this_process() {
         init::run();
     }

@@ -1,8 +1,8 @@
 //! A session with a debugger.
 //!
-//! The session is a state machine without any input or output of its own. Its caller passes received
-//! bytes and events of the VM to it, sends [`Session::output`], and carries out each [`Request`].
-//! The guest is accessed only while it is stopped.
+//! The session is a state machine without any input or output of its own. Its caller passes
+//! received bytes and events of the VM to it, sends [`Session::output`], and carries out each
+//! [`Request`]. The guest is accessed only while it is stopped.
 
 mod answers;
 mod monitor;

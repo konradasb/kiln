@@ -1,8 +1,9 @@
 //! Tests Kiln with the kernels and the init systems of common Linux distributions.
 //!
-//! The other tests use a guest that Kiln itself builds. Its kernel contains all drivers, so it needs
-//! no initramfs, and hides problems that the guests of users have. Docker builds each distribution
-//! from its current packages, which is the reason that this task is not part of `cargo xtask test`.
+//! The other tests use a guest that Kiln itself builds. Its kernel contains all drivers, so it
+//! needs no initramfs, and hides problems that the guests of users have. Docker builds each
+//! distribution from its current packages, which is the reason that this task is not part of
+//! `cargo xtask test`.
 
 use std::error::Error;
 use std::fs::{self, File};
@@ -71,8 +72,8 @@ pub(crate) fn run(environment: Environment, options: &Options) -> Result<(), Box
     }])
 }
 
-/// Builds an archive for each distribution, one after another: together, their containers would need
-/// more than 10 GB of disk space at once.
+/// Builds an archive for each distribution, one after another: together, their containers would
+/// need more than 10 GB of disk space at once.
 fn build_archives(
     architecture: Architecture,
     names: &[String],
@@ -97,8 +98,8 @@ fn build_archives(
 
 /// Builds the archive with the files of a distribution.
 ///
-/// Docker writes a tar archive instead of a disk image, because it copies the holes of a sparse file
-/// as data.
+/// Docker writes a tar archive instead of a disk image, because it copies the holes of a sparse
+/// file as data.
 fn build_archive(
     architecture: Architecture,
     name: &str,

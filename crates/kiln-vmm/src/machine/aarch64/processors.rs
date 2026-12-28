@@ -25,8 +25,8 @@ const NO_VCPU: MachineError = MachineError::WrongState {
 pub(in crate::machine) struct HostProcessor {}
 
 impl HostProcessor {
-    /// Returns the processor of this host. Also reads its caches, which takes about 0.3 ms, so that a
-    /// request does not have to wait if this function is called in advance.
+    /// Returns the processor of this host. Also reads its caches, which takes about 0.3 ms, so that
+    /// a request does not have to wait if this function is called in advance.
     #[expect(
         clippy::unnecessary_wraps,
         reason = "the function for x86-64 can fail, and has the same signature"

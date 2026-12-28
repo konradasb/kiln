@@ -1,8 +1,8 @@
 //! The source of the `io_uring` instances of the disks.
 //!
-//! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a forked
-//! VM. The control thread is confined by then, and must not be able to create a ring itself, because
-//! the filter cannot check the restrictions of the ring. The rings then come from the
+//! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a
+//! forked VM. The control thread is confined by then, and must not be able to create a ring itself,
+//! because the filter cannot check the restrictions of the ring. The rings then come from the
 //! [ring server](crate::ring_server), as do the connections to the disk servers of new disks.
 
 use std::ffi::OsStr;

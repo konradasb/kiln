@@ -1,7 +1,7 @@
 //! The program of a guest: the configuration of its image with the changes of the user.
 //!
-//! The rules are those of `docker run`. The text of an image is untrusted. It reaches the guest only
-//! as JSON in the initramfs, and never a shell or the command line of the kernel.
+//! The rules are those of `docker run`. The text of an image is untrusted. It reaches the guest
+//! only as JSON in the initramfs, and never a shell or the command line of the kernel.
 
 use std::collections::BTreeMap;
 use std::env;

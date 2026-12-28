@@ -1,17 +1,18 @@
 //! The CPU on which the loader thread wakes up.
 //!
 //! After a restore, the control thread wakes both the loader, which reads the working set, and the
-//! first vCPU, and then goes to sleep. Linux wakes a thread on the CPU that it used last. If this is
-//! also the last CPU of the vCPU, one of the two threads waits for the other, although the CPU of the
-//! control thread is idle. The loader is therefore restricted to the CPU of the control thread until
-//! it wakes up.
+//! first vCPU, and then goes to sleep. Linux wakes a thread on the CPU that it used last. If this
+//! is also the last CPU of the vCPU, one of the two threads waits for the other, although the CPU
+//! of the control thread is idle. The loader is therefore restricted to the CPU of the control
+//! thread until it wakes up.
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use rustix::io;
 use rustix::thread::{CpuSet, Pid, gettid, sched_getaffinity, sched_getcpu, sched_setaffinity};
 
-/// The restriction of a thread to one CPU, shared between this thread and the one that restricts it.
+/// The restriction of a thread to one CPU, shared between this thread and the one that restricts
+/// it.
 #[derive(Debug, Default)]
 pub(super) struct Placement {
     /// The ID of the restricted thread.

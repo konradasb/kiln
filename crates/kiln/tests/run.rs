@@ -122,7 +122,8 @@ fn a_managed_network_is_removed_with_a_killed_vm() {
     let kiln = kiln_run_with_root();
     // The host is a private network namespace.
     let mut command = Command::new("unshare");
-    // Without the trap, a VM that outlives a failed script would keep the output of the script open.
+    // Without the trap, a VM that outlives a failed script would keep the output of the script
+    // open.
     let script = "left() { ip -o link; nft list ruleset; }; \
         \"$@\" </dev/null & \
         trap \"kill -9 $! 2>/dev/null\" EXIT; \

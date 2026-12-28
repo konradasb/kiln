@@ -2,8 +2,9 @@
 //!
 //! Two confined processes download an image. The first one finds the documents of the image. This
 //! process then locks the image in the store and creates a file for each layer, and the second
-//! process fills the files. Therefore two commands download an image only once, and the processes with
-//! a connection to the network open no files. A third process without a network converts the layers.
+//! process fills the files. Therefore two commands download an image only once, and the processes
+//! with a connection to the network open no files. A third process without a network converts the
+//! layers.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -27,8 +28,8 @@ use crate::process::{Task, run_confined};
 use crate::source::{Imported, write_confined};
 use crate::store::ImageStore;
 
-/// The maximum size of the result of a download process, in bytes. It contains two documents as JSON
-/// texts, in which a character can need up to six bytes, and a token.
+/// The maximum size of the result of a download process, in bytes. It contains two documents as
+/// JSON texts, in which a character can need up to six bytes, and a token.
 const MAX_RESULT_SIZE: u64 = 13 * MAX_DOCUMENT_SIZE;
 
 /// The current work of [`ImageStore::pull`].
@@ -60,16 +61,16 @@ impl BlobSource for Layers {
 }
 
 impl ImageStore {
-    /// Downloads an image and adds it to the store with the name `reference`, unless the store already
-    /// contains the newest one. `observe` is called regularly with the current step. If it returns false,
-    /// the operation is cancelled.
+    /// Downloads an image and adds it to the store with the name `reference`, unless the store
+    /// already contains the newest one. `observe` is called regularly with the current step. If it
+    /// returns false, the operation is cancelled.
     ///
     /// This process must not have other threads.
     ///
     /// # Errors
     ///
-    /// Fails if the registry does not provide the image, if the image is invalid, or if the store cannot
-    /// be written.
+    /// Fails if the registry does not provide the image, if the image is invalid, or if the store
+    /// cannot be written.
     pub fn pull(
         &self,
         reference: &ImageReference,
@@ -146,8 +147,8 @@ impl ImageStore {
     }
 }
 
-/// Fails if the disk of a file has less free space than a download needs. The registry chooses the size,
-/// so the disk would otherwise become full before the command fails.
+/// Fails if the disk of a file has less free space than a download needs. The registry chooses the
+/// size, so the disk would otherwise become full before the command fails.
 fn check_free_space(file: &File, needed: ByteSize) -> Result<(), StoreError> {
     let space = fstatvfs(file).map_err(|error| StoreError::Process(error.into()))?;
     let free = ByteSize::from_bytes(space.f_bavail.saturating_mul(space.f_frsize));
@@ -161,8 +162,8 @@ fn check_free_space(file: &File, needed: ByteSize) -> Result<(), StoreError> {
     )))
 }
 
-/// Runs the work of a client in a confined process, which can use the open files `kept`. Returns its
-/// result.
+/// Runs the work of a client in a confined process, which can use the open files `kept`. Returns
+/// its result.
 fn download<T: Serialize + DeserializeOwned>(
     kept: &[RawFd],
     work: impl FnOnce() -> Result<T, RegistryError>,

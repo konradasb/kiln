@@ -201,8 +201,8 @@ mod tests {
     }
 
     proptest! {
-        /// The end of a piece can be at any position: in a header, in a code of the compressed data,
-        /// or in a checksum.
+        /// The end of a piece can be at any position: in a header, in a code of the compressed
+        /// data, or in a checksum.
         #[test]
         fn the_size_of_the_pieces_does_not_matter(
             parts in prop::collection::vec(

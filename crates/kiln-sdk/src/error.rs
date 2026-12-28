@@ -27,8 +27,8 @@ pub enum Error {
         /// The cause.
         source: io::Error,
     },
-    /// There is no TLS connection to `kiln expose` or a gateway on another host. The request was not
-    /// sent.
+    /// There is no TLS connection to `kiln expose` or a gateway on another host. The request was
+    /// not sent.
     #[error("cannot connect to {address}: {source}")]
     HostNotReached {
         /// The address of the host.
@@ -36,8 +36,8 @@ pub enum Error {
         /// The cause, such as a host certificate of another authority.
         source: io::Error,
     },
-    /// The server on another host refused the access token or the certificate of the client, with the
-    /// HTTP status 401. The operation did not take place.
+    /// The server on another host refused the access token or the certificate of the client, with
+    /// the HTTP status 401. The operation did not take place.
     #[error("the server refused the access token or the certificate of this client")]
     AccessDenied,
     /// The request needs open files, which only a client on the same host can send.

@@ -24,8 +24,8 @@ fn start(name: &str) -> Result<Worker, MachineError> {
     Worker::start(name).map_err(MachineError::exhausted("to start a thread"))
 }
 
-/// Assigns the devices, and each queue of a disk, to workers. A worker is started only when a device
-/// needs it.
+/// Assigns the devices, and each queue of a disk, to workers. A worker is started only when a
+/// device needs it.
 #[derive(Default)]
 pub(super) struct Workers {
     /// The first worker, if it was started in advance and has no device yet.
@@ -82,9 +82,9 @@ impl Workers {
 
     /// Returns the worker for each queue of a disk with this method.
     ///
-    /// A worker that a request can block serves only this disk, so that the other devices never wait
-    /// for the storage. These workers do not count towards the limit of the pool, but a disk has at
-    /// most `limit` of them, unless every request blocks its worker.
+    /// A worker that a request can block serves only this disk, so that the other devices never
+    /// wait for the storage. These workers do not count towards the limit of the pool, but a disk
+    /// has at most `limit` of them, unless every request blocks its worker.
     ///
     /// # Errors
     ///
@@ -117,8 +117,8 @@ impl Workers {
         Ok(Arc::new(worker))
     }
 
-    /// Returns the worker for the vsock device. If the guest can connect to sockets of the host, the
-    /// device has a worker of its own, which does not count towards the limit of the pool. The
+    /// Returns the worker for the vsock device. If the guest can connect to sockets of the host,
+    /// the device has a worker of its own, which does not count towards the limit of the pool. The
     /// workers of the pool cannot connect to sockets.
     ///
     /// # Errors

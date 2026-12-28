@@ -27,8 +27,8 @@ const STOP_REASONS: [StopReason; 7] = [
 
 /// Writes the state of the VM with this name, and the reason for its stop if it has stopped.
 ///
-/// Every state and every reason has a sample, also with the value 0. The time series therefore exist
-/// from the start of the VM, and a restart sets the reason to 0 again.
+/// Every state and every reason has a sample, also with the value 0. The time series therefore
+/// exist from the start of the VM, and a restart sets the reason to 0 again.
 pub(crate) fn write_state(
     document: &mut Exposition,
     name: &str,
@@ -51,7 +51,8 @@ pub(crate) fn write_state(
     }
 }
 
-/// Returns the metrics of a VM whose process was killed: only its state, and the reason for the stop.
+/// Returns the metrics of a VM whose process was killed: only its state, and the reason for the
+/// stop.
 pub(crate) fn document_without_process(vm: &Vm) -> String {
     let mut document = Exposition::default();
     let stop_reason = vm.stop.as_ref().map(|stop| stop.reason);

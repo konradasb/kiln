@@ -213,13 +213,14 @@ fn anything_else_ends_the_process() {
     ];
     for (kind, _) in KINDS {
         for action in violations {
-            // The filter of a download allows a part of these, and the Landlock rules prevent the rest.
+            // The filter of a download allows a part of these, and the Landlock rules prevent the
+            // rest.
             if kind == "downloader" && ["open a file", "use the network"].contains(&action) {
                 continue;
             }
             let status = try_in_thread(kind, action);
-            // The control threads create the threads of a new device or a forked VM. A conversion and a
-            // download use several threads.
+            // The control threads create the threads of a new device or a forked VM. A conversion
+            // and a download use several threads.
             let has_threads = ["hotplug", "forking", "converter", "downloader"].contains(&kind);
             let is_allowed = has_threads && action == "start a thread"
                 || kind == "ring-server" && action == "make a ring";

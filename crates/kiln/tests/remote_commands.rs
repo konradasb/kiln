@@ -1,5 +1,5 @@
-//! Tests of the commands on a host without KVM, with a simulated VM behind `kiln expose` or behind a
-//! simulated gateway with access tokens.
+//! Tests of the commands on a host without KVM, with a simulated VM behind `kiln expose` or behind
+//! a simulated gateway with access tokens.
 //!
 //! On Linux, `expose.rs` tests the same commands with real guests.
 #![cfg(not(target_os = "linux"))]

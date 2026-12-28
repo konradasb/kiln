@@ -169,7 +169,8 @@ fn the_memory_of_a_guest_grows_and_shrinks() {
     assert_eq!(vm.memory_size(), ByteSize::from_mib(256));
     vm.act(Action::Start).unwrap();
     wait_for_size(&mut vm, 384);
-    // The kernel can crash if it adds memory at the end of its boot, so the init process runs first.
+    // The kernel can crash if it adds memory at the end of its boot, so the init process runs
+    // first.
     total(&socket);
     resize(&mut vm, 768);
     resize(&mut vm, 256);

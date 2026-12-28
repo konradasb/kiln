@@ -166,7 +166,8 @@ pub enum NetworkBackend {
     /// can, but no other VM in such a network. Only the host can reach the guest.
     Automatic,
     /// A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which
-    /// already runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest.
+    /// already runs at `socket`. It requires no privileges. The host reaches only the published
+    /// `ports` of the guest.
     User,
 }
 

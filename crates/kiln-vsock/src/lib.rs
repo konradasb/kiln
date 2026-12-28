@@ -143,8 +143,8 @@ impl Vsock {
         self.host_side.counters.activity()
     }
 
-    /// Returns the exit code that the init process of the guest has reported since the boot, if any.
-    /// See [`FIRST_EXIT_PORT`].
+    /// Returns the exit code that the init process of the guest has reported since the boot, if
+    /// any. See [`FIRST_EXIT_PORT`].
     #[must_use]
     pub fn reported_exit_code(&self) -> Option<u8> {
         self.host_side.counters.exit_report.exit_code()

@@ -12,8 +12,9 @@ use super::RemoteError;
 #[derive(Clone)]
 pub struct TokenCredentials {
     /// The access token, which the client sends as a bearer token
-    /// ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)). White space at both ends is ignored, so
-    /// the content of a file can be used unchanged. The `Debug` output does not contain the token.
+    /// ([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)). White space at both ends is ignored,
+    /// so the content of a file can be used unchanged. The `Debug` output does not contain the
+    /// token.
     pub token: String,
     /// The PEM file with the certificates of the authorities that sign the certificate of the
     /// gateway. The client then trusts no other authority. Without a file, it trusts those of the

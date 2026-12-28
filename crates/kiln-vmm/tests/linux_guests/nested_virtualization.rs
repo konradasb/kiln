@@ -73,10 +73,10 @@ fn end(mut vm: Vm) {
 
 /// Starts the nested guest and waits for its first checksums. Returns the last number.
 ///
-/// On some Intel hosts of GitHub, a guest at this level of nesting computes wrong checksums while it
-/// boots, and reports a damaged file system. The same happens to Firecracker in Cloud Hypervisor. As
-/// the tests cannot prevent this, they start such a guest again. After the boot, every wrong
-/// checksum is a failure.
+/// On some Intel hosts of GitHub, a guest at this level of nesting computes wrong checksums while
+/// it boots, and reports a damaged file system. The same happens to Firecracker in Cloud
+/// Hypervisor. As the tests cannot prevent this, they start such a guest again. After the boot,
+/// every wrong checksum is a failure.
 #[track_caller]
 fn start_nested(socket: &Path) -> u32 {
     let nested = format!(

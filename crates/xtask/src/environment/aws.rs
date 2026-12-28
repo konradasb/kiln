@@ -163,8 +163,8 @@ fn launch(model: &Model, token: &str) -> Result<String, Box<dyn Error>> {
     .into())
 }
 
-/// Requests a spot instance in a zone, and returns a list with its ID. While the previous host still
-/// uses the quota, this function waits, which costs nothing.
+/// Requests a spot instance in a zone, and returns a list with its ID. While the previous host
+/// still uses the quota, this function waits, which costs nothing.
 fn launch_in(zone: &str, model: &Model, token: &str) -> Result<Value, AwsError> {
     let started = Instant::now();
     loop {

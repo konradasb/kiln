@@ -33,8 +33,8 @@ pub fn listen(path: &Path) -> Result<OwnedFd, Error> {
     Ok(listener.into())
 }
 
-/// Opens a tap device in the network namespace of the calling thread, and reads its MTU. `queues` is
-/// the number of queue pairs of the parent's network card.
+/// Opens a tap device in the network namespace of the calling thread, and reads its MTU. `queues`
+/// is the number of queue pairs of the parent's network card.
 ///
 /// # Errors
 ///

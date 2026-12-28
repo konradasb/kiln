@@ -125,8 +125,8 @@ fn copy(source: &Path, directory: &Path) -> Result<(), Failure> {
     copied.map_err(|error| host_failure("to add the initramfs to the snapshot", &error))
 }
 
-/// Reads an initramfs. A snapshot is untrusted. A symbolic link in it could otherwise lead to a file
-/// of the host, whose content the guest would receive.
+/// Reads an initramfs. A snapshot is untrusted. A symbolic link in it could otherwise lead to a
+/// file of the host, whose content the guest would receive.
 fn read(path: &Path) -> io::Result<Vec<u8>> {
     let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let file: File = OpenOptions::new()

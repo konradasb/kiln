@@ -2,8 +2,8 @@
 //! containers have.
 //!
 //! A container runtime mounts its own versions of these files above those of the image. Here, the
-//! agent writes them to the root file system at each boot. The image itself does not change, because
-//! the VM has an overlay.
+//! agent writes them to the root file system at each boot. The image itself does not change,
+//! because the VM has an overlay.
 
 use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind};

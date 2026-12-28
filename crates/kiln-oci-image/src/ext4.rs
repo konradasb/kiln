@@ -61,8 +61,8 @@ pub(crate) const MAX_LINKS: u32 = 65_000;
 /// The settings of a disk.
 #[derive(Clone, Copy, Debug)]
 pub struct DiskSettings {
-    /// The space that is free for the guest. The disk is larger by its content and the structures of
-    /// the filesystem.
+    /// The space that is free for the guest. The disk is larger by its content and the structures
+    /// of the filesystem.
     pub free_space: ByteSize,
     /// The maximum size of the disk.
     pub max_size: ByteSize,

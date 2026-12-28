@@ -1,7 +1,7 @@
 //! The metrics that queries can use, with their labels.
 //!
-//! The source is the table in `docs/metrics.md`. A test of `kiln-command-line` compares the names in
-//! it with the output of Kiln, and a test here compares the labels with the code.
+//! The source is the table in `docs/metrics.md`. A test of `kiln-command-line` compares the names
+//! in it with the output of Kiln, and a test here compares the labels with the code.
 
 use std::collections::{BTreeMap, BTreeSet};
 

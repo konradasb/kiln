@@ -8,8 +8,8 @@ const FLAGS: &str = r#"<flags id="i386_eflags" size="4"><field name="CF" start="
 /// The views of a vector register, and the flags of its control register.
 const VECTORS: &str = r#"<vector id="v4f" type="ieee_single" count="4"/><vector id="v2d" type="ieee_double" count="2"/><vector id="v16i8" type="int8" count="16"/><vector id="v8i16" type="int16" count="8"/><vector id="v4i32" type="int32" count="4"/><vector id="v2i64" type="int64" count="2"/><union id="vec128"><field name="v4_float" type="v4f"/><field name="v2_double" type="v2d"/><field name="v16_int8" type="v16i8"/><field name="v8_int16" type="v8i16"/><field name="v4_int32" type="v4i32"/><field name="v2_int64" type="v2i64"/><field name="uint128" type="uint128"/></union><flags id="i386_mxcsr" size="4"><field name="IE" start="0" end="0"/><field name="DE" start="1" end="1"/><field name="ZE" start="2" end="2"/><field name="OE" start="3" end="3"/><field name="UE" start="4" end="4"/><field name="PE" start="5" end="5"/><field name="DAZ" start="6" end="6"/><field name="IM" start="7" end="7"/><field name="DM" start="8" end="8"/><field name="ZM" start="9" end="9"/><field name="OM" start="10" end="10"/><field name="UM" start="11" end="11"/><field name="PM" start="12" end="12"/><field name="FZ" start="15" end="15"/></flags>"#;
 
-/// The groups of registers. GDB knows the names of all but the last. It combines the vector registers
-/// into `ymm0` to `ymm15`.
+/// The groups of registers. GDB knows the names of all but the last. It combines the vector
+/// registers into `ymm0` to `ymm15`.
 pub(super) const FEATURES: &[Feature] = &[
     Feature {
         name: "org.gnu.gdb.i386.core",

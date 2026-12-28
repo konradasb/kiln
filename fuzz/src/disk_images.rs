@@ -53,8 +53,9 @@ fn create(path: &Path) -> File {
     options.open(path).unwrap()
 }
 
-/// Reads an image, which can refer to the second file. In an accepted image, each sector of the disk
-/// has one location, which is in one of the two files. All blocks can be decoded, or are refused.
+/// Reads an image, which can refer to the second file. In an accepted image, each sector of the
+/// disk has one location, which is in one of the two files. All blocks can be decoded, or are
+/// refused.
 fn check(format: ImageFormat, files: [&File; 2], has_reference: bool) {
     let sizes = files.map(|file| file.metadata().unwrap().len());
     let path = Path::new(REFERENCED);

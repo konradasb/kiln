@@ -25,7 +25,8 @@ const OPERATING_SYSTEM: &str = "linux";
 /// The image that a user wants from a set of images.
 #[derive(Clone, Debug)]
 pub struct Selection {
-    /// The name, such as `docker.io/library/alpine:latest`. Without it, there must be only one image.
+    /// The name, such as `docker.io/library/alpine:latest`. Without it, there must be only one
+    /// image.
     pub name: Option<String>,
     /// The processor architecture.
     pub architecture: Architecture,
@@ -122,13 +123,13 @@ pub struct Image {
 }
 
 impl Image {
-    /// Finds an image with an index, which is not verified itself. All other documents are read from
-    /// `source`, and have the digest that the index specifies.
+    /// Finds an image with an index, which is not verified itself. All other documents are read
+    /// from `source`, and have the digest that the index specifies.
     ///
     /// # Errors
     ///
-    /// Fails if the index does not lead to an image for the architecture, or if a document is invalid
-    /// or missing.
+    /// Fails if the index does not lead to an image for the architecture, or if a document is
+    /// invalid or missing.
     pub fn from_index(
         index: &[u8],
         source: &impl BlobSource,
@@ -165,8 +166,8 @@ impl Image {
     ///
     /// # Errors
     ///
-    /// Fails if the manifest does not describe an image for the architecture, or if the configuration
-    /// is invalid or missing.
+    /// Fails if the manifest does not describe an image for the architecture, or if the
+    /// configuration is invalid or missing.
     pub fn from_manifest(
         manifest: &[u8],
         source: &impl BlobSource,
@@ -202,8 +203,8 @@ impl Image {
         Ok(image)
     }
 
-    /// Returns an image from `docker save`, which has no manifest with digests. Docker also uses the
-    /// digest of the configuration as the ID of the image.
+    /// Returns an image from `docker save`, which has no manifest with digests. Docker also uses
+    /// the digest of the configuration as the ID of the image.
     pub(crate) fn from_docker_configuration(
         digest: Digest,
         configuration: ConfigurationDocument,
@@ -298,8 +299,8 @@ impl Image {
         &self.layers
     }
 
-    /// Returns the digests and the sizes of the files with the layers, from the lowest to the highest. A
-    /// size is zero if the manifest does not specify it. The size is untrusted.
+    /// Returns the digests and the sizes of the files with the layers, from the lowest to the
+    /// highest. A size is zero if the manifest does not specify it. The size is untrusted.
     pub fn layer_files(&self) -> impl Iterator<Item = (Digest, ByteSize)> {
         let layers = self.layers.iter();
         layers.map(|layer| (layer.digest, ByteSize::from_bytes(layer.size)))
@@ -319,7 +320,8 @@ pub(crate) fn parse<T: DeserializeOwned>(
     serde_json::from_slice(content).map_err(|source| ImageError::Document { document, source })
 }
 
-/// Returns whether two texts are the same name of an image, possibly in a short and a complete form.
+/// Returns whether two texts are the same name of an image, possibly in a short and a complete
+/// form.
 pub(crate) fn is_same_name(one: &str, other: &str) -> bool {
     let parse = |text: &str| text.parse::<ImageReference>().ok();
     one == other || parse(one).is_some_and(|one| Some(one) == parse(other))

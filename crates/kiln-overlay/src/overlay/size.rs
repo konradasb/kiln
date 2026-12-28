@@ -5,8 +5,8 @@
 //! with sectors beyond the old size. After a crash of the host, the disk can therefore have its old
 //! size only if the guest has not flushed any data beyond it.
 //!
-//! The header can become durable before the length of the file. The file is then shorter than usual,
-//! but still contains the data of every sector in its map.
+//! The header can become durable before the length of the file. The file is then shorter than
+//! usual, but still contains the data of every sector in its map.
 
 use std::fs::File;
 use std::io;

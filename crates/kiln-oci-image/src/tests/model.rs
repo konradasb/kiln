@@ -101,8 +101,8 @@ fn apply(model: &mut Model, change: &Change, new_content: String) -> Result<(), 
     Ok(())
 }
 
-/// Applies a layer to the model, and returns the changes that are possible. The removals come first,
-/// because they only affect the layers below.
+/// Applies a layer to the model, and returns the changes that are possible. The removals come
+/// first, because they only affect the layers below.
 fn apply_layer(model: &mut Model, mut changes: Vec<Change>, layer: usize) -> Vec<Change> {
     changes.sort_by_key(|change| !change.is_removal());
     let mut possible = Vec::new();

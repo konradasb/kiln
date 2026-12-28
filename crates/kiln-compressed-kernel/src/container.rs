@@ -2,10 +2,10 @@
 //!
 //! A file has up to two layers around the compressed kernel, in this order:
 //!
-//! 1. An EFI program with a section `.linux`. Ubuntu uses it to choose a device tree for the machine,
-//!    and unified kernel images have the same section.
-//! 2. An EFI program that decompresses the kernel, which Linux calls `zboot`. Its header contains the
-//!    position and the format of the compressed data.
+//! 1. An EFI program with a section `.linux`. Ubuntu uses it to choose a device tree for the
+//!    machine, and unified kernel images have the same section.
+//! 2. An EFI program that decompresses the kernel, which Linux calls `zboot`. Its header contains
+//!    the position and the format of the compressed data.
 //!
 //! The order is fixed, so a file cannot cause a deep recursion.
 

@@ -344,7 +344,8 @@ impl Request {
         };
     }
 
-    /// Completes the next `size` bytes of a read with zeros. Returns whether the request is complete.
+    /// Completes the next `size` bytes of a read with zeros. Returns whether the request is
+    /// complete.
     pub(crate) fn clear_next(
         &mut self,
         memory: &GuestMemory,
@@ -394,8 +395,8 @@ impl Request {
         )
     }
 
-    /// Returns the size to charge to the rate limits. Zeros that keep their storage count as written
-    /// data, because a block device without support for them receives the data.
+    /// Returns the size to charge to the rate limits. Zeros that keep their storage count as
+    /// written data, because a block device without support for them receives the data.
     pub(crate) fn charged_size(&self) -> ByteSize {
         match self.action {
             Action::Read(range)

@@ -35,16 +35,16 @@ enum Priority {
 }
 
 impl Nodes {
-    /// Returns the saved form of the nodes, and the next node number. `open` contains the nodes that
-    /// the guest has open.
+    /// Returns the saved form of the nodes, and the next node number. `open` contains the nodes
+    /// that the guest has open.
     ///
     /// The state does not contain nodes that no name refers to. The host may have removed the name
     /// of an open file or given it to another file. The names of open files are therefore checked
     /// now, and the state contains the identities of these files, so that a restored server detects
     /// later changes.
     ///
-    /// The state has a maximum size, because a guest can look up a million files with long names. The
-    /// nodes above it are omitted, the least important ones first.
+    /// The state has a maximum size, because a guest can look up a million files with long names.
+    /// The nodes above it are omitted, the least important ones first.
     pub(in crate::server) fn save(
         &mut self,
         open: impl Iterator<Item = u64>,
@@ -103,8 +103,8 @@ impl Nodes {
         identity_of_directory(&self.root)
     }
 
-    /// Replaces all nodes with saved ones, without opening files. `directory` is the identity of the
-    /// shared directory at the time of the snapshot.
+    /// Replaces all nodes with saved ones, without opening files. `directory` is the identity of
+    /// the shared directory at the time of the snapshot.
     ///
     /// # Errors
     ///

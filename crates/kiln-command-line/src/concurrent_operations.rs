@@ -1,8 +1,8 @@
 //! The same operation on many VMs at once.
 //!
-//! A command for several VMs mostly waits: for the response of a VM process, or for the host kernel,
-//! which needs tens of milliseconds to release the resources of a VM. In sequence, the removal of
-//! 300 VMs would take 9 s.
+//! A command for several VMs mostly waits: for the response of a VM process, or for the host
+//! kernel, which needs tens of milliseconds to release the resources of a VM. In sequence, the
+//! removal of 300 VMs would take 9 s.
 
 use std::panic;
 use std::sync::atomic::{AtomicUsize, Ordering};

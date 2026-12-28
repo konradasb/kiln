@@ -105,8 +105,8 @@ impl Disk {
         self.image.unlock()
     }
 
-    /// Locks the files again after [`Self::unlock`], without a wait. Fails if another VM uses one of
-    /// them.
+    /// Locks the files again after [`Self::unlock`], without a wait. Fails if another VM uses one
+    /// of them.
     pub(crate) fn lock_again(&self) -> Result<(), DiskError> {
         if let Some(overlay) = &self.overlay {
             overlay.lock_again()?;
@@ -225,8 +225,9 @@ impl Disk {
         }
     }
 
-    /// Returns the format that the content of a raw image suggests, for a warning. The guest of a raw
-    /// disk can write any content, so the result must not affect the interpretation of the image.
+    /// Returns the format that the content of a raw image suggests, for a warning. The guest of a
+    /// raw disk can write any content, so the result must not affect the interpretation of the
+    /// image.
     #[must_use]
     pub fn format_suggested_by_content(&self) -> Option<ImageFormat> {
         match self.formatted {

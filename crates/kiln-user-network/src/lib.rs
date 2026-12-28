@@ -78,8 +78,8 @@ const PORT_TIMEOUT: Duration = Duration::from_millis(500);
 /// The time between two attempts to listen on a port. Each failure adds a line to the system log.
 const RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
-/// The requested size of the send buffers of both sockets. passt drops the frames for the guest that
-/// its socket has no room for, and with them acknowledgements.
+/// The requested size of the send buffers of both sockets. passt drops the frames for the guest
+/// that its socket has no room for, and with them acknowledgements.
 ///
 /// Without `CAP_NET_ADMIN`, the kernel limits the size to `net.core.wmem_max`. It doubles a
 /// requested size for its own overhead, so even this limit gives twice the default.

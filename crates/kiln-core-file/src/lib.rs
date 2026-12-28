@@ -64,8 +64,8 @@ pub struct Index {
 }
 
 impl Index {
-    /// Creates the index. Without a `kernel_note`, debuggers do not recognise the file as the memory of a Linux
-    /// kernel. The registers are sorted by the index of the CPU.
+    /// Creates the index. Without a `kernel_note`, debuggers do not recognise the file as the
+    /// memory of a Linux kernel. The registers are sorted by the index of the CPU.
     ///
     /// Returns `None` if there are more than [`MAX_RANGES`] memory ranges.
     #[must_use]
@@ -117,8 +117,8 @@ impl Index {
     }
 }
 
-/// Writes an entry of the table. `place` is the position in the file, the physical address, the size
-/// in the file and the size in memory.
+/// Writes an entry of the table. `place` is the position in the file, the physical address, the
+/// size in the file and the size in memory.
 fn write_segment(
     bytes: &mut Vec<u8>,
     kind: u32,

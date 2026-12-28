@@ -1,5 +1,5 @@
-//! A comparison with images that `qemu-img` has written. The tests do nothing on a host without this
-//! program.
+//! A comparison with images that `qemu-img` has written. The tests do nothing on a host without
+//! this program.
 
 use std::path::PathBuf;
 use std::process::Command;

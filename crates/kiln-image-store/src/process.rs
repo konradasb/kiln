@@ -1,10 +1,10 @@
 //! The confined processes that download, decompress and convert images.
 //!
-//! Each process is a fork and not a separate program, so there is no second program to install or to
-//! find. It receives open files and returns only an exit code and, on failure, a message. If a layer
-//! exploits a bug in the decompression, the attacker controls a process that can change the new disk
-//! and nothing else. The network and the credentials for a registry exist only in the process of a
-//! download, which decompresses nothing.
+//! Each process is a fork and not a separate program, so there is no second program to install or
+//! to find. It receives open files and returns only an exit code and, on failure, a message. If a
+//! layer exploits a bug in the decompression, the attacker controls a process that can change the
+//! new disk and nothing else. The network and the credentials for a registry exist only in the
+//! process of a download, which decompresses nothing.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -30,8 +30,8 @@ use crate::error::StoreError;
 /// 1 GiB takes a few seconds.
 pub(crate) const CPU_TIME: Duration = Duration::from_mins(60);
 
-/// The seconds between the signal for the end of the CPU time, which the process could ignore, and the
-/// one that kills it. Only the first signal has a clear meaning for the parent.
+/// The seconds between the signal for the end of the CPU time, which the process could ignore, and
+/// the one that kills it. Only the first signal has a clear meaning for the parent.
 const CPU_TIME_RESERVE: u64 = 10;
 
 /// The maximum memory of the process. The limits of `kiln-oci-image` add up to less.
@@ -99,7 +99,8 @@ impl Task {
 ///
 /// # Errors
 ///
-/// Fails if the process cannot be created or confined, if `work` fails, or if the process is killed.
+/// Fails if the process cannot be created or confined, if `work` fails, or if the process is
+/// killed.
 pub(crate) fn run_confined(
     task: Task,
     kept: &[RawFd],
@@ -164,8 +165,8 @@ unsafe fn run_in_fork(
 
 /// Confines the new process permanently.
 fn confine(task: Task, parent: Pid, cpu_time: Duration, messages: &File) -> io::Result<()> {
-    // An attacker could otherwise control the terminal of the user. The report of a crash also belongs to
-    // the message.
+    // An attacker could otherwise control the terminal of the user. The report of a crash also
+    // belongs to the message.
     dup2_stdin(messages)?;
     dup2_stdout(messages)?;
     dup2_stderr(messages)?;
@@ -212,7 +213,8 @@ fn limit(resource: Resource, soft: u64, hard: u64) -> io::Result<()> {
     }
 }
 
-/// Waits until the process has ended. Returns its message, and fails if the result is no longer wanted.
+/// Waits until the process has ended. Returns its message, and fails if the result is no longer
+/// wanted.
 ///
 /// An attacker can control the process. It must neither block this function, for example by closing
 /// the pipe, nor fill the memory.

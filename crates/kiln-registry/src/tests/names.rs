@@ -140,7 +140,8 @@ fn a_document_has_a_maximum_size() {
 
 #[test]
 fn an_index_that_contains_itself_ends() {
-    // The digest of such an index cannot be correct, but it is only compared for names with a digest.
+    // The digest of such an index cannot be correct, but it is only compared for names with a
+    // digest.
     let mut content = "{}".to_owned();
     let mut documents = vec![content.clone()];
     for _ in 0..10 {

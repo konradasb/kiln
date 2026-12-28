@@ -22,6 +22,8 @@ pub(super) enum Tool {
         /// The target directory, under `target/`.
         directory: &'static str,
     },
+    /// `cargo fmt`. It ignores comments, so the check also measures their width.
+    CargoFormat,
     /// Cargo, with the configuration `fuzzing`, as in a build of the fuzz targets.
     CargoFuzzing,
     /// Cargo, with the configuration `loom`, as in a build of the concurrency models.
@@ -56,6 +58,11 @@ impl Tool {
     pub(super) fn command(self) -> Command {
         match self {
             Self::Cargo { directory } => cargo("cargo", directory, "--deny warnings"),
+            Self::CargoFormat => {
+                let mut command = Command::new("cargo");
+                command.arg("fmt");
+                command
+            }
             Self::CargoFuzzing => {
                 // On another system, zig compiles the parts in C for glibc.
                 let program = if cfg!(target_os = "linux") {
@@ -97,8 +104,8 @@ impl Tool {
     }
 }
 
-/// Returns the command that runs Cargo, or a program with the same interface, with these flags for the
-/// compiler. The directory of the results is relative to `target`.
+/// Returns the command that runs Cargo, or a program with the same interface, with these flags for
+/// the compiler. The directory of the results is relative to `target`.
 fn cargo(program: &str, directory: &str, flags: &str) -> Command {
     let directory = process::workspace_root().join("target").join(directory);
     let mut command = Command::new(program);
@@ -117,8 +124,8 @@ fn cargo(program: &str, directory: &str, flags: &str) -> Command {
     command
 }
 
-/// Returns the command that runs a program with the Python package and its tools, in the directory of
-/// the package.
+/// Returns the command that runs a program with the Python package and its tools, in the directory
+/// of the package.
 pub(crate) fn uv() -> Command {
     uv_in(PYTHON_PACKAGE)
 }

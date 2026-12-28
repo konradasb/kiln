@@ -5,8 +5,8 @@
 //! because the file may contain zero-initialised variables. Skipping them saves more than the copy
 //! itself: the host does not have to allocate and clear this memory.
 //!
-//! The search for zeros must read them, which takes memory bandwidth too. The holes of a sparse file
-//! are known without a read, because the file system records them.
+//! The search for zeros must read them, which takes memory bandwidth too. The holes of a sparse
+//! file are known without a read, because the file system records them.
 
 use std::fs::File;
 use std::io;

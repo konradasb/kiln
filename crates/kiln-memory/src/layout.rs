@@ -89,8 +89,8 @@ pub fn pluggable_range(
     })
 }
 
-/// The alignment of an attached file in the guest address space. A guest with huge pages of 1 GiB can
-/// use them for the file, and the file shares no memory section of Linux (128 MiB) with RAM.
+/// The alignment of an attached file in the guest address space. A guest with huge pages of 1 GiB
+/// can use them for the file, and the file shares no memory section of Linux (128 MiB) with RAM.
 const ATTACHED_FILE_ALIGNMENT: u64 = 1 << 30;
 
 /// Returns the range for an attached file of this size behind another range. Returns `None` if the

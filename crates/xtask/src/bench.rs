@@ -13,8 +13,8 @@ const RESULTS: &str = "benchmarks";
 /// comparable with the published ones.
 const SAMPLE_OPTIONS: [&str; 2] = ["--runs", "--vmms"];
 
-/// Builds all required files, runs the benchmarks, and compares the results with the published ones.
-/// `arguments` are passed to `kiln-bench`.
+/// Builds all required files, runs the benchmarks, and compares the results with the published
+/// ones. `arguments` are passed to `kiln-bench`.
 pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     environment.check_benchmarks()?;
     let architecture = environment.architecture()?;

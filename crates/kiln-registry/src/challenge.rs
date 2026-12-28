@@ -19,8 +19,8 @@ impl Challenge {
         found.map(|(_, value)| value.as_str())
     }
 
-    /// Reads all challenges in a header, separated by commas, as are their parameters. The rest of the
-    /// header after a mistake is ignored.
+    /// Reads all challenges in a header, separated by commas, as are their parameters. The rest of
+    /// the header after a mistake is ignored.
     pub(crate) fn parse_all(header: &str) -> Vec<Self> {
         let mut characters = header.chars().peekable();
         let mut challenges = Vec::<Self>::new();

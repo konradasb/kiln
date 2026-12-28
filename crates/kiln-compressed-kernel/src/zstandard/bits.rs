@@ -76,8 +76,8 @@ impl<'bytes> BackwardBits<'bytes> {
         Ok(())
     }
 
-    /// Reads bits from the buffer. Between two refills, up to [`REFILLED`] bits can be read. Fails if
-    /// the stream has fewer bits.
+    /// Reads bits from the buffer. Between two refills, up to [`REFILLED`] bits can be read. Fails
+    /// if the stream has fewer bits.
     #[inline]
     pub(super) fn read(&mut self, count: u32) -> Result<usize, Corrupt> {
         let bits = self.peek(count);
@@ -127,8 +127,8 @@ impl<'bytes> ForwardBits<'bytes> {
         self.position = self.position.saturating_add(count);
     }
 
-    /// Returns the bytes after the last one from which bits were read. Fails if bits were read after
-    /// the end of the stream.
+    /// Returns the bytes after the last one from which bits were read. Fails if bits were read
+    /// after the end of the stream.
     pub(super) fn rest(&self) -> Result<&'bytes [u8], Corrupt> {
         let rest = self.bytes.get(self.position.div_ceil(8)..);
         rest.ok_or(Corrupt)

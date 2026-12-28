@@ -175,8 +175,8 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
         }
     }
 
-    /// Waits until a message has arrived or the connection has ended, at most for this time. Returns
-    /// whether [`Self::receive`] has a result.
+    /// Waits until a message has arrived or the connection has ended, at most for this time.
+    /// Returns whether [`Self::receive`] has a result.
     ///
     /// # Errors
     ///

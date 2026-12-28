@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use super::MachineError;
 
-/// The largest size of the window, as a power of two: 4 TiB. This is enough for 16 GPUs with BARs of
-/// 128 GiB, and the window of a guest with less memory ends at 8 TiB, which all servers can address.
+/// The largest size of the window, as a power of two: 4 TiB. This is enough for 16 GPUs with BARs
+/// of 128 GiB, and the window of a guest with less memory ends at 8 TiB, which all servers can
+/// address.
 const LARGEST_SIZE_BITS: u32 = 42;
 
 /// The smallest useful size of the window, as a power of two: 1 GiB.

@@ -13,8 +13,8 @@ pub(super) const FIRST_INODE: u32 = 11;
 
 /// The files of a tree in the order of their inodes.
 pub(super) struct Numbering {
-    /// The files, each with the inode of its directory. The first one is the root directory, and the
-    /// others follow from [`FIRST_INODE`].
+    /// The files, each with the inode of its directory. The first one is the root directory, and
+    /// the others follow from [`FIRST_INODE`].
     pub(super) files: Vec<(NodeId, u32)>,
     /// The inode of each node of the tree.
     inodes: Vec<u32>,

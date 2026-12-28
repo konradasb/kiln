@@ -105,20 +105,20 @@ pub struct LifecycleSpec {
     pub on_stop: Option<OnStop>,
     /// The reaction to a reboot of the guest.
     pub on_reboot: OnReboot,
-    /// The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for
-    /// the pvpanic device.
+    /// The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver
+    /// for the pvpanic device.
     pub on_panic: OnPanic,
-    /// The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as
-    /// `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic,
-    /// and always contains the dump of the last one. The dump contains all secrets in the memory of
-    /// the guest.
+    /// The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such
+    /// as `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first
+    /// panic, and always contains the dump of the last one. The dump contains all secrets in the
+    /// memory of the guest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub panic_dump: Option<PathBuf>,
     /// Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more
     /// system calls, which a compromised process could also use.
     pub forkable: bool,
-    /// Whether disks and network cards can be added and removed while the VM runs. The guest then has
-    /// 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.
+    /// Whether disks and network cards can be added and removed while the VM runs. The guest then
+    /// has 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.
     pub hotplug: bool,
     /// Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM
     /// receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.
@@ -177,8 +177,8 @@ pub enum OnReboot {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnPanic {
-    /// The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of a
-    /// halted guest keeps running.
+    /// The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of
+    /// a halted guest keeps running.
     #[default]
     Continue,
     /// The VM stops at once.

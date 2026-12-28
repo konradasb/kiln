@@ -121,8 +121,8 @@ const LINKS: [(&str, &str); 4] = [
     ("/dev/stderr", "/proc/self/fd/2"),
 ];
 
-/// Makes the root disk the root directory of this process and all later ones, and mounts the virtual
-/// filesystems there.
+/// Makes the root disk the root directory of this process and all later ones, and mounts the
+/// virtual filesystems there.
 pub(super) fn enter() -> io::Result<()> {
     mount("devtmpfs", "/dev", "devtmpfs", MountFlags::NOSUID, None)
         .map_err(|error| lacks(error, "mount /dev", "CONFIG_DEVTMPFS"))?;

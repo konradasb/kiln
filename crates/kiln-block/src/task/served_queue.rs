@@ -166,7 +166,8 @@ impl ServedQueue {
         Ok(())
     }
 
-    /// Publishes the completed requests, unless the task holds them for a moment to save interrupts.
+    /// Publishes the completed requests, unless the task holds them for a moment to save
+    /// interrupts.
     pub(super) fn publish(&mut self, may_hold: bool, now: Instant) -> Result<Hold, QueueError> {
         let count = self.active.queue.unpublished_count();
         if may_hold {
@@ -233,8 +234,8 @@ impl ServedQueue {
         }
     }
 
-    /// Determines the location of the next part of a request. Returns the request if the kernel has to
-    /// process this part. Otherwise, the request is complete or waits.
+    /// Determines the location of the next part of a request. Returns the request if the kernel has
+    /// to process this part. Otherwise, the request is complete or waits.
     fn locate(&mut self, mut request: Request) -> Result<Option<Request>, QueueError> {
         let (memory, bytes_left) = (self.active.queue.memory(), &mut self.bytes_left);
         let located = loop {

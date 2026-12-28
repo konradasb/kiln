@@ -19,8 +19,8 @@ const MAGIC: u16 = 0xef53;
 /// that the guest creates.
 const COMPATIBLE_FEATURES: u32 = 0x4 | 0x8 | 0x20;
 
-/// Features that a kernel must know: file types in directories, extents, positions with 64 bits, and
-/// bitmaps at any position.
+/// Features that a kernel must know: file types in directories, extents, positions with 64 bits,
+/// and bitmaps at any position.
 const INCOMPATIBLE_FEATURES: u32 = 0x2 | 0x40 | 0x80 | 0x200;
 
 /// Features that a kernel must know before it writes: few copies of the superblock, files over

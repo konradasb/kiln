@@ -57,8 +57,8 @@ pub(crate) enum End {
 pub(crate) enum OnSignal {
     /// The session ends.
     End,
-    /// The command receives the first signal, and can end in an orderly way. The second one ends the
-    /// session.
+    /// The command receives the first signal, and can end in an orderly way. The second one ends
+    /// the session.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(dead_code, reason = "only VMs on this host use it")
@@ -161,8 +161,8 @@ impl Session {
         }
     }
 
-    /// Sends each new size of the terminal to the command, and handles the signals, until one of them
-    /// requests the end of the session.
+    /// Sends each new size of the terminal to the command, and handles the signals, until one of
+    /// them requests the end of the session.
     fn follow_signals(&self) {
         let mut on_signal = self.on_signal;
         loop {

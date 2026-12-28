@@ -151,15 +151,15 @@ impl ImageStore {
         name.and_then(DiskName::of_disk).is_some()
     }
 
-    /// Adds an image with names, unless the store already contains it. `write` writes the disk to an
-    /// empty file. A name that another image has moves to this one.
+    /// Adds an image with names, unless the store already contains it. `write` writes the disk to
+    /// an empty file. A name that another image has moves to this one.
     ///
     /// If another process adds the same image, this function waits for its result.
     ///
     /// # Errors
     ///
-    /// Fails if `write` fails, if the store cannot be written, or if `is_wanted` returns false during
-    /// the wait for another process.
+    /// Fails if `write` fails, if the store cannot be written, or if `is_wanted` returns false
+    /// during the wait for another process.
     pub fn add(
         &self,
         image: &Image,
@@ -244,21 +244,21 @@ impl ImageStore {
     pub fn find(&self, name: &str) -> Result<StoredImage, StoreError> {
         let images = self.images()?;
         let digest = self.names()?.resolve(name, &images)?;
-        // A disk in an older version of the format is as good, and is still there after an update of
-        // Kiln.
+        // A disk in an older version of the format is as good, and is still there after an update
+        // of Kiln.
         let versions = images.into_iter().filter(|image| image.digest == digest);
         let newest = versions.max_by(|one, other| one.imported.cmp(&other.imported));
         newest.ok_or_else(|| StoreError::NotFound(name.to_owned()))
     }
 
     /// Removes a name of an image, or the image itself if this is its only name or a digest.
-    /// `user_of` returns who uses a disk, if anyone does. A disk that a running VM has opened cannot be
-    /// removed in any case.
+    /// `user_of` returns who uses a disk, if anyone does. A disk that a running VM has opened
+    /// cannot be removed in any case.
     ///
     /// # Errors
     ///
-    /// Fails if there is no such image, if several images match, if the image is in use, or if a file
-    /// cannot be removed.
+    /// Fails if there is no such image, if several images match, if the image is in use, or if a
+    /// file cannot be removed.
     pub fn remove(
         &self,
         name: &str,

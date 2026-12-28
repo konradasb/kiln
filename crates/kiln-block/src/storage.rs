@@ -17,8 +17,8 @@ use crate::spare_queues::SpareQueues;
 use crate::system_calls::is_temporary;
 use crate::{DiskError, IoMethod, QUEUE_SIZE};
 
-/// The maximum size of a write that the worker executes itself. A larger write takes longer than the
-/// switch to a thread of the kernel.
+/// The maximum size of a write that the worker executes itself. A larger write takes longer than
+/// the switch to a thread of the kernel.
 const MAX_SMALL_WRITE: ByteSize = ByteSize::from_kib(32);
 
 /// The maximum time for a sync that a session has left in flight, if a paused guest waits for it.
@@ -85,7 +85,8 @@ impl Storage {
         })
     }
 
-    /// Creates the rings for a disk that replaces this one, with the same method and as many queues.
+    /// Creates the rings for a disk that replaces this one, with the same method and as many
+    /// queues.
     pub(crate) fn successor(&self, disk: Disk) -> Result<Self, DiskError> {
         let queue_count = self.spare_queues.count();
         Self::new(disk, self.method, Arc::clone(&self.rings), queue_count)

@@ -103,8 +103,8 @@ impl ImageMap {
         self.sector_count
     }
 
-    /// Returns the location of the first sector in `sectors`, and the following sectors in the range
-    /// with the same location. Sectors beyond the end of the disk contain zeros.
+    /// Returns the location of the first sector in `sectors`, and the following sectors in the
+    /// range with the same location. Sectors beyond the end of the disk contain zeros.
     #[must_use]
     pub fn run(&self, sectors: Range<u64>) -> Run {
         let next = self.starts.partition_point(|start| *start <= sectors.start);

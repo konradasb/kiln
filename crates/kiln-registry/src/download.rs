@@ -1,7 +1,8 @@
 //! Download of layers, several at the same time.
 //!
-//! Layers have up to several gigabytes, so a connection can fail in the middle. The next attempt then
-//! requests only the rest. A layer is complete when it has the size and the digest in the manifest.
+//! Layers have up to several gigabytes, so a connection can fail in the middle. The next attempt
+//! then requests only the rest. A layer is complete when it has the size and the digest in the
+//! manifest.
 
 use std::fs::File;
 use std::io::{self, Read};

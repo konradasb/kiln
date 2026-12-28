@@ -193,8 +193,8 @@ impl Vm {
         self.reboot_count
     }
 
-    /// Returns the number of panics that the guest kernel has reported to this VM. A panic before the
-    /// snapshot of a restored VM is not included.
+    /// Returns the number of panics that the guest kernel has reported to this VM. A panic before
+    /// the snapshot of a restored VM is not included.
     #[must_use]
     pub fn panic_count(&self) -> u64 {
         self.panic_count

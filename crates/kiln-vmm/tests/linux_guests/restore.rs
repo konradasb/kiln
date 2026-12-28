@@ -345,8 +345,8 @@ fn a_restored_guest_needs_its_kernel_file_only_for_a_reboot() {
     assert_eq!(error.code(), ErrorCode::KernelNotRead, "{error}");
 }
 
-/// The vCPU threads of a new machine are still starting. KVM on aarch64 cannot read the state of the
-/// interrupt controller during a system call for a vCPU.
+/// The vCPU threads of a new machine are still starting. KVM on aarch64 cannot read the state of
+/// the interrupt controller during a system call for a vCPU.
 #[test]
 #[ignore = "needs a lab host"]
 fn a_new_machine_can_be_saved_immediately() {

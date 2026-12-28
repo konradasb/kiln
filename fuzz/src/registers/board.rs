@@ -327,8 +327,8 @@ impl Board {
         assert!(is_settled, "a device does not become idle");
     }
 
-    /// Saves the PCI devices and the interrupt controller, and replaces them by restored ones. The guest cannot
-    /// detect this.
+    /// Saves the PCI devices and the interrupt controller, and replaces them by restored ones. The
+    /// guest cannot detect this.
     pub(super) fn restore(&mut self) {
         // A pending reset completes once the device releases its queues.
         self.settle();

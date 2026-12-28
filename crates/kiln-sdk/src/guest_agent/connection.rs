@@ -1,8 +1,8 @@
 //! TCP connections to servers in the guest, through the guest agent.
 //!
 //! The agent connects to the loopback address, so the guest needs no network card, and the server
-//! does not have to listen on a vsock port. The data travels in messages, and an empty message marks
-//! the end of a direction. A lost connection therefore never looks like the end of the data.
+//! does not have to listen on a vsock port. The data travels in messages, and an empty message
+//! marks the end of a direction. A lost connection therefore never looks like the end of the data.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -32,9 +32,9 @@ const INTERVAL: Duration = Duration::from_millis(20);
 ///
 /// [`shutdown`](Self::shutdown) with [`Shutdown::Write`] ends the data for the server, which can
 /// still respond. Dropping the connection ends the data as well, and waits up to 10 seconds if the
-/// server is slow to accept it. If the connection breaks before that, the server gets an error instead
-/// of the end of the data. Likewise, a read returns zero bytes only if the server has sent all its
-/// data.
+/// server is slow to accept it. If the connection breaks before that, the server gets an error
+/// instead of the end of the data. Likewise, a read returns zero bytes only if the server has sent
+/// all its data.
 #[derive(Debug)]
 pub struct GuestConnection {
     /// The connection to the agent.
@@ -70,9 +70,9 @@ struct Outgoing {
 impl GuestAgent {
     /// Connects to a TCP port on the loopback address of the guest.
     ///
-    /// The function waits until the agent is ready and a program listens on the port, up to the time
-    /// limit from [`with_timeout`](Self::with_timeout). The guest needs no network card, but its
-    /// loopback interface must be up.
+    /// The function waits until the agent is ready and a program listens on the port, up to the
+    /// time limit from [`with_timeout`](Self::with_timeout). The guest needs no network card, but
+    /// its loopback interface must be up.
     ///
     /// ```no_run
     /// use std::io::{Read, Write};
@@ -173,8 +173,8 @@ impl GuestConnection {
         }
     }
 
-    /// Ends the connection and all its reads and writes. The server gets an error instead of the end
-    /// of the data, as after a reset of a TCP connection.
+    /// Ends the connection and all its reads and writes. The server gets an error instead of the
+    /// end of the data, as after a reset of a TCP connection.
     ///
     /// # Errors
     ///

@@ -181,8 +181,8 @@ impl<'a> ControlledVmm<'a> {
         Self::start_with(launcher, vmm, directory, |command| group.joining(&command))
     }
 
-    /// Starts a VMM with its command after a modification by `adapt`, which must not change the path of
-    /// the API socket on the host.
+    /// Starts a VMM with its command after a modification by `adapt`, which must not change the
+    /// path of the API socket on the host.
     pub(crate) fn start_with(
         launcher: &'a Launcher,
         vmm: Vmm,

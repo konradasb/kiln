@@ -34,8 +34,8 @@ pub struct Imported {
 
 impl ImageStore {
     /// Imports an image, unless the store already contains it. The image gets the name `name`, or
-    /// otherwise its names in the source. `is_wanted` is called regularly, and cancels the import when
-    /// it returns false.
+    /// otherwise its names in the source. `is_wanted` is called regularly, and cancels the import
+    /// when it returns false.
     ///
     /// This process must not have other threads.
     ///
@@ -77,7 +77,8 @@ impl ImageStore {
         self.convert(&image, layers, name, is_wanted)
     }
 
-    /// Reads an archive. A compressed one, or one from a pipe, is first written to a temporary file.
+    /// Reads an archive. A compressed one, or one from a pipe, is first written to a temporary
+    /// file.
     fn archive(
         &self,
         file: &File,

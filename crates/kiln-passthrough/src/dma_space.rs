@@ -203,8 +203,8 @@ impl DmaSpace {
         Ok(())
     }
 
-    /// Ends the access of the devices to the guest memory until the next [`Self::grant`]. The caller
-    /// must have stopped the devices.
+    /// Ends the access of the devices to the guest memory until the next [`Self::grant`]. The
+    /// caller must have stopped the devices.
     ///
     /// # Errors
     ///

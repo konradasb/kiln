@@ -35,8 +35,8 @@ const DEVICES: [&str; 4] = [
 /// The mount point of the process file system.
 const PROCESSES: &str = "/proc";
 
-/// The options of the process file system. It contains only the processes that the reader may trace,
-/// and no other files of the kernel.
+/// The options of the process file system. It contains only the processes that the reader may
+/// trace, and no other files of the kernel.
 const ONLY_THIS_PROCESS: &CStr = c"hidepid=ptraceable,subset=pid";
 
 /// The mode of parent directories.

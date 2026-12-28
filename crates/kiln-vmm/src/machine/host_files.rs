@@ -76,10 +76,10 @@ pub(super) struct DeviceFiles {
     pub(super) host_devices: Vec<HostDeviceFiles>,
 }
 
-/// The connections to the processes that serve only this machine. They are forked from this process,
-/// before the allocation of the guest memory or while the memory is excluded from forks. Otherwise
-/// the memory would become copy-on-write, and the first write of the guest to each page would cause
-/// a page fault.
+/// The connections to the processes that serve only this machine. They are forked from this
+/// process, before the allocation of the guest memory or while the memory is excluded from forks.
+/// Otherwise the memory would become copy-on-write, and the first write of the guest to each page
+/// would cause a page fault.
 pub(super) struct Servers {
     /// The file servers of the shared directories, in the order of the spec.
     pub(super) files: Vec<Connection>,
@@ -129,8 +129,8 @@ pub(super) struct OpenNetwork {
     pub(super) rules: Option<HostRules>,
     /// The address at which the host reaches the guest.
     pub(super) address: Option<Ipv4Addr>,
-    /// The configuration that the guest can request by DHCP. On a userspace network, `passt` answers
-    /// the requests.
+    /// The configuration that the guest can request by DHCP. On a userspace network, `passt`
+    /// answers the requests.
     pub(super) lease: Option<Lease>,
     /// The addresses for the packet filter. Only networks that Kiln manages have them.
     pub(super) surroundings: Option<Surroundings>,
@@ -189,8 +189,8 @@ impl From<HostNetwork> for OpenNetwork {
 impl HostFiles {
     /// Opens the files in a spec. `terminal` contains the console files for a terminal, `disks` is
     /// the origin of the disk contents, `servers` contains the connections to other processes, and
-    /// `passed` contains the passed file descriptors that the spec refers to. `networks` contains the
-    /// automatic networks that already exist, by the ID of the network card.
+    /// `passed` contains the passed file descriptors that the spec refers to. `networks` contains
+    /// the automatic networks that already exist, by the ID of the network card.
     ///
     /// # Errors
     ///

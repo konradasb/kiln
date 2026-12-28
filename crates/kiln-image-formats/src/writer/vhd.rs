@@ -20,8 +20,8 @@ pub struct VhdSettings {
 pub struct VhdBlock<'content> {
     /// The index of the block in the disk.
     pub index: u32,
-    /// The bitmap of the written sectors. The highest bit is the first sector. Missing bytes have the
-    /// value 255.
+    /// The bitmap of the written sectors. The highest bit is the first sector. Missing bytes have
+    /// the value 255.
     pub written: &'content [u8],
     /// The content of all sectors.
     pub content: &'content [u8],
@@ -65,8 +65,8 @@ pub fn write_vhd(file: &File, settings: VhdSettings, blocks: &[VhdBlock<'_>]) ->
     file.write_all_at(&footer, end)
 }
 
-/// Corrects the checksums of the footer and of the header behind the first sector, after a change of
-/// the file.
+/// Corrects the checksums of the footer and of the header behind the first sector, after a change
+/// of the file.
 ///
 /// # Errors
 ///

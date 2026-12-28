@@ -74,8 +74,8 @@ struct Numbers<'rules> {
     decision: Decision<'rules>,
 }
 
-/// Returns the program for these rules. A forbidden call kills the process. The call with the number
-/// `trapped` is passed to another process.
+/// Returns the program for these rules. A forbidden call kills the process. The call with the
+/// number `trapped` is passed to another process.
 ///
 /// # Errors
 ///

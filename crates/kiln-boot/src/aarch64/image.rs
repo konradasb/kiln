@@ -1,5 +1,5 @@
-//! Linux kernels in the format `Image`: a header of 64 bytes, which is also executable code, and the
-//! uncompressed kernel. `Documentation/arch/arm64/booting.rst` of Linux defines the format.
+//! Linux kernels in the format `Image`: a header of 64 bytes, which is also executable code, and
+//! the uncompressed kernel. `Documentation/arch/arm64/booting.rst` of Linux defines the format.
 
 use std::fs::File;
 

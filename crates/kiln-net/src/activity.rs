@@ -28,8 +28,8 @@ pub struct FrameActivity {
     pub throttled: Duration,
 }
 
-/// The counters of both directions of a queue pair. Only the task that serves the pair updates them,
-/// and there is at most one such task at a time.
+/// The counters of both directions of a queue pair. Only the task that serves the pair updates
+/// them, and there is at most one such task at a time.
 #[derive(Debug, Default)]
 pub(crate) struct NetworkCounters {
     /// Frames to the guest.

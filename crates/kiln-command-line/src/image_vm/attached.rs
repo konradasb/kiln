@@ -169,8 +169,8 @@ fn not_started(refusal: &AgentRefusal) -> Error {
     }
 }
 
-/// Returns the failure for a broken connection. The guest may be the cause, and then stops at the same
-/// time.
+/// Returns the failure for a broken connection. The guest may be the cause, and then stops at the
+/// same time.
 fn connection_lost(vm: &NamedVm, error: AgentError) -> Failure {
     if vm.has_stopped_within(SETTLING_TIME) {
         return guest_failed(vm, "the guest stopped before its program ended");

@@ -5,7 +5,8 @@ use super::*;
 /// The authorization with the token that the token server returns.
 const TOKEN: &str = "Bearer secret-token";
 
-/// Returns the image if the request has the right token, and otherwise the address of a token server.
+/// Returns the image if the request has the right token, and otherwise the address of a token
+/// server.
 fn with_token(image: &MemoryImage, realm: &str, request: &TestRequest) -> TestResponse {
     if request.header("authorization") == Some(TOKEN) {
         return serve_image(image, request);

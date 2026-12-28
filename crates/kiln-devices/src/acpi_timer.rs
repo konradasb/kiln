@@ -1,8 +1,8 @@
 //! The ACPI power management timer, a counter at a fixed frequency.
 //!
 //! Firmware measures its delays with this timer, because it runs before the frequency of any other
-//! clock is known. An operating system does not find the timer, because the ACPI tables declare that
-//! the VM has none of the fixed hardware to which it belongs.
+//! clock is known. An operating system does not find the timer, because the ACPI tables declare
+//! that the VM has none of the fixed hardware to which it belongs.
 
 use std::time::Instant;
 

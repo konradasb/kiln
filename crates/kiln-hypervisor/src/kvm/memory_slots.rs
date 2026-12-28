@@ -219,8 +219,8 @@ impl MemorySlots {
             memory_size: size.as_u64(),
             userspace_addr: slot.host_address,
         };
-        // SAFETY: the address and size are from a `HostRange` or a `DeviceMemory`, or the size is 0.
-        // They therefore describe a mapping to which Kiln never creates references. The slot
+        // SAFETY: the address and size are from a `HostRange` or a `DeviceMemory`, or the size
+        // is 0. They therefore describe a mapping to which Kiln never creates references. The slot
         // keeps the mapping alive. `add` stores the slot in `self.slots`, where it remains until
         // KVM has removed it or the VM no longer exists.
         unsafe { vm.set_user_memory_region(region) }

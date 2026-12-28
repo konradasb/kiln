@@ -1,7 +1,7 @@
 //! The list of the extents of a file.
 //!
-//! An inode has space for four extents. A file with more has a tree of blocks, and the inode contains
-//! its root.
+//! An inode has space for four extents. A file with more has a tree of blocks, and the inode
+//! contains its root.
 
 use kiln_crc32c::continue_crc32c;
 use zerocopy::little_endian::{U16, U32};
@@ -135,8 +135,8 @@ pub(super) fn block_count(extents: usize) -> usize {
     total
 }
 
-/// Creates the tree of a file. `write_block` allocates and writes a block, and returns its position.
-/// `seed` is the start of the checksums. Returns the root.
+/// Creates the tree of a file. `write_block` allocates and writes a block, and returns its
+/// position. `seed` is the start of the checksums. Returns the root.
 pub(super) fn write(
     extents: &[Extent],
     seed: u32,

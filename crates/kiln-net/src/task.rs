@@ -99,8 +99,8 @@ pub(crate) struct NetworkTask {
     received: Progress,
     /// The progress of the last pass over the transmit queue, kept for the same reason.
     sent: Progress,
-    /// Whether the task polls after a frame of either direction. The next frame of a request and its
-    /// response is usually in the other direction.
+    /// Whether the task polls after a frame of either direction. The next frame of a request and
+    /// its response is usually in the other direction.
     polling: AdaptivePolling,
     /// The progress of the last pass over the control queue, kept for the same reason.
     commanded: Progress,
@@ -205,8 +205,8 @@ impl NetworkTask {
         })
     }
 
-    /// Passes the pair to the kernel, if the kernel can serve it now. Otherwise, returns the time of
-    /// the next attempt, if no event announces it.
+    /// Passes the pair to the kernel, if the kernel can serve it now. Otherwise, returns the time
+    /// of the next attempt, if no event announces it.
     fn pass_to_kernel(&mut self) -> Progress {
         let (Some(kernel), Some(receiver), Some(transmitter)) =
             (&self.kernel, &mut self.receiver, &self.transmitter)

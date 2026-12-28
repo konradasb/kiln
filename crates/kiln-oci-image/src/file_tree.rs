@@ -1,8 +1,8 @@
 //! The merged files of all layers.
 //!
-//! The tree contains the properties of the files, and the positions of their content on the disk. No
-//! path is ever resolved on the host: a symbolic link in a layer leads to another node of the tree,
-//! and `..` in the root directory is the root directory.
+//! The tree contains the properties of the files, and the positions of their content on the disk.
+//! No path is ever resolved on the host: a symbolic link in a layer leads to another node of the
+//! tree, and `..` in the root directory is the root directory.
 
 mod removal;
 mod resolution;
@@ -258,8 +258,8 @@ impl FileTree {
     ///
     /// # Errors
     ///
-    /// Fails if the file is not a directory and the place is the root directory, or if there are too
-    /// many files.
+    /// Fails if the file is not a directory and the place is the root directory, or if there are
+    /// too many files.
     pub(crate) fn insert(
         &mut self,
         place: &Place,

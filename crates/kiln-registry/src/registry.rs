@@ -32,8 +32,8 @@ const DOCKER_HUB_SERVER: &str = "registry-1.docker.io";
 /// The maximum number of indexes before a manifest.
 const MAX_INDEX_DEPTH: usize = 4;
 
-/// The types of documents that a registry may return for a name. Without this header, some registries
-/// convert the manifest to the oldest format.
+/// The types of documents that a registry may return for a name. Without this header, some
+/// registries convert the manifest to the oldest format.
 const DOCUMENT_TYPES: &str = "application/vnd.oci.image.index.v1+json, \
     application/vnd.oci.image.manifest.v1+json, \
     application/vnd.docker.distribution.manifest.list.v2+json, \
@@ -102,8 +102,8 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Returns the registry of an image. Reads the certificate authorities and the proxy of the host, but
-    /// connects to nothing.
+    /// Returns the registry of an image. Reads the certificate authorities and the proxy of the
+    /// host, but connects to nothing.
     ///
     /// # Errors
     ///

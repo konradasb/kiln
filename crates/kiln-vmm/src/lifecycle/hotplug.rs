@@ -238,17 +238,18 @@ impl Vm {
         Ok(parts.request_network_removal(index)?)
     }
 
-    /// Adds a PCI device of the host to the running guest, which detects it without a rescan. The spec
-    /// of the VM contains the device from then on. `files` are the open files of the device.
+    /// Adds a PCI device of the host to the running guest, which detects it without a rescan. The
+    /// spec of the VM contains the device from then on. `files` are the open files of the device.
     ///
-    /// If the VM has no such device yet, this method waits until all of the guest memory is allocated
-    /// and pinned. The guest runs in the meantime, and is paused while the device is connected.
+    /// If the VM has no such device yet, this method waits until all of the guest memory is
+    /// allocated and pinned. The guest runs in the meantime, and is paused while the device is
+    /// connected.
     ///
     /// # Errors
     ///
     /// Fails without any change if the VM does not support hotplug, is neither running nor paused,
-    /// or has no free PCI slot, if the spec of the VM excludes such devices, and if the device cannot
-    /// be passed through.
+    /// or has no free PCI slot, if the spec of the VM excludes such devices, and if the device
+    /// cannot be passed through.
     pub fn add_host_device(
         &mut self,
         device: HostDeviceSpec,
@@ -267,7 +268,8 @@ impl Vm {
     }
 
     /// Requests the guest to release a PCI device of the host, like
-    /// [`Self::request_disk_removal`]. The host has the device again after the guest has released it.
+    /// [`Self::request_disk_removal`]. The host has the device again after the guest has released
+    /// it.
     ///
     /// # Errors
     ///

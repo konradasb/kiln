@@ -127,8 +127,8 @@ impl Board {
     ///
     /// # Errors
     ///
-    /// Fails if there is no free slot, or if the device cannot be passed through. The device is then
-    /// returned to the host.
+    /// Fails if there is no free slot, or if the device cannot be passed through. The device is
+    /// then returned to the host.
     pub(super) fn place_host_device(
         &mut self,
         device: SlotlessDevice,

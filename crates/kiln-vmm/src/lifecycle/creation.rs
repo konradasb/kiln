@@ -33,8 +33,8 @@ impl Vm {
 
     /// Creates a VM from a spec, and postpones the creation of its devices and vCPUs until
     /// [`Self::prepare_to_run`]. The caller can thereby answer a client sooner. It must call that
-    /// method before any operation on the VM except [`Action::Start`](super::Action::Start), and may
-    /// read its spec, state, addresses and sizes before.
+    /// method before any operation on the VM except [`Action::Start`](super::Action::Start), and
+    /// may read its spec, state, addresses and sizes before.
     ///
     /// # Errors
     ///

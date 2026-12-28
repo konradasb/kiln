@@ -44,7 +44,7 @@
       },
       "AddHostDevice": {
         "additionalProperties": false,
-        "description": "A request to add a PCI device of the host to a running VM.\n\nVFIO has two interfaces. With the newer one, `device` is the file of the device in\n`/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of the\nIOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the group.",
+        "description": "A request to add a PCI device of the host to a running VM.\n\nVFIO has two interfaces. With the newer one, `device` is the file of the device in\n`/dev/vfio/devices`, and `memory` is `/dev/iommu`. With the older one, `device` is the file of\nthe IOMMU group in `/dev/vfio`, `memory` is `/dev/vfio/vfio`, and `group` is the number of the\ngroup.",
         "properties": {
           "device": {
             "$ref": "#/components/schemas/PassedFile",
@@ -89,7 +89,7 @@
           },
           "device": {
             "$ref": "#/components/schemas/PassedFile",
-            "description": "An open tap device with a 12-byte header before each frame. If the backend is `user`, this is\na stream socket connected to passt, where the length of each frame precedes it as a 32-bit\nbig-endian number."
+            "description": "An open tap device with a 12-byte header before each frame. If the backend is `user`, this\nis a stream socket connected to passt, where the length of each frame precedes it as a\n32-bit big-endian number."
           },
           "mtu": {
             "description": "The MTU of the network in bytes.",
@@ -611,7 +611,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/NewNetwork"
             },
-            "description": "Networks that the client has created, for example with `kiln network create`, keyed by the ID\nof the network card. The cards must have the backend `automatic`. A process without the\nprivileges for such a network, as in a jail, needs one for each of these cards. In this\nrequest, `{\"fd\": N}` has the same meaning as the path `/dev/fd/N`: the numbers are names, and\nthe client sends the open files in ascending order of the numbers.",
+            "description": "Networks that the client has created, for example with `kiln network create`, keyed by the\nID of the network card. The cards must have the backend `automatic`. A process without the\nprivileges for such a network, as in a jail, needs one for each of these cards. In this\nrequest, `{\"fd\": N}` has the same meaning as the path `/dev/fd/N`: the numbers are names,\nand the client sends the open files in ascending order of the numbers.",
             "type": "object"
           },
           "snapshot": {
@@ -1036,7 +1036,7 @@
             "type": "object"
           },
           {
-            "description": "The guest has the requested number of vCPUs. This event is sent once for each request, except\nfor one that was superseded by a later request.",
+            "description": "The guest has the requested number of vCPUs. This event is sent once for each request,\nexcept for one that was superseded by a later request.",
             "properties": {
               "count": {
                 "description": "The number of vCPUs.",
@@ -1625,13 +1625,13 @@
           },
           "hotplug": {
             "default": false,
-            "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then has\n31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+            "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then\nhas 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
             "type": "boolean"
           },
           "on_panic": {
             "$ref": "#/components/schemas/OnPanic",
             "default": "continue",
-            "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for\nthe pvpanic device."
+            "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver\nfor the pvpanic device."
           },
           "on_reboot": {
             "$ref": "#/components/schemas/OnReboot",
@@ -1650,7 +1650,7 @@
             "description": "What the process does after the VM has stopped. The default is `exit` for `kiln run` and\n`stay` otherwise."
           },
           "panic_dump": {
-            "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as\n`crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic,\nand always contains the dump of the last one. The dump contains all secrets in the memory of\nthe guest.",
+            "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such\nas `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first\npanic, and always contains the dump of the last one. The dump contains all secrets in the\nmemory of the guest.",
             "type": [
               "string",
               "null"
@@ -1847,7 +1847,7 @@
           },
           {
             "const": "user",
-            "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest.",
+            "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published\n`ports` of the guest.",
             "type": "string"
           }
         ]
@@ -1865,7 +1865,7 @@
                 "type": "null"
               }
             ],
-            "description": "The kind of network. The default is `tap` if only `tap` is given, and `user` if only `socket`\nis given."
+            "description": "The kind of network. The default is `tap` if only `tap` is given, and `user` if only\n`socket` is given."
           },
           "ports": {
             "description": "The published ports of a `user` network, replacing all previous ones.",
@@ -2321,7 +2321,7 @@
         "oneOf": [
           {
             "const": "continue",
-            "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of a\nhalted guest keeps running.",
+            "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of\na halted guest keeps running.",
             "type": "string"
           },
           {
@@ -3461,7 +3461,7 @@
           },
           "panicked": {
             "default": false,
-            "description": "Whether the guest kernel has panicked since its boot. A panicked guest can still run, for\nexample to save a crash dump, or stay halted. False if the VM is stopped, because `stop` then\ncontains the cause.",
+            "description": "Whether the guest kernel has panicked since its boot. A panicked guest can still run, for\nexample to save a crash dump, or stay halted. False if the VM is stopped, because `stop`\nthen contains the cause.",
             "type": "boolean"
           },
           "process": {

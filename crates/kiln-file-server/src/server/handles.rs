@@ -70,8 +70,8 @@ impl Handles {
         Ok(file)
     }
 
-    /// Opens the files of all handles of a node that are not open since a restore. This must precede
-    /// the removal of the name, because the server cannot open a file without a name.
+    /// Opens the files of all handles of a node that are not open since a restore. This must
+    /// precede the removal of the name, because the server cannot open a file without a name.
     pub(super) fn open_files_of(&mut self, node: u64, nodes: &mut Nodes) {
         for (id, handle) in &mut self.handles {
             if handle.node != node || handle.file.is_some() {

@@ -151,8 +151,8 @@ pub(crate) fn region_info(device: &File, index: u32) -> io::Result<RegionAnswer>
     let (header, _) = bytes.split_at_mut(size_of::<RawRegion>());
     header.copy_from_slice(request.as_bytes());
     let start = words.as_mut_ptr();
-    // SAFETY: the kernel reads and writes at most as many bytes as the size in the request, which is
-    // that of the buffer. The buffer has the alignment of the structure.
+    // SAFETY: the kernel reads and writes at most as many bytes as the size in the request, which
+    // is that of the buffer. The buffer has the alignment of the structure.
     check(unsafe { ioctl_with_mut_ptr(device, DEVICE_GET_REGION_INFO, start) })?;
     let bytes = words.as_bytes().to_vec();
     let (raw, _) = RawRegion::read_from_prefix(&bytes)

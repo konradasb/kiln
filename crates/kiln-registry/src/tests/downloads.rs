@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Starts a registry that changes the responses with layers. The function receives the number of the
-/// response, from 0.
+/// Starts a registry that changes the responses with layers. The function receives the number of
+/// the response, from 0.
 fn changing(
     change: impl Fn(usize, TestResponse) -> TestResponse + Send + Sync + 'static,
 ) -> TestRegistry {

@@ -1,8 +1,8 @@
 //! Decoder for the compressed aarch64 kernels of Linux distributions.
 //!
-//! A boot loader of an aarch64 machine needs the uncompressed format `Image`. Distributions compress
-//! this file and wrap it in EFI programs, because their boot loader is UEFI firmware. [`find`]
-//! locates the kernel in such a file, and [`CompressedKernel::decode`] decompresses it.
+//! A boot loader of an aarch64 machine needs the uncompressed format `Image`. Distributions
+//! compress this file and wrap it in EFI programs, because their boot loader is UEFI firmware.
+//! [`find`] locates the kernel in such a file, and [`CompressedKernel::decode`] decompresses it.
 //!
 //! The decoders need no copy of the kernel in this process. They write it to a [`Destination`],
 //! usually the guest memory, and read earlier parts of the kernel from there.
@@ -84,8 +84,8 @@ impl CompressedKernel<'_> {
     ///
     /// # Errors
     ///
-    /// Fails if the file cannot be read, if its data is invalid, or if `destination` fails. Parts of
-    /// the kernel may already have been written.
+    /// Fails if the file cannot be read, if its data is invalid, or if `destination` fails. Parts
+    /// of the kernel may already have been written.
     pub fn decode(
         &self,
         destination: &mut dyn Destination,

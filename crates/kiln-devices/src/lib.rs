@@ -1,5 +1,5 @@
-//! Platform devices: serial port, real-time clocks, ACPI timer, power button, power control, i8042, pvpanic
-//! and the hotplug of PCI devices.
+//! Platform devices: serial port, real-time clocks, ACPI timer, power button, power control, i8042,
+//! pvpanic and the hotplug of PCI devices.
 //!
 //! The guest can read and write the registers in any order and with any width, so no access can
 //! fail, block or allocate memory without bound.

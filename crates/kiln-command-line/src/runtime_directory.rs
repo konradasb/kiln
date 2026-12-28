@@ -122,8 +122,8 @@ impl RuntimeDirectory {
     /// Returns the directory of the existing or expected VM with this name, or with this unique
     /// prefix of its name.
     pub(crate) fn find(&self, name: &str) -> Result<VmDirectory, Failure> {
-        // A command can have a thousand names, and must not read all directories for each of them. An
-        // invalid name could be a path to another directory.
+        // A command can have a thousand names, and must not read all directories for each of them.
+        // An invalid name could be a path to another directory.
         let exact = kiln_spec::check_name(name).map(|()| self.vm(name));
         if let Ok(vm) = exact {
             vm.restore()?;

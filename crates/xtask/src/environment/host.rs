@@ -163,8 +163,8 @@ impl Host {
         Ok(())
     }
 
-    /// Runs a program of a job, and copies the results so far at regular intervals. AWS can reclaim a
-    /// spot instance at any time, two minutes after a notice.
+    /// Runs a program of a job, and copies the results so far at regular intervals. AWS can reclaim
+    /// a spot instance at any time, two minutes after a notice.
     fn saving_results<T>(&self, job: &Job, results: &Path, program: impl FnOnce() -> T) -> T {
         thread::scope(|scope| {
             let (running, end) = mpsc::channel::<()>();

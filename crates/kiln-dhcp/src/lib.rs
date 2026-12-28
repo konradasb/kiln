@@ -1,12 +1,12 @@
 //! DHCP server for a single guest, without state.
 //!
-//! In a network that Kiln creates, the address of the guest is always the same. The server therefore
-//! computes each response from the request alone. It has no leases to store, so it works in a
-//! restored VM and in each child of a fork without any preparation.
+//! In a network that Kiln creates, the address of the guest is always the same. The server
+//! therefore computes each response from the request alone. It has no leases to store, so it works
+//! in a restored VM and in each child of a fork without any preparation.
 //!
-//! The network card passes the broadcast frames of the guest to [`Lease::response_to`]. The host has
-//! no DHCP server and no open port. `message` contains the DHCP format, and `frame` the headers of
-//! the lower layers.
+//! The network card passes the broadcast frames of the guest to [`Lease::response_to`]. The host
+//! has no DHCP server and no open port. `message` contains the DHCP format, and `frame` the headers
+//! of the lower layers.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
@@ -59,8 +59,8 @@ impl Lease {
             RequestKind::Request if request.wanted_address() == self.address => {
                 Some(ResponseKind::Acknowledgment)
             }
-            // The client remembers an address of another network. The refusal makes it ask for a new
-            // one immediately.
+            // The client remembers an address of another network. The refusal makes it ask for a
+            // new one immediately.
             RequestKind::Request => Some(ResponseKind::Refusal),
         }
     }

@@ -53,8 +53,8 @@ pub(crate) struct ImageArguments {
     /// `kiln image list`, or the path of an archive or an OCI layout, which begins with `/` or `.`.
     #[arg(value_name = "IMAGE", index = 1)]
     image: Option<String>,
-    /// Program and its arguments, instead of the command of the image. They are not interpreted by a
-    /// shell.
+    /// Program and its arguments, instead of the command of the image. They are not interpreted by
+    /// a shell.
     #[arg(
         value_name = "COMMAND",
         index = 2,
@@ -63,8 +63,8 @@ pub(crate) struct ImageArguments {
         allow_hyphen_values = true
     )]
     command: Vec<String>,
-    /// When to download the image from its registry: if the store does not contain it (`missing`), if the
-    /// registry has a newer one (`always`), or `never`.
+    /// When to download the image from its registry: if the store does not contain it (`missing`),
+    /// if the registry has a newer one (`always`), or `never`.
     #[arg(
         long,
         value_enum,
@@ -144,8 +144,8 @@ pub(crate) enum Purpose {
     /// remain until the VM is removed, so that it can be stopped and started again. Clients can
     /// attach to the program, and use this input.
     Background(ProgramInput),
-    /// The program waits for this process, and has a connection to these streams. The changes of the
-    /// root disk are discarded.
+    /// The program waits for this process, and has a connection to these streams. The changes of
+    /// the root disk are discarded.
     Foreground(Streams),
     /// Another program creates the VM from its spec, and decides where the changes go. By default,
     /// they are discarded.
@@ -160,7 +160,8 @@ impl ImageArguments {
 
     /// Plans the VM for the image. `spec` is the description of the VM by the user, and has a name.
     ///
-    /// The image is downloaded or imported here, for which this process must not have other threads.
+    /// The image is downloaded or imported here, for which this process must not have other
+    /// threads.
     pub(crate) fn plan(&self, mut spec: VmSpec, purpose: Purpose) -> Result<ImageVm, Failure> {
         if spec.boot.initramfs.is_some() {
             return Err(Failure {

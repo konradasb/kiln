@@ -32,8 +32,8 @@ const CLUSTER_BITS: u32 = 16;
 const CLUSTER: usize = 1 << CLUSTER_BITS;
 
 /// Writes the root filesystem of the lab to a qcow2 image. Neighbouring clusters are compressed, in
-/// the image, and only in the raw file, which is the backing file. The clusters are in reverse order,
-/// so that a read of several clusters needs several requests.
+/// the image, and only in the raw file, which is the backing file. The clusters are in reverse
+/// order, so that a read of several clusters needs several requests.
 fn write_root_image(path: &Path) {
     let raw_path = lab_root_disk();
     let raw = File::open(&raw_path).unwrap();

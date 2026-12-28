@@ -1,8 +1,8 @@
 //! The greeting of a disk server on behalf of a VM.
 //!
-//! The process of a running VM has one thread for all of its clients, which must not wait for a disk
-//! server. The client that adds a disk to the VM therefore connects to the server and waits for the
-//! answer. It leaves the answer in the socket, and passes the socket to the VM.
+//! The process of a running VM has one thread for all of its clients, which must not wait for a
+//! disk server. The client that adds a disk to the VM therefore connects to the server and waits
+//! for the answer. It leaves the answer in the socket, and passes the socket to the VM.
 
 use std::io::{self, ErrorKind};
 use std::os::fd::OwnedFd;

@@ -52,13 +52,14 @@ use paths::{Connections, PathRules};
 pub enum ThreadKind {
     /// Runs a vCPU, and emulates device registers.
     Vcpu,
-    /// Runs a vCPU of a VM that has PCI devices of the host, or can receive them while it runs. This
-    /// kind also accesses those registers of the devices that the guest cannot access directly.
+    /// Runs a vCPU of a VM that has PCI devices of the host, or can receive them while it runs.
+    /// This kind also accesses those registers of the devices that the guest cannot access
+    /// directly.
     PassthroughVcpu,
     /// Processes the queues of devices.
     Worker,
-    /// A worker for a device with a part in another process, such as a vhost-user back end or a disk
-    /// server. It passes files over a connected Unix socket, or receives them.
+    /// A worker for a device with a part in another process, such as a vhost-user back end or a
+    /// disk server. It passes files over a connected Unix socket, or receives them.
     DeviceClient,
     /// Loads boot images while the guest already runs, and writes snapshots.
     Loader,
@@ -67,17 +68,17 @@ pub enum ThreadKind {
     /// Handles events of the VM, serves the API, and tears the VM down.
     Control,
     /// The control thread of a VM with hotplug. It also creates the threads of new devices, from
-    /// files that a client has opened. A new thread inherits the filter of its creator, so this kind
-    /// has the permissions of a worker too.
+    /// files that a client has opened. A new thread inherits the filter of its creator, so this
+    /// kind has the permissions of a worker too.
     HotplugControl,
     /// The control thread of a forkable VM. All threads of a forked process inherit the filter of
     /// the thread that called `fork`. This kind therefore has the permissions of every other thread
-    /// of a VM, including [`Self::HotplugControl`], and those for creating a VM. It can neither open files nor start
-    /// programs.
+    /// of a VM, including [`Self::HotplugControl`], and those for creating a VM. It can neither
+    /// open files nor start programs.
     ForkingControl,
     /// The only thread of a process that creates the `io_uring` instances of a confined VM, and
-    /// connects to the disk servers of its new disks. It restricts each instance to the files of one
-    /// disk, and connects only to sockets in directories that a client has passed.
+    /// connects to the disk servers of its new disks. It restricts each instance to the files of
+    /// one disk, and connects only to sockets in directories that a client has passed.
     RingServer,
     /// Forwards data between remote clients and a VM, in a process without a guest.
     Gateway,
@@ -89,9 +90,9 @@ pub enum ThreadKind {
     /// The threads of a process that converts a container image to a disk, without a guest. It
     /// accesses only files that are already open.
     ImageConverter,
-    /// The threads of a process that downloads a container image, without a guest. It resolves names of
-    /// hosts, connects to any TCP port, and writes to files that are already open. The filter allows it
-    /// to open files for reading, and the path rules decide which ones.
+    /// The threads of a process that downloads a container image, without a guest. It resolves
+    /// names of hosts, connects to any TCP port, and writes to files that are already open. The
+    /// filter allows it to open files for reading, and the path rules decide which ones.
     ImageDownloader,
 }
 
@@ -228,8 +229,8 @@ impl Confinement {
         Ok(self)
     }
 
-    /// Allows the thread to connect to a TCP port of any host. The filter of the thread must allow the
-    /// system calls too.
+    /// Allows the thread to connect to a TCP port of any host. The filter of the thread must allow
+    /// the system calls too.
     ///
     /// # Errors
     ///

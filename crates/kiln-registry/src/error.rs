@@ -7,8 +7,8 @@ use kiln_oci_image::{Digest, ImageError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// The reason why an image cannot be downloaded. The texts can contain characters from a server that
-/// change a terminal, so a program must escape them.
+/// The reason why an image cannot be downloaded. The texts can contain characters from a server
+/// that change a terminal, so a program must escape them.
 ///
 /// The error is serializable, because a confined process reports it to its parent.
 #[derive(Clone, Debug, Deserialize, Eq, Error, PartialEq, Serialize)]
@@ -22,8 +22,8 @@ pub enum RegistryError {
         /// The name of the image.
         name: String,
     },
-    /// The registry requires other credentials. Many registries also respond like this if the image does
-    /// not exist.
+    /// The registry requires other credentials. Many registries also respond like this if the image
+    /// does not exist.
     #[error("the registry {registry} denies access to `{name}`{}", Reason(reason))]
     AccessDenied {
         /// The host of the registry.

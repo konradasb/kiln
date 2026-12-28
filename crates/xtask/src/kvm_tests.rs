@@ -55,9 +55,9 @@ pub(crate) fn run(environment: Environment, arguments: Vec<String>) -> Result<()
     }])
 }
 
-/// Builds the tests, and gathers the programs and the firmware that they run. The returned directory
-/// has the subdirectories `tests`, `programs`, `vmms` and `firmware`, which can be copied to any
-/// machine with KVM.
+/// Builds the tests, and gathers the programs and the firmware that they run. The returned
+/// directory has the subdirectories `tests`, `programs`, `vmms` and `firmware`, which can be copied
+/// to any machine with KVM.
 pub(crate) fn build(architecture: Architecture) -> Result<PathBuf, Box<dyn Error>> {
     let directory = process::workspace_root()
         .join(DIRECTORY)

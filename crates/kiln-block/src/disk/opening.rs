@@ -42,8 +42,8 @@ impl Disk {
     }
 
     /// Returns the disk in an image that is not raw. The guest can write to the disk only with an
-    /// overlay. `referenced` contains the files that the image may refer to, for example its backing
-    /// files.
+    /// overlay. `referenced` contains the files that the image may refer to, for example its
+    /// backing files.
     ///
     /// # Errors
     ///

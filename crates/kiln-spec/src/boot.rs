@@ -13,14 +13,14 @@ use crate::{NetworkBackend, NetworkSpec, VmSpec};
 #[cfg(not(target_arch = "x86_64"))]
 const DEFAULT_ARGUMENTS: &str = "console=ttyS0 reboot=k panic=1";
 
-/// The default kernel command line. `pci=noearly` omits a scan of the PCI bus through I/O ports that
-/// Kiln does not have. Linux looks for chipsets with errata there, with up to 220 VM exits.
+/// The default kernel command line. `pci=noearly` omits a scan of the PCI bus through I/O ports
+/// that Kiln does not have. Linux looks for chipsets with errata there, with up to 220 VM exits.
 #[cfg(target_arch = "x86_64")]
 const DEFAULT_ARGUMENTS: &str = "console=ttyS0 reboot=k panic=1 pci=noearly";
 
-/// The additional arguments for guests with growable memory. The kernels of some distributions leave
-/// hotplugged memory offline by default. Linux also uses it for unmovable allocations by default, and
-/// could then not return the memory.
+/// The additional arguments for guests with growable memory. The kernels of some distributions
+/// leave hotplugged memory offline by default. Linux also uses it for unmovable allocations by
+/// default, and could then not return the memory.
 const GROWTH_ARGUMENTS: &str =
     " memhp_default_state=online memory_hotplug.online_policy=auto-movable";
 
@@ -69,9 +69,9 @@ impl VmSpec {
         arguments
     }
 
-    /// Returns the position of the network card whose address Kiln gives to the guest: the first one
-    /// with an automatic or a userspace network. All these networks have the same addresses, so the
-    /// guest can use only one of them without a configuration of its own.
+    /// Returns the position of the network card whose address Kiln gives to the guest: the first
+    /// one with an automatic or a userspace network. All these networks have the same addresses, so
+    /// the guest can use only one of them without a configuration of its own.
     #[must_use]
     pub fn position_of_addressed_network(&self) -> Option<usize> {
         let mut networks = self.networks.iter();

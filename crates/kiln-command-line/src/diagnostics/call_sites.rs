@@ -106,8 +106,8 @@ impl CallSites {
         self.take_if(|_| true)
     }
 
-    /// Returns the suppressed messages of each place that has started to suppress them at a suitable
-    /// time.
+    /// Returns the suppressed messages of each place that has started to suppress them at a
+    /// suitable time.
     fn take_if(&mut self, is_due: impl Fn(Instant) -> bool) -> Vec<Suppressed> {
         let allowances = self.0.values_mut();
         let due = allowances.filter_map(|allowance| {

@@ -76,8 +76,8 @@ pub(crate) fn continued_by(client: Client) -> Client {
 }
 
 impl Role {
-    /// Returns the role of a command. Only commands that change a VM or work in a guest have a span,
-    /// and only those that end by themselves.
+    /// Returns the role of a command. Only commands that change a VM or work in a guest have a
+    /// span, and only those that end by themselves.
     fn of(command: &Command) -> Self {
         Self::Span(match command {
             #[cfg(target_os = "linux")]

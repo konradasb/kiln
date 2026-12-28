@@ -75,11 +75,11 @@ struct CreateVmDocument {
     /// The snapshot to restore the VM from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     snapshot: Option<SavedVm>,
-    /// Networks that the client has created, for example with `kiln network create`, keyed by the ID
-    /// of the network card. The cards must have the backend `automatic`. A process without the
+    /// Networks that the client has created, for example with `kiln network create`, keyed by the
+    /// ID of the network card. The cards must have the backend `automatic`. A process without the
     /// privileges for such a network, as in a jail, needs one for each of these cards. In this
-    /// request, `{"fd": N}` has the same meaning as the path `/dev/fd/N`: the numbers are names, and
-    /// the client sends the open files in ascending order of the numbers.
+    /// request, `{"fd": N}` has the same meaning as the path `/dev/fd/N`: the numbers are names,
+    /// and the client sends the open files in ascending order of the numbers.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     networks: BTreeMap<String, NewNetwork>,
     /// Whether to start a new VM, or resume a restored one, at once.
@@ -154,8 +154,8 @@ impl CreateVm {
         self
     }
 
-    /// Returns the file descriptors that the request refers to, as `/dev/fd/N` or in `networks`. The
-    /// client sends the open files with the request, in ascending order of these numbers.
+    /// Returns the file descriptors that the request refers to, as `/dev/fd/N` or in `networks`.
+    /// The client sends the open files with the request, in ascending order of these numbers.
     #[must_use]
     pub fn descriptors(&self) -> BTreeSet<u32> {
         let numbers = match &self.origin {

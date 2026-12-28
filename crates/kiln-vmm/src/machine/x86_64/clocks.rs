@@ -45,8 +45,8 @@ pub(in crate::machine) struct StoppedClocks {
 }
 
 impl SavedClocks {
-    /// Returns the values for the clocks of the vCPUs, read together with the clock of the VM after a
-    /// pause of this length.
+    /// Returns the values for the clocks of the vCPUs, read together with the clock of the VM after
+    /// a pause of this length.
     pub(in crate::machine) fn new(
         at: &ClockReading,
         processors: &GuestProcessors,

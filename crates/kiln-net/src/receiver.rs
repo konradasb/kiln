@@ -29,9 +29,9 @@ use crate::{HEADER_SIZE, size_on_network};
 /// The number of frames in one pass, after which other tasks get their turn.
 const FRAMES_AT_ONCE: usize = 64;
 
-/// The number of completed chains that are published within a pass. The guest then handles them while
-/// Kiln receives further frames. The value has the highest throughput of 16, 32, 64, 96 and 128
-/// (decision 0133).
+/// The number of completed chains that are published within a pass. The guest then handles them
+/// while Kiln receives further frames. The value has the highest throughput of 16, 32, 64, 96 and
+/// 128 (decision 0133).
 const CHAINS_AT_ONCE: u16 = 96;
 
 /// The size of the largest frame: a 64 KiB packet with a virtio header, an Ethernet header and a
@@ -44,8 +44,8 @@ const MAX_FRAME_SIZE: usize = 65_536 + 12 + 18;
 const ENOUGH_BUFFERS: usize = 512;
 
 /// The number of consecutive small frames after which another one is expected. The link then gets
-/// only the first chain, because the kernel validates the buffers of all others for each frame. If a
-/// large frame arrives instead, its tail is copied from the overflow buffer.
+/// only the first chain, because the kernel validates the buffers of all others for each frame. If
+/// a large frame arrives instead, its tail is copied from the overflow buffer.
 const MANY_SMALL_FRAMES: u32 = 16;
 
 /// The offset of the number of chains (`num_buffers`) in the virtio header.
@@ -283,9 +283,9 @@ impl Receiver {
         });
     }
 
-    /// Takes the next frame of the DHCP server, the metadata service or the egress filter, and treats
-    /// it like a received frame that waits for chains. Rate limits do not apply, because the frame does not
-    /// use the host's network.
+    /// Takes the next frame of the DHCP server, the metadata service or the egress filter, and
+    /// treats it like a received frame that waits for chains. Rate limits do not apply, because the
+    /// frame does not use the host's network.
     fn take_answer(&mut self, service: Option<&Mutex<MetadataService>>) -> Option<WaitingFrame> {
         let denial = || self.filter.as_ref()?.take_denial();
         let service = service.map(|service| service.lock().unwrap_or_else(PoisonError::into_inner));
@@ -343,8 +343,8 @@ impl Receiver {
         }
     }
 
-    /// Returns the chains for the next frame: all of them, or only the first one if a small frame is
-    /// expected.
+    /// Returns the chains for the next frame: all of them, or only the first one if a small frame
+    /// is expected.
     fn offer(&self, link: &LinkAccess<'_>) -> Offer {
         if self.small_frames >= MANY_SMALL_FRAMES
             && !link.is_stream()

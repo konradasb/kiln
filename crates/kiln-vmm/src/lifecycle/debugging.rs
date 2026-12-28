@@ -272,12 +272,12 @@ impl Vm {
     }
 
     /// Ends the session after the debugger has detached or its connection is lost. The guest gets
-    /// its original instructions and its pending exceptions back, and continues unless it was paused
-    /// before.
+    /// its original instructions and its pending exceptions back, and continues unless it was
+    /// paused before.
     fn end_debugging(&mut self) {
         self.note_stop(SessionStop::Pause);
-        // The guest needs no request to continue, because it goes on without a debugger. The request
-        // can contain exceptions for the guest, however.
+        // The guest needs no request to continue, because it goes on without a debugger. The
+        // request can contain exceptions for the guest, however.
         let unused = self.report_to_debugger();
         let Some(mut debugger) = self.debugger.take() else {
             return;

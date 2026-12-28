@@ -104,8 +104,8 @@ pub(super) fn pin_interrupt(slot: Slot) -> u32 {
     IoApic::FIRST_PCI_LINE.saturating_add(u32::from(slot.number()) % IoApic::PCI_LINES)
 }
 
-/// Returns the description of a machine with this number of vCPUs and without hotplug. The addresses
-/// are those of the device implementations.
+/// Returns the description of a machine with this number of vCPUs and without hotplug. The
+/// addresses are those of the device implementations.
 #[must_use]
 pub fn platform(vcpu_count: u32) -> Platform {
     Platform {

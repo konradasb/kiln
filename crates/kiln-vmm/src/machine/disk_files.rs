@@ -24,8 +24,8 @@ use super::virtio_devices::{error_of_disk, error_of_overlay};
 #[derive(Debug)]
 pub struct DiskFiles {
     /// The image or block device. The file is open for writing only if the guest writes to the disk
-    /// itself. For a disk with a disk server, this is a non-blocking connection to the server, which
-    /// has already answered `hello`.
+    /// itself. For a disk with a disk server, this is a non-blocking connection to the server,
+    /// which has already answered `hello`.
     pub image: OwnedFd,
     /// The directory of the socket, if the spec of the disk has a disk server. Kiln uses the
     /// directory to connect again after a restart of the server.

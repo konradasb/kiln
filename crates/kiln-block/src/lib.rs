@@ -194,13 +194,13 @@ struct BlockConfiguration {
 
 impl Block {
     /// Returns a device for `disk`, with one queue for each of `workers`. The same worker can serve
-    /// several queues, unless `method` blocks its thread. Requests beyond `limits` stay in the queues,
-    /// which share the limits.
+    /// several queues, unless `method` blocks its thread. Requests beyond `limits` stay in the
+    /// queues, which share the limits.
     ///
     /// # Errors
     ///
-    /// Fails if `method` is `io_uring` and `rings` cannot create a ring, or if this process has too many
-    /// open files.
+    /// Fails if `method` is `io_uring` and `rings` cannot create a ring, or if this process has too
+    /// many open files.
     pub fn new(
         workers: Vec<Arc<Worker>>,
         disk: Disk,

@@ -17,8 +17,8 @@ pub fn processor_time_of_thread<T>(thread: &JoinHandle<T>) -> Option<Duration> {
         return None;
     }
     let mut clock = MaybeUninit::uninit();
-    // SAFETY: the C library knows a thread until its handle is joined or dropped, even if the thread
-    // has ended by now, and `clock` has room for the result.
+    // SAFETY: the C library knows a thread until its handle is joined or dropped, even if the
+    // thread has ended by now, and `clock` has room for the result.
     let result = unsafe { libc::pthread_getcpuclockid(thread_id(thread)?, clock.as_mut_ptr()) };
     if result != 0 {
         return None;

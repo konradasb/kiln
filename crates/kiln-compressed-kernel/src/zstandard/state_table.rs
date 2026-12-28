@@ -167,8 +167,8 @@ impl StateDecoder<'_> {
         self.state.symbol
     }
 
-    /// Changes to the next state. Fails if the buffer of the stream has too few bits. At most 9 bits
-    /// are necessary.
+    /// Changes to the next state. Fails if the buffer of the stream has too few bits. At most 9
+    /// bits are necessary.
     #[inline]
     pub(super) fn advance(&mut self, bits: &mut BackwardBits<'_>) -> Result<(), Corrupt> {
         let offset = bits.read(self.state.bit_count.into())?;

@@ -5,8 +5,8 @@
 //! command line and the address of the initramfs. A guest discovers the devices on the PCI bus
 //! itself. The tree describes everything else.
 //!
-//! A machine with ACPI tables has a tree that contains only the boot parameters, with the address of
-//! the EFI system table.
+//! A machine with ACPI tables has a tree that contains only the boot parameters, with the address
+//! of the EFI system table.
 //!
 //! The crate does not depend on the architecture of the host, so that its tests run everywhere.
 #![forbid(unsafe_code)]

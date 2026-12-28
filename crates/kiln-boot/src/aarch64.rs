@@ -93,8 +93,8 @@ pub(crate) fn plan<'a>(
     })
 }
 
-/// Returns the address at an offset in the space for the description of the hardware. The space is in
-/// RAM, so the address exists.
+/// Returns the address at an offset in the space for the description of the hardware. The space is
+/// in RAM, so the address exists.
 fn after(start: GuestAddress, offset: ByteSize) -> GuestAddress {
     start.checked_add(offset).unwrap_or(start)
 }

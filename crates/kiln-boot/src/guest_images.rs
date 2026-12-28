@@ -134,8 +134,9 @@ impl<'file> GuestImages<'file> {
     ///
     /// # Errors
     ///
-    /// Fails if the memory is shared with other processes, if the host kernel is too old or does not
-    /// permit `userfaultfd`, or if the kernel is compressed. Guest memory is unchanged in this case.
+    /// Fails if the memory is shared with other processes, if the host kernel is too old or does
+    /// not permit `userfaultfd`, or if the kernel is compressed. Guest memory is unchanged in this
+    /// case.
     pub fn withhold(&self, memory: &GuestMemory) -> Result<WithheldImages<'file>, MemoryError> {
         // The host kernel can move pages only to private memory, and would refuse the first piece.
         if memory.file().is_some() || self.has_compressed_kernel() {

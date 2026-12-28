@@ -119,8 +119,8 @@ impl Vm {
     }
 
     /// Returns the trace to which the reaction to an event belongs: that of the request for the
-    /// snapshot, if the event is about it. A guest can cause the other events, and guests must not be
-    /// able to create spans.
+    /// snapshot, if the event is about it. A guest can cause the other events, and guests must not
+    /// be able to create spans.
     fn trace_of(&self, event: &MachineEvent) -> Option<TraceContext> {
         match event {
             MachineEvent::MemoryCopied { .. }

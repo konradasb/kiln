@@ -11,13 +11,14 @@ use crate::DiskError;
 use crate::formatted_image::FormattedImage;
 use crate::overlay_file::MODE;
 
-/// Writes the content of an image to a new raw file, in which zeros are holes. `referenced` contains
-/// the files that the image may refer to. The new file is durable when this function returns.
+/// Writes the content of an image to a new raw file, in which zeros are holes. `referenced`
+/// contains the files that the image may refer to. The new file is durable when this function
+/// returns.
 ///
 /// # Errors
 ///
-/// Fails if the image cannot be used, if a VM writes to it, if the file exists or cannot be written,
-/// or once `is_wanted` returns false. No new file remains after a failure.
+/// Fails if the image cannot be used, if a VM writes to it, if the file exists or cannot be
+/// written, or once `is_wanted` returns false. No new file remains after a failure.
 pub fn convert_image(
     image: &Path,
     format: ImageFormat,

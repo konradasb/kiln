@@ -1,9 +1,9 @@
 //! HTTP proxies, which many company networks require.
 //!
-//! The variables of the environment are those of curl and of the programs in Go. A connection with TLS
-//! passes the proxy through a *tunnel*: the client sends the request `CONNECT` with the name of the
-//! server, and the proxy then forwards all bytes in both directions. The proxy therefore can neither
-//! read nor change them.
+//! The variables of the environment are those of curl and of the programs in Go. A connection with
+//! TLS passes the proxy through a *tunnel*: the client sends the request `CONNECT` with the name of
+//! the server, and the proxy then forwards all bytes in both directions. The proxy therefore can
+//! neither read nor change them.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};

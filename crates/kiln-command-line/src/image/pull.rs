@@ -36,8 +36,8 @@ pub(super) struct Pull {
     /// Names of images.
     #[arg(required = true, value_name = "IMAGE")]
     images: Vec<ImageReference>,
-    /// Use the registry without TLS. Everyone on the network can then read the credentials and change
-    /// the image.
+    /// Use the registry without TLS. Everyone on the network can then read the credentials and
+    /// change the image.
     #[arg(long)]
     plain_http: bool,
 }
@@ -102,14 +102,15 @@ pub(crate) fn find_or_pull(
     Ok(pull(store, &reference, Transport::Automatic)?.image)
 }
 
-/// Downloads an image. A signal such as Ctrl-C ends this process only after the incomplete files have
-/// been removed.
+/// Downloads an image. A signal such as Ctrl-C ends this process only after the incomplete files
+/// have been removed.
 fn pull(
     store: &ImageStore,
     reference: &ImageReference,
     transport: Transport,
 ) -> Result<Imported, Failure> {
-    // A credential helper can ask the user for a password, so signals still end this process at once.
+    // A credential helper can ask the user for a password, so signals still end this process at
+    // once.
     let credentials = Credentials::of_user(reference);
     let registry = Registry::of(reference, transport, credentials);
     let registry = registry.map_err(|error| failure(&error.into()))?;

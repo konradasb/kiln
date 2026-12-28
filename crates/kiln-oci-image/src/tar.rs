@@ -111,8 +111,8 @@ impl<R: Skip> TarReader<R> {
         &self.source
     }
 
-    /// Skips the rest of the current entry, and reads the header of the next one. Returns nothing at
-    /// the end of the archive.
+    /// Skips the rest of the current entry, and reads the header of the next one. Returns nothing
+    /// at the end of the archive.
     ///
     /// # Errors
     ///

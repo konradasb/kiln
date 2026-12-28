@@ -3,9 +3,9 @@
 //! The task of the pair passes its queues to the kernel, and from then on only waits. It takes them
 //! back when Kiln has to serve the pair itself:
 //!
-//! - **Written pages.** Kiln must know which pages its devices write while it copies the memory of a
-//!   running guest, and the kernel does not report them. The control thread therefore withdraws the
-//!   permission for the kernel service first.
+//! - **Written pages.** Kiln must know which pages its devices write while it copies the memory of
+//!   a running guest, and the kernel does not report them. The control thread therefore withdraws
+//!   the permission for the kernel service first.
 //! - **Missing memory.** The memory of a restored guest can arrive late, or be lost. Only Kiln can
 //!   check for a loss before it sends a frame.
 //!

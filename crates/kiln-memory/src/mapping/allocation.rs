@@ -81,9 +81,9 @@ impl Mapping {
         })
     }
 
-    /// Writes zeros to all pages in the page table, or to the whole mapping if these are unknown. The
-    /// pages stay allocated, because Linux before 6.9 frees huge pages without a new reservation.
-    /// The next access to them could then fail.
+    /// Writes zeros to all pages in the page table, or to the whole mapping if these are unknown.
+    /// The pages stay allocated, because Linux before 6.9 frees huge pages without a new
+    /// reservation. The next access to them could then fail.
     pub(super) fn zero_present_pages(&self, present: Option<&PresentPages>) -> io::Result<()> {
         let beyond = || io::Error::from(io::ErrorKind::InvalidInput);
         let start = ByteSize::from_usize(self.start.as_ptr().addr()).as_u64();

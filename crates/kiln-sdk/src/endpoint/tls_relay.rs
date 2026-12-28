@@ -3,8 +3,8 @@
 //! The user of a console waits for it together with other files, such as a terminal, and reads and
 //! writes it from different threads. The same applies to a connection to a program in the guest. A
 //! TLS connection supports neither: decrypted output can be in its buffer while the TCP socket has
-//! nothing to read, and both directions share one state. Therefore a thread relays the bytes, and the
-//! user gets one end of a pair of Unix sockets.
+//! nothing to read, and both directions share one state. Therefore a thread relays the bytes, and
+//! the user gets one end of a pair of Unix sockets.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};

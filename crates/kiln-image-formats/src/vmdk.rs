@@ -1,9 +1,10 @@
 //! VMDK, the format of `VMware`.
 //!
-//! The specification is "Virtual Disk Format 5.0" of `VMware`. A descriptor, which is a text, lists the
-//! extents of the disk: consecutive ranges of sectors, usually in a file each. An extent is flat,
-//! which means raw, or sparse. A sparse extent consists of grains, and a table with two levels
-//! contains the location of each grain. An image with a single sparse extent contains its descriptor.
+//! The specification is "Virtual Disk Format 5.0" of `VMware`. A descriptor, which is a text, lists
+//! the extents of the disk: consecutive ranges of sectors, usually in a file each. An extent is
+//! flat, which means raw, or sparse. A sparse extent consists of grains, and a table with two
+//! levels contains the location of each grain. An image with a single sparse extent contains its
+//! descriptor.
 
 mod descriptor;
 mod sparse;

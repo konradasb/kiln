@@ -115,8 +115,8 @@ impl Schedule {
     }
 }
 
-/// Returns a RARP request (RFC 903) of this MAC address for its own IP address, with an empty virtio
-/// header in front.
+/// Returns a RARP request (RFC 903) of this MAC address for its own IP address, with an empty
+/// virtio header in front.
 fn frame(mac_address: MacAddress) -> [u8; HEADER_LENGTH + FRAME_LENGTH] {
     let mac_address = mac_address.octets();
     let parts: [&[u8]; 9] = [

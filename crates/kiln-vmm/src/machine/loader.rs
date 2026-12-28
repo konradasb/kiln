@@ -64,8 +64,8 @@ enum KernelCheck {
 
 /// The handle of the loader thread.
 pub(super) struct Loader {
-    /// The channel for requests, with the trace to which each one belongs. The thread ends when this
-    /// sender is dropped.
+    /// The channel for requests, with the trace to which each one belongs. The thread ends when
+    /// this sender is dropped.
     requests: Sender<(Option<TraceContext>, Request)>,
     /// The gate at which the thread waits before it loads the files.
     go_on: Sender<()>,
@@ -333,8 +333,8 @@ impl Loader {
         self.read_ahead = Some(read_ahead);
     }
 
-    /// Brings the thread to rest until [`Self::end_fork`]. The thread must already have completed all
-    /// requests, but it may be repairing huge pages after an earlier fork.
+    /// Brings the thread to rest until [`Self::end_fork`]. The thread must already have completed
+    /// all requests, but it may be repairing huge pages after an earlier fork.
     ///
     /// # Errors
     ///

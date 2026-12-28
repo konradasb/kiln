@@ -25,8 +25,8 @@ pub struct Vm {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<Stop>,
     /// Whether the guest kernel has panicked since its boot. A panicked guest can still run, for
-    /// example to save a crash dump, or stay halted. False if the VM is stopped, because `stop` then
-    /// contains the cause.
+    /// example to save a crash dump, or stay halted. False if the VM is stopped, because `stop`
+    /// then contains the cause.
     #[serde(default)]
     pub panicked: bool,
     /// The memory of the guest. Absent if the VM is stopped.
@@ -169,8 +169,8 @@ pub enum Change {
         #[schemars(schema_with = "size_schema")]
         size: ByteSize,
     },
-    /// The guest has the requested number of vCPUs. This event is sent once for each request, except
-    /// for one that was superseded by a later request.
+    /// The guest has the requested number of vCPUs. This event is sent once for each request,
+    /// except for one that was superseded by a later request.
     VcpusResized {
         /// The number of vCPUs.
         #[schemars(range(min = 1, max = 255))]

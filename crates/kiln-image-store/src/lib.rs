@@ -1,11 +1,11 @@
 //! Store of converted container images.
 //!
-//! An [`ImageStore`] is a directory with one read-only disk for each image. VMs use these disks with
-//! overlays. An image comes from an [`ImageSource`] of this host, or from a registry
+//! An [`ImageStore`] is a directory with one read-only disk for each image. VMs use these disks
+//! with overlays. An image comes from an [`ImageSource`] of this host, or from a registry
 //! ([`ImageStore::pull`]).
 //!
-//! An image is untrusted. Its layers are decompressed and converted in a separate process, which has
-//! no access to other files. The download has another process (see `process.rs`).
+//! An image is untrusted. Its layers are decompressed and converted in a separate process, which
+//! has no access to other files. The download has another process (see `process.rs`).
 #![deny(unsafe_code)]
 #![cfg(target_os = "linux")]
 

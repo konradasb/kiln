@@ -125,8 +125,8 @@ pub struct Queue {
     published_used: u16,
     /// Buffer lists of completed chains, kept for reuse.
     spare_buffers: Vec<Vec<Buffer>>,
-    /// Copy of the last indirect table. A single copy of the whole table is faster than one for each
-    /// descriptor.
+    /// Copy of the last indirect table. A single copy of the whole table is faster than one for
+    /// each descriptor.
     indirect: Vec<Descriptor>,
 }
 
@@ -162,8 +162,8 @@ impl Queue {
         })
     }
 
-    /// Continues at this position, up to which another implementation of the device has returned all
-    /// chains. The queue must be at rest.
+    /// Continues at this position, up to which another implementation of the device has returned
+    /// all chains. The queue must be at rest.
     pub fn continue_at(&mut self, position: u16) {
         self.next_available = position;
         self.known_available = position;

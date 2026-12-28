@@ -24,8 +24,8 @@ const PROMPT: Duration = Duration::from_micros(100);
 /// The minimum number of prompt requests before a poll.
 const MIN_PROMPT: u32 = 4;
 
-/// The number of requests without a failure that makes polling worthwhile. A failure takes [`POLL`],
-/// and a success saves about 10 µs.
+/// The number of requests without a failure that makes polling worthwhile. A failure takes
+/// [`POLL`], and a success saves about 10 µs.
 const WORTHWHILE: u32 = 16;
 
 /// The maximum number of prompt requests before a poll, after many failures.

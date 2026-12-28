@@ -1,8 +1,8 @@
 //! The files of devices that are added to a running VM.
 //!
 //! The process of a VM can open no files, so the client opens them. [`Client::add_disk`],
-//! [`Client::add_network`] and [`Client::add_host_device`] do this by themselves. These functions are
-//! for programs that build the requests for [`Client::add_disk_with_files`],
+//! [`Client::add_network`] and [`Client::add_host_device`] do this by themselves. These functions
+//! are for programs that build the requests for [`Client::add_disk_with_files`],
 //! [`Client::add_network_with_files`] and [`Client::add_host_device_with_files`].
 //!
 //! [`Client::add_disk`]: crate::Client::add_disk
@@ -44,8 +44,8 @@ pub struct OpenDisk {
 /// If the disk has a disk server, this function connects to it, and waits for its answer until the
 /// timeout in the spec.
 ///
-/// A block device that the guest writes to is claimed exclusively, so the host cannot mount it while
-/// the VM has the disk.
+/// A block device that the guest writes to is claimed exclusively, so the host cannot mount it
+/// while the VM has the disk.
 ///
 /// # Errors
 ///

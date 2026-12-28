@@ -1,7 +1,7 @@
 //! The connection of a new disk to its disk server.
 //!
-//! The process of a running VM can neither open the socket of the server nor wait for its answer. The
-//! client therefore connects, and passes the connection to the VM.
+//! The process of a running VM can neither open the socket of the server nor wait for its answer.
+//! The client therefore connects, and passes the connection to the VM.
 
 use std::io;
 use std::os::fd::OwnedFd;

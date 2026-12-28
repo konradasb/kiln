@@ -45,8 +45,8 @@ pub fn lab_root_disk() -> PathBuf {
     lab_directory().join(format!("guest/rootfs-{}.ext4", env::consts::ARCH))
 }
 
-/// Returns the path of a layer for container images. It contains `BusyBox` with links for its applets in
-/// `/bin`, but no accounts.
+/// Returns the path of a layer for container images. It contains `BusyBox` with links for its
+/// applets in `/bin`, but no accounts.
 ///
 /// # Panics
 ///
@@ -76,8 +76,8 @@ pub fn kiln_program() -> PathBuf {
     lab_directory().join("programs/kiln")
 }
 
-/// Returns a directory for each earlier release of Kiln that supports this architecture. It contains
-/// the programs `kiln` and `kiln-agent` of the release.
+/// Returns a directory for each earlier release of Kiln that supports this architecture. It
+/// contains the programs `kiln` and `kiln-agent` of the release.
 ///
 /// # Panics
 ///

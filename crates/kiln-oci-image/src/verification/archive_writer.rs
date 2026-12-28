@@ -183,8 +183,8 @@ fn time((seconds, nanoseconds): (i64, u32)) -> String {
     format!("{seconds}.{nanoseconds:09}")
 }
 
-/// Returns an archive in the format of `docker save`. `layers` are archives, which can be compressed.
-/// `digests` identify the archives without compression.
+/// Returns an archive in the format of `docker save`. `layers` are archives, which can be
+/// compressed. `digests` identify the archives without compression.
 #[must_use]
 pub fn docker_archive(name: &str, layers: &[Vec<u8>], digests: &[Digest]) -> Vec<u8> {
     docker_archive_with(name, layers, digests, r#"{"Cmd":["true"]}"#)

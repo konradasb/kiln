@@ -1,7 +1,7 @@
 //! `kiln run`: runs a VM in the foreground, with its console on the terminal.
 //!
-//! The module `image_vm` implements the command for container images. Any other VM is in the process
-//! of the command, so the terminal is connected directly to the guest.
+//! The module `image_vm` implements the command for container images. Any other VM is in the
+//! process of the command, so the terminal is connected directly to the guest.
 //! Other commands can access the VM through its runtime directory and its API.
 
 use std::io::Write;
@@ -119,8 +119,8 @@ pub(crate) fn create_background_vm(
     }
 }
 
-/// Checks that a VM without a container image has a kernel. The user may have forgotten the image, or
-/// `--net` may have received it as its value.
+/// Checks that a VM without a container image has a kernel. The user may have forgotten the image,
+/// or `--net` may have received it as its value.
 fn check_that_it_can_boot(spec: &VmSpec) -> Result<(), Failure> {
     if spec.boot.kernel.is_some() {
         return Ok(());

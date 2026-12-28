@@ -258,8 +258,8 @@ impl<F> NewChild<F> {
 }
 
 impl NewNetwork<OwnedFd> {
-    /// Appends the open files to `files`: the device, its other queues and the rules, in this order.
-    /// Returns the document that refers to them by index.
+    /// Appends the open files to `files`: the device, its other queues and the rules, in this
+    /// order. Returns the document that refers to them by index.
     #[must_use]
     pub fn with_indices(self, files: &mut Vec<OwnedFd>) -> NewNetwork {
         let mut append = |file| {

@@ -237,7 +237,8 @@ impl VmClient {
 /// Requests with files of this host, for its own VMs.
 #[cfg(target_os = "linux")]
 impl VmClient {
-    /// Returns the client without a time limit, for requests whose duration depends on the size of the guest memory.
+    /// Returns the client without a time limit, for requests whose duration depends on the size of
+    /// the guest memory.
     pub(crate) fn patient(&self) -> &Client {
         &self.client
     }

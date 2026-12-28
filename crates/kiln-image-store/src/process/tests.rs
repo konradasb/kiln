@@ -1,7 +1,7 @@
 //! Tests of the confined process.
 //!
-//! The processes are forks of a test program with several threads. The work in them starts no threads,
-//! and uses only the memory allocator of musl, which supports forks.
+//! The processes are forks of a test program with several threads. The work in them starts no
+//! threads, and uses only the memory allocator of musl, which supports forks.
 
 use std::hint::spin_loop;
 use std::net::TcpListener;

@@ -2,8 +2,8 @@
 //!
 //! A machine has all possible vCPUs from the start, each with its thread. The threads of vCPUs that
 //! the guest may not use wait. The guest cannot exceed its number of vCPUs, even if it ignores the
-//! ACPI tables and starts such a vCPU itself. On aarch64, it receives an error for this attempt. See
-//! decisions 0137 and 0197.
+//! ACPI tables and starts such a vCPU itself. On aarch64, it receives an error for this attempt.
+//! See decisions 0137 and 0197.
 
 use std::sync::Arc;
 

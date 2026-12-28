@@ -1,7 +1,7 @@
 //! A device tree in memory: nodes with properties and child nodes.
 //!
-//! The nodes are values, so a node cannot remain open, and properties cannot follow child nodes. The
-//! flattened format prohibits both.
+//! The nodes are values, so a node cannot remain open, and properties cannot follow child nodes.
+//! The flattened format prohibits both.
 
 /// A node of the device tree.
 #[derive(Clone, Debug, Eq, PartialEq)]

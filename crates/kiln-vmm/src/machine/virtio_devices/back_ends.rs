@@ -10,8 +10,8 @@ use super::{DeviceAssembly, DeviceSubject};
 use crate::machine::MachineError;
 
 impl DeviceAssembly<'_> {
-    /// Connects to the back end of a device, and adds the device. A missing MAC address is generated
-    /// and added to the spec.
+    /// Connects to the back end of a device, and adds the device. A missing MAC address is
+    /// generated and added to the spec.
     pub(super) fn add_vhost_user(&mut self, spec: &mut VhostUserSpec) -> Result<(), MachineError> {
         let id = spec.id.clone().unwrap_or_default();
         if spec.kind == VhostUserType::Network && spec.mac.is_none() {

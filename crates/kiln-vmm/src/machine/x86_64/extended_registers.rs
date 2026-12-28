@@ -1,8 +1,8 @@
 //! The floating-point and vector registers of a vCPU by name, in the format of `xsave`.
 //!
-//! The first 512 bytes are those of the instruction `fxsave`. The header after them states which parts
-//! contain values, and the upper halves of the AVX registers follow. The Intel Software Developer's
-//! Manual describes the format in volume 1, chapter 13.
+//! The first 512 bytes are those of the instruction `fxsave`. The header after them states which
+//! parts contain values, and the upper halves of the AVX registers follow. The Intel Software
+//! Developer's Manual describes the format in volume 1, chapter 13.
 
 use kiln_hypervisor::ExtendedRegisters;
 
@@ -145,8 +145,8 @@ fn is_enabled(registers: &ExtendedRegisters, part: Part) -> bool {
     part != Part::UpperHalves || registers.control & u64::from(part.bit()) != 0
 }
 
-/// Returns the complete tag word, which has two bits for each register: 0 for a number, 1 for zero, 2
-/// for a special value such as infinity, and 3 for an empty register.
+/// Returns the complete tag word, which has two bits for each register: 0 for a number, 1 for zero,
+/// 2 for a special value such as infinity, and 3 for an empty register.
 fn tag_word(area: &[u8]) -> Option<u16> {
     let tags = *area.get(TAGS)?;
     let status = area.get(STATUS..)?.first_chunk().copied()?;

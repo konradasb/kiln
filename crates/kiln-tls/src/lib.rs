@@ -1,8 +1,8 @@
 //! TLS configuration for the API over TCP and for public servers.
 //!
-//! The API uses mutual TLS. The host end is `kiln expose`, in the crate `kiln-tls-gateway`. The client end is `kiln-sdk`.
-//! Both read PEM files, and must agree on the TLS version, the algorithms and the TCP options.
-//! Therefore one crate decides all of that:
+//! The API uses mutual TLS. The host end is `kiln expose`, in the crate `kiln-tls-gateway`. The
+//! client end is `kiln-sdk`. Both read PEM files, and must agree on the TLS version, the algorithms
+//! and the TCP options. Therefore one crate decides all of that:
 //!
 //! - [`HostCredentials`] and [`ClientCredentials`] turn PEM files into a `rustls` configuration.
 //! - [`public_client_config`] is for servers that identify their clients in another way, such as

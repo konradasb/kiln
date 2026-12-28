@@ -1,12 +1,13 @@
 //! Interface to the vhost-net driver of the host kernel.
 //!
 //! The driver serves a queue pair of a virtio-net device in a kernel thread. Frames then move
-//! between guest memory and a tap device without a system call for each frame, and notifications and
-//! interrupts pass between KVM and the driver without a thread of Kiln.
+//! between guest memory and a tap device without a system call for each frame, and notifications
+//! and interrupts pass between KVM and the driver without a thread of Kiln.
 //!
 //! The driver reads and writes guest memory by itself. Kiln therefore does not learn which pages it
 //! has written, and cannot check that memory is present before the driver reads it. A pair can be
-//! passed to the driver and taken back at any time, so the caller takes it back when either matters.
+//! passed to the driver and taken back at any time, so the caller takes it back when either
+//! matters.
 #![cfg(target_os = "linux")]
 #![deny(unsafe_code)]
 #![warn(clippy::arithmetic_side_effects)]
@@ -89,7 +90,8 @@ pub struct PairPositions {
     pub transmit: u16,
 }
 
-/// A queue pair in the driver. The driver has a kernel thread for it, which belongs to this process.
+/// A queue pair in the driver. The driver has a kernel thread for it, which belongs to this
+/// process.
 #[derive(Debug)]
 pub struct VhostNet {
     /// The open device file.

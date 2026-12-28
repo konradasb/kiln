@@ -115,8 +115,8 @@ impl Registers {
         self.architecture
     }
 
-    /// Returns the value of a register, or zero if there is no register with this name. The value of
-    /// a larger register is truncated to 64 bits.
+    /// Returns the value of a register, or zero if there is no register with this name. The value
+    /// of a larger register is truncated to 64 bits.
     #[must_use]
     pub fn value(&self, name: &str) -> u64 {
         let mut registers = self.architecture.registers().zip(&self.values);

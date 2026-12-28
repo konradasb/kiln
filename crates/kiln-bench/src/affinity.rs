@@ -45,8 +45,8 @@ impl CpuPlan {
     }
 
     /// Runs `start`, which starts a VMM, on the CPUs of the VMMs, and then moves this thread to the
-    /// CPUs of the harness. A process inherits the affinity of the thread that starts it, so no code
-    /// has to run between `fork` and `exec`.
+    /// CPUs of the harness. A process inherits the affinity of the thread that starts it, so no
+    /// code has to run between `fork` and `exec`.
     pub(crate) fn start_on_vmm_cpus<T>(
         &self,
         start: impl FnOnce() -> io::Result<T>,

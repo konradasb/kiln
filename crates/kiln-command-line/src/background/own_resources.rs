@@ -1,5 +1,5 @@
-//! The host resources of a VM that belong to its directory: the console log and the default socket of
-//! the vsock device.
+//! The host resources of a VM that belong to its directory: the console log and the default socket
+//! of the vsock device.
 
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{OnStop, SerialOutput, SpecOverrides, VmSpec};
@@ -23,8 +23,8 @@ pub(crate) fn complete_spec(spec: &mut VmSpec, directory: &VmDirectory) -> Resul
     Ok(())
 }
 
-/// Completes the overrides of a restored or migrated VM that continues in this directory. `saved` is
-/// its spec without the overrides.
+/// Completes the overrides of a restored or migrated VM that continues in this directory. `saved`
+/// is its spec without the overrides.
 pub(crate) fn complete_overrides(
     saved: &VmSpec,
     overrides: &mut SpecOverrides,

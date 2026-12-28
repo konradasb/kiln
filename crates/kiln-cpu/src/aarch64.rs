@@ -164,8 +164,8 @@ impl HostProcessor {
     }
 }
 
-/// Returns whether a guest with this profile has SVE if the host supports it. If not, the vCPUs must
-/// be created without SVE, because KVM accepts no write to its field afterwards.
+/// Returns whether a guest with this profile has SVE if the host supports it. If not, the vCPUs
+/// must be created without SVE, because KVM accepts no write to its field afterwards.
 #[must_use]
 pub fn offers_scalable_vectors(profile: &CpuProfile) -> bool {
     let all = ArmFeatureSet::named(ArmFeatureSet::all_names());

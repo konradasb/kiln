@@ -1,9 +1,9 @@
 //! Repair of the huge pages that forks have split.
 //!
-//! A fork shares each huge page between two processes. If one of them writes to it, Linux splits the
-//! mapping of this process, and copies only 4 KiB. The small pages stay after the other process has
-//! ended. The guest then runs slower, and the next fork has to copy 512 entries of the page table
-//! instead of one.
+//! A fork shares each huge page between two processes. If one of them writes to it, Linux splits
+//! the mapping of this process, and copies only 4 KiB. The small pages stay after the other process
+//! has ended. The guest then runs slower, and the next fork has to copy 512 entries of the page
+//! table instead of one.
 
 use kiln_units::{ByteSize, GuestAddress};
 

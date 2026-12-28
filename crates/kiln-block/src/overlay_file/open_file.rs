@@ -1,4 +1,5 @@
-//! The open file of an overlay and its location, also of an overlay that another process has opened.
+//! The open file of an overlay and its location, also of an overlay that another process has
+//! opened.
 
 use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, RandomState};

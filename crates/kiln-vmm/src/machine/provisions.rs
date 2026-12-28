@@ -40,8 +40,8 @@ pub struct Provisions {
     pub groundwork: Option<Groundwork>,
     /// The passed file descriptors that the spec refers to.
     pub files: PassedFiles,
-    /// The networks of cards with the backend `automatic`, by the ID of the card. Kiln creates those
-    /// that are missing, for which it needs privileges.
+    /// The networks of cards with the backend `automatic`, by the ID of the card. Kiln creates
+    /// those that are missing, for which it needs privileges.
     pub networks: BTreeMap<String, HostNetwork>,
 }
 
@@ -139,8 +139,8 @@ impl Groundwork {
         })
     }
 
-    /// Returns the resources for a guest whose state arrives later. Missing ones are created. The VM
-    /// already has the RAM of the guest, and can be used for no other guest.
+    /// Returns the resources for a guest whose state arrives later. Missing ones are created. The
+    /// VM already has the RAM of the guest, and can be used for no other guest.
     ///
     /// # Errors
     ///
@@ -168,9 +168,9 @@ impl Groundwork {
         self.host_processor.is_some()
     }
 
-    /// Adds the other resources, which mainly a boot needs: the threads, the description of the host
-    /// CPU, file descriptors for which a client would otherwise wait, and in an idle process the
-    /// pages of the PCI bus.
+    /// Adds the other resources, which mainly a boot needs: the threads, the description of the
+    /// host CPU, file descriptors for which a client would otherwise wait, and in an idle process
+    /// the pages of the PCI bus.
     ///
     /// # Errors
     ///

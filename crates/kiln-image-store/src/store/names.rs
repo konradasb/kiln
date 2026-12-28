@@ -51,8 +51,8 @@ impl Names {
         names.map(|(name, _)| name.clone()).collect()
     }
 
-    /// Returns the digest of the image with a name, a digest or the start of a digest. As in Docker, a
-    /// name takes precedence over the start of a digest.
+    /// Returns the digest of the image with a name, a digest or the start of a digest. As in
+    /// Docker, a name takes precedence over the start of a digest.
     pub(super) fn resolve(&self, name: &str, images: &[StoredImage]) -> Result<Digest, StoreError> {
         let named = name.parse().ok().and_then(|name| self.0.get(&name));
         if let Some(digest) = named

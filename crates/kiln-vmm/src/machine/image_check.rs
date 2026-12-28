@@ -16,8 +16,8 @@ use super::passed_files::{PassedFiles, Use};
 use super::pmem_files::error_of_pmem;
 use super::virtio_devices::{error_of_disk, error_of_overlay};
 
-/// Checks that this process has access to the images, referenced files, overlays and layers of all disks and pmem
-/// devices.
+/// Checks that this process has access to the images, referenced files, overlays and layers of all
+/// disks and pmem devices.
 ///
 /// # Errors
 ///

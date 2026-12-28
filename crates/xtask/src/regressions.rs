@@ -1,8 +1,8 @@
 //! Performance regressions: a comparison of new benchmark results with the published ones.
 //!
-//! Two hosts of the same instance type are not equally fast. The other VMMs are the same programs in
-//! both series, so they show the difference between the hosts. A metric is a regression only if Kiln
-//! is worse than this difference explains.
+//! Two hosts of the same instance type are not equally fast. The other VMMs are the same programs
+//! in both series, so they show the difference between the hosts. A metric is a regression only if
+//! Kiln is worse than this difference explains.
 
 use std::fmt::{self, Display, Formatter};
 use std::fs;

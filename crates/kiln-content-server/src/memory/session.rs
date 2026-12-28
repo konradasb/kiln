@@ -55,8 +55,8 @@ struct Session<'server> {
     fetching: usize,
     /// The number of those that prefetch.
     ahead: usize,
-    /// The files of the chunks that Kiln has not taken yet, by the ID of the offer. `None` is a file
-    /// that only Kiln needs.
+    /// The files of the chunks that Kiln has not taken yet, by the ID of the offer. `None` is a
+    /// file that only Kiln needs.
     offers: HashMap<u64, Option<Chunk>>,
     /// The ID of the last offer.
     last_id: u64,

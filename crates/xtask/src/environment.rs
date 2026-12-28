@@ -144,8 +144,8 @@ impl Environment {
         }
     }
 
-    /// Runs jobs until one fails, and copies their results to the directory of this environment, also
-    /// after a failure. A rented host exists only for these jobs.
+    /// Runs jobs until one fails, and copies their results to the directory of this environment,
+    /// also after a failure. A rented host exists only for these jobs.
     pub(crate) fn run(self, jobs: &[Job]) -> Result<(), Box<dyn Error>> {
         match self {
             Self::Lab => {

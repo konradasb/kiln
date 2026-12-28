@@ -27,8 +27,8 @@ pub const FORMAT_VERSION: u32 = 1;
 /// Writes an ext4 filesystem with the files of an image to an empty file. `layers` are the layers
 /// from [`Image::open_layers`].
 ///
-/// The content of the file depends only on the image and the settings. It is not necessarily durable
-/// after the function returns.
+/// The content of the file depends only on the image and the settings. It is not necessarily
+/// durable after the function returns.
 ///
 /// # Errors
 ///
@@ -67,8 +67,8 @@ pub fn write_disk(
     Ok(volume.finish(&tree, image.digest())?)
 }
 
-/// Decompresses a layer and passes the archive to `unpack`. Returns the digest of the layer, which is
-/// missing if the layer could not be read to its end, and the result of `unpack`.
+/// Decompresses a layer and passes the archive to `unpack`. Returns the digest of the layer, which
+/// is missing if the layer could not be read to its end, and the result of `unpack`.
 fn read_layer(
     file: impl Read + Send,
     scope: DigestScope,

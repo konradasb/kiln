@@ -50,8 +50,8 @@ pub struct DiskOverrides {
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NetworkOverrides {
-    /// The kind of network. The default is `tap` if only `tap` is given, and `user` if only `socket`
-    /// is given.
+    /// The kind of network. The default is `tap` if only `tap` is given, and `user` if only
+    /// `socket` is given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backend: Option<NetworkBackend>,
     /// The name of the tap device. Its MTU must be the same as before.
@@ -149,8 +149,8 @@ impl DiskOverrides {
 }
 
 impl NetworkOverrides {
-    /// Changes the backend, the side that serves the queues, the network policy, the published ports
-    /// and the rate limits of a card.
+    /// Changes the backend, the side that serves the queues, the network policy, the published
+    /// ports and the rate limits of a card.
     /// The MAC address remains.
     pub(super) fn apply_to(&self, card: &mut NetworkSpec) {
         let new = self

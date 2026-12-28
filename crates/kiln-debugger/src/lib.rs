@@ -5,9 +5,9 @@
 //! [`Request`]. The crate has no threads, files or hypervisor, so all of it can be tested without a
 //! VM.
 //!
-//! The registers, the memory and the page tables of the guest are untrusted. The debugger is trusted
-//! with the guest, but not with this process: its input can cause errors, and never a panic or an
-//! allocation without a limit.
+//! The registers, the memory and the page tables of the guest are untrusted. The debugger is
+//! trusted with the guest, but not with this process: its input can cause errors, and never a panic
+//! or an allocation without a limit.
 #![forbid(unsafe_code)]
 
 mod breakpoints;

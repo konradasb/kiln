@@ -1,5 +1,5 @@
-//! Base64, in which the configuration of Docker and the header `Authorization` contain a user name and
-//! a password.
+//! Base64, in which the configuration of Docker and the header `Authorization` contain a user name
+//! and a password.
 
 /// The characters for the values from 0 to 63.
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

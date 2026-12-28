@@ -14,8 +14,8 @@ impl Read for Slow<'_> {
     }
 }
 
-/// Reads a response whose bytes arrive in pieces. Returns also the bytes after it, if the connection
-/// can be used again.
+/// Reads a response whose bytes arrive in pieces. Returns also the bytes after it, if the
+/// connection can be used again.
 fn read(content: &str, piece: usize) -> io::Result<(u16, String, Option<String>)> {
     let source = BufReader::new(Slow(content.as_bytes(), piece));
     let mut response = Response::read(source)?;

@@ -51,8 +51,8 @@ struct Shared {
 }
 
 impl TestRouter {
-    /// Starts a gateway on the loopback address, with a certificate of `authority`. `vms` contains the
-    /// start of the path, such as `/team`, and the API socket of each VM.
+    /// Starts a gateway on the loopback address, with a certificate of `authority`. `vms` contains
+    /// the start of the path, such as `/team`, and the API socket of each VM.
     #[must_use]
     pub fn start(authority: &TestAuthority, token: &str, vms: Vec<(String, PathBuf)>) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

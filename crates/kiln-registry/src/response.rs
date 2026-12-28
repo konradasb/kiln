@@ -19,8 +19,8 @@ const MAX_CHUNK_LINE: usize = 4 << 10;
 enum Framing {
     /// The body has this number of further bytes.
     Length(u64),
-    /// The body consists of chunks, and the current one has this number of further bytes. A line with
-    /// the size of the next chunk follows.
+    /// The body consists of chunks, and the current one has this number of further bytes. A line
+    /// with the size of the next chunk follows.
     Chunks(u64),
     /// The body ends with the connection.
     Connection,
@@ -48,7 +48,8 @@ impl<S: Read> Response<S> {
     ///
     /// # Errors
     ///
-    /// Fails if the connection fails, or with [`ErrorKind::InvalidData`] if the response is invalid.
+    /// Fails if the connection fails, or with [`ErrorKind::InvalidData`] if the response is
+    /// invalid.
     pub(crate) fn read(mut source: BufReader<S>) -> io::Result<Self> {
         for _ in 0..MAX_INTERIM_RESPONSES {
             let head = Head::read(&mut source)?;
@@ -141,8 +142,8 @@ impl<S: Read> Read for Response<S> {
             Framing::Ended | Framing::Length(0) => 0,
             Framing::Connection => {
                 return match self.source.read(bytes) {
-                    // Some servers end a TLS connection without a message. The content of an image has
-                    // a size and a digest, and a shortened JSON document is invalid.
+                    // Some servers end a TLS connection without a message. The content of an image
+                    // has a size and a digest, and a shortened JSON document is invalid.
                     Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(0),
                     result => result,
                 };

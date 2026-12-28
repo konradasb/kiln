@@ -3,8 +3,8 @@
 /// Returns the affinity of the vCPU with this index: the value of its register `MPIDR_EL1`, without
 /// the bits that are constant.
 ///
-/// KVM assigns the affinities. The lowest level has only 16 vCPUs, because one write to the register
-/// for software-generated interrupts reaches 16 vCPUs at most.
+/// KVM assigns the affinities. The lowest level has only 16 vCPUs, because one write to the
+/// register for software-generated interrupts reaches 16 vCPUs at most.
 #[must_use]
 pub const fn vcpu_affinity(index: u32) -> u32 {
     (index & 0xf) | (index >> 4 & 0xff) << 8 | (index >> 12 & 0xff) << 16

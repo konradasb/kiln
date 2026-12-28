@@ -25,8 +25,8 @@ impl Client {
     /// The file is always on the host of this client. A VM on another host is paused until all data
     /// has arrived.
     ///
-    /// Only the current user can read the file, because it contains all secrets in the memory of the
-    /// guest. After an error, no file remains.
+    /// Only the current user can read the file, because it contains all secrets in the memory of
+    /// the guest. After an error, no file remains.
     ///
     /// ```no_run
     /// use std::path::Path;
@@ -41,8 +41,8 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Fails if the VM does not exist, if it is neither running nor paused, or if the file exists or
-    /// cannot be written.
+    /// Fails if the VM does not exist, if it is neither running nor paused, or if the file exists
+    /// or cannot be written.
     pub fn create_dump(&self, name: &str, path: &Path) -> Result<Dump, Error> {
         let mut options = OpenOptions::new();
         let file = options.write(true).create_new(true).mode(0o600).open(path);

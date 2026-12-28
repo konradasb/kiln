@@ -16,8 +16,8 @@ const CLEAR_LINE: &str = "\r\x1b[K";
 /// The number of bytes in a MiB.
 const MEBIBYTE: u64 = 1 << 20;
 
-/// A line on standard error, which disappears at the end. If standard error is not a terminal, nothing
-/// is shown.
+/// A line on standard error, which disappears at the end. If standard error is not a terminal,
+/// nothing is shown.
 #[derive(Debug)]
 pub(super) struct Progress {
     /// The name of the image.

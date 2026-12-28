@@ -1,7 +1,7 @@
 //! The code in the guide to the SDKs.
 //!
-//! A comment `<!-- guide: spec start -->` in the page is replaced, up to the next `<!-- end -->`, by
-//! the parts `spec` and `start` of the program of each language.
+//! A comment `<!-- guide: spec start -->` in the page is replaced, up to the next `<!-- end -->`,
+//! by the parts `spec` and `start` of the program of each language.
 
 use thiserror::Error;
 

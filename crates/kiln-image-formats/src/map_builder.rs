@@ -5,9 +5,9 @@ use crate::block::{Block, Encoding};
 use crate::image_map::{ExtentPlace, ImageMap, SECTOR_SIZE};
 use crate::source_file::SourceFile;
 
-/// The maximum number of extents of a map, and of all images of a chain. The memory of a map is then
-/// limited to 224 MiB. An image with clusters of 64 KiB reaches the limit if 256 GiB of its data are
-/// scattered completely.
+/// The maximum number of extents of a map, and of all images of a chain. The memory of a map is
+/// then limited to 224 MiB. An image with clusters of 64 KiB reaches the limit if 256 GiB of its
+/// data are scattered completely.
 pub(crate) const MAX_EXTENTS: usize = 1 << 22;
 
 /// The size of a sector, for sizes in memory.
@@ -52,8 +52,8 @@ impl MapBuilder {
         self.push(count, ExtentPlace::Zeros)
     }
 
-    /// Adds sectors that are in `file` at `position`. The file can end within them, because programs
-    /// do not always write the last cluster completely. The remainder contains zeros.
+    /// Adds sectors that are in `file` at `position`. The file can end within them, because
+    /// programs do not always write the last cluster completely. The remainder contains zeros.
     ///
     /// # Errors
     ///
@@ -86,8 +86,8 @@ impl MapBuilder {
         self.push_zeros(count.saturating_sub(added))
     }
 
-    /// Adds the sectors of a block, whose stored form has `size` bytes at `position`. The stored form
-    /// ends at the end of the file at the latest.
+    /// Adds the sectors of a block, whose stored form has `size` bytes at `position`. The stored
+    /// form ends at the end of the file at the latest.
     ///
     /// # Errors
     ///

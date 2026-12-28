@@ -53,8 +53,8 @@ impl Kvm {
     ///
     /// # Errors
     ///
-    /// Fails if KVM is not available, if this process has no permission, if a capability is missing,
-    /// or if the pages of the host do not have 4 KiB.
+    /// Fails if KVM is not available, if this process has no permission, if a capability is
+    /// missing, or if the pages of the host do not have 4 KiB.
     pub fn open() -> Result<Self, HypervisorError> {
         check_page_size(ByteSize::from_usize(rustix::param::page_size()))?;
         let device = kvm_ioctls::Kvm::new().map_err(|error| HypervisorError::Open {

@@ -5,9 +5,9 @@
 //! configuration of Docker.
 //!
 //! A registry is untrusted, and so is every server to which it redirects a request. All content is
-//! compared with its digest, all sizes are limited, and credentials are sent only to the registry and
-//! to its token server. The two functions of [`Registry`] open no files, so they can run in a confined
-//! process.
+//! compared with its digest, all sizes are limited, and credentials are sent only to the registry
+//! and to its token server. The two functions of [`Registry`] open no files, so they can run in a
+//! confined process.
 #![forbid(unsafe_code)]
 
 mod authorities;

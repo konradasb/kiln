@@ -1,4 +1,5 @@
-//! The kernel and the guest agent for VMs from container images. Both are part of a release of Kiln.
+//! The kernel and the guest agent for VMs from container images. Both are part of a release of
+//! Kiln.
 
 use std::env;
 use std::path::{Path, PathBuf};

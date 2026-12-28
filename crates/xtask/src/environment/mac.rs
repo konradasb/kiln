@@ -70,8 +70,8 @@ pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
 /// Locks a file until the result is dropped, or this process ends. Calls `on_wait` if another
 /// process has locked it.
 ///
-/// Two VMs with tests overload a Mac, and tests then exceed their time limits. The runs can come from
-/// different worktrees, so the file is outside of them.
+/// Two VMs with tests overload a Mac, and tests then exceed their time limits. The runs can come
+/// from different worktrees, so the file is outside of them.
 fn wait_for_lock(path: &Path, on_wait: impl FnOnce()) -> io::Result<File> {
     let file = File::create(path)?;
     match file.try_lock() {

@@ -519,13 +519,13 @@
         },
         "hotplug": {
           "default": false,
-          "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then has\n31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
+          "description": "Whether disks and network cards can be added and removed while the VM runs. The guest then\nhas 31 hotplug slots, and the seccomp filter allows more system calls, as with `forkable`.",
           "type": "boolean"
         },
         "on_panic": {
           "$ref": "#/$defs/OnPanic",
           "default": "continue",
-          "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver for\nthe pvpanic device."
+          "description": "The reaction to a panic of the guest kernel. Kiln learns of it if the kernel has a driver\nfor the pvpanic device."
         },
         "on_reboot": {
           "$ref": "#/$defs/OnReboot",
@@ -544,7 +544,7 @@
           "description": "What the process does after the VM has stopped. The default is `exit` for `kiln run` and\n`stay` otherwise."
         },
         "panic_dump": {
-          "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as\n`crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic,\nand always contains the dump of the last one. The dump contains all secrets in the memory of\nthe guest.",
+          "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such\nas `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first\npanic, and always contains the dump of the last one. The dump contains all secrets in the\nmemory of the guest.",
           "type": [
             "string",
             "null"
@@ -606,7 +606,7 @@
         },
         {
           "const": "user",
-          "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest.",
+          "description": "A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which\nalready runs at `socket`. It requires no privileges. The host reaches only the published\n`ports` of the guest.",
           "type": "string"
         }
       ]
@@ -727,7 +727,7 @@
       "oneOf": [
         {
           "const": "continue",
-          "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of a\nhalted guest keeps running.",
+          "description": "The guest continues. Its kernel can save a crash dump, and then reboots or halts. The VM of\na halted guest keeps running.",
           "type": "string"
         },
         {

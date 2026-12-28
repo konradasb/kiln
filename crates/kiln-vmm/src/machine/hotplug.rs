@@ -1,8 +1,8 @@
 //! Disks, network cards and PCI devices of the host that are added to a machine or removed from it.
 //!
 //! The machine creates a device before it pauses the guest, and connects it during the pause. It
-//! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk, and
-//! returns a PCI device to the host.
+//! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk,
+//! and returns a PCI device to the host.
 
 use std::mem;
 use std::num::NonZeroUsize;
@@ -108,9 +108,9 @@ impl Parts {
         })
     }
 
-    /// Takes control of a PCI device of the host, and gives it access to the guest memory. `spec` is
-    /// the spec of the machine without the device. The first device requires that all of the memory
-    /// is allocated, while the guest may run.
+    /// Takes control of a PCI device of the host, and gives it access to the guest memory. `spec`
+    /// is the spec of the machine without the device. The first device requires that all of the
+    /// memory is allocated, while the guest may run.
     ///
     /// # Errors
     ///
@@ -198,16 +198,16 @@ impl Parts {
         self.board.request_removal(SlotDevice::Host(index))
     }
 
-    /// Returns the removable devices that the guest has ejected since the last call, in the order for
-    /// [`Self::unplug`].
+    /// Returns the removable devices that the guest has ejected since the last call, in the order
+    /// for [`Self::unplug`].
     pub(crate) fn take_ejected(&self) -> Vec<SlotDevice> {
         let mut ejected = self.board.take_ejected();
         ejected.retain(|device| self.removable_device(*device).is_some());
         ejected
     }
 
-    /// Removes devices, the last ones first. The vCPUs must be paused. A device that does not complete
-    /// its requests stays, as does one that is not removable.
+    /// Removes devices, the last ones first. The vCPUs must be paused. A device that does not
+    /// complete its requests stays, as does one that is not removable.
     pub(crate) fn unplug(&mut self, devices: Vec<SlotDevice>) -> Vec<RemovedDevice> {
         let removed = devices.into_iter().filter_map(|device| {
             let removable = self.removable_device(device)?;

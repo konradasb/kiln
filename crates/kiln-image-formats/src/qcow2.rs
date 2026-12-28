@@ -1,7 +1,7 @@
 //! qcow2, the format of QEMU.
 //!
-//! The specification is `docs/interop/qcow2.rst` of QEMU. The disk consists of clusters, and a table
-//! with two levels contains the location of each cluster. This module reads both levels once.
+//! The specification is `docs/interop/qcow2.rst` of QEMU. The disk consists of clusters, and a
+//! table with two levels contains the location of each cluster. This module reads both levels once.
 //!
 //! Reference counts, internal snapshots and dirty bitmaps matter only to programs that write to the
 //! image, so this module ignores them.
@@ -57,8 +57,8 @@ pub(crate) fn outline(image: &File) -> Result<ImageOutline, FormatError> {
 /// Reads the map of an image and its chain of backing files.
 pub(crate) fn read(image: &File, files: &mut FileSet<'_>) -> Result<ImageMap, FormatError> {
     let (mut tables_left, mut extent_count) = (MAX_TABLES_SIZE, 0_usize);
-    // The images from the highest to the lowest, with the name of each referenced one. Each file can
-    // occur only once, so the chain has an end.
+    // The images from the highest to the lowest, with the name of each referenced one. Each file
+    // can occur only once, so the chain has an end.
     let mut chain: Vec<(Option<Vec<u8>>, MapBuilder, u64)> = Vec::new();
     let mut next = SourceFile::new(image, 0)?;
     let mut name = None;

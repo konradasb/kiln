@@ -16,9 +16,9 @@ pub(crate) fn release(architecture: Architecture, package: &str) -> Result<PathB
 
 /// Builds `kiln` for macOS, where it manages VMs on other hosts, and returns its path.
 ///
-/// `cargo zigbuild` contains the interfaces of the system libraries, so the build requires neither a
-/// Mac nor the SDK of Apple. The linker signs the program ad hoc, without which macOS would not run
-/// it.
+/// `cargo zigbuild` contains the interfaces of the system libraries, so the build requires neither
+/// a Mac nor the SDK of Apple. The linker signs the program ad hoc, without which macOS would not
+/// run it.
 pub(crate) fn release_for_macos() -> Result<PathBuf, ProcessError> {
     build_with("zigbuild", MACOS_TARGET, "kiln")
 }

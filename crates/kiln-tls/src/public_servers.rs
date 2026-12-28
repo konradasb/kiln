@@ -1,7 +1,7 @@
 //! TLS configuration for a client of public servers.
 //!
-//! The authorities are those of the host, because its administrator can add the authority of a private
-//! server there. A list in the program would be out of date after some years.
+//! The authorities are those of the host, because its administrator can add the authority of a
+//! private server there. A list in the program would be out of date after some years.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -29,8 +29,8 @@ const BUNDLES: [&str; 5] = [
     "/etc/ssl/cert.pem",
 ];
 
-/// Returns the file with the authorities that this host trusts, unless there is none. The environment
-/// variable `SSL_CERT_FILE` selects another file.
+/// Returns the file with the authorities that this host trusts, unless there is none. The
+/// environment variable `SSL_CERT_FILE` selects another file.
 #[must_use]
 pub fn certificate_bundle() -> Option<PathBuf> {
     let selected = env::var_os(BUNDLE_VARIABLE).filter(|path| !path.is_empty());
@@ -41,8 +41,8 @@ pub fn certificate_bundle() -> Option<PathBuf> {
     bundles.find(|path| path.is_file())
 }
 
-/// Returns the configuration of a client without a certificate. It trusts the authorities in the file
-/// `bundle` and in the additional files.
+/// Returns the configuration of a client without a certificate. It trusts the authorities in the
+/// file `bundle` and in the additional files.
 ///
 /// # Errors
 ///

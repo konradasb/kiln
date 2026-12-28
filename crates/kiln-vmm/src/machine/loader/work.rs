@@ -46,8 +46,8 @@ pub(super) struct Work {
 
 impl Work {
     /// Waits at the gate, and loads the files for the first time, into memory that this method adds
-    /// to the VM. Unless the caller has checked the kernel, the entry state is sent after the check.
-    /// The confinement is reported when the guest can run.
+    /// to the VM. Unless the caller has checked the kernel, the entry state is sent after the
+    /// check. The confinement is reported when the guest can run.
     pub(super) fn load(
         &self,
         vm: Arc<dyn Vm>,

@@ -131,8 +131,8 @@ impl GuestMemory {
         cause.map_or(Ok(()), |cause| Err(MemoryError::Lost { cause }))
     }
 
-    /// Sets the event to signal when a mapped or attached file becomes unreadable. The receiver must
-    /// then call [`Self::check_content`].
+    /// Sets the event to signal when a mapped or attached file becomes unreadable. The receiver
+    /// must then call [`Self::check_content`].
     pub fn signal_losses_to(&self, signal: Arc<OwnedFd>) {
         for region in &self.shared.regions {
             region.mapping.signal_losses_to(signal.as_fd());

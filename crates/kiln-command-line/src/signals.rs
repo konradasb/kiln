@@ -21,8 +21,8 @@ pub(crate) use kernel_queue::SignalFile;
 #[cfg(target_os = "linux")]
 pub(crate) use signal_descriptor::SignalFile;
 
-/// Waits until a file is ready, at most for `timeout`. Returns false after the timeout. A signal can
-/// end the wait early.
+/// Waits until a file is ready, at most for `timeout`. Returns false after the timeout. A signal
+/// can end the wait early.
 pub(crate) fn wait(files: &mut [PollFd<'_>], timeout: Option<Duration>) -> Result<bool, Failure> {
     // A timeout beyond the range of the system call is equivalent to none.
     let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout).ok());

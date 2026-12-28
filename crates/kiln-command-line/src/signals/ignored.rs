@@ -7,9 +7,9 @@ use nix::sys::signal::{SigSet, Signal};
 
 /// Returns the signals that this process ignores. The set is empty if `/proc` is missing.
 ///
-/// Only the first call reads the file, because Kiln never changes the set. A forked child is confined
-/// and cannot open files. It inherits both the ignored signals and the result of its parent, which
-/// has called this function before its own confinement.
+/// Only the first call reads the file, because Kiln never changes the set. A forked child is
+/// confined and cannot open files. It inherits both the ignored signals and the result of its
+/// parent, which has called this function before its own confinement.
 pub(crate) fn ignored_signals() -> SigSet {
     static IGNORED: OnceLock<SigSet> = OnceLock::new();
     *IGNORED

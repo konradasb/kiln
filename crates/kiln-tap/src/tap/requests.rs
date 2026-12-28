@@ -17,8 +17,8 @@ const HEADER_SIZE: c_int = 12;
 /// The size of an interface name in bytes, including the terminating zero.
 pub(super) const NAME_SIZE: usize = 16;
 
-/// The flags of each device: Ethernet frames, without the header of the tap driver, but with a virtio
-/// header.
+/// The flags of each device: Ethernet frames, without the header of the tap driver, but with a
+/// virtio header.
 const REQUIRED_FLAGS: c_int = IFF_TAP | IFF_NO_PI | IFF_VNET_HDR;
 
 /// `TUNSETIFF`: attaches an open file to a device. The type of ioctl request numbers differs

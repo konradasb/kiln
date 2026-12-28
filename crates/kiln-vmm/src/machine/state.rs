@@ -34,8 +34,8 @@ pub struct MachineState {
     /// The open files of the guest in each shared directory, in the order of the spec.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) shares: Vec<SavedFiles>,
-    /// The addresses that each network card may reach because of the names that the guest has looked
-    /// up, in the order of the spec. The list is empty if there are none.
+    /// The addresses that each network card may reach because of the names that the guest has
+    /// looked up, in the order of the spec. The list is empty if there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) resolved: Vec<Vec<ResolvedAddress>>,
     /// The remaining time until the deadline of a VM that migrates, in milliseconds. A snapshot

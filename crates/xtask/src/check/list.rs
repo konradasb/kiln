@@ -6,8 +6,8 @@ use super::tool::Tool;
 /// on all development machines.
 pub(super) const TARGET: &str = "x86_64-unknown-linux-musl";
 
-/// The target of the fuzz targets. Parts of a dependency are in C, and Linux needs no cross-compiler
-/// for its own architecture.
+/// The target of the fuzz targets. Parts of a dependency are in C, and Linux needs no
+/// cross-compiler for its own architecture.
 const FUZZ_TARGET: &str = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
     "aarch64-unknown-linux-gnu"
 } else {
@@ -59,9 +59,8 @@ impl Check {
     /// `cargo xtask doctor`.
     pub(super) fn required_tools(&self) -> &'static [&'static str] {
         match self.tool {
-            Tool::Cargo { .. } if self.arguments.starts_with(&["fmt"]) => &[],
-            // These models use no crate with C code.
-            Tool::CargoLoom => &[],
+            // The models of `CargoLoom` use no crate with C code.
+            Tool::CargoFormat | Tool::CargoLoom => &[],
             Tool::Cargo { .. } if self.arguments.starts_with(&["deny"]) => &["cargo-deny"],
             Tool::Cargo { .. } => &["clang", "llvm-ar"],
             Tool::CargoFuzzing if cfg!(target_os = "linux") => &["clang"],
@@ -79,8 +78,8 @@ impl Check {
 pub(super) const CHECKS: &[Check] = &[
     Check {
         name: "format",
-        tool: Tool::Cargo { directory: "check" },
-        arguments: &["fmt", "--all", "--check"],
+        tool: Tool::CargoFormat,
+        arguments: &["--all", "--check"],
     },
     Check {
         name: "lints",
