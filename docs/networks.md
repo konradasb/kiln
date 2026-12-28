@@ -295,7 +295,9 @@ the other end of the tap device:
   - after a restore that loads memory on demand. A restore with `--load eager` avoids this;
   - in the child of a fork, if the client that forks the VM cannot open `/dev/vhost-net`. `vhost` is
     then `false` in the spec of the child.
-- **Metrics** do not include the card. Its tap device has counters: `ip -s link show tap0`.
+- **Metrics** do not include the card. Its tap device has counters: `ip -s link show tap0`. `RX`
+  counts what the guest has sent, and `TX` what it has received. [Decision
+  0234](decisions/0234-vhost-net-in-children-and-for-added-cards.md) gives the reasons.
 
 ## API
 

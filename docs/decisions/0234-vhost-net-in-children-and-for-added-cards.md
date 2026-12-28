@@ -7,7 +7,9 @@ confined process of a VM cannot open `/dev/vhost-net`:
 - the cards of the child of a fork, which Kiln served itself;
 - cards that are added to a running VM, for which Kiln refused `vhost = true`.
 
-**Choice.** The client opens `/dev/vhost-net` once for each queue pair,
+A card with `vhost = true` also has no `kiln_network` metrics.
+
+**Choice for children and added cards.** The client opens `/dev/vhost-net` once for each queue pair,
 and passes the files with those of the tap device. The new field `vhost` of a network in the API
 refers to them. The process that is to use a file connects it to its own address space, with
 `VHOST_SET_OWNER`. For a fork, this is the process of the child.
@@ -31,6 +33,22 @@ refers to them. The process that is to use a file connects it to its own address
   failure is an error, as at the start of a VM.
 - **A card that is added while the write log is on** is served by Kiln, like the other cards of the
   VM.
+
+**Choice for the metrics.** The metrics still omit a card with vhost-net. The driver has no request
+for statistics. The tap device counts the frames, but each way for a confined process to read its
+counters has a disadvantage:
+
+| Interface | Disadvantage |
+|---|---|
+| `/sys/class/net/NAME/statistics` | One open file for each counter. The jail has no `/sys` |
+| `/proc/net/dev` | One file, but with the names and the traffic of all interfaces of the network namespace, which can belong to other VMs |
+| `ioctl` on the tap device | No request for counters exists |
+| Netlink (`RTM_GETSTATS`) | The socket can list all interfaces, addresses and routes of the namespace. A locked socket filter could restrict the replies to one interface |
+
+The last one needs the fewest permissions, but still an additional socket for each card. A client
+would have to create and pass it for each child and each added card, in the command line and four
+SDKs. The host can read the same counters without any of this, so the documentation refers to the
+tap device. Its directions are those of the host: `RX` is what the guest has sent.
 
 **Rejected.**
 
