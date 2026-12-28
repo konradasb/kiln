@@ -135,6 +135,12 @@ the release page on GitHub shows this text.
   `vhost-user-added` and `vhost-user-removed`, and the feature `vhost-user.hotplug`. See [adding a
   vhost-user
   device](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-vhost-user-device).
+- A live migration can copy the persistent overlay of a disk to the destination, which then needs only
+  the image and the layers of the disk: `kiln migrate --copy-overlay disk0`, and all SDKs. The
+  overlay is copied while the guest runs, and `--max-pause` includes the rest. The API request
+  `migrateVm` has the new field `copy_overlays`, from version 1.4 of the API. Both hosts need this
+  version of Kiln. See [copied
+  overlays](https://github.com/konradasb/kiln/blob/main/docs/migration.md#copied-overlays).
 - A VM with vhost-user devices can have `memory.max`, and its back ends can use the images of
   writable pmem devices as buffers. See the
   [limits](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#limits).

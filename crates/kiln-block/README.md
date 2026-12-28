@@ -351,6 +351,7 @@ kernel is within the data of its file, also after a partial transfer.
 [0230](../../docs/decisions/0230-merge-of-layers-without-a-path.md) merged layers,
 [0066](../../docs/decisions/0066-disks-in-snapshots.md) and
 [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md) snapshots,
+[0254](../../docs/decisions/0254-migration-of-persistent-overlays.md) migrations,
 [0085](../../docs/decisions/0085-disks-that-change-their-size.md) and
 [0120](../../docs/decisions/0120-disks-larger-than-their-image.md) resizing,
 [0123](../../docs/decisions/0123-synchronous-disk-io-on-tmpfs-and-queue-polling.md) files in memory

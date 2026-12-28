@@ -103,6 +103,11 @@ sectors written since the previous one. A second map tracks them, because an ove
 not change the first map. The guest continues to run during the copy. A write to a sector that is
 not copied yet has to wait, and this sector is copied next.
 
+**Migrations.** A live migration can copy an overlay to another host while the guest writes to it.
+A log records the sectors that are written during the copy, and the next pass copies them again. The
+overlay on the other host is marked as incomplete until it contains everything, so no VM can use a
+partial copy.
+
 **No I/O for guest data.** This crate determines positions and the order of steps.
 [`kiln-block`](../kiln-block) transfers the data with `io_uring`, and executes the steps of a
 commit. The tests can therefore simulate a crash between any two steps.
@@ -145,10 +150,13 @@ Neither can fork a VM, or include disks in a snapshot.
 | `overlay/size.rs` | the size of the disk, and its growth |
 | `overlay/saving.rs` | layers for snapshots, and the change tracking |
 | `overlay/uncopied.rs` | sectors that a running snapshot still has to copy |
+| `overlay/transfer.rs`, `overlay/received.rs` | the source and the destination of a migration |
+| `overlay/located.rs` | sectors to copy, and the location of their data |
 | `layers.rs` | the frozen overlays of a disk |
 | `commit.rs` | the steps of a commit |
 | `sector_map.rs` | the map in memory |
 | `header.rs`, `layout.rs` | the file format |
+| `error.rs` | the reasons why an overlay cannot be used |
 
 ## Tests
 
@@ -159,7 +167,7 @@ cargo xtask prove
 
 - `overlay/crashes.rs` simulates crashes of the host. After random writes, flushes and resizes, an
   arbitrary subset of the unsynced writes survives, and the test compares all sectors with the last
-  flush.
+  flush. Another test interrupts the copy of a migration.
 - Further property tests compare the map with a simple set, and restored chains with the original
   disk.
 - `layout/proofs.rs` proves with Kani, for every layout and every sector, that the data of a sector
@@ -180,5 +188,7 @@ cargo xtask prove
 - [0066](../../docs/decisions/0066-disks-in-snapshots.md): layers in snapshots
 - [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md): the disk copy during guest
   execution
+- [0254](../../docs/decisions/0254-migration-of-persistent-overlays.md): the copy during a live
+  migration
 - [0238](../../docs/decisions/0238-direct-io-for-disks.md): files without the page cache of the host
 - [0120](../../docs/decisions/0120-disks-larger-than-their-image.md): disks larger than their image

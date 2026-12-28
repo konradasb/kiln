@@ -571,12 +571,13 @@ size. Set one with `truncate -s 1G disk.img`.
 **The overlay of a disk cannot be used**
 
 An overlay is a file that holds the guest's writes to a disk, while the disk's own file stays
-unchanged. The message says what is wrong with this overlay. There are three possibilities:
+unchanged. The message says what is wrong with this overlay. The common reasons are:
 
 - It is another kind of file. Kiln creates an overlay only where there is no file or an empty one,
   and never overwrites anything else.
 - It belongs to a disk image of another size.
 - It is damaged, most often because a copy did not finish.
+- It is the incomplete copy of a migration that failed. Delete it.
 
 Check that `overlay` and `path` of the disk are not swapped, and that the two files belong together.
 To start again from the unmodified disk, remove the overlay. The guest's writes are then lost.
@@ -586,6 +587,10 @@ any more. Append it to the disk's `layers`, and name a new file as `overlay`.
 
 If the layers do not fit, one is missing, or they are in a different order from the spec that Kiln
 showed for the VM after the fork.
+
+A migration with `--copy-overlay` creates the overlay on the destination, and never replaces a file.
+If the file exists there, move or delete it after you have checked that no VM needs it, or name
+another path with `--disk disk0=overlay=PATH`.
 
 A disk can have 16 layers, and each fork of a VM can add one.
 `kiln disk merge --vm NAME --output FILE` merges them into one, even while the VM is running.
@@ -1129,6 +1134,9 @@ error says which disk is affected, and the problem is one of the following:
   `overlay` for it.
 - **There is a file for a disk that the VM does not have.**
 
+A migration with `--copy-overlay` reports the same code if the VM has no disk with this ID, or if the
+disk has no persistent `overlay`. A `temporary_overlay` is always copied.
+
 ## KILN-E0514
 
 **The memory that the VM used is not known**
@@ -1239,17 +1247,20 @@ contains the reason and its own error code. `kiln explain` describes that code a
 continues to run on its host.
 
 A common reason is a disk image that does not exist at the same path on the destination. Both hosts
-need access to the disk images of the VM, for example over NFS.
+need access to the disk images of the VM, for example over NFS. The overlay of a disk can be
+[copied](migration.md#copied-overlays) instead, but its image must exist on both hosts. If the
+destination is Kiln 1.0, it refuses copied overlays as features of a later version.
 
 ## KILN-E0521
 
 **The guest writes too much memory for a migration with a short pause**
 
-Kiln copies the memory while the guest runs, and then pauses the guest for the pages that it has
-written meanwhile. The guest writes to its memory so fast that this pause would exceed the limit of
-the migration. The VM continues to run on its host.
+Kiln copies the memory, and the overlays in `--copy-overlay`, while the guest runs. It then pauses
+the guest for the data that was written meanwhile. The guest writes so fast that this pause would
+exceed the limit of the migration, or the storage of the destination needs too long to make the
+overlays durable. The VM continues to run on its host.
 
-Allow a longer pause, reduce the load in the guest, or use a faster network.
+Allow a longer pause, reduce the load in the guest, or use a faster network or faster storage.
 
 ## KILN-E0522
 
@@ -1264,6 +1275,10 @@ Check the VM on the destination, for example with `kiln inspect` and the URL of 
 
 - **It runs there:** remove the VM on this host with `kiln rm`. This writes nothing to its disks.
 - **It does not exist there:** continue the VM on this host with `kiln resume`.
+
+If the migration has copied overlays, no file lock prevents that the VM runs on both hosts. Each side
+would then change its own copy of the disk. Resume the VM here only after you have checked the
+destination.
 
 ## KILN-E0701
 

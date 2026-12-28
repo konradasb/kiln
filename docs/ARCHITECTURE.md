@@ -174,6 +174,8 @@ Snapshots and restores work as follows:
   ([decision 0052](decisions/0052-restored-memory-comes-when-it-is-wanted.md)).
 - A live migration sends the memory in passes while the guest runs, then the state, and creates the
   machine from it on the other host ([decision 0175](decisions/0175-live-migration-by-precopy.md)).
+  The passes can include the overlays of disks ([decision
+  0254](decisions/0254-migration-of-persistent-overlays.md)).
 - The restored guest's clocks are stopped until it first runs, and are then all set at once
   ([decision 0055](decisions/0055-what-time-it-is-after-a-restore.md)).
 

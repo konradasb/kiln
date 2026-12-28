@@ -224,6 +224,8 @@ because neither the parent nor a child can open files.
   because a network disk hangs, the snapshot fails with KILN-E0903, and the guest continues.
 - **Failed snapshot.** The VM is unchanged. The changes since the previous snapshot remain known, so
   that the next incremental snapshot is still complete.
+- **Failed migration.** The guest continues on the source. The destination removes the overlays that
+  it has received.
 - **Lost memory.** If a snapshot file is truncated or a memory server fails while a guest depends on
   it, the VM stops. The pager withholds the affected pages until no vCPU can run, so the guest never
   reads incorrect data.
@@ -295,6 +297,7 @@ be able to restore. Two fuzz targets cover this crate: `machine_state` restores 
 [0072](../../docs/decisions/0072-devices-that-do-not-come-to-rest.md) (devices without progress),
 [0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md) and
 [0107](../../docs/decisions/0107-live-memory-copy-for-snapshots.md) (snapshots of a running guest),
+[0254](../../docs/decisions/0254-migration-of-persistent-overlays.md) (overlays in a migration),
 [0173](../../docs/decisions/0173-incremental-snapshots-on-cloud-volumes.md) (snapshots on cloud
 volumes), [0112](../../docs/decisions/0112-architecture-specific-modules.md) (architecture-specific
 modules), [0115](../../docs/decisions/0115-aarch64-machine.md) (devices of the aarch64 machine),

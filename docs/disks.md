@@ -118,6 +118,9 @@ An overlay works only with the image that it was created for. That image must no
 checks only its size. An overlay grows with the data that the guest writes, up to a little more than
 the size of the disk. The file system must support sparse files.
 
+A [live migration](migration.md#copied-overlays) can copy an overlay to the other host, which then
+needs only the image and the layers.
+
 ## Disk servers
 
 A VM can start before the image of its disk is on the host. A disk server, a program of your own,
@@ -373,4 +376,5 @@ Decision records:
 - [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server
 - [0166](decisions/0166-merged-layers-for-a-running-vm.md): Merged layers for a running VM
 - [0230](decisions/0230-merge-of-layers-without-a-path.md): Merge of layers without a path
+- [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays
 - [0196](decisions/0196-foreign-image-formats.md): Foreign image formats as read-only bases

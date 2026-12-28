@@ -22,7 +22,7 @@ All numbers are little-endian. A sector is 512 bytes.
 |---:|---:|---|
 | 0 | 8 | `KILN-OVL` in ASCII |
 | 8 | 4 | Format version, 2 |
-| 12 | 4 | State: 0 if a guest may write to the overlay, 1 if it is frozen, 2 if it is being frozen |
+| 12 | 4 | State: 0 if a guest may write to the overlay, 1 if it is frozen, 2 if it is being frozen, 3 if it is an incomplete copy |
 | 16 | 8 | Disk size in sectors |
 | 24 | 16 | ID of the disk contents including this overlay, random and non-zero |
 | 40 | 16 | ID of what is below this overlay: 0 for the base |
@@ -126,6 +126,19 @@ written to them. The snapshot's `state` records when they are complete, so their
 
 An overlay does not name any other file. Whoever opens an overlay specifies what is below it, so the
 contents of an overlay cannot make Kiln read other files.
+
+## Copies of a live migration
+
+A live migration can [copy an overlay](migration.md#copied-overlays) to another host, while the
+guest writes to it. The copy has a random ID of its own. Its below-ID is that of the layers in the
+spec of the disk, so it also contains the sectors of all other layers.
+
+1. Write a header with the state 3, and make it durable before any data.
+2. Write the data in any order, and make it and the map durable as for a flush.
+3. When all sectors are durable, write 0 to the state, and make that durable.
+
+If the state is 3, the overlay lacks sectors, or they are older than others: reject it. Kiln 1.0
+does not know this state, and rejects the file as damaged.
 
 ## Copying an overlay
 

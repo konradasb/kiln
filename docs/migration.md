@@ -12,8 +12,9 @@ web
 
 - **The same disks on both hosts.** Every disk image with its referenced files, overlay, layer and
   pmem image must be at the same path on the destination, on storage that both hosts share, such as
-  NFS or a network block device. A disk with a `temporary_overlay` needs only its image and the
-  referenced files there. The contents of the overlay are copied.
+  NFS or a network block device. The contents of a `temporary_overlay` are always copied. The file
+  of an `overlay` is copied with [`--copy-overlay`](#copied-overlays). Such a disk needs only its
+  image, its layers and the referenced files on the destination.
 - **A suitable CPU.** The destination must have every CPU feature that the guest was given. To
   migrate between different processors, start the guest with a [CPU profile](cpu-profiles.md).
 - **A suitable counter frequency.** An x86-64 destination whose time stamp counter has another
@@ -62,9 +63,11 @@ Until the VM arrives, `kiln ps` shows the state `waiting`, and `kiln rm web` end
 process started by `kiln serve --socket` or `kiln jail` can also receive a VM. `kiln ps` does not
 list that VM, and commands use its URL.
 
-- **`--max-pause MILLISECONDS`** limits the pause for the last pages. The default is 300 ms. Kiln
-  estimates the pause from the measured speed of the transfer. If the guest writes too fast for the
-  limit, the migration fails with `KILN-E0521`, and the guest continues on the source.
+- **`--max-pause MILLISECONDS`** limits the pause for the last pages, and for the last sectors of
+  [copied overlays](#copied-overlays). The default is 300 ms. Kiln estimates the pause from the
+  measured speed of the transfer. If the guest writes too fast for the limit, the migration fails
+  with `KILN-E0521`, and the guest continues on the source. The estimate does not include the
+  contents of a `temporary_overlay`, which are copied entirely during the pause.
 - **Host resources can differ.** By default, the VM uses the same paths and tap devices as before.
   `--net`, `--vsock` and the other flags of [`kiln snapshot restore`](snapshots.md#restore) replace
   them.
@@ -74,6 +77,56 @@ list that VM, and commands use its URL.
   `kiln serve --detach --name web2`, the command is `kiln migrate web web2`. For a process started
   by `kiln serve --socket` or `kiln jail`, use the path of its API socket, which must contain a
   slash: `kiln migrate --vsock /run/web2.vsock web /run/web2.sock`.
+
+## Copied overlays
+
+By default, the destination opens the same [overlay](disks.md#overlays) as the source, on shared
+storage. `--copy-overlay` copies it to a new file instead:
+
+```sh
+kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
+```
+
+The flag names a disk by its ID, and can be repeated. Both hosts need a later version than Kiln 1.0.
+
+The overlay is copied like the memory: first completely while the guest runs, and then repeatedly
+the sectors that the guest has written meanwhile. Only the last sectors are copied during the pause.
+
+The destination needs:
+
+- **The same image, at the same path.** Kiln checks only its size. With another image of the same
+  size, the guest finds a damaged file system. The image must not change afterwards.
+- **The same `layers`,** if the disk has any. Kiln compares their IDs. Data in layers that the spec
+  does not contain, for example after a restore of a snapshot, becomes a part of the copy.
+- **A [disk server](disks.md#disk-servers) with the same content,** if the disk uses one.
+- **A directory for the overlay, and no file with its name.** Kiln creates the file at the path from
+  the spec, and never replaces an existing file, even an empty one. To use another path, add
+  `--disk disk0=overlay=/data/web.overlay`. An open file (`/dev/fd/N`) is not possible.
+- **Enough free space** for the data in the overlay. Kiln does not check it in advance. If the
+  storage becomes full, the migration fails.
+
+What happens to the files:
+
+| | File on the source | File on the destination |
+|---|---|---|
+| The migration succeeds | remains, and is outdated from now on. Delete it when you no longer need it | contains all data of the disk, also after a power failure |
+| The migration fails or is cancelled | unchanged, and the guest continues with it | is removed |
+| The destination process is killed | unchanged, and the guest continues with it | can remain. Delete it before the next attempt |
+| `KILN-E0522` | unchanged, and the VM is paused | belongs to the VM, if it runs there |
+
+- **Never start a VM with the outdated file.** The guest would continue with old data, and both
+  copies would then differ.
+- **The overlay in the image store is an exception.** For a VM from a [container
+  image](oci-images.md#data-of-a-vm), Kiln has created the overlay. `kiln migrate` removes it with
+  the VM on the source, like `kiln rm`, unless another VM on the source needs it.
+- **After `KILN-E0522`, check the destination** before you continue the VM on the source. On shared
+  storage, the lock of the overlay prevents that both VMs run. Two copies have no common lock.
+- **The next disk snapshot is a full one**, because the copy is a new overlay.
+- **Rate limits do not apply.** The limits of the disk apply to requests of the guest, but not to the
+  copy.
+
+A destination in a [jail](jail.md) creates the file in its own directory, so the path must be valid
+there.
 
 ## What the guest notices
 
@@ -104,6 +157,8 @@ has reported that the guest runs.
 | Failure | Result |
 |---|---|
 | An image is missing on the destination, or its CPU lacks a feature or cannot provide the counter frequency | `KILN-E0520` before any memory is copied. If one side is Kiln 1.0, a wrong counter frequency is detected only after the copy. The guest continues on the source |
+| The file of a [copied overlay](#copied-overlays) exists on the destination, or its image or a layer does not fit | `KILN-E0520` before anything is copied. The guest continues on the source |
+| The storage of the destination is full, or fails | `KILN-E0520` during the copy. The guest continues on the source |
 | A tap device or a vhost-user back end is missing on the destination, or the back end cannot load the state of the other one | `KILN-E0520` after the copy. The guest continues on the source |
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
@@ -117,7 +172,10 @@ a failure during the handover, the process exits.
 - Kiln announces only the MAC addresses in the spec. If the guest uses others, for example for its
   own bridge or VMs, switches learn their new location from the next frame that the guest sends.
 - The guest is never started before all of its memory has arrived (postcopy).
-- Disks without a temporary overlay are not copied.
+- Images, layers and disks without an overlay are not copied. A disk without an overlay must be on
+  shared storage.
+- Until the migration ends, Kiln refuses requests to resize a disk, to add or remove a device, to
+  merge layers, to fork the VM or to create a snapshot.
 - Kiln does not announce the MAC address of a vhost-user network card. Switches learn its new
   location from the next frame that the guest sends.
 
@@ -139,8 +197,11 @@ Content-Type: application/json
 POST /v1/vms/web/migrations HTTP/1.1
 Content-Type: application/json
 
-{ "connection": { "fd": 0 }, "max_pause_ms": 100 }
+{ "connection": { "fd": 0 }, "max_pause_ms": 100, "copy_overlays": ["disk0"] }
 ```
+
+`copy_overlays` contains the IDs of the disks whose [overlays are copied](#copied-overlays). The
+field is new in version 1.4 of the API.
 
 The second request returns when the guest runs on the destination. The VM on the source is then
 stopped, with the reason `migrated`, and cannot be started again. A client removes it with
@@ -171,3 +232,4 @@ Decision records:
   pause
 - [0244](decisions/0244-counter-frequency-in-the-first-migration-message.md): Counter frequency in
   the first migration message
+- [0254](decisions/0254-migration-of-persistent-overlays.md): Migration of persistent overlays
