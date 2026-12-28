@@ -23,8 +23,8 @@ pub(crate) use vm_directory::{Claim, Lock, RECORD, VmDirectory};
 pub(crate) struct RuntimeDirectory {
     /// The path. The directory may not exist yet.
     path: PathBuf,
-    /// The directory for the records of all VMs on the disk. `None` if the user has none.
-    records: Option<PathBuf>,
+    /// The image store with the records of the VMs on the disk. `None` if the user has none.
+    store: Option<ImageStore>,
 }
 
 /// A VM that has a record on the disk, but whose directory cannot be created again.
@@ -44,14 +44,20 @@ impl RuntimeDirectory {
         let user = user.filter(|path| path.is_absolute());
         Self {
             path: user.unwrap_or_else(|| "/run".into()).join("kiln"),
-            records: records_of_user(),
+            store: store_of_user(),
         }
+    }
+
+    /// Returns the same runtime directory with the VMs of another image store. New VMs belong to
+    /// this store.
+    pub(crate) fn with_store(self, store: Option<ImageStore>) -> Self {
+        Self { store, ..self }
     }
 
     /// Returns the directory of the VM with this name, whether or not it exists.
     pub(crate) fn vm(&self, name: &str) -> VmDirectory {
         let path = self.path.join(name);
-        VmDirectory::new(path, name.to_owned(), self.records.as_deref())
+        VmDirectory::new(path, name.to_owned(), self.store.clone())
     }
 
     /// Returns the directories of all existing VMs, sorted by name.
@@ -102,10 +108,10 @@ impl RuntimeDirectory {
     /// Creates the directories again that a restart of the host has removed. Returns the VMs for
     /// which this is not possible.
     pub(crate) fn restore_all(&self) -> Result<Vec<LostVm>, Failure> {
-        let Some(records) = &self.records else {
+        let Some(store) = &self.store else {
             return Ok(Vec::new());
         };
-        let names = names_in(records)?.into_iter();
+        let names = names_in(&store.vm_directory())?.into_iter();
         let lost = names.filter_map(|name| {
             let failure = self.vm(&name).restore().err()?;
             Some(LostVm { name, failure })
@@ -145,11 +151,10 @@ impl RuntimeDirectory {
     }
 }
 
-/// Returns the directory for the records of the current user's VMs on the disk, which also contains
-/// the files of VMs from container images.
-fn records_of_user() -> Option<PathBuf> {
-    let store = ImageStore::of_user().ok()?;
-    Some(store.vm_directory())
+/// Returns the image store that the environment of this process selects. It contains the records of
+/// new VMs, and the files of those from container images.
+fn store_of_user() -> Option<ImageStore> {
+    ImageStore::of_user().ok()
 }
 
 /// Returns the names of the subdirectories of a directory, or none if it does not exist.

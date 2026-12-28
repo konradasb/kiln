@@ -6,6 +6,7 @@
 
 mod process_identity;
 mod restoration;
+mod store_path;
 mod vm_record;
 
 use std::ffi::OsStr;
@@ -20,13 +21,13 @@ use std::time::{Duration, Instant};
 
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
+use kiln_image_store::ImageStore;
 use kiln_spec::UnknownFields;
 
-use super::{not_usable, records_of_user};
+use super::{not_usable, store_of_user};
 use crate::control_thread::OwnPaths;
 use crate::failure::Failure;
 pub(crate) use vm_record::RECORD;
-use vm_record::RecordPlace;
 
 /// The time limit for the end of the VM process after the stop of the VM.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -39,8 +40,9 @@ const INTERVAL: Duration = Duration::from_millis(1);
 const MINIMUM_AGE: Duration = Duration::from_secs(10);
 
 /// The files in the directory. The lock is removed last.
-const FILES: [&str; 7] = [
+const FILES: [&str; 8] = [
     VM,
+    STORE,
     WAITING,
     API_SOCKET,
     VSOCK_SOCKET,
@@ -51,6 +53,9 @@ const FILES: [&str; 7] = [
 
 /// The file with the description of the VM.
 const VM: &str = "vm.json";
+
+/// The file with the path of the image store that the VM belongs to.
+const STORE: &str = "store";
 
 /// An empty file that exists while the process waits for a VM.
 const WAITING: &str = "waiting";
@@ -71,9 +76,9 @@ pub(crate) struct VmDirectory {
     path: PathBuf,
     /// The name of the VM.
     name: String,
-    /// The place of the record that remains after a restart of the host. `None` if the user has no
-    /// directory for it.
-    record: Option<RecordPlace>,
+    /// The image store that the environment selects. `None` if the user has none. The VM can belong
+    /// to another one: see [`VmDirectory::store`].
+    selected_store: Option<ImageStore>,
 }
 
 /// The lock of a VM directory. The VM process inherits it.
@@ -104,11 +109,14 @@ enum Attempt {
 }
 
 impl VmDirectory {
-    /// Returns the directory at a path, for the VM with this name. `records` is the directory for
-    /// the records of all VMs on the disk.
-    pub(super) fn new(path: PathBuf, name: String, records: Option<&Path>) -> Self {
-        let record = records.map(|records| RecordPlace::new(records, &name));
-        Self { path, name, record }
+    /// Returns the directory at a path, for the VM with this name. `store` is the image store for a
+    /// new VM.
+    pub(super) fn new(path: PathBuf, name: String, store: Option<ImageStore>) -> Self {
+        Self {
+            path,
+            name,
+            selected_store: store,
+        }
     }
 
     /// Returns the name of the VM.
@@ -152,6 +160,25 @@ impl VmDirectory {
         let path = self.path.join(VM);
         let text = fs::read(&path).map_err(|error| not_usable(&path, &error))?;
         Ok(kiln_spec::read_json(&text, UnknownFields::Ignore)?)
+    }
+
+    /// Returns the image store that the VM belongs to. It contains the record of the VM, and its
+    /// files if it is from a container image. Returns `None` if the user has no store.
+    pub(crate) fn store(&self) -> Result<Option<ImageStore>, Failure> {
+        // An earlier version of Kiln removes a VM without removing this file.
+        let own = if self.has_vm() {
+            store_path::read(&self.path.join(STORE))?
+        } else {
+            None
+        };
+        // VMs of Kiln 1.0 do not name their store.
+        Ok(own.or_else(|| self.selected_store.clone()))
+    }
+
+    /// Records the image store of the VM. The caller holds the lock.
+    fn write_store(&self, store: &ImageStore) -> Result<(), Failure> {
+        let unfinished = self.path.join("store.new");
+        store_path::write(&self.path.join(STORE), &unfinished, store)
     }
 
     /// Records the VM. It is visible in `kiln ps` from now on. Also updates the record on the disk,
@@ -221,6 +248,9 @@ impl VmDirectory {
         let lock = lock.map_err(|error| not_usable(&self.path, &error))?;
         let lock = lock.filter(|_| !self.has_vm()).ok_or_else(taken)?;
         self.remove_temporary_files()?;
+        if let Some(store) = &self.selected_store {
+            self.write_store(store)?;
+        }
         Ok(Claim {
             directory: self,
             lock: Some(lock),
@@ -321,7 +351,7 @@ impl VmDirectory {
     }
 
     /// Removes the temporary files of a process that was killed while it waited for a VM, or while
-    /// it replaced a socket or `vm.json`. The caller holds the lock.
+    /// it replaced a socket or a document. The caller holds the lock.
     fn remove_temporary_files(&self) -> Result<(), Failure> {
         let failed = |error| not_usable(&self.path, &error);
         for entry in fs::read_dir(&self.path).map_err(failed)? {
@@ -367,13 +397,13 @@ impl VmDirectory {
     }
 }
 
-/// Returns whether a name is that of a temporary file: `waiting`, or a name of a socket or of
-/// `vm.json` with an additional suffix, such as `api.sock.4711`.
+/// Returns whether a name is that of a temporary file: `waiting`, or the name of a socket,
+/// `vm.json` or `store` with an additional suffix, such as `api.sock.4711`.
 fn is_temporary(name: &str) -> bool {
     if name == WAITING {
         return true;
     }
-    let replaced = [VM, API_SOCKET, VSOCK_SOCKET];
+    let replaced = [VM, STORE, API_SOCKET, VSOCK_SOCKET];
     let mut suffixes = replaced.iter().filter_map(|file| name.strip_prefix(file));
     suffixes.any(|suffix| suffix.starts_with(['.', '~']))
 }
@@ -409,8 +439,7 @@ impl Claim {
         let Some(name) = path.file_name().and_then(OsStr::to_str) else {
             return Ok(None);
         };
-        let records = records_of_user();
-        let directory = VmDirectory::new(path.to_owned(), name.to_owned(), records.as_deref());
+        let directory = VmDirectory::new(path.to_owned(), name.to_owned(), store_of_user());
         if !directory.is_waiting() {
             return Ok(None);
         }

@@ -4,7 +4,9 @@
 use std::fs;
 use std::process::Stdio;
 
-use crate::images::vms_with_files;
+use serde_json::json;
+
+use crate::images::{IMAGE, import, vms_with_files};
 use crate::kill;
 use crate::user::{COUNT, Outcome, User, wait};
 
@@ -95,4 +97,40 @@ fn a_vm_without_its_runtime_directory_runs_only_once() {
         user.try_kiln(&["start", "web"]).code == Some(0)
     });
     user.wait_for_output("web", "COUNT 3\r\n");
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_keeps_its_image_store() {
+    let user = User::new();
+    let other = user.directory.join("other");
+    let with_other_store = |arguments: &[&str]| {
+        let mut command = user.command(arguments);
+        command.env("KILN_IMAGES", &other);
+        let outcome = Outcome::of(command);
+        assert_eq!(outcome.code, Some(0), "{arguments:?}: {outcome:?}");
+    };
+    let script = "echo READY; while true; do busybox usleep 10000; done";
+    import(&user, &json!({ "Cmd": ["sh", "-c", script] }));
+    let forkable = "--set=lifecycle.forkable=true";
+    user.kiln(&["run", "--detach", forkable, "--name=web", IMAGE]);
+    user.wait_for_output("web", "READY\n");
+    with_other_store(&["fork", "web"]);
+    user.restart_host();
+    assert_eq!(user.list(), [stopped("web"), stopped("web-1")]);
+    with_other_store(&["start", "web-1"]);
+    user.wait_for_output("web-1", "READY\n");
+    assert!(!other.exists());
+    with_other_store(&["rm", "--force", "web-1", "web"]);
+    user.expect_no_vms();
+    assert_eq!(vms_with_files(&user), 0);
+
+    // A migrated VM belongs to the store of the process at the destination.
+    with_other_store(&["serve", "--detach", "--name=moved"]);
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.kiln(&["migrate", "web", "moved"]);
+    assert!(other.join("vms/moved/vm.json").exists());
+    user.kiln(&["rm", "--force", "moved"]);
+    user.expect_no_vms();
+    assert_eq!(fs::read_dir(other.join("vms")).unwrap().count(), 0);
 }

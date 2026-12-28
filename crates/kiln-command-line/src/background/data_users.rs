@@ -44,10 +44,11 @@ impl Display for DataUser {
 impl DataUser {
     /// Finds a VM that needs these files, or may need them.
     fn of(data: &VmData) -> Result<Option<Self>, Failure> {
-        let runtime_directory = RuntimeDirectory::of_user();
+        let store = data.store();
+        let runtime_directory = RuntimeDirectory::of_user().with_store(Some(store.clone()));
         let user = runtime_directory.vms()?.into_iter().find(|directory| {
             let vm = directory.read_vm();
-            vm.is_ok_and(|vm| VmData::needed_by(&vm.spec).contains(data))
+            vm.is_ok_and(|vm| VmData::needed_by(&vm.spec, store).contains(data))
         });
         if let Some(user) = user {
             return Ok(Some(Self::Vm(user.name().to_owned())));

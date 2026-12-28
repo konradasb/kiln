@@ -50,6 +50,9 @@ the release page on GitHub shows this text.
 
 ## Fixes
 
+- `kiln rm` removes the data of a VM from a container image even if `KILN_IMAGES` has another value
+  than at the creation of the VM. `kiln start`, `kiln fork` and `kiln snapshot create` also use the
+  original directory.
 - A fork, or a new disk for a running VM, could fail with `KILN-E0105` and "Invalid argument".
 - With `io_uring`, a fork or a snapshot no longer waits for open flushes of a disk with an overlay.
   Previously, the guest was paused until the storage had finished, and the request failed with

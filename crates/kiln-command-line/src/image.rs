@@ -171,7 +171,7 @@ struct ListedImage {
 impl Images {
     /// Runs the subcommand.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let store = ImageStore::of_user().map_err(|error| failure(&error))?;
+        let store = store_of_user()?;
         match &self.command {
             Command::Pull(pull) => pull.run(&store, output),
             Command::Import(import) => import.run(&store, output),
@@ -305,8 +305,13 @@ fn write_table(output: &mut dyn Write, images: &[StoredImage]) -> io::Result<()>
     write_rows(output, &rows)
 }
 
+/// Returns the image store that the environment of this process selects.
+pub(crate) fn store_of_user() -> Result<ImageStore, Failure> {
+    ImageStore::of_user().map_err(|error| failure(&error))
+}
+
 /// Returns the failure for an error.
-pub(crate) fn failure(error: &StoreError) -> Failure {
+fn failure(error: &StoreError) -> Failure {
     Failure {
         code: error.code(),
         // The text can be from an image.

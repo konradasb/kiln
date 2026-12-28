@@ -240,7 +240,7 @@ impl BackgroundVm {
         let needed = || Ok((env::current_exe()?, lock.to_stdio()?));
         let (program, lock) =
             needed().map_err(|error: io::Error| host_failure("to start a process", &error))?;
-        let store = ImageStore::of_user().ok();
+        let store = self.directory.store()?;
         let mut command = Command::new(program);
         command
             .env("KILN_LOG", log::max_level().as_str())
@@ -385,8 +385,10 @@ impl BackgroundVm {
     /// VM.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
         let _signals = DeferredSignals::block()?;
-        let vm = self.directory.read_vm();
-        let data = vm.map_or_else(|_| Vec::new(), |vm| VmData::needed_by(&vm.spec));
+        let data = match (self.directory.store()?, self.directory.read_vm()) {
+            (Some(store), Ok(vm)) => VmData::needed_by(&vm.spec, &store),
+            _ => Vec::new(),
+        };
         if self.is_waiting() {
             self.end_waiting_process()?;
         } else {

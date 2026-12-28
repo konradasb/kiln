@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kiln_error_codes::ErrorCode;
+#[cfg(target_os = "linux")]
+use kiln_image_store::ImageStore;
 use kiln_sdk::{SnapshotDisks, SnapshotOptions};
 use kiln_snapshot::SnapshotId;
 
@@ -73,7 +75,12 @@ impl Create {
         #[cfg(target_os = "linux")]
         let spec = vm.vm()?.spec;
         #[cfg(target_os = "linux")]
-        let default = SnapshotDisks::Named(VmData::disks_in(&spec));
+        let store = store_of(&vm)?;
+        #[cfg(target_os = "linux")]
+        let default = SnapshotDisks::Named(match &store {
+            Some(store) => VmData::disks_in(&spec, store),
+            None => Vec::new(),
+        });
         #[cfg(not(target_os = "linux"))]
         let default = SnapshotDisks::Temporary;
         let options = SnapshotOptions {
@@ -91,8 +98,8 @@ impl Create {
             let snapshot = client.save(&self.directory, &options)?;
             drop(progress);
             #[cfg(target_os = "linux")]
-            if matches!(vm, NamedVm::Background(_)) {
-                save_initramfs(&spec, &self.directory)?;
+            if let (NamedVm::Background(_), Some(store)) = (&vm, &store) {
+                save_initramfs(&spec, store, &self.directory)?;
             }
             writeln!(output, "{}", snapshot.id)?;
             return Ok(());
@@ -112,6 +119,16 @@ impl Create {
         drop(progress);
         writeln!(io::stderr(), "{}", snapshot.id)?;
         Ok(())
+    }
+}
+
+/// Returns the image store with the files of a VM. The store of a remote VM is unknown, and is
+/// often at the same path as that of this user.
+#[cfg(target_os = "linux")]
+fn store_of(vm: &NamedVm) -> Result<Option<ImageStore>, Failure> {
+    match vm {
+        NamedVm::Background(vm) => vm.directory().store(),
+        NamedVm::Remote(_) => Ok(ImageStore::of_user().ok()),
     }
 }
 

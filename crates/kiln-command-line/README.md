@@ -65,6 +65,7 @@ Each VM has a directory in `$XDG_RUNTIME_DIR/kiln`, or in `/run/kiln`:
 ```text
 /run/kiln/web/
 ├── vm.json        the VM and its spec, as recorded at the creation
+├── store          the path of the image store with its record and data
 ├── api.sock       the API
 ├── vsock.sock     the vsock device
 ├── console.log    the output of the guest, limited to 4 MiB by default

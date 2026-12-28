@@ -26,28 +26,25 @@ const OVERLAY: &str = "root.overlay";
 /// The files of a VM.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct VmData {
-    /// The directory of the files of all VMs.
-    parent: PathBuf,
+    /// The image store that contains the files.
+    store: ImageStore,
     /// The name of the VM, which is that of its directory.
     name: String,
 }
 
 impl VmData {
-    /// Returns the files of the VM with this name.
-    pub(crate) fn of(name: &str) -> Result<Self, Failure> {
-        let store = ImageStore::of_user().map_err(|error| image::failure(&error))?;
-        Ok(Self {
-            parent: store.vm_directory(),
+    /// Returns the files of the VM with this name in a store.
+    pub(crate) fn of(store: ImageStore, name: &str) -> Self {
+        Self {
+            store,
             name: name.to_owned(),
-        })
+        }
     }
 
-    /// Returns the files that a VM with this spec needs. After a fork, they include those of its
-    /// parent, whose overlay is a layer of the disks of both VMs.
-    pub(crate) fn needed_by(spec: &VmSpec) -> Vec<Self> {
-        let Ok(Self { parent, .. }) = Self::of("") else {
-            return Vec::new();
-        };
+    /// Returns the files in a store that a VM with this spec needs. After a fork, they include
+    /// those of its parent, whose overlay is a layer of the disks of both VMs.
+    pub(crate) fn needed_by(spec: &VmSpec, store: &ImageStore) -> Vec<Self> {
+        let parent = store.vm_directory();
         let disks = spec.disks.iter();
         let overlays = disks.flat_map(|disk| disk.overlay.iter().chain(&disk.layers));
         let mut all = Vec::new();
@@ -56,10 +53,7 @@ impl VmData {
                 continue;
             };
             if let Some(Component::Normal(name)) = inner.components().next() {
-                let data = Self {
-                    parent: parent.clone(),
-                    name: name.to_string_lossy().into_owned(),
-                };
+                let data = Self::of(store.clone(), &name.to_string_lossy());
                 if !all.contains(&data) {
                     all.push(data);
                 }
@@ -68,32 +62,34 @@ impl VmData {
         all
     }
 
-    /// Returns the IDs of the disks in a spec whose overlay Kiln has created. After a fork, the
-    /// overlay has another file name.
-    pub(crate) fn disks_in(spec: &VmSpec) -> Vec<String> {
-        let Ok(Self { parent, .. }) = Self::of("") else {
-            return Vec::new();
-        };
+    /// Returns the IDs of the disks in a spec whose overlay Kiln has created in a store. After a
+    /// fork, the overlay has another file name.
+    pub(crate) fn disks_in(spec: &VmSpec, store: &ImageStore) -> Vec<String> {
+        let parent = store.vm_directory();
         let is_own = |overlay: &PathBuf| overlay.starts_with(&parent);
         let disks = spec.disks.iter();
         let disks = disks.filter(|disk| disk.overlay.as_ref().is_some_and(is_own));
         disks.filter_map(|disk| disk.id.clone()).collect()
     }
 
-    /// Returns the path of the initramfs in a spec if Kiln has created it.
-    pub(super) fn initramfs_in(spec: &VmSpec) -> Option<&Path> {
+    /// Returns the path of the initramfs in a spec if Kiln has created it in a store.
+    pub(super) fn initramfs_in<'spec>(
+        spec: &'spec VmSpec,
+        store: &ImageStore,
+    ) -> Option<&'spec Path> {
         let path = spec.boot.initramfs.as_deref()?;
         let name = path.parent()?.file_name()?.to_str()?;
-        let data = Self::of(name).ok()?;
+        let data = Self::of(store.clone(), name);
         (data.initramfs() == path).then_some(path)
     }
 
-    /// Returns the files in the directory of the VM with this name, if there is one.
+    /// Returns the files in the directory of the VM with this name, if there is one. Without a VM,
+    /// only the environment determines the store.
     pub(crate) fn left_behind(name: &str) -> Option<Self> {
         // The name of a directory has one component. Another text must not lead to other files.
         let mut components = Path::new(name).components();
         let is_name = matches!(components.next(), Some(Component::Normal(_)));
-        let data = Self::of(name).ok()?;
+        let data = Self::of(image::store_of_user().ok()?, name);
         (is_name && components.next().is_none() && data.directory().is_dir()).then_some(data)
     }
 
@@ -102,20 +98,25 @@ impl VmData {
         &self.name
     }
 
+    /// Returns the image store that contains the files.
+    pub(crate) fn store(&self) -> &ImageStore {
+        &self.store
+    }
+
     /// Returns the directory for the files of all VMs.
     pub(super) fn parent(&self) -> PathBuf {
-        self.parent.clone()
+        self.store.vm_directory()
     }
 
     /// Creates the directory for the files of all VMs, for overlays without a name.
     pub(super) fn create_parent() -> Result<(), Failure> {
-        let parent = Self::of("")?.parent;
+        let parent = image::store_of_user()?.vm_directory();
         create_directory(&parent).map_err(|error| not_usable(&parent, &error))
     }
 
     /// Returns the directory of this VM.
     fn directory(&self) -> PathBuf {
-        self.parent.join(&self.name)
+        self.parent().join(&self.name)
     }
 
     /// Returns the path of the initramfs.
@@ -228,11 +229,8 @@ mod tests {
 
     #[test]
     fn data_is_never_replaced() {
-        let parent = std::env::temp_dir().join(format!("kiln-vm-data-{}", std::process::id()));
-        let data = VmData {
-            parent: parent.clone(),
-            name: "db".to_owned(),
-        };
+        let store = std::env::temp_dir().join(format!("kiln-vm-data-{}", std::process::id()));
+        let data = VmData::of(ImageStore::new(store.clone()), "db");
         data.write(Some(b"one")).unwrap();
         // Without an overlay, the files are only the rest of an interrupted command.
         data.write(Some(b"two")).unwrap();
@@ -257,23 +255,26 @@ mod tests {
         data.remove().unwrap();
         data.remove().unwrap();
         assert!(!data.directory().exists());
-        fs::remove_dir_all(parent).unwrap();
+        fs::remove_dir_all(store).unwrap();
     }
 
     #[test]
     fn a_child_needs_the_files_of_its_parent() {
-        let parent = VmData::of("web").unwrap();
+        let store = ImageStore::new("/store".into());
+        let parent = VmData::of(store.clone(), "web");
         let mut spec = VmSpec::default();
-        assert_eq!(VmData::needed_by(&spec), []);
+        assert_eq!(VmData::needed_by(&spec, &store), []);
         spec.boot.initramfs = Some(parent.initramfs());
         let mut disk = kiln_spec::DiskSpec::new("/image");
-        disk.overlay = Some(VmData::of("web-1").unwrap().overlay());
+        disk.overlay = Some(VmData::of(store.clone(), "web-1").overlay());
         disk.layers = vec![parent.overlay(), "/other/root.overlay".into()];
         spec.disks.push(disk);
-        let needed = VmData::needed_by(&spec);
+        let needed = VmData::needed_by(&spec, &store);
         let names: Vec<_> = needed.iter().map(|data| &*data.name).collect();
         assert_eq!(names, ["web", "web-1"]);
         assert_eq!(needed[0], parent);
+        let other = ImageStore::new("/other".into());
+        assert_eq!(VmData::needed_by(&spec, &other), []);
     }
 
     #[test]

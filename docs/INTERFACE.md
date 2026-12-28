@@ -614,6 +614,7 @@ not set. It contains a directory for each VM:
 |---|---|
 | `lock` | Locked for as long as the VM's process lives |
 | `vm.json` | The output of `kiln inspect` |
+| `store` | The path of the [image directory](#container-images-1) with the VM's record and data |
 | `waiting` | Exists while a process of `kiln serve --detach` has no VM yet |
 | `api.sock` | The VM's API |
 | `vsock.sock` | The host end of the VM's vsock, if the spec does not set a path |
@@ -627,7 +628,9 @@ killed is shown as stopped.
 The runtime directory is in memory. Each background VM therefore also has a record on the disk,
 `vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime
 directory and the identity of the process. After a restart of the host, the first command that looks
-for VMs creates their directories again from the records.
+for VMs creates their directories again from the records. Commands with another value of
+`KILN_IMAGES` find the record of an existing VM through the file `store`. If this file does not
+exist, as for VMs of Kiln 1.0, they use the directory that `KILN_IMAGES` selects.
 
 Both directories are accessible to one user only. A VM started by `kiln run` without `--detach` has
 no log files, because it prints to the terminal, and no record, because it ends with its command.

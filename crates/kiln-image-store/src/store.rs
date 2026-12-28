@@ -49,7 +49,7 @@ const VM_DIRECTORY: &str = "vms";
 const STORAGE_UNIT: u64 = 512;
 
 /// A directory with converted images.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageStore {
     /// The absolute path. The directory may not exist yet.
     directory: PathBuf,
@@ -120,6 +120,12 @@ impl ImageStore {
     #[must_use]
     pub fn new(directory: PathBuf) -> Self {
         Self { directory }
+    }
+
+    /// Returns the absolute path of the store.
+    #[must_use]
+    pub fn directory(&self) -> &Path {
+        &self.directory
     }
 
     /// Returns the directory for the files of VMs: their records, and the overlays of VMs from

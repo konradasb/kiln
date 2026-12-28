@@ -10,8 +10,8 @@ use std::time::Instant;
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 
-use super::vm_record::VmRecord;
-use super::{INTERVAL, Lock, PATIENCE, VmDirectory, not_usable};
+use super::vm_record::{RecordPlace, VmRecord};
+use super::{INTERVAL, Lock, PATIENCE, STORE, VmDirectory, not_usable};
 use crate::failure::Failure;
 
 impl VmDirectory {
@@ -38,19 +38,31 @@ impl VmDirectory {
 
     /// Writes the record on the disk, and returns its path.
     fn write_record(&self, vm: &Vm) -> Result<PathBuf, Failure> {
-        let place = self.record.as_ref().ok_or_else(|| Failure {
+        let store = self.store()?.ok_or_else(|| Failure {
             code: ErrorCode::ImageStoreNotUsable,
             detail: "the user has no home directory".to_owned(),
             fix: None,
         })?;
         self.check_that_it_is_not_elsewhere()?;
+        // `kiln start` has created the VM again in a directory of Kiln 1.0.
+        if !self.path.join(STORE).exists() {
+            self.write_store(&store)?;
+        }
+        let place = RecordPlace::new(&store.vm_directory(), &self.name);
         place.write(vm, self.runtime_directory())?;
         Ok(place.path())
     }
 
+    /// Returns the place of the record, whether or not it exists. Returns `None` if the user has no
+    /// image store.
+    fn record_place(&self) -> Result<Option<RecordPlace>, Failure> {
+        let store = self.store()?;
+        Ok(store.map(|store| RecordPlace::new(&store.vm_directory(), &self.name)))
+    }
+
     /// Updates the record on the disk, if this VM has one.
     pub(super) fn update_record(&self, vm: &Vm) -> Result<(), Failure> {
-        match (&self.record, self.own_record()) {
+        match (self.record_place()?, self.own_record()) {
             (Some(place), Err(_) | Ok(Some(_))) => place.write(vm, self.runtime_directory()),
             _ => Ok(()),
         }
@@ -58,7 +70,7 @@ impl VmDirectory {
 
     /// Removes the record of this VM on the disk, even if it is damaged. The caller holds the lock.
     pub(crate) fn remove_record(&self) -> Result<(), Failure> {
-        match &self.record {
+        match self.record_place()? {
             Some(place) if self.check_that_it_is_not_elsewhere().is_ok() => place.remove(),
             _ => Ok(()),
         }
@@ -66,13 +78,15 @@ impl VmDirectory {
 
     /// Returns whether Kiln cannot read the record of a VM with this name.
     pub(crate) fn has_damaged_record(&self) -> bool {
-        self.record.as_ref().is_some_and(|it| it.read().is_err())
+        let place = self.record_place().ok().flatten();
+        place.is_some_and(|place| place.read().is_err())
     }
 
     /// Checks that the record with this name is not that of a VM in another runtime directory. A
     /// damaged record could be that of any VM, and is accepted.
     pub(crate) fn check_that_it_is_not_elsewhere(&self) -> Result<(), Failure> {
-        let record = self.record.as_ref().and_then(|it| it.read().ok().flatten());
+        let place = self.record_place()?;
+        let record = place.and_then(|place| place.read().ok().flatten());
         let elsewhere = record.map(|record| record.runtime_directory);
         let elsewhere = elsewhere.filter(|directory| directory != self.runtime_directory());
         let Some(directory) = elsewhere else {
@@ -107,6 +121,9 @@ impl VmDirectory {
             return self.remove(lock);
         };
         self.remove_temporary_files()?;
+        if let Some(store) = &self.selected_store {
+            self.write_store(store)?;
+        }
         // Every background VM has log files. The previous ones were in memory.
         for log in [self.console_log(), self.kiln_log()] {
             Self::open_log(&log)?;
@@ -135,7 +152,7 @@ impl VmDirectory {
 
     /// Returns the record if it is that of this VM.
     fn own_record(&self) -> Result<Option<VmRecord>, Failure> {
-        let Some(place) = &self.record else {
+        let Some(place) = self.record_place()? else {
             return Ok(None);
         };
         let is_own = |it: &VmRecord| it.runtime_directory == self.runtime_directory();

@@ -149,7 +149,9 @@ impl BackgroundVm {
 
     /// Creates the directories of the children.
     fn claim_children(&self, names: &ChildNames) -> Result<Vec<Claim>, Failure> {
-        let directories = RuntimeDirectory::of_user();
+        // The new overlays of the children are next to those of the parent.
+        let store = self.directory.store()?;
+        let directories = RuntimeDirectory::of_user().with_store(store);
         match names {
             ChildNames::Given(names) => {
                 let mut claims = Vec::new();

@@ -21,12 +21,12 @@ impl Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = env::temp_dir().join(format!("kiln-runtime-{}-{number}", process::id()));
-        Self::with_records(path, None)
+        Self::with_store(path, None)
     }
 
-    /// Returns a runtime directory at a path, with this directory for records.
-    fn with_records(path: PathBuf, records: Option<PathBuf>) -> Self {
-        Self(RuntimeDirectory { path, records })
+    /// Returns a runtime directory at a path, with this image store.
+    fn with_store(path: PathBuf, store: Option<ImageStore>) -> Self {
+        Self(RuntimeDirectory { path, store })
     }
 
     /// Creates a VM directory, and keeps it.

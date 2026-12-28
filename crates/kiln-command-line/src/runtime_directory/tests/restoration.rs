@@ -4,21 +4,20 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-/// A user with a runtime directory and a directory for records, which are deleted at the end of the
-/// test.
+/// A user with a runtime directory and an image store, which are deleted at the end of the test.
 struct Host {
     /// The runtime directory.
     runtime: Scratch,
-    /// The directory for records.
-    records: PathBuf,
+    /// The image store.
+    store: ImageStore,
 }
 
 impl Host {
     fn new() -> Self {
         let Scratch(RuntimeDirectory { path, .. }) = &Scratch::new();
-        let records = path.with_extension("records");
-        let runtime = Scratch::with_records(path.clone(), Some(records.clone()));
-        Self { runtime, records }
+        let store = ImageStore::new(path.with_extension("images"));
+        let runtime = Scratch::with_store(path.clone(), Some(store.clone()));
+        Self { runtime, store }
     }
 
     /// Creates a background VM, whose process does not exist.
@@ -36,7 +35,7 @@ impl Host {
 
     /// Returns the path of the record of a VM.
     fn record(&self, name: &str) -> PathBuf {
-        self.records.join(name).join("vm.json")
+        self.store.vm_directory().join(name).join("vm.json")
     }
 
     /// Returns the names of the VMs that cannot be restored.
@@ -48,7 +47,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.records);
+        let _ = fs::remove_dir_all(self.store.directory());
     }
 }
 
@@ -90,7 +89,7 @@ fn the_field_names_of_a_record_never_change() {
         "process": { "id": 4711, "start_time": 1, "boot_id": "an earlier boot" },
         "spec": { "name": "web", "boot": { "kernel": "/kernels/web" } },
     });
-    fs::create_dir_all(host.records.join("web")).unwrap();
+    fs::create_dir_all(host.record("web").parent().unwrap()).unwrap();
     fs::write(host.record("web"), record.to_string()).unwrap();
     let vm = host.runtime.0.find("web").unwrap().read_vm().unwrap();
     assert_eq!(vm.process.id, 4711);
@@ -139,7 +138,7 @@ fn a_removed_vm_does_not_exist_after_a_restart() {
     directory.remove_record().unwrap();
     directory.remove(lock).unwrap();
     assert_eq!(host.runtime.names(), [""; 0]);
-    assert!(!host.records.join("web").exists());
+    assert!(!host.record("web").parent().unwrap().exists());
 }
 
 #[test]
@@ -187,7 +186,7 @@ fn a_vm_belongs_to_one_runtime_directory() {
     let host = Host::new();
     host.add(&ended("web"));
     let other = Scratch::new();
-    let other = Scratch::with_records(other.0.path.clone(), Some(host.records.clone()));
+    let other = Scratch::with_store(other.0.path.clone(), Some(host.store.clone()));
     assert_eq!(other.names(), [""; 0]);
     let directory = other.0.vm("web");
     let elsewhere = directory.check_that_it_is_not_elsewhere();
@@ -217,4 +216,93 @@ fn concurrent_commands_restore_a_vm_once() {
         });
         assert_eq!(host.runtime.names(), ["web"]);
     }
+}
+
+/// Returns the runtime directory of a host for a command with another image store.
+fn with_other_store(host: &Host) -> (RuntimeDirectory, ImageStore) {
+    let store = ImageStore::new(host.runtime.0.path.with_extension("other"));
+    let directory = RuntimeDirectory {
+        path: host.runtime.0.path.clone(),
+        store: Some(store.clone()),
+    };
+    (directory, store)
+}
+
+/// Removes a VM like `kiln rm`.
+fn remove(directory: &VmDirectory) {
+    let lock = directory.lock_after_end().unwrap().unwrap();
+    directory.remove_record().unwrap();
+    directory.remove(lock).unwrap();
+}
+
+#[test]
+fn a_vm_belongs_to_the_store_of_its_creation() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    host.restart();
+    assert_eq!(host.runtime.names(), ["web"]);
+    let (commands, other) = with_other_store(&host);
+    let directory = commands.find("web").unwrap();
+    assert_eq!(directory.store().unwrap().as_ref(), Some(&host.store));
+    let mut vm = ended("web");
+    vm.spec.boot.kernel = Some("/kernels/new".into());
+    directory.write_vm(&vm).unwrap();
+    let record = directory.write_background_vm(&vm).unwrap();
+    assert_eq!(record, Some(host.record("web")));
+    assert!(!other.directory().exists());
+    host.restart();
+    let restored = host.runtime.0.find("web").unwrap().read_vm().unwrap();
+    assert_eq!(restored.spec, vm.spec);
+
+    remove(&commands.find("web").unwrap());
+    assert_eq!(host.runtime.names(), [""; 0]);
+    // The name is free, and a new VM belongs to the store of its own command.
+    let claim = commands.vm("web").claim().unwrap();
+    claim.directory().write_vm(&vm).unwrap();
+    assert_eq!(claim.directory().store().unwrap(), Some(other));
+}
+
+#[test]
+fn a_directory_without_a_store_uses_that_of_the_command() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    // Kiln 1.0 creates neither file.
+    let path = host.runtime.0.path.join("web/store");
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(host.record("web")).unwrap();
+    let directory = host.runtime.0.find("web").unwrap();
+    assert_eq!(directory.store().unwrap().as_ref(), Some(&host.store));
+    directory.write_vm(&ended("web")).unwrap();
+    assert!(!host.record("web").exists());
+    // `kiln start` creates the VM again, and records it.
+    directory.write_background_vm(&ended("web")).unwrap();
+    assert!(path.exists() && host.record("web").exists());
+    remove(&directory);
+    assert_eq!(host.runtime.names(), [""; 0]);
+
+    // Kiln 1.0 does not remove this file.
+    fs::create_dir(path.parent().unwrap()).unwrap();
+    fs::write(&path, "/removed").unwrap();
+    assert_eq!(directory.store().unwrap().as_ref(), Some(&host.store));
+    host.add(&ended("web"));
+    assert_eq!(directory.store().unwrap().as_ref(), Some(&host.store));
+}
+
+#[test]
+fn an_invalid_store_is_reported() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let path = host.runtime.0.path.join("web/store");
+    let directory = host.runtime.0.vm("web");
+    let not_usable = Some(ErrorCode::RuntimeDirectoryNotUsable);
+    let too_long = format!("/{}", "a".repeat(5000));
+    for content in ["", "images", "../images", "/images\0", &too_long] {
+        fs::write(&path, content).unwrap();
+        assert_eq!(code(directory.store()), not_usable, "{content}");
+        assert_eq!(code(directory.remove_record()), not_usable, "{content}");
+    }
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("/etc/hostname", &path).unwrap();
+    assert_eq!(code(directory.store()), not_usable);
+    assert!(host.record("web").exists());
 }

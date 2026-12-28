@@ -34,6 +34,11 @@ killed, so all commands work without a special case.
 - **A VM belongs to one runtime directory.** Root has `/run/user/0/kiln` in a login session, and
   `/run/kiln` in a service. A VM in one of them is not visible in the other, before and after a
   restart. A record is never replaced by that of a VM in another runtime directory.
+- **The runtime directory names the image store.** Each directory contains a file `store` with the
+  path of the store that has the record and the data of the VM. A command with another value of
+  `KILN_IMAGES` could otherwise not find the record: `kiln rm` left it behind, and the VM existed
+  again as stopped. The children of a fork belong to the store of their parent, which contains their
+  overlays. The file must belong to the current user and contain an absolute path.
 - **A process that still runs is detected.** `systemd` also removes the runtime directory when the
   user has logged out, and the processes can continue. The process ID, the start time and the ID of
   the boot identify the process. Kiln then does not start the VM a second time, and names the
@@ -67,3 +72,4 @@ A VM that `kiln run` runs in the foreground has no record, because it ends with 
 - A file that was passed as a descriptor (`/dev/fd/N`) no longer exists, so `kiln start` fails.
 - The records are in the directory that `KILN_IMAGES` selects. Commands with another value do not
   find them after a restart.
+- A VM of Kiln 1.0 does not name its store until `kiln start` creates its process again.

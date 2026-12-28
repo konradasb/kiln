@@ -10,12 +10,14 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use kiln_image_store::ImageStore;
 use kiln_spec::{SpecOverrides, VmSpec};
 use rustix::fs::OFlags;
 
 use super::VmData;
 use super::vm_data::write_private;
 use crate::failure::{Failure, host_failure};
+use crate::image;
 
 /// The initramfs in the directory of a snapshot.
 const SAVED_INITRAMFS: &str = "initramfs";
@@ -46,9 +48,10 @@ impl RestoredFiles {
         name: &str,
         overrides: &mut SpecOverrides,
     ) -> Result<Option<Self>, Failure> {
-        let data = VmData::of(name)?;
+        let store = image::store_of_user()?;
+        let data = VmData::of(store.clone(), name);
         let mut is_needed = false;
-        for id in VmData::disks_in(saved) {
+        for id in VmData::disks_in(saved, &store) {
             // Without the content of the disk, only the original overlay is suitable.
             if disks.contains(&id) {
                 let disk = overrides.disks.entry(id).or_default();
@@ -59,7 +62,7 @@ impl RestoredFiles {
             }
         }
         let mut initramfs = None;
-        if let Some(original) = VmData::initramfs_in(saved)
+        if let Some(original) = VmData::initramfs_in(saved, &store)
             && overrides.boot.initramfs.is_none()
         {
             let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
@@ -84,9 +87,13 @@ impl RestoredFiles {
     }
 }
 
-/// Adds the initramfs of a VM from an image to the new snapshot in `directory`.
-pub(crate) fn save_initramfs(spec: &VmSpec, directory: &Path) -> Result<(), Failure> {
-    let Some(original) = VmData::initramfs_in(spec) else {
+/// Adds the initramfs of a VM from an image in `store` to the new snapshot in `directory`.
+pub(crate) fn save_initramfs(
+    spec: &VmSpec,
+    store: &ImageStore,
+    directory: &Path,
+) -> Result<(), Failure> {
+    let Some(original) = VmData::initramfs_in(spec, store) else {
         return Ok(());
     };
     copy(original, directory)
@@ -136,7 +143,7 @@ mod tests {
 
     /// Returns the spec of a VM `web` from an image, with a disk of the user.
     fn spec() -> VmSpec {
-        let data = VmData::of("web").unwrap();
+        let data = VmData::of(image::store_of_user().unwrap(), "web");
         let mut spec = VmSpec::default();
         spec.boot.initramfs = Some(data.initramfs());
         for (id, overlay) in [("root", data.overlay()), ("own", "/own.overlay".into())] {
@@ -172,7 +179,7 @@ mod tests {
         fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
         let mut overrides = SpecOverrides::default();
         let files = plan(&["root", "own"], Some(&directory), &mut overrides).unwrap();
-        let data = VmData::of("web2").unwrap();
+        let data = VmData::of(image::store_of_user().unwrap(), "web2");
         assert_eq!(files.initramfs.as_deref(), Some(&b"agent"[..]));
         assert_eq!(overrides.boot.initramfs, Some(data.initramfs()));
         assert_eq!(overrides.disks["root"].overlay, Some(data.overlay()));

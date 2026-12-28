@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use kiln_agent_protocol::{GuestConfiguration, NetworkConfiguration, ProgramInput, Start};
 use kiln_error_codes::ErrorCode;
-use kiln_image_store::{ImageSource, ImageStore, StoredImage};
+use kiln_image_store::{ImageSource, StoredImage};
 use kiln_oci_image::{Architecture, Selection};
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec, VsockSpec};
 
@@ -195,7 +195,7 @@ impl ImageArguments {
             network: network_of(&spec),
         };
         let initramfs = initramfs::archive(&files.agent, &guest)?;
-        let data = VmData::of(&name)?;
+        let data = VmData::of(image::store_of_user()?, &name);
         put_image_into(&mut spec, &image.disk, &data, purpose);
         spec.boot.kernel = Some(files.kernel);
         Ok(ImageVm {
@@ -208,7 +208,7 @@ impl ImageArguments {
     /// Returns the image in the store. Downloads or imports it first if necessary.
     fn stored_image(&self) -> Result<StoredImage, Failure> {
         let image = self.image.as_deref().unwrap_or_default();
-        let store = ImageStore::of_user().map_err(|error| image::failure(&error))?;
+        let store = image::store_of_user()?;
         // No name of an image begins with these characters.
         if !image.starts_with(['/', '.']) {
             return image::find_or_pull(self.pull, &store, image);
@@ -275,7 +275,8 @@ fn network_of(spec: &VmSpec) -> Option<NetworkConfiguration> {
 impl ImageVm {
     /// Returns the files of the VM.
     fn data(&self) -> Result<VmData, Failure> {
-        VmData::of(self.spec.name.as_deref().unwrap_or_default())
+        let name = self.spec.name.as_deref().unwrap_or_default();
+        Ok(VmData::of(image::store_of_user()?, name))
     }
 
     /// Writes the files of the VM, and creates it as a background VM without starting it.
