@@ -185,28 +185,21 @@ func TestADialSaysWhyItFailed(t *testing.T) {
 			writeMessage(guest.conn, messageRefused, []byte(`{"reason":"`+reason+`","message":"no"}`))
 		}
 	}
-	silent := func(guest fakeGuest) { guest.receiveInput() }
+	// The time limit can even end before the request.
+	silent := func(guest fakeGuest) { _, _ = io.Copy(io.Discard, guest.conn) }
 	for name, test := range map[string]struct {
 		converse func(fakeGuest)
 		want     error
 	}{
 		"closed": {refuse("port-closed"), ErrPortClosed},
 		"old":    {refuse("invalid-request"), ErrAgentTooOld},
-		"silent": {silentAfterRequest(silent), context.DeadlineExceeded},
+		"silent": {silent, context.DeadlineExceeded},
 	} {
 		agent := fakeAgent(t, test.converse)
 		WithPatience(50 * time.Millisecond)(agent)
 		if conn, err := agent.Dial(t.Context(), 80); conn != nil || !errors.Is(err, test.want) {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-}
-
-// silentAfterRequest reads the request, and leaves the rest to converse.
-func silentAfterRequest(converse func(fakeGuest)) func(fakeGuest) {
-	return func(guest fakeGuest) {
-		guest.expect(messageRequest, connectRequest)
-		converse(guest)
 	}
 }
 
