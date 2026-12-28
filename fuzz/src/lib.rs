@@ -56,7 +56,7 @@ use arbitrary::{Arbitrary, Unstructured};
 
 pub use api::api;
 pub use balloon::balloon;
-pub use block::block;
+pub use block::{block, direct_block};
 pub use compressed_kernel::compressed_kernel;
 pub use debugger::debugger;
 pub use dhcp::dhcp;

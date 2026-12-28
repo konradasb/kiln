@@ -14,6 +14,7 @@ const TARGETS: &[Target] = &[
     ("compressed_kernel", crate::compressed_kernel),
     ("debugger", crate::debugger),
     ("dhcp", crate::dhcp),
+    ("direct_block", crate::direct_block),
     ("disk_server", crate::disk_server),
     ("entropy", crate::entropy),
     ("file_server", crate::file_server),

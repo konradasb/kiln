@@ -34,7 +34,8 @@ count_runs() {
 }
 export -f count_runs
 
-# Fuzzes one target. Its files are in memory, and are removed at the end.
+# Fuzzes one target. Its files are in memory, and are removed at the end. Only those of
+# `direct_block` are in /var/tmp, because direct I/O requires a storage device.
 run_one() {
   local name=$1 temporary options=()
   temporary=$(mktemp -d /dev/shm/kiln-fuzz-XXXXXX)

@@ -324,10 +324,10 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 
 **Tests.** `cargo test -p kiln-block` runs the device with a simulated driver. A property test
 compares a disk with an array in memory, for arbitrary requests and buffers. The tests require Linux
-with io_uring. Tests with real guests are in `crates/kiln-vmm/tests/linux_guests`. The fuzz target
-`block` sends arbitrary requests to a disk. `cargo xtask prove` proves with Kani that no request
-leaves its disk, and that each operation of the kernel is within the data of its file, also after a
-partial transfer.
+with io_uring. Tests with real guests are in `crates/kiln-vmm/tests/linux_guests`. The fuzz targets
+`block` and `direct_block` send arbitrary requests to a disk with and without the page cache.
+`cargo xtask prove` proves with Kani that no request leaves its disk, and that each operation of the
+kernel is within the data of its file, also after a partial transfer.
 
 **Decisions.** [0014](../../docs/decisions/0014-raw-disks.md) raw disks,
 [0062](../../docs/decisions/0062-overlays-for-disks.md) overlays,

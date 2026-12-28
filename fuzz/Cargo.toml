@@ -120,6 +120,13 @@ test = false
 doc = false
 
 [[bin]]
+name = "direct_block"
+path = "fuzz_targets/direct_block.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+
+[[bin]]
 name = "disk_server"
 path = "fuzz_targets/disk_server.rs"
 required-features = ["libfuzzer"]

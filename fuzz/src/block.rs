@@ -6,18 +6,21 @@ use std::sync::Arc;
 use arbitrary::{Arbitrary, Unstructured};
 use kiln_block::{Block, Disk, IoMethod, RingSupply, WhenNew};
 use kiln_event_loop::Worker;
-use kiln_image::ImageAccess;
+use kiln_image::{Image, ImageAccess, PageCache};
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 
 use crate::device_session::{self, Request, any_request};
 use crate::directory::Directory;
 
-/// The size of the disk image. Its last sector is incomplete.
-const SIZE: usize = 64 * 512 + 100;
-
-/// The number of complete sectors.
+/// The number of complete sectors of the disk image.
 const SECTOR_COUNT: u64 = 64;
+
+/// The size of these sectors.
+const SECTORS_SIZE: usize = 64 * 512;
+
+/// The size of the incomplete last sector of an image in the page cache.
+const EXCESS: usize = 100;
 
 /// The value of every byte in the image.
 const CONTENT: u8 = 0xd5;
@@ -140,6 +143,17 @@ enum Writable {
 /// changes. The size of an image and the bytes after its last complete sector never change either.
 /// The overlay remains valid.
 pub fn block(data: &[u8]) {
+    run(data, &Directory::new(), PageCache::Used);
+}
+
+/// Does the same with a disk that bypasses the page cache of the host. The file system of
+/// `/var/tmp` must support direct I/O.
+pub fn direct_block(data: &[u8]) {
+    run(data, &Directory::on_storage(), PageCache::Bypassed);
+}
+
+/// Runs arbitrary driver actions on a disk with files in this directory.
+fn run(data: &[u8], directory: &Directory, page_cache: PageCache) {
     let input = &mut Unstructured::new(data);
     let Ok(writable) = Writable::arbitrary(input) else {
         return;
@@ -152,9 +166,14 @@ pub fn block(data: &[u8]) {
         1 => IoMethod::SynchronousWrites,
         _ => IoMethod::Synchronous,
     };
-    let directory = Directory::new();
     let image = directory.path("disk");
-    fs::write(&image, vec![CONTENT; SIZE]).unwrap();
+    // An image that the guest writes to with direct I/O must consist of whole blocks.
+    let excess = match page_cache {
+        PageCache::Used => EXCESS,
+        PageCache::Bypassed => 0,
+    };
+    let size = SECTORS_SIZE + excess;
+    fs::write(&image, vec![CONTENT; size]).unwrap();
     let access = match writable {
         Writable::Disk => ImageAccess::ReadWrite,
         Writable::Nothing | Writable::Overlay => ImageAccess::ReadOnly,
@@ -163,7 +182,8 @@ pub fn block(data: &[u8]) {
     // The disk is larger than its image.
     let overlaid_size = ByteSize::from_bytes((SECTOR_COUNT + 16) * 512);
     let open = |when_new| {
-        let disk = Disk::open(&image, access, "fuzz").unwrap();
+        let image = Image::open_with(&image, access, page_cache).unwrap();
+        let disk = Disk::from_image(image, "fuzz").unwrap();
         match writable {
             Writable::Overlay => {
                 let disk = disk.with_min_size(overlaid_size).unwrap();
@@ -181,9 +201,9 @@ pub fn block(data: &[u8]) {
     device_session::run(device, &worker, &mut (), disk_request, input);
 
     let content = fs::read(&image).unwrap();
-    assert_eq!(content.len(), SIZE);
+    assert_eq!(content.len(), size);
     let changed = match writable {
-        Writable::Disk => SIZE - 100,
+        Writable::Disk => SECTORS_SIZE,
         Writable::Nothing | Writable::Overlay => 0,
     };
     let unchanged = &content[changed..];

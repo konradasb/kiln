@@ -79,5 +79,6 @@ J5040: 6,341 instead of 6,322 IOPS for random reads of 4 KiB of uncached data at
 **Tests.** Property tests of `kiln-direct-io` divide arbitrary requests with every alignment, and
 compare the result with an array. Those of `kiln-block` do the same with a disk, with and without
 io_uring. Other tests write different sectors of the same blocks from four queues at the same time,
-and submit more unaligned requests than there are buffers. A Linux guest writes and reads aligned
-and unaligned data in `linux_guests/direct_io.rs`.
+and submit more unaligned requests than there are buffers. The fuzz target `direct_block` sends
+arbitrary requests. A Linux guest writes and reads aligned and unaligned data in
+`linux_guests/direct_io.rs`.
