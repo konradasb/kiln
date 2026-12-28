@@ -1,5 +1,6 @@
 //! Tests with Kiln's API server and simulated VMs.
 
+mod connector;
 mod migration;
 #[cfg(feature = "tls")]
 mod remote;

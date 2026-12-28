@@ -28,8 +28,8 @@ pub enum Error {
         /// The cause.
         source: io::Error,
     },
-    /// There is no TLS connection to `kiln expose` or a gateway on another host. The request was
-    /// not sent.
+    /// There is no connection to another host: over TLS to `kiln expose` or a gateway, or over the
+    /// transport of a [`Connector`](crate::Connector). The request was not sent.
     #[error("cannot connect to {address}: {source}")]
     HostNotReached {
         /// The address of the host.

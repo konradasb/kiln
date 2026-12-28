@@ -93,6 +93,10 @@ console or a connection to the guest. The address can be a URL with a path, such
 The token does not leave the client except over TLS to this host: the client accepts no `http://`
 URL, follows no redirection, and prints the token neither in errors nor in `Debug` output.
 
+**Other transports.** `Client::with_connector` accepts a `Connector`, which opens a socket for each
+request, for example through a tunnel. As over TLS, requests with open files fail before anything is
+sent.
+
 **The guest.** `connect_to_guest` opens a connection to a program in the guest. `GuestAgent` runs
 commands, copies files and connects to TCP servers with [`kiln-agent`](../kiln-agent). Both retry until
 the guest has booted.
@@ -153,6 +157,7 @@ generated.
 | `launch.rs` | the start of a `kiln` process |
 | `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |
 | `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS, remote addresses and access tokens |
+| `connector.rs` | the interface for other transports, such as SSH |
 | `timed_stream.rs` | streams with a deadline and a cancellation |
 | `events.rs` | the event iterator |
 | `vsock.rs`, `guest_agent.rs` | connections to the guest, and the client of the agent |
