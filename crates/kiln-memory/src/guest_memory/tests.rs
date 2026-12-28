@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use proptest::prelude::*;
 
 use super::*;
-use crate::{pluggable_range, x86_64_layout};
+use crate::{Backing, pluggable_range, x86_64_layout};
 
 mod attached_files;
 mod mapped_files;

@@ -165,6 +165,7 @@ also performs checked volatile accesses.
 | File | Contents |
 |---|---|
 | `guest_memory.rs` | `GuestMemory`: all RAM of a guest |
+| `guest_memory/creation.rs` | the creation of the RAM from a layout |
 | `guest_memory/content.rs` | whether the content is present, missing or lost |
 | `guest_memory/whole_file.rs`, `whole_file/streaming.rs`, `whole_file/page_runs.rs` | the memory as a file or a stream, without its pages of zeros |
 | `guest_memory/plugging.rs`, `plugged_blocks.rs` | hotplug |
