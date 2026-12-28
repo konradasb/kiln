@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::Progress;
-use kiln_unix_socket::{receive_with_files, send_with_files};
+use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
 use zerocopy::{FromBytes, IntoBytes};
@@ -401,6 +401,13 @@ pub(crate) fn receive(
                     return Err(BackEndError::Closed);
                 }
                 Err(error) => return Err(BackEndError::Connection(error)),
+            }
+            // Each byte of a message can carry files, which would use up the descriptors of this
+            // process.
+            if files.len() > MAX_PASSED_FILES {
+                return Err(BackEndError::Protocol {
+                    problem: "a message has too many files",
+                });
             }
         }
         Ok(())

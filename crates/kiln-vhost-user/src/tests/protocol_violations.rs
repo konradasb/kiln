@@ -116,6 +116,16 @@ fn a_reply_with_the_wrong_size_or_files_is_refused() {
 }
 
 #[test]
+fn the_files_of_an_incomplete_reply_are_limited() {
+    let (mut connection, other) = connected();
+    for byte in reply(8).as_bytes() {
+        send_with_files(&other, &[*byte], &[other.as_fd(); 64]).unwrap();
+    }
+    let error = connection.ask(Request::Features, &[]).unwrap_err();
+    assert!(matches!(error, BackEndError::Protocol { .. }), "{error}");
+}
+
+#[test]
 fn a_reply_without_a_request_is_refused() {
     let (connection, mut other) = connected();
     connection.check().unwrap();
