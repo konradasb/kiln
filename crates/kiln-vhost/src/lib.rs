@@ -68,6 +68,25 @@ pub enum VhostError {
     },
 }
 
+/// The driver does not serve a queue pair.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum StartError {
+    /// The driver, or the state of the queues, does not permit the service. The driver does not
+    /// access the queues.
+    #[error(transparent)]
+    Refused(#[from] io::Error),
+    /// The service failed after its start, and the driver did not return the queues. Nothing else
+    /// may serve them until [`VhostNet::stop`] or [`VhostNet::release`] succeeds.
+    #[error("{source}, and vhost-net does not return the queues: {refusal}")]
+    NotReturned {
+        /// The reason why the service failed.
+        source: io::Error,
+        /// The reason why the driver keeps the queues.
+        refusal: io::Error,
+    },
+}
+
 /// The number of the receive queue in the driver.
 const RECEIVE: u32 = 0;
 
@@ -199,7 +218,8 @@ impl VhostNet {
     /// # Errors
     ///
     /// Fails if a queue is not at rest, if the guest memory has too many regions, or if the kernel
-    /// refuses a request. The driver then does not serve the pair.
+    /// refuses a request. The driver then does not serve the pair, unless the error is
+    /// [`StartError::NotReturned`].
     pub fn start(
         &self,
         features: u64,
@@ -207,7 +227,7 @@ impl VhostNet {
         transmit: ServedQueue<'_>,
         tap: BorrowedFd<'_>,
         errors: &EventFd,
-    ) -> io::Result<()> {
+    ) -> Result<(), StartError> {
         requests::set_features(&self.file, features & FEATURES_OF_QUEUES)?;
         let memory = receive.queue.memory();
         requests::set_memory(&self.file, &*table_of(memory)?)?;
@@ -215,26 +235,33 @@ impl VhostNet {
         *self.memory.lock().unwrap_or_else(PoisonError::into_inner) = Some(memory.clone());
         self.set_up(RECEIVE, receive, errors)?;
         self.set_up(TRANSMIT, transmit, errors)?;
-        let started = self.serve(receive.notifications, transmit.notifications, tap);
-        if started.is_err() {
-            self.detach()?;
-        }
-        started
+        self.serve(receive.notifications, transmit.notifications, tap)
     }
 
-    /// Attaches both queues to a queue of a tap device, and notifies the driver. After an error,
-    /// one or both queues can be attached.
+    /// Attaches both queues to a queue of a tap device, and notifies the driver.
     fn serve(
         &self,
         receive_notifications: &EventFd,
         transmit_notifications: &EventFd,
         tap: BorrowedFd<'_>,
-    ) -> io::Result<()> {
+    ) -> Result<(), StartError> {
         self.attach(RECEIVE, tap.as_raw_fd())?;
-        self.attach(TRANSMIT, tap.as_raw_fd())?;
+        self.attach(TRANSMIT, tap.as_raw_fd())
+            .map_err(|error| self.error_after(&[RECEIVE], error))?;
         // The queues may contain chains without a pending notification.
-        receive_notifications.write(1)?;
-        transmit_notifications.write(1)
+        let notified = receive_notifications.write(1);
+        notified
+            .and_then(|()| transmit_notifications.write(1))
+            .map_err(|error| self.error_after(&[RECEIVE, TRANSMIT], error))
+    }
+
+    /// Returns the error for a start that failed with `source`, after an attempt to detach the
+    /// queues that were already attached.
+    fn error_after(&self, attached: &[u32], source: io::Error) -> StartError {
+        match self.detach(attached) {
+            Ok(()) => StartError::Refused(source),
+            Err(refusal) => StartError::NotReturned { source, refusal },
+        }
     }
 
     /// Describes a queue to the driver, which does not serve it yet.
@@ -266,11 +293,20 @@ impl VhostNet {
         requests::set_backend(&self.file, RingFile { index, file })
     }
 
-    /// Detaches both queues. The driver ignores this for a queue that is not attached.
-    fn detach(&self) -> io::Result<()> {
+    /// Detaches these queues. The driver ignores this for a queue that is not attached.
+    fn detach(&self, queues: &[u32]) -> io::Result<()> {
+        let outcomes = queues.iter().map(|index| self.attach(*index, NO_FILE));
         // Neither queue stays attached because of an error of the other one.
-        let outcomes = [RECEIVE, TRANSMIT].map(|index| self.attach(index, NO_FILE));
-        outcomes.into_iter().collect()
+        outcomes.fold(Ok(()), Result::and)
+    }
+
+    /// Stops serving the queue pair, whose positions are no longer necessary.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses a request. It may then still serve the pair.
+    pub fn release(&self) -> io::Result<()> {
+        self.detach(&[RECEIVE, TRANSMIT])
     }
 
     /// Stops serving the queue pair, and returns its positions. This waits until the kernel thread
@@ -278,9 +314,10 @@ impl VhostNet {
     ///
     /// # Errors
     ///
-    /// Fails if the kernel refuses a request. The positions are then unknown.
+    /// Fails if the kernel refuses a request. The positions are then unknown, and the kernel may
+    /// still serve the pair.
     pub fn stop(&self) -> io::Result<PairPositions> {
-        self.detach()?;
+        self.release()?;
         let position = |index| {
             let position = requests::position(&self.file, index)?;
             u16::try_from(position).map_err(io::Error::other)
@@ -324,5 +361,22 @@ mod tests {
             let error = VhostFile::from_passed(file.into()).unwrap_err();
             assert!(matches!(error, VhostError::NotVhostNet), "{other}");
         }
+    }
+
+    #[test]
+    fn a_failed_start_reports_its_cause_and_who_has_the_queues() {
+        // This device refuses all requests for vhost-net.
+        let refusing = VhostNet {
+            file: File::open("/dev/null").unwrap(),
+            memory: Mutex::new(None),
+        };
+        let cause = || io::Error::other("the first error");
+        let error = refusing.error_after(&[], cause());
+        assert!(matches!(error, StartError::Refused(_)), "{error}");
+        assert_eq!(error.to_string(), "the first error");
+
+        let error = refusing.error_after(&[RECEIVE], cause());
+        assert!(matches!(error, StartError::NotReturned { .. }), "{error}");
+        assert!(error.to_string().starts_with("the first error"), "{error}");
     }
 }

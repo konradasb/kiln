@@ -16,7 +16,7 @@
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use kiln_vhost::{PairPositions, ServedQueue, VhostNet};
+use kiln_vhost::{PairPositions, ServedQueue, StartError, VhostNet};
 use kiln_virtio::ActiveQueue;
 use vmm_sys_util::eventfd::{EFD_CLOEXEC, EFD_NONBLOCK, EventFd};
 
@@ -56,9 +56,10 @@ enum Permission {
 enum Server {
     /// The task.
     Task,
-    /// The kernel.
+    /// The kernel, or possibly the kernel after a failed stop.
     Kernel,
     /// Neither. The kernel has stopped at these positions, and the task does not know this yet.
+    /// After an error, the kernel may still serve the pair.
     Nobody(io::Result<PairPositions>),
 }
 
@@ -99,14 +100,15 @@ impl KernelService {
     ///
     /// # Errors
     ///
-    /// Fails if an interrupt of the queues has no event, or if the kernel refuses the queues.
+    /// Fails if an interrupt of the queues has no event, or if the kernel refuses the queues. After
+    /// [`StartError::NotReturned`], the task must not serve the queues.
     pub(crate) fn start(
         &self,
         features: u64,
         receive: &ActiveQueue,
         transmit: &ActiveQueue,
         link: &LinkQueue,
-    ) -> io::Result<bool> {
+    ) -> Result<bool, StartError> {
         let mut state = self.lock();
         if state.permission == Permission::Withdrawn {
             return Ok(false);
@@ -126,10 +128,28 @@ impl KernelService {
         // An error of the previous session is no longer relevant.
         self.has_failed();
         let tap = link.file();
-        self.vhost
-            .start(features, receive, transmit, tap, &self.errors)?;
-        state.server = Server::Kernel;
-        Ok(true)
+        let started = self
+            .vhost
+            .start(features, receive, transmit, tap, &self.errors);
+        if matches!(started, Ok(()) | Err(StartError::NotReturned { .. })) {
+            state.server = Server::Kernel;
+        }
+        started.map(|()| true)
+    }
+
+    /// Ensures that the kernel does not serve the queues of a previous session, which it kept after
+    /// an error.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel still does not return them.
+    pub(crate) fn begin_session(&self) -> io::Result<()> {
+        let mut state = self.lock();
+        if matches!(state.server, Server::Kernel | Server::Nobody(Err(_))) {
+            self.vhost.release()?;
+        }
+        state.server = Server::Task;
+        Ok(())
     }
 
     /// Stops the kernel, if it serves the pair. The task learns the positions from
@@ -152,11 +172,16 @@ impl KernelService {
     }
 
     /// Returns the positions at which the task must continue, if the kernel has stopped since the
-    /// last call.
+    /// last call. After an error, the kernel may still serve the pair, so the task must not.
     pub(crate) fn take_back(&self) -> Option<io::Result<PairPositions>> {
         let mut state = self.lock();
         match std::mem::replace(&mut state.server, Server::Task) {
-            Server::Nobody(positions) => Some(positions),
+            Server::Nobody(positions) => {
+                if positions.is_err() {
+                    state.server = Server::Kernel;
+                }
+                Some(positions)
+            }
             server => {
                 state.server = server;
                 None

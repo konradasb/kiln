@@ -74,6 +74,9 @@ signals an error event if one is invalid. This crate validates the addresses of 
   kernel, and sets `DEVICE_NEEDS_RESET`.
 - **The kernel refuses the queues**, for example because the queue of the tap device is detached.
   `kiln-net` logs a warning, and serves the pair itself.
+- **The kernel does not return the queues** after an error (`StartError::NotReturned`). Two threads
+  must not serve the same queues, so `kiln-net` sets `DEVICE_NEEDS_RESET`. Each new session of the
+  driver first tries to detach the queues again.
 - **The process forks.** The connection belongs to the address space of the parent, so the kernel
   refuses requests of the child. The child must also close the file, which would keep the memory of
   the parent allocated. It needs a file of its own, without an owner.

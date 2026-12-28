@@ -9,6 +9,7 @@ use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::MemoryState;
 use kiln_metadata::MetadataService;
 use kiln_packet_filter::PacketFilter;
+use kiln_vhost::StartError;
 use kiln_virtio::{ActiveQueue, AdaptivePolling, DriverSignal, QueueError, Session};
 use vmm_sys_util::eventfd::EventFd;
 
@@ -136,6 +137,7 @@ impl NetworkTask {
         };
         let mut other_sources = Vec::new();
         if let Some(kernel) = &parts.kernel {
+            kernel.begin_session()?;
             other_sources.push(sources.add(Arc::clone(kernel.errors()), KERNEL_ERROR)?);
         }
         let mut task = Self {
@@ -234,9 +236,15 @@ impl NetworkTask {
         match started {
             Ok(true) => self.frame_sources = None,
             Ok(false) => {}
-            Err(error) => {
+            Err(StartError::Refused(error)) => {
                 log::warn!("vhost-net cannot serve a network, so Kiln serves it: {error}");
                 self.kernel = None;
+            }
+            // The kernel and Kiln must not serve the same queues.
+            Err(error) => {
+                log::error!("vhost-net cannot serve a network: {error}");
+                self.frame_sources = None;
+                self.break_off();
             }
         }
         Progress::Waiting
