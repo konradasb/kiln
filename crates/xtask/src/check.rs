@@ -52,6 +52,8 @@ enum Tool {
         /// The target directory, under `target/`.
         directory: &'static str,
     },
+    /// Cargo, with the configuration `fuzzing`, as in a build of the fuzz targets.
+    CargoFuzzing,
     /// Go, for the package in `sdk/go`.
     Go {
         /// The target operating system, if it differs from the current one.
@@ -80,6 +82,14 @@ enum Tool {
 /// The target of the lints and the documentation. Kiln runs only on Linux, so this target applies
 /// on all development machines.
 const TARGET: &str = "x86_64-unknown-linux-musl";
+
+/// The target of the fuzz targets. Parts of a dependency are in C, and Linux needs no cross-compiler
+/// for its own architecture.
+const FUZZ_TARGET: &str = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    "aarch64-unknown-linux-gnu"
+} else {
+    "x86_64-unknown-linux-gnu"
+};
 
 /// The Python package, relative to the workspace root.
 const PYTHON_PACKAGE: &str = "sdk/python";
@@ -147,6 +157,19 @@ const CHECKS: &[Check] = &[
             "--all-targets",
             "--target",
             "aarch64-unknown-linux-musl",
+        ],
+    },
+    // The fuzz targets use glibc, whose declarations differ from those of musl in some types.
+    Check {
+        name: "fuzz targets",
+        tool: Tool::CargoFuzzing,
+        arguments: &[
+            "check",
+            "--quiet",
+            "--package",
+            "kiln-fuzz",
+            "--target",
+            FUZZ_TARGET,
         ],
     },
     // In a build of the workspace, another crate enables the feature `tls`.
@@ -388,6 +411,21 @@ fn run_one(check: &Check) -> Result<(Output, Duration), CheckError> {
     Ok((output, started.elapsed()))
 }
 
+/// Returns the command that runs Cargo, or a program with the same interface, with these flags for the
+/// compiler. The directory of the results is relative to `target`.
+fn cargo(program: &str, directory: &str, flags: &str) -> Command {
+    let directory = process::workspace_root().join("target").join(directory);
+    let mut command = Command::new(program);
+    command
+        .env("CARGO_TARGET_DIR", directory)
+        .env("RUSTFLAGS", flags)
+        .env("RUSTDOCFLAGS", "--deny warnings")
+        // cargo-deny clones a public database over HTTPS. The Git configuration of the user may
+        // replace HTTPS with SSH, which requires credentials.
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command
+}
+
 /// Returns the command that runs a program with the Python package and its tools, in the directory of
 /// the package.
 pub(crate) fn uv() -> Command {
@@ -422,17 +460,15 @@ impl Tool {
     /// Returns the command without the arguments of the check.
     fn command(self) -> Command {
         match self {
-            Self::Cargo { directory } => {
-                let directory = process::workspace_root().join("target").join(directory);
-                let mut command = Command::new("cargo");
-                command
-                    .env("CARGO_TARGET_DIR", directory)
-                    .env("RUSTFLAGS", "--deny warnings")
-                    .env("RUSTDOCFLAGS", "--deny warnings")
-                    // cargo-deny clones a public database over HTTPS. The Git configuration of the
-                    // user may replace HTTPS with SSH, which requires credentials.
-                    .env("GIT_CONFIG_GLOBAL", "/dev/null");
-                command
+            Self::Cargo { directory } => cargo("cargo", directory, "--deny warnings"),
+            Self::CargoFuzzing => {
+                // On another system, zig compiles the parts in C for glibc.
+                let program = if cfg!(target_os = "linux") {
+                    "cargo"
+                } else {
+                    "cargo-zigbuild"
+                };
+                cargo(program, "check/fuzz", "--cfg fuzzing --deny warnings")
             }
             Self::Go { system } => {
                 let mut command = Command::new("go");
