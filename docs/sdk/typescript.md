@@ -2443,6 +2443,7 @@ Changed reactions to lifecycle events of a VM.
 | <a id="property-on_reboot"></a> `on_reboot?` | [`OnReboot`](#onreboot) \| `null` | The reaction to a reboot of the guest. |
 | <a id="property-on_stop"></a> `on_stop?` | [`OnStop`](#onstop) \| `null` | What the process does after the VM has stopped. The default is `stay`, regardless of the saved VM. |
 | <a id="property-panic_dump"></a> `panic_dump?` | `string` \| `null` | The file for a crash dump when the guest kernel panics. |
+| <a id="property-panic_snapshot"></a> `panic_snapshot?` | `string` \| `null` | The directory for a snapshot of the VM when the guest kernel panics. |
 | <a id="property-shutdown_timeout_ms"></a> `shutdown_timeout_ms?` | `number` \| `null` | Time limit for a graceful shutdown, in milliseconds. |
 
 ***
@@ -2462,6 +2463,7 @@ Reactions to lifecycle events of a VM.
 | <a id="property-on_reboot-1"></a> `on_reboot?` | [`OnReboot`](#onreboot) | The reaction to a reboot of the guest. |
 | <a id="property-on_stop-1"></a> `on_stop?` | [`OnStop`](#onstop) \| `null` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |
 | <a id="property-panic_dump-1"></a> `panic_dump?` | `string` \| `null` | The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic, and always contains the dump of the last one. The dump contains all secrets in the memory of the guest. |
+| <a id="property-panic_snapshot-1"></a> `panic_snapshot?` | `string` \| `null` | The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files with the VM. They stay empty until the first panic, and later panics do not replace the snapshot. It contains the memory and all disks with an overlay, and can be restored like any other. It cannot be combined with `panic_dump`. |
 | <a id="property-shutdown_timeout_ms-1"></a> `shutdown_timeout_ms?` | `number` | Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed. |
 
 ***
@@ -3581,6 +3583,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a id="property-novsock"></a> `NoVsock` | `"KILN-E0311"` | `"KILN-E0311"` | The VM has no vsock device. |
 | <a id="property-overlaynotusable"></a> `OverlayNotUsable` | `"KILN-E0413"` | `"KILN-E0413"` | The overlay of a disk is invalid, or belongs to another disk. |
 | <a id="property-panicdumpnotopened"></a> `PanicDumpNotOpened` | `"KILN-E0424"` | `"KILN-E0424"` | The file for the crash dump after a panic cannot be used. |
+| <a id="property-panicsnapshotnotopened"></a> `PanicSnapshotNotOpened` | `"KILN-E0431"` | `"KILN-E0431"` | The directory for the snapshot after a panic cannot be used. |
 | <a id="property-processgone"></a> `ProcessGone` | `"KILN-E0306"` | `"KILN-E0306"` | The process of a VM ended without removing the VM. |
 | <a id="property-processnotanswering"></a> `ProcessNotAnswering` | `"KILN-E0307"` | `"KILN-E0307"` | The process of a VM does not respond, or sends an invalid response. |
 | <a id="property-processnotstarted"></a> `ProcessNotStarted` | `"KILN-E0108"` | `"KILN-E0108"` | The process of a background VM did not start. |

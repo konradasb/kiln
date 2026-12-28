@@ -205,6 +205,10 @@ type LifecycleOverrides struct {
 	// PanicDump is the file for a crash dump when the guest kernel panics.
 	PanicDump string `json:"panic_dump,omitempty"`
 
+	// PanicSnapshot is the directory for a snapshot of the VM when the guest kernel
+	// panics.
+	PanicSnapshot string `json:"panic_snapshot,omitempty"`
+
 	// Forkable allows forks of the running VM.
 	Forkable *bool `json:"forkable,omitempty"`
 

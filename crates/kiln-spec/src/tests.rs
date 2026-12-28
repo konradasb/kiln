@@ -153,6 +153,8 @@ fn only_the_kernel_is_required() {
 fn toml_and_json_are_equivalent() {
     check(EVERYTHING).unwrap();
     let mut spec = VmSpec::from_toml(&[EVERYTHING, REMAINING].concat()).unwrap();
+    // This field and `panic_dump` are mutually exclusive.
+    spec.lifecycle.panic_snapshot = Some("web.panic".into());
     spec.name_devices();
     let json = serde_json::to_string(&spec).unwrap();
     assert_eq!(VmSpec::from_json(&json).unwrap(), spec);
@@ -723,6 +725,10 @@ fn the_error_for_a_relative_path_contains_its_location() {
         ),
         ("serial.path = 'a'", "/serial/path"),
         ("lifecycle.panic_dump = 'a'", "/lifecycle/panic_dump"),
+        (
+            "lifecycle.panic_snapshot = 'a'",
+            "/lifecycle/panic_snapshot",
+        ),
     ] {
         let mut spec = VmSpec::from_toml(toml).unwrap();
         let error = spec.absolute_descriptors().unwrap_err();

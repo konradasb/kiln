@@ -211,6 +211,10 @@ const (
 	// guest.
 	ErrAddressesTooShort ErrorCode = "KILN-E0430"
 
+	// ErrPanicSnapshotNotOpened: the directory for the snapshot after a panic
+	// cannot be used.
+	ErrPanicSnapshotNotOpened ErrorCode = "KILN-E0431"
+
 	// ErrStateNotRestorable: a saved VM cannot be restored on this host, or at
 	// all.
 	ErrStateNotRestorable ErrorCode = "KILN-E0501"

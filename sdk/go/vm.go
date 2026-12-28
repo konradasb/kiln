@@ -259,6 +259,7 @@ const (
 	FeatureSnapshotDisks           Feature = "snapshot.disks"
 	FeatureSnapshotDiskServer      Feature = "snapshot.disk-server"
 	FeatureSnapshotStream          Feature = "snapshot.stream"
+	FeaturePanicSnapshot           Feature = "snapshot.panic"
 	FeatureDump                    Feature = "dump"
 	FeatureDebugger                Feature = "debugger"
 	FeatureWorkingSet              Feature = "snapshot.working-set"

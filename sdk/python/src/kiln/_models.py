@@ -199,6 +199,9 @@ class ErrorCode(Word):
     ADDRESSES_TOO_SHORT = "KILN-E0430"
     """The guest memory exceeds the physical addresses of the guest."""
 
+    PANIC_SNAPSHOT_NOT_OPENED = "KILN-E0431"
+    """The directory for the snapshot after a panic cannot be used."""
+
     STATE_NOT_RESTORABLE = "KILN-E0501"
     """A saved VM cannot be restored on this host, or at all."""
 
@@ -1794,6 +1797,9 @@ class LifecycleOverrides:
     panic_dump: str | None = None
     """The file for a crash dump when the guest kernel panics."""
 
+    panic_snapshot: str | None = None
+    """The directory for a snapshot of the VM when the guest kernel panics."""
+
     shutdown_timeout_ms: int | None = None
     """Time limit for a graceful shutdown, in milliseconds."""
 
@@ -2076,6 +2082,14 @@ class LifecycleSpec:
 
     Kiln creates the file with the VM. It stays empty until the first panic, and always contains the
     dump of the last one. The dump contains all secrets in the memory of the guest.
+    """
+
+    panic_snapshot: str | None = None
+    """The directory for a snapshot of the VM when the guest kernel panics.
+
+    Kiln creates the files with the VM. They stay empty until the first panic, and later panics do
+    not replace the snapshot. It contains the memory and all disks with an overlay, and can be
+    restored like any other. It cannot be combined with ``panic_dump``.
     """
 
     shutdown_timeout_ms: int = 10000

@@ -1828,6 +1828,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a name="ErrorCode.HOST_DEVICE_NOT_USABLE"></a>`HOST_DEVICE_NOT_USABLE` | `'KILN-E0428'` | A PCI device of the host cannot be passed through. |
 | <a name="ErrorCode.LOCKED_MEMORY_LIMIT"></a>`LOCKED_MEMORY_LIMIT` | `'KILN-E0429'` | The process may not lock the guest memory for PCI devices. |
 | <a name="ErrorCode.ADDRESSES_TOO_SHORT"></a>`ADDRESSES_TOO_SHORT` | `'KILN-E0430'` | The guest memory exceeds the physical addresses of the guest. |
+| <a name="ErrorCode.PANIC_SNAPSHOT_NOT_OPENED"></a>`PANIC_SNAPSHOT_NOT_OPENED` | `'KILN-E0431'` | The directory for the snapshot after a panic cannot be used. |
 | <a name="ErrorCode.STATE_NOT_RESTORABLE"></a>`STATE_NOT_RESTORABLE` | `'KILN-E0501'` | A saved VM cannot be restored on this host, or at all. |
 | <a name="ErrorCode.SNAPSHOT_IN_PROGRESS"></a>`SNAPSHOT_IN_PROGRESS` | `'KILN-E0502'` | A snapshot of the VM is being written. |
 | <a name="ErrorCode.SNAPSHOT_NOT_WRITTEN"></a>`SNAPSHOT_NOT_WRITTEN` | `'KILN-E0503'` | A snapshot cannot be written to its files. |
@@ -2366,6 +2367,7 @@ LifecycleOverrides(
     on_reboot: OnReboot | None = None,
     on_stop: OnStop | None = None,
     panic_dump: str | None = None,
+    panic_snapshot: str | None = None,
     shutdown_timeout_ms: int | None = None,
 )
 ```
@@ -2380,6 +2382,7 @@ Changed reactions to lifecycle events of a VM.
 | <a name="LifecycleOverrides.on_reboot"></a>`on_reboot` | `OnReboot \| None` | The reaction to a reboot of the guest. |
 | <a name="LifecycleOverrides.on_stop"></a>`on_stop` | `OnStop \| None` | What the process does after the VM has stopped. The default is `stay`, regardless of the saved VM. |
 | <a name="LifecycleOverrides.panic_dump"></a>`panic_dump` | `str \| None` | The file for a crash dump when the guest kernel panics. |
+| <a name="LifecycleOverrides.panic_snapshot"></a>`panic_snapshot` | `str \| None` | The directory for a snapshot of the VM when the guest kernel panics. |
 | <a name="LifecycleOverrides.shutdown_timeout_ms"></a>`shutdown_timeout_ms` | `int \| None` | Time limit for a graceful shutdown, in milliseconds. |
 
 <a name="LifecycleSpec"></a>
@@ -2395,6 +2398,7 @@ LifecycleSpec(
     on_reboot: OnReboot = OnReboot.STOP,
     on_stop: OnStop | None = None,
     panic_dump: str | None = None,
+    panic_snapshot: str | None = None,
     shutdown_timeout_ms: int = 10000,
 )
 ```
@@ -2410,6 +2414,7 @@ Reactions to lifecycle events of a VM.
 | <a name="LifecycleSpec.on_reboot"></a>`on_reboot` | `OnReboot` | The reaction to a reboot of the guest. |
 | <a name="LifecycleSpec.on_stop"></a>`on_stop` | `OnStop \| None` | What the process does after the VM has stopped. The default is `exit` for `kiln run` and `stay` otherwise. |
 | <a name="LifecycleSpec.panic_dump"></a>`panic_dump` | `str \| None` | The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such as `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first panic, and always contains the dump of the last one. The dump contains all secrets in the memory of the guest. |
+| <a name="LifecycleSpec.panic_snapshot"></a>`panic_snapshot` | `str \| None` | The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files with the VM. They stay empty until the first panic, and later panics do not replace the snapshot. It contains the memory and all disks with an overlay, and can be restored like any other. It cannot be combined with `panic_dump`. |
 | <a name="LifecycleSpec.shutdown_timeout_ms"></a>`shutdown_timeout_ms` | `int` | Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed. |
 
 <a name="LifecycleUpdate"></a>

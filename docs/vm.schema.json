@@ -593,6 +593,13 @@
             "null"
           ]
         },
+        "panic_snapshot": {
+          "description": "The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files\nwith the VM. They stay empty until the first panic, and later panics do not replace the\nsnapshot. It contains the memory and all disks with an overlay, and can be restored like any\nother. It cannot be combined with `panic_dump`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "shutdown_timeout_ms": {
           "default": 10000,
           "description": "Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM\nreceives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.",

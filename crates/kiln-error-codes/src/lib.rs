@@ -172,6 +172,8 @@ error_codes! {
     LockedMemoryLimit = 429,
     /// The guest memory exceeds the physical addresses of the guest.
     AddressesTooShort = 430,
+    /// The directory for the snapshot after a panic cannot be used.
+    PanicSnapshotNotOpened = 431,
     /// A saved VM cannot be restored on this host, or at all.
     StateNotRestorable = 501,
     /// A snapshot of the VM is being written.

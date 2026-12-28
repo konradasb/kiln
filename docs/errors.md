@@ -919,6 +919,21 @@ set a lower limit than the processor of the host (`address_bits`).
 Reduce the memory or the images, or use a host with longer addresses. `lscpu` shows the limit of a
 processor as the size of its physical addresses.
 
+## KILN-E0431
+
+**The directory for the snapshot after a panic cannot be used**
+
+The message contains the path in `lifecycle.panic_snapshot` and the cause. Kiln creates the
+directory and its files when it creates the VM:
+
+- **The directory above it must exist**, and the user of Kiln needs write permission for it. In a
+  jail, the directory must be below the root of the jail.
+- **Each VM needs its own directory.** Kiln locks it until it contains a snapshot. A VM that is
+  restored from a snapshot needs a new path if the original VM still exists, for example with `--set
+  lifecycle.panic_snapshot=/var/crash/web2`.
+- **The files in it must be regular files** that the user of Kiln can read and write. Kiln does not
+  follow symbolic links there.
+
 ## KILN-E0501
 
 **The saved VM cannot be restored here**

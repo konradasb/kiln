@@ -130,6 +130,8 @@ export const ErrorCode = {
   LockedMemoryLimit: "KILN-E0429",
   /** The guest memory exceeds the physical addresses of the guest. */
   AddressesTooShort: "KILN-E0430",
+  /** The directory for the snapshot after a panic cannot be used. */
+  PanicSnapshotNotOpened: "KILN-E0431",
   /** A saved VM cannot be restored on this host, or at all. */
   StateNotRestorable: "KILN-E0501",
   /** A snapshot of the VM is being written. */
@@ -1086,6 +1088,8 @@ export interface LifecycleOverrides {
   on_stop?: OnStop | null;
   /** The file for a crash dump when the guest kernel panics. */
   panic_dump?: string | null;
+  /** The directory for a snapshot of the VM when the guest kernel panics. */
+  panic_snapshot?: string | null;
   /** Time limit for a graceful shutdown, in milliseconds. */
   shutdown_timeout_ms?: number | null;
 }
@@ -1126,6 +1130,13 @@ export interface LifecycleSpec {
    * the guest.
    */
   panic_dump?: string | null;
+  /**
+   * The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files
+   * with the VM. They stay empty until the first panic, and later panics do not replace the
+   * snapshot. It contains the memory and all disks with an overlay, and can be restored like any
+   * other. It cannot be combined with `panic_dump`.
+   */
+  panic_snapshot?: string | null;
   /**
    * Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM
    * receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.

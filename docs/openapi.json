@@ -1736,6 +1736,13 @@
               "null"
             ]
           },
+          "panic_snapshot": {
+            "description": "The directory for a snapshot of the VM when the guest kernel panics.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "shutdown_timeout_ms": {
             "description": "Time limit for a graceful shutdown, in milliseconds.",
             "format": "uint32",
@@ -1796,6 +1803,13 @@
           },
           "panic_dump": {
             "description": "The file for a crash dump when the guest kernel panics: an ELF core file for debuggers such\nas `crash` and `drgn`. Kiln creates the file with the VM. It stays empty until the first\npanic, and always contains the dump of the last one. The dump contains all secrets in the\nmemory of the guest.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "panic_snapshot": {
+            "description": "The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files\nwith the VM. They stay empty until the first panic, and later panics do not replace the\nsnapshot. It contains the memory and all disks with an overlay, and can be restored like any\nother. It cannot be combined with `panic_dump`.",
             "type": [
               "string",
               "null"

@@ -120,6 +120,7 @@ on_stop = "exit"                   # or "stay", to keep the process after the VM
 on_reboot = "stop"                 # or "restart", to boot again in the same VM
 on_panic = "continue"              # or "stop", to stop the VM when the guest kernel panics
 panic_dump = "/var/crash/web.core" # a crash dump of a panicked guest: crash-dumps.md
+# panic_snapshot = "/var/crash/web" # or a snapshot: snapshots.md#snapshots-at-a-panic
 forkable = false                   # allows forks, for which the process needs more system calls
 hotplug = false                    # devices can be added and removed: hotplug.md
 shutdown_timeout_ms = 10000        # for a shutdown by SIGTERM or `kiln stop`
@@ -433,8 +434,9 @@ The guest reports it, so it is as untrusted as the output of the program.
 `panicked` of the VM. `kiln ps` shows such a VM as `running (panicked)`. With `lifecycle.on_panic =
 "continue"`, which is the default, the guest continues: its kernel can save a crash dump, and then
 reboots or halts, as its parameter `panic=` requires. With `lifecycle.panic_dump`, Kiln itself first
-writes a [crash dump](crash-dumps.md#on-a-panic-of-the-guest). With `"stop"` the VM stops at once
-with the reason `crashed`, regardless of `on_reboot`.
+writes a [crash dump](crash-dumps.md#on-a-panic-of-the-guest), and with `lifecycle.panic_snapshot` a
+[snapshot](snapshots.md#snapshots-at-a-panic). With `"stop"` the VM then stops with the reason
+`crashed`, regardless of `on_reboot`.
 
 A guest reboot stops the VM, because `lifecycle.on_reboot = "stop"` is the default. With `"restart"`
 the VM keeps running and the guest boots afresh: clients that follow the events receive `rebooted`,
@@ -586,6 +588,7 @@ there. `memory_protocol` lists the supported versions of the
 | `snapshot.disks` | Snapshots containing the guest's writes to disks with an overlay | |
 | `snapshot.disk-server` | Restore with disks from a [disk server](snapshots.md#disks-from-a-server) (`snapshot.disk_server`), and disk servers for `layers` (`layer_server`) | |
 | `snapshot.stream` | Snapshots written to a pipe, a socket or a file as a stream, and restored from one | |
+| `snapshot.panic` | [Snapshots at a panic](snapshots.md#snapshots-at-a-panic) of the guest (`lifecycle.panic_snapshot`) | |
 | `dump` | [Crash dumps](crash-dumps.md), on request and on a panic of the guest (`lifecycle.panic_dump`) | |
 | `debugger` | [Debuggers](debugging.md) of the guest kernel, with the remote protocol of GDB | |
 | `snapshot.working-set` | A snapshot can list the memory that its guest needs first, and Kiln can record that list | |

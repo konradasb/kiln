@@ -618,6 +618,13 @@ type Lifecycle struct {
 	// of the last one. The dump contains all secrets in the memory of the guest.
 	PanicDump string `json:"panic_dump,omitempty"`
 
+	// PanicSnapshot is the directory for a snapshot of the VM when the guest kernel
+	// panics. Kiln creates the files with the VM. They stay empty until the first
+	// panic, and later panics do not replace the snapshot. It contains the memory
+	// and all disks with an overlay, and can be restored like any other. It cannot
+	// be combined with PanicDump.
+	PanicSnapshot string `json:"panic_snapshot,omitempty"`
+
 	// Forkable allows forks of the running VM. The process then has access to more
 	// system calls of the host, as has a guest that escapes from its VM.
 	Forkable bool `json:"forkable,omitempty"`

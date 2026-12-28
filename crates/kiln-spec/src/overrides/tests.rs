@@ -155,6 +155,27 @@ fn all_host_resources_can_be_replaced() {
 }
 
 #[test]
+fn a_panic_snapshot_and_a_crash_dump_replace_each_other() {
+    let files = |spec: &VmSpec| {
+        let lifecycle = &spec.lifecycle;
+        [&lifecycle.panic_dump, &lifecycle.panic_snapshot].map(Option::is_some)
+    };
+    let mut spec = saved();
+    for (field, expected) in [
+        ("panic_dump", [true, false]),
+        ("panic_snapshot", [false, true]),
+        ("on_panic", [false, true]),
+        ("panic_dump", [true, false]),
+    ] {
+        let value = if field == "on_panic" { "stop" } else { "/new" };
+        let overrides = json!({ "lifecycle": { field: value } });
+        let overrides = SpecOverrides::from_value(overrides).unwrap();
+        overrides.apply_to(&mut spec).unwrap();
+        assert_eq!(files(&spec), expected, "{field}");
+    }
+}
+
+#[test]
 fn a_vhost_user_device_can_have_another_socket() {
     let mut spec = saved();
     let devices = json!([{ "id": "fast", "type": "entropy", "socket": "/old.sock" }]);
@@ -347,6 +368,10 @@ fn relative_paths_are_detected_in_all_fields() {
         (
             json!({ "lifecycle": { "panic_dump": "x" } }),
             "/lifecycle/panic_dump",
+        ),
+        (
+            json!({ "lifecycle": { "panic_snapshot": "x" } }),
+            "/lifecycle/panic_snapshot",
         ),
     ] {
         let mut overrides = SpecOverrides::from_value(overrides).unwrap();

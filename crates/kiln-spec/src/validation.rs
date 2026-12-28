@@ -104,6 +104,7 @@ impl VmSpec {
         self.check_host_devices()?;
         self.check_rate_limits()?;
         self.check_deadline()?;
+        self.check_panic_files()?;
         for (position, disk) in self.disks.iter().enumerate() {
             disk.check()
                 .and_then(|()| disk.check_server())

@@ -137,6 +137,8 @@ features! {
     SnapshotDiskServer = "snapshot.disk-server",
     /// Snapshot streams to and from a pipe or a socket.
     SnapshotStream = "snapshot.stream",
+    /// Snapshots at a panic of the guest kernel.
+    PanicSnapshot = "snapshot.panic",
     /// Crash dumps for debuggers of the guest kernel.
     Dump = "dump",
     /// Debuggers of the guest kernel, with the remote protocol of GDB.

@@ -114,6 +114,12 @@ pub struct LifecycleSpec {
     /// memory of the guest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub panic_dump: Option<PathBuf>,
+    /// The directory for a snapshot of the VM when the guest kernel panics. Kiln creates the files
+    /// with the VM. They stay empty until the first panic, and later panics do not replace the
+    /// snapshot. It contains the memory and all disks with an overlay, and can be restored like any
+    /// other. It cannot be combined with `panic_dump`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panic_snapshot: Option<PathBuf>,
     /// Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more
     /// system calls, which a compromised process could also use.
     pub forkable: bool,
@@ -136,6 +142,7 @@ impl Default for LifecycleSpec {
             on_reboot: OnReboot::default(),
             on_panic: OnPanic::default(),
             panic_dump: None,
+            panic_snapshot: None,
             forkable: false,
             hotplug: false,
             shutdown_timeout_ms: const { NonZeroU32::new(10_000).unwrap() },
@@ -258,7 +265,10 @@ impl VmSpec {
             ("initramfs", &mut boot.initramfs),
         ];
         let serial = paths::optional([("path", &mut serial.path)]);
-        let lifecycle = paths::optional([("panic_dump", &mut lifecycle.panic_dump)]);
+        let lifecycle = paths::optional([
+            ("panic_dump", &mut lifecycle.panic_dump),
+            ("panic_snapshot", &mut lifecycle.panic_snapshot),
+        ]);
         let disks = disks.iter_mut().enumerate().flat_map(|(position, disk)| {
             disk.paths_mut().map(move |(mut steps, path)| {
                 steps.insert(0, Step::Entry(position));

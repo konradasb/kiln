@@ -135,6 +135,9 @@ pub struct LifecycleOverrides {
     /// The file for a crash dump when the guest kernel panics.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub panic_dump: Option<PathBuf>,
+    /// The directory for a snapshot of the VM when the guest kernel panics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panic_snapshot: Option<PathBuf>,
     /// Whether the VM can be forked while it runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forkable: Option<bool>,
@@ -304,7 +307,10 @@ impl SpecOverrides {
         });
         let vsock = vsock.iter_mut().flat_map(VsockOverrides::paths_mut);
         let serial = paths::optional([("path", &mut serial.path)]);
-        let lifecycle = paths::optional([("panic_dump", &mut lifecycle.panic_dump)]);
+        let lifecycle = paths::optional([
+            ("panic_dump", &mut lifecycle.panic_dump),
+            ("panic_snapshot", &mut lifecycle.panic_snapshot),
+        ]);
         boot.chain(paths::within("disks", disks))
             .chain(paths::within("networks", networks))
             .chain(paths::within("shares", shares))
@@ -341,7 +347,11 @@ impl LifecycleOverrides {
         replace_optional(&mut spec.on_stop, self.on_stop.as_ref());
         replace(&mut spec.on_reboot, self.on_reboot.as_ref());
         replace(&mut spec.on_panic, self.on_panic.as_ref());
-        replace_optional(&mut spec.panic_dump, self.panic_dump.as_ref());
+        if self.panic_dump.is_some() || self.panic_snapshot.is_some() {
+            // A spec can contain only one of them, so each one replaces the other.
+            spec.panic_dump.clone_from(&self.panic_dump);
+            spec.panic_snapshot.clone_from(&self.panic_snapshot);
+        }
         replace(&mut spec.forkable, self.forkable.as_ref());
         replace(
             &mut spec.shutdown_timeout_ms,

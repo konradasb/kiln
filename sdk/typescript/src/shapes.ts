@@ -523,6 +523,9 @@ export const SHAPES: Record<string, DocumentShape> = {
       "panic_dump": {
         "nullable": "string"
       },
+      "panic_snapshot": {
+        "nullable": "string"
+      },
       "shutdown_timeout_ms": "integer"
     }
   },

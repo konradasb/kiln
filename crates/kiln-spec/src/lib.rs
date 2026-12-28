@@ -24,6 +24,7 @@ mod layer_server;
 mod memory;
 mod metadata;
 mod overrides;
+mod panic_files;
 mod paths;
 mod pmem;
 mod published_port;
