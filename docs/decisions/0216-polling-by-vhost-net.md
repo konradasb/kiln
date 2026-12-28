@@ -40,6 +40,10 @@ With 20 µs, a guest sends 351,000 datagrams of 64 bytes per second (333,000 to 
 without vhost-net. It receives 174,000 (157,000 to 175,000), and 237,000 without vhost-net. These
 are medians of 5 runs of 1 s with `iperf3`.
 
+On AWS Intel, a request and its response took 17.82 µs (17.75 to 17.88) with vhost-net and polling,
+and 24.95 µs (24.83 to 25.07) with Firecracker. These are medians of 30 interleaved runs with 95%
+intervals.
+
 **Consequences.**
 
 - A guest that exchanges small messages without a pause occupies up to one host CPU with the kernel
