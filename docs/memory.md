@@ -81,7 +81,7 @@ $ kiln resize web --memory 4GiB
 - **The step** is 2 MiB for a `max` of up to 1 GiB. For a larger `max`, it is a 512th of it, rounded
   up to the next power of two.
 - **The guest needs** `CONFIG_VIRTIO_MEM`. Kiln adds two kernel arguments. If you set
-  `boot.arguments`, add them yourself:
+  `boot.arguments` or [boot through firmware](firmware.md#behaviour), add them yourself:
   - `memhp_default_state=online`: the kernels of some distributions, such as Alpine and Amazon
     Linux, otherwise leave the added memory unused;
   - `memory_hotplug.online_policy=auto-movable`: without it, Linux can return hardly any of the

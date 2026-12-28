@@ -45,8 +45,48 @@ overlay = "debian.overlay"
 [[networks]]
 ```
 
+This image has no password for `root`, and no `cloud-init`. Other images need a [seed
+disk](#configuration-with-cloud-init) for the first login.
+
 `boot.kernel`, `boot.initramfs`, `boot.arguments` and `boot.extra_arguments` are not allowed with
 firmware. Change the kernel arguments in the configuration of the boot loader, inside the guest.
+
+## Configuration with cloud-init
+
+Most cloud images contain `cloud-init`, which configures the guest at its first boot. It reads the
+files `user-data` and `meta-data` from a *seed disk*, a small ISO 9660 or FAT file system with the
+label `cidata`. This `user-data` permits a login over SSH for the default user of the image, such as
+`debian`, and installs the [guest agent](guest-agent.md) from the seed disk:
+
+```yaml
+#cloud-config
+ssh_authorized_keys:
+  - ssh-ed25519 AAAA… user@host
+runcmd:
+  - mount -o ro LABEL=cidata /mnt
+  - dpkg -i /mnt/kiln-agent-x86_64.deb
+  - umount /mnt
+```
+
+`meta-data` contains the identity of the VM. `cloud-init` configures the guest again if
+`instance-id` changes:
+
+```yaml
+instance-id: web
+local-hostname: web
+```
+
+Create the disk with `xorriso`, and add it to the VM after the image:
+
+```sh
+xorriso -as genisoimage -output seed.iso -volid cidata -joliet -rock \
+  user-data meta-data kiln-agent-x86_64.deb
+kiln run --detach --name web --firmware CLOUDHV.fd --memory 1GiB --net --vsock cid=3 \
+  --disk path=debian-13-generic-amd64.qcow2,format=qcow2,overlay=web.overlay \
+  --disk path=seed.iso,read_only=true
+```
+
+Several VMs can use one seed disk at the same time, because they only read it.
 
 ## Supported firmware
 
@@ -65,8 +105,18 @@ firmware affects only the guest that runs it, but replace the file when a new ve
   unless the guest has set a boot order.
 - **Reboot.** The firmware file must exist as long as the guest can reboot, because each boot reads
   it again.
+- **Memory hotplug needs a setting in the guest.** Kiln cannot add its [two kernel
+  arguments](memory.md#memory-hotplug). Add them to the configuration of the boot loader, or create
+  the file `/etc/tmpfiles.d/memory-hotplug.conf` in a guest with systemd, which has the same effect
+  from the next boot:
+
+  ```text
+  w /sys/devices/system/memory/auto_online_blocks - - - - online
+  w /sys/module/memory_hotplug/parameters/online_policy - - - - auto-movable
+  ```
+
 - **All other features are independent of the firmware,** including [snapshots](snapshots.md),
-  [forks](forks.md) and [hotplug](hotplug.md).
+  [forks](forks.md) and [hotplug of vCPUs and devices](hotplug.md).
 
 ## Performance
 
