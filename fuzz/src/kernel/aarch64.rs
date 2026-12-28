@@ -7,6 +7,7 @@ use kiln_memory::{GuestMemory, RamRange, aarch64_layout};
 use kiln_units::ByteSize;
 
 use super::Number;
+use super::image_content::ImageContent;
 
 /// The size of the header of an `Image`.
 const HEADER_SIZE: usize = 64;
@@ -45,38 +46,38 @@ pub(super) fn layout(size: ByteSize) -> Vec<RamRange> {
 /// A kernel image. The fuzzer does not have to discover the magic number of the format.
 #[derive(Arbitrary, Debug)]
 pub(super) enum Kernel<'data> {
-    /// Arbitrary bytes.
-    Any(&'data [u8]),
     /// A file in the format `Image`.
     Image(Image<'data>),
     /// A compressed file in the format `Image`.
     Compressed(Image<'data>),
+    /// Arbitrary bytes.
+    Any(&'data [u8]),
 }
 
 /// A valid or almost valid `Image`.
 #[derive(Arbitrary, Debug)]
 pub(super) struct Image<'data> {
-    /// The first instructions.
-    code: [u8; 8],
-    /// The offset from a 2 MiB boundary.
-    offset: Number,
-    /// The size in memory.
-    memory_size: Number,
+    /// The content after the header.
+    body: ImageContent<'data>,
+    /// The offset from a 2 MiB boundary, if it is not zero.
+    offset: Option<Number>,
+    /// The size in memory, if it is not that of the content.
+    memory_size: Option<Number>,
     /// The flags.
     flags: u8,
-    /// The bytes after the header.
-    data: &'data [u8],
-    /// Whether these bytes are repeated, so that the kernel spans several huge pages.
-    is_large: bool,
+    /// The first instructions.
+    code: [u8; 8],
 }
 
 impl Image<'_> {
     /// Returns the content of the file.
     fn content(&self) -> Vec<u8> {
+        let body = self.body.bytes();
+        let size = u64::try_from(HEADER_SIZE + body.len()).unwrap();
         let mut content = self.code.to_vec();
         for number in [
-            self.offset.value(),
-            self.memory_size.value(),
+            self.offset.map_or(0, Number::value),
+            self.memory_size.map_or(size, Number::value),
             self.flags.into(),
         ] {
             content.extend(number.to_le_bytes());
@@ -84,12 +85,7 @@ impl Image<'_> {
         content.extend([0; 24]);
         content.extend(b"ARM\x64\0\0\0\0");
         assert_eq!(content.len(), HEADER_SIZE);
-        if self.is_large && !self.data.is_empty() {
-            const LARGE: usize = 5 << 20;
-            content.extend(self.data.repeat(LARGE.div_ceil(self.data.len())));
-        } else {
-            content.extend(self.data);
-        }
+        content.extend(body);
         content
     }
 }
@@ -108,13 +104,15 @@ impl Kernel<'_> {
 /// Returns an `Image` with this guest code.
 pub(crate) fn kernel_with_code(code: &[u8]) -> Vec<u8> {
     let image = Image {
+        body: ImageContent {
+            start: code,
+            sections: Vec::new(),
+        },
+        offset: None,
+        memory_size: Some(Number::Pages(1)),
+        flags: 0,
         // A branch over the header.
         code: [0x10, 0, 0, 0x14, 0, 0, 0, 0],
-        offset: Number::Small(0),
-        memory_size: Number::Pages(1),
-        flags: 0,
-        data: code,
-        is_large: false,
     };
     image.content()
 }

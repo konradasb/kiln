@@ -1,17 +1,16 @@
 //! The boot images of a guest.
 
-use std::fs::{self, File};
-use std::path::Path;
-
 use arbitrary::Arbitrary;
 use kiln_boot::{BootSources, GuestImages, plan, plan_firmware};
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::ByteSize;
 
 use crate::directory::Directory;
+use image_content::{ImageContent, write_file};
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
+mod image_content;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 
@@ -24,24 +23,29 @@ pub(crate) use architecture::kernel_with_code;
 use architecture::{Kernel, Parameters};
 
 /// The images and the boot parameters.
+///
+/// Most inputs are too short for all fields, and the missing fields are zero, `false` or the first
+/// variant. The input with only zeros is a valid guest, whose images are loaded late.
 #[derive(Arbitrary, Debug)]
 struct Input<'data> {
+    /// Whether the images are loaded only once, before the start of the guest.
+    is_loaded_early: bool,
+    /// Whether the files are sparse.
+    is_sparse: bool,
     /// The kernel.
     kernel: Kernel<'data>,
     /// The initramfs.
-    initramfs: Option<&'data [u8]>,
+    initramfs: Option<ImageContent<'data>>,
     /// The kernel command line.
     arguments: &'data str,
     /// The other boot parameters.
     parameters: Parameters,
-    /// Whether the images are loaded a second time, as for a running guest.
-    is_loaded_late: bool,
 }
 
 /// A number that is either plausible or likely to overflow.
 #[derive(Arbitrary, Clone, Copy, Debug)]
 enum Number {
-    /// A page-aligned number up to 256 MiB, a range in which the RAM ends.
+    /// A page-aligned number up to 64 MiB, a range in which the RAM ends.
     Pages(u16),
     /// A small number.
     Small(u8),
@@ -55,7 +59,7 @@ impl Number {
     /// Returns the number.
     fn value(self) -> u64 {
         match self {
-            Self::Pages(count) => u64::from(count) << 12,
+            Self::Pages(count) => u64::from(count % (1 << 14)) << 12,
             Self::Small(number) => number.into(),
             Self::NearEnd(distance) => u64::MAX - u64::from(distance),
             Self::Any(number) => number,
@@ -69,10 +73,10 @@ pub fn kernel(data: &[u8]) {
         return;
     };
     let directory = Directory::new();
-    let kernel = file(&directory.path("kernel"), &input.kernel.content());
-    let initramfs = input
-        .initramfs
-        .map(|content| file(&directory.path("initramfs"), content));
+    let file = |name, content: &[u8]| write_file(&directory.path(name), content, input.is_sparse);
+    let kernel = file("kernel", &input.kernel.content());
+    let initramfs = input.initramfs.as_ref();
+    let initramfs = initramfs.map(|content| file("initramfs", &content.bytes()));
     let layout = architecture::layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     let sources = BootSources {
@@ -92,7 +96,7 @@ pub fn kernel(data: &[u8]) {
                 assert!(is_compressed, "{error}");
                 return;
             }
-            if input.is_loaded_late && !is_compressed {
+            if !input.is_loaded_early && !is_compressed {
                 check_late_loading(&guest.images, &layout, &memory);
             }
             for range in guest.early_memory {
@@ -124,8 +128,28 @@ fn check_late_loading(images: &GuestImages<'_>, layout: &[RamRange], expected: &
     }
 }
 
-/// Returns a readable file with this content.
-fn file(path: &Path, content: &[u8]) -> File {
-    fs::write(path, content).unwrap();
-    File::open(path).unwrap()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_input_describes_a_valid_guest() {
+        for data in [&[0; 0][..], &[0; 100]] {
+            let input: Input<'_> = crate::input(data).unwrap();
+            assert!(!input.is_loaded_early);
+            let directory = Directory::new();
+            let content = input.kernel.content();
+            let kernel = write_file(&directory.path("kernel"), &content, input.is_sparse);
+            let layout = architecture::layout(ByteSize::from_mib(32));
+            let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
+            let sources = BootSources {
+                kernel: &kernel,
+                initramfs: None,
+                arguments: input.arguments,
+            };
+            let plan = plan(&memory, &sources).unwrap();
+            let guest = input.parameters.write(plan, &memory).unwrap();
+            guest.images.load(&memory).unwrap();
+        }
+    }
 }

@@ -54,6 +54,11 @@ inputs and one-byte choices, it finds two of the three within 300 runs. The thir
 overflows only if a guest's counter is seconds from its end. The bug stops the target when the
 target is given such a state, but 15,000 runs did not produce one. A unit test covers that case.
 
+libFuzzer starts with short inputs, and the missing fields of an input are zero. The first variant
+of an enumeration should therefore be the most useful valid one, and zero a valid number. `kernel`
+missed a forgotten piece of an image in all of six runs of 20 seconds, because short inputs
+described invalid images. Since they describe valid ones, each of six runs finds it.
+
 **Found.** A guest could make a snapshot of itself that Kiln refused to restore, by writing a
 feature that the device does not have and never requesting it.
 
