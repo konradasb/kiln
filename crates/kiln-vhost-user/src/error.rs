@@ -53,6 +53,12 @@ pub enum BackEndError {
         /// The number of supported queues.
         supported: u64,
     },
+    /// A client has passed unsuitable files for a new device.
+    #[error("the open files are unsuitable: {expected}")]
+    Passed {
+        /// The requirement.
+        expected: &'static str,
+    },
     /// The guest memory cannot be shared with the back end.
     #[error("the guest memory is private to this process")]
     PrivateMemory,

@@ -40,6 +40,11 @@ pub struct MemorySpec {
     /// page at the first use. A restore then reads all memory before the guest runs.
     #[serde(skip_serializing_if = "is_default")]
     pub prefault: bool,
+    /// Whether other processes can receive the memory, so that vhost-user devices can be added while
+    /// the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared
+    /// memory has no transparent huge pages, and a restore reads all of it before the guest runs.
+    #[serde(skip_serializing_if = "is_default")]
+    pub shared: bool,
 }
 
 /// The pages of the host that contain guest memory.
@@ -81,6 +86,7 @@ impl Default for MemorySpec {
             track_changes: false,
             huge_pages: HugePages::Transparent,
             prefault: false,
+            shared: false,
         }
     }
 }
@@ -191,6 +197,11 @@ impl MemorySpec {
                 return error(message, "huge_pages");
             }
         }
+        if self.shared && spec.lifecycle.forkable {
+            let message = "a child would share its memory with the parent; remove \
+                           `lifecycle.forkable`";
+            return error(message.to_owned(), "shared");
+        }
         let is_returned = spec
             .balloon
             .is_some_and(|balloon| balloon.free_page_reporting);
@@ -252,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn reserved_pages_stay_with_the_vm() {
+    fn the_pages_of_the_memory_match_the_other_settings() {
         let problem = |toml: &str| {
             let toml = format!("[boot]\nkernel = \"/k\"\n{toml}");
             let spec = VmSpec::from_toml(&toml).unwrap();
@@ -263,6 +274,7 @@ mod tests {
             "[memory]\nhuge_pages = \"reserved-2MiB\"\nsize = \"6MiB\"",
             "[memory]\nhuge_pages = \"reserved-1GiB\"\nsize = \"2GiB\"\nprefault = true",
             "[memory]\nprefault = true\n[balloon]\nfree_page_reporting = false",
+            "[memory]\nshared = true\nmax = \"1GiB\"\ntrack_changes = true\n[balloon]",
         ] {
             assert_eq!(problem(valid), None);
         }
@@ -282,6 +294,10 @@ mod tests {
             (
                 "[memory]\nhuge_pages = \"reserved-2MiB\"\n[lifecycle]\nforkable = true",
                 "`memory.huge_pages`: reserved pages of 2MiB cannot be combined with `lifecycle.",
+            ),
+            (
+                "[memory]\nshared = true\n[lifecycle]\nforkable = true",
+                "`memory.shared`: a child would share its memory with the parent",
             ),
             (
                 "[memory]\nprefault = true\n[balloon]",

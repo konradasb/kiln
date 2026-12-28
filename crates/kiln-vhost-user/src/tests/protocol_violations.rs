@@ -53,6 +53,20 @@ fn a_silent_peer_is_a_timeout() {
 }
 
 #[test]
+fn a_sequence_of_exchanges_can_have_a_common_limit() {
+    let (own, _other) = UnixStream::pair().unwrap();
+    own.set_nonblocking(true).unwrap();
+    let mut connection = Connection::new(own, Duration::from_secs(60));
+    let start = Instant::now();
+    connection.finish_by(start.checked_add(TIME_LIMIT));
+    for _ in 0..3 {
+        let error = connection.ask(Request::Features, &[]).unwrap_err();
+        assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
+    }
+    assert!(start.elapsed() < 20 * TIME_LIMIT);
+}
+
+#[test]
 fn a_large_reply_is_refused() {
     for size in [1025, u32::MAX] {
         let error = error_after(reply(size).as_bytes());

@@ -555,6 +555,7 @@ export const SHAPES: Record<string, DocumentShape> = {
       "huge_pages": "string",
       "max": "string",
       "prefault": "boolean",
+      "shared": "boolean",
       "size": "string",
       "track_changes": "boolean"
     }

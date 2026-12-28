@@ -102,11 +102,15 @@ Medians or ranges on a Pentium J5040, with an image in the page cache and `qemu-
 
 ## Limits
 
-- **The spec is refused** if it combines a vhost-user device with `lifecycle.forkable`,
-  `memory.max` or `memory.track_changes`. `kiln reclaim` is refused too.
+- **The spec is refused** if it combines a vhost-user device with `lifecycle.forkable` or
+  `memory.track_changes`. `kiln reclaim` is refused too.
 - **The devices cannot be added to a running VM**, or removed from it.
-- **The back end cannot access [pmem devices](pmem.md)** of the VM. A transfer between the two with
-  direct I/O fails.
+- **The back end can access only some [pmem devices](pmem.md)** of the VM: the writable ones, up to
+  a total of 8 regions with the guest memory, of which there are at most 3. A transfer between
+  another pmem device and a vhost-user device with direct I/O fails.
+- **`memory.max` is not enforced against the back end.** The guest can let a back end write to
+  [hotplug memory](memory.md#memory-hotplug) that is not plugged, and so use up to `memory.max` of
+  the host. A control group of the VM and its back ends limits both.
 - **The guest has slower memory.** It must be shared with the back end, so the host uses 4 KiB
   pages. With `memory.huge_pages = "reserved-2MiB"`, it uses [reserved huge pages](memory.md)
   instead.

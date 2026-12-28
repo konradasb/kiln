@@ -1,6 +1,8 @@
 //! Tests of the front end against a back end in another thread.
 
 mod lost_back_ends;
+mod memory_changes;
+mod passed_back_ends;
 mod protocol_violations;
 mod queue_pairs;
 

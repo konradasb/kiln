@@ -7,7 +7,7 @@
 
 use std::os::fd::{AsFd, BorrowedFd};
 
-use kiln_memory::GuestMemory;
+use kiln_memory::{AttachedFile, GuestMemory, RamRange};
 use kiln_units::GuestAddress;
 use zerocopy::IntoBytes;
 
@@ -27,50 +27,114 @@ pub(crate) fn front_end_address(address: GuestAddress) -> u64 {
     address.as_u64().saturating_add(OFFSET)
 }
 
-/// Returns the payload for the memory, and the file of each region.
-pub(crate) fn memory_table(
-    memory: &GuestMemory,
-) -> Result<(Vec<u8>, Vec<BorrowedFd<'_>>), BackEndError> {
-    let file = memory.file().ok_or(BackEndError::PrivateMemory)?;
-    let mut regions = Vec::new();
-    for (range, _) in memory.regions() {
-        let position = memory.position_in_whole_file(range.start);
-        regions.push(Region {
-            guest_address: range.start.as_u64(),
-            size: range.size.as_u64(),
-            front_end_address: front_end_address(range.start),
-            file_position: position.ok_or(BackEndError::PrivateMemory)?,
-        });
+/// The guest memory in the format of the protocol.
+#[derive(Debug)]
+pub(crate) struct MemoryTable<'memory> {
+    /// The payload of the message.
+    pub(crate) payload: Vec<u8>,
+    /// The file of each region.
+    pub(crate) files: Vec<BorrowedFd<'memory>>,
+}
+
+impl<'memory> MemoryTable<'memory> {
+    /// Returns the table for RAM, including the whole range for hotplugged memory, and for the
+    /// images of pmem devices.
+    ///
+    /// The guest can use an image as the buffer of a request. The table contains the first images
+    /// that a back end can map: those to which the guest writes, up to the maximum number of
+    /// regions.
+    pub(crate) fn of(
+        memory: &'memory GuestMemory,
+        images: &'memory [AttachedFile],
+    ) -> Result<Self, BackEndError> {
+        let file = memory.file().ok_or(BackEndError::PrivateMemory)?;
+        let mut regions = Vec::new();
+        for (range, _) in memory.regions() {
+            let position = memory.position_in_whole_file(range.start);
+            let position = position.ok_or(BackEndError::PrivateMemory)?;
+            regions.push(region(range, position));
+        }
+        if regions.len() > MAX_REGIONS {
+            let what = "support for so many regions of guest memory";
+            return Err(BackEndError::Unsupported { what });
+        }
+        let mut files = vec![file.as_fd(); regions.len()];
+        let shared = images
+            .iter()
+            .filter_map(|image| Some((image.range(), image.shared_file()?)));
+        for (range, file) in shared.take(MAX_REGIONS.saturating_sub(regions.len())) {
+            regions.push(region(range, 0));
+            files.push(file.as_fd());
+        }
+        let count = u32::try_from(regions.len()).unwrap_or(u32::MAX);
+        let mut payload = RegionCount { count, padding: 0 }.as_bytes().to_vec();
+        payload.extend(regions.as_bytes());
+        Ok(Self { payload, files })
     }
-    let count = u32::try_from(regions.len()).ok();
-    let Some(count) = count.filter(|_| regions.len() <= MAX_REGIONS) else {
-        let what = "support for so many regions of guest memory";
-        return Err(BackEndError::Unsupported { what });
-    };
-    let mut table = RegionCount { count, padding: 0 }.as_bytes().to_vec();
-    table.extend(regions.as_bytes());
-    Ok((table, vec![file.as_fd(); regions.len()]))
+}
+
+/// Describes memory that is mapped from this position in its file.
+fn region(range: RamRange, file_position: u64) -> Region {
+    Region {
+        guest_address: range.start.as_u64(),
+        size: range.size.as_u64(),
+        front_end_address: front_end_address(range.start),
+        file_position,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use kiln_memory::{Backing, RamRange};
+    use std::fs::File;
+
+    use kiln_memory::{Backing, FileAccess, FileToAttach};
     use kiln_units::ByteSize;
+    use rustix::fs::{MemfdFlags, memfd_create};
+    use zerocopy::FromBytes;
 
     use super::*;
+
+    /// Returns shared memory with this number of regions.
+    fn memory(region_count: usize) -> GuestMemory {
+        let starts = (0..).step_by(4 << 20).take(region_count);
+        let ranges = starts.map(|start| RamRange {
+            start: GuestAddress::new(start),
+            size: ByteSize::from_mib(2),
+        });
+        GuestMemory::new(&ranges.collect::<Vec<_>>(), Backing::Memfd).unwrap()
+    }
 
     #[test]
     fn the_number_of_regions_is_limited() {
         for (count, is_supported) in [(MAX_REGIONS, true), (MAX_REGIONS + 1, false)] {
-            let starts = (0..).step_by(4 << 20).take(count);
-            let ranges: Vec<_> = starts
-                .map(|start| RamRange {
-                    start: GuestAddress::new(start),
-                    size: ByteSize::from_mib(2),
-                })
-                .collect();
-            let memory = GuestMemory::new(&ranges, Backing::Memfd).unwrap();
-            assert_eq!(memory_table(&memory).is_ok(), is_supported, "{count}");
+            let table = MemoryTable::of(&memory(count), &[]).is_ok();
+            assert_eq!(table, is_supported, "{count}");
         }
+    }
+
+    #[test]
+    fn the_first_writable_images_are_in_the_table() {
+        let memory = memory(2);
+        let size = ByteSize::from_mib(2);
+        let image = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
+        image.set_len(size.as_u64()).unwrap();
+        let mut files = [FileToAttach {
+            file: &image,
+            size,
+            access: FileAccess::ReadWrite,
+            start: None,
+        }; MAX_REGIONS];
+        files[0].access = FileAccess::ReadOnly;
+        let images = memory.attach_files(&files).unwrap();
+        let table = MemoryTable::of(&memory, &images).unwrap();
+        assert_eq!(table.files.len(), MAX_REGIONS);
+        let (_, regions) = RegionCount::read_from_prefix(&table.payload).unwrap();
+        let addresses = regions.chunks(size_of::<Region>()).skip(2).map(|region| {
+            let region = Region::read_from_bytes(region).unwrap();
+            assert_eq!(region.file_position, 0);
+            region.guest_address
+        });
+        let expected = images[1..MAX_REGIONS - 1].iter();
+        assert!(addresses.eq(expected.map(|image| image.range().start.as_u64())));
     }
 }

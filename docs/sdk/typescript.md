@@ -2532,6 +2532,7 @@ Changed settings of guest memory.
 | ------ | ------ | ------ |
 | <a id="property-huge_pages"></a> `huge_pages?` | [`HugePages`](#hugepages) \| `null` | The pages of the host that contain the memory. |
 | <a id="property-prefault"></a> `prefault?` | `boolean` \| `null` | Whether the host allocates all memory before the guest runs. |
+| <a id="property-shared"></a> `shared?` | `boolean` \| `null` | Whether other processes can receive the memory, so that vhost-user devices can be added while the VM runs. |
 | <a id="property-track_changes"></a> `track_changes?` | `boolean` \| `null` | Whether to track changes to memory from now on, so that snapshots can be incremental to the one that the VM is restored from. |
 
 ***
@@ -2547,6 +2548,7 @@ The memory of a VM.
 | <a id="property-huge_pages-1"></a> `huge_pages?` | [`HugePages`](#hugepages) | The pages of the host that contain the memory. |
 | <a id="property-max-1"></a> `max?` | `string` | The maximum size while the VM runs. By default, the size is fixed. The difference from `size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger one, such as 8MiB for 4GiB. The guest needs a virtio-mem driver. |
 | <a id="property-prefault-1"></a> `prefault?` | `boolean` | Whether the host allocates all memory before the guest starts. By default, it allocates each page at the first use. A restore then reads all memory before the guest runs. |
+| <a id="property-shared-1"></a> `shared?` | `boolean` | Whether other processes can receive the memory, so that vhost-user devices can be added while the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared memory has no transparent huge pages, and a restore reads all of it before the guest runs. |
 | <a id="property-size-5"></a> `size?` | `string` | The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM runs, but not to less than the size at boot. |
 | <a id="property-track_changes-1"></a> `track_changes?` | `boolean` | Whether to track changes to memory from the first snapshot or restore on, so that later snapshots can be incremental. Tracking makes the guest slower. |
 

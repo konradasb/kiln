@@ -1199,6 +1199,11 @@ export interface MemoryOverrides {
   /** Whether the host allocates all memory before the guest runs. */
   prefault?: boolean | null;
   /**
+   * Whether other processes can receive the memory, so that vhost-user devices can be added while
+   * the VM runs.
+   */
+  shared?: boolean | null;
+  /**
    * Whether to track changes to memory from now on, so that snapshots can be incremental to the one
    * that the VM is restored from.
    */
@@ -1231,6 +1236,12 @@ export interface MemorySpec {
    * page at the first use. A restore then reads all memory before the guest runs.
    */
   prefault?: boolean;
+  /**
+   * Whether other processes can receive the memory, so that vhost-user devices can be added while
+   * the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared
+   * memory has no transparent huge pages, and a restore reads all of it before the guest runs.
+   */
+  shared?: boolean;
   /**
    * The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM runs,
    * but not to less than the size at boot.

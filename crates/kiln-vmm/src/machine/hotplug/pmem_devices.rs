@@ -1,9 +1,9 @@
 //! Pmem devices that are added to a machine or removed from it.
 //!
-//! The image of a pmem device is guest memory, so the vCPUs, the devices of Kiln and vhost-net can
-//! all access it. A new image is mapped for all of them before the guest detects the device. After
-//! a removal, each of them releases the image at its own time, and the last one unmaps it
-//! ([`AttachedFile`]).
+//! The image of a pmem device is guest memory, so the vCPUs, the devices of Kiln, vhost-net and the
+//! back ends of vhost-user devices can all access it. A new image is mapped for all of them before
+//! the guest detects the device. After a removal, each of them releases the image at its own time,
+//! and the last one in the VM process unmaps it ([`AttachedFile`]).
 
 use std::os::fd::OwnedFd;
 use std::slice;
@@ -61,8 +61,8 @@ impl Parts {
         count.saturating_sub(self.spec.pmem.len())
     }
 
-    /// Removes an image from the guest memory. The vCPUs and vhost-net can access it until
-    /// [`Self::release_image`].
+    /// Removes an image from the guest memory. The vCPUs, vhost-net and the back ends of vhost-user
+    /// devices can access it until [`Self::release_image`].
     pub(super) fn detach_image(&self, index: usize) -> Option<AttachedFile> {
         let memory = self.board.memory();
         let image = memory.attached_files().into_iter().nth(index)?;
@@ -76,7 +76,7 @@ impl Parts {
     pub(super) fn release_image(&self, image: &AttachedFile) {
         self.board.memory().detach_file(image);
         if let Err(error) = self.io_devices.update_vhost_memory() {
-            log::error!("vhost-net keeps the image of a removed pmem device: {error}");
+            log::error!("the image of a removed pmem device stays in use: {error}");
         }
         if let Err(error) = self.board.vm.remove_attached_file(image) {
             log::error!("the guest keeps the image of a removed pmem device: {error}");

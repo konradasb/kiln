@@ -148,8 +148,9 @@ the size of the image. A device of 8 GiB therefore takes 128 MiB from the guest.
   guest can hang instead. `cp` to an existing file overwrites it.
 - **`rate_limit` applies to syncs only.** Kiln does not see the reads and writes. Limit them with
   `io.max` in the cgroup of the VM.
-- **The back end of a [vhost-user device](vhost-user.md) cannot access a pmem device.** A transfer
-  between the two with direct I/O fails.
+- **The back end of a [vhost-user device](vhost-user.md) cannot access read-only pmem devices.** A
+  transfer between the two with direct I/O fails. The number of the others is
+  [limited](vhost-user.md#limits).
 - **VMs that share an image can learn which parts of it the others read**
   ([threat model](threat-model.md#side-channels)). Give each tenant its own copy.
 

@@ -4,6 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
 use kiln_event_loop::Worker;
@@ -13,12 +14,19 @@ use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord};
+use crate::back_end_socket::{BackEndSocket, PassedBackEnd};
+use crate::connection::Connection;
 use crate::kinds::{
     NETWORK_REGISTERS, default_queue_count, network_registers, registers_size, set_queue_count,
     usable_features,
 };
+use crate::memory_updates::MemoryUpdates;
 use crate::queue_pairs::QueuePairs;
 use crate::session::SessionTask;
+
+/// The time limit for the handshake with a back end that is added to a running VM. The thread that
+/// adds the device also serves other clients.
+const LIMIT_WHILE_RUNNING: Duration = Duration::from_secs(5);
 
 /// The settings of a device.
 #[derive(Clone, Debug)]
@@ -55,6 +63,8 @@ pub struct VhostUser {
 pub(crate) struct Shared {
     /// The settings.
     pub(crate) settings: VhostUserSettings,
+    /// The socket on which the back ends listen.
+    socket: BackEndSocket,
     /// The features that the guest is offered.
     offered: u64,
     /// The registers.
@@ -63,6 +73,8 @@ pub(crate) struct Shared {
     pub(crate) pairs: Option<QueuePairs>,
     /// The back end between two sessions.
     pub(crate) resting: Mutex<Resting>,
+    /// The changes of the guest memory.
+    pub(crate) memory_updates: MemoryUpdates,
     /// Whether the driver no longer waits for the requests of the current session.
     pub(crate) is_abandoned: AtomicBool,
     /// The event for queues without an interrupt vector, which nothing waits for.
@@ -78,6 +90,26 @@ pub(crate) struct Resting {
     pub(crate) record: Option<RequestRecord>,
 }
 
+/// A change of the guest memory that the back end has to receive.
+#[derive(Debug)]
+#[must_use = "the back end may not know the new memory yet"]
+pub struct MemoryUpdate {
+    /// The state of the device.
+    shared: Arc<Shared>,
+}
+
+impl MemoryUpdate {
+    /// Waits until the back end uses the new memory. A lost back end needs no wait, because the
+    /// next one receives the new memory first.
+    ///
+    /// # Errors
+    ///
+    /// Fails at the deadline. The back end may still receive the memory later.
+    pub fn wait_until(self, deadline: Instant) -> Result<(), BackEndError> {
+        self.shared.memory_updates.wait_until(deadline)
+    }
+}
+
 impl VhostUser {
     /// Connects to a back end, which must already listen, and starts a worker for the device.
     ///
@@ -85,9 +117,37 @@ impl VhostUser {
     ///
     /// Fails if the back end does not support the device, or if the host cannot create a thread.
     pub fn connect(settings: VhostUserSettings) -> Result<Self, BackEndError> {
-        let mut back_end = BackEnd::connect(&settings.socket)?;
+        let socket = BackEndSocket::at(settings.socket.clone());
+        let connection = socket.connect()?;
+        Self::with_connection(settings, socket, connection)
+    }
+
+    /// Uses a back end to which a client has connected, for a VM that is already confined. The
+    /// back end has 5 s for the handshake.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the files are unsuitable, if the back end does not support the device or does not
+    /// reply in time, or if the host cannot create a thread.
+    pub fn with_passed_back_end(
+        settings: VhostUserSettings,
+        back_end: PassedBackEnd,
+    ) -> Result<Self, BackEndError> {
+        let (socket, mut connection) = BackEndSocket::passed(settings.socket.clone(), back_end)?;
+        connection.finish_by(Instant::now().checked_add(LIMIT_WHILE_RUNNING));
+        Self::with_connection(settings, socket, connection)
+    }
+
+    /// Performs the handshake over a new connection, and starts a worker for the device.
+    fn with_connection(
+        settings: VhostUserSettings,
+        socket: BackEndSocket,
+        connection: Connection,
+    ) -> Result<Self, BackEndError> {
+        let mut back_end = BackEnd::negotiate(connection)?;
         check(&back_end, &settings)?;
         let registers = registers_of(&mut back_end, &settings)?;
+        back_end.connection.finish_by(None);
         let pairs = match settings.kind {
             DeviceKind::Network => Some(QueuePairs::new(settings.queue_count)),
             _ => None,
@@ -101,7 +161,12 @@ impl VhostUser {
         let has_control_queue = of_pairs & CONTROL_QUEUE != 0;
         let queue_count = queue_count.saturating_add(has_control_queue.into());
         let resources = || {
-            let worker = Worker::start_with_host_sockets(ThreadKind::DeviceClient, "vhost-user")?;
+            let (kind, name) = (ThreadKind::DeviceClient, "vhost-user");
+            let worker = if socket.is_direct() {
+                Worker::start_with_host_sockets(kind, name)?
+            } else {
+                Worker::start_as(kind, name)?
+            };
             Ok::<_, io::Error>((worker, Arc::new(EventFd::new(EFD_NONBLOCK)?)))
         };
         let (worker, no_interrupt) = resources().map_err(BackEndError::Host)?;
@@ -110,17 +175,34 @@ impl VhostUser {
             shared: Arc::new(Shared {
                 offered: usable_features(settings.kind, back_end.features) | of_front_end,
                 settings,
+                socket,
                 registers: Mutex::new(registers),
                 pairs,
                 resting: Mutex::new(Resting {
                     back_end: Some(back_end),
                     record: None,
                 }),
+                memory_updates: MemoryUpdates::default(),
                 is_abandoned: AtomicBool::new(false),
                 no_interrupt,
             }),
             runner: SessionRunner::new(Arc::new(worker)),
         })
+    }
+
+    /// Returns the settings.
+    #[must_use]
+    pub fn settings(&self) -> &VhostUserSettings {
+        &self.shared.settings
+    }
+
+    /// Informs the back end that files were attached to the guest memory, or detached from it.
+    pub fn update_memory(&self) -> MemoryUpdate {
+        self.shared.memory_updates.announce();
+        self.runner.wake();
+        MemoryUpdate {
+            shared: Arc::clone(&self.shared),
+        }
     }
 }
 
@@ -128,7 +210,7 @@ impl Shared {
     /// Connects to a new back end, which has to continue the work of the previous one. The driver
     /// has accepted `accepted`.
     pub(crate) fn connect_again(&self, accepted: u64) -> Result<BackEnd, BackEndError> {
-        let back_end = BackEnd::connect(&self.settings.socket)?;
+        let back_end = BackEnd::negotiate(self.socket.connect()?)?;
         check(&back_end, &self.settings)?;
         // The check of the queues shows whether the back end supports as many pairs.
         let needed = self.features_of_back_end(accepted) & !MULTIQUEUE;

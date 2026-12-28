@@ -26,7 +26,8 @@ impl DeviceAssembly<'_> {
                 source,
             },
         })?;
-        self.add(device, DeviceSubject::VhostUser { id });
+        let device = self.add(device, DeviceSubject::VhostUser { id });
+        self.done.io_devices.back_ends.push(device);
         Ok(())
     }
 }

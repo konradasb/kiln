@@ -106,6 +106,10 @@ pub struct MemoryOverrides {
     /// Whether the host allocates all memory before the guest runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefault: Option<bool>,
+    /// Whether other processes can receive the memory, so that vhost-user devices can be added while
+    /// the VM runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared: Option<bool>,
 }
 
 /// Changed settings of the I/O threads.
@@ -338,6 +342,7 @@ impl MemoryOverrides {
         replace(&mut spec.track_changes, self.track_changes.as_ref());
         replace(&mut spec.huge_pages, self.huge_pages.as_ref());
         replace(&mut spec.prefault, self.prefault.as_ref());
+        replace(&mut spec.shared, self.shared.as_ref());
     }
 }
 

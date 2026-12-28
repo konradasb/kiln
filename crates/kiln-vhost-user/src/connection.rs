@@ -22,7 +22,7 @@ use crate::message::{Answer, CONFIGURATION_CHANGED, HEADER_SIZE, Header, MAX_PAY
 
 /// The time limit for an exchange. A back end may have to complete all requests in flight before it
 /// replies.
-const TIME_LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// The maximum number of files in a reply.
 const MAX_FILES: usize = 1;
@@ -44,6 +44,8 @@ pub(crate) struct Connection {
     is_changed: bool,
     /// The time limit for an exchange.
     time_limit: Duration,
+    /// The time limit for a sequence of exchanges.
+    end: Option<Instant>,
 }
 
 /// A received message.
@@ -78,7 +80,13 @@ impl Connection {
             has_results: false,
             is_changed: false,
             time_limit,
+            end: None,
         }
+    }
+
+    /// Limits the duration of all following exchanges together, until the next call.
+    pub(crate) fn finish_by(&mut self, end: Option<Instant>) {
+        self.end = end;
     }
 
     /// Returns the socket for requests of the front end.
@@ -233,7 +241,8 @@ impl Connection {
     /// Returns the end of an exchange that begins now.
     fn deadline(&self) -> Instant {
         let now = Instant::now();
-        now.checked_add(self.time_limit).unwrap_or(now)
+        let deadline = now.checked_add(self.time_limit).unwrap_or(now);
+        self.end.map_or(deadline, |end| deadline.min(end))
     }
 
     /// Sends a request, and returns the deadline for the reply.

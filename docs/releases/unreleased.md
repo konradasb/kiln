@@ -129,6 +129,9 @@ the release page on GitHub shows this text.
 - A vhost-user network card can have up to 32 queue pairs, with `queues` in the spec. Kiln serves
   the control queue itself. See [vhost-user
   devices](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#configuration).
+- A VM with vhost-user devices can have `memory.max`, and its back ends can use the images of
+  writable pmem devices as buffers. See the
+  [limits](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#limits).
 - `lifecycle.deadline` in the spec pauses or kills a VM after a time, unless a client extends the
   deadline before. The process of the VM enforces it without any client. New are the event
   `deadline-passed`, the stop reason `deadline` and the error code `KILN-E0316`. See

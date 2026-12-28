@@ -74,6 +74,14 @@ addresses in the process of the front end. They are only looked up in the memory
 front end sends too. Kiln sends the guest address plus 2^44, so the back end learns nothing about
 Kiln's address space.
 
+**Changes of the guest memory.** The table contains the whole range for
+[hotplugged memory](../kiln-memory-hotplug/README.md) from the start, so a resize sends nothing. The
+image of a [pmem device](../kiln-pmem/README.md) is guest memory too. When the VM receives or loses
+such a device, the front end sends a complete new table, also while the back end serves the queues.
+The session compares versions: each change of the memory has a number, and the caller waits until the
+back end has replaced the table of its number. A lost back end is not waited for, because the next
+one receives the newest table at once.
+
 **Features.** The guest is offered what the back end supports, except for features that need the
 front end, such as writes to the configuration space. Kiln itself provides the configuration space
 of a network card, because most back ends for networks have none.
@@ -134,6 +142,8 @@ completed all requests, and must not delay other devices.
 | `message.rs` | the layout of each message |
 | `queue_pairs.rs` | the queue pairs of a network card, and the number that the driver has selected |
 | `memory_table.rs` | the guest memory as the protocol describes it |
+| `memory_updates.rs` | the version of the memory that the back end uses |
+| `back_end_socket.rs` | the ways to connect to a back end |
 | `kinds.rs` | what differs between the device types |
 | `event_descriptor.rs` | borrows the descriptor of an event |
 | `error.rs` | `BackEndError` |
@@ -143,6 +153,8 @@ completed all requests, and must not delay other devices.
 
 - `src/tests.rs` and `src/tests/` run the device against a back end in another thread. It holds
   requests, exits, changes its registers, and violates the protocol.
+- `crates/kiln-vmm/tests/linux_guests/vhost_user_memory.rs` adds memory and pmem devices to a guest
+  with a back end.
 - `crates/kiln-vmm/tests/linux_guests/vhost_user.rs` boots Linux with such a back end, and with
   passt.
 - The fuzz target `vhost_user` connects the device to a back end with arbitrary replies.

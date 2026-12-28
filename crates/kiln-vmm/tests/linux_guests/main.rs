@@ -85,5 +85,6 @@ mod synchronous_disks;
 mod userspace_network;
 mod vhost_network;
 mod vhost_user;
+mod vhost_user_memory;
 mod vsock;
 mod working_sets;

@@ -17,12 +17,14 @@
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod back_end;
+mod back_end_socket;
 mod connection;
 mod device;
 mod error;
 mod event_descriptor;
 mod kinds;
 mod memory_table;
+mod memory_updates;
 mod message;
 mod queue_pairs;
 mod session;
@@ -33,7 +35,8 @@ mod session;
 )]
 mod test_back_end;
 
-pub use device::{VhostUser, VhostUserSettings};
+pub use back_end_socket::{BackEndConnector, PassedBackEnd};
+pub use device::{MemoryUpdate, VhostUser, VhostUserSettings};
 pub use error::BackEndError;
 pub use kinds::default_queue_count;
 #[cfg(any(test, feature = "back-end"))]

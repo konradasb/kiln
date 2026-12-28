@@ -177,6 +177,12 @@ impl TestBackEnd {
         wait_until(|| self.controls.connection_count.load(Ordering::SeqCst) >= count);
     }
 
+    /// Returns the number of connections so far.
+    #[must_use]
+    pub fn connection_count(&self) -> usize {
+        self.controls.connection_count.load(Ordering::SeqCst)
+    }
+
     /// Waits until a front end has enabled exactly the first `count` queues.
     ///
     /// # Panics

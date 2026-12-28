@@ -1867,6 +1867,11 @@ class MemoryOverrides:
     prefault: bool | None = None
     """Whether the host allocates all memory before the guest runs."""
 
+    shared: bool | None = None
+    """Whether other processes can receive the memory, so that vhost-user devices can be added while
+    the VM runs.
+    """
+
     track_changes: bool | None = None
     """Whether to track changes to memory from now on, so that snapshots can be incremental to the
     one that the VM is restored from.
@@ -2183,6 +2188,14 @@ class MemorySpec:
 
     By default, it allocates each page at the first use. A restore then reads all memory before the
     guest runs.
+    """
+
+    shared: bool | None = None
+    """Whether other processes can receive the memory, so that vhost-user devices can be added while
+    the VM runs.
+
+    The memory of a VM with such devices in ``vhost_user`` is always shared. Shared memory has no
+    transparent huge pages, and a restore reads all of it before the guest runs.
     """
 
     size: str = "512MiB"

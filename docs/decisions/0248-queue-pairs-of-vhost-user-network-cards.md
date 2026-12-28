@@ -2,15 +2,15 @@
 
 **Context.** A [vhost-user network card](0139-vhost-user-devices.md) had one queue pair, so all
 vCPUs shared one transmit queue and its lock. The driver of a card with several pairs selects their
-number with a command in a control queue. vhost-user has no request for such
-commands, and the back ends for networks expect that the front end executes them. In the protocol,
-the front end enables each queue with `SET_VRING_ENABLE`.
+number with a command in a control queue. vhost-user has no request for such commands, and the back
+ends for networks expect that the front end executes them. In the protocol, the front end enables
+each queue with `SET_VRING_ENABLE`.
 
 **Choice.** Kiln serves the control queue, and the back end only the queue pairs.
 
 - **`queues` counts the queues of the back end**, two for each pair. Cloud Hypervisor counts the
-  same way. The default is one pair, whose card has no control queue and is identical to that of earlier
-  releases.
+  same way. The default is one pair, whose card has no control queue and is identical to that of
+  earlier releases.
 - **Kiln offers `VIRTIO_NET_F_CTRL_VQ` and `VIRTIO_NET_F_MQ`** for more than one pair. The only
   command is the selection of the pairs. All others fail, as with Kiln's own network cards, which
   share the code (`network_queues.rs` in `kiln-virtio`).

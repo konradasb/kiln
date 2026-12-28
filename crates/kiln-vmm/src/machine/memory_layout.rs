@@ -43,12 +43,13 @@ enum Visibility {
 }
 
 impl Visibility {
-    /// Returns the visibility that the devices of a VM require.
+    /// Returns the visibility that a VM requires, for its devices and for those that a client may
+    /// add.
     fn of_spec(spec: &VmSpec) -> Self {
-        if spec.vhost_user.is_empty() {
-            Self::Private
-        } else {
+        if spec.memory.shared || !spec.vhost_user.is_empty() {
             Self::Shared
+        } else {
+            Self::Private
         }
     }
 }
@@ -301,6 +302,8 @@ pub(super) fn boot_size(memory: &GuestMemory) -> ByteSize {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     /// Returns a layout for these sizes in MiB: at the boot, now, and at most.
@@ -338,6 +341,25 @@ mod tests {
         assert_eq!(GrownMemory::of(&memory), Some(state));
         assert!(layout.is_of(&memory));
         assert!(!empty.is_of(&memory));
+    }
+
+    #[test]
+    fn other_processes_can_receive_shared_memory() {
+        for (fields, is_shared) in [
+            (json!({}), false),
+            (json!({ "memory": { "shared": true, "max": "1GiB" } }), true),
+            (
+                json!({ "vhost_user": [{ "type": "block", "socket": "/s" }] }),
+                true,
+            ),
+        ] {
+            let mut document = json!({ "boot": { "kernel": "/vmlinux" } });
+            let fields = fields.as_object().unwrap().clone();
+            document.as_object_mut().unwrap().extend(fields);
+            let spec = VmSpec::from_value(document).unwrap();
+            let memory = MemoryLayout::of_spec(&spec).unwrap().allocate().unwrap();
+            assert_eq!(memory.file().is_some(), is_shared);
+        }
     }
 
     #[test]

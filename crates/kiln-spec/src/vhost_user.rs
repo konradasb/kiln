@@ -185,7 +185,7 @@ impl VhostUserSpec {
 
 impl VmSpec {
     /// Checks the vhost-user devices, and that the VM uses no function that requires Kiln to see
-    /// the writes of the back ends, or to change the memory that the back ends have mapped.
+    /// the writes of the back ends.
     pub(crate) fn check_vhost_user(&self) -> Result<(), SpecError> {
         for (position, device) in self.vhost_user.iter().enumerate() {
             let checked = device.check();
@@ -198,8 +198,6 @@ impl VmSpec {
             return Ok(());
         } else if self.lifecycle.forkable {
             "a child would share its memory with the parent; remove `lifecycle.forkable`"
-        } else if self.memory.max.is_some() {
-            "vhost-user devices do not support memory hotplug; remove `memory.max`"
         } else if self.memory.track_changes {
             "Kiln does not see what a back end writes to memory; remove `memory.track_changes`"
         } else {
@@ -296,10 +294,9 @@ mod tests {
     }
 
     #[test]
-    fn functions_that_need_private_memory_are_refused() {
+    fn functions_that_need_all_writes_are_refused() {
         for other in [
             json!({ "lifecycle": { "forkable": true } }),
-            json!({ "memory": { "max": "1GiB" } }),
             json!({ "memory": { "track_changes": true } }),
         ] {
             check(&other).unwrap();

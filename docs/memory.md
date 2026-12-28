@@ -77,7 +77,8 @@ $ kiln resize web --memory 4GiB
   Resize a guest only after its init process has started. A guest that reboots with more than its
   boot memory receives the rest during the boot, and has the same risk.
 - **The limit is enforced.** Memory above the target size is not usable by the guest, whatever it
-  does.
+  does. The exception is a VM with [vhost-user devices](vhost-user.md#limits), whose back ends can
+  use it.
 - **The step** is 2 MiB for a `max` of up to 1 GiB. For a larger `max`, it is a 512th of it, rounded
   up to the next power of two.
 - **The guest needs** `CONFIG_VIRTIO_MEM`. Kiln adds two kernel arguments. If you set

@@ -76,6 +76,10 @@ type MemoryOverrides struct {
 
 	// Prefault makes the host allocate all memory before the guest runs.
 	Prefault *bool `json:"prefault,omitempty"`
+
+	// Shared makes the memory available to other processes, so that
+	// [Client.AddVhostUser] can add devices to the running VM.
+	Shared *bool `json:"shared,omitempty"`
 }
 
 // DiskOverrides contains the host side of a disk.

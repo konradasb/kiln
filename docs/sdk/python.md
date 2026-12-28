@@ -2484,6 +2484,7 @@ MemoryOverrides(
     *,
     huge_pages: HugePages | None = None,
     prefault: bool | None = None,
+    shared: bool | None = None,
     track_changes: bool | None = None,
 )
 ```
@@ -2494,6 +2495,7 @@ Changed settings of guest memory.
 |---|---|---|
 | <a name="MemoryOverrides.huge_pages"></a>`huge_pages` | `HugePages \| None` | The pages of the host that contain the memory. |
 | <a name="MemoryOverrides.prefault"></a>`prefault` | `bool \| None` | Whether the host allocates all memory before the guest runs. |
+| <a name="MemoryOverrides.shared"></a>`shared` | `bool \| None` | Whether other processes can receive the memory, so that vhost-user devices can be added while the VM runs. |
 | <a name="MemoryOverrides.track_changes"></a>`track_changes` | `bool \| None` | Whether to track changes to memory from now on, so that snapshots can be incremental to the one that the VM is restored from. |
 
 <a name="MemorySpec"></a>
@@ -2505,6 +2507,7 @@ MemorySpec(
     huge_pages: HugePages | None = None,
     max: str | None = None,
     prefault: bool | None = None,
+    shared: bool | None = None,
     size: str = '512MiB',
     track_changes: bool = False,
 )
@@ -2517,6 +2520,7 @@ The memory of a VM.
 | <a name="MemorySpec.huge_pages"></a>`huge_pages` | `HugePages \| None` | The pages of the host that contain the memory. |
 | <a name="MemorySpec.max"></a>`max` | `str \| None` | The maximum size while the VM runs. By default, the size is fixed. The difference from `size` must be a multiple of the step: 2MiB for a `max` of up to 1GiB, and more for a larger one, such as 8MiB for 4GiB. The guest needs a virtio-mem driver. |
 | <a name="MemorySpec.prefault"></a>`prefault` | `bool \| None` | Whether the host allocates all memory before the guest starts. By default, it allocates each page at the first use. A restore then reads all memory before the guest runs. |
+| <a name="MemorySpec.shared"></a>`shared` | `bool \| None` | Whether other processes can receive the memory, so that vhost-user devices can be added while the VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared memory has no transparent huge pages, and a restore reads all of it before the guest runs. |
 | <a name="MemorySpec.size"></a>`size` | `str` | The size at boot, a multiple of 4KiB. With a `max`, the size can be changed while the VM runs, but not to less than the size at boot. |
 | <a name="MemorySpec.track_changes"></a>`track_changes` | `bool` | Whether to track changes to memory from the first snapshot or restore on, so that later snapshots can be incremental. Tracking makes the guest slower. |
 

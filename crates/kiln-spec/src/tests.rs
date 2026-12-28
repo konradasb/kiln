@@ -29,6 +29,7 @@ const EVERYTHING: &str = r#"
     track_changes = true
     huge_pages = "off"
     prefault = true
+    shared = true
     [balloon]
     size = "128MiB"
     free_page_reporting = false

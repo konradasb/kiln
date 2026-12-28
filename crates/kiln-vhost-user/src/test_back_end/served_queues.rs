@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::atomic::Ordering;
 
-use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_memory::{Backing, FileAccess, FileToAttach, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{Chain, Queue, QueueLayout, QueueState, features};
 use rustix::event::{PollFd, PollFlags};
@@ -100,8 +100,9 @@ impl<'a> ServedQueues<'a> {
         events.map(|event| PollFd::new(event, PollFlags::IN))
     }
 
-    /// Maps the guest memory.
-    pub(super) fn set_memory(&mut self, payload: &[u8], mut files: Vec<OwnedFd>) {
+    /// Maps the guest memory: RAM, whose regions have the same file, and the images of pmem
+    /// devices. Running queues stay in the RAM.
+    pub(super) fn set_memory(&mut self, payload: &[u8], files: Vec<OwnedFd>) {
         let (count, regions) = RegionCount::read_from_prefix(payload).unwrap();
         self.regions = regions
             .chunks(size_of::<Region>())
@@ -109,13 +110,29 @@ impl<'a> ServedQueues<'a> {
             .collect();
         assert_eq!(usize::try_from(count.count).unwrap(), self.regions.len());
         assert_eq!(files.len(), self.regions.len());
-        let ranges = self.regions.iter().map(|region| RamRange {
-            start: GuestAddress::new(region.guest_address),
-            size: ByteSize::from_bytes(region.size),
-        });
-        let layout: Vec<_> = ranges.collect();
-        let backing = Backing::File(files.pop().unwrap().into());
-        self.memory = Some(GuestMemory::new(&layout, backing).unwrap());
+        let files: Vec<_> = files.into_iter().map(File::from).collect();
+        let inode = |file: &File| file.metadata().unwrap().ino();
+        let ram = inode(&files[0]);
+        let mut layout = Vec::new();
+        let mut images = Vec::new();
+        for (region, file) in self.regions.iter().zip(&files) {
+            let start = GuestAddress::new(region.guest_address);
+            let size = ByteSize::from_bytes(region.size);
+            if inode(file) == ram {
+                layout.push(RamRange { start, size });
+            } else {
+                images.push(FileToAttach {
+                    file,
+                    size,
+                    access: FileAccess::ReadWrite,
+                    start: Some(start),
+                });
+            }
+        }
+        let backing = Backing::File(files[0].try_clone().unwrap());
+        let memory = GuestMemory::new(&layout, backing).unwrap();
+        memory.attach_files(&images).unwrap();
+        self.memory = Some(memory);
     }
 
     /// Sets the size of a queue.

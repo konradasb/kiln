@@ -144,6 +144,12 @@ type Memory struct {
 	// default, the host allocates each page at the first use. A restore then reads
 	// all memory before the guest runs.
 	Prefault bool `json:"prefault,omitempty"`
+
+	// Shared makes the memory available to other processes, so that
+	// [Client.AddVhostUser] can add devices to the running VM. The memory of a VM
+	// with [Spec.VhostUser] is always shared. Shared memory has no transparent huge
+	// pages, and a restore reads all of it before the guest runs.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // HugePages are the pages of the host that contain guest memory.

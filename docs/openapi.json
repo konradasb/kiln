@@ -1935,6 +1935,13 @@
               "null"
             ]
           },
+          "shared": {
+            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added while\nthe VM runs.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "track_changes": {
             "description": "Whether to track changes to memory from now on, so that snapshots can be incremental to the\none that the VM is restored from.",
             "type": [
@@ -1975,6 +1982,10 @@
           },
           "prefault": {
             "description": "Whether the host allocates all memory before the guest starts. By default, it allocates each\npage at the first use. A restore then reads all memory before the guest runs.",
+            "type": "boolean"
+          },
+          "shared": {
+            "description": "Whether other processes can receive the memory, so that vhost-user devices can be added while\nthe VM runs. The memory of a VM with such devices in `vhost_user` is always shared. Shared\nmemory has no transparent huge pages, and a restore reads all of it before the guest runs.",
             "type": "boolean"
           },
           "size": {

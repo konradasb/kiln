@@ -1,7 +1,6 @@
 //! A connected back end, as a sequence of exchanges.
 
 use std::os::fd::{AsFd, OwnedFd};
-use std::path::Path;
 
 use kiln_memory::GuestMemory;
 use kiln_virtio::QueueLayout;
@@ -11,7 +10,7 @@ use zerocopy::{FromBytes, IntoBytes};
 use crate::BackEndError;
 use crate::connection::Connection;
 use crate::event_descriptor::descriptor_of;
-use crate::memory_table::{front_end_address, memory_table};
+use crate::memory_table::{MemoryTable, front_end_address};
 use crate::message::{
     ConfigurationPart, HAS_PROTOCOL_FEATURES, QueueAddresses, QueueNumber, RecordLayout, Request,
     protocol,
@@ -28,8 +27,8 @@ pub(crate) struct BackEnd {
     protocol_features: u64,
     /// The maximum number of queues, if the back end reports it.
     pub(crate) max_queue_count: Option<u64>,
-    /// Whether the back end has received the guest memory.
-    has_memory: bool,
+    /// The version of the guest memory that the back end has received.
+    memory_version: Option<u64>,
     /// Whether the back end may have taken requests since the last stop.
     pub(crate) may_have_requests: bool,
 }
@@ -62,11 +61,6 @@ pub(crate) struct ServedQueue<'a> {
 }
 
 impl BackEnd {
-    /// Connects to a back end, and agrees on the features of the protocol.
-    pub(crate) fn connect(path: &Path) -> Result<Self, BackEndError> {
-        Self::negotiate(Connection::open(path)?)
-    }
-
     /// Agrees on the features of the protocol over a new connection.
     pub(crate) fn negotiate(mut connection: Connection) -> Result<Self, BackEndError> {
         connection.tell(Request::Begin, &[], &[])?;
@@ -96,7 +90,7 @@ impl BackEnd {
             features,
             protocol_features,
             max_queue_count,
-            has_memory: false,
+            memory_version: None,
             may_have_requests: false,
         })
     }
@@ -150,22 +144,23 @@ impl BackEnd {
         self.protocol_features & protocol::REQUEST_RECORD != 0
     }
 
-    /// Starts to serve the queues. `features` are those that the driver has accepted.
+    /// Starts to serve the queues. `features` are those that the driver has accepted, and `memory`
+    /// is the guest memory with its version.
     pub(crate) fn start(
         &mut self,
         features: u64,
-        memory: &GuestMemory,
+        memory: (&GuestMemory, u64),
         record: Option<&RequestRecord>,
         queues: &[ServedQueue<'_>],
     ) -> Result<(), BackEndError> {
-        let connection = &mut self.connection;
         let features = features & self.features | HAS_PROTOCOL_FEATURES;
-        connection.tell(Request::AcceptFeatures, features.as_bytes(), &[])?;
-        if !self.has_memory {
-            let (table, files) = memory_table(memory)?;
-            connection.tell(Request::Memory, &table, &files)?;
-            self.has_memory = true;
+        let request = Request::AcceptFeatures;
+        self.connection.tell(request, features.as_bytes(), &[])?;
+        let (memory, version) = memory;
+        if self.memory_version != Some(version) {
+            self.pass_memory(memory, version)?;
         }
+        let connection = &mut self.connection;
         // SPDK requires the sizes of all queues before anything else about them.
         for queue in queues {
             let size = QueueNumber {
@@ -183,6 +178,32 @@ impl BackEnd {
         }
         let queues = queues.iter();
         self.enable(queues.map(|queue| (queue.index, queue.is_enabled)))
+    }
+
+    /// Passes the guest memory with this version. The back end may serve queues.
+    fn pass_memory(&mut self, memory: &GuestMemory, version: u64) -> Result<(), BackEndError> {
+        let images = memory.attached_files();
+        let table = MemoryTable::of(memory, &images)?;
+        let (payload, files) = (&table.payload, &table.files);
+        self.connection.tell(Request::Memory, payload, files)?;
+        self.memory_version = Some(version);
+        Ok(())
+    }
+
+    /// Replaces the guest memory while the back end serves queues. Returns after the back end uses
+    /// the new memory.
+    pub(crate) fn replace_memory(
+        &mut self,
+        memory: &GuestMemory,
+        version: u64,
+    ) -> Result<(), BackEndError> {
+        self.pass_memory(memory, version)?;
+        self.connection.settle()
+    }
+
+    /// Returns whether the back end has received the guest memory with this version.
+    pub(crate) fn has_memory(&self, version: u64) -> bool {
+        self.memory_version == Some(version)
     }
 
     /// Enables or disables queues that the back end serves. It takes no requests from a disabled

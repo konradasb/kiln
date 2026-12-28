@@ -30,6 +30,7 @@ use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
 use crate::device::Shared;
 use crate::kinds::is_in_order;
+use crate::memory_updates::Progress as TableProgress;
 
 /// The time between two attempts to connect.
 const RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -224,7 +225,12 @@ impl SessionTask {
         let interrupts = interrupts.map_err(BackEndError::Host)?;
         let served = served_queues(&self.queues, &interrupts, &self.shared);
         let features = self.shared.features_of_back_end(self.features);
+        let updates = &self.shared.memory_updates;
+        updates.report(TableProgress::Sending);
+        let version = updates.newest();
+        let memory = (memory, version);
         back_end.start(features, memory, self.record.as_ref(), &served)?;
+        updates.report(TableProgress::Used(version));
         self.phase = Phase::Serving;
         for queue in served {
             // The queue may contain chains whose notification an earlier back end has received.
@@ -273,16 +279,27 @@ impl SessionTask {
         }
         self.sockets.clear();
         let back_end = self.back_end.take();
+        self.shared.memory_updates.report(TableProgress::Unused);
         if back_end.is_some_and(|back_end| back_end.may_have_requests) {
             self.phase = Phase::Lost;
         }
     }
 
-    /// Answers requests of the back end, and checks the connection.
+    /// Answers requests of the back end, passes the guest memory after a change, and checks the
+    /// connection.
     fn supervise(&mut self) -> Result<Progress, BackEndError> {
         let Some(back_end) = &mut self.back_end else {
             return Ok(Progress::Waiting);
         };
+        let updates = &self.shared.memory_updates;
+        let version = updates.newest();
+        if !back_end.has_memory(version)
+            && let Some(active) = self.queues.first()
+        {
+            updates.report(TableProgress::Sending);
+            back_end.replace_memory(active.queue.memory(), version)?;
+            updates.report(TableProgress::Used(version));
+        }
         let progress = back_end.connection.answer_requests();
         if back_end.connection.take_change() && self.shared.refresh_registers(back_end)? {
             self.signal.configuration_changed();
@@ -362,6 +379,7 @@ impl SessionTask {
                         queue.queue.continue_at(position);
                     }
                     self.phase = Phase::Resting;
+                    self.shared.memory_updates.report(TableProgress::Unused);
                 }
                 Err(error) => self.lose(&error),
             }

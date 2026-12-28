@@ -1,7 +1,7 @@
 //! The devices for the guest's I/O.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kiln_block::{Block, RingSupply};
 use kiln_file_server::ServerStarter;
@@ -9,10 +9,15 @@ use kiln_net::Network;
 use kiln_packet_filter::{PacketFilter, ResolvedAddress};
 use kiln_pmem::Pmem;
 use kiln_shared_directory::SharedDirectory;
+use kiln_vhost_user::VhostUser;
 use kiln_vsock::Vsock;
 
 use super::MachineError;
 use super::rate_limits::SharedLimiters;
+
+/// The time limit for all back ends of vhost-user devices to use a new memory table. The thread that
+/// waits for them also serves the clients of the VM.
+const TIME_FOR_MEMORY: Duration = Duration::from_secs(5);
 
 /// The I/O devices, for access from the host side.
 #[derive(Debug)]
@@ -28,6 +33,8 @@ pub(crate) struct IoDevices {
     pub(super) starter: Option<ServerStarter>,
     /// The vsock device.
     pub(crate) vsock: Option<Arc<Vsock>>,
+    /// The devices that other processes implement, in the order of the spec.
+    pub(super) back_ends: Vec<Arc<VhostUser>>,
     /// The pmem devices, in the order of the spec.
     pub(crate) pmem: Vec<Arc<Pmem>>,
     /// The rate limiters of the groups.
@@ -45,6 +52,7 @@ impl IoDevices {
             shares: Vec::new(),
             starter: None,
             vsock: None,
+            back_ends: Vec::new(),
             pmem: Vec::new(),
             limiters,
             rings,
@@ -102,18 +110,42 @@ impl IoDevices {
         self.networks.iter().for_each(|card| card.resume_vhost());
     }
 
-    /// Tells vhost-net which images of pmem devices are a part of the guest memory now.
+    /// Tells vhost-net and the back ends of vhost-user devices which images of pmem devices are a
+    /// part of the guest memory now, and waits up to 5 s for the back ends.
     ///
     /// # Errors
     ///
-    /// Fails if the kernel refuses the change for a card. The kernel may then still access the
-    /// previous images, which stay mapped.
+    /// Fails if the kernel refuses the change for a card, or if a back end does not reply in time.
+    /// Both may then still access the previous images, which stay mapped.
     pub(super) fn update_vhost_memory(&self) -> Result<(), MachineError> {
         let results = self.networks.iter().map(|card| card.update_vhost_memory());
         let result = results.fold(Ok(()), Result::and);
-        result.map_err(MachineError::exhausted(
+        let result = result.map_err(MachineError::exhausted(
             "to change the guest memory of vhost-net",
-        ))
+        ));
+        result.and(self.update_memory_of_back_ends())
+    }
+
+    /// Passes the guest memory to the back ends of vhost-user devices, all at the same time.
+    fn update_memory_of_back_ends(&self) -> Result<(), MachineError> {
+        if self.back_ends.is_empty() {
+            return Ok(());
+        }
+        let updates = self.back_ends.iter().map(|device| device.update_memory());
+        let updates: Vec<_> = updates.collect();
+        let now = Instant::now();
+        let deadline = now.checked_add(TIME_FOR_MEMORY).unwrap_or(now);
+        let results = updates.into_iter().zip(&self.back_ends);
+        let results = results.map(|(update, device)| {
+            let settings = device.settings();
+            let result = update.wait_until(deadline);
+            result.map_err(|source| MachineError::BackEnd {
+                id: settings.name.clone(),
+                socket: settings.socket.clone(),
+                source,
+            })
+        });
+        results.fold(Ok(()), Result::and)
     }
 
     /// Announces the MAC addresses of the guest on the networks of the host.

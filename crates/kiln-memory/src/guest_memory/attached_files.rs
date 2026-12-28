@@ -62,6 +62,8 @@ struct Attachment {
     mapping: Mapping,
     /// The access of the guest.
     access: FileAccess,
+    /// The file, if other processes can receive it.
+    file: Option<File>,
     /// The size of the file at the time of the mapping, if it can be compared later.
     size: Option<SizedFile>,
     /// The event to signal when the file is lost. This value keeps the event open for as long as
@@ -75,15 +77,18 @@ struct Attachment {
 pub(super) struct AttachedFiles(OnceLock<RwLock<Vec<AttachedFile>>>);
 
 impl AttachedFile {
-    /// Maps a file at these guest addresses.
-    fn map(file: &FileToAttach<'_>, range: RamRange) -> io::Result<Self> {
+    /// Maps a file at these guest addresses. `is_shared` states whether other processes can receive
+    /// the RAM.
+    fn map(file: &FileToAttach<'_>, range: RamRange, is_shared: bool) -> io::Result<Self> {
         let FileToAttach {
             file, size, access, ..
         } = *file;
+        let is_passed = is_shared && access == FileAccess::ReadWrite;
         Ok(Self(Arc::new(Attachment {
             range,
             mapping: Mapping::of_attached_file(file, size, range.size, access)?,
             access,
+            file: is_passed.then(|| file.try_clone()).transpose()?,
             size: SizedFile::new(file)?,
             signal: Mutex::default(),
         })))
@@ -99,6 +104,14 @@ impl AttachedFile {
     #[must_use]
     pub fn access(&self) -> FileAccess {
         self.0.access
+    }
+
+    /// Returns the file for other processes that access the guest memory. There is none if they
+    /// cannot receive the RAM either, or if the guest only reads the file: such processes map all
+    /// memory for writes, which a read-only file does not permit.
+    #[must_use]
+    pub fn shared_file(&self) -> Option<&File> {
+        self.0.file.as_ref()
     }
 
     /// Returns the location of the whole file in this process.
@@ -246,7 +259,7 @@ impl GuestMemory {
                 };
                 refused(kind.into())
             })?;
-            let file = AttachedFile::map(file, range).map_err(refused)?;
+            let file = AttachedFile::map(file, range, self.file().is_some()).map_err(refused)?;
             used.push(range);
             attached.push(file);
         }

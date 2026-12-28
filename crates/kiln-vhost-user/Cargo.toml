@@ -20,7 +20,7 @@ kiln-units.workspace = true
 kiln-unix-socket.workspace = true
 kiln-virtio.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "net"] }
+rustix = { workspace = true, features = ["event", "fs", "net"] }
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 zerocopy.workspace = true

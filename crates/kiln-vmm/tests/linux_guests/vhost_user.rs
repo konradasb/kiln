@@ -27,27 +27,27 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// `VHOST_USER_F_PROTOCOL_FEATURES`, version 1, indirect descriptors and event indexes, and the
 /// flush command of disks.
-const FEATURES: u64 = 1 << 30 | 1 << 32 | 1 << 28 | 1 << 29 | 1 << 9;
+pub(crate) const FEATURES: u64 = 1 << 30 | 1 << 32 | 1 << 28 | 1 << 29 | 1 << 9;
 
 /// The size of the disks.
 const DISK_SIZE: usize = 8 << 20;
 
 /// Writes 4 MiB of random data to the vhost-user disk, and prints whether it can be read again.
-const WRITE: &str = "busybox dd if=/dev/urandom of=/tmp/data bs=1M count=4 2>/dev/null; \
+pub(crate) const WRITE: &str = "busybox dd if=/dev/urandom of=/tmp/data bs=1M count=4 2>/dev/null; \
                      busybox dd if=/tmp/data of=/dev/vdb bs=64k oflag=direct 2>/dev/null; \
                      busybox dd if=/dev/vdb bs=64k count=64 iflag=direct 2>/dev/null | \
                      busybox cmp - /tmp/data && echo same";
 
 /// The output of [`WRITE`].
-const SAME: &str = "same\n\nexit 0\n";
+pub(crate) const SAME: &str = "same\n\nexit 0\n";
 
 /// Returns an empty disk.
-fn disk() -> Service {
+pub(crate) fn disk() -> Service {
     Service::Disk(Arc::new(Mutex::new(vec![0; DISK_SIZE])))
 }
 
 /// Returns a device of a type with a back end at this socket.
-fn device(kind: &str, socket: &Path) -> VhostUserSpec {
+pub(crate) fn device(kind: &str, socket: &Path) -> VhostUserSpec {
     serde_json::from_value(json!({ "type": kind, "socket": socket })).unwrap()
 }
 
