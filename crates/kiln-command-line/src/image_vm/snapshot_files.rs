@@ -41,8 +41,9 @@ impl RestoredFiles {
     /// Plans the files of a restored VM with this name, and adds their paths to `overrides`. Paths
     /// that the user has chosen stay unchanged. Returns `None` if the VM needs no files of Kiln.
     ///
-    /// `saved` is the spec in the snapshot, `disks` contains the IDs of the disks in the snapshot,
-    /// and `directory` is the path of the snapshot, unless it is a stream.
+    /// `saved` is the spec in the snapshot. `disks` contains the IDs of the disks in a snapshot
+    /// directory, and is empty for a stream. `directory` is the path of the snapshot, unless it is
+    /// a stream.
     pub(crate) fn plan(
         saved: &VmSpec,
         disks: &[String],
@@ -66,8 +67,9 @@ impl RestoredFiles {
             .flat_map(|store| VmFiles::temporary_disks_in(saved, store))
             .map(|id| (id, None, Some(files.parent())));
         for (id, overlay, temporary_overlay) in kept.chain(temporary) {
-            // Without the content of the disk, only the original overlay is suitable.
-            if disks.contains(&id) {
+            // Without the content of the disk, only the original overlay is suitable. Every
+            // snapshot contains the disks with a temporary overlay.
+            if temporary_overlay.is_some() || disks.contains(&id) {
                 let disk = overrides.disks.entry(id).or_default();
                 if disk.overlay.is_none() && disk.temporary_overlay.is_none() {
                     disk.overlay = overlay;
@@ -248,12 +250,15 @@ mod tests {
                 disk.overlay = None;
                 disk.temporary_overlay = Some(directory);
             }
-            let mut overrides = SpecOverrides::default();
-            assert!(plan_from(&spec, &["root", "own"], None, &mut overrides).is_some());
-            let root = &overrides.disks["root"];
-            assert_eq!(root.temporary_overlay, Some(store_of_user.vm_directory()));
-            assert_eq!(root.overlay, None);
-            assert!(!overrides.disks.contains_key("own"));
+            // The disks in a stream are not listed.
+            for disks in [&["root", "own"][..], &[]] {
+                let mut overrides = SpecOverrides::default();
+                assert!(plan_from(&spec, disks, None, &mut overrides).is_some());
+                let root = &overrides.disks["root"];
+                assert_eq!(root.temporary_overlay, Some(store_of_user.vm_directory()));
+                assert_eq!(root.overlay, None);
+                assert!(!overrides.disks.contains_key("own"));
+            }
         }
     }
 
