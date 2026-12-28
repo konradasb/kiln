@@ -373,20 +373,24 @@ fn a_snapshot_of_a_child_is_complete() {
     let directory = Directory::new("saved-child");
     let SnapshotFiles { state, memory, .. } = directory.files();
     let (end_reader, end_writer) = pipe().unwrap();
+    let (written_reader, written_writer) = pipe().unwrap();
     let (mut console, files) = Console::new();
     let children = thread::spawn(move || {
         confine(&vm);
         let child = Child {
-            files: vec![state.into(), memory.into()],
+            files: vec![state.into(), memory.into(), written_reader.into()],
             run: Box::new(|vm, files| {
                 let mut vm = vm.unwrap();
                 vm.act(Action::Resume).unwrap();
-                // The child writes to memory that the parent has never used.
-                thread::sleep(Duration::from_millis(100));
                 let mut files = files.into_iter().map(File::from);
+                let (state, memory) = (files.next().unwrap(), files.next().unwrap());
+                // The guest writes to memory that the parent has never used. The pipe is closed
+                // after its first lines.
+                let mut written = files.next().unwrap();
+                assert_eq!(written.read(&mut [0]).unwrap(), 0);
                 vm.save(SnapshotFiles {
-                    state: files.next().unwrap(),
-                    memory: files.next().unwrap(),
+                    state,
+                    memory,
                     incremental: None,
                     disks: BTreeMap::new(),
                 })
@@ -402,6 +406,9 @@ fn a_snapshot_of_a_child_is_complete() {
     })
     .join()
     .unwrap();
+    console.count();
+    let printed = console.count();
+    drop(written_writer);
     end(children, end_writer);
     let mut output = String::new();
     console.0.read_to_string(&mut output).unwrap();
@@ -410,7 +417,7 @@ fn a_snapshot_of_a_child_is_complete() {
         count.parse::<u32>().ok()
     });
     // The last line can be incomplete.
-    let count = counts.nth(1).unwrap();
+    let count = counts.nth(1).unwrap_or(printed);
 
     let (mut console, files) = Console::new();
     let saved = SavedVm::open(&directory.0).unwrap();
