@@ -76,7 +76,10 @@ impl ReceivedOverlayFile {
                 is_kept: false,
             }),
             Err(error) => {
-                remove(path);
+                // If the file is in use, another VM has opened it before the lock.
+                if !matches!(error, DiskError::Image(ImageError::InUse)) {
+                    remove(path);
+                }
                 Err(error)
             }
         }
