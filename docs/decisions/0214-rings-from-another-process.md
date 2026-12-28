@@ -20,6 +20,11 @@ process before the guest memory exists, and has a filter of its own.
 3. The server creates a ring, restricts it to these files, and gives it to the control thread as the
    result of the call (`SECCOMP_IOCTL_NOTIF_ADDFD`, since Linux 5.9).
 
+The server can notice the call before the message, because `poll` checks the socket and the listener
+one after the other. It therefore receives all pending messages after each call. Kiln 1.0.1 lacked
+this step, and refused a few calls with `EINVAL`: 299 of 851,000 with 8 stress tests on 3 CPUs of an
+Intel Pentium J5040. With this step, all 854,000 calls succeeded.
+
 - **No filter of a VM process allows `io_uring_setup` or `io_uring_register`.**
 - **One server serves a family of forks.** Children inherit the filter and the socket. The server
   ends when all of them have closed the socket.

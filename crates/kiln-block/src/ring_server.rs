@@ -20,8 +20,8 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_unix_socket::receive_with_files;
-use rustix::event::{PollFd, PollFlags, poll};
-use rustix::io::Errno;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{AddressFamily, SendFlags, SocketFlags, SocketType, send, socketpair};
 use rustix::process::setsid;
 use rustix::stdio::{dup2_stdin, dup2_stdout};
@@ -156,7 +156,6 @@ impl Server {
     /// the socket.
     fn serve_once(&mut self) -> io::Result<bool> {
         let (has_message, calls) = self.wait()?;
-        // A request precedes its system call, so the messages come first.
         if has_message {
             return self.receive_message();
         }
@@ -168,7 +167,12 @@ impl Server {
             && let Some(listener) = &self.listener
             && let Some(call) = listener.receive()?
         {
-            let result = answer(listener, &call, &mut self.requests);
+            let request = self.request_of(call.thread())?;
+            // A message does not replace the listener.
+            let Some(listener) = &self.listener else {
+                return Ok(true);
+            };
+            let result = answer(listener, &call, request);
             // The thread may have ended in the meantime.
             if let Err(error) = result {
                 log::debug!("cannot answer a request for a ring: {error}");
@@ -176,6 +180,25 @@ impl Server {
             }
         }
         Ok(true)
+    }
+
+    /// Returns the request that belongs to a system call of `thread`.
+    ///
+    /// The request precedes the call, but the server can notice the call first: `poll` checks the
+    /// socket before the listener, and both can arrive in between. All pending messages are therefore
+    /// received here.
+    fn request_of(&mut self, thread: u32) -> io::Result<Option<Request>> {
+        while self.has_message()? && self.receive_message()? {}
+        let mut requests = self.requests.iter();
+        let position = requests.position(|request| request.thread == thread);
+        Ok(position.and_then(|position| self.requests.remove(position)))
+    }
+
+    /// Returns whether there is a message, or the end of the connection.
+    fn has_message(&self) -> io::Result<bool> {
+        let mut socket = [PollFd::new(&self.socket, PollFlags::IN)];
+        let count = retry_on_intr(|| poll(&mut socket, Some(&Timespec::default())))?;
+        Ok(count > 0)
     }
 
     /// Waits. Returns whether there is a message, or the end of the connection, and the events of the
@@ -233,22 +256,49 @@ impl Server {
 }
 
 /// Answers a system call with the ring that its thread has requested.
-fn answer(
-    listener: &TrapListener,
-    call: &TrappedCall,
-    requests: &mut VecDeque<Request>,
-) -> io::Result<()> {
-    let position = requests
-        .iter()
-        .position(|request| request.thread == call.thread());
-    let request = position.and_then(|position| requests.remove(position));
-    let Some(request) = request else {
-        return Err(ErrorKind::InvalidInput.into());
-    };
+fn answer(listener: &TrapListener, call: &TrappedCall, request: Option<Request>) -> io::Result<()> {
+    let request = request.ok_or(ErrorKind::InvalidInput)?;
     let files: Vec<_> = request.files.iter().map(AsFd::as_fd).collect();
     let (ring, description) = disk_ring::create(&files, request.size)?;
     // The socket belongs to the VM, so the server does not wait for space in it.
     let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
     send(&request.answer, description.as_bytes(), flags)?;
     listener.answer_with_file(call, ring.as_fd())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use kiln_unix_socket::send_with_files;
+
+    use super::*;
+
+    #[test]
+    fn a_call_finds_its_request_among_unread_messages() {
+        let (client, socket) = socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC,
+            None,
+        )
+        .unwrap();
+        let mut server = Server {
+            socket,
+            listener: None,
+            requests: VecDeque::new(),
+        };
+        assert!(server.request_of(1).unwrap().is_none());
+        let file = File::open("/dev/null").unwrap();
+        for (thread, size) in [(1, 8), (2, 16), (1, 32)] {
+            let message = Message::Ring { thread, size }.to_bytes();
+            send_with_files(&client, &message, &[file.as_fd()]).unwrap();
+        }
+        // The latest request of the thread counts.
+        assert_eq!(server.request_of(1).unwrap().unwrap().size, 32);
+        assert!(server.request_of(1).unwrap().is_none());
+        assert_eq!(server.request_of(2).unwrap().unwrap().size, 16);
+        drop(client);
+        assert!(server.request_of(2).unwrap().is_none());
+    }
 }
