@@ -114,7 +114,7 @@ impl Serial {
     /// Raises an interrupt if one is pending. The guest may have missed it during a snapshot and
     /// restore.
     pub fn interrupt_again(&self) {
-        self.interrupt_after(self.lock(), true);
+        self.raise_pending(self.lock());
     }
 
     /// Adds input for the guest. Returns the number of bytes that fit. The caller must send the
@@ -124,7 +124,9 @@ impl Serial {
         let room = FIFO_SIZE.saturating_sub(state.received.len());
         let count = room.min(bytes.len());
         state.received.extend(bytes.iter().take(count));
-        self.interrupt_after(state, count > 0);
+        if count > 0 {
+            self.raise_pending(state);
+        }
         count
     }
 
@@ -133,11 +135,11 @@ impl Serial {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Raises an interrupt after an event, if the guest has enabled the interrupt.
-    fn interrupt_after(&self, state: MutexGuard<'_, SerialState>, is_news: bool) {
-        let is_wanted = state.cause() != Cause::None;
+    /// Raises an interrupt if one is pending, after the release of the lock.
+    fn raise_pending(&self, state: MutexGuard<'_, SerialState>) {
+        let is_pending = state.cause() != Cause::None;
         drop(state);
-        if is_news && is_wanted {
+        if is_pending {
             self.interrupt.raise();
         }
     }
@@ -172,7 +174,7 @@ impl Serial {
             self.peer.take(byte);
         }
         state.sent_is_news = true;
-        self.interrupt_after(state, true);
+        self.raise_pending(state);
     }
 }
 
@@ -258,7 +260,9 @@ impl ByteRegisters for Serial {
                 state.interrupt_enable = value & InterruptEnable::ALL;
                 // The transmitter is always empty, so enabling its interrupt raises one.
                 state.sent_is_news |= added & InterruptEnable::SENT != 0;
-                self.interrupt_after(state, added != 0);
+                if added != 0 {
+                    self.raise_pending(state);
+                }
             }
             offset::FIFO_CONTROL => self.control_fifo(state, value),
             offset::LINE_CONTROL => state.line_control = value,
