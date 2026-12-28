@@ -49,8 +49,17 @@ Restores did not change significantly. The guest ran after 4.58 ms (4.47 to 4.78
 
 **No target below 1 ms for a fork on demand.** On this host, a stock kernel does not allow one. KVM
 refuses a VM that belongs to another address space, so the child must create its own VM, vCPUs and
-memory slots. The minimal program of [0058](0058-a-forked-vm-is-a-forked-process.md) does only that,
-and its child ran after 3.8 ms. The goal of 10 ms from the start of the command stays.
+memory slots. A minimal program that does only that, `docs/blog/vmfork.c`, runs its child 1.2 ms
+after the call of `fork`, and 2.0 ms with the interrupt controller of KVM (medians of 30 forks, 1
+vCPU, 512 MiB, no devices). The goal of 10 ms from the start of the command stays.
+
+**Most of the remaining time is spent in Kiln, not in KVM.** The first version of this record
+concluded the opposite from the prototype of [0058](0058-a-forked-vm-is-a-forked-process.md), whose
+child ran after 3.8 ms. In a trace of 20 forks, a child of Kiln ran 4.8 ms after `fork` (median, 3.7
+to 9.2):
+
+- about 1 ms from `fork` to `KVM_CREATE_VM`;
+- 2.5 to 3 ms after the creation of the vCPU, for threads, seccomp filters and device state.
 
 **A pool of paused children is the answer for clients that need less.** `kiln fork --paused` creates
 children in advance, and `kiln resume` starts the guest of one. The harness measures both forms:
