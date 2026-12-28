@@ -105,9 +105,9 @@ fn is_allowed(rules: &Rules, call: &Call) -> bool {
     let is_true = |condition: &Condition| match condition {
         Condition::IsOneOf(position, values) => values.contains(&argument(*position)),
         Condition::HasNoneOf(position, bits) => argument(*position) & bits == 0,
-        Condition::AreBoth((first, first_value), (second, second_value)) => {
-            argument(*first) == *first_value && argument(*second) == *second_value
-        }
+        Condition::AreAll(values) => values
+            .iter()
+            .all(|(position, value)| argument(*position) == *value),
     };
     call.architecture == ARCHITECTURE && (conditions.is_empty() || conditions.iter().any(is_true))
 }
@@ -119,7 +119,7 @@ fn interesting_values(rules: &Rules) -> Vec<u32> {
         match condition {
             Condition::IsOneOf(_, some) => values.extend(some),
             Condition::HasNoneOf(_, bits) => values.extend([*bits, !bits]),
-            Condition::AreBoth((_, first), (_, second)) => values.extend([*first, *second]),
+            Condition::AreAll(some) => values.extend(some.iter().map(|(_, value)| value)),
         }
     }
     let neighbours = values
@@ -247,6 +247,29 @@ fn the_decision_without_arguments_is_short() {
     }
 }
 
+/// Landlock would not restrict the ports of such a socket.
+#[test]
+fn only_plain_tcp_sockets_can_leave_the_host() {
+    let stream = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    for kind in [ThreadKind::TraceExporter, ThreadKind::ImageDownloader] {
+        for family in [libc::AF_INET, libc::AF_INET6] {
+            let is_allowed_with = |protocol: i32| {
+                let arguments = [family, stream, protocol, 0, 0, 0].map(i32::cast_unsigned);
+                let number = u32::try_from(libc::SYS_socket).unwrap();
+                let architecture = ARCHITECTURE;
+                let call = Call {
+                    architecture,
+                    number,
+                    arguments,
+                };
+                is_allowed(&of(kind), &call)
+            };
+            assert!(is_allowed_with(0), "{kind:?}");
+            assert!(!is_allowed_with(libc::IPPROTO_MPTCP), "{kind:?}");
+        }
+    }
+}
+
 /// Returns arbitrary conditions with small values, so that calls often fulfil them.
 fn conditions() -> impl Strategy<Value = Vec<Condition>> {
     let argument =
@@ -255,8 +278,7 @@ fn conditions() -> impl Strategy<Value = Vec<Condition>> {
     let condition = prop_oneof![
         (argument(), values).prop_map(|(argument, values)| Condition::IsOneOf(argument, values)),
         (argument(), 1_u32..8).prop_map(|(argument, bits)| Condition::HasNoneOf(argument, bits)),
-        ((argument(), 0_u32..8), (argument(), 0_u32..8))
-            .prop_map(|(first, second)| Condition::AreBoth(first, second)),
+        prop::collection::vec((argument(), 0_u32..8), 1..4).prop_map(Condition::AreAll),
     ];
     prop::collection::vec(condition, 0..4)
 }

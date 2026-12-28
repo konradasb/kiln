@@ -338,9 +338,15 @@ enum Condition {
     IsOneOf(Argument, Vec<u32>),
     /// The argument has none of these bits.
     HasNoneOf(Argument, u32),
-    /// Both arguments have these values.
-    AreBoth((Argument, u32), (Argument, u32)),
+    /// All these arguments have these values. There is at least one.
+    AreAll(Vec<(Argument, u32)>),
 }
+
+/// The third argument of `socket` for the default protocol of a kind of socket, which is TCP or UDP.
+const DEFAULT_PROTOCOL: (Argument, u32) = (Argument::Third, 0);
+
+/// `IPPROTO_UDP`.
+const UDP: u32 = libc::IPPROTO_UDP.cast_unsigned();
 
 /// The rules of a filter: the conditions of each allowed system call, one of which must be true. A
 /// system call without conditions is always allowed.
@@ -431,12 +437,14 @@ fn of(kind: ThreadKind) -> Rules {
         allow_also(&mut rules, for_host_sockets());
     }
     if kind == ThreadKind::TraceExporter {
-        // Landlock restricts the ports of TCP, but not those of UDP.
+        // Landlock restricts the ports of TCP, but not those of UDP and of Multipath TCP.
         let stream = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
         let stream = (Argument::Second, stream.cast_unsigned());
         let families = [libc::AF_UNIX, libc::AF_INET, libc::AF_INET6];
-        let sockets = families
-            .map(|family| Condition::AreBoth((Argument::First, family.cast_unsigned()), stream));
+        let sockets = families.map(|family| {
+            let family = (Argument::First, family.cast_unsigned());
+            Condition::AreAll(vec![family, stream, DEFAULT_PROTOCOL])
+        });
         rules.insert(libc::SYS_socket, sockets.to_vec());
     }
     if kind == ThreadKind::ImageDownloader {
@@ -465,10 +473,18 @@ fn for_downloads() -> Rules {
     let flags = [libc::SOCK_CLOEXEC, libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK];
     let mut sockets = Vec::new();
     for family in [libc::AF_INET, libc::AF_INET6] {
-        for (kind, flags) in kinds.into_iter().flat_map(|kind| flags.map(|f| (kind, f))) {
+        for (transport, flags) in kinds.into_iter().flat_map(|kind| flags.map(|f| (kind, f))) {
             let family = (Argument::First, family.cast_unsigned());
-            let kind = (Argument::Second, (kind | flags).cast_unsigned());
-            sockets.push(Condition::AreBoth(family, kind));
+            let kind = (Argument::Second, (transport | flags).cast_unsigned());
+            // The C library names the protocol of its sockets for UDP.
+            let protocols: &[_] = match transport {
+                libc::SOCK_DGRAM => &[DEFAULT_PROTOCOL, (Argument::Third, UDP)],
+                _ => &[DEFAULT_PROTOCOL],
+            };
+            let conditions = protocols
+                .iter()
+                .map(|protocol| Condition::AreAll(vec![family, kind, *protocol]));
+            sockets.extend(conditions);
         }
     }
     let changing = libc::O_ACCMODE | libc::O_CREAT | libc::O_TRUNC;
@@ -557,10 +573,10 @@ fn of_forking_control() -> Rules {
 /// forbidden, because each of them could also send messages to other sockets of the host.
 fn connected_pair() -> Condition {
     let stream = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
-    Condition::AreBoth(
+    Condition::AreAll(vec![
         (Argument::First, libc::AF_UNIX.cast_unsigned()),
         (Argument::Second, stream.cast_unsigned()),
-    )
+    ])
 }
 
 /// Extends `rules` to allow everything that `more` allows.

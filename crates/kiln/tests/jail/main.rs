@@ -253,8 +253,13 @@ fn a_jailed_vm_has_no_privileges_and_sees_only_its_root() {
     boot_until_power_off(&root, &request("true"));
     let vm = ask(&root.api(), "GET", "/v1/vms/web", "");
     assert_eq!(vm["process"]["id"], jailed.0.id());
-    // All threads have a seccomp filter.
-    assert_eq!(jailed.status("Seccomp"), "2");
+    let threads = fs::read_dir(format!("/proc/{}/task", jailed.0.id())).unwrap();
+    for thread in threads {
+        // A thread of the guest may still end.
+        if let Ok(status) = fs::read_to_string(thread.unwrap().path().join("status")) {
+            assert!(status.contains("\nSeccomp:\t2\n"), "{status}");
+        }
+    }
     let said = jailed.end();
     assert!(!said.contains("only when all is loaded"), "{said}");
 }

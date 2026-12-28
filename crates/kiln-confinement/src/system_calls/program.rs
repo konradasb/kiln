@@ -191,16 +191,23 @@ fn decide(decision: Decision<'_>) -> Result<BpfProgram, ConfinementError> {
                 reversed.push(jump_if(HAS_ANY_BIT, *bits, 0, to_allow));
                 *argument
             }
-            Condition::AreBoth((first, first_value), (second, second_value)) => {
+            Condition::AreAll(values) => {
+                let start = reversed.len();
+                let mut pairs = values.iter().rev();
+                let Some((mut argument, value)) = pairs.next().copied() else {
+                    continue;
+                };
                 let to_allow = short_distance_over(&reversed)?;
-                let check = [
-                    jump_if(IS_EQUAL, *second_value, to_allow, 0),
-                    load_argument(*second),
-                    // Skips the check of the second argument.
-                    jump_if(IS_EQUAL, *first_value, 0, 2),
-                ];
-                reversed.extend(check);
-                *first
+                reversed.push(jump_if(IS_EQUAL, value, to_allow, 0));
+                for (previous, value) in pairs {
+                    reversed.push(load_argument(argument));
+                    // Skips the checks of the other arguments.
+                    let others = u8::try_from(reversed.len().saturating_sub(start));
+                    let others = others.map_err(|_| ConfinementError::TooLong)?;
+                    reversed.push(jump_if(IS_EQUAL, *value, 0, others));
+                    argument = *previous;
+                }
+                argument
             }
         };
         reversed.push(load_argument(argument));
