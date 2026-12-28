@@ -44,61 +44,69 @@ impl Server {
         let is_set = |field| request.valid & field != 0;
         let file = self.nodes.descriptor(node)?;
         if is_set(set::MODE) {
-            let current = fstat(&file)?;
-            let mode = Mode::from_raw_mode(request.mode);
-            check_mode(mode, &current)?;
-            // This operation does not support an `O_PATH` descriptor.
-            let kind = FileType::from_raw_mode(current.st_mode);
-            let flags = if kind.is_dir() {
-                OFlags::DIRECTORY
-            } else {
-                OFlags::empty()
-            };
-            fchmod(self.nodes.open(node, flags)?, mode)?;
+            self.set_mode(node, &file, Mode::from_raw_mode(request.mode))?;
         }
         let owner = is_set(set::USER_ID).then(|| Uid::from_raw(request.user_id));
         let group = is_set(set::GROUP_ID).then(|| Gid::from_raw(request.group_id));
         if owner.is_some() || group.is_some() {
-            chownat(&file, c"", owner, group, AtFlags::EMPTY_PATH)?;
-            if self.extended_attributes == ExtendedAttributes::Supported
-                && self.nodes.kind(node)? == FileType::RegularFile
-            {
-                match self.file_with_attributes(node, Errno::PERM) {
-                    Ok(file) => self.revoke_capabilities(&file)?,
-                    // The server lacks the privileges of root. The owner is therefore the same as
-                    // before, and the capabilities remain valid.
-                    Err(Errno::ACCESS) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            self.set_owner(node, &file, owner, group)?;
         }
         if is_set(set::SIZE) {
-            let writable = if is_set(set::HANDLE) {
-                self.handles.file(request.handle, &mut self.nodes)?
-            } else {
-                Rc::new(self.nodes.open(node, OFlags::WRONLY)?)
-            };
-            self.revoke_capabilities(&writable)?;
-            ftruncate(writable, request.size)?;
+            let handle = is_set(set::HANDLE).then_some(request.handle);
+            self.set_size(node, handle, request.size)?;
         }
-        let accessed = time(
-            is_set(set::ACCESSED),
-            is_set(set::ACCESSED_NOW),
-            (request.accessed, request.accessed_ns),
-        );
-        let modified = time(
-            is_set(set::MODIFIED),
-            is_set(set::MODIFIED_NOW),
-            (request.modified, request.modified_ns),
-        );
-        if is_set(set::ACCESSED) || is_set(set::MODIFIED) {
-            let times = Timestamps {
-                last_access: accessed,
-                last_modification: modified,
-            };
-            utimensat(&file, c"", &times, AtFlags::EMPTY_PATH)?;
-        }
+        set_times(
+            &file,
+            NewTime::of_access(&request),
+            NewTime::of_modification(&request),
+        )?;
         self.reply_attributes(&file)
+    }
+
+    /// Sets the mode of a file.
+    fn set_mode(&mut self, node: u64, file: &OwnedFd, mode: Mode) -> Result<(), Errno> {
+        let current = fstat(file)?;
+        check_mode(mode, &current)?;
+        let flags = if FileType::from_raw_mode(current.st_mode).is_dir() {
+            OFlags::DIRECTORY
+        } else {
+            OFlags::empty()
+        };
+        // `fchmod` does not support an `O_PATH` descriptor.
+        fchmod(self.nodes.open(node, flags)?, mode)
+    }
+
+    /// Sets the owner and the group of a file, as far as they are given.
+    fn set_owner(
+        &mut self,
+        node: u64,
+        file: &OwnedFd,
+        owner: Option<Uid>,
+        group: Option<Gid>,
+    ) -> Result<(), Errno> {
+        chownat(file, c"", owner, group, AtFlags::EMPTY_PATH)?;
+        if self.extended_attributes == ExtendedAttributes::Unsupported
+            || self.nodes.kind(node)? != FileType::RegularFile
+        {
+            return Ok(());
+        }
+        match self.file_with_attributes(node, Errno::PERM) {
+            Ok(file) => self.revoke_capabilities(&file),
+            // The server lacks the privileges of root. The owner is therefore the same as before,
+            // and the capabilities remain valid.
+            Err(Errno::ACCESS) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Sets the size of a file, which the guest may have open with this handle.
+    fn set_size(&mut self, node: u64, handle: Option<u64>, size: u64) -> Result<(), Errno> {
+        let writable = match handle {
+            Some(handle) => self.handles.file(handle, &mut self.nodes)?,
+            None => Rc::new(self.nodes.open(node, OFlags::WRONLY)?),
+        };
+        self.revoke_capabilities(&writable)?;
+        ftruncate(writable, size)
     }
 
     /// Replies with the attributes of a file.
@@ -140,19 +148,71 @@ pub(super) fn check_new_mode(mode: Mode) -> Result<(), Errno> {
     Ok(())
 }
 
-/// Returns the time in a request, if it sets one.
-fn time(is_set: bool, is_now: bool, (seconds, nanoseconds): (u64, u32)) -> Timespec {
-    let special = |tv_nsec| Timespec { tv_sec: 0, tv_nsec };
-    match (is_set, is_now) {
-        (false, _) => special(UTIME_OMIT),
-        (true, true) => special(UTIME_NOW),
-        (true, false) => Timespec {
+/// The change of a time of a file.
+#[derive(Clone, Copy, Debug)]
+enum NewTime {
+    /// The time stays the same.
+    Unchanged,
+    /// The current time of the host.
+    Now,
+    /// This time.
+    At(Timespec),
+}
+
+impl NewTime {
+    /// Returns the change of the access time in a request.
+    fn of_access(request: &fuse::SetAttributes) -> Self {
+        if request.valid & set::ACCESSED == 0 {
+            Self::Unchanged
+        } else if request.valid & set::ACCESSED_NOW != 0 {
+            Self::Now
+        } else {
+            Self::at(request.accessed, request.accessed_ns)
+        }
+    }
+
+    /// Returns the change of the modification time in a request.
+    fn of_modification(request: &fuse::SetAttributes) -> Self {
+        if request.valid & set::MODIFIED == 0 {
+            Self::Unchanged
+        } else if request.valid & set::MODIFIED_NOW != 0 {
+            Self::Now
+        } else {
+            Self::at(request.modified, request.modified_ns)
+        }
+    }
+
+    /// Returns the change to a time that the guest has chosen.
+    fn at(seconds: u64, nanoseconds: u32) -> Self {
+        Self::At(Timespec {
             // Times before 1970 are negative.
             tv_sec: seconds.cast_signed(),
             // Larger values are invalid, or have a special meaning for the kernel.
             tv_nsec: nanoseconds.min(999_999_999).into(),
-        },
+        })
     }
+
+    /// Returns the change in the format of `utimensat`.
+    fn to_timespec(self) -> Timespec {
+        let special = |tv_nsec| Timespec { tv_sec: 0, tv_nsec };
+        match self {
+            Self::Unchanged => special(UTIME_OMIT),
+            Self::Now => special(UTIME_NOW),
+            Self::At(time) => time,
+        }
+    }
+}
+
+/// Changes the times of a file.
+fn set_times(file: &OwnedFd, accessed: NewTime, modified: NewTime) -> Result<(), Errno> {
+    if let (NewTime::Unchanged, NewTime::Unchanged) = (accessed, modified) {
+        return Ok(());
+    }
+    let times = Timestamps {
+        last_access: accessed.to_timespec(),
+        last_modification: modified.to_timespec(),
+    };
+    utimensat(file, c"", &times, AtFlags::EMPTY_PATH)
 }
 
 /// Returns the attributes of a host file in the format of the guest.
