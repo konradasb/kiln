@@ -1523,8 +1523,8 @@ token or the certificate of the client. The token may have expired, or belong to
 `kiln expose` never sends this status.
 
 Request a new token from the operator of the gateway. Commands read it from the file `HOST/token` in
-the directory of the [credentials](#kiln-e1002). A program passes the new token to a new client of its
-SDK.
+the directory of the [credentials](#kiln-e1002). A program passes the new token to a new client of
+its SDK. See [access tokens](remote-access.md#access-tokens).
 
 ## KILN-E1101
 

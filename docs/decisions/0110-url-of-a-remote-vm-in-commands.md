@@ -9,6 +9,7 @@ runtime directory of the host.
 - **A command takes the URL of a remote VM in place of its name**, as in
   `kiln stop https://10.0.0.2:7443`. A name contains no slash, so the two cannot be confused. The
   URL is sufficient, because each VM has its own process and its own `kiln expose`.
+  [0226](0226-access-tokens-for-remote-clients.md) adds the name of the VM for gateways.
 - **One command can name local and remote VMs together**, for example `kiln metrics`.
 - **The credentials are files with fixed names in one directory**: `client.pem`, `client.key` and
   `authority.pem`, in `KILN_CREDENTIALS` or `~/.config/kiln/credentials`.

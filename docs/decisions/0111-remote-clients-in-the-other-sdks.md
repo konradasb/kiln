@@ -21,7 +21,8 @@
   is checked by the restore.
 - **`streamSnapshot` in TypeScript returns the response itself**, for local and remote VMs. The
   reader verifies the stream. In Go and Python, the SDK verifies the stream while copying it to
-  a file.
+  a file. Since [0226](0226-access-tokens-for-remote-clients.md), the stream of a remote VM is
+  separate from the response.
 - **The console is a `net.Conn` in Go and a `Socket` in TypeScript**, as for a local VM. In Python,
   a thread relays it to a Unix socket, for the reason given in 0109.
 

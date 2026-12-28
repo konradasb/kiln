@@ -21,6 +21,7 @@ connected to Unix sockets only.
   TLS connection supports neither.
 - **The client trusts only the given authority**, not those of the operating system. Any public
   authority could otherwise vouch for a host that controls VMs.
+  [0226](0226-access-tokens-for-remote-clients.md) makes an exception for gateways.
 - **TLS is the Cargo feature `tls`, off by default.** `ring` needs a C compiler, which users of
   local VMs should not need. `cargo xtask check` compiles the SDK without the feature.
 - **One crate, `kiln-tls`, configures both ends**, so that the TLS version and the algorithms are

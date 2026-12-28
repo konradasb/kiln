@@ -285,7 +285,8 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 
 - **A VM is referred to by its name**, or any unique prefix of it. For a VM on another host, most
   commands take the URL of its `kiln expose` instead, such as `https://10.0.0.2:7443`
-  ([remote access](remote-access.md#commands)).
+  ([remote access](remote-access.md#commands)). Behind a gateway, the URL also has a path, and an
+  [access token](remote-access.md#access-tokens) can replace the client certificate.
 - **A VM exists until `rm`**, even after it has stopped, so that `inspect` and `logs` can show why.
   `start` starts it again, also after a [restart of the host](operations.md#restart-of-the-host).
   `rm` refuses to remove a running VM unless `--force` is given. `rm --stopped` removes all stopped

@@ -19,6 +19,10 @@ every host file that Kiln can. If the guest runs the [agent](guest-agent.md), th
 run commands as root in the guest. Use a certificate authority (CA) that is dedicated to this
 purpose and signs for nobody else.
 
+`kiln expose` serves one VM, and identifies its clients only by certificates. If you operate a
+gateway in front of many VMs, the clients can use [access tokens](#access-tokens) and one address
+instead.
+
 ## Certificates
 
 A private CA consists of a key and a certificate. The following commands create a CA, a host
@@ -147,6 +151,93 @@ curl --fail --cert client.pem --key client.key --cacert clients.pem \
 `kiln snapshot receive` fails if the stream is incomplete, for example because the connection was
 lost.
 
+## Access tokens
+
+A platform with many VMs can place a gateway of its own in front of them, which identifies its users
+by access tokens. Kiln does not include such a gateway, but the commands and the SDKs are clients of
+one: they accept a URL with a path, and send a token with each request.
+
+In a command, the URL of a VM is that of the VM in the API:
+
+```sh
+kiln inspect https://gateway.example/team/v1/vms/web
+kiln exec https://gateway.example/team/v1/vms/web -- uname -r
+kiln cp site https://gateway.example/team/v1/vms/web:/srv
+```
+
+Without `/v1/vms/NAME`, the URL refers to the only VM at this path. If there are several VMs, the
+command fails.
+
+The commands read the token from a file in the directory of the [credentials](#commands). Its
+subdirectory has the name of the host in the URL, in lower case, followed by the port unless it is
+443. A command therefore cannot send a token to another host:
+
+```sh
+directory=~/.config/kiln/credentials/gateway.example
+mkdir -p $directory
+(umask 077 && cat >$directory/token)  # paste the token, then press Ctrl-D
+```
+
+The certificate of the gateway must be signed by an authority that the operating system trusts. For
+any other authority, store its certificate as `authority.pem` beside the token. If there is no token
+for a host, the commands use the client certificate, also for a URL with a path.
+
+The SDKs accept the same URLs, without `/v1/vms/NAME`:
+
+```rust
+use std::fs;
+
+use kiln_sdk::{Client, TokenCredentials};
+
+let credentials = TokenCredentials {
+    token: fs::read_to_string("/run/secrets/kiln-token")?,
+    host_authority: None,
+};
+let client = Client::remote_with_token("https://gateway.example/team", &credentials)?;
+```
+
+```go
+client, err := kiln.NewRemoteClientWithToken("https://gateway.example/team",
+	kiln.TokenCredentials{Token: token})
+```
+
+```python
+client = kiln.Client.remote("https://gateway.example/team", kiln.TokenCredentials(token=token))
+```
+
+```ts
+const client = await Client.remote("https://gateway.example/team", { token });
+```
+
+A client protects its token as follows:
+
+- It sends the token only to the host in the URL, over TLS 1.3, after it has verified the
+  certificate of the host. It accepts no `http://` URL, not even for `localhost`.
+- It follows no redirection, and uses no proxy.
+- Its errors do not contain the token, nor does the text that a program prints for a client. A URL
+  with a user name, a query or a fragment is refused, because it could contain a secret.
+- After the HTTP status 401, a request fails with [`KILN-E1005`](errors.md#kiln-e1005). A client
+  keeps its token, so create another client for a new token.
+
+### Requirements for a gateway
+
+A gateway is an HTTP/1.1 server with TLS 1.3. For each request, it has to:
+
+- verify the token in the header `Authorization: Bearer TOKEN`, and answer with the status 401 if
+  the token is not valid;
+- check that the user may access the VM at this path. A user that passes this check has **full
+  access** to the API of the VM, like the holder of a client certificate;
+- remove the path before `/v1` and the header `Authorization`, and forward the request to the API
+  socket or the `kiln expose` of the VM;
+- forward connections that [switch to another protocol](errors.md#kiln-e0705) with the status 101,
+  in both directions and without a time limit for idle connections. If one direction ends, the other
+  one can continue;
+- forward streams, such as snapshots and events, without storing them first. The gateway can send a
+  response in chunks.
+
+If the gateway cannot reach a VM, it can answer with any error status. Without a
+[document](api.md#errors) that describes the error, the client reports only the status.
+
 ## Limits
 
 - The guest cannot connect to programs on the client's host. `host_ports` refers to sockets on the
@@ -175,3 +266,4 @@ Decision records:
 - [0110](decisions/0110-url-of-a-remote-vm-in-commands.md): URL of a remote VM in commands
 - [0111](decisions/0111-remote-clients-in-the-other-sdks.md): Remote clients in the Go, Python and
   TypeScript SDKs
+- [0226](decisions/0226-access-tokens-for-remote-clients.md): Access tokens for remote clients

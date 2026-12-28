@@ -226,5 +226,6 @@ with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simul
 [0167](../../docs/decisions/0167-networks-for-forks-from-the-sdks.md) networks for the SDKs,
 [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports,
 [0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs,
-[0225](../../docs/decisions/0225-clients-of-a-running-program.md) `attach`.
+[0225](../../docs/decisions/0225-clients-of-a-running-program.md) `attach`,
+[0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md) access tokens.
 [`docs/INTERFACE.md`](../../docs/INTERFACE.md) specifies the commands and the exit codes.

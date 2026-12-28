@@ -180,6 +180,7 @@ cargo run -p kiln-sdk --example run_vm -- vmlinux rootfs.ext4
 - [0074](../../docs/decisions/0074-the-guest-agent.md): the guest agent
 - [0109](../../docs/decisions/0109-remote-clients-in-the-rust-sdk.md): clients for VMs on other
   hosts
+- [0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md): access tokens and gateways
 - [0118](../../docs/decisions/0118-vsock-over-the-api.md): vsock connections over the API
 - [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md): connections to TCP ports
   of the guest

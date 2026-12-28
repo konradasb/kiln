@@ -47,6 +47,10 @@ the release page on GitHub shows this text.
   instead of 1.82 s, and `python:3.13` in 1.65 s instead of 2.39 s, in a Linux VM on an Apple M4.
 - An archive of `docker save` can contain at most 1,000 images, and at most 32 MiB of paths and link
   targets.
+- The commands and all SDKs can connect to VMs behind a gateway, with an access token instead of a
+  client certificate, and with a URL such as `https://gateway.example/team/v1/vms/web`. The new error
+  code `KILN-E1005` means that the gateway refused the token. See [access
+  tokens](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#access-tokens).
 
 ## Fixes
 
