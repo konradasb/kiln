@@ -6,6 +6,7 @@
 //! each block shows which of its sectors were written.
 
 use std::fs::File;
+use std::iter;
 
 use kiln_units::ByteSize;
 use zerocopy::big_endian::{U32, U64};
@@ -274,27 +275,88 @@ fn read_block(
     sector_count: u64,
     map: &mut MapBuilder,
 ) -> Result<(), FormatError> {
-    if sector_count >= 8 && bitmap_is_full(bitmap, sector_count) {
-        return map.push_data(sector_count, image, position, "block");
-    }
-    let bits = bitmap
-        .iter()
-        .flat_map(|byte| (0..8).map(move |bit| byte << bit & 0x80 != 0));
-    for (sector, is_written) in (0..sector_count).zip(bits) {
+    let mut start = 0_u64;
+    for (is_written, count) in runs(bitmap, sector_count) {
         if is_written {
-            let position = position.saturating_add(sector.saturating_mul(SECTOR_SIZE));
-            map.push_data(1, image, position, "block")?;
+            let position = position.saturating_add(start.saturating_mul(SECTOR_SIZE));
+            map.push_data(count, image, position, "block")?;
         } else {
-            map.push_zeros(1)?;
+            map.push_zeros(count)?;
         }
+        start = start.saturating_add(count);
     }
     Ok(())
 }
 
-/// Returns whether all sectors of a block have a bit, for a number of sectors that fills whole
-/// bytes. Most blocks have such a bitmap.
-fn bitmap_is_full(bitmap: &[u8], sector_count: u64) -> bool {
-    let size = usize::try_from(sector_count / 8).unwrap_or(usize::MAX);
-    let used = bitmap.get(..size);
-    used.is_some_and(|used| used.iter().all(|byte| *byte == u8::MAX))
+/// Splits the first `count` bits of a bitmap into runs of equal bits. Returns the value and the
+/// length of each run. The highest bit of a byte is the first one.
+///
+/// Whole bytes are compared, because the bitmaps of an image can have billions of bits.
+fn runs(bitmap: &[u8], count: u64) -> impl Iterator<Item = (bool, u64)> {
+    let mut start = 0;
+    iter::from_fn(move || {
+        if start >= count {
+            return None;
+        }
+        let first = start / 8;
+        let mut bytes = (first..).zip(bitmap.iter().skip(usize::try_from(first).ok()?));
+        // The bits in front of the run do not matter.
+        let mut mask = u8::MAX >> (start % 8);
+        let is_set = bitmap_bit(bitmap, start);
+        let run = if is_set { u8::MAX } else { 0 };
+        let end = bytes.find_map(|(index, byte)| {
+            let different = (byte ^ run) & mask;
+            mask = u8::MAX;
+            let bit = u64::from(different.leading_zeros());
+            (different != 0).then(|| index.saturating_mul(8).saturating_add(bit))
+        });
+        let end = end.map_or(count, |end| end.min(count));
+        let length = end.saturating_sub(start);
+        start = end;
+        Some((is_set, length))
+    })
+}
+
+/// Returns a bit of a bitmap, or `false` beyond its end.
+fn bitmap_bit(bitmap: &[u8], index: u64) -> bool {
+    let byte = usize::try_from(index / 8).ok();
+    let byte = byte.and_then(|byte| bitmap.get(byte));
+    byte.is_some_and(|byte| byte << (index % 8) & 0x80 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn equal_bytes_are_one_run() {
+        for (byte, is_set) in [(0, false), (u8::MAX, true)] {
+            let bitmap = vec![byte; 1 << 16];
+            assert_eq!(
+                runs(&bitmap, 1 << 19).collect::<Vec<_>>(),
+                [(is_set, 1 << 19)]
+            );
+            assert_eq!(runs(&bitmap, 3).collect::<Vec<_>>(), [(is_set, 3)]);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn the_runs_have_the_bits_of_the_bitmap(
+            bitmap in prop::collection::vec(
+                prop_oneof![Just(0), Just(u8::MAX), any::<u8>()],
+                1..20,
+            ),
+            unused in 0_u64..8,
+        ) {
+            let count = u64::try_from(bitmap.len()).unwrap() * 8 - unused;
+            let runs: Vec<_> = runs(&bitmap, count).collect();
+            prop_assert!(runs.windows(2).all(|pair| pair[0].0 != pair[1].0));
+            let bits = runs.iter().flat_map(|(is_set, length)| (0..*length).map(|_| *is_set));
+            let expected = (0..count).map(|index| bitmap_bit(&bitmap, index));
+            prop_assert!(bits.eq(expected));
+        }
+    }
 }
