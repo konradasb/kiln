@@ -13,7 +13,8 @@ mod board;
 mod doorbells;
 mod interrupt_controller;
 
-use board::{BAR_SIZE, Board, CLOCK, DEVICE_COUNT, POWER_BUTTON, VCPU_COUNT, slot};
+use crate::kept_memory::KeptMemory;
+use board::{BAR_SIZE, Board, CLOCK, DEVICE_COUNT, POWER_BUTTON, RAM, VCPU_COUNT, slot};
 
 /// An action of a guest or its host.
 #[derive(Arbitrary, Debug)]
@@ -129,7 +130,8 @@ pub fn registers(data: &[u8]) {
     let Some(actions) = crate::input::<Vec<Action>>(data) else {
         return;
     };
-    let mut board = Board::new();
+    let memory = KeptMemory::new(RAM);
+    let mut board = Board::new(memory.clone());
     for action in actions {
         match action {
             Action::Port {

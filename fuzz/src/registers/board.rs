@@ -14,7 +14,7 @@ use kiln_devices::{
 use kiln_entropy::Entropy;
 use kiln_event_loop::{Step, Worker};
 use kiln_interrupts::{InterruptRouter, RecordingController};
-use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_memory::GuestMemory;
 use kiln_pci::{
     BarWidth, BarWindow, ConfigurationMemory, ConfigurationPorts, Function, PciBus, ShownMemory,
     Slot,
@@ -32,6 +32,9 @@ pub(super) const DEVICE_COUNT: u8 = 2;
 
 /// The number of possible vCPUs.
 pub(super) const VCPU_COUNT: u32 = 8;
+
+/// The size of the RAM, which starts at address zero.
+pub(super) const RAM: ByteSize = ByteSize::from_kib(128);
 
 /// The maximum number of worker iterations for one access.
 const MAX_TURNS: usize = 10_000;
@@ -118,15 +121,11 @@ pub(super) struct Board {
 }
 
 impl Board {
-    /// Returns a board with two PCI devices.
-    pub(super) fn new() -> Self {
-        let ram = RamRange {
-            start: GuestAddress::new(0),
-            size: ByteSize::from_kib(128),
-        };
+    /// Returns a board with this RAM and two PCI devices.
+    pub(super) fn new(memory: GuestMemory) -> Self {
         let doorbells = Arc::new(Doorbells::default());
         let host = TransportHost {
-            memory: GuestMemory::new(&[ram], Backing::Memfd).unwrap(),
+            memory,
             doorbells: doorbells.clone(),
             interrupts: InterruptRouter::new(Arc::new(RecordingController::default())),
             bar_width: BarWidth::Bits64,

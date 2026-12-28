@@ -3,15 +3,16 @@
 use std::collections::VecDeque;
 
 use arbitrary::Arbitrary;
-use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{Buffer, Chain, Descriptor, Driver, Queue};
+
+use crate::kept_memory::KeptMemory;
 
 /// The queue size.
 const SIZE: u16 = 8;
 
 /// The size of the RAM.
-const RAM: u64 = 0x1_0000;
+const RAM: ByteSize = ByteSize::from_kib(64);
 
 /// A queue, and the actions on it.
 #[derive(Arbitrary, Debug)]
@@ -101,11 +102,7 @@ pub fn virtqueue(data: &[u8]) {
     let Some(input) = crate::input::<Input>(data) else {
         return;
     };
-    let ram = RamRange {
-        start: GuestAddress::new(0),
-        size: ByteSize::from_bytes(RAM),
-    };
-    let memory = GuestMemory::new(&[ram], Backing::Memfd).unwrap();
+    let memory = KeptMemory::new(RAM);
     let mut driver = Driver::new(&memory, GuestAddress::new(0), SIZE);
     let state = driver.queue_state(input.uses_event_index);
     let mut queue = Queue::new(memory.clone(), &state).unwrap();

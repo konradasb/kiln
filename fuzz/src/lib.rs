@@ -28,6 +28,7 @@ mod disk_server;
 mod entropy;
 mod file_server;
 mod guest_agent;
+mod kept_memory;
 mod kernel;
 mod machine_state;
 mod memory_hotplug;
