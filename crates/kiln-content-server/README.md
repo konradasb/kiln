@@ -100,6 +100,9 @@ client can do to the server and to other VMs:
   files of other VMs.
 - A process can have at most 64 connections to a disk server, and 256 to a memory server, by
   default. One VM process can therefore not use up the open files of the server.
+- The log receives at most one message a minute about each kind of failure: refused connections,
+  failed ones, and a lack of resources to accept them. This message contains the last error, and the
+  number of omitted ones.
 - Long requests are processed in steps, between which other VMs can use the image.
 
 The caller has to do the rest:
@@ -132,6 +135,7 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `disk/client.rs` | the requests of one VM, and the reports for it |
 | `listener.rs` | the socket, and a thread for each connection |
 | `process_limit.rs` | the limit of connections for each process |
+| `connection_log.rs`, `message_limit.rs` | the log of the listener, and the limit of its rate |
 | `connection.rs` | the connection to one VM |
 | `read_only.rs` | the files that VM processes receive |
 | `fetch_queue.rs`, `fetch_threads.rs` | the record of the fetches, and their threads |
@@ -156,6 +160,7 @@ The tests require Linux, but neither KVM nor root. They use real sockets:
 - A simulated VM sends each kind of invalid message, disconnects, or receives nothing.
 - Property tests send arbitrary sequences of messages.
 - `tests/open_file_limit.rs` checks that a server without free descriptors continues later.
+- `tests/log_rate.rs` checks that many failed connections share a log message.
 
 ## Design decisions
 

@@ -1,23 +1,21 @@
 //! The socket that accepts the connections of VMs.
 
-use std::fmt::Display;
 use std::io;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::NonZeroUsize;
 use std::os::fd::{AsFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::thread::{Builder, scope};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use kiln_message_socket::displayable;
 use kiln_unix_socket::{ListenError, SocketPath, listen_for_packets, send_with_files};
 use rustix::event::PollFlags;
 use rustix::io::Errno;
 use rustix::net::{SocketFlags, accept_with};
 
+use crate::connection_log::ConnectionLog;
 use crate::error::Panicked;
 use crate::process_limit::ProcessLimit;
-use crate::refusal_log::RefusalLog;
 use crate::signal::wait;
 use crate::{Cancellation, ServerError};
 
@@ -59,29 +57,23 @@ impl Listener {
         })
     }
 
-    /// Waits for a connection. Returns `None` after the cancellation. Logs the number of omitted
-    /// refusals when it is due, as failures to do `task`.
-    fn accept(
-        &self,
-        stop: &Cancellation,
-        refusals: &mut RefusalLog,
-        task: &str,
-    ) -> io::Result<Option<OwnedFd>> {
+    /// Waits for a connection. Returns `None` after the cancellation. Meanwhile, writes the omitted
+    /// messages to the log when they are due.
+    fn accept(&self, stop: &Cancellation, log: &ConnectionLog<'_>) -> io::Result<Option<OwnedFd>> {
         while !stop.is_cancelled() {
-            if let Some(omitted) = refusals.take_due(Instant::now()) {
-                report_omitted(task, omitted);
-            }
+            log.write_due();
             let events = [
                 (self.socket.as_fd(), PollFlags::IN),
                 (stop.as_fd(), PollFlags::IN),
+                (log.as_fd(), PollFlags::IN),
             ];
-            wait(events, refusals.deadline())?;
+            wait(events, log.deadline())?;
             match accept_with(&self.socket, SocketFlags::CLOEXEC) {
                 Ok(connection) => return Ok(Some(connection)),
-                // The cancellation or the deadline was the event, or the client has given up.
+                // The event was another one or the deadline, or the client has given up.
                 Err(Errno::AGAIN | Errno::INTR | Errno::CONNABORTED) => {}
                 Err(error @ (Errno::MFILE | Errno::NFILE | Errno::NOBUFS | Errno::NOMEM)) => {
-                    log::error!("cannot accept the connection of a VM: {error}");
+                    log.not_accepted(&error);
                     let _ = stop.wait(PAUSE);
                 }
                 Err(error) => return Err(error.into()),
@@ -102,19 +94,19 @@ impl Listener {
     ) -> io::Result<()> {
         let connections = stop.child()?;
         let limit = ProcessLimit::new(limit.get());
-        let mut refusals = RefusalLog::default();
+        let log = ConnectionLog::new(task)?;
         let handle = |socket, _admission| {
             // The panic of a callback ends only the connection that it belongs to.
             let served = catch_unwind(AssertUnwindSafe(|| serve(socket, &connections)));
             match served {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => report(task, &error),
-                Err(_) => report(task, &Panicked),
+                Ok(Err(error)) => log.failed(&error),
+                Err(_) => log.failed(&Panicked),
             }
         };
-        scope(|scope| {
-            let result = loop {
-                let socket = match self.accept(stop, &mut refusals, task) {
+        let result = scope(|scope| {
+            let end = loop {
+                let socket = match self.accept(stop, &log) {
                     Ok(Some(socket)) => socket,
                     Ok(None) => break Ok(()),
                     Err(error) => break Err(error),
@@ -124,40 +116,28 @@ impl Listener {
                     Ok(None) => {
                         // The buffer of a new connection has space for this message.
                         let _ = send_with_files(&socket, REFUSAL.as_bytes(), &[]);
-                        if refusals.admit(Instant::now()) {
-                            report(task, &TOO_MANY);
-                        }
+                        log.refused(TOO_MANY);
                         continue;
                     }
                     Err(error) => {
-                        report(task, &error);
+                        log.failed(&error);
                         continue;
                     }
                 };
                 let thread = Builder::new().name("vm-connection".to_owned());
                 if let Err(error) = thread.spawn_scoped(scope, || handle(socket, admission)) {
                     // This closes the connection.
-                    report(task, &error);
+                    log.failed(&error);
                 }
             };
-            if let Some(omitted) = refusals.take_all() {
-                report_omitted(task, omitted);
-            }
             connections.cancel();
             drop(self);
-            result
-        })
+            end
+        });
+        // The last connections can fail during the shutdown.
+        log.finish();
+        result
     }
-}
-
-/// Logs an error, which can contain text from a client.
-fn report(task: &str, error: &impl Display) {
-    log::error!("cannot {task}: {}", displayable(&error.to_string()));
-}
-
-/// Logs the number of refused connections that have no message of their own.
-fn report_omitted(task: &str, omitted: NonZeroU64) {
-    log::error!("cannot {task}: {TOO_MANY} ({omitted} similar messages omitted)");
 }
 
 #[cfg(test)]

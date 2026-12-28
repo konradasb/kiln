@@ -4,6 +4,7 @@
 
 use std::fs::File;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 use std::{env, process, thread};
@@ -11,6 +12,7 @@ use std::{env, process, thread};
 use kiln_content_server::disk::{DiskSource, Image, ImageSettings, Server};
 use kiln_content_server::{Cancellation, Listener, SourceError};
 use kiln_unix_socket::{receive_with_files, send_with_files};
+use log::{LevelFilter, Log, Metadata, Record};
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
@@ -24,8 +26,28 @@ impl DiskSource for Empty {
     }
 }
 
+/// A log that only counts the messages.
+struct Counter(AtomicUsize);
+
+/// The log of this process.
+static COUNTER: Counter = Counter(AtomicUsize::new(0));
+
+impl Log for Counter {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, _: &Record<'_>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn flush(&self) {}
+}
+
 #[test]
 fn a_server_survives_a_lack_of_open_files() {
+    log::set_logger(&COUNTER).unwrap();
+    log::set_max_level(LevelFilter::Error);
     let path = env::temp_dir().join(format!("kiln-open-files-{}", process::id()));
     let listener = Listener::new(&path).unwrap();
     let stop = Cancellation::new().unwrap();
@@ -55,7 +77,8 @@ fn a_server_survives_a_lack_of_open_files() {
             let size = receive_with_files(&vm, &mut packet, &mut Vec::new());
             sender.send(size.map(|size| packet[..size].to_vec()))
         });
-        let early = answer.recv_timeout(Duration::from_millis(300));
+        // The server tries to accept the connection every 100 ms.
+        let early = answer.recv_timeout(Duration::from_millis(500));
         setrlimit(Resource::Nofile, limit).unwrap();
         let late = answer.recv_timeout(Duration::from_secs(20));
         stop.cancel();
@@ -64,4 +87,6 @@ fn a_server_survives_a_lack_of_open_files() {
     assert!(early.is_err(), "{early:?}");
     assert!(late.unwrap().unwrap().starts_with(br#"{"welcome""#));
     result.unwrap();
+    // The first failure has a message of its own, and the others share one.
+    assert_eq!(COUNTER.0.load(Ordering::Relaxed), 2);
 }

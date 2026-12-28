@@ -2,6 +2,7 @@ package messagesocket
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -75,7 +76,45 @@ func TestAProcessCannotHaveTooManyConnections(t *testing.T) {
 	}
 	// The first refusal has a message of its own, and the others share one.
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], errTooMany.Error()) || !strings.Contains(lines[1], "omitted=") {
+	if len(lines) != 2 || !strings.Contains(lines[0], tooMany) || !strings.Contains(lines[1], "omitted=") {
+		t.Errorf("the log contains %s", &log)
+	}
+}
+
+func TestFailedConnectionsInALoopShareAMessage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kiln.sock")
+	listener, err := Listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	const count = 20
+	served := make(chan struct{}, count)
+	acceptor := Acceptor{
+		Serve: func(_ context.Context, connection *net.UnixConn) error {
+			defer func() { served <- struct{}{} }()
+			connection.Close()
+			return errors.New("invalid message")
+		},
+		Limit: count, Failure: "cannot serve", Log: slog.New(slog.NewTextHandler(&log, nil)),
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- acceptor.Accept(ctx, listener) }()
+	for range count {
+		connection, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: path, Net: "unixpacket"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection.Close()
+		<-served
+	}
+	cancel()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	if len(lines) != 2 || strings.Contains(lines[0], "omitted=") || !strings.Contains(lines[1], "omitted=19") {
 		t.Errorf("the log contains %s", &log)
 	}
 }

@@ -27,8 +27,8 @@ func Listen(path string) (*net.UnixListener, error) {
 // protocols.
 const refusal = `{"failed":{"message":"this process has too many connections to the server"}}`
 
-// errTooMany is the logged error for such a connection.
-var errTooMany = errors.New("its process has too many connections")
+// tooMany is the logged error for such a connection.
+const tooMany = "its process has too many connections"
 
 // Acceptor serves the connections to a listener.
 type Acceptor struct {
@@ -38,7 +38,7 @@ type Acceptor struct {
 	Limit int
 	// Failure is the message with which errors of Serve are logged.
 	Failure string
-	// Log receives these errors. Nil means [slog.Default].
+	// Log receives these errors, at a limited rate. Nil means [slog.Default].
 	Log *slog.Logger
 }
 
@@ -50,15 +50,23 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 	if log == nil {
 		log = slog.Default()
 	}
-	processes := processes{limit: a.Limit}
-	refusals := refusals{log: func(omitted int) {
-		if omitted == 0 {
-			log.Error(a.Failure, "error", errTooMany)
-		} else {
-			log.Error(a.Failure, "error", errTooMany, "omitted", omitted)
-		}
-	}}
+	// Many failures of one kind do not hide those of another.
+	limited := func(message string) *limitedLog {
+		return &limitedLog{write: func(failure string, omitted int) {
+			if omitted == 0 {
+				log.Error(message, "error", failure)
+			} else {
+				log.Error(message, "error", failure, "omitted", omitted)
+			}
+		}}
+	}
+	refusals, failures := limited(a.Failure), limited(a.Failure)
+	// These are the connections that the host had no resources to accept.
+	shortfalls := limited("cannot accept the connection of a VM")
 	defer refusals.close()
+	defer failures.close()
+	defer shortfalls.close()
+	processes := processes{limit: a.Limit}
 	var connections sync.WaitGroup
 	defer connections.Wait()
 	ctx, cancel := context.WithCancel(ctx)
@@ -74,7 +82,7 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 			}
 			return nil
 		case slices.ContainsFunc(shortages, func(shortage syscall.Errno) bool { return errors.Is(err, shortage) }):
-			log.Error("cannot accept the connection of a VM", "error", err)
+			shortfalls.add(err.Error())
 			time.Sleep(pause)
 		case err != nil:
 			listener.Close()
@@ -82,21 +90,21 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 		default:
 			process, err := peerOf(connection)
 			if err != nil {
-				log.Error(a.Failure, "error", err)
+				failures.add(err.Error())
 				connection.Close()
 				continue
 			}
 			if !processes.enter(process) {
 				// The buffer of a new connection has space for this message.
 				_, _ = connection.Write([]byte(refusal))
-				refusals.add()
+				refusals.add(tooMany)
 				connection.Close()
 				continue
 			}
 			connections.Go(func() {
 				defer processes.leave(process)
 				if err := a.Serve(ctx, connection); err != nil {
-					log.Error(a.Failure, "error", Shorten(err))
+					failures.add(Shorten(err))
 				}
 			})
 		}

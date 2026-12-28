@@ -40,15 +40,16 @@ pub mod memory;
 
 mod cancellation;
 mod connection;
+mod connection_log;
 mod error;
 mod fetch_queue;
 mod fetch_threads;
 #[cfg(test)]
 mod gate;
 mod listener;
+mod message_limit;
 mod process_limit;
 mod read_only;
-mod refusal_log;
 mod runs;
 mod signal;
 #[cfg(test)]
