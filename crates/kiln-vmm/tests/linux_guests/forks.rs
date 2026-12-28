@@ -3,7 +3,7 @@
 //! The forking thread has the same seccomp filter as in a real process, and so have all threads of
 //! the children.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::fs::File;
 use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, pipe};
@@ -19,7 +19,8 @@ use kiln_snapshot::MEMORY_FILE;
 use kiln_spec::{MemoryLoad, SavedClock, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{
-    Action, Child, ChildVsock, ConsoleFiles, ConsoleOutput, GuestCid, SavedVm, Vm, VmState,
+    Action, Child, ChildVsock, ConsoleFiles, ConsoleOutput, GuestCid, SavedVm, SnapshotFiles, Vm,
+    VmState,
 };
 use rustix::process::{Pid, WaitOptions, WaitStatus, waitpid};
 
@@ -349,6 +350,70 @@ fn a_truncated_snapshot_stops_a_fork() {
         .set_len(memory.metadata().unwrap().len() - 1)
         .unwrap();
     end(children, end_writer);
+}
+
+/// The process of a child cannot open its page table, so it finds the used memory in another way.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_of_a_child_is_complete() {
+    if has_run_alone() {
+        return;
+    }
+    let (mut console, files) = Console::new();
+    let mut spec = counting_spec();
+    spec.memory.size = ByteSize::from_mib(512);
+    let mut vm = Vm::new(spec, Some(files)).unwrap();
+    vm.act(Action::Start).unwrap();
+    while console.count() < 5 {}
+
+    let directory = Directory::new("saved-child");
+    let SnapshotFiles { state, memory, .. } = directory.files();
+    let (end_reader, end_writer) = pipe().unwrap();
+    let (mut console, files) = Console::new();
+    let children = thread::spawn(move || {
+        confine(&vm);
+        let child = Child {
+            files: vec![state.into(), memory.into()],
+            run: Box::new(|vm, files| {
+                let mut vm = vm.unwrap();
+                vm.act(Action::Resume).unwrap();
+                // The child writes to memory that the parent has never used.
+                thread::sleep(Duration::from_millis(100));
+                let mut files = files.into_iter().map(File::from);
+                vm.save(SnapshotFiles {
+                    state: files.next().unwrap(),
+                    memory: files.next().unwrap(),
+                    incremental: None,
+                    disks: BTreeMap::new(),
+                })
+                .unwrap();
+                outcome(&mut vm).unwrap();
+                vm.kill();
+                0
+            }),
+            ..child("child", files, end_reader.into())
+        };
+        let forked = vm.fork(vec![child], Vec::new()).unwrap();
+        forked.children.into_iter().map(Result::unwrap).collect()
+    })
+    .join()
+    .unwrap();
+    end(children, end_writer);
+    let mut output = String::new();
+    console.0.read_to_string(&mut output).unwrap();
+    let mut counts = output.lines().rev().filter_map(|line| {
+        let count = line.strip_prefix("COUNT ")?;
+        count.parse::<u32>().ok()
+    });
+    // The last line can be incomplete.
+    let count = counts.nth(1).unwrap();
+
+    let (mut console, files) = Console::new();
+    let saved = SavedVm::open(&directory.0).unwrap();
+    let vm = saved.restore(&MemoryLoad::Eager.into(), SavedClock::CatchUp, Some(files));
+    let mut vm = vm.unwrap();
+    vm.act(Action::Resume).unwrap();
+    console.goes_on_from(count);
 }
 
 #[test]

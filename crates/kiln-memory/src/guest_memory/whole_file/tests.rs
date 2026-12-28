@@ -285,13 +285,17 @@ fn withheld_memory_is_read() {
 }
 
 #[test]
-fn without_a_page_table_all_memory_is_read() {
-    let memory = GuestMemory::new(&LAYOUT, Backing::Private).unwrap();
+fn without_a_page_table_and_with_swap_space_all_memory_is_read() {
+    let memory = GuestMemory::new(&LAYOUT, Backing::SmallPages).unwrap();
     memory.write(address(9), &5_u64).unwrap();
-    assert_eq!(memory.used_positions(), None);
+    memory.write(address(PAGES - 1), &6_u64).unwrap();
+    let used = [9..10, PAGES - 1..PAGES].map(|pages| pages.start * 4096..pages.end * 4096);
+    let has_swap_space = rustix::system::sysinfo().totalswap > 0;
+    let expected = (!has_swap_space).then(|| used.to_vec());
+    assert_eq!(memory.used_positions(), expected);
     let (copy, file) = copy(&memory);
     assert_eq!(copy.read::<u64>(address(9)).unwrap(), 5);
-    assert_eq!(file.metadata().unwrap().blocks(), 8);
+    assert_eq!(file.metadata().unwrap().blocks(), 16);
 }
 
 #[test]

@@ -84,16 +84,20 @@ impl GuestMemory {
             .ok()?;
             return Some(positions);
         }
-        let present = self.shared.present.get()?;
+        let table = self.shared.present.get();
         // Withheld content is not in the page table, and may be anything.
         if self.is_withheld() {
             return None;
         }
         let mut positions = Vec::new();
-        for (range, region_position) in self.places_in_file() {
+        for (region, (range, region_position)) in
+            self.shared.regions.iter().zip(self.places_in_file())
+        {
             let addresses = address_range(self, range).ok()?;
             let end = addresses.start.checked_add(addresses.length)?;
-            for used in present.among(&(addresses.start..end))? {
+            let used = table.and_then(|table| table.among(&(addresses.start..end)));
+            // A forked process can neither use the page table of its parent nor open its own.
+            for used in used.or_else(|| region.mapping.used_addresses())? {
                 let start = used.start.checked_sub(addresses.start)?;
                 let end = used.end.checked_sub(addresses.start)?;
                 positions

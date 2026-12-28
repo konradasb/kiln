@@ -91,7 +91,8 @@ const DEVICE_CLIENT: &[c_long] = &[libc::SYS_fstat, libc::SYS_recvmsg, libc::SYS
 ///   files at the same time with asynchronous I/O, which can only access open files.
 /// - It generates random IDs for trace spans and, on aarch64, the random seed in the device tree of a
 ///   rebooted guest.
-/// - It compares the process ID, because the host's page table file belongs to one process.
+/// - It compares the process ID, because the host's page table file belongs to one process. In a
+///   forked process, it finds the used memory with `mincore`, if the host has no swap space.
 const LOADER: &[c_long] = &[
     libc::SYS_clock_nanosleep,
     libc::SYS_copy_file_range,
@@ -107,11 +108,13 @@ const LOADER: &[c_long] = &[
     libc::SYS_io_setup,
     libc::SYS_io_submit,
     libc::SYS_lseek,
+    libc::SYS_mincore,
     libc::SYS_nanosleep,
     libc::SYS_ppoll,
     libc::SYS_pread64,
     libc::SYS_pwrite64,
     libc::SYS_sync_file_range,
+    libc::SYS_sysinfo,
 ];
 
 /// Additional system calls of the pager. It waits for page faults, reads open files, and

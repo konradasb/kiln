@@ -36,5 +36,9 @@ files. A guest that takes over the process cannot open them while the [seccomp
 filters](../threat-model.md#defences) hold, because no thread may open a file after the start of the
 guest. The files reveal nothing about other processes.
 
-**Not solved.** A forked VM still reads all of its memory for a full snapshot. Its process inherits
-the filters of the parent, and cannot open its own page table.
+**Forked VMs.** The process of a forked VM inherits the filters of the parent, and cannot open its
+own page table. For a full snapshot, it finds the used memory with `mincore` instead. This call does
+not distinguish a page in swap space from a page that was never used, so Kiln uses it only if the
+host has no swap space. The snapshot of a forked guest with 512 MiB then takes 13.9 ms instead of
+37.8 ms (medians of 5 runs, Linux VM on an Apple M4, snapshot on tmpfs). With swap space,
+a forked VM still reads all of its memory.

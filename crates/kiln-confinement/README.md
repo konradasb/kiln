@@ -20,10 +20,10 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `PassthroughVcpu` | the same, in a VM with PCI devices of the host or with hotplug | 32 |
 | `Pager` | loads the memory of a restored guest | 30 |
 | `Worker` | processes the queues of devices | 42 |
-| `Loader` | loads boot images, writes snapshots | 46 |
+| `Loader` | loads boot images, writes snapshots | 48 |
 | `Control` | handles events, serves the API | 45 |
 | `HotplugControl` | the same, for a VM with hotplug | 63 |
-| `ForkingControl` | the same, for a VM that can fork | 84 |
+| `ForkingControl` | the same, for a VM that can fork | 85 |
 | `Gateway` | forwards remote API connections; no guest in the process | 34 |
 | `RingServer` | creates the rings of a confined VM in a separate process | 31 |
 | `FileServer` | serves a shared directory in a separate process | 61 |

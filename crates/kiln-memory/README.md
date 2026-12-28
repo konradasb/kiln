@@ -180,6 +180,7 @@ also performs checked volatile accesses.
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `written_pages.rs` | the record of Kiln's writes |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
+| `mapping/resident_pages.rs` | the resident and the used memory without the page table, for forked processes |
 | `fault_file.rs`, `withheld_memory.rs` | `userfaultfd` |
 | `write_back.rs` | the early write of a small file to the disk |
 | `joined_parts.rs` | fewer disk requests for a file with many small parts |

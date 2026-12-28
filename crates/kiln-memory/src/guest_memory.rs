@@ -259,8 +259,8 @@ impl GuestMemory {
     /// Opens the page table of this process, so that [`Self::write_to_file`] can skip unused pages.
     /// The thread that writes the file may no longer have permission to open it.
     ///
-    /// Without the table, the whole memory is read. This applies to hosts without the table, such
-    /// as a jail. Memory in a file does not need the table, which also lacks the pages that only
+    /// Without the table, for example in a forked process, the whole memory is read if the host has
+    /// swap space. Memory in a file does not need the table, which also lacks the pages that only
     /// other processes have accessed: the file itself reports its unused parts.
     pub fn open_page_table(&self) {
         if self.shared.file.is_some() {
