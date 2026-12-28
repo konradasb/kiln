@@ -125,6 +125,7 @@ With all three VMMs, a vhost-user back end can also supply a disk.
 | `connection.rs` | the connection to one VM |
 | `read_only.rs` | the files that VM processes receive |
 | `fetch_queue.rs`, `fetch_threads.rs` | the order of the fetches, and their threads |
+| `runs.rs` | lists that store consecutive chunks as ranges |
 | `cancellation.rs`, `signal.rs` | the end of the work, and a signal for `poll` |
 | `error.rs` | the errors of a connection |
 

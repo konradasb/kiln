@@ -1,96 +1,80 @@
 //! The order of fetches. Chunks that a guest waits for precede those to prefetch.
 
-use std::collections::VecDeque;
-use std::mem;
+use crate::runs::UniqueRuns;
 
-/// The state of a chunk.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Progress {
-    /// The chunk was not requested.
-    Idle,
-    /// A guest will probably access the chunk.
-    Expected,
-    /// A guest waits for the chunk.
-    Wanted,
-    /// The chunk is being fetched, or does not need to be fetched.
-    Started,
-}
-
-/// The chunks to fetch, each at most once. Numbers without a chunk are ignored.
+/// The chunks to fetch. Numbers without a chunk are ignored.
 #[derive(Debug)]
 pub(crate) struct FetchQueue {
-    /// The state of each chunk.
-    progress: Vec<Progress>,
-    /// The chunks that a guest waits for, oldest first. A chunk is obsolete here if its state is
-    /// different.
-    wanted: VecDeque<u64>,
+    /// Whether each chunk is being fetched, or does not need to be fetched.
+    has_started: Vec<bool>,
+    /// The chunks that a guest waits for, oldest first. Started chunks are obsolete here.
+    wanted: UniqueRuns,
     /// The chunks to prefetch, in descending order of priority, with obsolete ones.
-    expected: VecDeque<u64>,
+    expected: UniqueRuns,
 }
 
 impl FetchQueue {
     /// Creates an empty queue for this number of chunks.
     pub(crate) fn new(chunks: usize) -> Self {
         Self {
-            progress: vec![Progress::Idle; chunks],
-            wanted: VecDeque::new(),
-            expected: VecDeque::new(),
+            has_started: vec![false; chunks],
+            wanted: UniqueRuns::new(chunks),
+            expected: UniqueRuns::new(chunks),
         }
     }
 
-    /// Returns the state of a chunk.
-    fn progress(&mut self, chunk: u64) -> Option<&mut Progress> {
-        self.progress.get_mut(usize::try_from(chunk).ok()?)
+    /// Returns the record of a chunk, which is true after its start.
+    fn started_mut(&mut self, chunk: u64) -> Option<&mut bool> {
+        self.has_started.get_mut(usize::try_from(chunk).ok()?)
     }
 
     /// Appends a chunk that a guest waits for.
     pub(crate) fn want(&mut self, chunk: u64) {
-        if let Some(progress @ (Progress::Idle | Progress::Expected)) = self.progress(chunk) {
-            *progress = Progress::Wanted;
-            self.wanted.push_back(chunk);
+        if let Some(false) = self.started_mut(chunk) {
+            self.wanted.push(chunk);
         }
     }
 
     /// Appends a chunk to prefetch.
     pub(crate) fn expect(&mut self, chunk: u64) {
-        if let Some(progress @ Progress::Idle) = self.progress(chunk) {
-            *progress = Progress::Expected;
-            self.expected.push_back(chunk);
+        if let Some(false) = self.started_mut(chunk) {
+            self.expected.push(chunk);
         }
     }
 
     /// Gives chunks to prefetch priority over earlier ones.
     pub(crate) fn prefer(&mut self, chunks: impl Iterator<Item = u64>) {
-        let earlier = mem::take(&mut self.expected);
-        for chunk in &earlier {
-            if let Some(progress @ Progress::Expected) = self.progress(*chunk) {
-                *progress = Progress::Idle;
-            }
-        }
-        for chunk in chunks.chain(earlier) {
+        let earlier = self.expected.take();
+        for chunk in chunks.chain(earlier.iter()) {
             self.expect(chunk);
         }
     }
 
     /// Marks a chunk that does not need to be fetched.
     pub(crate) fn skip(&mut self, chunk: u64) {
-        if let Some(progress) = self.progress(chunk) {
-            *progress = Progress::Started;
-        }
+        self.start(chunk);
+    }
+
+    /// Marks a chunk that is being fetched. Returns whether this fetch is needed.
+    fn start(&mut self, chunk: u64) -> bool {
+        let Some(has_started @ false) = self.started_mut(chunk) else {
+            return false;
+        };
+        *has_started = true;
+        true
     }
 
     /// Marks a chunk whose fetch has failed, so that it can be requested again.
     pub(crate) fn reset(&mut self, chunk: u64) {
-        if let Some(progress) = self.progress(chunk) {
-            *progress = Progress::Idle;
+        if let Some(has_started) = self.started_mut(chunk) {
+            *has_started = false;
         }
     }
 
     /// Removes the next chunk that a guest waits for.
     pub(crate) fn next_wanted(&mut self) -> Option<u64> {
-        while let Some(chunk) = self.wanted.pop_front() {
-            if let Some(progress @ Progress::Wanted) = self.progress(chunk) {
-                *progress = Progress::Started;
+        while let Some(chunk) = self.wanted.pop() {
+            if self.start(chunk) {
                 return Some(chunk);
             }
         }
@@ -99,9 +83,8 @@ impl FetchQueue {
 
     /// Removes the next chunk to prefetch.
     pub(crate) fn next_expected(&mut self) -> Option<u64> {
-        while let Some(chunk) = self.expected.pop_front() {
-            if let Some(progress @ Progress::Expected) = self.progress(chunk) {
-                *progress = Progress::Started;
+        while let Some(chunk) = self.expected.pop() {
+            if self.start(chunk) {
                 return Some(chunk);
             }
         }
