@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use kiln_migration::{DepartingVm, MigrationError};
+use kiln_migration::{DepartingVm, MigrationError, Offer};
 
 use super::{MigrationConnection, Outline};
 use crate::SnapshotError;
@@ -24,8 +24,8 @@ pub struct MigrationTarget {
     is_wanted: Arc<AtomicBool>,
     /// The maximum pause of the guest for the remaining memory.
     max_pause: Duration,
-    /// The outline of the VM. It is set before any other thread uses the target.
-    outline: OnceLock<Vec<u8>>,
+    /// The description of the VM. It is set before any other thread uses the target.
+    offer: OnceLock<Offer>,
     /// The state of the transfer. Only the loader thread uses it for a long time.
     transfer: Mutex<Transfer>,
 }
@@ -58,7 +58,7 @@ impl MigrationTarget {
             connection: MigrationConnection::new(connection, Arc::clone(&is_wanted))?,
             is_wanted,
             max_pause,
-            outline: OnceLock::new(),
+            offer: OnceLock::new(),
             transfer: Mutex::default(),
         })
     }
@@ -68,12 +68,15 @@ impl MigrationTarget {
         &self.is_wanted
     }
 
-    /// Sets the outline of the VM, for the offer to the destination.
-    pub(crate) fn describe(&self, outline: &Outline) -> Result<(), SnapshotError> {
+    /// Sets the outline of the VM and the frequency of its counters, for the offer to the
+    /// destination.
+    pub(crate) fn describe(&self, outline: &Outline, counter_hz: u64) -> Result<(), SnapshotError> {
         let outline = serde_json::to_vec(outline).map_err(io::Error::from);
-        let outline = outline.map_err(MigrationError::from)?;
         // A second description would be the same.
-        let _ = self.outline.set(outline);
+        let _ = self.offer.set(Offer {
+            outline: outline.map_err(MigrationError::from)?,
+            counter_hz: Some(counter_hz),
+        });
         Ok(())
     }
 
@@ -82,9 +85,10 @@ impl MigrationTarget {
     pub(crate) fn transfer(&self) -> Result<MutexGuard<'_, Transfer>, MigrationError> {
         let mut transfer = self.lock();
         if transfer.vm.is_none() {
-            let outline = self.outline.get().map_or(&[][..], Vec::as_slice);
+            let undescribed = Offer::default();
+            let offer = self.offer.get().unwrap_or(&undescribed);
             let (replies, messages) = (self.connection.clone(), self.connection.clone());
-            transfer.vm = Some(DepartingVm::offer(replies, messages, outline)?);
+            transfer.vm = Some(DepartingVm::offer(replies, messages, offer)?);
         }
         Ok(transfer)
     }

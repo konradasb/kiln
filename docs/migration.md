@@ -16,6 +16,9 @@ web
   referenced files there. The contents of the overlay are copied.
 - **A suitable CPU.** The destination must have every CPU feature that the guest was given. To
   migrate between different processors, start the guest with a [CPU profile](cpu-profiles.md).
+- **A suitable counter frequency.** An x86-64 destination whose time stamp counter has another
+  frequency must support TSC scaling, as most server processors do. An aarch64 destination must have
+  the same counter frequency.
 - **The same or a later version of Kiln** on the destination.
 - **No vhost-user devices, and no [PCI devices of the host](pci-passthrough.md).** Kiln does not see
   their writes to the guest memory.
@@ -95,7 +98,7 @@ has reported that the guest runs.
 
 | Failure | Result |
 |---|---|
-| An image is missing on the destination, or its CPU lacks a feature | `KILN-E0520` before any memory is copied. The guest continues on the source |
+| An image is missing on the destination, or its CPU lacks a feature or cannot provide the counter frequency | `KILN-E0520` before any memory is copied. If one side is Kiln 1.0, a wrong counter frequency is detected only after the copy. The guest continues on the source |
 | A tap device is missing on the destination | `KILN-E0520` after the copy. The guest continues on the source |
 | The connection ends during the copy, or the command is interrupted with Ctrl-C | The guest continues on the source |
 | The connection ends during the handover | `KILN-E0522`. The VM on the source stays paused, because the guest may run on the destination |
@@ -159,3 +162,5 @@ Decision records:
 - [0178](decisions/0178-direct-transfer-of-migrated-memory.md): Direct transfer of migrated memory
 - [0179](decisions/0179-vm-creation-before-the-migration-pause.md): VM creation before the migration
   pause
+- [0244](decisions/0244-counter-frequency-in-the-first-migration-message.md): Counter frequency in
+  the first migration message

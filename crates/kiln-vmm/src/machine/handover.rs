@@ -29,7 +29,8 @@ impl Parts {
         }
         let memory = GrownMemory::of(self.board.memory());
         let processor = self.processors.description();
-        target.describe(&Outline::of(&self.spec, processor, memory))
+        let outline = Outline::of(&self.spec, processor, memory);
+        target.describe(&outline, self.processors.counter_hz())
     }
 
     /// Unlocks the images of all disks and pmem devices. The devices must be at rest, and must not

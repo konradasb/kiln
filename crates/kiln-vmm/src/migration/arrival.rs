@@ -38,6 +38,8 @@ pub struct ArrivingVm {
     connection: Connection,
     /// The outline.
     outline: Outline,
+    /// The frequency of the guest's counters. Kiln 1.0 does not send it.
+    counter_hz: Option<u64>,
     /// The changes of the host resources.
     overrides: SpecOverrides,
 }
@@ -63,8 +65,8 @@ impl ArrivingVm {
         let is_wanted = Arc::new(AtomicBool::new(true));
         let connection = MigrationConnection::new(connection, is_wanted);
         let connection = connection.map_err(MigrationError::from)?;
-        let (connection, outline) = Connection::receive(connection.clone(), connection)?;
-        let outline: Outline = match serde_json::from_slice(&outline) {
+        let (connection, offer) = Connection::receive(connection.clone(), connection)?;
+        let outline: Outline = match serde_json::from_slice(&offer.outline) {
             Ok(outline) => outline,
             Err(error) => {
                 log::debug!("the outline of the VM is invalid: {error}");
@@ -82,6 +84,7 @@ impl ArrivingVm {
         Ok(Self {
             connection,
             outline,
+            counter_hz: offer.counter_hz,
             overrides: SpecOverrides::default(),
         })
     }
@@ -122,6 +125,7 @@ impl ArrivingVm {
         let Self {
             mut connection,
             outline,
+            counter_hz,
             overrides,
         } = self;
         let contents = match Contents::prepare(&outline, &provisions.files) {
@@ -130,8 +134,12 @@ impl ArrivingVm {
         };
         // The guest is paused while its state arrives, so everything else precedes it.
         let groundwork = provisions.groundwork.take();
-        let memory = &contents.memory;
-        let groundwork = Groundwork::for_arriving_guest(groundwork, &outline.processor, memory);
+        let groundwork = Groundwork::for_arriving_guest(
+            groundwork,
+            &outline.processor,
+            counter_hz,
+            &contents.memory,
+        );
         provisions.groundwork = match groundwork {
             Ok(groundwork) => Some(groundwork),
             Err(error) => return Err(refused(connection, error.into())),

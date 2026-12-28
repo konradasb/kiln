@@ -73,16 +73,7 @@ impl SavedClocks {
                 problem: "the number of clocks differs from the number of vCPUs",
             });
         }
-        let host_hz = counter_frequency();
-        if self.counter_hz != host_hz {
-            let khz = |hz: u64| u32::try_from(hz / 1000).unwrap_or(u32::MAX);
-            return Err(HypervisorError::CounterFrequency {
-                guest_khz: khz(self.counter_hz),
-                host_khz: khz(host_hz),
-            }
-            .into());
-        }
-        Ok(())
+        check_frequency(self.counter_hz)
     }
 
     /// Returns the counters of the vCPUs after this time has passed.
@@ -91,6 +82,24 @@ impl SavedClocks {
         // The state can contain any counter value, so an overflow is possible.
         change(self.vcpus.clone(), |counter| counter.wrapping_add(ticks))
     }
+}
+
+/// Checks that the counters of this host have the frequency `guest_hz`.
+///
+/// # Errors
+///
+/// Fails if the frequency differs.
+pub(super) fn check_frequency(guest_hz: u64) -> Result<(), MachineError> {
+    let host_hz = counter_frequency();
+    if guest_hz == host_hz {
+        return Ok(());
+    }
+    let khz = |hz: u64| u32::try_from(hz / 1000).unwrap_or(u32::MAX);
+    Err(HypervisorError::CounterFrequency {
+        guest_khz: khz(guest_hz),
+        host_khz: khz(host_hz),
+    }
+    .into())
 }
 
 /// Limits the effect of a pause of this length on the guest. The returned vCPUs must run

@@ -21,7 +21,7 @@ use kiln_thread::{IdleThread, thread};
 use kiln_vsock::UnboundSocket;
 
 use super::MachineError;
-use super::architecture::{HostProcessor, ProcessorDescription, check_described};
+use super::architecture::{HostProcessor, ProcessorDescription, check_counter, check_described};
 use super::connected_console::console_worker;
 use super::empty_vm::EmptyVm;
 use super::passed_files::PassedFiles;
@@ -140,15 +140,17 @@ impl Groundwork {
     }
 
     /// Returns the resources for a guest whose state arrives later. Missing ones are created. The
-    /// VM already has the RAM of the guest, and can be used for no other guest.
+    /// VM already has the RAM of the guest, and can be used for no other guest. `counter_hz` is the
+    /// frequency of the guest's counters, if it is known.
     ///
     /// # Errors
     ///
-    /// Fails if the processor of the host lacks a feature that the guest knows, if the host cannot
-    /// create the VM, or if it refuses the memory.
+    /// Fails if the processor of the host lacks a feature that the guest knows or cannot provide
+    /// the frequency, if the host cannot create the VM, or if it refuses the memory.
     pub(crate) fn for_arriving_guest(
         groundwork: Option<Self>,
         processor: &ProcessorDescription,
+        counter_hz: Option<u64>,
         memory: &GuestMemory,
     ) -> Result<Self, MachineError> {
         let mut groundwork = groundwork.map_or_else(Self::ahead, Ok)?;
@@ -157,6 +159,9 @@ impl Groundwork {
         check_described(processor, &host_processor, &groundwork.kvm)?;
         groundwork.host_processor = Some(host_processor);
         let mut vm = groundwork.take_vm()?;
+        if let Some(counter_hz) = counter_hz {
+            check_counter(vm.first_vcpu()?, counter_hz)?;
+        }
         vm.add_memory(memory)?;
         groundwork.vm = Some(AdvanceVm::Ready(vm));
         Ok(groundwork)

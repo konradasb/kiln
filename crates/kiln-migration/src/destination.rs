@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter};
 
-use crate::message::{GuestState, Hello, MemoryPart, Message, Reply};
+use crate::message::{GuestState, Hello, MemoryPart, Message, Offer, Reply};
 use crate::{
     MAX_MEMORY_PARTS, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, MIGRATION_PROTOCOL, MigrationError,
     Refusal,
@@ -84,12 +84,12 @@ struct CurrentDisk {
 }
 
 impl<R: Read, W: Write> ArrivingVm<R, W> {
-    /// Waits for the outline of a VM, and returns it. The caller must then accept or refuse the VM.
+    /// Waits for the offer of a VM, and returns it. The caller must then accept or refuse the VM.
     ///
     /// # Errors
     ///
     /// Fails if the other side does not send a VM that this version can receive.
-    pub fn receive(messages: R, replies: W) -> Result<(Self, Vec<u8>), MigrationError> {
+    pub fn receive(messages: R, replies: W) -> Result<(Self, Offer), MigrationError> {
         let mut vm = Self {
             messages: RecordReader::new(messages),
             replies: RecordWriter::new(replies),
@@ -104,8 +104,11 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
         }
         match vm.messages.read_record()? {
             Message::Outline { bytes } if bytes <= MAX_OUTLINE_BYTES => {
-                let outline = vm.read_whole(bytes)?;
-                Ok((vm, outline))
+                let offer = Offer {
+                    outline: vm.read_whole(bytes)?,
+                    counter_hz: hello.counter_hz,
+                };
+                Ok((vm, offer))
             }
             _ => Err(MigrationError::Damaged("the outline is missing")),
         }

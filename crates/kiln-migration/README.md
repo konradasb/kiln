@@ -41,7 +41,7 @@ message is one line of JSON. Binary data of a stated length can follow the line.
 sequenceDiagram
     participant S as Source
     participant D as Destination
-    S->>D: kiln_migration, outline
+    S->>D: kiln_migration with the counter frequency, outline
     D->>S: accepted
     loop while the guest runs
         S->>D: pages, zeros
@@ -58,6 +58,9 @@ sequenceDiagram
 
 - **The outline** contains the spec of the VM, the CPU as the guest knows it, and the layout of the
   memory. The destination checks its host and allocates the memory before it accepts.
+- **The first message contains the frequency of the guest's time stamp counter or system counter,**
+  which not every host can provide. Kiln 1.0 refuses an outline with an unknown field, but ignores
+  such fields in the first message.
 - **Zeros need no data.** In the first pass, the source omits pages of zeros. In later passes, it
   names them, because the destination may have old content.
 - **A message has up to 128 parts of the memory.** After the first pass, the changed pages are often
@@ -123,5 +126,7 @@ cargo test -p kiln-migration
   and without a checksum
 - [0179](../../docs/decisions/0179-vm-creation-before-the-migration-pause.md): the creation of the VM
   before the pause
+- [0244](../../docs/decisions/0244-counter-frequency-in-the-first-migration-message.md): the counter
+  frequency in the first message
 - [0107](../../docs/decisions/0107-live-memory-copy-for-snapshots.md): the passes over the memory
 - [0097](../../docs/decisions/0097-snapshot-streams.md): the records

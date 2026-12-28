@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::os::unix::net::UnixStream;
 use std::thread;
 
+use kiln_snapshot::RecordReader;
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -82,6 +83,9 @@ impl<R: Read> MigrationSink<R> for Contents {
 /// The error of the sink for positions outside the memory.
 const OUTSIDE: MigrationError = MigrationError::Damaged("outside the memory");
 
+/// The frequency of the counter in the offers of these tests.
+const COUNTER_HZ: u64 = 2_000_000_000;
+
 type Source = DepartingVm<UnixStream, UnixStream>;
 type Destination = ArrivingVm<UnixStream, UnixStream>;
 
@@ -91,16 +95,27 @@ fn connection() -> [(UnixStream, UnixStream); 2] {
     [one, other].map(|socket| (socket.try_clone().unwrap(), socket))
 }
 
+/// Returns an offer with this outline.
+fn offer(outline: &[u8]) -> Offer {
+    Offer {
+        outline: outline.to_vec(),
+        counter_hz: Some(COUNTER_HZ),
+    }
+}
+
 /// Runs both sides at the same time.
 fn migrate<S: Send, D>(
     source: impl FnOnce(Result<Source, MigrationError>) -> S + Send,
-    destination: impl FnOnce(Destination, Vec<u8>) -> D,
+    destination: impl FnOnce(Destination, Offer) -> D,
 ) -> (S, D) {
     let [(replies, messages), (incoming, outgoing)] = connection();
     thread::scope(|scope| {
-        let source = scope.spawn(|| source(DepartingVm::offer(replies, messages, b"outline")));
-        let (vm, outline) = ArrivingVm::receive(incoming, outgoing).unwrap();
-        let destination = destination(vm, outline);
+        let source = scope.spawn(|| {
+            let offered = DepartingVm::offer(replies, messages, &offer(b"outline"));
+            source(offered)
+        });
+        let (vm, offer) = ArrivingVm::receive(incoming, outgoing).unwrap();
+        let destination = destination(vm, offer);
         (source.join().unwrap(), destination)
     })
 }
@@ -161,8 +176,8 @@ fn a_vm_arrives_with_its_latest_contents() {
             vm.begin_disk("empty", 0).unwrap();
             vm.finish().unwrap().hand_over(GuestState::Running)
         },
-        |mut vm, outline| {
-            assert_eq!(outline, b"outline");
+        |mut vm, offered| {
+            assert_eq!(offered, offer(b"outline"));
             vm.accept().unwrap();
             let mut contents = Contents::default();
             let state = vm.read_contents(&mut contents).unwrap();
@@ -266,7 +281,7 @@ fn messages() -> Vec<u8> {
     /// Replies like a destination that accepts everything.
     const REPLIES: &[u8] = b"{\"accepted\":{}}\n{\"received\":{}}\n";
     let mut bytes = Vec::new();
-    let mut vm = DepartingVm::offer(REPLIES, &mut bytes, b"{}").unwrap();
+    let mut vm = DepartingVm::offer(REPLIES, &mut bytes, &offer(b"{}")).unwrap();
     send_pages(&mut vm, &[3; 4 * PAGE], &[0..2, 3..4]);
     vm.send_zeros(&[positions(&(0..1))]).unwrap();
     vm.send_state(b"state").unwrap();
@@ -310,7 +325,8 @@ fn messages_out_of_order_are_refused() {
 fn a_message_with_the_most_parts_fits_into_a_line() {
     let parts = vec![1 << 60..(1 << 60) + (1 << 20); MAX_MEMORY_PARTS];
     let mut bytes = Vec::new();
-    let mut vm = DepartingVm::offer(&b"{\"accepted\":{}}\n"[..], &mut bytes, b"{}").unwrap();
+    let accepted = &b"{\"accepted\":{}}\n"[..];
+    let mut vm = DepartingVm::offer(accepted, &mut bytes, &offer(b"{}")).unwrap();
     vm.send_zeros(&parts).unwrap();
     drop(vm);
     let error = receive(&bytes).unwrap_err().to_string();
@@ -327,6 +343,34 @@ fn a_later_protocol_and_other_input_are_told_apart() {
     assert!(matches!(error, MigrationError::TooNew(2)), "{error}");
     let error = receive(b"GET / HTTP/1.1\r\n").unwrap_err();
     assert!(matches!(error, MigrationError::NotAMigration(_)), "{error}");
+}
+
+#[test]
+fn the_offer_of_an_earlier_version_has_no_counter_frequency() {
+    let messages = &b"{\"kiln_migration\":1}\n{\"outline\":{\"bytes\":2}}\n{}"[..];
+    let (_, offered) = ArrivingVm::receive(messages, Vec::new()).unwrap();
+    let expected = Offer {
+        counter_hz: None,
+        ..offer(b"{}")
+    };
+    assert_eq!(offered, expected);
+}
+
+#[test]
+fn an_earlier_version_can_read_an_offer() {
+    /// The first message in Kiln 1.0.
+    #[derive(serde::Deserialize)]
+    struct Hello {
+        kiln_migration: u32,
+    }
+    let bytes = messages();
+    let first = RecordReader::<_, ()>::new(&bytes[..])
+        .read_record::<Hello>()
+        .unwrap();
+    assert_eq!(first.kiln_migration, 1);
+    // Kiln 1.0 refuses unknown fields in every other message.
+    let second = bytes.split(|byte| *byte == b'\n').nth(1).unwrap();
+    assert_eq!(second, b"{\"outline\":{\"bytes\":2}}");
 }
 
 proptest! {

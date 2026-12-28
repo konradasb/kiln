@@ -4,13 +4,15 @@
 //! profile. KVM is the source of their registers, which include the description of the processor.
 
 use kiln_cpu::{HostProcessor as LimitableProcessor, ProcessorDescription, ProcessorFeatures};
-use kiln_hypervisor::{HostFeatures, Hypervisor, HypervisorError, Kvm, Vcpu, VcpuStart, VcpuState};
+use kiln_hypervisor::{
+    HostFeatures, Hypervisor, HypervisorError, Kvm, Vcpu, VcpuStart, VcpuState, counter_frequency,
+};
 use kiln_spec::CpuSpec;
 use serde::{Deserialize, Serialize};
 
 use super::addresses::INTERRUPT_CONTROLLER;
 use super::caches;
-use super::clocks::SavedClocks;
+use super::clocks::{self, SavedClocks};
 use crate::machine::MachineError;
 use crate::machine::board::Board;
 use crate::machine::provisions::Groundwork;
@@ -126,6 +128,15 @@ impl GuestProcessors {
         self.description.clone()
     }
 
+    /// Returns the frequency of the counters in Hz.
+    #[expect(
+        clippy::unused_self,
+        reason = "the method for x86-64 has the same signature"
+    )]
+    pub(in crate::machine) fn counter_hz(&self) -> u64 {
+        counter_frequency()
+    }
+
     /// Returns the vCPUs with these states, by index, for a snapshot.
     #[expect(
         clippy::unused_self,
@@ -176,6 +187,15 @@ pub(in crate::machine) fn check_described(
 ) -> Result<(), MachineError> {
     let host = LimitableProcessor::read(kvm)?;
     Ok(host.features().check(guest)?)
+}
+
+/// Checks that the counters of this host have this frequency. All vCPUs have the same one.
+///
+/// # Errors
+///
+/// Fails if the frequency differs.
+pub(in crate::machine) fn check_counter(_vcpu: &dyn Vcpu, hz: u64) -> Result<(), MachineError> {
+    clocks::check_frequency(hz)
 }
 
 /// Checks that the processor of this host can continue a saved guest, without a restore.

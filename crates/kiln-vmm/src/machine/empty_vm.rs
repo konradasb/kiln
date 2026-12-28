@@ -91,6 +91,19 @@ impl EmptyVm {
         Ok(Self { parts, ..self })
     }
 
+    /// Returns the first vCPU. Creates the parts of the VM if they do not exist yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host refuses an operation.
+    pub(super) fn first_vcpu(&mut self) -> Result<&dyn Vcpu, MachineError> {
+        let parts = match self.parts.take() {
+            Some(parts) => parts,
+            None => VmParts::new(&self.vm)?,
+        };
+        Ok(&*self.parts.insert(parts).first_vcpu)
+    }
+
     /// Allocates the resources of the first PCI devices in advance. Only a boot needs them.
     pub(super) fn prepare_slots(&self) {
         self.pci.prepare_slots(Slot::all().take(PREPARED_SLOTS));

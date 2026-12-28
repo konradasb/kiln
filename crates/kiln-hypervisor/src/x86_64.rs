@@ -80,6 +80,16 @@ pub trait VcpuRegisters {
     /// rejects them, or if it does not support the Hyper-V interface.
     fn set_cpuid(&self, leaves: &[CpuidLeaf]) -> Result<(), HypervisorError>;
 
+    /// Checks that the vCPU can have this TSC frequency, without a change of the vCPU. Differences
+    /// of up to 250 parts per million are ignored. The caller must do this before
+    /// [`set_tsc_khz`](Self::set_tsc_khz).
+    ///
+    /// # Errors
+    ///
+    /// Fails if the frequency differs from that of the host, and the processor does not support TSC
+    /// scaling. The limits of the scaling are not checked.
+    fn check_tsc_khz(&self, khz: u32) -> Result<(), HypervisorError>;
+
     /// Sets the TSC frequency of the vCPU, for a guest from another host. Differences of up to 250
     /// parts per million are ignored. The caller must do this before the first run of the vCPU.
     ///

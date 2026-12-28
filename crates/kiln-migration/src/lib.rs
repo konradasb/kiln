@@ -29,7 +29,9 @@ use kiln_snapshot::RecordError;
 use thiserror::Error;
 
 pub use destination::{ArrivingVm, MigrationSink, TakenVm};
-pub use message::{GuestState, MAX_MEMORY_PARTS, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, Refusal};
+pub use message::{
+    GuestState, MAX_MEMORY_PARTS, MAX_OUTLINE_BYTES, MAX_STATE_BYTES, Offer, Refusal,
+};
 pub use source::{DepartingVm, Handover, SentVm};
 
 /// The version of the protocol that this crate speaks.

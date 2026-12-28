@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
 
-use crate::message::{GuestState, Hello, MemoryPart, Message, Reply};
+use crate::message::{GuestState, Hello, MemoryPart, Message, Offer, Reply};
 use crate::{MIGRATION_PROTOCOL, MigrationError, Refusal};
 
 /// A VM that the destination has accepted. The guest may run.
@@ -41,12 +41,12 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     /// # Errors
     ///
     /// Fails if the destination cannot run the VM, or if the connection fails.
-    pub fn offer(replies: R, messages: W, outline: &[u8]) -> Result<Self, MigrationError> {
+    pub fn offer(replies: R, messages: W, offer: &Offer) -> Result<Self, MigrationError> {
         let mut vm = Self {
             replies: RecordReader::new(replies),
             messages: RecordWriter::new(messages),
         };
-        let sent = vm.send_outline(outline);
+        let sent = vm.send_offer(offer);
         vm.explained(sent)?;
         match vm.read_reply()? {
             Reply::Accepted {} => Ok(vm),
@@ -55,12 +55,14 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     }
 
     /// Sends the first messages.
-    fn send_outline(&mut self, outline: &[u8]) -> io::Result<()> {
-        let protocol = MIGRATION_PROTOCOL;
-        self.messages.write_record(&Hello { protocol })?;
-        let bytes = size_of(outline);
+    fn send_offer(&mut self, offer: &Offer) -> io::Result<()> {
+        self.messages.write_record(&Hello {
+            protocol: MIGRATION_PROTOCOL,
+            counter_hz: offer.counter_hz,
+        })?;
+        let bytes = size_of(&offer.outline);
         self.messages.write_record(&Message::Outline { bytes })?;
-        self.messages.write_data(outline)?;
+        self.messages.write_data(&offer.outline)?;
         self.messages.flush()
     }
 

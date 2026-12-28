@@ -129,6 +129,10 @@ the release page on GitHub shows this text.
   [registries](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#registries).
 - `kiln logs --follow` learns of the end of a VM from its events, and no longer requests the state of
   the VM ten times a second.
+- A migration to a host that cannot provide the counter frequency of the guest fails before the
+  memory is copied. Previously, it failed after the copy. If one side is Kiln 1.0, this is still the
+  case. See [requirements of a
+  migration](https://github.com/konradasb/kiln/blob/main/docs/migration.md#requirements).
 
 ## Fixes
 

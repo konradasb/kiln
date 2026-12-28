@@ -11,12 +11,27 @@ pub const MAX_OUTLINE_BYTES: u64 = 4 << 20;
 /// The maximum size of the machine state.
 pub const MAX_STATE_BYTES: u64 = 256 << 20;
 
-/// The first message of the source. Later versions may add fields to it.
+/// The first message of the source. Later versions may add fields to it, which earlier versions
+/// ignore.
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct Hello {
     /// The version of the protocol. The name of the field identifies the protocol.
     #[serde(rename = "kiln_migration")]
     pub(crate) protocol: u32,
+    /// The frequency in [`Offer::counter_hz`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) counter_hz: Option<u64>,
+}
+
+/// The description of a VM, with which the destination decides whether it accepts the VM.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Offer {
+    /// Everything that the destination needs to check its host and to allocate the memory. This
+    /// crate does not interpret it.
+    pub outline: Vec<u8>,
+    /// The frequency of the time stamp counter or system counter of the guest, in Hz. Kiln 1.0 does
+    /// not send it, and ignores it.
+    pub counter_hz: Option<u64>,
 }
 
 /// Every message of the source after the first.

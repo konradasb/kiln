@@ -79,6 +79,31 @@ impl KvmVcpu {
         };
         self.file.set_mp_state(waiting).map_err(refused(action))
     }
+
+    /// Returns the scale for a TSC with this frequency, or `None` if the difference from the host
+    /// is negligible.
+    ///
+    /// # Errors
+    ///
+    /// Fails if KVM cannot scale the TSC, or does not know the frequency of the host.
+    fn counter_scale_for(&self, khz: u32) -> Result<Option<CounterScale>, HypervisorError> {
+        let scale = CounterScale {
+            guest_khz: khz,
+            host_khz: self.tsc_khz()?,
+        };
+        if scale.is_negligible() {
+            return Ok(None);
+        }
+        // Without this capability, KVM would adjust the TSC at each guest entry, so the TSC would
+        // jump.
+        if !self.machine.file.check_extension(Cap::TscControl) {
+            return Err(HypervisorError::CounterFrequency {
+                guest_khz: scale.guest_khz,
+                host_khz: scale.host_khz,
+            });
+        }
+        Ok(Some(scale))
+    }
 }
 
 /// Informs the guest that the vCPU was paused.
@@ -98,22 +123,14 @@ impl VcpuRegisters for KvmVcpu {
         Ok(())
     }
 
+    fn check_tsc_khz(&self, khz: u32) -> Result<(), HypervisorError> {
+        self.counter_scale_for(khz).map(drop)
+    }
+
     fn set_tsc_khz(&mut self, khz: u32) -> Result<(), HypervisorError> {
-        let scale = CounterScale {
-            guest_khz: khz,
-            host_khz: self.tsc_khz()?,
-        };
-        if scale.is_negligible() {
+        let Some(scale) = self.counter_scale_for(khz)? else {
             return Ok(());
-        }
-        // Without this capability, KVM would adjust the TSC at each guest entry, so the TSC would
-        // jump.
-        if !self.machine.file.check_extension(Cap::TscControl) {
-            return Err(HypervisorError::CounterFrequency {
-                guest_khz: scale.guest_khz,
-                host_khz: scale.host_khz,
-            });
-        }
+        };
         self.file
             .set_tsc_khz(khz)
             .map_err(refused("set the frequency of the time stamp counter"))?;

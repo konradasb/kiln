@@ -120,6 +120,11 @@ impl GuestProcessors {
         ProcessorDescription::new(cpuid.unwrap_or_default(), self.arch_capabilities)
     }
 
+    /// Returns the frequency of the time stamp counters in Hz.
+    pub(in crate::machine) fn counter_hz(&self) -> u64 {
+        u64::from(self.tsc_khz).saturating_mul(1000)
+    }
+
     /// Returns the vCPUs with these states, by index, for a snapshot.
     pub(in crate::machine) fn save(&self, states: Vec<VcpuState>) -> Vec<SavedVcpu> {
         let vcpus = self.cpuid.iter().cloned().zip(states);
@@ -167,6 +172,17 @@ pub(in crate::machine) fn check_described(
     _kvm: &Kvm,
 ) -> Result<(), MachineError> {
     Ok(kiln_cpu::check(guest, host)?)
+}
+
+/// Checks that this vCPU, which is new, can have a time stamp counter with this frequency.
+///
+/// # Errors
+///
+/// Fails if the frequency differs from that of the host, and the processor cannot scale the
+/// counter.
+pub(in crate::machine) fn check_counter(vcpu: &dyn Vcpu, hz: u64) -> Result<(), MachineError> {
+    let khz = u32::try_from(hz / 1000).unwrap_or(u32::MAX);
+    Ok(vcpu.check_tsc_khz(khz)?)
 }
 
 /// Checks that the processor of this host can continue a saved guest, without a restore.
