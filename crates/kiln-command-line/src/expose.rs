@@ -10,8 +10,8 @@ use kiln_tls_gateway::{Gateway, HostCredentials, VmPresence};
 use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
+use crate::background::BackgroundVm;
 use crate::failure::{Failure, host_failure};
-use crate::runtime_directory::RuntimeDirectory;
 use crate::signals::{EndSignals, wait};
 
 /// The arguments of `kiln expose`.
@@ -55,8 +55,8 @@ impl Expose {
         let socket = match (self.socket, self.name) {
             (Some(socket), _) => socket,
             (None, name) => {
-                let vm = RuntimeDirectory::of_user().find(&name.unwrap_or_default())?;
-                vm.api_socket()
+                let vm = BackgroundVm::named(&name.unwrap_or_default())?;
+                vm.directory().api_socket()
             }
         };
         let credentials = HostCredentials {

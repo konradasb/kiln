@@ -75,7 +75,7 @@ Unmount the file systems of a disk, a shared directory and a pmem device in the 
 command requests the guest to release the devices, and waits until it has done so. After the time
 limit, the request stays in effect.")]
 struct Remove {
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// IDs of the devices, and tags of the shared directories. `kiln inspect` prints them.

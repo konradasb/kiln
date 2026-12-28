@@ -11,6 +11,7 @@ use kiln_spec::descriptor_in;
 
 use crate::background::BackgroundVm;
 use crate::failure::Failure;
+use crate::host_vm::{self, HostVm};
 use crate::remote_vm;
 use crate::vm_client::VmClient;
 
@@ -20,20 +21,30 @@ const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
 /// The interval between two checks whether a VM has stopped.
 const INTERVAL: Duration = Duration::from_millis(1);
 
+/// The interval at which a long command checks whether a VM on this host has stopped.
+const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The same interval for a VM on a host, where each check starts a process over SSH.
+const HOST_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+
 /// The VM that a command refers to.
 #[derive(Debug)]
 pub(crate) enum NamedVm {
     /// A VM in the runtime directory.
     Background(BackgroundVm),
-    /// A VM on another host.
+    /// A VM at a URL.
     Remote(VmClient),
+    /// A VM on a host that is reached over SSH.
+    OnHost(HostVm),
 }
 
 impl NamedVm {
-    /// Returns the VM for a name, a unique prefix of a name, or a URL.
+    /// Returns the VM for a name, a unique prefix of a name, `HOST/VM` or a URL.
     pub(crate) fn find(vm: &str) -> Result<Self, Failure> {
         if remote_vm::is_url(vm) {
             remote_vm::connect(vm).map(Self::Remote)
+        } else if let Some((host, name)) = host_vm::split(vm) {
+            HostVm::find(host, name).map(Self::OnHost)
         } else {
             BackgroundVm::named(vm).map(Self::Background)
         }
@@ -44,10 +55,11 @@ impl NamedVm {
         match self {
             Self::Background(vm) => vm.client(),
             Self::Remote(client) => client,
+            Self::OnHost(vm) => vm.client(),
         }
     }
 
-    /// Returns the name or URL of the VM for messages.
+    /// Returns the name or URL of the VM for messages and other commands.
     pub(crate) fn label(&self) -> &str {
         self.client().label()
     }
@@ -57,6 +69,7 @@ impl NamedVm {
         match self {
             Self::Background(vm) => vm.vm(),
             Self::Remote(client) => client.describe(),
+            Self::OnHost(vm) => vm.vm(),
         }
     }
 
@@ -65,6 +78,7 @@ impl NamedVm {
         match self {
             Self::Background(vm) => vm.metrics(),
             Self::Remote(client) => client.metrics(),
+            Self::OnHost(vm) => vm.metrics(),
         }
     }
 
@@ -102,7 +116,7 @@ impl NamedVm {
     pub(crate) fn is_waiting(&self) -> bool {
         match self {
             Self::Background(vm) => vm.is_waiting(),
-            Self::Remote(_) => false,
+            Self::Remote(_) | Self::OnHost(_) => false,
         }
     }
 
@@ -111,6 +125,7 @@ impl NamedVm {
         match self {
             Self::Background(vm) => vm.start(),
             Self::Remote(client) => client.start(),
+            Self::OnHost(vm) => vm.change(&["start"]),
         }
     }
 
@@ -127,6 +142,15 @@ impl NamedVm {
                 }
                 Err(error) => error.code() == Some(ErrorCode::VmNotFound),
             },
+            Self::OnHost(vm) => vm.has_stopped(),
+        }
+    }
+
+    /// Returns the interval at which a long command checks whether the VM has stopped.
+    pub(crate) fn check_interval(&self) -> Duration {
+        match self {
+            Self::Background(_) | Self::Remote(_) => CHECK_INTERVAL,
+            Self::OnHost(_) => HOST_CHECK_INTERVAL,
         }
     }
 
@@ -142,11 +166,12 @@ impl NamedVm {
         true
     }
 
-    /// Kills the VM and removes its files on this host.
+    /// Kills the VM and removes its files, except those on the host of a VM with a URL.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.remove(),
             Self::Remote(client) => client.delete(),
+            Self::OnHost(vm) => vm.change(&["rm", "--force"]),
         }
     }
 }

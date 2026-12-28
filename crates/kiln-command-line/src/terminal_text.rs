@@ -18,6 +18,11 @@ pub(crate) fn escape(text: &str) -> String {
     escaped
 }
 
+/// Replaces control characters like [`escape`], and also newlines, for text within a line.
+pub(crate) fn escape_line(text: &str) -> String {
+    escape(text).replace('\n', "\\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

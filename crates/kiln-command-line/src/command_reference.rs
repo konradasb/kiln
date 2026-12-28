@@ -29,7 +29,8 @@ pub(crate) fn page() -> String {
     let mut page = INTRODUCTION.to_owned();
     write_subcommands(&mut page, &kiln);
     page.push_str("\n## Options of all commands\n\n");
-    let shared = kiln.get_arguments().filter(|option| option.is_global_set());
+    let is_shared = |option: &&Arg| option.is_global_set() || option.get_id() == "host";
+    let shared = kiln.get_arguments().filter(is_shared);
     write_arguments(&mut page, "Option", shared);
     for command in subcommands(&kiln) {
         write_command(&mut page, command, "##");

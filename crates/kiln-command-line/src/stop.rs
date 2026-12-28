@@ -47,11 +47,23 @@ pub(crate) struct Stop {
 impl Stop {
     /// Stops the VMs.
     pub(crate) fn run(&self) -> Result<(), Error> {
+        let mut command = vec!["stop"];
         if self.force {
-            return self.names.for_each(|vm| vm.client().stop());
+            command.push("--force");
+        }
+        let timeout = self.timeout.map(|seconds| format!("--timeout={seconds}"));
+        command.extend(timeout.as_deref());
+        self.names
+            .change_on_all_hosts(&command, |names| self.stop(names))
+    }
+
+    /// Stops VMs that this process can reach itself.
+    fn stop(&self, names: &Names) -> Result<(), Error> {
+        if self.force {
+            return names.for_each(|vm| vm.client().stop());
         }
         let started = Instant::now();
-        let (vms, mut failures) = self.names.try_each(ask_to_stop);
+        let (vms, mut failures) = names.try_each(ask_to_stop);
         let own_timeout = self.timeout.map(u64::from).map(Duration::from_secs);
         let vms = vms
             .into_iter()

@@ -369,13 +369,15 @@ fn unless_gone<T>(result: Result<T, ClientError>) -> Result<(), Failure> {
     }
 }
 
-/// Returns whether no process serves the socket of a VM on this host.
+/// Returns whether no process serves the socket of a VM. `kiln relay` reports this for a VM on a
+/// host.
 pub(crate) fn is_gone(error: &ClientError) -> bool {
-    let ClientError::NotConnected { source, .. } = error else {
-        return false;
-    };
-    matches!(
-        source.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-    )
+    match error {
+        ClientError::NotConnected { source, .. } => matches!(
+            source.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+        ),
+        ClientError::Problem(_) => error.code() == Some(ErrorCode::ProcessGone),
+        _ => false,
+    }
 }

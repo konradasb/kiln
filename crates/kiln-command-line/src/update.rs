@@ -31,7 +31,7 @@ Examples:
   kiln update web --set 'lifecycle.deadline={\"after_ms\":30000,\"action\":\"pause\"}'
   kiln update web --set 'lifecycle.deadline={}'             # no deadline")]
 pub(crate) struct Update {
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// New egress rules of a network that Kiln created, such as `reach=internet`. The field `id`

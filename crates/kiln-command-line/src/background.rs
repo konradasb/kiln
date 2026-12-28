@@ -28,11 +28,11 @@ use crate::diagnostics::{self, message_of_line, tell};
 use crate::failure::{Failure, host_failure};
 use crate::image_vm::{RestoredFiles, VmFiles};
 use crate::inherited_files::check_inherited;
-use crate::remote_vm;
 use crate::runtime_directory::{Lock, LostVm, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
+use crate::{host_vm, remote_vm};
 use data_users::remove_unless_needed;
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
 pub(crate) use open_networks::{create_network, user_network};
@@ -87,6 +87,9 @@ impl BackgroundVm {
     pub(crate) fn named(name: &str) -> Result<Self, Failure> {
         if remote_vm::is_url(name) {
             return Err(remote_vm::not_possible(name));
+        }
+        if let Some(failure) = host_vm::not_possible(name) {
+            return Err(failure);
         }
         RuntimeDirectory::of_user().find(name).map(Self::new)
     }

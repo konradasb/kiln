@@ -36,7 +36,7 @@ reader has consumed the dump.
 
 To write a dump when the kernel of the guest panics, set `lifecycle.panic_dump` in the spec.")]
 pub(crate) struct DumpMemory {
-    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// New file for the dump, or - for standard output.

@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::call_sites::Suppressed;
 use super::{MAX_MESSAGE_LENGTH, TARGET};
 use crate::failure::Failure;
-use crate::terminal_text::escape;
+use crate::terminal_text::{escape, escape_line};
 
 /// A message of the log.
 #[derive(Debug)]
@@ -125,7 +125,7 @@ impl<'message> Entry<'message> {
         if let Some(text) = &self.text {
             return text.clone();
         }
-        let message = escape(&self.message).replace('\n', "\\n");
+        let message = escape_line(&self.message);
         format!("{}: {message}", self.level.as_str().to_ascii_lowercase())
     }
 

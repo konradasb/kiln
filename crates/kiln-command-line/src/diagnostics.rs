@@ -42,7 +42,6 @@ pub(crate) enum LogFormat {
     Json,
 }
 
-#[cfg(target_os = "linux")]
 impl LogFormat {
     /// Returns the value of the option.
     pub(crate) fn as_str(self) -> &'static str {
@@ -155,7 +154,6 @@ pub(crate) fn start(level: LevelFilter, format: LogFormat) {
 }
 
 /// Returns the format of the log.
-#[cfg(target_os = "linux")]
 pub(crate) fn format() -> LogFormat {
     LOGGER.state(&io::stderr().lock()).format
 }

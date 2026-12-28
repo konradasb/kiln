@@ -27,7 +27,6 @@ pub(crate) fn write_document(output: &mut dyn Write, document: &impl Serialize) 
 }
 
 /// Writes the rows of a table with aligned columns. The first row contains the titles.
-#[cfg(target_os = "linux")]
 pub(crate) fn write_rows<const COLUMNS: usize>(
     output: &mut dyn Write,
     rows: &[[String; COLUMNS]],

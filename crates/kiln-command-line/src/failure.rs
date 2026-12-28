@@ -43,6 +43,7 @@ impl Failure {
             1 | 8 => ExitCode::from(3),
             _ if self.code == ErrorCode::AddressNotUsable => ExitCode::from(3),
             _ if self.code == ErrorCode::HostNotReached => ExitCode::FAILURE,
+            _ if self.code == ErrorCode::HostNotFound => ExitCode::from(4),
             // The spec and the request.
             2 | 7 | 10 => ExitCode::from(2),
             // The name and the state of the VM.

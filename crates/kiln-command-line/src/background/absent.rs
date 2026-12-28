@@ -15,6 +15,15 @@ use crate::vm_client::VmClient;
 #[derive(Debug)]
 pub(crate) struct BackgroundVm(Infallible);
 
+/// A process that waits for its VM.
+#[derive(Debug)]
+pub(crate) struct WaitingProcess {
+    /// The name of the future VM.
+    pub(crate) name: String,
+    /// The process ID.
+    pub(crate) id: u32,
+}
+
 impl BackgroundVm {
     /// Fails, because this host has no VMs.
     pub(crate) fn named(name: &str) -> Result<Self, Failure> {
@@ -35,6 +44,11 @@ impl BackgroundVm {
     }
 
     /// Fails, because this host has no VMs.
+    pub(crate) fn all_waiting() -> Result<Vec<WaitingProcess>, Failure> {
+        Err(no_vms())
+    }
+
+    /// Fails, because this host has no VMs.
     pub(crate) fn remove_abandoned() -> Result<(), Failure> {
         Err(no_vms())
     }
@@ -46,6 +60,11 @@ impl BackgroundVm {
     )]
     pub(crate) fn remove_data_left_behind(_: &str) -> Result<bool, Failure> {
         Ok(false)
+    }
+
+    /// Proves that the caller cannot be reached.
+    pub(crate) fn into_never(self) -> ! {
+        match self.0 {}
     }
 
     /// Returns whether no process has removed the VM.
@@ -99,6 +118,10 @@ fn no_vms() -> Failure {
     Failure {
         code: ErrorCode::VmNotFound,
         detail: "this host has no VMs, because VMs run only on Linux".to_owned(),
-        fix: Some("specify the URL of a remote VM, such as `https://10.0.0.2:7443`".to_owned()),
+        fix: Some(
+            "specify a VM on another host: `HOST/VM` for a host of `kiln host ls`, or a URL such \
+             as `https://10.0.0.2:7443`"
+                .to_owned(),
+        ),
     }
 }

@@ -545,6 +545,7 @@ dependencies = [
  "kiln-oci-image",
  "kiln-registry",
  "kiln-sdk",
+ "kiln-ssh-hosts",
  "kiln-tls",
  "kiln-tls-gateway",
  "kiln-unified-kernel",
