@@ -99,9 +99,8 @@ where
         window,
         versions,
     } = greeting(connection.first()?)?;
-    // The VM may have lost another server before.
-    if versions.contains(&RECONNECTION_VERSION) {
-        *at_end = AtEnd::VmReturns;
+    if !versions.contains(&RECONNECTION_VERSION) {
+        *at_end = AtEnd::VmFails;
     }
     let open = || (server.open)(&vm, cancellation);
     let memory = connection.run_while_open(cancellation, open)?;

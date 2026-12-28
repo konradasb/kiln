@@ -356,6 +356,17 @@ func TestAServerThatStopsLeavesAVMWithAnIdentityToTheNextOne(t *testing.T) {
 	}
 }
 
+func TestAVMThatHasNotSentAMessageIsLeftToTheNextServer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	kiln := connect(t, ctx, serving(named("5f")))
+	cancel()
+	// A message would remain unread, and the end would report it.
+	if err := kiln.End(); err != nil {
+		t.Error(err)
+	}
+	kiln.HearNothing()
+}
+
 func TestPresentChunksAreNotFetched(t *testing.T) {
 	memory := named("5f")
 	// The last chunk has one page.

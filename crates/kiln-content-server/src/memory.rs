@@ -353,7 +353,8 @@ where
         let mut connection = Connection::new(connection, stop)?;
         let cancellation = CancelOnDrop(stop.child()?);
         let threads = FetchThreads::new(self.parallel);
-        let mut at_end = AtEnd::VmFails;
+        // Until its first message, the VM may be one that has lost another server.
+        let mut at_end = AtEnd::VmReturns;
         let result = session::serve(
             self,
             &mut connection,

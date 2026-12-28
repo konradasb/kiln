@@ -62,7 +62,8 @@ type fetched struct {
 // has ended. It then closes the connection.
 func serve(ctx context.Context, connection messagesocket.Connection, server *Server) error {
 	// returns is whether the VM connects to the next server when this one ends.
-	returns := false
+	// Until its first message, the VM may be one that has lost another server.
+	returns := true
 	conversation := func(ctx context.Context, received <-chan []byte) error {
 		return converse(ctx, connection, server, received, &returns)
 	}
@@ -99,7 +100,6 @@ func converse(
 	case hello.Window <= 0:
 		return fmt.Errorf("invalid window of %d offers", hello.Window)
 	}
-	// The VM may have lost another server before.
 	*returns = slices.Contains(hello.Versions, reconnectionVersion)
 	vm := VM{Snapshot: hello.Snapshot, MemoryBytes: hello.MemoryBytes}
 	memory, err := server.Open(ctx, vm)

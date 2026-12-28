@@ -200,6 +200,16 @@ fn a_vm_with_an_identity_returns_after_a_stop() {
 }
 
 #[test]
+fn a_vm_returns_after_a_stop_before_its_first_message() {
+    let stop = Cancellation::new().unwrap();
+    let vm = connect_until(memory(2, Numbered::default()), &stop);
+    vm.hear_nothing();
+    stop.cancel();
+    assert!(vm.hear_or_end().is_none());
+    assert!(matches!(vm.end(), Err(ServerError::Stopped)));
+}
+
+#[test]
 fn an_error_is_final_for_a_vm_with_an_identity() {
     let source = Fetching(|_, _: &_| Err("the chunk is gone".into()));
     let vm = connect(memory(2, source).with_identity("5f").unwrap());
