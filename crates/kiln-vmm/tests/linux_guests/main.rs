@@ -14,6 +14,7 @@ mod confined_vm;
 mod console;
 mod deadlines;
 mod debugging;
+mod direct_io;
 mod discarded_sectors;
 mod disk;
 mod dumps;
