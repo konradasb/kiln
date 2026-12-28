@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::images::{IMAGE, import};
 use crate::interruptions::send;
 use crate::progress_line::open_terminal;
-use crate::user::{AGENT, Outcome, User};
+use crate::user::{AGENT, Outcome, User, wait};
 
 /// A program that prints a line for each line of its input.
 const ANSWER: &str = "while read line; do echo got $line; done; exit 3";
@@ -198,26 +198,39 @@ fn a_client_can_attach_to_a_fork_and_a_restored_vm() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_client_that_reads_nothing_does_not_stop_the_program() {
+    // Long lines, because each line feed needs an additional byte on the console.
     let script = "while ! test -e /go; do echo tick; busybox usleep 10000; done; \
-        busybox yes | busybox head -c 1000000; echo DONE; busybox sleep 1000";
+        line=$(busybox printf %0999d 0); while ! test -e /end; do echo $line; done; \
+        echo DONE; busybox sleep 1000";
     let user = user_with(&[], script);
     let mut client = Client::new(&user, "web");
     assert_eq!(client.line(), "tick\n");
     user.kiln(&["exec", "web", "--", "busybox", "touch", "/go"]);
+    // The next client can attach after the guest has closed the connection of the first one.
+    let mut next = None;
+    wait("the end of the first connection", || {
+        let mut command = user.command(&["attach", "web"]);
+        let command = command.stdout(Stdio::null()).stderr(Stdio::null());
+        let mut kiln = command.spawn().unwrap();
+        // A refusal takes about 1 s.
+        thread::sleep(Duration::from_secs(3));
+        if kiln.try_wait().unwrap().is_none() {
+            next = Some(kiln);
+        }
+        next.is_some()
+    });
+    user.kiln(&["exec", "web", "--", "busybox", "touch", "/end"]);
     user.wait_for_output("web", "DONE\n");
+    let mut next = next.unwrap();
+    assert_eq!(next.try_wait().unwrap(), None);
+    send("-TERM", &next);
+    next.wait().unwrap();
     // The command learns of the closed connection after it has printed the output so far.
     std::io::copy(&mut client.output, &mut std::io::sink()).unwrap();
     let ended = client.kiln.wait_with_output().unwrap();
     assert_eq!(ended.status.code(), Some(125));
     let error = String::from_utf8(ended.stderr).unwrap();
     assert!(error.contains("the program continues"), "{error}");
-    // The next client can attach.
-    let mut next = user.command(&["attach", "web"]);
-    let mut next = next.stderr(Stdio::piped()).spawn().unwrap();
-    thread::sleep(Duration::from_millis(500));
-    assert_eq!(next.try_wait().unwrap(), None);
-    send("-TERM", &next);
-    next.wait().unwrap();
 }
 
 #[test]
