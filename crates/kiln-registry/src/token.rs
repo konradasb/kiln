@@ -108,7 +108,19 @@ fn request_token(
             .parameter("service")
             .map(|service| ("service", service)),
     );
-    let mut fetched = match secret {
+    let fetched = send_request(client, plain_hosts, realm, parameters, secret)?;
+    read_response(client, access, fetched)
+}
+
+/// Sends the request for a token to the token server `realm`, with the secret if there is one.
+fn send_request<'request>(
+    client: &mut HttpClient<'_>,
+    plain_hosts: &PlainHosts,
+    realm: Url,
+    mut parameters: Vec<(&'request str, &'request str)>,
+    secret: &'request Secret,
+) -> Result<Fetched, Failure> {
+    match secret {
         Secret::IdentityToken(token) => {
             parameters.extend([
                 ("grant_type", "refresh_token"),
@@ -121,21 +133,29 @@ fn request_token(
                 ..Request::get(realm.clone())
             };
             let response = client.send(&request)?;
-            Fetched {
+            Ok(Fetched {
                 url: realm,
                 response,
-            }
+            })
         }
         Secret::Password { name, password } => {
             let user = Authorization::of_user(name, password);
             let url = realm.with_parameters(&parameters);
-            fetch(client, plain_hosts, &url, Some(&user), &[])?
+            fetch(client, plain_hosts, &url, Some(&user), &[])
         }
         Secret::None | Secret::RegistryToken(_) => {
             let url = realm.with_parameters(&parameters);
-            fetch(client, plain_hosts, &url, None, &[])?
+            fetch(client, plain_hosts, &url, None, &[])
         }
-    };
+    }
+}
+
+/// Reads the token from the response of the token server.
+fn read_response(
+    client: &mut HttpClient<'_>,
+    access: Access<'_>,
+    mut fetched: Fetched,
+) -> Result<Authorization, Failure> {
     let origin = fetched.url.origin.clone();
     let mut content = Vec::new();
     let read = limited(&mut fetched.response, MAX_RESPONSE_SIZE).read_to_end(&mut content);
