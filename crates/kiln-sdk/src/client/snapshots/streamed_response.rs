@@ -10,24 +10,25 @@ use kiln_snapshot::{SnapshotSink, SnapshotStream, StreamError, receive_snapshot}
 
 use crate::Error;
 use crate::endpoint::Connection;
+use crate::exchange::Body;
 use crate::timed_stream::{Limits, TimedStream};
 
 /// The response to a snapshot request.
 #[derive(Debug)]
 pub(super) struct StreamedResponse {
-    /// The connection, positioned at the start of the stream.
-    connection: Connection,
+    /// The stream.
+    body: Body<Connection>,
 }
 
 impl StreamedResponse {
-    /// Returns the response whose body follows on a connection.
-    pub(super) fn new(connection: Connection) -> Self {
-        Self { connection }
+    /// Returns the response with this body.
+    pub(super) fn new(body: Body<Connection>) -> Self {
+        Self { body }
     }
 
     /// Stores the snapshot in a new directory.
     pub(super) fn store(self, directory: &Path) -> Result<Snapshot, Error> {
-        let description = receive_snapshot(self.connection, directory)?;
+        let description = receive_snapshot(self.body, directory)?;
         Ok(Snapshot::from(&description))
     }
 
@@ -36,7 +37,7 @@ impl StreamedResponse {
         let output = output.as_fd().try_clone_to_owned();
         let output = File::from(output.map_err(Error::SnapshotOutput)?);
         let mut input = CopyingReader {
-            input: self.connection,
+            input: self.body,
             // The output may be in non-blocking mode, and then needs a stream that waits.
             output: TimedStream::new(output, Limits::default()),
             output_error: None,

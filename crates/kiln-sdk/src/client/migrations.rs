@@ -79,7 +79,8 @@ impl Client {
             overrides: overrides.clone(),
         })?;
         let headers = upgrade_to(MIGRATION_PROTOCOL);
-        let connection = self.open_stream("POST", "/v1/migrations", &headers, &request)?;
+        let stream = self.open_stream("POST", "/v1/migrations", &headers, &request)?;
+        let connection = stream.into_connection();
         connection.into_unix_stream().map_err(Error::of_connection)
     }
 }

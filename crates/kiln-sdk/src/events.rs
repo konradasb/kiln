@@ -7,6 +7,7 @@ use kiln_api::Event;
 use crate::Error;
 use crate::client::read;
 use crate::endpoint::Connection;
+use crate::exchange::Body;
 
 /// Maximum length of a line in bytes. The sender is untrusted.
 const MAX_LINE_SIZE: u64 = 1 << 20;
@@ -17,12 +18,12 @@ const MAX_LINE_SIZE: u64 = 1 << 20;
 #[derive(Debug)]
 pub struct Events {
     /// The connection with the event stream.
-    stream: BufReader<Connection>,
+    stream: BufReader<Body<Connection>>,
 }
 
 impl Events {
     /// Returns the events that arrive over a connection.
-    pub(crate) fn new(stream: Connection) -> Self {
+    pub(crate) fn new(stream: Body<Connection>) -> Self {
         Self {
             stream: BufReader::new(stream),
         }

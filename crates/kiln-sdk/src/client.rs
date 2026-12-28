@@ -31,7 +31,7 @@ use serde::de::DeserializeOwned;
 #[cfg(feature = "tls")]
 use crate::endpoint::RemoteHost;
 use crate::endpoint::{Connection, Endpoint};
-use crate::exchange::{CLOSE, Request, Response, exchange, open_stream};
+use crate::exchange::{Body, CLOSE, Request, Response, exchange, open_stream};
 use crate::launch::launch;
 use crate::timed_stream::{Limits, deadline_after};
 #[cfg(feature = "tls")]
@@ -464,15 +464,15 @@ impl Client {
         self.send_with_files(method, path, body, &[])
     }
 
-    /// Sends a request whose response lasts until the connection closes, and returns the
-    /// connection. The time limit still applies to it.
+    /// Sends a request whose response is a stream or a switch to another protocol, and returns its
+    /// body. The time limit still applies to it.
     fn open_stream(
         &self,
         method: &'static str,
         path: &str,
         headers: &str,
         body: &[u8],
-    ) -> Result<Connection, Error> {
+    ) -> Result<Body<Connection>, Error> {
         let request = Request {
             method,
             path,
@@ -489,7 +489,8 @@ impl Client {
     /// Switches a new connection to another protocol, and returns it. The time limit still applies
     /// to it.
     fn upgrade(&self, path: &str, protocol: &str) -> Result<Connection, Error> {
-        self.open_stream("GET", path, &upgrade_to(protocol), &[])
+        let stream = self.open_stream("GET", path, &upgrade_to(protocol), &[])?;
+        Ok(stream.into_connection())
     }
 
     /// Sends a request with open files, and returns the response unless it is a problem.

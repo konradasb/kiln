@@ -3,6 +3,9 @@
 //! The VM process may be compromised by its guest, so the client parses responses as untrusted
 //! input.
 
+mod body;
+
+use std::collections::VecDeque;
 use std::io::{ErrorKind, Read};
 use std::os::fd::BorrowedFd;
 
@@ -11,9 +14,10 @@ use kiln_api::STREAM_CONTENT_TYPE;
 use crate::Error;
 use crate::endpoint::{Connection, Endpoint};
 use crate::timed_stream::Limits;
+pub(crate) use body::{Body, Framing};
 
-/// Maximum size of a response in bytes, including the headers.
-const MAX_RESPONSE_SIZE: usize = 16 << 20;
+/// Maximum size of the headers of a response, and of its body, in bytes.
+const MAX_RESPONSE_SIZE: u64 = 16 << 20;
 
 /// Maximum number of response headers.
 const MAX_HEADERS: usize = 64;
@@ -43,8 +47,17 @@ pub(crate) struct Response {
     pub(crate) status: u16,
     /// The body.
     pub(crate) body: Vec<u8>,
-    /// Whether the body lasts until the connection closes.
-    pub(crate) is_stream: bool,
+}
+
+/// The head of a response.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Head {
+    /// The status code.
+    status: u16,
+    /// How to find the end of the body.
+    framing: Framing,
+    /// Whether the body is a stream, or data of another protocol.
+    is_stream: bool,
 }
 
 /// Sends a request over a new connection, and returns the response.
@@ -56,48 +69,69 @@ pub(crate) fn exchange(
     limits: Limits,
     request: &Request<'_>,
 ) -> Result<Response, Error> {
-    converse(endpoint, limits, request, 16 << 10).map(|(response, _)| response)
+    let mut connection = send(endpoint, limits, request)?;
+    let (head, start) = read_head(&mut connection, 16 << 10)?;
+    read_body(head, start.chain(connection))
 }
 
-/// Sends a request whose response lasts until the connection closes. Returns the connection, from
-/// which the body can be read, or the response if it is an ordinary one.
+/// Sends a request whose response is a stream or a switch to another protocol. Returns the body,
+/// which is still on the connection, or the response if it is an ordinary one.
 pub(crate) fn open_stream(
     endpoint: &Endpoint,
     limits: Limits,
     request: &Request<'_>,
-) -> Result<Result<Connection, Response>, Error> {
+) -> Result<Result<Body<Connection>, Response>, Error> {
+    let mut connection = send(endpoint, limits, request)?;
     // Reads single bytes, because the data after the headers belongs to the caller.
-    let (response, stream) = converse(endpoint, limits, request, 1)?;
-    Ok(if response.is_stream {
-        Ok(stream)
-    } else {
-        Err(response)
-    })
+    let (head, _) = read_head(&mut connection, 1)?;
+    if head.is_stream {
+        return Ok(Ok(Body::new(connection, head.framing)));
+    }
+    read_body(head, connection).map(Err)
 }
 
-/// Sends a request, and reads the response in pieces of `piece_size` bytes. Returns the response
-/// and the connection.
-fn converse(
-    endpoint: &Endpoint,
-    limits: Limits,
-    request: &Request<'_>,
-    piece_size: usize,
-) -> Result<(Response, Connection), Error> {
-    let mut stream = endpoint.connect(limits)?;
-    stream.send(&request.to_bytes(), request.files)?;
+/// Sends a request over a new connection.
+fn send(endpoint: &Endpoint, limits: Limits, request: &Request<'_>) -> Result<Connection, Error> {
+    let mut connection = endpoint.connect(limits)?;
+    connection.send(&request.to_bytes(), request.files)?;
+    Ok(connection)
+}
 
+/// Reads the head of a response in pieces of `piece_size` bytes. Returns also the bytes after it.
+fn read_head(source: &mut impl Read, piece_size: usize) -> Result<(Head, VecDeque<u8>), Error> {
     let mut received = Vec::new();
     let mut piece = vec![0; piece_size];
     loop {
-        let count = stream.read(&mut piece).map_err(Error::of_connection)?;
+        let count = source.read(&mut piece).map_err(Error::of_connection)?;
         let Some(new) = piece.get(..count).filter(|new| !new.is_empty()) else {
             return Err(Error::Interrupted(ErrorKind::UnexpectedEof.into()));
         };
         received.extend_from_slice(new);
-        if let Some(response) = parse(&received)? {
-            return Ok((response, stream));
+        if let Some((head, length)) = parse(&received)? {
+            let mut rest = VecDeque::from(received);
+            rest.drain(..length);
+            return Ok((head, rest));
         }
     }
+}
+
+/// Reads the body of an ordinary response.
+fn read_body(head: Head, source: impl Read) -> Result<Response, Error> {
+    if matches!(head.framing, Framing::Length(length) if length > MAX_RESPONSE_SIZE) {
+        return Err(too_long());
+    }
+    let mut body = Vec::new();
+    let mut limited = Body::new(source, head.framing).take(MAX_RESPONSE_SIZE.saturating_add(1));
+    limited
+        .read_to_end(&mut body)
+        .map_err(Error::of_connection)?;
+    if limited.limit() == 0 {
+        return Err(too_long());
+    }
+    Ok(Response {
+        status: head.status,
+        body,
+    })
 }
 
 impl Request<'_> {
@@ -119,45 +153,61 @@ impl Request<'_> {
     }
 }
 
-/// Parses a response. Returns `None` if `bytes` does not contain the complete response.
-fn parse(bytes: &[u8]) -> Result<Option<Response>, Error> {
+/// Parses the head of a response. Returns also its length, or `None` if `bytes` does not contain
+/// the complete head.
+fn parse(bytes: &[u8]) -> Result<Option<(Head, usize)>, Error> {
     let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
     let mut head = httparse::Response::new(&mut headers);
     let parsed = head.parse(bytes);
     let parsed =
         parsed.map_err(|error| Error::InvalidResponse(format!("not an HTTP response: {error}")))?;
-    let (httparse::Status::Complete(head_length), Some(status)) = (parsed, head.code) else {
-        return if bytes.len() > MAX_RESPONSE_SIZE {
+    let (httparse::Status::Complete(length), Some(status)) = (parsed, head.code) else {
+        let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        return if length > MAX_RESPONSE_SIZE {
             Err(too_long())
         } else {
             Ok(None)
         };
     };
     let is_stream = status == 101 || is_stream(head.headers);
-    let length = if is_stream || status == 204 {
-        0
-    } else {
-        body_length(head.headers)?
-    };
-    let end = head_length.checked_add(length);
-    let end = end.filter(|end| *end <= MAX_RESPONSE_SIZE);
-    let body = bytes.get(head_length..end.ok_or_else(too_long)?);
-    Ok(body.map(|body| Response {
+    let head = Head {
         status,
-        body: body.to_vec(),
+        framing: framing_of(status, head.headers, is_stream)?,
         is_stream,
-    }))
+    };
+    Ok(Some((head, length)))
 }
 
-/// Returns the length of the body in bytes.
-fn body_length(headers: &[httparse::Header<'_>]) -> Result<usize, Error> {
-    value_of(headers, "content-length")
-        .and_then(|length| length.parse().ok())
-        .ok_or_else(|| Error::InvalidResponse("missing or invalid `Content-Length`".to_owned()))
+/// Determines the end of the body. Only a stream can end with the connection, because the client
+/// could not detect that a document is incomplete.
+fn framing_of(
+    status: u16,
+    headers: &[httparse::Header<'_>],
+    is_stream: bool,
+) -> Result<Framing, Error> {
+    if status == 101 {
+        return Ok(Framing::Connection);
+    }
+    if status == 204 {
+        return Ok(Framing::Length(0));
+    }
+    if let Some(encoding) = value_of(headers, "transfer-encoding") {
+        let is_chunked = encoding.eq_ignore_ascii_case("chunked");
+        let unknown = || Error::InvalidResponse("unknown `Transfer-Encoding`".to_owned());
+        return is_chunked.then_some(Framing::ChunkSize).ok_or_else(unknown);
+    }
+    match value_of(headers, "content-length") {
+        None if is_stream => Ok(Framing::Connection),
+        length => length
+            .and_then(|length| length.parse().ok())
+            .map(Framing::Length)
+            .ok_or_else(|| {
+                Error::InvalidResponse("missing or invalid `Content-Length`".to_owned())
+            }),
+    }
 }
 
-/// Returns whether the body lasts until the connection closes, as for events and streamed
-/// snapshots.
+/// Returns whether the body is a stream, as for events and streamed snapshots.
 fn is_stream(headers: &[httparse::Header<'_>]) -> bool {
     value_of(headers, "content-type")
         .is_some_and(|value| value.starts_with("text/event-stream") || value == STREAM_CONTENT_TYPE)

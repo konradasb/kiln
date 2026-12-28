@@ -140,7 +140,7 @@ generated.
 | `fork_files.rs`, `device_files.rs` | functions that open the files of a child and of a new device |
 | `new_networks.rs` | networks from the `kiln` program |
 | `launch.rs` | the start of a `kiln` process |
-| `exchange.rs` | the HTTP request and the response parser |
+| `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |
 | `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS |
 | `timed_stream.rs` | streams with a deadline and a cancellation |
 | `events.rs` | the event iterator |

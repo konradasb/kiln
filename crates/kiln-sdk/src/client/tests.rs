@@ -27,6 +27,7 @@ use kiln_spec::{
 use kiln_units::ByteSize;
 
 use super::*;
+use crate::exchange::Framing;
 use crate::timed_stream::{Limits, TimedStream};
 use crate::{AgentError, Refusal, SnapshotDisks, SnapshotOptions, VsockError};
 
@@ -552,7 +553,9 @@ fn events_in(stream: Vec<u8>) -> Vec<Result<Event, Error>> {
         let _ = server.write_all(&stream);
     });
     let client = Connection::Socket(TimedStream::new(client, Limits::default()));
-    let events = Events::new(client).take(3).collect();
+    let events = Events::new(Body::new(client, Framing::Connection))
+        .take(3)
+        .collect();
     sending.join().unwrap();
     events
 }
