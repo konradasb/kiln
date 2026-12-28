@@ -65,6 +65,24 @@ fn a_share_works_across_forks_and_snapshots() {
     user.expect_failure(&arguments, 1, "KILN-E0418");
 }
 
+/// The control thread of such a VM has the narrowest system call filter.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_without_forks_and_hotplug_survives_a_snapshot_with_a_share() {
+    let user = User::new();
+    let (shared, path) = directory(&user, "shared");
+    let share = format!("--share={path}");
+    user.run_script(&["run", "--detach", &share], "web", WRITE_ROUNDS);
+    wait_for_rounds(&shared);
+    let snapshot = user.directory.join("snapshot");
+    let snapshot = snapshot.to_str().unwrap();
+    user.kiln(&["snapshot", "create", "web", snapshot]);
+    wait_for_rounds(&shared);
+    user.kiln(&["rm", "--force", "web"]);
+    user.kiln(&["snapshot", "restore", snapshot]);
+    wait_for_rounds(&shared);
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn an_unprivileged_user_can_share_a_directory() {

@@ -112,6 +112,8 @@ the release page on GitHub shows this text.
 - On x86-64, a guest hung if a file that is mapped as its memory was truncated, such as the image of
   a pmem device or the memory of a snapshot. The VM now ends within about 5 s with `KILN-E0517` or
   `KILN-E0505`, except on network file systems and FUSE.
+- A snapshot of a VM with a shared directory ended the VM with signal 31, unless its spec had
+  `lifecycle.forkable` or `lifecycle.hotplug`.
 - If the host has replaced a file of a shared directory since the snapshot, a restored guest that
   had this file open gets `ESTALE`. Previously, it used the new file.
 - A directory that was removed while a guest had it open stays open in a fork.

@@ -9,7 +9,7 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::net::{TcpListener, TcpStream};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
@@ -116,6 +116,12 @@ fn the_action_of_another_process() {
                 let no_timer = ptr::null_mut::<libc::timer_t>();
                 libc::syscall(libc::SYS_timer_create, libc::CLOCK_MONOTONIC, 0, no_timer)
             };
+        },
+        // The control thread does this for a snapshot of a VM with a shared directory.
+        "pass a socket" => || {
+            let (near, _far) = UnixStream::pair().unwrap();
+            // SAFETY: the kernel refuses the null pointer.
+            unsafe { libc::sendmsg(near.as_raw_fd(), ptr::null(), 0) };
         },
         "leave a CPU" => || {
             // SAFETY: the kernel refuses the null pointer.
@@ -257,6 +263,19 @@ fn only_a_control_thread_sets_a_timer() {
         let status = try_in_thread(kind, "set a timer");
         if ["control", "hotplug", "forking"].contains(&kind) {
             assert!(status.success(), "{status}");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
+        }
+    }
+}
+
+/// The filter for a shared directory must not depend on hotplug or forks.
+#[test]
+fn only_a_control_thread_and_a_device_client_pass_a_socket() {
+    for (kind, _) in KINDS {
+        let status = try_in_thread(kind, "pass a socket");
+        if ["client", "control", "hotplug", "forking"].contains(&kind) {
+            assert!(status.success(), "{kind}: {status}");
         } else {
             assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
         }

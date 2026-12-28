@@ -138,6 +138,7 @@ const PAGER: &[c_long] = &[
 /// - It receives the files of a snapshot from a client, and generates a random snapshot ID.
 /// - It finds the memory that a restored guest has used, and the resident part of free memory.
 /// - It resizes disks.
+/// - It asks file servers for their state, and sends them a socket for the answer.
 const CONTROL: &[c_long] = &[
     libc::SYS_accept4,
     libc::SYS_epoll_ctl,
@@ -154,6 +155,7 @@ const CONTROL: &[c_long] = &[
     libc::SYS_recvmsg,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_rmdir,
+    libc::SYS_sendmsg,
     libc::SYS_sendto,
     libc::SYS_timer_create,
     libc::SYS_timer_delete,
@@ -478,6 +480,10 @@ fn of(kind: ThreadKind) -> Rules {
         let name = one_of(Argument::First, &[libc::PR_SET_NAME.cast_unsigned()]);
         allow_also(&mut rules, Rules::from([(libc::SYS_prctl, name)]));
     }
+    if kind == ThreadKind::Control {
+        // For the answers of file servers. With hotplug, also for those of the ring server.
+        rules.insert(libc::SYS_socketpair, vec![connected_pair()]);
+    }
     if kind == ThreadKind::FileServer {
         // For `fork`, but not for threads.
         let fork = one_of(Argument::First, &[libc::SIGCHLD.cast_unsigned()]);
@@ -557,8 +563,6 @@ fn for_new_devices() -> Rules {
                 &[requests::HOST_DEVICE_SETUP, requests::VHOST_CONNECT].concat(),
             ),
         ),
-        // For the answer of the ring server. A forkable VM also connects to a forked file server.
-        (libc::SYS_socketpair, vec![connected_pair()]),
         // For checking the access mode of files that a client has passed.
         (
             libc::SYS_fcntl,
