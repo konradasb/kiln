@@ -61,7 +61,9 @@ tree in the memory of the guest, with a depth of up to 5.
   x86-64 is not repeated, so the session keeps its report for the next continuation.
 - **Traps of the guest go back.** The guest can contain breakpoint instructions of its own. On
   x86-64, KVM injects the exception. On aarch64, `exception_entry` changes the registers as the
-  processor does.
+  processor does. If the debugger detaches first, `detach` returns each pending `#DB` to the caller,
+  which injects it before the guest continues. A pending `#BP` needs no injection, because the vCPU
+  executes its `int3` again.
 - **A step on aarch64 masks the interrupts.** A step would otherwise end in the handler of the timer
   each time. The session restores the mask after the step, and does not change it for instructions
   that read or write the mask. On x86-64, KVM blocks the interrupts.

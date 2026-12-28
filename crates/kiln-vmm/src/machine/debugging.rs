@@ -3,8 +3,11 @@
 //! The debugger sees the machine as a [`Guest`]. Each vCPU thread reads and changes the registers
 //! of its own vCPU, because only this thread may use the vCPU.
 
+use std::collections::BTreeMap;
+
 use kiln_debugger::{
-    Architecture, Guest, GuestError, HardwareBreakpoint, HardwareSlots, Motion, Registers, VcpuRun,
+    Architecture, Exception, Guest, GuestError, HardwareBreakpoint, HardwareSlots, Motion,
+    Registers, VcpuRun,
 };
 use kiln_hypervisor::{Debugging, HypervisorError, Vcpu};
 use kiln_memory::MemoryError;
@@ -34,7 +37,7 @@ impl PausedMachine {
         self.parts.loader.wait_until_confined()?;
         self.parts.loader.wait_until_idle()?;
         self.vcpus.wait_until_started()?;
-        self.end_debugging()
+        self.end_debugging(&BTreeMap::new())
     }
 
     /// Prepares the vCPUs for their next run under a debugger. The vCPUs that are not in `runs`
@@ -67,15 +70,31 @@ impl PausedMachine {
         Ok(())
     }
 
-    /// Removes the settings of a debugger from all vCPUs.
+    /// Removes the settings of a debugger from all vCPUs, and returns these exceptions to the vCPUs
+    /// that have caused them.
     ///
     /// # Errors
     ///
     /// Fails if the host does not support breakpoints.
-    pub(crate) fn end_debugging(&mut self) -> Result<(), MachineError> {
+    pub(crate) fn end_debugging(
+        &mut self,
+        exceptions: &BTreeMap<usize, Exception>,
+    ) -> Result<(), MachineError> {
         self.parts.held_vcpus.clear();
-        (0..self.vcpus.count())
-            .try_for_each(|index| self.change_vcpu(index, |vcpu| vcpu.set_debugging(None)))
+        (0..self.vcpus.count()).try_for_each(|index| {
+            let exception = exceptions.get(&index).copied();
+            self.change_vcpu(index, move |vcpu| {
+                if exception.is_some() {
+                    // The exception stays pending when the next call removes the other settings.
+                    vcpu.set_debugging(Some(&Debugging {
+                        motion: Motion::Continue,
+                        hardware: &[],
+                        exception,
+                    }))?;
+                }
+                vcpu.set_debugging(None)
+            })
+        })
     }
 
     /// Changes a vCPU in its thread.

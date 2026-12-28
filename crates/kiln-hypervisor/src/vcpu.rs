@@ -79,8 +79,8 @@ pub trait Vcpu: VcpuRegisters + Debug + Send {
     fn set_clock(&self, clock: &VcpuClock, at: &ClockReading) -> Result<(), HypervisorError>;
 
     /// Applies the settings of a debugger, or removes them. They remain in effect until the next
-    /// call, except the exception, which is delivered once. The caller must first restore the
-    /// registers.
+    /// call, except the exception, which is delivered once, even if the next call precedes the next
+    /// run. The caller must first restore the registers.
     ///
     /// # Errors
     ///

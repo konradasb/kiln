@@ -429,7 +429,7 @@ impl Vm {
         let machine = machine.and_then(|machine| {
             let machine = machine.and_then(|mut machine| {
                 if was_debugged {
-                    machine.end_debugging()?;
+                    machine.end_debugging(&BTreeMap::new())?;
                 }
                 Ok(machine)
             });

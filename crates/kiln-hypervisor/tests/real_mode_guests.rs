@@ -666,8 +666,8 @@ fn a_debugger_stops_at_instructions_and_accesses() {
 fn an_exception_returns_to_the_guest() {
     // The handlers are at 0x4000 and 0x4010, and write to different ports.
     let mut guest = Guest::new(&[&[0xcc, 0x90], END]);
-    guest.write_handler(BREAKPOINT, 0x4000, 0x11);
-    guest.write_handler(DEBUG, 0x4010, 0x12);
+    guest.write_handler(BREAKPOINT, 0x4000, 0x11, INT3);
+    guest.write_handler(DEBUG, 0x4010, 0x12, INT3);
     assert_eq!(guest.run_to_trap(&CONTINUE), (BREAKPOINT, 0, 0));
     for (exception, port) in [
         (Exception::Breakpoint, 0x11),
@@ -687,13 +687,38 @@ fn an_exception_returns_to_the_guest() {
     }
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn an_exception_outlives_the_settings_of_the_debugger() {
+    let mut guest = Guest::new(&[&[0x90], END]);
+    guest.write_handler(DEBUG, 0x4010, 0x12, IRET);
+    let step = Debugging {
+        motion: Motion::Step,
+        ..CONTINUE
+    };
+    assert_eq!(guest.run_to_trap(&step), (DEBUG, STEP, 1));
+    let debugging = Debugging {
+        exception: Some(Exception::Debug(STEP)),
+        ..CONTINUE
+    };
+    guest.vcpu.set_debugging(Some(&debugging)).unwrap();
+    guest.vcpu.set_debugging(None).unwrap();
+    assert_eq!(guest.run(), [Access::PortWrite(0x12, vec![0])]);
+}
+
+/// The instruction `int3`.
+const INT3: u8 = 0xcc;
+
+/// The instruction `iret`.
+const IRET: u8 = 0xcf;
+
 impl Guest {
-    /// Writes an exception handler that writes to a port, and ends with a breakpoint.
-    fn write_handler(&self, exception: u32, address: u16, port: u8) {
+    /// Writes an exception handler that writes to a port, and ends with an instruction of one byte.
+    fn write_handler(&self, exception: u32, address: u16, port: u8, last: u8) {
         let entry = [address.to_le_bytes(), [0, 0]].concat();
         let entry_address = GuestAddress::new(u64::from(exception) * 4);
         self.memory.write_bytes(entry_address, &entry).unwrap();
-        let handler = [0xe6, port, 0xcc]; // out PORT, al; int3
+        let handler = [0xe6, port, last]; // out PORT, al
         let address = GuestAddress::new(address.into());
         self.memory.write_bytes(address, &handler).unwrap();
     }

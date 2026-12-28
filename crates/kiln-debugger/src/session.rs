@@ -302,6 +302,32 @@ impl Session {
         self.state = State::Ended;
     }
 
+    /// Ends the session while the guest is stopped, and removes the breakpoints from its memory.
+    /// `unused` is a request of the session that the caller has not carried out.
+    ///
+    /// Returns the exceptions that vCPUs have caused for themselves and not received yet. The
+    /// caller must return them to the guest, because the guest does not cause them again: `#DB`
+    /// often follows the instruction that causes it. `#BP` is not among them, because the vCPU
+    /// executes its `int3` again.
+    #[must_use]
+    pub fn detach(
+        &mut self,
+        guest: &mut dyn Guest,
+        unused: Option<Request>,
+    ) -> BTreeMap<usize, Exception> {
+        if let Some(Request::Run { vcpus, .. }) = unused {
+            let exceptions = vcpus
+                .iter()
+                .filter_map(|run| Some((run.vcpu, run.exception?)));
+            self.exceptions.extend(exceptions);
+        }
+        // The session has inserted the breakpoints if it wanted to continue. This stop removes
+        // them, and drops each `#BP`.
+        let _ = self.stopped(guest, Stop::Pause, &[]);
+        self.state = State::Ended;
+        std::mem::take(&mut self.exceptions)
+    }
+
     /// Returns the guest with the cache of its registers.
     fn stopped_guest<'guest>(
         registers: &'guest mut RegisterCache,

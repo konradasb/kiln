@@ -78,6 +78,11 @@ const INT3: Trap = Trap::X86_64 {
     exception: 3,
     dr6: 0,
 };
+/// A trap at the end of a single step of a debugger in the guest.
+const OWN_STEP: Trap = Trap::X86_64 {
+    exception: 1,
+    dr6: 1 << 14,
+};
 const BRK: Trap = Trap::Aarch64 {
     syndrome: 0xf200_0000,
     address: 0,
@@ -196,11 +201,7 @@ fn the_guest_keeps_its_own_breakpoints() {
     assert_eq!(vcpus[0], run(0, Motion::Continue));
     assert_eq!(vcpus[1].exception, Some(Exception::Breakpoint));
     assert_eq!(debugger.reply(), None);
-    let own_step = Trap::X86_64 {
-        exception: 1,
-        dr6: 1 << 14,
-    };
-    let Some(Request::Run { vcpus, .. }) = debugger.trap(0, own_step) else {
+    let Some(Request::Run { vcpus, .. }) = debugger.trap(0, OWN_STEP) else {
         panic!("the guest does not continue");
     };
     assert_eq!(vcpus[0].exception, Some(Exception::Debug(1 << 14)));
@@ -412,6 +413,39 @@ fn a_debugger_detaches_or_kills() {
 }
 
 #[test]
+fn a_detachment_returns_pending_exceptions() {
+    let mut debugger = Debugger::new(SimulatedGuest::x86_64());
+    debugger.ask(&format!("Z0,{FUNCTION:x},1"));
+    debugger.run("c");
+    debugger.guest.set(0, "rip", FUNCTION);
+    // The report concerns the breakpoint of the debugger, and not the other vCPU.
+    let traps = [(0, INT3), (1, OWN_STEP)];
+    let session = &mut debugger.session;
+    let request = session.stopped(&mut debugger.guest, Stop::Trap, &traps);
+    assert_eq!(request, None);
+    assert!(debugger.reply().unwrap().ends_with("swbreak:;"));
+    assert_eq!(debugger.request("D"), Some(Request::Detach));
+    let exceptions = debugger.session.detach(&mut debugger.guest, None);
+    assert_eq!(exceptions, [(1, Exception::Debug(1 << 14))].into());
+}
+
+#[test]
+fn a_lost_connection_returns_the_exceptions_of_an_unused_request() {
+    let mut debugger = Debugger::new(SimulatedGuest::x86_64());
+    debugger.guest.write_u64(0x9000, 0x55);
+    debugger.ask(&format!("Z0,{FUNCTION:x},1"));
+    debugger.run("c");
+    // The guest has caused both traps for itself. It reaches its `int3` again.
+    let traps = [(0, INT3), (1, OWN_STEP)];
+    let session = &mut debugger.session;
+    let request = session.stopped(&mut debugger.guest, Stop::Trap, &traps);
+    assert!(matches!(request, Some(Request::Run { .. })), "{request:?}");
+    let exceptions = debugger.session.detach(&mut debugger.guest, request);
+    assert_eq!(exceptions, [(1, Exception::Debug(1 << 14))].into());
+    assert_eq!(debugger.guest.bytes(0x9000), [0x55]);
+}
+
+#[test]
 fn a_person_can_use_physical_addresses() {
     let mut debugger = Debugger::new(SimulatedGuest::x86_64());
     debugger.guest.write_u64(0x9000, 0x1234);
@@ -478,5 +512,7 @@ proptest! {
             prop_assert!(!session.is_running());
             session.sent(usize::MAX);
         }
+        let exceptions = session.detach(&mut guest, None);
+        prop_assert!(!exceptions.values().any(|exception| *exception == Exception::Breakpoint));
     }
 }

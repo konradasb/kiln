@@ -164,7 +164,12 @@ pub fn debugger(data: &[u8]) {
                     assert!(hardware.len() <= 10);
                 }
                 Request::Pause => assert!(session.is_running()),
-                Request::Detach | Request::Kill => return,
+                Request::Detach => {
+                    let exceptions = session.detach(&mut guest, None);
+                    assert!(exceptions.keys().all(|vcpu| *vcpu < VCPU_COUNT));
+                    return;
+                }
+                Request::Kill => return,
             }
         }
         assert!(session.output().len() <= MAX_OUTPUT);
