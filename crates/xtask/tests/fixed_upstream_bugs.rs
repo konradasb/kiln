@@ -32,8 +32,9 @@ fn named_functions(document: &str) -> BTreeSet<&str> {
     let last_columns = rows.filter_map(|row| row.rsplit(" | ").next());
     let code = last_columns.flat_map(|text| text.split('`').skip(1).step_by(2));
     let is_function = |name: &&str| {
-        let mut letters = name.chars();
-        name.contains('_') && letters.all(|letter| letter.is_ascii_lowercase() || letter == '_')
+        let is_part =
+            |letter: char| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '_';
+        name.contains('_') && name.chars().all(is_part)
     };
     code.filter(is_function).collect()
 }
@@ -48,4 +49,13 @@ fn every_named_test_exists() {
     assert!(named.len() > 100, "only {} tests are named", named.len());
     let mut missing = named.iter().filter(|name| !functions.contains(**name));
     assert_eq!(missing.next(), None);
+}
+
+#[test]
+fn names_with_digits_are_checked() {
+    let row = "| A bug | `a_4_gib_guest_boots`, `kiln-block`, `0x_FF` |";
+    assert_eq!(
+        named_functions(row),
+        BTreeSet::from(["a_4_gib_guest_boots"])
+    );
 }
