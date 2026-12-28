@@ -155,8 +155,8 @@ impl SessionRunner {
         self.replace_tasks(SessionTasks::running(tasks, end));
     }
 
-    /// Requests the tasks to stop, and returns their queues, which arrive later. No task ends before
-    /// all of them have completed their requests in flight.
+    /// Requests the tasks to stop, and returns their queues, which arrive later. No task ends
+    /// before all of them have completed their requests in flight.
     pub fn stop(&self) -> ReturningQueues {
         let mut tasks = self.lock();
         let SessionTasks { stage, end } = &mut *tasks;
@@ -226,7 +226,8 @@ impl SessionRunner {
     }
 }
 
-/// Starts a task in a worker, which ends together with the others of `end`. If `create` fails, the device needs a reset by the driver.
+/// Starts a task in a worker, which ends together with the others of `end`. If `create` fails, the
+/// device needs a reset by the driver.
 fn start_in<T: Task<Output = Vec<ActiveQueue>>>(
     worker: &Worker,
     session: Session,

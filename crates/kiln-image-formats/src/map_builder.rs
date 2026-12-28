@@ -118,8 +118,8 @@ impl MapBuilder {
         Ok(())
     }
 
-    /// Returns the map of a disk with `sector_count` sectors, all of which must have been added. The
-    /// sectors that the image does not contain are in `backing`, or contain zeros.
+    /// Returns the map of a disk with `sector_count` sectors, all of which must have been added.
+    /// The sectors that the image does not contain are in `backing`, or contain zeros.
     pub(crate) fn finish(
         mut self,
         sector_count: u64,

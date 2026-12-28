@@ -119,8 +119,8 @@ impl TestDevice {
     }
 }
 
-/// Records doorbells without watching for writes. Like KVM, it refuses a second doorbell at the same
-/// address.
+/// Records doorbells without watching for writes. Like KVM, it refuses a second doorbell at the
+/// same address.
 #[derive(Debug, Default)]
 pub(super) struct RecordingDoorbells(Mutex<BTreeMap<u64, EventFd>>);
 

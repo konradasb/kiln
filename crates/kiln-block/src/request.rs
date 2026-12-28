@@ -453,9 +453,7 @@ impl Request {
             data_size,
         }
     }
-}
 
-impl Request {
     /// Returns the operation for the located part.
     pub(crate) fn operation(&self) -> Result<Operation<'_>, QueueError> {
         match self.action {
