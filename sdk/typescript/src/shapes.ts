@@ -137,6 +137,7 @@ export const SHAPES: Record<string, DocumentShape> = {
       "path"
     ],
     "fields": {
+      "direct_io": "boolean",
       "format": "string",
       "id": {
         "nullable": "string"

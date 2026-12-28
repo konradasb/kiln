@@ -207,9 +207,9 @@ func (r *resources) overlays(
 		}
 		var err error
 		if overlay == (NewOverlay{}) {
-			sent[disk.ID], err = r.overlayBeside(disk.Overlay)
+			sent[disk.ID], err = r.overlayBeside(disk.Overlay, disk.openFlags())
 		} else {
-			sent[disk.ID], err = r.overlay(overlay)
+			sent[disk.ID], err = r.overlay(overlay, disk.openFlags())
 		}
 		if err != nil {
 			return nil, fmt.Errorf("disk %s: %w", disk.ID, err)
@@ -219,37 +219,45 @@ func (r *resources) overlays(
 }
 
 // overlayBeside creates a file next to an overlay, with the next unused number.
-func (r *resources) overlayBeside(path string) (sentOverlay, error) {
+func (r *resources) overlayBeside(path string, flags int) (sentOverlay, error) {
 	// An earlier fork may have added a number.
 	extension := filepath.Ext(path)
 	if _, err := strconv.ParseUint(strings.TrimPrefix(extension, "."), 10, 32); err == nil {
 		path = strings.TrimSuffix(path, extension)
 	}
 	for number := 1; ; number++ {
-		sent, err := r.overlay(NewOverlay{Path: fmt.Sprintf("%s.%d", path, number)})
+		sent, err := r.overlay(NewOverlay{Path: fmt.Sprintf("%s.%d", path, number)}, flags)
 		if !errors.Is(err, fs.ErrExist) {
 			return sent, err
 		}
 	}
 }
 
-// overlay creates an overlay and opens it twice. A process that later uses it
-// as a layer must not be able to modify it.
-func (r *resources) overlay(overlay NewOverlay) (sentOverlay, error) {
+// overlay creates an overlay and opens it twice, with additional flags. A
+// process that later uses it as a layer must not be able to modify it.
+func (r *resources) overlay(overlay NewOverlay, flags int) (sentOverlay, error) {
 	var writable *os.File
 	var err error
 	if overlay.TemporaryDirectory != "" {
 		// The name has a unique number and is removed immediately.
 		writable, err = os.CreateTemp(overlay.TemporaryDirectory, ".kiln-overlay-*")
 	} else {
-		writable, err = os.OpenFile(overlay.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		writable, err = os.OpenFile(overlay.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL|flags, 0o600)
 	}
 	if err != nil {
 		return sentOverlay{}, err
 	}
 	r.opened = append(r.opened, writable)
 	r.paths = append(r.paths, writable.Name())
-	readable, err := os.Open(writable.Name())
+	if overlay.TemporaryDirectory != "" && flags != 0 {
+		// CreateTemp accepts no flags.
+		writable, err = os.OpenFile(writable.Name(), os.O_RDWR|flags, 0)
+		if err != nil {
+			return sentOverlay{}, err
+		}
+		r.opened = append(r.opened, writable)
+	}
+	readable, err := os.OpenFile(writable.Name(), os.O_RDONLY|flags, 0)
 	if err != nil {
 		return sentOverlay{}, err
 	}

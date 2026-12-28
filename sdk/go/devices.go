@@ -123,7 +123,17 @@ func (c *Client) UseMergedLayer(
 	if err != nil {
 		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
 	}
-	file, err := os.Open(path)
+	vm, err := c.VM(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	flags := 0
+	for _, current := range vm.Spec.Disks {
+		if current.ID == disk {
+			flags = current.openFlags()
+		}
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|flags, 0)
 	if err != nil {
 		return nil, fmt.Errorf("kiln: cannot open the merged layer: %w", err)
 	}
@@ -422,7 +432,7 @@ func (r *resources) disk(ctx context.Context, disk Disk) (*addDisk, error) {
 	}
 	body := &addDisk{Disk: disk}
 	if disk.Server == nil {
-		image, err := openImage(disk.Path, !disk.ReadOnly && !disk.hasOverlay())
+		image, err := openImage(disk.Path, !disk.ReadOnly && !disk.hasOverlay(), disk.openFlags())
 		if err != nil {
 			return nil, err
 		}
@@ -441,16 +451,26 @@ func (r *resources) disk(ctx context.Context, disk Disk) (*addDisk, error) {
 	if !disk.hasOverlay() {
 		return body, nil
 	}
-	sent, err := r.overlay(NewOverlay{Path: disk.Overlay, TemporaryDirectory: disk.TemporaryOverlay})
+	overlay := NewOverlay{Path: disk.Overlay, TemporaryDirectory: disk.TemporaryOverlay}
+	sent, err := r.overlay(overlay, disk.openFlags())
 	if errors.Is(err, fs.ErrExist) {
-		sent, err = r.existingOverlay(disk.Overlay)
+		sent, err = r.existingOverlay(disk.Overlay, disk.openFlags())
 	}
 	body.Overlay = &overlayFiles{Writable: sent.Writable, Readable: sent.Readable}
 	return body, err
 }
 
-// openImage opens a disk image or a block device.
-func openImage(path string, isWritable bool) (*os.File, error) {
+// openFlags returns the flags that every open of a file of the disk needs. The
+// process of a VM cannot change the flags of a file that it receives.
+func (d Disk) openFlags() int {
+	if d.DirectIO {
+		return directFlag
+	}
+	return 0
+}
+
+// openImage opens a disk image or a block device with additional flags.
+func openImage(path string, isWritable bool, flags int) (*os.File, error) {
 	// The open of a FIFO could block forever.
 	status, err := os.Stat(path)
 	if err != nil {
@@ -463,23 +483,23 @@ func openImage(path string, isWritable bool) (*os.File, error) {
 	}
 	switch {
 	case !isWritable:
-		return os.Open(path)
+		return os.OpenFile(path, os.O_RDONLY|flags, 0)
 	case isBlockDevice:
 		// The exclusive open fails if the host has mounted the device.
-		return os.OpenFile(path, os.O_RDWR|os.O_EXCL, 0)
+		return os.OpenFile(path, os.O_RDWR|os.O_EXCL|flags, 0)
 	default:
-		return os.OpenFile(path, os.O_RDWR, 0)
+		return os.OpenFile(path, os.O_RDWR|flags, 0)
 	}
 }
 
 // existingOverlay opens an overlay that a disk has used before.
-func (r *resources) existingOverlay(path string) (sentOverlay, error) {
-	writable, err := os.OpenFile(path, os.O_RDWR, 0)
+func (r *resources) existingOverlay(path string, flags int) (sentOverlay, error) {
+	writable, err := os.OpenFile(path, os.O_RDWR|flags, 0)
 	if err != nil {
 		return sentOverlay{}, err
 	}
 	r.opened = append(r.opened, writable)
-	readable, err := os.Open(path)
+	readable, err := os.OpenFile(path, os.O_RDONLY|flags, 0)
 	if err != nil {
 		return sentOverlay{}, err
 	}

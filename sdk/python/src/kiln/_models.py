@@ -835,6 +835,16 @@ class DiskServerSpec:
 class DiskSpec:
     """A disk."""
 
+    direct_io: bool | None = None
+    """Whether the disk bypasses the page cache of the host, for its image, its overlay and its
+    layers.
+
+    The memory use of the host is then predictable, but repeated reads reach the storage. The file
+    systems must support direct I/O, which a tmpfs does not. Not available with a disk server. The
+    size of an image that the guest writes to must be a multiple of the block size of the storage,
+    at most 4096 bytes.
+    """
+
     format: DiskFormat = DiskFormat.RAW
     """The image format.
 
@@ -1684,6 +1694,12 @@ class SavedMemory:
 @dataclass(kw_only=True, slots=True)
 class DiskOverrides:
     """The changed host side of a disk."""
+
+    direct_io: bool | None = None
+    """Whether the disk bypasses the page cache of the host.
+
+    The files of a snapshot on a tmpfs require ``false``.
+    """
 
     layer_server: LayerServerSpec | None = None
     """The disk server for layers, in place of the previous one.

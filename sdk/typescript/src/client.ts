@@ -1,5 +1,6 @@
 /** A client of the Kiln API. */
 
+import { constants } from "node:fs";
 import { open, unlink } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { resolve } from "node:path";
@@ -66,7 +67,7 @@ import { Forking } from "./forking.js";
 import type { Child, ChildNetwork, Forks } from "./forks.js";
 import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from "./guest.js";
 import { connectToDestination } from "./migration.js";
-import { freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
+import { directFlag, freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
 import type { PassedFile } from "./relay.js";
 import {
@@ -690,7 +691,9 @@ export class Client {
     options?: RequestOptions,
   ): Promise<Vm> {
     socketOf(this.#target());
-    const file = await open(merged, "r");
+    const { spec } = await this.vm(name, options);
+    const current = spec.disks?.find(({ id }) => id === disk);
+    const file = await open(merged, constants.O_RDONLY | directFlag(current));
     try {
       const request: HttpRequest = {
         method: "PUT",

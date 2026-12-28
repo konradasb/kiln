@@ -8,13 +8,13 @@ import os
 import re
 import socket
 import stat
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import _models as models
+from ._devices import direct_flag, make_temporary_overlay
 from ._tap import open_tap
 from ._vhost import open_vhost
 from .errors import InvalidResponseError, KilnError, ProblemError
@@ -203,7 +203,7 @@ class Forking:
             if disk.id is None or not (disk.overlay or disk.temporary_overlay):
                 continue
             if disk.id in chosen:
-                overlays[disk.id] = self._overlay(chosen[disk.id])
+                overlays[disk.id] = self._overlay(disk, chosen[disk.id])
             elif (disk.temporary_overlay or disk.overlay or "").startswith("/dev/fd/"):
                 # The number was only valid for the request that created the VM.
                 raise ValueError(
@@ -211,43 +211,43 @@ class Forking:
                     "location of a new one must be specified"
                 )
             elif disk.temporary_overlay:
-                overlays[disk.id] = self._overlay(
-                    Overlay(temporary_directory=disk.temporary_overlay)
-                )
+                overlay = Overlay(temporary_directory=disk.temporary_overlay)
+                overlays[disk.id] = self._overlay(disk, overlay)
             else:
-                overlays[disk.id] = self._overlay_beside(disk.overlay or "")
+                overlays[disk.id] = self._overlay_beside(disk)
         return overlays
 
-    def _overlay_beside(self, path: str) -> models.NewOverlay:
-        """Creates a file next to an overlay, with the next unused number."""
+    def _overlay_beside(self, disk: models.DiskSpec) -> models.NewOverlay:
+        """Creates a file next to the overlay of a disk, with the next unused number."""
         # An earlier fork may have added a number.
-        path = re.sub(r"\.\d+$", "", path)
+        path = re.sub(r"\.\d+$", "", disk.overlay or "")
         for number in count(1):
             with contextlib.suppress(FileExistsError):
-                return self._overlay(Overlay(path=f"{path}.{number}"))
+                return self._overlay(disk, Overlay(path=f"{path}.{number}"))
         raise AssertionError("the numbers are infinite")
 
-    def _overlay(self, overlay: Overlay) -> models.NewOverlay:
-        """Creates an overlay and opens it twice.
+    def _overlay(self, disk: models.DiskSpec, overlay: Overlay) -> models.NewOverlay:
+        """Creates an overlay for a fork of the disk and opens it twice.
 
         A process that later uses it as a layer must not be able to modify it.
         """
+        flag = direct_flag(disk)
         if overlay.temporary_directory is not None:
             directory = os.path.abspath(overlay.temporary_directory)
             # The name is unique and is removed immediately.
-            writable, path = tempfile.mkstemp(prefix=".kiln-overlay-", dir=directory)
+            writable, path = make_temporary_overlay(directory, flag)
             self._opened.append(writable)
             try:
-                self._opened.append(os.open(path, os.O_RDONLY))
+                self._opened.append(os.open(path, os.O_RDONLY | flag))
             finally:
                 Path(path).unlink()
             place = {"temporary_overlay": directory}
         else:
             path = os.path.abspath(overlay.path or "")
-            writable = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+            writable = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL | flag, 0o600)
             self._opened.append(writable)
             self._made.append(path)
-            self._opened.append(os.open(path, os.O_RDONLY))
+            self._opened.append(os.open(path, os.O_RDONLY | flag))
             place = {"overlay": path}
         return models.NewOverlay(
             writable=self._pass(writable), readable=self._pass(self._opened[-1]), **place

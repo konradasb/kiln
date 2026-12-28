@@ -16,7 +16,7 @@ from urllib.parse import quote
 from . import _dumps, _snapshot_stream, _snapshots
 from ._connection import Connection, Deadline, read_body, read_document
 from ._descriptors import descriptors
-from ._devices import NewDevice, free_id, has_device, has_share
+from ._devices import NewDevice, direct_flag, free_id, has_device, has_share
 from ._documents import from_json, to_json
 from ._forking import Forking
 from ._models import (
@@ -707,10 +707,15 @@ class Client:
         """
         self._require_local()
         path = Path(merged).absolute()
-        with path.open("rb") as file:
+        disks = self.vm(name).spec.disks
+        flags = next((direct_flag(current) for current in disks if current.id == disk), 0)
+        file = os.open(path, os.O_RDONLY | flags)
+        try:
             request = UseMergedLayer(count=count, path=str(path), layer=PassedFile(fd=0))
             target = _path(name, "disks", disk, "merged-layer")
-            return self._ask("PUT", target, Vm, to_json(request), [file.fileno()])
+            return self._ask("PUT", target, Vm, to_json(request), [file])
+        finally:
+            os.close(file)
 
     def merge_unlisted_layers(self, name: str, disk: str, merged: StrPath) -> LayerCounts:
         """Merges the layers of a disk that its spec does not contain into a new file.

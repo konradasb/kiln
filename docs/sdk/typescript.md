@@ -2119,6 +2119,7 @@ The changed host side of a disk.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-direct_io"></a> `direct_io?` | `boolean` \| `null` | Whether the disk bypasses the page cache of the host. The files of a snapshot on a tmpfs require `false`. |
 | <a id="property-layer_server"></a> `layer_server?` | [`LayerServerSpec`](#layerserverspec) \| `null` | The disk server for layers, in place of the previous one. The layers from the previous server keep the names of their images, unless `layers` replaces them. |
 | <a id="property-layers"></a> `layers?` | `string`[] \| `null` | All layers below the overlay that are not part of a snapshot. They replace a saved layer that was passed as an open file, such as `/dev/fd/N/NAME`. |
 | <a id="property-overlay"></a> `overlay?` | `string` \| `null` | The path of the overlay. If the snapshot contains the disk, this is a new overlay. Otherwise, the file must be the overlay of the saved VM, or a copy, with the contents from the time of the snapshot. |
@@ -2152,6 +2153,7 @@ A disk.
 
 | Property | Type | Description |
 | ------ | ------ | ------ |
+| <a id="property-direct_io-1"></a> `direct_io?` | `boolean` | Whether the disk bypasses the page cache of the host, for its image, its overlay and its layers. The memory use of the host is then predictable, but repeated reads reach the storage. The file systems must support direct I/O, which a tmpfs does not. Not available with a disk server. The size of an image that the guest writes to must be a multiple of the block size of the storage, at most 4096 bytes. |
 | <a id="property-format"></a> `format?` | [`DiskFormat`](#diskformat) | The image format. Kiln never guesses the format from the contents. The guest cannot write to an image that is not `raw`, so the disk requires an overlay or `read_only`. |
 | <a id="property-id"></a> `id?` | `string` \| `null` | The ID of the disk. The default is `disk0` for the first disk. |
 | <a id="property-layer_server-1"></a> `layer_server?` | [`LayerServerSpec`](#layerserverspec) \| `null` | The disk server for the layers whose path begins with that of its socket. It provides the file of each layer on demand while the guest runs. |

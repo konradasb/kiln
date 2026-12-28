@@ -228,6 +228,12 @@ type Disk struct {
 	// ReadOnly makes the disk read-only for the guest.
 	ReadOnly bool `json:"read_only,omitempty"`
 
+	// DirectIO makes the disk bypass the page cache of the host, with its image,
+	// its overlay and its layers. The memory use of the host is then predictable,
+	// but repeated reads reach the storage. The files must not be on a tmpfs or
+	// come from a disk server.
+	DirectIO bool `json:"direct_io,omitempty"`
+
 	// Queues is the number of queues for requests. The default is one. With
 	// several queues, the vCPUs of the guest send requests in parallel, and the
 	// threads of IO.Workers serve them. All queues share the rate limits.

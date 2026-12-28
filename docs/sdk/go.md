@@ -1579,6 +1579,12 @@ type Disk struct {
     // ReadOnly makes the disk read-only for the guest.
     ReadOnly bool `json:"read_only,omitempty"`
 
+    // DirectIO makes the disk bypass the page cache of the host, with its image,
+    // its overlay and its layers. The memory use of the host is then predictable,
+    // but repeated reads reach the storage. The files must not be on a tmpfs or
+    // come from a disk server.
+    DirectIO bool `json:"direct_io,omitempty"`
+
     // Queues is the number of queues for requests. The default is one. With
     // several queues, the vCPUs of the guest send requests in parallel, and the
     // threads of IO.Workers serve them. All queues share the rate limits.
@@ -1674,6 +1680,11 @@ type DiskOverrides struct {
     // ReferencedFiles contains all further files of an image that is not raw, such
     // as backing files.
     ReferencedFiles []string `json:"referenced_files,omitempty"`
+
+    // DirectIO determines whether the disk bypasses the page cache of the host. The
+    // default is the setting of the saved VM. The files of a snapshot on a tmpfs
+    // require false.
+    DirectIO *bool `json:"direct_io,omitempty"`
 
     // RateLimit limits the reads and writes of the guest.
     RateLimit *RateLimit `json:"rate_limit,omitempty"`

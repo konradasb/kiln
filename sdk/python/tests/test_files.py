@@ -1,3 +1,5 @@
+import dataclasses
+import errno
 import fcntl
 import json
 import os
@@ -179,12 +181,38 @@ class DeviceTest(FakeTest):
         client.add_disk("web", temporary)
         self.assertEqual(self.names(), ["image", "overlay"])
 
+    def test_the_files_of_a_disk_bypass_the_page_cache(self) -> None:
+        if sys.platform != "linux":
+            self.skipTest("only Linux has O_DIRECT")
+        image, overlay = self.directory / "image", self.directory / "overlay"
+        image.write_bytes(b"image")
+        direct_files = []
+
+        def respond(request: Request) -> Answer:
+            flags = [fcntl.fcntl(file, fcntl.F_GETFL) for file in request.files]
+            direct_files.append([bool(flag & os.O_DIRECT) for flag in flags])
+            return 200, vm_document([{"id": "data", "path": "/data", "direct_io": True}])
+
+        client = self.kiln(respond)
+        disk = kiln.DiskSpec(id="new", path=str(image), direct_io=True)
+        temporary = dataclasses.replace(disk, temporary_overlay=str(self.directory))
+        try:
+            client.add_disk("web", dataclasses.replace(disk, overlay=str(overlay)))
+            client.add_disk("web", temporary)
+        except OSError as error:
+            if error.errno == errno.EINVAL:
+                self.skipTest("the file system does not support direct I/O")
+            raise
+        client.use_merged_layer("web", "data", 1, image)
+        self.assertEqual(direct_files, [[True] * 3, [True] * 3, [], [True]])
+
     def test_a_merged_layer_is_sent_as_a_file(self) -> None:
         merged = self.directory / "merged"
         merged.touch()
         client = self.kiln(lambda _: (200, vm_document()))
         client.use_merged_layer("web", "data", 3, merged)
-        request = self.requests[0]
+        # The first request reads the spec of the disk.
+        request = self.requests[1]
         self.assertEqual(request.line, "PUT /v1/vms/web/disks/data/merged-layer")
         self.assertEqual(request.body, {"count": 3, "path": str(merged), "layer": {"fd": 0}})
         with self.assertRaises(FileNotFoundError):

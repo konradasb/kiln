@@ -48,7 +48,8 @@ func TestAMergedLayerIsSentAsAReadOnlyFile(t *testing.T) {
 	if _, err := client.UseMergedLayer(t.Context(), "web", "data", 3, merged); err != nil {
 		t.Fatal(err)
 	}
-	sent := requests()[0]
+	// The first request reads the spec of the disk.
+	sent := requests()[1]
 	if sent.line != "PUT /v1/vms/web/disks/data/merged-layer" {
 		t.Error(sent.line)
 	}

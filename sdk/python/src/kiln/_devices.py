@@ -19,6 +19,29 @@ from ._vhost import open_vhost
 from .forks import ChildNetwork
 
 
+def direct_flag(disk: models.DiskSpec) -> int:
+    """Returns the flag that every open of a file of the disk needs.
+
+    The process of a VM cannot change the flags of a file that it receives. Only Linux has
+    ``O_DIRECT``, and VMs run only there.
+    """
+    return getattr(os, "O_DIRECT", 0) if disk.direct_io else 0
+
+
+def make_temporary_overlay(directory: str, flag: int) -> tuple[int, str]:
+    """Creates an empty file with a unique name, and returns it with its path."""
+    file, path = tempfile.mkstemp(prefix=".kiln-overlay-", dir=directory)
+    if not flag:
+        return file, path
+    # The function accepts no flags.
+    os.close(file)
+    try:
+        return os.open(path, os.O_RDWR | flag), path
+    except OSError:
+        Path(path).unlink()
+        raise
+
+
 class NewDevice:
     """The files of a new device. They are closed at the end of the ``with`` block."""
 
@@ -63,7 +86,8 @@ class NewDevice:
                 overlay=self._overlay(disk),
             )
         has_overlay = disk.overlay is not None or disk.temporary_overlay is not None
-        image = self._open(disk.path, _flags_of_image(disk.path, disk.read_only or has_overlay))
+        flags = _flags_of_image(disk.path, disk.read_only or has_overlay)
+        image = self._open(disk.path, flags | direct_flag(disk))
         return models.AddDisk(disk=disk, image=image, overlay=self._overlay(disk))
 
     def network(self, card: models.NetworkSpec, backend: ChildNetwork | None) -> models.AddNetwork:
@@ -115,22 +139,25 @@ class NewDevice:
 
     def _overlay(self, disk: models.DiskSpec) -> models.OverlayFiles | None:
         """Opens an overlay twice. The second file is read-only, for a later fork."""
+        flag = direct_flag(disk)
         if disk.temporary_overlay is not None:
-            writable, path = tempfile.mkstemp(prefix=".kiln-overlay-", dir=disk.temporary_overlay)
+            writable, path = make_temporary_overlay(disk.temporary_overlay, flag)
             self._opened.append(writable)
             new = self._pass(writable)
             try:
-                return models.OverlayFiles(writable=new, readable=self._open(path, os.O_RDONLY))
+                readable = self._open(path, os.O_RDONLY | flag)
+                return models.OverlayFiles(writable=new, readable=readable)
             finally:
                 Path(path).unlink()
         if disk.overlay is None:
             return None
         try:
-            new = self._open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL)
+            new = self._open(disk.overlay, os.O_RDWR | os.O_CREAT | os.O_EXCL | flag)
             self.new_overlay = Path(disk.overlay)
         except FileExistsError:
-            new = self._open(disk.overlay, os.O_RDWR)
-        return models.OverlayFiles(writable=new, readable=self._open(disk.overlay, os.O_RDONLY))
+            new = self._open(disk.overlay, os.O_RDWR | flag)
+        readable = self._open(disk.overlay, os.O_RDONLY | flag)
+        return models.OverlayFiles(writable=new, readable=readable)
 
     def _open(self, path: str, flags: int) -> models.PassedFile:
         self._opened.append(os.open(path, flags, 0o600))

@@ -5,6 +5,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
 import { type FileHandle, lstat, open, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -20,6 +21,7 @@ import type {
 } from "./documents.js";
 import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
+import { directFlag, NEW_FILE } from "./new-device.js";
 import { descriptorCount, type PassedFile } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { openVhost } from "./vhost.js";
@@ -248,12 +250,14 @@ export class Forking {
   /** Creates an overlay for each disk that has one: the given one, or one of the same kind. */
   async #newOverlays(given: Record<string, Overlay>): Promise<Record<string, NewOverlay>> {
     const overlays: [string, NewOverlay][] = [];
-    for (const { id, overlay, temporary_overlay } of this.#plan.vm.spec.disks ?? []) {
+    for (const disk of this.#plan.vm.spec.disks ?? []) {
+      const { id, overlay, temporary_overlay } = disk;
+      const flag = directFlag(disk);
       if (!id || !(overlay || temporary_overlay)) {
         continue;
       }
       if (Object.hasOwn(given, id)) {
-        overlays.push([id, await this.#newOverlay(given[id] as Overlay)]);
+        overlays.push([id, await this.#newOverlay(given[id] as Overlay, flag)]);
       } else if ((temporary_overlay || overlay)?.startsWith("/dev/fd/")) {
         // The number was only valid for the request that created the VM.
         throw new KilnError(
@@ -261,21 +265,22 @@ export class Forking {
             "new one must be specified",
         );
       } else if (temporary_overlay) {
-        overlays.push([id, await this.#newOverlay({ temporaryDirectory: temporary_overlay })]);
+        const temporary = { temporaryDirectory: temporary_overlay };
+        overlays.push([id, await this.#newOverlay(temporary, flag)]);
       } else {
-        overlays.push([id, await this.#newOverlayBeside(overlay ?? "")]);
+        overlays.push([id, await this.#newOverlayBeside(overlay ?? "", flag)]);
       }
     }
     return Object.fromEntries(overlays);
   }
 
   /** Creates a file beside an overlay, with the first number that is free. */
-  async #newOverlayBeside(path: string): Promise<NewOverlay> {
+  async #newOverlayBeside(path: string, flag: number): Promise<NewOverlay> {
     // An earlier fork may have added a number already.
     const base = path.replace(/\.[0-9]+$/, "");
     for (let number = 1; ; number += 1) {
       try {
-        return await this.#newOverlay({ path: `${base}.${number}` });
+        return await this.#newOverlay({ path: `${base}.${number}` }, flag);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
           throw error;
@@ -285,24 +290,29 @@ export class Forking {
   }
 
   /** Creates an overlay, and opens it twice: as a layer it must not be writable. */
-  async #newOverlay(overlay: Overlay): Promise<NewOverlay> {
+  async #newOverlay(overlay: Overlay, flag: number): Promise<NewOverlay> {
     if ("path" in overlay) {
       const path = resolve(overlay.path);
-      const writable = await this.#open(path, "wx+");
+      const writable = await this.#open(path, NEW_FILE | flag);
       this.#created.push(path);
-      return { writable, readable: await this.#open(path, "r"), overlay: path };
+      return {
+        writable,
+        readable: await this.#open(path, constants.O_RDONLY | flag),
+        overlay: path,
+      };
     }
     const directory = resolve(overlay.temporaryDirectory);
     const path = join(directory, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-    const writable = await this.#open(path, "wx+");
+    const writable = await this.#open(path, NEW_FILE | flag);
     try {
-      return { writable, readable: await this.#open(path, "r"), temporary_overlay: directory };
+      const readable = await this.#open(path, constants.O_RDONLY | flag);
+      return { writable, readable, temporary_overlay: directory };
     } finally {
       await unlink(path);
     }
   }
 
-  async #open(path: string, flags: string): Promise<{ fd: number }> {
+  async #open(path: string, flags: number): Promise<{ fd: number }> {
     const handle = await open(path, flags, 0o600);
     this.#handles.push(handle);
     return this.#pass({ descriptor: handle.fd });

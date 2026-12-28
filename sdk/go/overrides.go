@@ -105,6 +105,11 @@ type DiskOverrides struct {
 	// as backing files.
 	ReferencedFiles []string `json:"referenced_files,omitempty"`
 
+	// DirectIO determines whether the disk bypasses the page cache of the host. The
+	// default is the setting of the saved VM. The files of a snapshot on a tmpfs
+	// require false.
+	DirectIO *bool `json:"direct_io,omitempty"`
+
 	// RateLimit limits the reads and writes of the guest.
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
 

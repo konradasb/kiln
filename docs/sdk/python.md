@@ -1620,6 +1620,7 @@ The image format of a disk.
 ```python
 DiskOverrides(
     *,
+    direct_io: bool | None = None,
     layer_server: LayerServerSpec | None = None,
     layers: list[str] | None = None,
     overlay: str | None = None,
@@ -1635,6 +1636,7 @@ The changed host side of a disk.
 
 | Attribute | Type or value | Description |
 |---|---|---|
+| <a name="DiskOverrides.direct_io"></a>`direct_io` | `bool \| None` | Whether the disk bypasses the page cache of the host. The files of a snapshot on a tmpfs require `false`. |
 | <a name="DiskOverrides.layer_server"></a>`layer_server` | `LayerServerSpec \| None` | The disk server for layers, in place of the previous one. The layers from the previous server keep the names of their images, unless `layers` replaces them. |
 | <a name="DiskOverrides.layers"></a>`layers` | `list[str] \| None` | All layers below the overlay that are not part of a snapshot. They replace a saved layer that was passed as an open file, such as `/dev/fd/N/NAME`. |
 | <a name="DiskOverrides.overlay"></a>`overlay` | `str \| None` | The path of the overlay. If the snapshot contains the disk, this is a new overlay. Otherwise, the file must be the overlay of the saved VM, or a copy, with the contents from the time of the snapshot. |
@@ -1670,6 +1672,7 @@ An image that a disk server fetches on demand.
 ```python
 DiskSpec(
     *,
+    direct_io: bool | None = None,
     format: DiskFormat = DiskFormat.RAW,
     id: str | None = None,
     layer_server: LayerServerSpec | None = None,
@@ -1691,6 +1694,7 @@ A disk.
 
 | Attribute | Type or value | Description |
 |---|---|---|
+| <a name="DiskSpec.direct_io"></a>`direct_io` | `bool \| None` | Whether the disk bypasses the page cache of the host, for its image, its overlay and its layers. The memory use of the host is then predictable, but repeated reads reach the storage. The file systems must support direct I/O, which a tmpfs does not. Not available with a disk server. The size of an image that the guest writes to must be a multiple of the block size of the storage, at most 4096 bytes. |
 | <a name="DiskSpec.format"></a>`format` | `DiskFormat` | The image format. Kiln never guesses the format from the contents. The guest cannot write to an image that is not `raw`, so the disk requires an overlay or `read_only`. |
 | <a name="DiskSpec.id"></a>`id` | `str \| None` | The ID of the disk. The default is `disk0` for the first disk. |
 | <a name="DiskSpec.layer_server"></a>`layer_server` | `LayerServerSpec \| None` | The disk server for the layers whose path begins with that of its socket. It provides the file of each layer on demand while the guest runs. |

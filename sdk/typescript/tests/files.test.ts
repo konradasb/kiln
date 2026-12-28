@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { constants } from "node:fs";
 import { mkdir, open, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, type TestContext, test } from "node:test";
@@ -14,6 +15,7 @@ import {
   type Vm,
   type VmSpec,
 } from "../src/index.js";
+import { NewDevice } from "../src/new-device.js";
 import { findVfioFiles } from "../src/vfio.js";
 import { withoutUnacceptedVhost } from "../src/vhost.js";
 import { type Answer, fakeKiln, NOT_FOUND, newDirectory, vmDocument } from "./fakes.js";
@@ -189,13 +191,43 @@ describe("devices", () => {
     });
   });
 
+  const isLinux = process.platform === "linux";
+  test("the files of a disk bypass the page cache", { skip: !isLinux }, async (t) => {
+    const directory = await newDirectory(t);
+    const path = join(directory, "image");
+    await writeFile(path, "image");
+    for (const place of [{ overlay: join(directory, "o") }, { temporary_overlay: directory }]) {
+      for (const direct_io of [true, false]) {
+        const device = new NewDevice();
+        try {
+          await device.disk({ path, ...place, direct_io });
+          const files = device.files.map(async (file) => {
+            const { descriptor } = file as { descriptor: number };
+            const status = await readFile(`/proc/self/fdinfo/${descriptor}`, "utf8");
+            const flags = Number.parseInt(/^flags:\s*([0-7]+)$/m.exec(status)?.[1] ?? "", 8);
+            return (flags & constants.O_DIRECT) !== 0;
+          });
+          assert.deepEqual(await Promise.all(files), [direct_io, direct_io, direct_io]);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EINVAL") {
+            return t.skip("the file system does not support direct I/O");
+          }
+          throw error;
+        } finally {
+          await device.close();
+        }
+      }
+    }
+  });
+
   test("a merged layer is sent as a file", async (t) => {
     const merged = join(await newDirectory(t), "merged");
     await writeFile(merged, "layer");
     const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
     await client.useMergedLayer("web", "data", 3, merged);
-    assert.equal(requests[0]?.line, "PUT /v1/vms/web/disks/data/merged-layer");
-    assert.deepEqual(requests[0]?.body, { count: 3, path: merged, layer: { fd: 0 } });
+    // The first request reads the spec of the disk.
+    assert.equal(requests[1]?.line, "PUT /v1/vms/web/disks/data/merged-layer");
+    assert.deepEqual(requests[1]?.body, { count: 3, path: merged, layer: { fd: 0 } });
     // The fake process writes into each file that it can write to.
     assert.equal(await readFile(merged, "utf8"), "layer");
   });

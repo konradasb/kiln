@@ -27,6 +27,19 @@ import { mtuOf } from "./tap.js";
 import { findVfioFiles } from "./vfio.js";
 import { openVhost } from "./vhost.js";
 
+/** The flags for an overlay that must not exist yet. */
+export const NEW_FILE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL;
+
+/**
+ * Returns the flag that every open of a file of the disk needs.
+ *
+ * The process of a VM cannot change the flags of a file that it receives. Only Linux has `O_DIRECT`,
+ * and VMs run only there.
+ */
+export function directFlag(disk: DiskSpec | undefined): number {
+  return disk?.direct_io ? (constants.O_DIRECT ?? 0) : 0;
+}
+
 /** Returns the backend that the spec of a network card describes, if this package can open it. */
 function defaultBackend(card: NetworkSpec): ChildNetwork | undefined {
   if (card.tap) {
@@ -76,7 +89,7 @@ export class NewDevice {
       ...(temporary_overlay ? { temporary_overlay: resolve(temporary_overlay) } : {}),
     };
     const sources = disk.server ? this.#passServed(disk) : { image: await this.#openImage(disk) };
-    const files = await this.#overlay(disk);
+    const files = await this.#overlay(disk, directFlag(disk));
     return { disk, ...sources, ...(files ? { overlay: files } : {}) };
   }
 
@@ -141,12 +154,15 @@ export class NewDevice {
   }
 
   /** Opens an overlay twice. The second file is read-only, for a later fork. */
-  async #overlay({ overlay, temporary_overlay }: DiskSpec): Promise<OverlayFiles | undefined> {
+  async #overlay(
+    { overlay, temporary_overlay }: DiskSpec,
+    flag: number,
+  ): Promise<OverlayFiles | undefined> {
     if (temporary_overlay) {
       const path = join(temporary_overlay, `.kiln-overlay-${randomBytes(8).toString("hex")}`);
-      const writable = await this.#open(path, "wx+");
+      const writable = await this.#open(path, NEW_FILE | flag);
       try {
-        return { writable, readable: await this.#open(path, "r") };
+        return { writable, readable: await this.#open(path, constants.O_RDONLY | flag) };
       } finally {
         await unlink(path);
       }
@@ -154,26 +170,27 @@ export class NewDevice {
     if (!overlay) {
       return undefined;
     }
-    const writable = await this.#openOverlay(overlay);
-    return { writable, readable: await this.#open(overlay, "r") };
+    const writable = await this.#openOverlay(overlay, flag);
+    return { writable, readable: await this.#open(overlay, constants.O_RDONLY | flag) };
   }
 
-  async #openOverlay(path: string): Promise<{ fd: number }> {
+  async #openOverlay(path: string, flag: number): Promise<{ fd: number }> {
     try {
-      const file = await this.#open(path, "wx+");
+      const file = await this.#open(path, NEW_FILE | flag);
       this.#newOverlay = path;
       return file;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;
       }
-      return this.#open(path, "r+");
+      return this.#open(path, constants.O_RDWR | flag);
     }
   }
 
-  async #openImage({ path, read_only, overlay, temporary_overlay }: DiskSpec) {
+  async #openImage(disk: DiskSpec) {
+    const { path, read_only, overlay, temporary_overlay } = disk;
     const isReadOnly = read_only || Boolean(overlay || temporary_overlay);
-    return this.#open(path, await flagsOfImage(path, isReadOnly));
+    return this.#open(path, (await flagsOfImage(path, isReadOnly)) | directFlag(disk));
   }
 
   async #open(path: string, flags: string | number): Promise<{ fd: number }> {
