@@ -11,7 +11,6 @@
 use std::fs::File;
 use std::io;
 use std::ops::Range;
-use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
 use zerocopy::IntoBytes;
@@ -214,7 +213,7 @@ impl Layers {
             header.set_state(State::Frozen);
             // The map may not be durable yet either.
             file.sync_all()?;
-            file.write_all_at(header.as_bytes(), 0)?;
+            kiln_direct_io::write_all_at(file, header.as_bytes(), 0)?;
             file.sync_all()?;
         }
         Ok(())

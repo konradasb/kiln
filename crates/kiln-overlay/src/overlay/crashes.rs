@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
+use std::os::unix::fs::FileExt;
 
 use proptest::prelude::*;
 

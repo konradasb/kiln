@@ -40,6 +40,7 @@ kiln-debugger = { path = "crates/kiln-debugger" }
 kiln-device-tree = { path = "crates/kiln-device-tree" }
 kiln-dhcp = { path = "crates/kiln-dhcp" }
 kiln-devices = { path = "crates/kiln-devices" }
+kiln-direct-io = { path = "crates/kiln-direct-io" }
 kiln-disk-protocol = { path = "crates/kiln-disk-protocol" }
 kiln-efi = { path = "crates/kiln-efi" }
 kiln-entropy = { path = "crates/kiln-entropy" }

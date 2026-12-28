@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::{iter, mem};
 
+use kiln_direct_io::{Alignment, AlignmentError, PageCache};
 use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
@@ -48,6 +49,8 @@ pub struct Image {
     claim: Option<File>,
     /// The access of the guest.
     access: ImageAccess,
+    /// The alignment of requests, if the image bypasses the page cache of the host.
+    alignment: Option<Alignment>,
 }
 
 impl ImagePlace {
@@ -73,13 +76,27 @@ impl Display for ImagePlace {
 }
 
 impl Image {
-    /// Opens an image.
+    /// Opens an image that uses the page cache of the host.
     ///
     /// # Errors
     ///
     /// Fails if the file cannot be opened or is not an image, or if another VM uses it and at least
     /// one of the two writes to it.
     pub fn open(path: &Path, access: ImageAccess) -> Result<Self, ImageError> {
+        Self::open_with(path, access, PageCache::Used)
+    }
+
+    /// Opens an image that uses or bypasses the page cache of the host.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::open`]. An image that bypasses the page cache must also support direct
+    /// I/O, and a writable one must consist of whole blocks.
+    pub fn open_with(
+        path: &Path,
+        access: ImageAccess,
+        page_cache: PageCache,
+    ) -> Result<Self, ImageError> {
         let is_writable = access == ImageAccess::ReadWrite;
         // This checks the file type before the open, because the open of a FIFO can block forever.
         let metadata = fs::metadata(path).map_err(ImageError::Open)?;
@@ -89,9 +106,13 @@ impl Image {
         } else {
             None
         };
-        let options = OpenOptions::new().read(true).write(is_writable).open(path);
-        let file = options.map_err(ImageError::Open)?;
+        let mut options = OpenOptions::new();
+        let file = open_file(options.read(true).write(is_writable), path, page_cache)?;
         once_free(|| lock(&file, access))?;
+        let alignment = match page_cache {
+            PageCache::Used => None,
+            PageCache::Bypassed => Some(Alignment::of(&file)?),
+        };
         let synced = if is_writable {
             let synced = File::open(path).map_err(ImageError::Open)?;
             check_same(&file, &synced)?;
@@ -99,7 +120,7 @@ impl Image {
         } else {
             None
         };
-        Self::with_files(file, synced, claim, access)
+        Self::with_files(file, synced, claim, access, alignment)
     }
 
     /// Returns the image in a passed file, for a process that cannot open it.
@@ -109,6 +130,10 @@ impl Image {
     /// - All holders of the same open file share its lock.
     /// - The host may use the block device.
     /// - [`Self::synced_file`] is the same open file as [`Self::file`].
+    ///
+    /// The image bypasses the page cache of the host if the file is open with `O_DIRECT`. A
+    /// confined process cannot query the alignment of the file, so it assumes the coarsest
+    /// supported one.
     ///
     /// # Errors
     ///
@@ -134,8 +159,10 @@ impl Image {
             WhenInUse::Wait => once_free(|| lock(&file, access))?,
             WhenInUse::Refuse => lock(&file, access)?,
         }
+        let alignment = Alignment::of_passed(&file);
         let synced = is_writable.then(|| file.try_clone()).transpose();
-        Self::with_files(file, synced.map_err(ImageError::Open)?, None, access)
+        let synced = synced.map_err(ImageError::Open)?;
+        Self::with_files(file, synced, None, access, alignment)
     }
 
     /// Returns the image in these files, after locking them.
@@ -144,19 +171,45 @@ impl Image {
         synced: Option<File>,
         claim: Option<File>,
         access: ImageAccess,
+        alignment: Option<Alignment>,
     ) -> Result<Self, ImageError> {
         let metadata = file.metadata().map_err(ImageError::Open)?;
         let place = ImagePlace::of(metadata.file_type())?;
-        if size_of(&file)? == ByteSize::ZERO {
+        let size = size_of(&file)?;
+        if size == ByteSize::ZERO {
             return Err(ImageError::Empty);
         }
-        Ok(Self {
+        let image = Self {
             file,
             synced: synced.map(Arc::new),
             place,
             claim,
             access,
-        })
+            alignment,
+        };
+        image.check_blocks(size)?;
+        Ok(image)
+    }
+
+    /// Checks that the image can have this size. A write to an incomplete last block would extend
+    /// the file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the guest writes to the image without the page cache, and `size` is not a multiple
+    /// of the block size.
+    pub fn check_blocks(&self, size: ByteSize) -> Result<(), ImageError> {
+        match self.alignment {
+            Some(alignment)
+                if self.access == ImageAccess::ReadWrite && !alignment.divides(size.as_u64()) =>
+            {
+                Err(ImageError::PartialBlock {
+                    size,
+                    block: alignment.block_size(),
+                })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Returns the same image for this or another process. The lock ends when both are closed.
@@ -171,6 +224,7 @@ impl Image {
             place: self.place,
             claim: None,
             access: self.access,
+            alignment: self.alignment,
         })
     }
 
@@ -207,6 +261,34 @@ impl Image {
     #[must_use]
     pub fn access(&self) -> ImageAccess {
         self.access
+    }
+
+    /// Returns whether the image uses the page cache of the host.
+    #[must_use]
+    pub fn page_cache(&self) -> PageCache {
+        match self.alignment {
+            Some(_) => PageCache::Bypassed,
+            None => PageCache::Used,
+        }
+    }
+
+    /// Returns the image if it bypasses the page cache of the host, or if `page_cache` does not
+    /// require this. The flags of a passed file cannot be changed, because its sender shares them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the image uses the page cache, but must not.
+    pub fn suited_to(self, page_cache: PageCache) -> Result<Self, ImageError> {
+        match (page_cache, self.page_cache()) {
+            (PageCache::Bypassed, PageCache::Used) => Err(AlignmentError::NotDirect.into()),
+            _ => Ok(self),
+        }
+    }
+
+    /// Returns the alignment of requests, if the image bypasses the page cache of the host.
+    #[must_use]
+    pub fn alignment(&self) -> Option<Alignment> {
+        self.alignment
     }
 
     /// Returns the current size.
@@ -246,6 +328,24 @@ impl Image {
     pub fn keep_claimed(&mut self) {
         mem::forget(self.claim.take());
     }
+}
+
+/// Opens a file of a disk with these options, and with or without the page cache of the host.
+///
+/// # Errors
+///
+/// Fails if the file cannot be opened, or if its file system refuses direct I/O.
+pub fn open_file(
+    options: &mut OpenOptions,
+    path: &Path,
+    page_cache: PageCache,
+) -> Result<File, ImageError> {
+    let file = page_cache.apply_to(options).open(path);
+    file.map_err(|error| match (page_cache, error.raw_os_error()) {
+        // Linux has no other reason for this error with the options of Kiln.
+        (PageCache::Bypassed, Some(libc::EINVAL)) => AlignmentError::NotSupported.into(),
+        _ => ImageError::Open(error),
+    })
 }
 
 /// Returns the size of a file or block device. The metadata of a block device do not contain it.

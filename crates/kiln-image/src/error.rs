@@ -2,6 +2,8 @@
 
 use std::io;
 
+use kiln_direct_io::AlignmentError;
+use kiln_units::ByteSize;
 use thiserror::Error;
 
 /// The reason why an image cannot be used.
@@ -32,4 +34,17 @@ pub enum ImageError {
     /// The size of the file or block device is unknown.
     #[error("cannot determine the size of the image: {0}")]
     Size(#[source] io::Error),
+    /// The file cannot be used without the page cache of the host.
+    #[error(transparent)]
+    DirectIo(#[from] AlignmentError),
+    /// The last block of a writable image is incomplete, so direct I/O cannot write to it.
+    #[error(
+        "direct I/O to the image requires a size that is a multiple of {block} bytes, not {size}"
+    )]
+    PartialBlock {
+        /// The size of the image.
+        size: ByteSize,
+        /// The size of a block in bytes.
+        block: u16,
+    },
 }

@@ -31,6 +31,9 @@ writer is safe, and useful: any number of VMs can boot from one read-only root f
 - **`Image::from_file` accepts a file that another process has opened**, for example outside a jail.
   It checks the access mode. `WhenInUse::Refuse` tries the lock only once, for threads that serve
   other clients too.
+- **`Image::open_with` opens an image with `O_DIRECT`** on request, and queries the alignment that
+  the kernel requires. A passed file that is open with `O_DIRECT` stays so.
+  [`kiln-direct-io`](../kiln-direct-io/README.md) explains direct I/O.
 
 ## How it fails
 
@@ -41,6 +44,8 @@ writer is safe, and useful: any number of VMs can boot from one read-only root f
 | The path is a directory, a FIFO or a character device | `WrongFileType` |
 | The image is empty, like a network block device without a server | `Empty` |
 | A passed file has the wrong access mode, or `O_APPEND` | `WrongAccess` |
+| The file is on a tmpfs or another file system without direct I/O, although the disk requires it | `DirectIo` |
+| A writable image with direct I/O ends within a block | `PartialBlock` |
 
 `Image::size` reads the current size each time, because a file can grow or shrink while it is open.
 

@@ -127,3 +127,69 @@ fn the_access_mode_of_a_passed_file_is_checked() {
     assert!(matches!(refused, ImageError::InUse), "{refused}");
     assert!(started.elapsed() < Duration::from_millis(400));
 }
+
+/// Returns a file with `O_DIRECT` outside a tmpfs, or nothing if the host has no suitable file
+/// system.
+fn open_directly(size: usize, access: ImageAccess) -> Option<Result<Image, ImageError>> {
+    let path = PathBuf::from(format!(
+        "/var/tmp/kiln-direct-image-test-{}-{size}",
+        process::id()
+    ));
+    fs::write(&path, vec![7; size]).unwrap();
+    let opened = Image::open_with(&path, access, PageCache::Bypassed);
+    fs::remove_file(&path).unwrap();
+    match opened {
+        Err(ImageError::DirectIo(AlignmentError::NotSupported | AlignmentError::InMemory)) => {
+            eprintln!("skipped, because /var/tmp does not support direct I/O");
+            None
+        }
+        opened => Some(opened),
+    }
+}
+
+#[test]
+fn an_image_bypasses_the_page_cache_on_request() {
+    let scratch = Scratch::new();
+    assert_eq!(
+        scratch.open(ImageAccess::ReadOnly).unwrap().alignment(),
+        None
+    );
+    let Some(image) = open_directly(8192, ImageAccess::ReadWrite) else {
+        return;
+    };
+    let image = image.unwrap();
+    assert!(fcntl_getfl(image.file()).unwrap().contains(OFlags::DIRECT));
+    let alignment = image.alignment().unwrap();
+    assert!(alignment.divides(4096));
+    assert_eq!(image.share().unwrap().alignment(), Some(alignment));
+    // Another process does not know the alignment, but it knows the flag.
+    let passed = image.file().try_clone().unwrap();
+    let passed = Image::from_file(passed, ImageAccess::ReadWrite, WhenInUse::Refuse).unwrap();
+    assert_eq!(passed.alignment(), Some(Alignment::MAX));
+}
+
+#[test]
+fn a_writable_image_with_direct_io_has_whole_blocks() {
+    let Some(refused) = open_directly(4097, ImageAccess::ReadWrite) else {
+        return;
+    };
+    let error = refused.unwrap_err();
+    assert!(matches!(error, ImageError::PartialBlock { .. }), "{error}");
+    open_directly(4097, ImageAccess::ReadOnly).unwrap().unwrap();
+}
+
+#[test]
+fn an_image_in_memory_cannot_bypass_the_page_cache() {
+    let path = PathBuf::from(format!("/dev/shm/kiln-image-test-{}", process::id()));
+    if fs::write(&path, [7; 4096]).is_err() {
+        return;
+    }
+    let error = Image::open_with(&path, ImageAccess::ReadOnly, PageCache::Bypassed).unwrap_err();
+    fs::remove_file(&path).unwrap();
+    // Linux before version 6.6 refuses the flag for a tmpfs.
+    let is_expected = matches!(
+        error,
+        ImageError::DirectIo(AlignmentError::InMemory | AlignmentError::NotSupported)
+    );
+    assert!(is_expected, "{error}");
+}

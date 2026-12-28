@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 
+use kiln_direct_io::PageCache;
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::{FormatError, ImageFormat};
@@ -18,6 +19,8 @@ pub(crate) struct SourceFile<'file> {
     /// The size in bytes. The file does not change while Kiln uses it. If another program truncates
     /// it nevertheless, reads fail.
     pub(crate) size: u64,
+    /// Whether reads use the page cache of the host.
+    page_cache: PageCache,
 }
 
 impl<'file> SourceFile<'file> {
@@ -29,7 +32,12 @@ impl<'file> SourceFile<'file> {
             position: 0,
             source,
         })?;
-        Ok(Self { file, index, size })
+        Ok(Self {
+            file,
+            index,
+            size,
+            page_cache: PageCache::of(file),
+        })
     }
 
     /// Returns the error for a file without the signature of its format.
@@ -66,7 +74,10 @@ impl<'file> SourceFile<'file> {
         part: &'static str,
     ) -> Result<(), FormatError> {
         self.check_range(position, buffer.len(), part)?;
-        let result = self.file.read_exact_at(buffer, position);
+        let result = match self.page_cache {
+            PageCache::Used => self.file.read_exact_at(buffer, position),
+            PageCache::Bypassed => kiln_direct_io::read_exact_at(self.file, buffer, position),
+        };
         result.map_err(|source| read_error(source, position, part))
     }
 

@@ -9,9 +9,9 @@ pub(crate) mod uncopied;
 use std::fs::File;
 use std::io;
 use std::ops::Range;
-use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
+use kiln_direct_io::AlignedBuffer;
 use rustix::fs::{SeekFrom, seek};
 use rustix::io::Errno;
 use thiserror::Error;
@@ -21,7 +21,7 @@ use crate::commit::{CommitOutcome, Committer, Step, StepOutcome, SyncFailed};
 use crate::header::{Header, Identity, State};
 use crate::layers::{ContentId, Layer, Layers, MAX_LAYERS};
 use crate::layout::Layout;
-use crate::sector_map::SectorMap;
+use crate::sector_map::{MapPage, SectorMap};
 use saving::ChangesSince;
 use size::OverlaySize;
 
@@ -129,7 +129,7 @@ pub enum OverlayError {
 
 /// The storage of an overlay: a file, or a simulation in tests.
 trait Storage {
-    /// Writes bytes at a position.
+    /// Writes whole pages of 4096 bytes at a position.
     fn write(&self, bytes: &[u8], position: u64) -> io::Result<()>;
 
     /// Makes all previous writes durable.
@@ -138,7 +138,8 @@ trait Storage {
 
 impl Storage for File {
     fn write(&self, bytes: &[u8], position: u64) -> io::Result<()> {
-        self.write_all_at(bytes, position)
+        // The disk can use direct I/O, which requires aligned memory.
+        kiln_direct_io::write_all_at(self, bytes, position)
     }
 
     fn sync(&self) -> io::Result<()> {
@@ -453,11 +454,12 @@ fn read(
 /// Reads the header, without validation.
 pub(crate) fn read_header(file: &File) -> Result<Header, OverlayError> {
     let mut header = Header::blank();
-    file.read_exact_at(header.as_mut_bytes(), 0)
-        .map_err(|error| match error.kind() {
+    kiln_direct_io::read_exact_at(file, header.as_mut_bytes(), 0).map_err(|error| {
+        match error.kind() {
             io::ErrorKind::UnexpectedEof => OverlayError::NotAnOverlay,
             _ => OverlayError::Access(error),
-        })?;
+        }
+    })?;
     Ok(header)
 }
 
@@ -465,13 +467,16 @@ pub(crate) fn read_header(file: &File) -> Result<Header, OverlayError> {
 pub(crate) fn read_map(file: &File, layout: &Layout) -> Result<SectorMap, OverlayError> {
     let mut map = SectorMap::default();
     let mut next = 0;
+    // The disk can use direct I/O, which requires aligned memory.
+    let mut buffer = AlignedBuffer::with_room_for(size_of::<MapPage>());
     while let Some(index) = next_page(file, layout, next)? {
         let mut page = SectorMap::empty_page();
-        file.read_exact_at(page.as_mut_bytes(), Layout::page_position(index))
-            .map_err(|error| match error.kind() {
-                io::ErrorKind::UnexpectedEof => TRUNCATED,
-                _ => OverlayError::Access(error),
-            })?;
+        let read = buffer.read(file, Layout::page_position(index), size_of::<MapPage>());
+        let read = read.map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof => TRUNCATED,
+            _ => OverlayError::Access(error),
+        })?;
+        page.as_mut_bytes().copy_from_slice(read);
         map.add_page(index, Arc::new(page));
         next = index.saturating_add(1);
     }
