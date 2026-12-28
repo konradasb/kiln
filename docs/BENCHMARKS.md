@@ -174,8 +174,10 @@ results for shared directories and nested virtualization.
   with 512 MiB took 151 ms on Intel, 138 ms on AMD and 131 ms on Graviton3 in the first series, and
   133, 113 and 102 ms in the second. For a guest with 4 GiB, it took 246, 218 and 232 ms in the
   first series, and 219, 181 and 195 ms in the second. The third series, which the tables show, is
-  close to the second, except on Intel with 512 MiB (71 ms). The cause of this difference is not
-  known. The throttling still affects all three VMMs, because the hosts have the default settings.
+  close to the second, except on Intel with 512 MiB (71 ms). This value depends on the instance: two
+  later series with the same code for snapshots took 76 and 133 ms on two instances of the same
+  type, and Firecracker took 481 and 452 ms. The cause of the difference is not known. The
+  throttling still affects all three VMMs, because the hosts have the default settings.
 - **Restore.** Part of the lead comes from the working set, which Kiln records and the other VMMs do
   not. In the first series, a 512 MiB guest took longer to answer than one of 4 GiB, and on
   Graviton3 longer than with Firecracker. Its snapshot contained pending work of the guest kernel.
@@ -187,6 +189,11 @@ results for shared directories and nested virtualization.
 - **`create`.** Kiln creates the VM in this call, and the other VMMs in `boot`. The two calls
   together take 1.4 ms with Kiln, 12.1 ms with Firecracker and 11.4 ms with Cloud Hypervisor on
   Intel, 1.4, 7.4 and 7.4 ms on AMD, and 1.0, 5.3 and 5.3 ms on Graviton3.
+- **VMM start to a restored guest.** The published times have an error of up to 1 ms for all three
+  VMMs, because the benchmark tried to connect to a new VMM only once per millisecond. The interval
+  is now 50 µs. With it, a guest of 512 MiB on Intel answered after 4.95 ms with Kiln (4.87 to
+  5.23), 5.71 ms with Firecracker (5.62 to 5.80) and 10.65 ms with Cloud Hypervisor (10.58 to
+  10.69).
 - **VMM start to a restored guest on Graviton3.** The samples of Kiln form two groups. For a guest
   of 4 GiB, 26 runs took 4.3 to 4.5 ms, and 4 took 4.7 to 5.0 ms, against a median of 4.6 ms with
   Firecracker. In the first series, 19 of 30 runs were in the slower group. Its cause is not known
