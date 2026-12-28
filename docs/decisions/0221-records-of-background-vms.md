@@ -1,0 +1,69 @@
+# 0221: Records of background VMs on the disk
+
+**Context.** The directory of a background VM is in the runtime directory of its user
+([0027](0027-vms-in-the-background.md)), which is in memory. After a restart of the host, the
+overlay of a VM from a container image was still on the disk ([0200](0200-oci-images.md)), but
+`kiln ps` did not list the VM, and `kiln start` could not start it. Docker lists such a container as
+stopped, and starts it again with its data and options.
+
+Firecracker 1.19 and Cloud Hypervisor 55.0 have no list of VMs, so their users need a program that
+stores the configuration of each VM.
+
+**Choice.** Each background VM has a record on the disk, `vm.json` in the directory `vms/NAME` of
+the image store. The first command that looks for VMs after a restart creates the missing
+directories in the runtime directory again. They are then like those of VMs whose process was
+killed, so all commands work without a special case.
+
+- **The place is that of the files of VMs from images.** Everything that remains of a VM is in one
+  directory, and `kiln rm` removes it. Root and other users already have separate stores. VMs
+  without an image have a record too.
+- **The record contains the spec, the runtime directory and the identity of the process.** The state
+  of the VM is not in it: after a restart, every VM is stopped. The console log is lost.
+- **Only the user can read it** (mode 0600 in a directory with mode 0700). A spec can contain
+  secrets in the metadata and in the kernel arguments.
+- **The commands of the user write it, not the process of the VM**, which the guest may have
+  compromised. The exception is a process of `kiln serve --detach`, as for the file in the runtime
+  directory ([0176](0176-background-process-without-a-vm.md)). It writes the record before the guest
+  runs.
+- **A change of the VM replaces the record atomically**, for example after a fork, which makes the
+  overlay a layer. If this fails, the command fails. A failure for a new VM is only a warning,
+  because the VM can run without a record.
+- **The lock of the runtime directory also protects the record.** `kiln rm` removes the record while
+  it holds the lock, and a command that creates the directory again reads the record after it has
+  acquired the lock. A removed VM therefore cannot return.
+- **A VM belongs to one runtime directory.** Root has `/run/user/0/kiln` in a login session, and
+  `/run/kiln` in a service. A VM in one of them is not visible in the other, before and after a
+  restart. A record is never replaced by that of a VM in another runtime directory.
+- **A process that still runs is detected.** `systemd` also removes the runtime directory when the
+  user has logged out, and the processes can continue. The process ID, the start time and the ID of
+  the boot identify the process. Kiln then does not start the VM a second time, and names the
+  process.
+- **A record that Kiln cannot read is an error and stays unchanged.** `kiln ps` prints a warning and
+  lists the other VMs. An unknown field is an error too: an older version of Kiln could otherwise
+  start the VM without a protection that it does not know. `kiln rm NAME` removes the VM.
+- **Data that such a VM may need is not removed.** Its spec is unknown, so it can be the child of a
+  fork that needs the overlay of another VM, or use any image.
+
+A VM that `kiln run` runs in the foreground has no record, because it ends with its command.
+
+**Rejected.**
+
+- *The whole state on the disk instead of the runtime directory.* Sockets and locks have no meaning
+  after a restart, and the logs of all guests would write to the disk.
+- *Reading the record without creating the directory again.* Each command would need a second way to
+  find, lock and start a VM.
+- *A start of the VMs with the host.* Kiln has no daemon. A service of `systemd` with `kiln serve`
+  or `kiln jail` starts with the host ([operation](../operations.md#systemd)).
+- *A lock on the record for the lifetime of the VM process.* It would also detect a process that
+  still runs. Each process, including the children of a fork, would need one more descriptor.
+
+**Known limits.**
+
+- Kiln does not wait for the disk after it has written a new record, because a fork into many VMs
+  would multiply this wait. If the host loses power within seconds after the creation of a VM, the
+  record can be missing or empty. A replaced record is durable.
+- VMs from earlier versions of Kiln have no record until `kiln start` creates their process again.
+- After a restart, the stop reason of every VM is `failed`, even if its guest had shut down before.
+- A file that was passed as a descriptor (`/dev/fd/N`) no longer exists, so `kiln start` fails.
+- The records are in the directory that `KILN_IMAGES` selects. Commands with another value do not
+  find them after a restart.

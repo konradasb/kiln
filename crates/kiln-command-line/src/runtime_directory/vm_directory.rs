@@ -4,6 +4,10 @@
 //! until it ends. The name, the disks and the networks of a VM can therefore not be reused while
 //! its process is still ending.
 
+mod process_identity;
+mod restoration;
+mod vm_record;
+
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
@@ -18,9 +22,11 @@ use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::UnknownFields;
 
-use super::not_usable;
+use super::{not_usable, records_of_user};
 use crate::control_thread::OwnPaths;
 use crate::failure::Failure;
+pub(crate) use vm_record::RECORD;
+use vm_record::RecordPlace;
 
 /// The time limit for the end of the VM process after the stop of the VM.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -65,6 +71,9 @@ pub(crate) struct VmDirectory {
     path: PathBuf,
     /// The name of the VM.
     name: String,
+    /// The place of the record that remains after a restart of the host. `None` if the user has no
+    /// directory for it.
+    record: Option<RecordPlace>,
 }
 
 /// The lock of a VM directory. The VM process inherits it.
@@ -95,9 +104,11 @@ enum Attempt {
 }
 
 impl VmDirectory {
-    /// Returns the directory at a path, for the VM with this name.
-    pub(super) fn new(path: PathBuf, name: String) -> Self {
-        Self { path, name }
+    /// Returns the directory at a path, for the VM with this name. `records` is the directory for
+    /// the records of all VMs on the disk.
+    pub(super) fn new(path: PathBuf, name: String, records: Option<&Path>) -> Self {
+        let record = records.map(|records| RecordPlace::new(records, &name));
+        Self { path, name, record }
     }
 
     /// Returns the name of the VM.
@@ -143,8 +154,15 @@ impl VmDirectory {
         Ok(kiln_spec::read_json(&text, UnknownFields::Ignore)?)
     }
 
-    /// Records the VM. It is visible in `kiln ps` from now on.
+    /// Records the VM. It is visible in `kiln ps` from now on. Also updates the record on the disk,
+    /// if there is one.
     pub(crate) fn write_vm(&self, vm: &Vm) -> Result<(), Failure> {
+        self.write_document(vm)?;
+        self.update_record(vm)
+    }
+
+    /// Writes `vm.json`.
+    fn write_document(&self, vm: &Vm) -> Result<(), Failure> {
         let path = self.path.join(VM);
         let write = || {
             // The rename is atomic, so a reader never finds an incomplete file.
@@ -189,6 +207,8 @@ impl VmDirectory {
 
     /// Creates the directory for a new VM, and reserves its name.
     pub(crate) fn claim(self) -> Result<Claim, Failure> {
+        // A VM from before a restart of the host still has its name.
+        self.restore()?;
         let taken = || Failure {
             code: ErrorCode::NameTaken,
             detail: format!("VM `{}` already exists", self.name),
@@ -242,14 +262,17 @@ impl VmDirectory {
                 Attempt::Acquired(lock) => return Ok(Some(lock)),
                 Attempt::NoFile => return Ok(None),
                 Attempt::Held if started.elapsed() < PATIENCE => thread::sleep(INTERVAL),
-                Attempt::Held => {
-                    return Err(Failure {
-                        code: ErrorCode::ProcessNotAnswering,
-                        detail: format!("the process of `{}` has not ended in time", self.name),
-                        fix: None,
-                    });
-                }
+                Attempt::Held => return Err(self.not_ended_in_time()),
             }
+        }
+    }
+
+    /// Returns the failure for a process that holds the lock for too long.
+    fn not_ended_in_time(&self) -> Failure {
+        Failure {
+            code: ErrorCode::ProcessNotAnswering,
+            detail: format!("the process of `{}` has not ended in time", self.name),
+            fix: None,
         }
     }
 
@@ -386,7 +409,8 @@ impl Claim {
         let Some(name) = path.file_name().and_then(OsStr::to_str) else {
             return Ok(None);
         };
-        let directory = VmDirectory::new(path.to_owned(), name.to_owned());
+        let records = records_of_user();
+        let directory = VmDirectory::new(path.to_owned(), name.to_owned(), records.as_deref());
         if !directory.is_waiting() {
             return Ok(None);
         }

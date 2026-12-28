@@ -178,7 +178,6 @@ The client for registries, the confined downloads and `kiln image pull` add 153 
 - `kiln run` can attach to a program once, at its start. Later, `kiln logs` shows the output of a
   background VM.
 - Kiln configures only the first automatic or userspace network, not tap devices.
-- The files of a VM remain after a restart of the host, but the VM does not.
 - Certificates of the client are not supported, and neither are SOCKS proxies.
 - A registry on a loopback address cannot use TLS.
 - A command does not continue the incomplete download of an earlier command.

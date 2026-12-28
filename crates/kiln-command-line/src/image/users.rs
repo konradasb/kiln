@@ -28,6 +28,7 @@ impl DiskUsers {
     /// A disk that was added to a running VM later is not in its recorded spec. Such a disk is locked,
     /// and the VM no longer needs it after it has stopped.
     pub(super) fn find() -> Result<Self, Failure> {
+        BackgroundVm::check_that_none_is_lost()?;
         let mut users = Vec::new();
         for background in BackgroundVm::all()? {
             let vm = match background.directory().read_vm() {

@@ -4,6 +4,8 @@
 //! default resources of the directory, and is recorded there. This process records it, because the
 //! VM can come from another host.
 
+use std::path::PathBuf;
+
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{SpecOverrides, VmSpec};
 use kiln_vmm::Vm;
@@ -39,13 +41,14 @@ pub(super) fn fit_overrides(
 }
 
 /// Records the VM in the reserved directory, if there is one. It is visible in `kiln ps` from now
-/// on.
-pub(super) fn record(reserved: Option<&Claim>, vm: &Vm) -> Result<(), Failure> {
+/// on. Returns the path of the record that remains after a restart of the host, if there is one.
+pub(super) fn record(reserved: Option<&Claim>, vm: &Vm) -> Result<Option<PathBuf>, Failure> {
     let Some(claim) = reserved else {
-        return Ok(());
+        return Ok(None);
     };
-    claim.directory().write_vm(&document(vm))?;
-    claim.directory().unmark_as_waiting()
+    let path = claim.directory().write_background_vm(&document(vm))?;
+    claim.directory().unmark_as_waiting()?;
+    Ok(path)
 }
 
 /// Sets the reserved name, unless the request contains another one.

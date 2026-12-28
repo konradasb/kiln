@@ -2,6 +2,9 @@
 //!
 //! This directory is the only shared state between VMs. Kiln has no daemon that could fail.
 //! `docs/INTERFACE.md` lists the files.
+//!
+//! The directory is in memory. Each background VM also has a record on the disk, from which its
+//! subdirectory is created again after a restart of the host (decision 0221).
 
 mod vm_directory;
 
@@ -9,16 +12,28 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 use kiln_error_codes::ErrorCode;
+use kiln_image_store::ImageStore;
 
 use crate::failure::Failure;
 
-pub(crate) use vm_directory::{Claim, Lock, VmDirectory};
+pub(crate) use vm_directory::{Claim, Lock, RECORD, VmDirectory};
 
 /// The directory of all VMs of the current user.
 #[derive(Debug)]
 pub(crate) struct RuntimeDirectory {
     /// The path. The directory may not exist yet.
     path: PathBuf,
+    /// The directory for the records of all VMs on the disk. `None` if the user has none.
+    records: Option<PathBuf>,
+}
+
+/// A VM that has a record on the disk, but whose directory cannot be created again.
+#[derive(Debug)]
+pub(crate) struct LostVm {
+    /// The name.
+    pub(crate) name: String,
+    /// The reason.
+    pub(crate) failure: Failure,
 }
 
 impl RuntimeDirectory {
@@ -29,12 +44,14 @@ impl RuntimeDirectory {
         let user = user.filter(|path| path.is_absolute());
         Self {
             path: user.unwrap_or_else(|| "/run".into()).join("kiln"),
+            records: records_of_user(),
         }
     }
 
     /// Returns the directory of the VM with this name, whether or not it exists.
     pub(crate) fn vm(&self, name: &str) -> VmDirectory {
-        VmDirectory::new(self.path.join(name), name.to_owned())
+        let path = self.path.join(name);
+        VmDirectory::new(path, name.to_owned(), self.records.as_deref())
     }
 
     /// Returns the directories of all existing VMs, sorted by name.
@@ -71,23 +88,29 @@ impl RuntimeDirectory {
 
     /// Returns all directories, including those without a VM.
     fn directories(&self) -> Result<Vec<VmDirectory>, Failure> {
-        let entries = match fs::read_dir(&self.path) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(not_usable(&self.path, &error)),
-        };
-        let mut directories = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|error| not_usable(&self.path, &error))?;
-            let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            // Kiln creates only names in UTF-8.
-            if let Ok(name) = entry.file_name().into_string()
-                && is_directory
-            {
-                directories.push(self.vm(&name));
-            }
+        match self.restore_all() {
+            Ok(lost) => lost
+                .iter()
+                .for_each(|lost| log::debug!("`{}`: {}", lost.name, lost.failure.detail)),
+            // The VMs with a directory do not need their records.
+            Err(failure) => log::warn!("{}", failure.detail),
         }
-        Ok(directories)
+        let names = names_in(&self.path)?;
+        Ok(names.iter().map(|name| self.vm(name)).collect())
+    }
+
+    /// Creates the directories again that a restart of the host has removed. Returns the VMs for
+    /// which this is not possible.
+    pub(crate) fn restore_all(&self) -> Result<Vec<LostVm>, Failure> {
+        let Some(records) = &self.records else {
+            return Ok(Vec::new());
+        };
+        let names = names_in(records)?.into_iter();
+        let lost = names.filter_map(|name| {
+            let failure = self.vm(&name).restore().err()?;
+            Some(LostVm { name, failure })
+        });
+        Ok(lost.collect())
     }
 
     /// Returns the directory of the existing or expected VM with this name, or with this unique
@@ -96,10 +119,11 @@ impl RuntimeDirectory {
         // A command can have a thousand names, and must not read all directories for each of them. An
         // invalid name could be a path to another directory.
         let exact = kiln_spec::check_name(name).map(|()| self.vm(name));
-        if let Ok(vm) = exact
-            && vm.is_existing_or_expected()
-        {
-            return Ok(vm);
+        if let Ok(vm) = exact {
+            vm.restore()?;
+            if vm.is_existing_or_expected() {
+                return Ok(vm);
+            }
         }
         let mut vms = self.existing_and_expected()?;
         vms.retain(|vm| vm.name().starts_with(name) && !name.is_empty());
@@ -119,6 +143,34 @@ impl RuntimeDirectory {
             }),
         }
     }
+}
+
+/// Returns the directory for the records of the current user's VMs on the disk, which also contains
+/// the files of VMs from container images.
+fn records_of_user() -> Option<PathBuf> {
+    let store = ImageStore::of_user().ok()?;
+    Some(store.vm_directory())
+}
+
+/// Returns the names of the subdirectories of a directory, or none if it does not exist.
+fn names_in(directory: &Path) -> Result<Vec<String>, Failure> {
+    let failed = |error| not_usable(directory, &error);
+    let entries = match fs::read_dir(directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.map_err(failed)?,
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(failed)?;
+        let is_directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        // Kiln creates only names in UTF-8.
+        if let Ok(name) = entry.file_name().into_string()
+            && is_directory
+        {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 /// Returns the failure for a directory or a file in it.

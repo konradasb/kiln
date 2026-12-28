@@ -16,6 +16,8 @@ A daemon could keep a list of VMs, but it would be one more component to run, tr
   old process that is still exiting.
 - **The socket determines whether a VM is alive.** Testing the lock would require acquiring it,
   which could interfere with other processes.
+- **A record on the disk** preserves the VM after a restart of the host
+  ([0221](0221-records-of-background-vms.md)).
 - **The command line writes `vm.json` once**, before the guest runs. `start` recreates a stopped VM
   from this file, and never from what the VM process reports, because the guest may have compromised
   that process.

@@ -77,6 +77,10 @@ Each VM has a directory in `$XDG_RUNTIME_DIR/kiln`, or in `/run/kiln`:
   ended and released its disks and networks.
 - **A killed process leaves its directory.** `kiln ps` lists such a VM as stopped, and `kiln start`
   creates it again from `vm.json`.
+- **A restart of the host empties the runtime directory**, which is in memory. Each background VM
+  also has a record on the disk, next to the container images. The first command that looks for VMs
+  creates their directories again from the records
+  ([0221](../../docs/decisions/0221-records-of-background-vms.md)).
 
 ### The start of a background VM
 
@@ -90,7 +94,7 @@ sequenceDiagram
     C->>V: create the VM
     V->>V: create the VM
     V-->>C: its state
-    C->>C: write vm.json
+    C->>C: write vm.json and the record
     C->>V: start the VM
     V->>V: confine the threads, run the guest
     V-->>C: running
@@ -154,7 +158,8 @@ $ echo $?
 |---|---|
 | The spec is invalid | Exit code 2, before a process or a directory is created |
 | The VM process fails during its start | The error contains the end of its log, and the directory is removed |
-| The VM process is killed | The VM is listed as `stopped (failed)` |
+| The VM process is killed, or the host restarts | The VM is listed as `stopped (failed)` |
+| The record of a VM is damaged | `kiln ps` prints a warning and lists the other VMs. The file stays unchanged |
 | A command fails for one of several VMs | The command continues with the others, and exits with the code of the first failure |
 | The guest does not react to the power button | The VM is killed after 10 s, or after the limit in its spec |
 | The guest causes many warnings | At most 100 at once and one per minute afterwards, with the number of dropped ones |
@@ -187,7 +192,7 @@ $ echo $?
 | `snapshot.rs`, `snapshot/` | The snapshot commands, and the progress line on the terminal |
 | `migrate.rs`, `override_flags.rs` | Live migration, and the flags that replace host resources |
 | `background.rs`, `background/` | Background VMs, their forks and their devices. `absent.rs` replaces them on macOS |
-| `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, and their locks |
+| `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, their locks, and their records on the disk |
 | `named_vm.rs`, `vm_client.rs`, `remote_vm.rs` | The VM that a command refers to, locally or by URL |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
@@ -213,5 +218,6 @@ with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simul
 [0152](../../docs/decisions/0152-client-commands-on-macos.md) commands on macOS,
 [0155](../../docs/decisions/0155-deferred-command-options.md) deferred options,
 [0167](../../docs/decisions/0167-networks-for-forks-from-the-sdks.md) networks for the SDKs,
-[0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports.
+[0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports,
+[0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs.
 [`docs/INTERFACE.md`](../../docs/INTERFACE.md) specifies the commands and the exit codes.

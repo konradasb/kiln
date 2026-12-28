@@ -1,0 +1,103 @@
+//! The removal of the files of VMs from container images.
+//!
+//! After a fork, the children need the files of their parent, which can be removed before them.
+//! Files are therefore removed only if no VM needs them. A VM whose record Kiln cannot use counts
+//! as one that may need them.
+
+use std::fmt::{self, Display, Formatter};
+
+use kiln_error_codes::ErrorCode;
+
+use super::BackgroundVm;
+use crate::diagnostics::tell;
+use crate::failure::Failure;
+use crate::image_vm::VmData;
+use crate::runtime_directory::{LostVm, RuntimeDirectory};
+
+/// A VM that prevents the removal of files. Its text is the start of a sentence.
+#[derive(Debug)]
+enum DataUser {
+    /// The VM with this name needs the files.
+    Vm(String),
+    /// The spec of this VM is unknown.
+    Lost(LostVm),
+    /// A running VM has locked the files, and is not in this runtime directory.
+    Elsewhere,
+}
+
+impl Display for DataUser {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Vm(name) => write!(formatter, "the VM `{name}` uses"),
+            Self::Lost(LostVm { name, failure }) => {
+                let reason = &failure.detail;
+                write!(
+                    formatter,
+                    "the VM `{name}`, whose spec is unknown ({reason}), may use"
+                )
+            }
+            Self::Elsewhere => formatter.write_str("a VM in another runtime directory uses"),
+        }
+    }
+}
+
+impl DataUser {
+    /// Finds a VM that needs these files, or may need them.
+    fn of(data: &VmData) -> Result<Option<Self>, Failure> {
+        let runtime_directory = RuntimeDirectory::of_user();
+        let user = runtime_directory.vms()?.into_iter().find(|directory| {
+            let vm = directory.read_vm();
+            vm.is_ok_and(|vm| VmData::needed_by(&vm.spec).contains(data))
+        });
+        if let Some(user) = user {
+            return Ok(Some(Self::Vm(user.name().to_owned())));
+        }
+        let mut lost = runtime_directory.restore_all()?.into_iter();
+        Ok(lost.find(|lost| lost.name != data.name()).map(Self::Lost))
+    }
+}
+
+/// Removes the files of a removed VM. The last VM that needs them removes them.
+pub(super) fn remove_unless_needed(data: &VmData) -> Result<(), Failure> {
+    let user = DataUser::of(data)?;
+    if let Some(user @ DataUser::Lost(_)) = &user {
+        let name = data.name();
+        tell(format_args!(
+            "warning: the data of the VM `{name}` remains, because {user} it; repeat \
+             `kiln rm {name}` later"
+        ));
+    }
+    user.map_or_else(|| data.remove(), |_| Ok(()))
+}
+
+impl BackgroundVm {
+    /// Removes the files of a VM that does not exist, and returns whether there were any. They
+    /// remain if the record of the VM is damaged, or if a command was killed.
+    pub(crate) fn remove_data_left_behind(name: &str) -> Result<bool, Failure> {
+        let Some(data) = VmData::left_behind(name) else {
+            return Ok(false);
+        };
+        let directory = RuntimeDirectory::of_user().vm(name);
+        if !directory.has_vm() && !directory.has_damaged_record() {
+            directory.restore()?;
+            directory.check_that_it_is_not_elsewhere()?;
+        }
+        if directory.has_vm() {
+            return Ok(false);
+        }
+        let user = DataUser::of(&data)?;
+        let user = user.or_else(|| data.is_locked().then_some(DataUser::Elsewhere));
+        if let Some(user) = user {
+            let is_lost = matches!(user, DataUser::Lost(_));
+            // `kiln rm` cannot remove either of two VMs with damaged records first.
+            let fix = "repair the record of that VM, or delete the file if you do not need the VM";
+            return Err(Failure {
+                code: ErrorCode::DiskInUse,
+                detail: format!("{user} the data of the removed VM `{name}`"),
+                fix: is_lost.then(|| fix.to_owned()),
+            });
+        }
+        directory.remove_record()?;
+        data.remove().map(|()| true)
+    }
+}

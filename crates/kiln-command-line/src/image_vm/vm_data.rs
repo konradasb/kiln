@@ -1,7 +1,8 @@
 //! The files of a VM from a container image: its initramfs, and the overlay of its root disk.
 //!
 //! They are next to the images, and not in the runtime directory, which is in memory. A VM can
-//! therefore be stopped and started again without a loss of data. `kiln rm` removes them.
+//! therefore be stopped and started again without a loss of data. `kiln rm` removes them. The
+//! directory of a VM also contains its record, from which it is listed after a restart of the host.
 
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Write};
@@ -14,6 +15,7 @@ use kiln_spec::VmSpec;
 
 use crate::failure::Failure;
 use crate::image;
+use crate::runtime_directory::RECORD;
 
 /// The initramfs.
 const INITRAMFS: &str = "initramfs.cpio";
@@ -86,13 +88,18 @@ impl VmData {
         (data.initramfs() == path).then_some(path)
     }
 
-    /// Returns the files of a VM that no longer exists, for example since a restart of the host.
+    /// Returns the files in the directory of the VM with this name, if there is one.
     pub(crate) fn left_behind(name: &str) -> Option<Self> {
         // The name of a directory has one component. Another text must not lead to other files.
         let mut components = Path::new(name).components();
         let is_name = matches!(components.next(), Some(Component::Normal(_)));
         let data = Self::of(name).ok()?;
         (is_name && components.next().is_none() && data.directory().is_dir()).then_some(data)
+    }
+
+    /// Returns the name of the VM.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
     }
 
     /// Returns the directory for the files of all VMs.
@@ -123,11 +130,11 @@ impl VmData {
 
     /// Creates the directory, with the initramfs if there is one. The caller has reserved the name of the VM.
     ///
-    /// The directory of an earlier VM can remain if the host has restarted. It is replaced, unless
-    /// it contains data.
+    /// The directory of an earlier VM can remain, for example if a command was killed. It is
+    /// replaced, unless it contains data or the record of a VM in another runtime directory.
     pub(super) fn write(&self, initramfs: Option<&[u8]>) -> Result<(), Failure> {
         let directory = self.directory();
-        if self.overlay().exists() {
+        if self.overlay().exists() || directory.join(RECORD).exists() {
             let name = &self.name;
             return Err(Failure {
                 code: ErrorCode::NameTaken,
@@ -154,10 +161,16 @@ impl VmData {
         overlay.is_ok_and(|overlay| matches!(overlay.try_lock(), Err(TryLockError::WouldBlock)))
     }
 
-    /// Removes the files.
+    /// Removes the files, but not a record. If a child of a fork has used the files after the
+    /// removal of the VM, another VM can have the name now.
     pub(crate) fn remove(&self) -> Result<(), Failure> {
         let directory = self.directory();
-        remove_if_present(&directory).map_err(|error| not_usable(&directory, &error))
+        let removed = if directory.join(RECORD).exists() {
+            remove_all_but_record(&directory)
+        } else {
+            remove_if_present(&directory)
+        };
+        removed.map_err(|error| not_usable(&directory, &error))
     }
 }
 
@@ -187,6 +200,17 @@ fn remove_if_present(directory: &Path) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         result => result,
     }
+}
+
+/// Removes the files in a directory except for the record of a VM.
+fn remove_all_but_record(directory: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_name() != RECORD {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Returns the failure for a directory that cannot be read or written.
@@ -219,6 +243,17 @@ mod tests {
             ErrorCode::NameTaken
         );
         assert_eq!(fs::read(data.initramfs()).unwrap(), b"two");
+
+        // The record is that of a VM without such files, which stays.
+        let record = data.directory().join(RECORD);
+        fs::write(&record, "{}").unwrap();
+        data.remove().unwrap();
+        assert!(!data.overlay().exists());
+        assert_eq!(
+            data.write(Some(b"three")).unwrap_err().code,
+            ErrorCode::NameTaken
+        );
+        fs::remove_file(record).unwrap();
         data.remove().unwrap();
         data.remove().unwrap();
         assert!(!data.directory().exists());

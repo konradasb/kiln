@@ -286,8 +286,9 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
   commands take the URL of its `kiln expose` instead, such as `https://10.0.0.2:7443`
   ([remote access](remote-access.md#commands)).
 - **A VM exists until `rm`**, even after it has stopped, so that `inspect` and `logs` can show why.
-  `start` starts it again. `rm` refuses to remove a running VM unless `--force` is given.
-  `rm --stopped` removes all stopped VMs, including those whose process was killed.
+  `start` starts it again, also after a [restart of the host](operations.md#restart-of-the-host).
+  `rm` refuses to remove a running VM unless `--force` is given. `rm --stopped` removes all stopped
+  VMs, including those whose process was killed.
 - **A VM started by `run` without `--detach` also appears in `ps`**, and other commands can reach
   it. It is removed when it ends.
 
@@ -360,6 +361,7 @@ the others, report the error for each, and exit with the code of the first failu
   |---|---|
   | `initramfs.cpio` | The guest agent and the configuration of the program, with its environment |
   | `root.overlay` | All changes to the root disk |
+  | `vm.json` | The [record of the VM](#files), which VMs without an image also have |
 
 | Environment variable | Meaning |
 |---|---|
@@ -618,5 +620,10 @@ considered running if its API socket responds. A PID proves nothing, because it 
 reused. `kiln ps` reads these directories, so it works without a daemon, and a VM whose process was
 killed is shown as stopped.
 
-The directory is accessible to one user only. A VM started by `kiln run` without `--detach` has no
-log files, because it prints to the terminal.
+The runtime directory is in memory. Each background VM therefore also has a record on the disk,
+`vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime
+directory and the identity of the process. After a restart of the host, the first command that looks
+for VMs creates their directories again from the records.
+
+Both directories are accessible to one user only. A VM started by `kiln run` without `--detach` has
+no log files, because it prints to the terminal, and no record, because it ends with its command.

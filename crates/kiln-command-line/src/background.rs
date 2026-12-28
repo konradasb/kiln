@@ -1,5 +1,6 @@
 //! Background VMs, each in a process of its own.
 
+mod data_users;
 mod devices;
 mod forking;
 mod merged_layers;
@@ -17,6 +18,7 @@ use std::{env, fs, io, process};
 
 use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmOrigin, VmState};
 use kiln_error_codes::ErrorCode;
+use kiln_image_store::ImageStore;
 use kiln_sdk::{Client, LaunchError};
 use kiln_spec::{SavedClock, SavedMemory, SpecOverrides, VmSpec, descriptor_in};
 
@@ -27,10 +29,11 @@ use crate::failure::{Failure, host_failure};
 use crate::image_vm::{RestoredFiles, VmData};
 use crate::inherited_files::check_inherited;
 use crate::remote_vm;
-use crate::runtime_directory::{Lock, RuntimeDirectory, VmDirectory};
+use crate::runtime_directory::{Lock, LostVm, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
+use data_users::remove_unless_needed;
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
 pub(crate) use open_networks::{create_network, user_network};
 use own_resources::{complete_overrides, complete_spec};
@@ -88,10 +91,23 @@ impl BackgroundVm {
         RuntimeDirectory::of_user().find(name).map(Self::new)
     }
 
-    /// Returns all VMs of the current user.
+    /// Returns all VMs of the current user. A VM from before a restart of the host whose record
+    /// Kiln cannot use is skipped with a warning.
     pub(crate) fn all() -> Result<Vec<Self>, Failure> {
-        let directories = RuntimeDirectory::of_user().vms()?;
+        let runtime_directory = RuntimeDirectory::of_user();
+        for LostVm { name, failure } in runtime_directory.restore_all().unwrap_or_default() {
+            tell(format_args!("warning: `{name}`: {}", failure.detail));
+        }
+        let directories = runtime_directory.vms()?;
         Ok(directories.into_iter().map(Self::new).collect())
+    }
+
+    /// Fails if the spec of any VM of the current user is unknown, because Kiln cannot use its
+    /// record.
+    pub(crate) fn check_that_none_is_lost() -> Result<(), Failure> {
+        let lost = RuntimeDirectory::of_user().restore_all()?;
+        let first = lost.into_iter().next();
+        first.map_or(Ok(()), |lost| Err(lost.failure.about(&lost.name)))
     }
 
     /// Returns all VMs of the current user with their states. A VM without a response in time is
@@ -118,41 +134,6 @@ impl BackgroundVm {
     /// Removes the directories without a VM, which `kiln ps` does not list.
     pub(crate) fn remove_abandoned() -> Result<(), Failure> {
         RuntimeDirectory::of_user().remove_abandoned()
-    }
-
-    /// Removes the files of a VM from a container image that no longer exists, and returns whether there
-    /// were any. They remain if the host restarts, because the runtime directory is in memory.
-    pub(crate) fn remove_data_left_behind(name: &str) -> Result<bool, Failure> {
-        let Some(data) = VmData::left_behind(name) else {
-            return Ok(false);
-        };
-        if RuntimeDirectory::of_user().vm(name).has_vm() {
-            return Ok(false);
-        }
-        let user = Self::user_of(&data)?;
-        let user = user.map(|user| format!("the VM `{user}`"));
-        let user = user.or_else(|| {
-            let other = "a VM in another runtime directory";
-            data.is_locked().then(|| other.to_owned())
-        });
-        if let Some(user) = user {
-            return Err(Failure {
-                code: ErrorCode::DiskInUse,
-                detail: format!("{user} uses the data of the removed VM `{name}`"),
-                fix: None,
-            });
-        }
-        data.remove().map(|()| true)
-    }
-
-    /// Returns the name of a VM that needs these files.
-    fn user_of(data: &VmData) -> Result<Option<String>, Failure> {
-        let directories = RuntimeDirectory::of_user().vms()?;
-        let user = directories.into_iter().find(|directory| {
-            let vm = directory.read_vm();
-            vm.is_ok_and(|vm| VmData::needed_by(&vm.spec).contains(data))
-        });
-        Ok(user.map(|directory| directory.name().to_owned()))
     }
 
     /// Returns whether no process has removed the VM.
@@ -239,7 +220,11 @@ impl BackgroundVm {
             VmOrigin::Snapshot(_) => self.client.patient(),
         };
         let created = client.create(request).map_err(Failure::from);
-        let recorded = created.and_then(|vm| self.directory.write_vm(&vm));
+        let recorded = created.and_then(|vm| match self.lifetime {
+            Lifetime::OfVm => self.directory.write_background_vm(&vm).map(drop),
+            // The VM ends with the command, and does not exist after a restart of the host.
+            Lifetime::OfParent => self.directory.write_vm(&vm),
+        });
         if recorded.is_err() {
             // Without a VM, the process would wait for a request forever.
             let _ = started.kill();
@@ -255,12 +240,15 @@ impl BackgroundVm {
         let needed = || Ok((env::current_exe()?, lock.to_stdio()?));
         let (program, lock) =
             needed().map_err(|error: io::Error| host_failure("to start a process", &error))?;
+        let store = ImageStore::of_user().ok();
         let mut command = Command::new(program);
         command
             .env("KILN_LOG", log::max_level().as_str())
             .env("KILN_LOG_FORMAT", diagnostics::format().as_str())
             // The process must not keep a file system of the user busy.
             .current_dir("/")
+            // A process of `kiln serve --detach` records its VM itself. The path can be relative.
+            .envs(store.as_ref().map(ImageStore::environment))
             // Ctrl-C applies to this process, not to the VM.
             .process_group(0)
             // The lock is held while any process has the file open. The process does not read its
@@ -406,15 +394,12 @@ impl BackgroundVm {
         }
         // Without a lock, the process of a terminal VM has removed the directory.
         if let Some(lock) = self.directory.lock_after_end()? {
+            // In the opposite order, another command could create the directory again.
+            self.directory.remove_record()?;
             self.directory.remove(lock)?;
         }
         // The last VM that needs the files removes them.
-        for data in data {
-            if Self::user_of(&data)?.is_none() {
-                data.remove()?;
-            }
-        }
-        Ok(())
+        data.iter().try_for_each(remove_unless_needed)
     }
 }
 

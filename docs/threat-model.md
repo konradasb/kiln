@@ -204,7 +204,8 @@ The size in its header and the RAM limit the output
 The following remain your responsibility:
 
 - **The environment of a program** can contain secrets. They are in the memory of the guest, in its
-  snapshots, and in the directory of a background VM.
+  snapshots, and in the directory of a background VM. The same applies to the
+  [metadata](metadata.md), which the record of the VM contains.
 - **`kiln run` has your rights.** The VM process is confined, but it is not in a jail. For untrusted
   programs of several tenants, create the spec with `kiln image spec`, and use it in a
   [jail](jail.md).

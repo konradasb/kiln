@@ -1,0 +1,165 @@
+//! The record of a background VM on the disk.
+//!
+//! The runtime directory is in memory. After a restart of the host, the record contains what is
+//! necessary to start the VM again. It is next to the files of VMs from container images.
+//!
+//! A user can have several runtime directories: root has one in a login session, and another one in
+//! a service. A VM in one of them is not visible in the others, so the record names its own.
+
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::{collections::BTreeMap, process};
+
+use kiln_api::{HostProcess, Vm, VmState};
+use kiln_error_codes::ErrorCode;
+use kiln_spec::{UnknownFields, VmSpec};
+use serde::{Deserialize, Serialize};
+
+use super::process_identity::ProcessIdentity;
+use crate::failure::Failure;
+use crate::runtime_directory::not_usable;
+
+/// The name of the record in the directory of the VM. Temporary files have an additional suffix.
+pub(crate) const RECORD: &str = "vm.json";
+
+/// The record of a VM.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub(super) struct VmRecord {
+    /// The runtime directory that contains the VM.
+    pub(super) runtime_directory: PathBuf,
+    /// The process of the VM, unless it had ended already.
+    pub(super) process: Option<ProcessIdentity>,
+    /// The spec, with all defaults filled in. It can contain secrets, for example in the metadata.
+    spec: VmSpec,
+}
+
+impl VmRecord {
+    /// Returns the record of a VM in a runtime directory.
+    fn of(vm: &Vm, runtime_directory: &Path) -> Self {
+        Self {
+            runtime_directory: runtime_directory.to_owned(),
+            process: ProcessIdentity::of(vm.process.id).ok(),
+            spec: vm.spec.clone(),
+        }
+    }
+
+    /// Returns the VM, whose process has ended.
+    pub(super) fn into_vm(self, name: &str) -> Vm {
+        Vm {
+            name: name.to_owned(),
+            state: VmState::Stopped,
+            stop: None,
+            panicked: false,
+            memory: None,
+            cpu: None,
+            process: HostProcess {
+                id: self.process.map_or(0, |process| process.id),
+            },
+            addresses: BTreeMap::new(),
+            disks: BTreeMap::new(),
+            spec: self.spec,
+        }
+    }
+}
+
+/// The place of a record.
+#[derive(Clone, Debug)]
+pub(super) struct RecordPlace {
+    /// The directory of the VM on the disk.
+    directory: PathBuf,
+}
+
+impl RecordPlace {
+    /// Returns the place for the VM with this name. `parent` contains the directories of all VMs.
+    pub(super) fn new(parent: &Path, name: &str) -> Self {
+        Self {
+            directory: parent.join(name),
+        }
+    }
+
+    /// Returns the path of the record.
+    pub(super) fn path(&self) -> PathBuf {
+        self.directory.join(RECORD)
+    }
+
+    /// Reads the record, if there is one. A record with an unknown field is from a later version of
+    /// Kiln. The VM could lack a protection without this field, so it is an error.
+    pub(super) fn read(&self) -> Result<Option<VmRecord>, Failure> {
+        let path = self.path();
+        let text = match fs::read(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(not_usable(&path, &error)),
+        };
+        let record = kiln_spec::read_json(&text, UnknownFields::Refuse);
+        record.map(Some).map_err(|error| {
+            let name = self.directory.file_name().unwrap_or_default();
+            Failure {
+                code: ErrorCode::RuntimeDirectoryNotUsable,
+                detail: format!("cannot use the record {}: {error}", path.display()),
+                fix: Some(format!(
+                    "use the version of Kiln that wrote it, or delete the VM and its data with \
+                     `kiln rm {}`",
+                    name.display()
+                )),
+            }
+        })
+    }
+
+    /// Writes the record of a VM in a runtime directory.
+    pub(super) fn write(&self, vm: &Vm, runtime_directory: &Path) -> Result<(), Failure> {
+        let path = self.path();
+        let write = || {
+            // Only the current user has access.
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&self.directory)?;
+            // Several commands can change the devices of a VM at the same time.
+            let suffix = process::id();
+            let unfinished = self.directory.join(format!("{RECORD}.{suffix}"));
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&unfinished)?;
+            let record = VmRecord::of(vm, runtime_directory);
+            file.write_all(&serde_json::to_vec_pretty(&record)?)?;
+            // After a power failure, the file could otherwise be empty. That of a new VM is not
+            // worth the wait for the disk, which a fork into many VMs would multiply.
+            if path.exists() {
+                file.sync_all()?;
+            }
+            fs::rename(&unfinished, &path)
+        };
+        write().map_err(|error| not_usable(&path, &error))
+    }
+
+    /// Removes the record, and the directory unless it contains other files of the VM.
+    pub(super) fn remove(&self) -> Result<(), Failure> {
+        self.remove_files()
+            .map_err(|error| not_usable(&self.directory, &error))
+    }
+
+    /// Removes the record, the temporary files of killed commands, and the empty directory.
+    fn remove_files(&self) -> io::Result<()> {
+        let entries = match fs::read_dir(&self.directory) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name.to_str().is_some_and(|name| name.starts_with(RECORD)) {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        match fs::remove_dir(&self.directory) {
+            Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
+            result => result,
+        }
+    }
+}

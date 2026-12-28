@@ -4,8 +4,8 @@
 //! other work.
 
 use std::io::Write;
-use std::mem;
 use std::os::fd::OwnedFd;
+use std::{fs, mem};
 
 use kiln_api::{EventLog, Problem, ReceiveVm, UpgradedConnection, VmOrigin};
 use kiln_error_codes::ErrorCode;
@@ -61,7 +61,7 @@ impl OneVm {
         };
         let (own_paths, reserved) = (mem::take(own_paths), reserved.take());
         let name = arrived.vm().name().to_owned();
-        *self = match take_over(arrived, &own_paths, reserved) {
+        *self = match take_over(arrived, own_paths, reserved) {
             Ok(vm) => {
                 let requested = VmOrigin::Spec(Box::new(vm.spec().clone()));
                 Self::present(vm, requested, None)
@@ -117,21 +117,36 @@ fn arrive(
 }
 
 /// Prepares the VM to run, records it, confines this thread, and takes the VM over from the source.
-/// After a failure, the reserved directory is removed.
+/// After a failure, the reserved directory and the record on the disk are removed. The VM continues
+/// on the source, and must not start here after a restart of the host.
 fn take_over(
     mut arrived: ArrivedVm,
-    own_paths: &OwnPaths,
+    mut own_paths: OwnPaths,
     reserved: Option<Claim>,
 ) -> Result<Vm, Failure> {
     let prepared = arrived.vm_mut().prepare_to_run().map_err(Failure::from);
     // A confined thread cannot create files.
     let recorded = prepared.and_then(|()| record(reserved.as_ref(), arrived.vm()));
-    let confined = recorded.and_then(|()| confine_control_thread(own_paths, arrived.vm()));
-    if let Err(failure) = confined {
-        arrived.refuse(&failure.code.to_string(), &failure.detail);
-        return Err(failure);
+    let own_files = own_paths.files.len();
+    let confined = recorded.and_then(|record| {
+        own_paths.files.extend(record);
+        confine_control_thread(&own_paths, arrived.vm())
+    });
+    let taken_over = match confined {
+        Ok(()) => arrived.go_on().map_err(Failure::from),
+        Err(failure) => {
+            arrived.refuse(&failure.code.to_string(), &failure.detail);
+            Err(failure)
+        }
+    };
+    if taken_over.is_ok() {
+        reserved.map(Claim::keep);
+    } else {
+        for record in own_paths.files.iter().skip(own_files) {
+            if let Err(error) = fs::remove_file(record) {
+                log::warn!("cannot remove {}: {error}", record.display());
+            }
+        }
     }
-    let vm = arrived.go_on()?;
-    reserved.map(Claim::keep);
-    Ok(vm)
+    taken_over
 }

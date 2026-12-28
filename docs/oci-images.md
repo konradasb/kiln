@@ -133,8 +133,8 @@ kiln run --share data alpine sh -c 'mount -t virtiofs share0 /mnt && ls /mnt'
 The program has to mount it ([shared directories](shared-directories.md)).
 
 The files of a background VM are in the directory `vms` of the store. After a restart of the host,
-the VM no longer exists, but these files do. `kiln rm NAME` deletes them, and a new VM cannot have
-the name until then.
+the VM is stopped. `kiln start NAME` starts it with its data and the same options, and
+`kiln rm NAME` deletes it ([restart of the host](operations.md#restart-of-the-host)).
 
 A snapshot always contains the changes to the root disk, and each VM that is restored from it has an
 overlay of its own. The original VM can continue to run, or no longer exist:

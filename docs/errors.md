@@ -100,6 +100,17 @@ Only root can use `/run/kiln`. As another user, either log in so that the variab
 and most desktops do, or set it to a directory that only you can read. `sudo` and `su` preserve
 neither your environment variables nor your VMs.
 
+Each background VM also has a record on the disk, from which Kiln creates the directory again after
+a restart of the host. Two messages concern this record:
+
+- **"cannot use the record"**: the file is damaged, or a later version of Kiln wrote it. Kiln does
+  not change it. Use the later version, or restore the file from a backup. `kiln rm NAME` removes
+  the VM, with its data if it is from a container image. If several records are damaged, delete the
+  files of those VMs that you do not need, because Kiln does not know which VMs share data.
+- **"still runs in process N"**: something has removed the runtime directory while the VM was
+  running. `systemd` does this when the user has logged out. No command can reach the VM. Shut the
+  guest down with `kill N`, and start the VM again. `loginctl enable-linger` prevents the removal.
+
 ## KILN-E0108
 
 **The VM process did not start**

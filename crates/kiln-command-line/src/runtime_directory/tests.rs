@@ -1,5 +1,7 @@
 //! Tests with VM directories, but without VMs.
 
+mod restoration;
+
 use std::collections::BTreeMap;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -19,7 +21,12 @@ impl Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = env::temp_dir().join(format!("kiln-runtime-{}-{number}", process::id()));
-        Self(RuntimeDirectory { path })
+        Self::with_records(path, None)
+    }
+
+    /// Returns a runtime directory at a path, with this directory for records.
+    fn with_records(path: PathBuf, records: Option<PathBuf>) -> Self {
+        Self(RuntimeDirectory { path, records })
     }
 
     /// Creates a VM directory, and keeps it.

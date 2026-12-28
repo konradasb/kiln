@@ -133,7 +133,7 @@ impl NewVm {
             vsock.cid = answer.spec.vsock.as_ref().map_or(vsock.cid, |now| now.cid);
         }
         self.overlays.describe(&mut spec);
-        directory.write_vm(&Vm {
+        let recorded = directory.write_background_vm(&Vm {
             name: directory.name().to_owned(),
             state: answer.state,
             stop: None,
@@ -145,7 +145,8 @@ impl NewVm {
             // Only the process knows the sizes of the disks, like that of the memory.
             disks: BTreeMap::new(),
             spec,
-        })
+        });
+        recorded.map(drop)
     }
 
     /// Keeps the child, and returns its name.

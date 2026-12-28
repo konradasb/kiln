@@ -73,7 +73,8 @@ forks before the process has a second thread.
   type of error. `kiln explain CODE` prints the cause and the fix.
 - **A VMM process crashes:** it prints a report and exits. Other VMs are not affected.
 - **A VMM process is killed:** the files of the VM remain in the runtime directory. `kiln ps` lists
-  the VM as stopped, and `kiln start` and `kiln rm` still work.
+  the VM as stopped, and `kiln start` and `kiln rm` still work. The same applies after a restart of
+  the host.
 
 ## Comparison
 

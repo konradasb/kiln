@@ -21,7 +21,8 @@ kiln expose (TCP, mTLS) ──┘               └── memory
 | `kiln serve` | serves the API without a VM. A client creates the VM with `POST /v1/vms` |
 | `kiln jail` | does the same without privileges, for [untrusted guests](threat-model.md#what-you-have-to-do) |
 
-A background VM has a directory with its API socket, its state and its logs. The commands find VMs
+A background VM has a directory with its API socket, its state and its logs. It still exists after a
+[restart of the host](operations.md#restart-of-the-host), as a stopped VM. The commands find VMs
 through these directories ([runtime directory](INTERFACE.md#files)), and accept the name of a VM or
 a unique prefix of it.
 

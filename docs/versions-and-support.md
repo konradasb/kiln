@@ -60,6 +60,7 @@ then say so.
 | Data | Compatibility |
 |---|---|
 | Snapshots | A release reads all snapshots of its major version and of the previous one ([details](snapshot-format.md#version-compatibility)) |
+| Records of [background VMs](operations.md#restart-of-the-host) | Every later release of the same major version reads them |
 | Overlays | Every later release reads them ([format](overlay-format.md)) |
 | Live migration | The destination has the same version of Kiln as the source, or a later one ([requirements](migration.md)) |
 | Agent in the guest | `kiln` works with the agents of at least the two minor releases before it, because a restored guest contains an old agent. It also works with a later agent within these releases |

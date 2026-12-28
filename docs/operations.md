@@ -98,8 +98,8 @@ WantedBy=multi-user.target
   `TimeoutStopSec=` of the unit above it, which is 90 s by default.
 - **The console goes to the journal**: `journalctl --unit kiln@web`.
 
-VMs created by `kiln run --detach` do not start again after a reboot of the host. Their
-[runtime directory](INTERFACE.md#files) is on a temporary file system.
+VMs created by `kiln run --detach` do not start with the host. They are stopped after its restart,
+and [`kiln start`](#restart-of-the-host) starts them again.
 
 ## Capacity
 
@@ -211,11 +211,31 @@ guest. When the file system is full, the guest gets I/O errors, and the VM conti
   `kiln start` boots it again from its disks. Other VMs are not affected.
 - **The host crashes.** Data that guests have flushed is on their disks. Overlays need no repair.
   Guest memory is lost, except in snapshots.
+- **The runtime directory is removed while a VM runs.** `systemd` does this when the user has logged
+  out, unless `loginctl enable-linger` was used. No command can reach the VM any more. `kiln ps`
+  prints a warning with the process ID. `kill PID` shuts the guest down, and `kiln start` then
+  starts it again.
 - **Leftovers.** The network that Kiln created for a VM disappears with the process, also after
   `kill -9`. `kiln rm` removes the VM's directory, and `kiln rm --stopped` removes those of all
   stopped VMs. It also removes the directories of processes that were killed while they created a
   VM, which `kiln ps` does not list. You must remove jail directories, control groups and overlays
   yourself.
+
+### Restart of the host
+
+Background VMs still exist after a restart of the host. `kiln ps` lists them as stopped, with the
+reason `failed`, and `kiln start` boots them from their disks with the same options. The console
+logs are lost, and so are the changes in temporary overlays.
+
+- **Kiln keeps a record of each background VM** next to its [images](INTERFACE.md#files). The record
+  contains the spec, with all secrets in it, such as those in the metadata. Only its user can read
+  it.
+- **A VM belongs to one runtime directory.** The one of root is `/run/user/0/kiln` in a login
+  session, and `/run/kiln` with `sudo` and in services. `XDG_RUNTIME_DIR=/run kiln ps` lists the VMs
+  in the latter from a login session.
+- **`kiln rm --stopped` removes all these VMs**, with their data from container images.
+- **Disks and other files must exist** at the same paths when a VM starts. Otherwise, `kiln start`
+  fails with the path, and the VM stays stopped.
 
 ## Upgrades
 

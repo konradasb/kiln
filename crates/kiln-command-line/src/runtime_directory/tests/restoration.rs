@@ -1,0 +1,220 @@
+//! Tests of the records that remain after a restart of the host.
+
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+
+/// A user with a runtime directory and a directory for records, which are deleted at the end of the
+/// test.
+struct Host {
+    /// The runtime directory.
+    runtime: Scratch,
+    /// The directory for records.
+    records: PathBuf,
+}
+
+impl Host {
+    fn new() -> Self {
+        let Scratch(RuntimeDirectory { path, .. }) = &Scratch::new();
+        let records = path.with_extension("records");
+        let runtime = Scratch::with_records(path.clone(), Some(records.clone()));
+        Self { runtime, records }
+    }
+
+    /// Creates a background VM, whose process does not exist.
+    fn add(&self, vm: &Vm) {
+        let claim = self.runtime.0.vm(&vm.name).claim().unwrap();
+        let path = claim.directory().write_background_vm(vm).unwrap();
+        assert_eq!(path, Some(self.record(&vm.name)));
+        claim.keep();
+    }
+
+    /// Empties the runtime directory, as a restart of the host does.
+    fn restart(&self) {
+        fs::remove_dir_all(&self.runtime.0.path).unwrap();
+    }
+
+    /// Returns the path of the record of a VM.
+    fn record(&self, name: &str) -> PathBuf {
+        self.records.join(name).join("vm.json")
+    }
+
+    /// Returns the names of the VMs that cannot be restored.
+    fn lost(&self) -> Vec<String> {
+        let lost = self.runtime.0.restore_all().unwrap();
+        lost.into_iter().map(|lost| lost.name).collect()
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.records);
+    }
+}
+
+/// Returns a VM whose process has ended, with a value in its spec.
+fn ended(name: &str) -> Vm {
+    let mut vm = vm(name);
+    // The kernel does not assign IDs of this size.
+    vm.process = HostProcess { id: u32::MAX };
+    vm.spec.boot.kernel = Some(format!("/kernels/{name}").into());
+    vm
+}
+
+#[test]
+fn a_vm_exists_after_a_restart_of_the_host() {
+    let host = Host::new();
+    for name in ["web", "db"] {
+        host.add(&ended(name));
+    }
+    host.restart();
+    assert_eq!(host.runtime.names(), ["db", "web"]);
+    host.restart();
+    let directory = host.runtime.0.find("web").unwrap();
+    assert_eq!(directory.read_vm().unwrap().spec, ended("web").spec);
+    assert!(directory.console_log().is_file());
+    let vm = BackgroundVm::new(directory.clone()).vm().unwrap();
+    assert_eq!(vm.state, VmState::Stopped);
+    // The name stays reserved, also for the first command after the restart.
+    host.restart();
+    assert_eq!(code(directory.clone().claim()), Some(ErrorCode::NameTaken));
+    // A new process needs the lock, which is free.
+    assert!(directory.lock_after_end().unwrap().is_some());
+}
+
+#[test]
+fn the_field_names_of_a_record_never_change() {
+    let host = Host::new();
+    let record = serde_json::json!({
+        "runtime_directory": host.runtime.0.path,
+        "process": { "id": 4711, "start_time": 1, "boot_id": "an earlier boot" },
+        "spec": { "name": "web", "boot": { "kernel": "/kernels/web" } },
+    });
+    fs::create_dir_all(host.records.join("web")).unwrap();
+    fs::write(host.record("web"), record.to_string()).unwrap();
+    let vm = host.runtime.0.find("web").unwrap().read_vm().unwrap();
+    assert_eq!(vm.process.id, 4711);
+    assert_eq!(vm.spec.boot.kernel, Some("/kernels/web".into()));
+}
+
+#[test]
+fn a_record_is_private() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let record = host.record("web");
+    assert_eq!(mode(&record), 0o600);
+    assert_eq!(mode(record.parent().unwrap()), 0o700);
+}
+
+#[test]
+fn a_record_follows_the_changes_of_the_vm() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let mut vm = ended("web");
+    vm.spec.boot.kernel = Some("/kernels/new".into());
+    host.runtime.0.vm("web").write_vm(&vm).unwrap();
+    host.restart();
+    let restored = host.runtime.0.find("web").unwrap().read_vm().unwrap();
+    assert_eq!(restored.spec, vm.spec);
+}
+
+#[test]
+fn a_vm_in_the_foreground_has_no_record() {
+    let host = Host::new();
+    host.runtime.add("web");
+    assert!(!host.record("web").exists());
+    host.restart();
+    assert_eq!(host.runtime.names(), [""; 0]);
+}
+
+#[test]
+fn a_removed_vm_does_not_exist_after_a_restart() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let directory = host.runtime.0.vm("web");
+    // The rest of a command that was killed.
+    fs::write(host.record("web").with_extension("json.4711"), "").unwrap();
+    let lock = directory.lock_after_end().unwrap().unwrap();
+    directory.remove_record().unwrap();
+    directory.remove(lock).unwrap();
+    assert_eq!(host.runtime.names(), [""; 0]);
+    assert!(!host.records.join("web").exists());
+}
+
+#[test]
+fn a_damaged_record_is_reported_and_kept() {
+    let host = Host::new();
+    for name in ["web", "db"] {
+        host.add(&ended(name));
+    }
+    let record = host.record("web");
+    let mut newer: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    newer["spec"]["invented"] = true.into();
+    for content in [Vec::new(), newer.to_string().into_bytes()] {
+        fs::write(&record, &content).unwrap();
+        host.restart();
+        // The other VM does not depend on it.
+        assert_eq!(host.runtime.names(), ["db"]);
+        assert_eq!(host.lost(), ["web"]);
+        let not_usable = Some(ErrorCode::RuntimeDirectoryNotUsable);
+        assert_eq!(code(host.runtime.0.find("web")), not_usable);
+        assert_eq!(code(host.runtime.0.vm("web").claim()), not_usable);
+        assert!(host.runtime.0.vm("web").has_damaged_record());
+        assert_eq!(fs::read(&record).unwrap(), content);
+    }
+    host.runtime.0.vm("web").remove_record().unwrap();
+    assert_eq!(host.lost(), [""; 0]);
+}
+
+#[test]
+fn a_vm_whose_process_still_runs_is_not_started_again() {
+    let host = Host::new();
+    let mut vm = ended("web");
+    vm.process = HostProcess { id: process::id() };
+    host.add(&vm);
+    // The runtime directory disappears after the logout of the user.
+    host.restart();
+    assert_eq!(host.runtime.names(), [""; 0]);
+    let failure = host.runtime.0.find("web").unwrap_err();
+    assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
+    let command = format!("kill {}", process::id());
+    assert!(failure.fix.unwrap().contains(&command));
+}
+
+#[test]
+fn a_vm_belongs_to_one_runtime_directory() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    let other = Scratch::new();
+    let other = Scratch::with_records(other.0.path.clone(), Some(host.records.clone()));
+    assert_eq!(other.names(), [""; 0]);
+    let directory = other.0.vm("web");
+    let elsewhere = directory.check_that_it_is_not_elsewhere();
+    assert_eq!(code(elsewhere), Some(ErrorCode::NameTaken));
+    // A VM with the same name is possible, but does not replace the record.
+    let claim = directory.claim().unwrap();
+    let mut vm = ended("web");
+    vm.spec.boot.kernel = None;
+    assert_eq!(claim.directory().write_background_vm(&vm).unwrap(), None);
+    claim.directory().write_vm(&vm).unwrap();
+    claim.directory().remove_record().unwrap();
+    host.restart();
+    let restored = host.runtime.0.find("web").unwrap().read_vm().unwrap();
+    assert_eq!(restored.spec, ended("web").spec);
+}
+
+#[test]
+fn concurrent_commands_restore_a_vm_once() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    for _ in 0..50 {
+        host.restart();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| assert_eq!(host.runtime.0.find("web").unwrap().name(), "web"));
+            }
+        });
+        assert_eq!(host.runtime.names(), ["web"]);
+    }
+}
