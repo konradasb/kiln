@@ -80,7 +80,7 @@ pub use kiln_image_formats::{
 pub use kiln_overlay::{ChangesSince, OverlayError, SavedPart, SnapshotBasis, WhenNew};
 pub use kiln_served_image::{OnTimeout, ServerError, ServerFiles, ServerSettings, StopRequest};
 pub use layer_files::LayerFile;
-pub use merging::{merge_layers, write_merged_layers};
+pub use merging::{UnlistedLayers, merge_layers, write_merged_layers};
 use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
@@ -317,9 +317,9 @@ impl Block {
     ///
     /// # Errors
     ///
-    /// Fails without an effect if there is no overlay, if the spec of the disk has fewer layers, if
-    /// the file does not contain exactly these layers, if a sync of the overlay takes several
-    /// seconds, or if a system call fails.
+    /// Fails without an effect if there is no overlay, if the disk has fewer layers, if the file
+    /// does not contain exactly these layers, if a sync of the overlay takes several seconds, or if
+    /// a system call fails.
     pub fn use_merged_layer(&self, count: usize, merged: File) -> Result<(), DiskError> {
         let current = self.storage();
         let (disk, layers) = current.disk.with_merged_layer(count, merged)?;

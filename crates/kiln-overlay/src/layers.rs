@@ -140,6 +140,16 @@ impl Layers {
         Ok(layers)
     }
 
+    /// Returns the layers above the lowest `count` ones.
+    #[must_use]
+    pub fn above_lowest(&self, count: usize) -> Self {
+        Self {
+            base_sector_count: self.base_sector_count,
+            below: self.id_of_lowest(count),
+            list: self.list.iter().skip(count).cloned().collect(),
+        }
+    }
+
     /// Reads further layers, and adds them on top.
     fn with<'file>(
         self,

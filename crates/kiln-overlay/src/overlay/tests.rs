@@ -214,6 +214,39 @@ fn layers_fit_together_or_are_refused() {
 }
 
 #[test]
+fn the_highest_layers_can_be_merged_from_memory() {
+    let [first, second, third, part, all] = [(); 5].map(|()| Scratch::new());
+    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
+    let layers = frozen(&second.1, layers, 5..15);
+    let layers = frozen(&third.1, layers, 20..25);
+    // The map of a temporary overlay is only in memory.
+    for file in [&second.1, &third.1] {
+        file.set_len(0).unwrap();
+    }
+    let merge = |layers: &Layers, target: &File, sectors: &[Range<u64>]| {
+        let mut merged = Overlay::for_merged(target, layers).unwrap();
+        for sectors in sectors {
+            merged.insert(sectors.clone());
+        }
+        merged.finish_freeze(target).unwrap();
+    };
+    let highest = layers.above_lowest(1);
+    assert_eq!(highest.count(), 2);
+    assert_eq!(highest.run(0..COUNT).place, Place::Base);
+    assert_eq!(highest.run(5..COUNT).place, Place::Layer(0));
+    merge(&highest, &part.1, &[5..15, 20..25]);
+    let files = [first.1, part.1].map(Arc::new);
+    let lowest_and_part = Layers::open_part(&files).unwrap();
+    merge(&lowest_and_part, &all.1, &[0..15, 20..25]);
+    let replaced = layers.with_lowest_merged(3, &all.1).unwrap();
+    assert_eq!((replaced.count(), replaced.id()), (1, layers.id()));
+    // Without the lowest layer, the merged layer cannot replace all of them.
+    let error = layers.with_lowest_merged(3, &files[1]).unwrap_err();
+    assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
+    assert_eq!(layers.above_lowest(3).count(), 0);
+}
+
+#[test]
 fn there_are_only_so_many_layers() {
     let mut layers = Layers::none(COUNT);
     for _ in 0..MAX_LAYERS {

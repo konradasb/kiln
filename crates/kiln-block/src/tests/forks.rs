@@ -347,7 +347,7 @@ fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
     }
     for count in [0, 4] {
         let error = refused(count, open(&merged));
-        let expected = matches!(error, DiskError::MergedLayerCount { listed: 3, .. });
+        let expected = matches!(error, DiskError::MergedLayerCount { existing: 3, .. });
         assert!(expected, "{count}: {error}");
     }
     let writable = fs::OpenOptions::new().read(true).write(true).open(&merged);

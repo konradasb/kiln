@@ -58,11 +58,11 @@ pub enum DiskError {
     /// The passed descriptor is not that of a layer.
     #[error("a layer requires a read-only descriptor of a regular file")]
     NotAPassedLayer,
-    /// A merged layer would replace no layer, or more layers than the spec of the disk contains.
-    #[error("a merged layer cannot replace {count} layers of a disk with {listed}")]
+    /// A merged layer would replace no layer, or more layers than the disk has.
+    #[error("a merged layer cannot replace {count} layers of a disk with {existing}")]
     MergedLayerCount {
-        /// The number of layers in the spec.
-        listed: usize,
+        /// The number of layers of the disk.
+        existing: usize,
         /// The number of layers in the request.
         count: usize,
     },

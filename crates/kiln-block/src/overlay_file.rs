@@ -220,6 +220,17 @@ impl OverlayFile {
         Ok(overlay.layers().clone())
     }
 
+    /// Returns the layers below this overlay without the lowest `count` ones.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a driver uses the disk.
+    pub(crate) fn layers_above_lowest(&self, count: usize) -> Result<Layers, DiskError> {
+        let spare = self.spare();
+        let overlay = spare.as_ref().ok_or(DiskError::Busy)?;
+        Ok(overlay.layers().above_lowest(count))
+    }
+
     /// Returns the layers below this overlay with the lowest `count` ones replaced by a merged
     /// layer.
     ///

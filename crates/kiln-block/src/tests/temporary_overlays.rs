@@ -128,6 +128,72 @@ fn a_temporary_overlay_can_be_a_layer_of_a_child() {
     assert!(read_all(&mut child) == content_with(&[1, 3], 0xaa));
 }
 
+/// Adds a layer below a new temporary overlay.
+fn freeze(guest: &mut Guest, directory: &Directory) {
+    let queues = guest.stop();
+    let outcome = guest.device.freeze_overlay(directory.new_overlay());
+    assert!(matches!(outcome, Ok(FreezeOutcome::Frozen { .. })));
+    guest.resume(queues);
+}
+
+/// Writes the layers without a path to a new file, and returns their number.
+fn merge_unlisted(guest: &mut Guest, merged: &Path) -> usize {
+    let queues = guest.stop();
+    let layers = guest.device.unlisted_layers().unwrap();
+    guest.resume(queues);
+    let file = File::create_new(merged).unwrap();
+    let error = layers.merge_into(&file, || false).unwrap_err();
+    assert!(matches!(error, DiskError::Overlay(_)), "{error}");
+    file.set_len(0).unwrap();
+    layers.merge_into(&file, || true).unwrap();
+    layers.count()
+}
+
+/// Replaces the lowest layers with the one in this file.
+fn use_merged(guest: &mut Guest, count: usize, merged: &Path) {
+    let queues = guest.stop();
+    let file = File::open(merged).unwrap();
+    guest.device.use_merged_layer(count, file).unwrap();
+    guest.resume(queues);
+}
+
+#[test]
+fn layers_without_a_path_can_be_merged() {
+    let image = Image::new();
+    let directory = Directory::new(&image);
+    let mut guest = start_temporary(&image, &directory, FEATURE_FLUSH);
+    for sector in 1..=16 {
+        write(&mut guest, sector, 0xaa);
+        freeze(&mut guest, &directory);
+    }
+    write(&mut guest, 17, 0xaa);
+    let queues = guest.stop();
+    let refused = guest.device.freeze_overlay(directory.new_overlay());
+    assert!(matches!(refused, Err(DiskError::Overlay(_))));
+    guest.resume(queues);
+
+    let first = directory.file("first");
+    assert_eq!(merge_unlisted(&mut guest, &first), 16);
+    use_merged(&mut guest, 16, &first);
+    let sectors: Vec<_> = (1..=17).collect();
+    assert!(read_all(&mut guest) == content_with(&sectors, 0xaa));
+
+    // The spec contains the merged layer from now on, and the next merge starts with it.
+    freeze(&mut guest, &directory);
+    write(&mut guest, 18, 0xaa);
+    let above = directory.file("above");
+    assert_eq!(merge_unlisted(&mut guest, &above), 1);
+    let second = directory.file("second");
+    merge_layers(&[first, above], &second, || true).unwrap();
+    use_merged(&mut guest, 2, &second);
+    let sectors: Vec<_> = (1..=18).collect();
+    assert!(read_all(&mut guest) == content_with(&sectors, 0xaa));
+    let queues = guest.stop();
+    let layers = guest.device.unlisted_layers().unwrap();
+    assert_eq!((layers.listed_count(), layers.count()), (1, 0));
+    guest.resume(queues);
+}
+
 #[test]
 fn a_child_can_have_a_temporary_overlay_on_a_persistent_layer() {
     let image = Image::new();

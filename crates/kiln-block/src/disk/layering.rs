@@ -170,22 +170,30 @@ impl Disk {
             .map(Some)
     }
 
+    /// Returns the number of layers in the spec, and the files of all other layers. The latter are
+    /// above the former.
+    pub(crate) fn unlisted_layer_files(&self) -> (usize, &[Arc<File>]) {
+        let count = self.listed_layer_count;
+        (count, self.layers.get(count..).unwrap_or_default())
+    }
+
     /// Returns the same disk with the lowest `count` layers replaced by a merged layer, and the
     /// layers for its overlay. The caller must then either pass both to
-    /// [`Self::hand_overlay_to`], or drop them.
+    /// [`Self::hand_overlay_to`], or drop them. The spec then has to contain the merged layer,
+    /// also if it did not contain all of the original ones.
     ///
     /// # Errors
     ///
-    /// Fails if there is no overlay, if the spec does not have this number of layers, or if the
+    /// Fails if there is no overlay, if the disk does not have this number of layers, or if the
     /// file does not contain exactly these layers.
     pub(crate) fn with_merged_layer(
         &self,
         count: usize,
         merged: File,
     ) -> Result<(Self, Layers), DiskError> {
-        if count == 0 || count > self.listed_layer_count {
+        if count == 0 || count > self.layers.len() {
             return Err(DiskError::MergedLayerCount {
-                listed: self.listed_layer_count,
+                existing: self.layers.len(),
                 count,
             });
         }
