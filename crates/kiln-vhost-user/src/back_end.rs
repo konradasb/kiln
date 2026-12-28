@@ -11,9 +11,10 @@ use crate::BackEndError;
 use crate::connection::Connection;
 use crate::event_descriptor::descriptor_of;
 use crate::memory_table::{MemoryTable, front_end_address};
+use crate::memory_updates::MemoryUse;
 use crate::message::{
-    ConfigurationPart, HAS_PROTOCOL_FEATURES, QueueAddresses, QueueNumber, RecordLayout, Request,
-    protocol,
+    ConfigurationPart, HAS_PROTOCOL_FEATURES, LOGS_USED_RING, LOGS_WRITES, LogPlace,
+    QueueAddresses, QueueNumber, RecordLayout, Request, protocol,
 };
 
 /// A back end that has agreed on the features of the protocol.
@@ -27,8 +28,12 @@ pub(crate) struct BackEnd {
     protocol_features: u64,
     /// The maximum number of queues, if the back end reports it.
     pub(crate) max_queue_count: Option<u64>,
-    /// The version of the guest memory that the back end has received.
-    memory_version: Option<u64>,
+    /// The features of the device that the back end was told to use.
+    accepted: u64,
+    /// The use of the guest memory that the back end was told.
+    memory_use: Option<MemoryUse>,
+    /// Whether the back end has the write log for the current memory table.
+    has_log: bool,
     /// Whether the back end may have taken requests since the last stop.
     pub(crate) may_have_requests: bool,
 }
@@ -90,7 +95,9 @@ impl BackEnd {
             features,
             protocol_features,
             max_queue_count,
-            memory_version: None,
+            accepted: 0,
+            memory_use: None,
+            has_log: false,
             may_have_requests: false,
         })
     }
@@ -144,22 +151,30 @@ impl BackEnd {
         self.protocol_features & protocol::REQUEST_RECORD != 0
     }
 
+    /// Returns whether the back end can log its writes to the guest memory.
+    pub(crate) fn can_log_writes(&self) -> bool {
+        self.features & LOGS_WRITES != 0 && self.protocol_features & protocol::WRITE_LOG != 0
+    }
+
+    /// Returns whether the back end logs its writes.
+    pub(crate) fn logs_writes(&self) -> bool {
+        self.memory_use.is_some_and(|memory| memory.is_logged)
+    }
+
     /// Starts to serve the queues. `features` are those that the driver has accepted, and `memory`
-    /// is the guest memory with its version.
+    /// is the guest memory with its use.
     pub(crate) fn start(
         &mut self,
         features: u64,
-        memory: (&GuestMemory, u64),
+        memory: (&GuestMemory, MemoryUse),
         record: Option<&RequestRecord>,
         queues: &[ServedQueue<'_>],
     ) -> Result<(), BackEndError> {
-        let features = features & self.features | HAS_PROTOCOL_FEATURES;
-        let request = Request::AcceptFeatures;
-        self.connection.tell(request, features.as_bytes(), &[])?;
-        let (memory, version) = memory;
-        if self.memory_version != Some(version) {
-            self.pass_memory(memory, version)?;
-        }
+        self.accepted = features & self.features | HAS_PROTOCOL_FEATURES;
+        let (memory, usage) = memory;
+        self.accept_features(usage.is_logged)?;
+        self.pass_memory(memory, usage)?;
+        self.memory_use = Some(usage);
         let connection = &mut self.connection;
         // SPDK requires the sizes of all queues before anything else about them.
         for queue in queues {
@@ -174,36 +189,81 @@ impl BackEnd {
         }
         self.may_have_requests = true;
         for queue in queues {
-            start_queue(connection, queue)?;
+            start_queue(connection, queue, usage.is_logged)?;
         }
         let queues = queues.iter();
         self.enable(queues.map(|queue| (queue.index, queue.is_enabled)))
     }
 
-    /// Passes the guest memory with this version. The back end may serve queues.
-    fn pass_memory(&mut self, memory: &GuestMemory, version: u64) -> Result<(), BackEndError> {
-        let images = memory.attached_files();
-        let table = MemoryTable::of(memory, &images)?;
-        let (payload, files) = (&table.payload, &table.files);
-        self.connection.tell(Request::Memory, payload, files)?;
-        self.memory_version = Some(version);
+    /// Tells the back end which features to use, and whether to log its writes.
+    fn accept_features(&mut self, is_logged: bool) -> Result<(), BackEndError> {
+        if is_logged && !self.can_log_writes() {
+            let what = "a log of its memory writes (`VHOST_F_LOG_ALL` and \
+                        `VHOST_USER_PROTOCOL_F_LOG_SHMFD`)";
+            return Err(BackEndError::Unsupported { what });
+        }
+        let log = if is_logged { LOGS_WRITES } else { 0 };
+        let features = self.accepted | log;
+        let request = Request::AcceptFeatures;
+        self.connection.tell(request, features.as_bytes(), &[])
+    }
+
+    /// Passes the table of the guest memory and the write log, unless the back end has them. Some
+    /// back ends lose the log with each new table.
+    fn pass_memory(&mut self, memory: &GuestMemory, usage: MemoryUse) -> Result<(), BackEndError> {
+        if self.memory_use.map(|usage| usage.table) != Some(usage.table) {
+            let images = memory.attached_files();
+            let table = MemoryTable::of(memory, &images)?;
+            let (payload, files) = (&table.payload, &table.files);
+            self.has_log = false;
+            self.connection.tell(Request::Memory, payload, files)?;
+        }
+        if usage.is_logged && !self.has_log {
+            let log = memory.write_log().ok_or(BackEndError::PrivateMemory)?;
+            let place = LogPlace {
+                size: log.size().as_u64(),
+                position: 0,
+            };
+            let (request, file) = (Request::WriteLog, log.file().as_fd());
+            let passed = self.connection.pass_file(request, place.as_bytes(), file);
+            passed?;
+            self.has_log = true;
+        }
         Ok(())
     }
 
-    /// Replaces the guest memory while the back end serves queues. Returns after the back end uses
-    /// the new memory.
-    pub(crate) fn replace_memory(
+    /// Changes the use of the guest memory while the back end serves these queues. Returns after
+    /// the back end has changed it.
+    pub(crate) fn change_memory(
         &mut self,
         memory: &GuestMemory,
-        version: u64,
+        usage: MemoryUse,
+        queues: impl Iterator<Item = (u32, QueueLayout)>,
     ) -> Result<(), BackEndError> {
-        self.pass_memory(memory, version)?;
-        self.connection.settle()
+        let logged_before = self.logs_writes();
+        let is_new_table = self.memory_use.map(|usage| usage.table) != Some(usage.table);
+        self.pass_memory(memory, usage)?;
+        if usage.is_logged != logged_before {
+            self.accept_features(usage.is_logged)?;
+            for (index, layout) in queues {
+                pass_addresses(&mut self.connection, index, layout, usage.is_logged)?;
+            }
+        }
+        self.connection.settle()?;
+        self.memory_use = Some(usage);
+        if logged_before
+            && is_new_table
+            && let Some(log) = memory.write_log()
+        {
+            // The back end may have written before it received the log again.
+            log.count_all_as_written();
+        }
+        Ok(())
     }
 
-    /// Returns whether the back end has received the guest memory with this version.
-    pub(crate) fn has_memory(&self, version: u64) -> bool {
-        self.memory_version == Some(version)
+    /// Returns whether the back end uses the guest memory in this way.
+    pub(crate) fn uses_memory_as(&self, usage: MemoryUse) -> bool {
+        self.memory_use == Some(usage)
     }
 
     /// Enables or disables queues that the back end serves. It takes no requests from a disabled
@@ -245,23 +305,37 @@ impl BackEnd {
     }
 }
 
+/// Passes the addresses of a queue to the back end, and whether it has to log its writes there.
+fn pass_addresses(
+    connection: &mut Connection,
+    index: u32,
+    layout: QueueLayout,
+    is_logged: bool,
+) -> Result<(), BackEndError> {
+    let addresses = QueueAddresses {
+        index,
+        flags: if is_logged { LOGS_USED_RING } else { 0 },
+        descriptors: front_end_address(layout.descriptors),
+        used: front_end_address(layout.used),
+        available: front_end_address(layout.available),
+        log: layout.used.as_u64(),
+    };
+    connection.tell(Request::QueueAddresses, addresses.as_bytes(), &[])
+}
+
 /// Passes a queue to the back end, which starts to serve it.
-fn start_queue(connection: &mut Connection, queue: &ServedQueue<'_>) -> Result<(), BackEndError> {
+fn start_queue(
+    connection: &mut Connection,
+    queue: &ServedQueue<'_>,
+    is_logged: bool,
+) -> Result<(), BackEndError> {
     let ServedQueue { index, layout, .. } = *queue;
     let position = QueueNumber {
         index,
         number: queue.position.into(),
     };
     connection.tell(Request::QueuePosition, position.as_bytes(), &[])?;
-    let addresses = QueueAddresses {
-        index,
-        flags: 0,
-        descriptors: front_end_address(layout.descriptors),
-        used: front_end_address(layout.used),
-        available: front_end_address(layout.available),
-        log: 0,
-    };
-    connection.tell(Request::QueueAddresses, addresses.as_bytes(), &[])?;
+    pass_addresses(connection, index, layout, is_logged)?;
     let index = u64::from(index);
     for (request, event) in [
         (Request::QueueInterrupt, queue.interrupt),

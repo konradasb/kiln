@@ -147,6 +147,19 @@ impl Connection {
         Ok(self.ask_for_file(request, payload)?.0)
     }
 
+    /// Passes a file with a request that has a reply. The content of the reply is ignored, because
+    /// it differs between back ends.
+    pub(crate) fn pass_file(
+        &mut self,
+        request: Request,
+        payload: &[u8],
+        file: BorrowedFd<'_>,
+    ) -> Result<(), BackEndError> {
+        let deadline = self.send(request, Answer::NotNeeded, payload, &[file])?;
+        self.receive_reply(request, deadline)?;
+        Ok(())
+    }
+
     /// Like [`Self::ask`], and also returns the file of the reply, if there is one.
     pub(crate) fn ask_for_file(
         &mut self,
@@ -306,12 +319,13 @@ impl Connection {
 const SIZE_OF_RESULT: u32 = 8;
 
 /// Returns the name of a request in the specification of the protocol.
-fn name(request: Request) -> &'static str {
+pub(crate) fn name(request: Request) -> &'static str {
     match request {
         Request::Features => "GET_FEATURES",
         Request::AcceptFeatures => "SET_FEATURES",
         Request::Begin => "SET_OWNER",
         Request::Memory => "SET_MEM_TABLE",
+        Request::WriteLog => "SET_LOG_BASE",
         Request::QueueSize => "SET_VRING_NUM",
         Request::QueueAddresses => "SET_VRING_ADDR",
         Request::QueuePosition => "SET_VRING_BASE",

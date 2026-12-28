@@ -1,89 +1,118 @@
-//! Changes of the guest memory under a running device.
+//! Changes in the use of the guest memory under a running device.
 //!
 //! The memory of a guest changes when a pmem device is added or removed. The change concerns the
-//! back end, which has a table of the memory. The thread that changes the memory increases the
-//! version of the table, and wakes the task of the device, which sends the new table. Meanwhile,
-//! the thread waits, so that the guest does not use an address that the back end does not know. A
-//! back end that does not respond cannot block it for longer than its deadline.
+//! back end, which has a table of the memory. The same applies to the start and the end of the
+//! write log, for example during a snapshot. The thread that requests the change records it here,
+//! and wakes the task of the device, which informs the back end. Meanwhile, the thread waits, so
+//! that the guest does not use an address that the back end does not know, and no write is missing
+//! in the log. A back end that does not respond cannot block the thread for longer than its
+//! deadline.
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use crate::BackEndError;
+use crate::connection::name;
+use crate::message::Request;
 
-/// The version of the memory table, and that of the back end.
+/// The requested use of the guest memory, and that of the back end.
 #[derive(Debug, Default)]
 pub(crate) struct MemoryUpdates {
-    /// The versions.
-    versions: Mutex<Versions>,
+    /// The state.
+    state: Mutex<State>,
     /// Signalled when the progress changes.
     is_changed: Condvar,
 }
 
-/// The versions of the memory table.
+/// The requested use of the guest memory, and that of the back end.
 #[derive(Debug, Default)]
-struct Versions {
-    /// The number of changes so far.
-    newest: u64,
-    /// The table of the back end.
+struct State {
+    /// The requested use.
+    newest: MemoryUse,
+    /// The use of the back end.
     progress: Progress,
 }
 
-/// The state of the table of the back end.
+/// The use of the guest memory by a back end.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct MemoryUse {
+    /// The number of changes so far.
+    pub(crate) version: u64,
+    /// The version with the newest memory table.
+    pub(crate) table: u64,
+    /// Whether the back end has to log its writes.
+    pub(crate) is_logged: bool,
+}
+
+/// The state of the back end.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Progress {
-    /// No back end uses the memory. The next one receives the newest table before it starts.
+    /// No back end uses the memory. The next one receives the newest settings before it starts.
     #[default]
     Unused,
-    /// The back end is receiving a table.
+    /// The back end is receiving a change.
     Sending,
-    /// The back end uses the table with this version.
+    /// The back end uses the memory according to this version.
     Used(u64),
 }
 
 impl MemoryUpdates {
-    /// Returns the version of the current memory. The caller must read the memory afterwards.
-    pub(crate) fn newest(&self) -> u64 {
+    /// Returns the requested use of the memory. The caller must read the memory afterwards.
+    pub(crate) fn newest(&self) -> MemoryUse {
         self.lock().newest
     }
 
     /// Records that the memory has changed. The caller must then wake the task.
     pub(crate) fn announce(&self) {
-        let mut versions = self.lock();
+        let newest = &mut self.lock().newest;
         // 2^64 changes do not occur.
-        versions.newest = versions.newest.saturating_add(1);
+        newest.version = newest.version.saturating_add(1);
+        newest.table = newest.version;
     }
 
-    /// Sets the state of the table of the back end.
+    /// Records whether the back end has to log its writes. The caller must then wake the task.
+    pub(crate) fn log_writes(&self, is_logged: bool) {
+        let newest = &mut self.lock().newest;
+        if newest.is_logged != is_logged {
+            newest.version = newest.version.saturating_add(1);
+            newest.is_logged = is_logged;
+        }
+    }
+
+    /// Sets the state of the back end.
     pub(crate) fn report(&self, progress: Progress) {
         self.lock().progress = progress;
         self.is_changed.notify_all();
     }
 
-    /// Waits until no back end uses an older table than the newest one.
+    /// Waits until no back end uses the memory according to an older version than the newest one.
     pub(crate) fn wait_until(&self, deadline: Instant) -> Result<(), BackEndError> {
-        let mut versions = self.lock();
-        let newest = versions.newest;
+        let mut state = self.lock();
+        let newest = state.newest;
         loop {
-            match versions.progress {
+            match state.progress {
                 Progress::Unused => return Ok(()),
-                Progress::Used(version) if version >= newest => return Ok(()),
+                Progress::Used(version) if version >= newest.version => return Ok(()),
                 Progress::Used(_) | Progress::Sending => {}
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
+                let request = if newest.table == newest.version {
+                    Request::Memory
+                } else {
+                    Request::WriteLog
+                };
                 return Err(BackEndError::Timeout {
-                    request: "SET_MEM_TABLE",
+                    request: name(request),
                 });
             }
-            let result = self.is_changed.wait_timeout(versions, left);
-            versions = result.unwrap_or_else(PoisonError::into_inner).0;
+            let result = self.is_changed.wait_timeout(state, left);
+            state = result.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
 
-    /// Locks the versions. Every change is a single assignment, so they are valid even after a
-    /// panic.
-    fn lock(&self) -> MutexGuard<'_, Versions> {
-        self.versions.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Locks the state. Its parts are valid in every combination, even after a panic.
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

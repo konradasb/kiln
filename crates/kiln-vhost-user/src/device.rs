@@ -73,8 +73,10 @@ pub(crate) struct Shared {
     pub(crate) pairs: Option<QueuePairs>,
     /// The back end between two sessions.
     pub(crate) resting: Mutex<Resting>,
-    /// The changes of the guest memory.
+    /// The changes in the use of the guest memory.
     pub(crate) memory_updates: MemoryUpdates,
+    /// Whether the newest back end can log its writes to the guest memory.
+    can_log_writes: AtomicBool,
     /// Whether the driver no longer waits for the requests of the current session.
     pub(crate) is_abandoned: AtomicBool,
     /// The event for queues without an interrupt vector, which nothing waits for.
@@ -90,21 +92,21 @@ pub(crate) struct Resting {
     pub(crate) record: Option<RequestRecord>,
 }
 
-/// A change of the guest memory that the back end has to receive.
+/// A change in the use of the guest memory that the back end has to receive.
 #[derive(Debug)]
-#[must_use = "the back end may not know the new memory yet"]
+#[must_use = "the back end may not know the change yet"]
 pub struct MemoryUpdate {
     /// The state of the device.
     shared: Arc<Shared>,
 }
 
 impl MemoryUpdate {
-    /// Waits until the back end uses the new memory. A lost back end needs no wait, because the
-    /// next one receives the new memory first.
+    /// Waits until the back end has applied the change. A lost back end needs no wait, because the
+    /// next one receives the change first.
     ///
     /// # Errors
     ///
-    /// Fails at the deadline. The back end may still receive the memory later.
+    /// Fails at the deadline. The back end may still receive the change later.
     pub fn wait_until(self, deadline: Instant) -> Result<(), BackEndError> {
         self.shared.memory_updates.wait_until(deadline)
     }
@@ -178,6 +180,7 @@ impl VhostUser {
                 socket,
                 registers: Mutex::new(registers),
                 pairs,
+                can_log_writes: AtomicBool::new(back_end.can_log_writes()),
                 resting: Mutex::new(Resting {
                     back_end: Some(back_end),
                     record: None,
@@ -199,6 +202,30 @@ impl VhostUser {
     /// Informs the back end that files were attached to the guest memory, or detached from it.
     pub fn update_memory(&self) -> MemoryUpdate {
         self.shared.memory_updates.announce();
+        self.pass_update()
+    }
+
+    /// Returns whether the back end can log its writes to the guest memory.
+    #[must_use]
+    pub fn can_log_writes(&self) -> bool {
+        self.shared.can_log_writes.load(Ordering::Acquire)
+    }
+
+    /// Has the back end log its writes to the guest memory in [`GuestMemory::write_log`], or end
+    /// this. The log contains all writes after the end of the wait for the update. If the back end
+    /// is lost, all pages count as written.
+    ///
+    /// While the log is active, a new back end that cannot log its writes does not serve the
+    /// device, which waits for another one.
+    ///
+    /// [`GuestMemory::write_log`]: kiln_memory::GuestMemory::write_log
+    pub fn log_writes(&self, is_logged: bool) -> MemoryUpdate {
+        self.shared.memory_updates.log_writes(is_logged);
+        self.pass_update()
+    }
+
+    /// Wakes the task, which passes the change to the back end.
+    fn pass_update(&self) -> MemoryUpdate {
         self.runner.wake();
         MemoryUpdate {
             shared: Arc::clone(&self.shared),
@@ -218,6 +245,8 @@ impl Shared {
         if missing != 0 {
             return Err(BackEndError::Features { missing });
         }
+        let can_log = back_end.can_log_writes();
+        self.can_log_writes.store(can_log, Ordering::Release);
         Ok(back_end)
     }
 

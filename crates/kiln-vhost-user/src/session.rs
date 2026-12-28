@@ -22,6 +22,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_memory::GuestMemory;
 use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
 use vmm_sys_util::eventfd::EventFd;
@@ -30,7 +31,7 @@ use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
 use crate::device::Shared;
 use crate::kinds::is_in_order;
-use crate::memory_updates::Progress as TableProgress;
+use crate::memory_updates::Progress as MemoryProgress;
 
 /// The time between two attempts to connect.
 const RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -226,11 +227,10 @@ impl SessionTask {
         let served = served_queues(&self.queues, &interrupts, &self.shared);
         let features = self.shared.features_of_back_end(self.features);
         let updates = &self.shared.memory_updates;
-        updates.report(TableProgress::Sending);
-        let version = updates.newest();
-        let memory = (memory, version);
-        back_end.start(features, memory, self.record.as_ref(), &served)?;
-        updates.report(TableProgress::Used(version));
+        updates.report(MemoryProgress::Sending);
+        let usage = updates.newest();
+        back_end.start(features, (memory, usage), self.record.as_ref(), &served)?;
+        updates.report(MemoryProgress::Used(usage.version));
         self.phase = Phase::Serving;
         for queue in served {
             // The queue may contain chains whose notification an earlier back end has received.
@@ -278,27 +278,38 @@ impl SessionTask {
             self.is_loss_logged = true;
         }
         self.sockets.clear();
-        let back_end = self.back_end.take();
-        self.shared.memory_updates.report(TableProgress::Unused);
-        if back_end.is_some_and(|back_end| back_end.may_have_requests) {
+        if let Some(back_end) = self.back_end.take()
+            && back_end.may_have_requests
+        {
             self.phase = Phase::Lost;
+            let memory = self.queues.first().map(|queue| queue.queue.memory());
+            let log = memory.and_then(GuestMemory::write_log);
+            if let Some(log) = log.filter(|_| back_end.logs_writes()) {
+                // The back end may have ended between a write and its entry in the log.
+                log.count_all_as_written();
+            }
         }
+        self.shared.memory_updates.report(MemoryProgress::Unused);
     }
 
-    /// Answers requests of the back end, passes the guest memory after a change, and checks the
-    /// connection.
+    /// Answers requests of the back end, passes changes in the use of the guest memory, and checks
+    /// the connection.
     fn supervise(&mut self) -> Result<Progress, BackEndError> {
         let Some(back_end) = &mut self.back_end else {
             return Ok(Progress::Waiting);
         };
         let updates = &self.shared.memory_updates;
-        let version = updates.newest();
-        if !back_end.has_memory(version)
+        let usage = updates.newest();
+        if !back_end.uses_memory_as(usage)
             && let Some(active) = self.queues.first()
         {
-            updates.report(TableProgress::Sending);
-            back_end.replace_memory(active.queue.memory(), version)?;
-            updates.report(TableProgress::Used(version));
+            updates.report(MemoryProgress::Sending);
+            let queues = self.queues.iter().filter_map(|active| {
+                let index = u32::try_from(active.index).ok()?;
+                Some((index, active.queue.state()?.layout))
+            });
+            back_end.change_memory(active.queue.memory(), usage, queues)?;
+            updates.report(MemoryProgress::Used(usage.version));
         }
         let progress = back_end.connection.answer_requests();
         if back_end.connection.take_change() && self.shared.refresh_registers(back_end)? {
@@ -379,7 +390,7 @@ impl SessionTask {
                         queue.queue.continue_at(position);
                     }
                     self.phase = Phase::Resting;
-                    self.shared.memory_updates.report(TableProgress::Unused);
+                    self.shared.memory_updates.report(MemoryProgress::Unused);
                 }
                 Err(error) => self.lose(&error),
             }

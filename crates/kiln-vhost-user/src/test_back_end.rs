@@ -338,6 +338,10 @@ impl<'a> FrontEnd<'a> {
             reply = Some(8_u64.as_bytes().to_vec());
         } else if is(Request::Memory) {
             self.queues.set_memory(&payload, files);
+        } else if is(Request::WriteLog) {
+            self.queues.set_log(&payload, files.pop().unwrap());
+            // The reply has no defined content. This back end behaves like DPDK.
+            reply = Some(Vec::new());
         } else if is(Request::AcceptFeatures) {
             self.queues.features = u64::read_from_bytes(&payload).unwrap();
         } else if is(Request::QueueSize) {

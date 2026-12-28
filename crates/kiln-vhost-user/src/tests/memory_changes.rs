@@ -104,7 +104,7 @@ fn a_back_end_receives_a_change_at_the_next_start() {
 #[test]
 fn the_wait_for_a_silent_back_end_is_limited() {
     let updates = MemoryUpdates::default();
-    updates.report(Progress::Used(updates.newest()));
+    updates.report(Progress::Used(updates.newest().version));
     updates.wait_until(Instant::now()).unwrap();
     updates.announce();
     for progress in [Progress::Used(0), Progress::Sending] {
@@ -114,6 +114,6 @@ fn the_wait_for_a_silent_back_end_is_limited() {
         assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
         assert!(Instant::now() >= deadline);
     }
-    updates.report(Progress::Used(updates.newest()));
+    updates.report(Progress::Used(updates.newest().version));
     updates.wait_until(Instant::now()).unwrap();
 }

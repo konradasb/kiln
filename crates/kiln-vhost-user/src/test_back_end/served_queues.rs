@@ -10,7 +10,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::atomic::Ordering;
 
-use kiln_memory::{Backing, FileAccess, FileToAttach, GuestMemory, RamRange};
+use kiln_memory::{Backing, FileAccess, FileToAttach, GuestMemory, RamRange, WrittenRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{Chain, Queue, QueueLayout, QueueState, features};
 use rustix::event::{PollFd, PollFlags};
@@ -18,10 +18,16 @@ use rustix::fs::{MemfdFlags, memfd_create};
 use zerocopy::FromBytes;
 
 use super::{Controls, SECTOR, Service};
-use crate::message::{QueueAddresses, QueueNumber, RecordLayout, Region, RegionCount};
+use crate::message::{
+    LOGS_USED_RING, LOGS_WRITES, LogPlace, QueueAddresses, QueueNumber, RecordLayout, Region,
+    RegionCount,
+};
 
 /// The maximum size of a queue, which determines its place in the record.
 const MAX_QUEUE_SIZE: u64 = 1024;
+
+/// The size of the pages in the log.
+const PAGE_SIZE: u64 = 4096;
 
 /// The guest memory and the queues.
 pub(super) struct ServedQueues<'a> {
@@ -35,6 +41,8 @@ pub(super) struct ServedQueues<'a> {
     regions: Vec<Region>,
     /// The record of the requests in flight.
     pub(super) record: Option<File>,
+    /// The log for writes to the memory.
+    log: Option<File>,
     /// The descriptions of the queues.
     settings: BTreeMap<u32, Settings>,
     /// The running queues.
@@ -48,6 +56,8 @@ struct Settings {
     size: u16,
     /// The addresses.
     addresses: [GuestAddress; 3],
+    /// Whether writes to the used ring are logged.
+    logs_used_ring: bool,
     /// The position of the next chain.
     position: u16,
     /// Interrupts the guest.
@@ -64,6 +74,21 @@ struct RunningQueue {
     held: Vec<(u16, Chain)>,
     /// The event for new chains.
     notifications: File,
+}
+
+/// Adds pages to a log. The front end may remove entries at the same time. It then receives them
+/// again.
+fn add_to_log(log: &File, written: &WrittenRange) {
+    let first = written.range.start.as_u64() / PAGE_SIZE;
+    assert!(first.is_multiple_of(64));
+    for (word, pages) in (first / 64..).zip(&written.pages) {
+        if *pages != 0 {
+            let mut logged = [0; 8];
+            log.read_exact_at(&mut logged, word * 8).unwrap();
+            let logged = u64::from_le_bytes(logged) | pages;
+            log.write_all_at(&logged.to_le_bytes(), word * 8).unwrap();
+        }
+    }
 }
 
 /// Creates an empty record.
@@ -89,6 +114,7 @@ impl<'a> ServedQueues<'a> {
             memory: None,
             regions: Vec::new(),
             record: None,
+            log: None,
             settings: BTreeMap::new(),
             running: BTreeMap::new(),
         }
@@ -132,7 +158,41 @@ impl<'a> ServedQueues<'a> {
         let backing = Backing::File(files[0].try_clone().unwrap());
         let memory = GuestMemory::new(&layout, backing).unwrap();
         memory.attach_files(&images).unwrap();
+        memory.track_written_pages();
         self.memory = Some(memory);
+        // Many back ends lose the log with each new table.
+        self.log = None;
+    }
+
+    /// Sets the log for writes to the memory.
+    pub(super) fn set_log(&mut self, payload: &[u8], file: OwnedFd) {
+        let place = LogPlace::read_from_bytes(payload).unwrap();
+        let file = File::from(file);
+        assert_eq!(place.position, 0);
+        assert_eq!(place.size, file.metadata().unwrap().len());
+        // A log must cover the whole memory.
+        let ends = self
+            .regions
+            .iter()
+            .map(|region| region.guest_address + region.size);
+        assert!(place.size * 8 * PAGE_SIZE >= ends.max().unwrap());
+        self.log = Some(file);
+    }
+
+    /// Logs all writes since the last call, if the front end has requested this.
+    fn log_writes(&self, index: u32, queue: &RunningQueue) {
+        // The queue may use the memory of an earlier table.
+        let memories = self.memory.iter().chain([queue.queue.memory()]);
+        let written: Vec<_> = memories.flat_map(GuestMemory::take_written_pages).collect();
+        if self.features & LOGS_WRITES == 0 {
+            return;
+        }
+        assert!(self.settings[&index].logs_used_ring);
+        if let Some(log) = &self.log {
+            for pages in &written {
+                add_to_log(log, pages);
+            }
+        }
     }
 
     /// Sets the size of a queue.
@@ -158,7 +218,10 @@ impl<'a> ServedQueues<'a> {
             GuestAddress::new(found.unwrap())
         };
         let addresses = [queue.descriptors, queue.available, queue.used].map(guest_address);
-        self.settings.entry(queue.index).or_default().addresses = addresses;
+        let settings = self.settings.entry(queue.index).or_default();
+        settings.addresses = addresses;
+        settings.logs_used_ring = queue.flags & LOGS_USED_RING != 0;
+        assert_eq!(queue.log, addresses[2].as_u64());
     }
 
     /// Sets the event that interrupts the guest.
@@ -259,6 +322,7 @@ impl<'a> ServedQueues<'a> {
                 let others = queue.held.len() - 1;
                 self.complete(*index, queue, others);
             }
+            self.log_writes(*index, queue);
         }
         let held = running.values().map(|queue| queue.held.len()).sum();
         self.controls.held_count.store(held, Ordering::SeqCst);
@@ -279,6 +343,7 @@ impl<'a> ServedQueues<'a> {
         if queue.queue.publish().unwrap() {
             interrupt.unwrap().write_all(&1_u64.to_ne_bytes()).unwrap();
         }
+        self.log_writes(index, queue);
     }
 
     /// Executes a request, and returns the number of written bytes.

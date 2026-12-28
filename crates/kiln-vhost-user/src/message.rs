@@ -24,10 +24,19 @@ pub(crate) const MAX_PAYLOAD: usize = 1024;
 /// those of the device, but is not offered to the guest.
 pub(crate) const HAS_PROTOCOL_FEATURES: u64 = 1 << 30;
 
+/// `VHOST_F_LOG_ALL`: the back end logs its writes to the guest memory. Like the previous bit, it is
+/// not offered to the guest.
+pub(crate) const LOGS_WRITES: u64 = 1 << 26;
+
+/// `VHOST_VRING_F_LOG`, a flag in [`QueueAddresses`]: the back end logs its writes to the used ring.
+pub(crate) const LOGS_USED_RING: u32 = 1 << 0;
+
 /// The features of the protocol that the front end uses.
 pub(crate) mod protocol {
     /// `MQ`: the back end reports its number of queues.
     pub(crate) const QUEUE_COUNT: u64 = 1 << 0;
+    /// `LOG_SHMFD`: the back end can log its writes to a file.
+    pub(crate) const WRITE_LOG: u64 = 1 << 1;
     /// `REPLY_ACK`: the back end reports the result of a request.
     pub(crate) const RESULTS: u64 = 1 << 3;
     /// `BACKEND_REQ`: the back end can send requests over a second socket.
@@ -38,7 +47,7 @@ pub(crate) mod protocol {
     pub(crate) const REQUEST_RECORD: u64 = 1 << 12;
     /// All of them.
     pub(crate) const ALL: u64 =
-        QUEUE_COUNT | RESULTS | BACK_END_REQUESTS | CONFIGURATION | REQUEST_RECORD;
+        QUEUE_COUNT | WRITE_LOG | RESULTS | BACK_END_REQUESTS | CONFIGURATION | REQUEST_RECORD;
 }
 
 /// A request of the front end.
@@ -52,6 +61,8 @@ pub(crate) enum Request {
     Begin,
     /// `SET_MEM_TABLE`: passes the guest memory.
     Memory,
+    /// `SET_LOG_BASE`: passes the log for writes to the guest memory.
+    WriteLog,
     /// `SET_VRING_NUM`: sets the size of a queue.
     QueueSize,
     /// `SET_VRING_ADDR`: sets the addresses of a queue.
@@ -90,6 +101,7 @@ impl Request {
             Self::AcceptFeatures => 2,
             Self::Begin => 3,
             Self::Memory => 5,
+            Self::WriteLog => 6,
             Self::QueueSize => 8,
             Self::QueueAddresses => 9,
             Self::QueuePosition => 10,
@@ -183,7 +195,7 @@ pub(crate) struct QueueNumber {
 pub(crate) struct QueueAddresses {
     /// The index of the queue.
     pub(crate) index: u32,
-    /// The flags, of which there is only one for logs.
+    /// The flags: [`LOGS_USED_RING`] or none.
     pub(crate) flags: u32,
     /// The descriptor table.
     pub(crate) descriptors: u64,
@@ -191,7 +203,7 @@ pub(crate) struct QueueAddresses {
     pub(crate) used: u64,
     /// The available ring.
     pub(crate) available: u64,
-    /// The log for the used ring.
+    /// The address of the used ring in the log, which is its guest address.
     pub(crate) log: u64,
 }
 
@@ -217,6 +229,16 @@ pub(crate) struct Region {
     pub(crate) front_end_address: u64,
     /// The position in the file.
     pub(crate) file_position: u64,
+}
+
+/// The place of the log for writes to the guest memory in its file.
+#[derive(Clone, Copy, Debug, Eq, FromBytes, Immutable, IntoBytes, KnownLayout, PartialEq)]
+#[repr(C)]
+pub(crate) struct LogPlace {
+    /// The size of the log.
+    pub(crate) size: u64,
+    /// The position of the log.
+    pub(crate) position: u64,
 }
 
 /// The start of the payload for the configuration space.
