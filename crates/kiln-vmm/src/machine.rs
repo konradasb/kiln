@@ -88,7 +88,7 @@ pub use virtio_devices::new_host_network;
 use crate::VcpuActivity;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::MachineEvents;
-use crate::{PausedVcpus, RunningVcpus};
+use crate::{PauseProgress, PausedVcpus, RunningVcpus};
 #[cfg(target_arch = "aarch64")]
 use aarch64 as architecture;
 use architecture::end_pause;
@@ -349,7 +349,8 @@ impl RunningMachine {
 
     /// Like [`Self::pause`], but waits at most for this time.
     pub(crate) fn pause_within(mut self, limit: Duration) -> Result<PausedMachine, MachineError> {
-        let limit = limit.min(self.parts.pause_timeout());
+        let waited = self.vcpus.time_since_begun_pause();
+        let limit = limit.min(self.parts.pause_timeout(waited.unwrap_or_default()));
         // A slow vCPU may be waiting for memory that has been lost.
         let vcpus = self
             .vcpus
@@ -360,6 +361,27 @@ impl RunningMachine {
             vcpus,
             parts: self.parts,
         })
+    }
+
+    /// Begins a pause if a vCPU may be waiting for a memory server, and returns whether
+    /// [`Self::pause`] would wait for it. Stopped vCPUs do not continue by themselves.
+    ///
+    /// Without such a server, this method does nothing. After the time limit of the server, the
+    /// pause counts as complete, so that [`Self::pause`] returns the error.
+    pub(crate) fn begin_pause(&mut self) -> PauseProgress {
+        let Some(limit) = self.parts.server_timeout() else {
+            return PauseProgress::Complete;
+        };
+        let progress = self.vcpus.begin_pause();
+        if self.vcpus.time_since_begun_pause() >= Some(limit) {
+            return PauseProgress::Complete;
+        }
+        progress
+    }
+
+    /// Returns whether a pause was begun, and not completed yet.
+    pub(crate) fn has_begun_pause(&self) -> bool {
+        self.vcpus.time_since_begun_pause().is_some()
     }
 
     /// Attaches a client to the console.

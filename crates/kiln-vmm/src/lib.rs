@@ -51,5 +51,6 @@ pub use snapshot::{
     SnapshotTarget, StreamTarget, merge_snapshots,
 };
 pub use vcpus::{
-    PausedVcpus, RunningVcpus, VcpuActivity, VcpuEvent, VcpuEventKind, VcpuThreadError,
+    PauseProgress, PausedVcpus, RunningVcpus, VcpuActivity, VcpuEvent, VcpuEventKind,
+    VcpuThreadError,
 };

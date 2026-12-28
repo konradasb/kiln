@@ -366,7 +366,7 @@ impl Vm {
 
     /// Calls a function while the vCPUs are paused, and adopts the devices of the machine. The VM
     /// stops if a vCPU cannot be paused or resumed.
-    fn with_paused_vcpus(&mut self, call: impl FnOnce(&mut Parts)) {
+    pub(super) fn with_paused_vcpus(&mut self, call: impl FnOnce(&mut Parts)) {
         let pause_limit = self.pause_limit();
         let result = match self.take_phase() {
             Phase::Running(machine) => machine.pause_within(pause_limit).and_then(|mut machine| {

@@ -6,6 +6,7 @@
 
 mod actions;
 mod activity;
+mod begun_pause;
 mod creation;
 mod deadline;
 mod debugging;

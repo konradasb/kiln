@@ -12,7 +12,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_memory_protocol::{Client, KilnMessage, MemoryIdentity, MemoryServer};
 use kiln_snapshot::MEMORY_FILE;
 use kiln_spec::{MemoryLoad, SavedMemory};
-use kiln_vmm::{Action, StopReason, VmState};
+use kiln_vmm::{Action, PauseProgress, StopReason, Vm, VmState};
 
 use crate::lazy_restore::{SUM, vm_with_file, wait_until_stopped};
 use crate::memory_server::{from_server, is_restoring};
@@ -186,6 +186,85 @@ fn a_vm_can_be_paused_and_stopped_without_its_server() {
     let started = Instant::now();
     vm.kill();
     assert_eq!(vm.state(), VmState::Stopped);
+    drop(vm);
+    // A device that waits for memory can delay the end until the time limit.
+    assert!(started.elapsed() < 2 * PATIENCE);
+}
+
+/// Returns the progress of a pause, and checks that the caller did not wait for the server.
+fn progress_of_pause(vm: &mut Vm) -> PauseProgress {
+    let started = Instant::now();
+    let progress = vm.begin_pause();
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    progress
+}
+
+/// Restores a VM whose guest reads its file, and thus waits for memory that no server provides.
+fn vm_without_server(saved: &Saved) -> (Vm, JoinHandle<String>) {
+    let (server, must_end) = saved.serve();
+    let mut vm = restore(&saved.directory, saved.origin());
+    vm.act(Action::Resume).unwrap();
+    must_end.store(true, Ordering::Relaxed);
+    let path = saved.socket.path().to_owned();
+    let sum = thread::spawn(move || ask(&path, SUM));
+    server.join().unwrap();
+    thread::sleep(ABSENCE);
+    (vm, sum)
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_begun_pause_does_not_wait_for_the_server() {
+    let saved = Saved::new("begun");
+    let (mut vm, sum) = vm_without_server(&saved);
+    let first = progress_of_pause(&mut vm);
+    println!("without a server: {first:?}");
+    assert_eq!(vm.state(), VmState::Running);
+    // KVM on x86_64 can interrupt a vCPU that waits for memory.
+    if cfg!(target_arch = "x86_64") {
+        assert_eq!(first, PauseProgress::Complete);
+    }
+    for _ in 0..100 {
+        assert_eq!(progress_of_pause(&mut vm), first);
+        vm.take_events();
+        thread::sleep(Duration::from_millis(5));
+    }
+    let (server, _) = saved.serve();
+    let started = Instant::now();
+    while progress_of_pause(&mut vm) == PauseProgress::Waiting {
+        assert!(started.elapsed() < PATIENCE, "the pause is not complete");
+        thread::sleep(Duration::from_millis(5));
+    }
+    // An operation that does not use the pause lets the guest continue.
+    vm.end_unused_pause();
+    assert_eq!(vm.state(), VmState::Running);
+    assert_eq!(sum.join().unwrap(), saved.sum);
+    // Another operation uses the pause.
+    while progress_of_pause(&mut vm) == PauseProgress::Waiting {
+        thread::sleep(Duration::from_millis(5));
+    }
+    vm.act(Action::Pause).unwrap();
+    vm.end_unused_pause();
+    assert_eq!(vm.state(), VmState::Paused);
+    vm.act(Action::Resume).unwrap();
+    assert_eq!(ask(saved.socket.path(), SUM), saved.sum);
+    drop(vm);
+    server.join().unwrap();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_can_be_killed_during_a_begun_pause() {
+    let saved = Saved::new("begun-kill");
+    // This command gets no response, so the test does not wait for one.
+    let (mut vm, _) = vm_without_server(&saved);
+    let progress = progress_of_pause(&mut vm);
+    println!("without a server: {progress:?}");
+    let started = Instant::now();
+    vm.kill();
+    assert_eq!(vm.state(), VmState::Stopped);
+    assert_eq!(vm.begin_pause(), PauseProgress::Complete);
     drop(vm);
     // A device that waits for memory can delay the end until the time limit.
     assert!(started.elapsed() < 2 * PATIENCE);

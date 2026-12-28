@@ -73,8 +73,8 @@ pub(super) struct VcpuThread {
     start: Option<ThreadStart>,
     /// The source of the statistics of the vCPU, unless the host has none.
     statistics: Option<Box<dyn StatisticsSource>>,
-    /// Whether the vCPU was resumed since the last pause.
-    is_resumed: bool,
+    /// The last request about the execution of the vCPU.
+    execution: Execution,
     /// Whether the guest can use the vCPU.
     availability: VcpuAvailability,
     /// The thread, if it was started and is responsive.
@@ -82,6 +82,17 @@ pub(super) struct VcpuThread {
     /// The devices of the guest. The thread must not own the last reference to them: some devices
     /// remove files on drop, which the confinement of the thread forbids.
     _devices: Arc<Devices>,
+}
+
+/// The last request about the execution of a vCPU. The vCPU may also have stopped by itself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Execution {
+    /// The vCPU is paused.
+    Paused,
+    /// The vCPU was resumed.
+    Resumed,
+    /// A pause was requested, and the thread has not responded yet.
+    Pausing,
 }
 
 impl StartingThread {
@@ -145,7 +156,7 @@ impl StartingThread {
             started: Some(started),
             start: Some(Box::new(start)),
             statistics,
-            is_resumed: false,
+            execution: Execution::Paused,
             availability: VcpuAvailability::default(),
             handle: None,
             _devices: devices,
@@ -220,18 +231,23 @@ impl VcpuThread {
 
     /// Returns whether the vCPU was resumed since the last pause. It may have stopped by itself.
     pub(super) fn is_resumed(&self) -> bool {
-        self.is_resumed
+        self.execution != Execution::Paused
     }
 
     /// Resumes the vCPU.
     pub(super) fn resume(&mut self) -> Result<(), VcpuThreadError> {
-        self.is_resumed = true;
+        self.execution = Execution::Resumed;
         self.ask(Request::Resume)
     }
 
-    /// Requests a pause of the vCPU without waiting for it.
-    pub(super) fn request_pause(&self) -> Result<(), VcpuThreadError> {
+    /// Requests a pause of the vCPU without waiting for it. Has no effect if the vCPU is paused, or
+    /// if a pause was already requested.
+    pub(super) fn request_pause(&mut self) -> Result<(), VcpuThreadError> {
+        if self.execution != Execution::Resumed {
+            return Ok(());
+        }
         self.ask(Request::Pause)?;
+        self.execution = Execution::Pausing;
         self.interrupt()
             .map_err(|source| VcpuThreadError::Interrupt {
                 vcpu_index: self.vcpu_index,
@@ -239,15 +255,18 @@ impl VcpuThread {
             })
     }
 
-    /// Waits for the requested pause. After the time limit, the thread counts as unresponsive, and
-    /// is never joined.
+    /// Waits for the requested pause, if any. After the time limit, the thread counts as
+    /// unresponsive, and is never joined.
     pub(super) fn wait_until_paused(
         &mut self,
         deadline: Instant,
         mut on_delay: impl FnMut(),
     ) -> Result<(), VcpuThreadError> {
+        if self.execution != Execution::Pausing {
+            return Ok(());
+        }
         if self.has_paused_soon() {
-            self.is_resumed = false;
+            self.execution = Execution::Paused;
             return Ok(());
         }
         loop {
@@ -255,7 +274,7 @@ impl VcpuThread {
             match self.responses.recv_timeout(left.min(PAUSE_DELAY)) {
                 // A pause cannot fail.
                 Ok(_) => {
-                    self.is_resumed = false;
+                    self.execution = Execution::Paused;
                     return Ok(());
                 }
                 Err(RecvTimeoutError::Timeout) if left > PAUSE_DELAY => on_delay(),
@@ -265,6 +284,25 @@ impl VcpuThread {
                 }
             }
         }
+    }
+
+    /// Waits for the requested pause until this time, and returns whether the thread still has to
+    /// respond. A thread that has ended does not: [`Self::wait_until_paused`] returns its error.
+    pub(super) fn is_pausing_after(&mut self, time: Instant) -> bool {
+        if self.execution != Execution::Pausing {
+            return false;
+        }
+        let left = time.saturating_duration_since(Instant::now());
+        if !left.is_zero() && self.has_paused_soon() {
+            self.execution = Execution::Paused;
+            return false;
+        }
+        let response = self.responses.recv_timeout(left);
+        if response.is_ok() {
+            // A pause cannot fail.
+            self.execution = Execution::Paused;
+        }
+        matches!(response, Err(RecvTimeoutError::Timeout))
     }
 
     /// Polls for the response to a pause request. Returns whether it has arrived.

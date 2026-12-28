@@ -129,16 +129,23 @@ impl Parts {
         since.map_or(Duration::ZERO, Instant::elapsed)
     }
 
-    /// Returns the time limit for the pause of the vCPUs.
+    /// Returns the time limit for the pause of the vCPUs, if this pause has already waited for some
+    /// time.
     ///
     /// A signal does not always interrupt a vCPU that waits for missing memory: KVM on aarch64 has
     /// no support for it, and on `x86_64` KVM itself can be the one that accesses the memory. Such
     /// a vCPU pauses when the memory arrives, or when the pager gives up. Both happen within the
     /// time limit of the memory server.
-    pub(super) fn pause_timeout(&self) -> Duration {
+    pub(super) fn pause_timeout(&self, waited: Duration) -> Duration {
+        let of_server = self.server_timeout().unwrap_or_default();
+        PAUSE_TIMEOUT.saturating_add(of_server.saturating_sub(waited))
+    }
+
+    /// Returns the time limit of the memory server, while some of the guest memory is missing.
+    pub(super) fn server_timeout(&self) -> Option<Duration> {
         let is_restoring = matches!(self.board.memory().state(), MemoryState::Restoring { .. });
         let pager = self.pager.as_ref().filter(|_| is_restoring);
-        PAUSE_TIMEOUT.saturating_add(pager.map_or(Duration::ZERO, Pager::timeout))
+        pager.map(Pager::timeout).filter(|limit| !limit.is_zero())
     }
 
     /// Notifies the pager that no vCPU is running.

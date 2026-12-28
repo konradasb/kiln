@@ -6,6 +6,7 @@
 //! A vCPU can also stop by itself, after a reset by the guest or an error. Its thread then sends a
 //! [`VcpuEvent`] and waits, like a paused one.
 
+mod begun_pause;
 mod error;
 mod thread;
 
@@ -19,6 +20,7 @@ use kiln_hypervisor::{HypervisorError, Statistic, Vcpu};
 use kiln_thread::IdleThread;
 
 use crate::Devices;
+pub use begun_pause::PauseProgress;
 pub use error::VcpuThreadError;
 use thread::{StartingThread, VcpuThread};
 
@@ -392,6 +394,7 @@ impl PausedVcpus {
         threads.try_for_each(VcpuThread::wait_until_ready)?;
         let mut vcpus = RunningVcpus {
             threads: self.threads,
+            pause_begun: None,
         };
         vcpus.run_only(is_usable)?;
         Ok(vcpus)
@@ -403,6 +406,8 @@ impl PausedVcpus {
 pub struct RunningVcpus {
     /// The threads, by index.
     threads: Vec<VcpuThread>,
+    /// The time of the first [`Self::begin_pause`].
+    pause_begun: Option<Instant>,
 }
 
 impl RunningVcpus {
@@ -467,12 +472,14 @@ impl RunningVcpus {
     ) -> Result<PausedVcpus, VcpuThreadError> {
         // All vCPUs are interrupted before the first wait, so they pause in parallel.
         self.threads
-            .iter()
+            .iter_mut()
             .try_for_each(VcpuThread::request_pause)?;
         let deadline = Instant::now() + limit;
-        self.threads
-            .iter_mut()
-            .try_for_each(|thread| thread.wait_until_paused(deadline, &mut on_delay))?;
+        let threads = self.threads.iter_mut();
+        let pauses = threads.map(|thread| thread.wait_until_paused(deadline, &mut on_delay));
+        // An error does not end the loop: the drop of a thread that may still respond joins it, and
+        // would wait without a limit.
+        pauses.fold(Ok(()), Result::and)?;
         Ok(PausedVcpus {
             threads: self.threads,
         })
