@@ -191,9 +191,15 @@ results for shared directories and nested virtualization.
   Intel, 1.4, 7.4 and 7.4 ms on AMD, and 1.0, 5.3 and 5.3 ms on Graviton3.
 - **VMM start to a restored guest.** The published times have an error of up to 1 ms for all three
   VMMs, because the benchmark tried to connect to a new VMM only once per millisecond. The interval
-  is now 50 µs. With it, a guest of 512 MiB on Intel answered after 4.95 ms with Kiln (4.87 to
-  5.23), 5.71 ms with Firecracker (5.62 to 5.80) and 10.65 ms with Cloud Hypervisor (10.58 to
-  10.69).
+  is now 50 µs. Later series with it, for a guest of 512 MiB, show that **Firecracker is ahead on
+  Graviton3**:
+
+  | | Kiln | Firecracker | Cloud Hypervisor |
+  |---|---:|---:|---:|
+  | Intel | 4.95 ms (4.87 to 5.23) | 5.71 ms (5.62 to 5.80) | 10.65 ms (10.58 to 10.69) |
+  | AMD | 4.55 ms (4.45 to 4.63) | 5.33 ms (5.26 to 5.38) | 9.38 ms (9.34 to 9.40) |
+  | Graviton3 | 4.20 ms (4.19 to 4.22) | 4.03 ms (3.98 to 4.06) | 8.30 ms (8.26 to 8.31) |
+
 - **VMM start to a restored guest on Graviton3.** The samples of Kiln form two groups. For a guest
   of 4 GiB, 26 runs took 4.3 to 4.5 ms, and 4 took 4.7 to 5.0 ms, against a median of 4.6 ms with
   Firecracker. In the first series, 19 of 30 runs were in the slower group. Its cause is not known
