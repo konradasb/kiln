@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
+use vmm_sys_util::eventfd::EventFd;
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
@@ -157,11 +158,7 @@ impl SessionTask {
     /// Passes the queues to the back end, and connects to a new one if necessary.
     fn try_to_start(&mut self) -> Result<(), BackEndError> {
         if self.back_end.is_none() {
-            let mut back_end = self.shared.connect_again(self.features)?;
-            if self.shared.refresh_registers(&mut back_end)? {
-                self.signal.configuration_changed();
-            }
-            self.back_end = Some(back_end);
+            self.connect()?;
         }
         let Some(back_end) = &mut self.back_end else {
             return Ok(());
@@ -196,18 +193,7 @@ impl SessionTask {
         });
         let interrupts: Result<Vec<_>, _> = interrupts.collect();
         let interrupts = interrupts.map_err(BackEndError::Host)?;
-        let queues = self.queues.iter().zip(&interrupts);
-        let served = queues.filter_map(|(active, interrupt)| {
-            let state = active.queue.state()?;
-            Some(ServedQueue {
-                index: u32::try_from(active.index).ok()?,
-                layout: state.layout,
-                position: state.position,
-                notifications: &active.notifications,
-                interrupt,
-            })
-        });
-        let served: Vec<_> = served.collect();
+        let served = served_queues(&self.queues, &interrupts);
         let features = self.shared.features_of_back_end(self.features);
         back_end.start(features, memory, self.record.as_ref(), &served)?;
         self.phase = Phase::Serving;
@@ -221,6 +207,16 @@ impl SessionTask {
             }
         }
         self.watch()
+    }
+
+    /// Connects to a new back end.
+    fn connect(&mut self) -> Result<(), BackEndError> {
+        let mut back_end = self.shared.connect_again(self.features)?;
+        if self.shared.refresh_registers(&mut back_end)? {
+            self.signal.configuration_changed();
+        }
+        self.back_end = Some(back_end);
+        Ok(())
     }
 
     /// Watches the sockets of the back end.
@@ -296,6 +292,26 @@ impl SessionTask {
             self.phase = Phase::Resting;
         }
     }
+}
+
+/// Returns the descriptions of the queues for the back end. `interrupts` contains the interrupt of
+/// each queue.
+fn served_queues<'queue>(
+    queues: &'queue [ActiveQueue],
+    interrupts: &'queue [Arc<EventFd>],
+) -> Vec<ServedQueue<'queue>> {
+    let queues = queues.iter().zip(interrupts);
+    let served = queues.filter_map(|(active, interrupt)| {
+        let state = active.queue.state()?;
+        Some(ServedQueue {
+            index: u32::try_from(active.index).ok()?,
+            layout: state.layout,
+            position: state.position,
+            notifications: &active.notifications,
+            interrupt,
+        })
+    });
+    served.collect()
 }
 
 /// Moves each queue to the position after the last returned chain. `may_repeat` states that the
