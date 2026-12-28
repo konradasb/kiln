@@ -192,8 +192,9 @@ the next.**
 `GET /v1/version` and `kiln version --output json` report which formats a Kiln build writes and
 reads.
 
-Kiln writes format 3. It also reads the formats 1 and 2, which no release has written. Snapshots in all
-three formats are [in the repository](../crates/kiln-vmm/tests/snapshots), and tests restore them.
+Kiln writes format 4. It also reads format 3, which Kiln 1.0 has written, and the formats 1 and 2,
+which no release has written. Snapshots in these earlier formats are [in the
+repository](../crates/kiln-vmm/tests/snapshots), and tests restore them.
 
 Restoring a snapshot also requires a host CPU that provides every feature that was advertised to the
 guest.

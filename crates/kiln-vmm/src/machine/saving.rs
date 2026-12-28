@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use kiln_block::{ChangesSince, CopyGuard, DiskWriter, SnapshotBasis};
 use kiln_memory::GuestMemory;
@@ -73,7 +74,7 @@ struct EarlierChanges {
 }
 
 impl RestingMachine {
-    /// Starts to write a snapshot.
+    /// Starts to write a snapshot. `time_to_deadline` is the remaining time of a VM that migrates.
     ///
     /// # Errors
     ///
@@ -83,13 +84,15 @@ impl RestingMachine {
         mut self,
         target: Arc<SnapshotTarget>,
         live_copy: Option<LiveCopy>,
+        time_to_deadline: Option<Duration>,
     ) -> Result<SavingMachine, (Box<PausedMachine>, SnapshotError)> {
         let is_wanted = match &live_copy {
             Some(live_copy) => Arc::clone(live_copy.is_wanted()),
             None => target.new_flag(),
         };
         let can_be_parent = !target.is_dump();
-        match self.snapshot_job(target, live_copy, Arc::clone(&is_wanted)) {
+        let job = self.snapshot_job(target, live_copy, Arc::clone(&is_wanted), time_to_deadline);
+        match job {
             Ok((job, disks)) => {
                 let snapshot = job.id();
                 self.parts.loader.save(job);
@@ -112,6 +115,7 @@ impl RestingMachine {
         target: Arc<SnapshotTarget>,
         live_copy: Option<LiveCopy>,
         is_wanted: Arc<AtomicBool>,
+        time_to_deadline: Option<Duration>,
     ) -> Result<(SnapshotJob, Vec<Option<DiskInSnapshot>>), SnapshotError> {
         self.memory().check_content().map_err(MachineError::from)?;
         if let Some(parent) = target.parent() {
@@ -123,7 +127,9 @@ impl RestingMachine {
         };
         // KVM may write to the guest memory while it saves the state, so the state is read before
         // the changes.
-        let state = self.state()?;
+        let mut state = self.state()?;
+        state.time_to_deadline_ms = time_to_deadline
+            .map(|time_left| u64::try_from(time_left.as_millis()).unwrap_or(u64::MAX));
         let (changes, live_copy) = self.collect_changes(live_copy)?;
         let memory = self.memory().clone();
         let mut contents = SavedContents {

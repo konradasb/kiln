@@ -110,6 +110,9 @@ pub enum ForkError {
     /// A debugger is attached to the VM, and controls when the guest runs.
     #[error("a debugger is attached to the VM")]
     DebuggerAttached,
+    /// The deadline of the VM has passed. A child would have a new deadline, and could run.
+    #[error("the deadline of the VM has passed")]
+    DeadlinePassed,
     /// The state or the memory of the machine cannot be saved.
     #[error(transparent)]
     Machine(#[from] MachineError),
@@ -146,6 +149,7 @@ impl ForkError {
             | Self::KeptOverlay { .. } => ErrorCode::InvalidValue,
             Self::SnapshotInProgress => ErrorCode::SnapshotInProgress,
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
+            Self::DeadlinePassed => ErrorCode::DeadlinePassed,
             Self::Machine(error) => error.code(),
         }
     }
@@ -157,6 +161,7 @@ impl ForkError {
             Self::NotForkable => {
                 Some("create the VM with `lifecycle.forkable = true` in its spec".to_owned())
             }
+            Self::DeadlinePassed => Some(super::deadline::FIX.to_owned()),
             Self::Machine(error) => error.fix(),
             _ => None,
         }
@@ -217,6 +222,9 @@ impl Vm {
             fits(child, &self.spec)?;
         }
         check_overlays(self.name(), &overlays, &self.spec)?;
+        if self.has_passed_deadline() {
+            return Err(ForkError::DeadlinePassed);
+        }
         let (mut machine, afterwards) = self.come_to_rest().map_err(|error| match error {
             Restless::State(state) => ForkError::NothingToFork { state },
             Restless::Saving => ForkError::SnapshotInProgress,

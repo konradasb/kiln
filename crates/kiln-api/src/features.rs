@@ -119,6 +119,8 @@ features! {
     Hotplug = "hotplug",
     /// Choice whether the VM process exits when the VM stops.
     OnStop = "on-stop",
+    /// Deadline at which the VM is paused or stopped unless a client extends it.
+    Deadline = "deadline",
     /// Continuation of the VM after a guest reboot, and restart of a stopped VM.
     Restart = "restart",
     /// Snapshots, and restore in another process.

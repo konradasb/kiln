@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use kiln_spec::{BalloonOverrides, Destination, Metadata, RateLimitSpec, size_schema};
+use kiln_spec::{
+    BalloonOverrides, DeadlineSpec, Destination, Metadata, RateLimitSpec, size_schema,
+};
 use kiln_units::ByteSize;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,9 @@ pub struct UpdateVm {
     /// The serial port.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub serial: Option<SerialUpdate>,
+    /// The reactions to lifecycle events.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<LifecycleUpdate>,
     /// The shared rate limits, keyed by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rate_limits: BTreeMap<String, RateLimitSpec>,
@@ -83,6 +88,16 @@ pub struct SerialUpdate {
     /// The new rate limit of the guest's output. An empty limit removes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimitSpec>,
+}
+
+/// Changes to the reactions to lifecycle events.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LifecycleUpdate {
+    /// The new deadline, which counts from now. An empty deadline removes it. The VM can be in any
+    /// state. A VM that was paused at its deadline stays paused until a client resumes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DeadlineSpec>,
 }
 
 /// Changes to a network card.

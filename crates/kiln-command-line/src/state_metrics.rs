@@ -15,13 +15,14 @@ const STATES: [VmState; 4] = [
 ];
 
 /// All reasons of a stop.
-const STOP_REASONS: [StopReason; 6] = [
+const STOP_REASONS: [StopReason; 7] = [
     StopReason::PoweredOff,
     StopReason::Rebooted,
     StopReason::Crashed,
     StopReason::Killed,
     StopReason::Failed,
     StopReason::Migrated,
+    StopReason::Deadline,
 ];
 
 /// Writes the state of the VM with this name, and the reason for its stop if it has stopped.

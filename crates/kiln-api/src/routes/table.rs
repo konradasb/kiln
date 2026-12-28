@@ -99,8 +99,11 @@ pub(crate) const ROUTES: &[Route] = &[
         description: "Changes the fields in the request and leaves all others as they are. The \
                       VM's spec has the new values from then on, also in snapshots and after a \
                       restart. Disk sizes are not in the spec, because a disk is as large as its \
-                      file or block device. Disks are resized last, one after the other. If one \
-                      fails, all changes before it remain. The request is idempotent.",
+                      file or block device. Disks are resized one after the other. If one \
+                      fails, all changes before it remain. The deadline changes last, so a failed \
+                      request does not extend it. It can also change while the VM is stopped. The \
+                      request is idempotent, but the time to a deadline counts from the last \
+                      request.",
         body: Some(schema_of::<UpdateVm>),
         answers: &[Answer::new(200, "The VM", schema_of::<Vm>)],
     },

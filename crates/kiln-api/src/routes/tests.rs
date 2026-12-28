@@ -109,6 +109,12 @@ fn a_running_vm_can_be_resized() {
         (status, &vm["disks"]),
         (200, &json!({ "disk0": { "size": "2GiB" } }))
     );
+    let deadline = r#"{ "lifecycle": { "deadline": { "after_ms": 9, "action": "stop" } } }"#;
+    let (_, _, vm) = send(service, "PATCH", "/v1/vms/web", deadline);
+    assert_eq!(vm["deadline"], json!({ "time_left_ms": 9 }));
+    let removed = r#"{ "lifecycle": { "deadline": {} } }"#;
+    let (_, _, vm) = send(service, "PATCH", "/v1/vms/web", removed);
+    assert_eq!(vm["deadline"], json!(null));
     let (status, _, problem) = send(service, "PATCH", "/v1/vms/web", r#"{ "ballon": {} }"#);
     assert_eq!((status, &problem["fix"]), (422, &json!("use `balloon`")));
 }
@@ -295,7 +301,7 @@ fn the_version_and_the_openapi_document_are_served() {
     let (status, _, version) = send(service, "GET", "/v1/version", "");
     let expected = json!({
         "version": "1.2.3",
-        "api": "1.3",
+        "api": "1.4",
         "features": ["pause"],
         "snapshot_format": { "writes": 0, "reads": [] },
         "memory_protocol": [1, 2],

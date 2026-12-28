@@ -233,6 +233,10 @@ impl Vm {
                 return Ok(());
             }
         }
+        // The memory must not contain breakpoints while the guest is halted.
+        if self.has_passed_deadline() {
+            return Err(ActionError::DeadlinePassed);
+        }
         let (machine, action) = match &mut self.phase {
             Phase::Created(machine) => (machine, Action::Start),
             Phase::Paused(machine) => (machine, Action::Resume),
@@ -309,7 +313,10 @@ impl Debugger {
         self.session.exited(match reason {
             StopReason::PoweredOff | StopReason::Rebooted => Exit::PoweredOff,
             StopReason::Crashed => Exit::Crashed,
-            StopReason::Killed | StopReason::Failed | StopReason::Migrated => Exit::Killed,
+            StopReason::Killed
+            | StopReason::Failed
+            | StopReason::Migrated
+            | StopReason::Deadline => Exit::Killed,
         });
         self.connection.send(&mut self.session);
     }

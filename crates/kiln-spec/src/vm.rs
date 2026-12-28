@@ -13,8 +13,9 @@ use crate::error::{Problem, Step};
 use crate::paths::{self, PathField};
 use crate::reader::{UnknownFields, read_json, read_value};
 use crate::{
-    BalloonSpec, BootSpec, CpuSpec, DiskSpec, HostDeviceSpec, MemorySpec, Metadata, NetworkSpec,
-    PmemSpec, RateLimitSpec, SerialSpec, ShareSpec, SpecError, VhostUserSpec, VsockSpec, schema,
+    BalloonSpec, BootSpec, CpuSpec, DeadlineSpec, DiskSpec, HostDeviceSpec, MemorySpec, Metadata,
+    NetworkSpec, PmemSpec, RateLimitSpec, SerialSpec, ShareSpec, SpecError, VhostUserSpec,
+    VsockSpec, schema,
 };
 
 /// The description of a virtual machine.
@@ -122,6 +123,10 @@ pub struct LifecycleSpec {
     /// Time limit for a graceful shutdown, in milliseconds. It applies when the process of the VM
     /// receives a signal such as `SIGTERM`, and to `kiln stop`. The VM is then killed.
     pub shutdown_timeout_ms: NonZeroU32,
+    /// The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It
+    /// holds without any client, so it also limits a VM that nobody controls any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DeadlineSpec>,
 }
 
 impl Default for LifecycleSpec {
@@ -134,6 +139,7 @@ impl Default for LifecycleSpec {
             forkable: false,
             hotplug: false,
             shutdown_timeout_ms: const { NonZeroU32::new(10_000).unwrap() },
+            deadline: None,
         }
     }
 }

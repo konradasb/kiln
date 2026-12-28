@@ -141,6 +141,7 @@ impl OneVm {
         let (before, reboot_count) = (vm.state(), vm.reboot_count());
         let had_debugger = vm.has_debugger();
         let was_memory_restored = vm.is_memory_restored();
+        let passed_deadline_count = vm.passed_deadline_count();
         let result = change(vm);
         if vm.is_memory_restored() && !was_memory_restored {
             events.record(Change::MemoryRestored);
@@ -166,6 +167,9 @@ impl OneVm {
         }
         for _ in reboot_count..vm.reboot_count() {
             events.record(Change::Rebooted);
+        }
+        for _ in passed_deadline_count..vm.passed_deadline_count() {
+            events.record(Change::DeadlinePassed);
         }
         if let Some(change) = change_between(before, had_debugger, vm) {
             events.record(change);
@@ -249,6 +253,15 @@ impl OneVm {
     pub(crate) fn time_to_next_check(&self) -> Option<Duration> {
         match self {
             Self::Present { vm, .. } => vm.time_to_next_check(),
+            Self::Awaited { .. } | Self::Deleted { .. } => None,
+        }
+    }
+
+    /// Returns the file that is readable when the deadline of the VM passes, if any.
+    /// [`Self::take_machine_events`] then halts the VM.
+    pub(crate) fn deadline_alarm(&self) -> Option<BorrowedFd<'_>> {
+        match self {
+            Self::Present { vm, .. } => vm.deadline_alarm(),
             Self::Awaited { .. } | Self::Deleted { .. } => None,
         }
     }

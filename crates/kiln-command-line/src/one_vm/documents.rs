@@ -1,8 +1,9 @@
 //! The API documents that describe the VM.
 
 use std::process;
+use std::time::Duration;
 
-use kiln_api::{Change, HostProcess, Problem, VmCpu, VmDisk, VmMemory, WorkingSet};
+use kiln_api::{Change, HostProcess, Problem, VmCpu, VmDeadline, VmDisk, VmMemory, WorkingSet};
 use kiln_snapshot::PAGE_SIZE;
 use kiln_units::ByteSize;
 use kiln_vmm::{MemoryState, StopReason, Vm, VmState};
@@ -53,6 +54,7 @@ pub(super) fn reason_document(reason: StopReason) -> kiln_api::StopReason {
         StopReason::Killed => kiln_api::StopReason::Killed,
         StopReason::Failed => kiln_api::StopReason::Failed,
         StopReason::Migrated => kiln_api::StopReason::Migrated,
+        StopReason::Deadline => kiln_api::StopReason::Deadline,
     }
 }
 
@@ -67,6 +69,15 @@ fn memory_document(state: MemoryState, size: ByteSize) -> VmMemory {
         state,
         missing,
         size: Some(size),
+    }
+}
+
+/// Returns the API document for the deadline of a VM. A partial millisecond counts as a whole one,
+/// because zero means that the deadline has passed.
+fn deadline_document(time_left: Duration) -> VmDeadline {
+    let time_left_ms = time_left.as_nanos().div_ceil(1_000_000);
+    VmDeadline {
+        time_left_ms: u64::try_from(time_left_ms).unwrap_or(u64::MAX),
     }
 }
 
@@ -93,6 +104,7 @@ pub(crate) fn document(vm: &Vm) -> kiln_api::Vm {
         cpu: (vm.state() != VmState::Stopped).then(|| VmCpu {
             count: vm.vcpu_count(),
         }),
+        deadline: vm.time_to_deadline().map(deadline_document),
         process: HostProcess { id: process::id() },
         addresses: vm.addresses().clone(),
         disks: vm

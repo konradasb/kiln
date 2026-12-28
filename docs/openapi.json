@@ -644,6 +644,48 @@
         },
         "type": "object"
       },
+      "DeadlineAction": {
+        "description": "What happens to a VM whose deadline passes. In both cases, the VM cannot run again until a\nclient extends or removes the deadline.",
+        "oneOf": [
+          {
+            "const": "pause",
+            "description": "The VM is paused.",
+            "type": "string"
+          },
+          {
+            "const": "stop",
+            "description": "The VM is killed.",
+            "type": "string"
+          }
+        ]
+      },
+      "DeadlineSpec": {
+        "additionalProperties": false,
+        "description": "A deadline that a client must extend before it passes. A deadline without any field has no\neffect, and removes an existing one.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadlineAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What happens when the deadline passes."
+          },
+          "after_ms": {
+            "description": "The time until the deadline, in milliseconds. It counts from the creation of the VM in its\nprocess, or from the last change of the deadline, and includes the time during which the\nhost is suspended.",
+            "format": "uint64",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "DiskFormat": {
         "description": "The image format of a disk.",
         "oneOf": [
@@ -1192,6 +1234,19 @@
             "type": "object"
           },
           {
+            "description": "The deadline of the VM passed. A VM that was running is now paused or stopped, which the\nnext event reports.",
+            "properties": {
+              "type": {
+                "const": "deadline-passed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "description": "The VM stopped.",
             "properties": {
               "stop": {
@@ -1478,6 +1533,17 @@
         "additionalProperties": false,
         "description": "Changed reactions to lifecycle events of a VM.",
         "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadlineSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deadline, which counts from the creation of the new VM. By default, it is as long as\nthat of the saved VM. An empty deadline removes it."
+          },
           "forkable": {
             "description": "Whether the VM can be forked while it runs.",
             "type": [
@@ -1541,6 +1607,17 @@
         "additionalProperties": false,
         "description": "Reactions to lifecycle events of a VM.",
         "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadlineSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It\nholds without any client, so it also limits a VM that nobody controls any more."
+          },
           "forkable": {
             "default": false,
             "description": "Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more\nsystem calls, which a compromised process could also use.",
@@ -1585,6 +1662,24 @@
             "format": "uint32",
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "LifecycleUpdate": {
+        "additionalProperties": false,
+        "description": "Changes to the reactions to lifecycle events.",
+        "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadlineSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new deadline, which counts from now. An empty deadline removes it. The VM can be in any\nstate. A VM that was paused at its deadline stays paused until a client resumes it."
           }
         },
         "type": "object"
@@ -2984,6 +3079,11 @@
             "const": "migrated",
             "description": "The VM was migrated to another process, which continues to run it.",
             "type": "string"
+          },
+          {
+            "const": "deadline",
+            "description": "The deadline of the VM passed, and its action is `stop`.",
+            "type": "string"
           }
         ]
       },
@@ -3066,6 +3166,17 @@
             },
             "description": "The disks, keyed by ID.",
             "type": "object"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LifecycleUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reactions to lifecycle events."
           },
           "memory": {
             "anyOf": [
@@ -3315,6 +3426,17 @@
             ],
             "description": "The vCPUs of the guest. Absent if the VM is stopped."
           },
+          "deadline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VmDeadline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deadline of the VM, if it has one."
+          },
           "disks": {
             "additionalProperties": {
               "$ref": "#/components/schemas/VmDisk"
@@ -3387,6 +3509,21 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "VmDeadline": {
+        "description": "The current state of the deadline of a VM.",
+        "properties": {
+          "time_left_ms": {
+            "description": "The remaining time in milliseconds. If it is zero, the deadline has passed, and the VM\ncannot run until a client extends or removes the deadline.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time_left_ms"
         ],
         "type": "object"
       },
@@ -3749,7 +3886,7 @@
       "name": "Apache-2.0"
     },
     "title": "Kiln",
-    "version": "1.3"
+    "version": "1.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4019,7 +4156,7 @@
         "summary": "Get a VM"
       },
       "patch": {
-        "description": "Changes the fields in the request and leaves all others as they are. The VM's spec has the new values from then on, also in snapshots and after a restart. Disk sizes are not in the spec, because a disk is as large as its file or block device. Disks are resized last, one after the other. If one fails, all changes before it remain. The request is idempotent.",
+        "description": "Changes the fields in the request and leaves all others as they are. The VM's spec has the new values from then on, also in snapshots and after a restart. Disk sizes are not in the spec, because a disk is as large as its file or block device. Disks are resized one after the other. If one fails, all changes before it remain. The deadline changes last, so a failed request does not extend it. It can also change while the VM is stopped. The request is idempotent, but the time to a deadline counts from the last request.",
         "operationId": "updateVm",
         "parameters": [
           {

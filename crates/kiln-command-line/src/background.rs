@@ -325,6 +325,7 @@ impl BackgroundVm {
             // The recorded values are those at the start.
             panicked: false,
             memory: None,
+            deadline: None,
             disks: BTreeMap::new(),
             ..recorded
         })

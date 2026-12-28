@@ -75,6 +75,7 @@ fn vm(name: &str) -> Vm {
         panicked: false,
         memory: None,
         cpu: None,
+        deadline: None,
         process: HostProcess { id: 1 },
         addresses: BTreeMap::new(),
         disks: BTreeMap::new(),

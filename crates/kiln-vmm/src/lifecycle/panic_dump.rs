@@ -127,7 +127,7 @@ impl Vm {
             }
         };
         let target = SnapshotTarget::Dump(DumpTarget::File(file));
-        match machine.save(Arc::new(target), None) {
+        match machine.save(Arc::new(target), None, None) {
             Ok(machine) => {
                 let dump = machine.snapshot();
                 self.phase = Phase::Saving(Box::new(Saving {

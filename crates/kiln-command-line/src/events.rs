@@ -80,6 +80,7 @@ fn write_line(output: &mut dyn Write, event: &Event) -> io::Result<()> {
         Change::ShutdownRequested => "shutdown requested".to_owned(),
         Change::Panicked => "the guest kernel panicked".to_owned(),
         Change::Rebooted => "rebooted by the guest".to_owned(),
+        Change::DeadlinePassed => "the deadline has passed".to_owned(),
         Change::Stopped { stop } => describe(stop),
         Change::Missed => "(earlier events were discarded)".to_owned(),
         _ => "unknown event; use a newer version of kiln".to_owned(),

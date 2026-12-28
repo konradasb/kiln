@@ -11,6 +11,7 @@ mod caches;
 mod clocks;
 mod confined_vm;
 mod console;
+mod deadlines;
 mod debugging;
 mod discarded_sectors;
 mod disk;

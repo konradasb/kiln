@@ -19,7 +19,7 @@ use serde_json::Value;
 pub const OLDEST: u32 = 1;
 
 /// The newest format that this version can read, and the only one that it writes.
-pub const NEWEST: u32 = 3;
+pub const NEWEST: u32 = 4;
 
 /// The migration from a format to the next one.
 #[derive(Clone, Copy)]
@@ -37,6 +37,8 @@ const STEPS: &[Step] = &[
     Step::Unchanged,
     // Format 3 has additional optional fields, such as the number of queues of a device,
     // and additional virtio features.
+    Step::Unchanged,
+    // Format 4 has the optional deadline of the VM.
     Step::Unchanged,
 ];
 

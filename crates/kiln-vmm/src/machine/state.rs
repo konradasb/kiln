@@ -38,6 +38,10 @@ pub struct MachineState {
     /// up, in the order of the spec. The list is empty if there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) resolved: Vec<Vec<ResolvedAddress>>,
+    /// The remaining time until the deadline of a VM that migrates, in milliseconds. A snapshot
+    /// does not contain it, because the deadline of a restored VM counts from the restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) time_to_deadline_ms: Option<u64>,
 }
 
 impl MachineState {

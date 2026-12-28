@@ -112,6 +112,9 @@ const (
 	// ErrDebuggerAttached: a debugger is attached to the VM.
 	ErrDebuggerAttached ErrorCode = "KILN-E0315"
 
+	// ErrDeadlinePassed: the deadline of a VM has passed.
+	ErrDeadlinePassed ErrorCode = "KILN-E0316"
+
 	// ErrDiskNotOpened: the file of a disk cannot be opened.
 	ErrDiskNotOpened ErrorCode = "KILN-E0401"
 

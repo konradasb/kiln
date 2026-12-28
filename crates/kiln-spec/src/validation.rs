@@ -103,6 +103,7 @@ impl VmSpec {
         self.check_pmem()?;
         self.check_host_devices()?;
         self.check_rate_limits()?;
+        self.check_deadline()?;
         for (position, disk) in self.disks.iter().enumerate() {
             disk.check()
                 .and_then(|()| disk.check_server())

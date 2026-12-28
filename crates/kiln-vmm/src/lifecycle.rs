@@ -7,6 +7,7 @@
 mod actions;
 mod activity;
 mod creation;
+mod deadline;
 mod debugging;
 mod disk_sizes;
 mod file_checks;
@@ -43,6 +44,7 @@ use crate::{
 };
 pub use activity::VmActivity;
 pub use creation::random_name;
+use deadline::Deadline;
 use debugging::Debugger;
 pub use debugging::{DebuggerClient, DebuggerError};
 pub use disk_sizes::ResizeDiskError;
@@ -94,6 +96,10 @@ pub struct Vm {
     creation_trace: Option<TraceContext>,
     /// The trace of the request for the last snapshot.
     snapshot_trace: Option<TraceContext>,
+    /// The deadline, if there is one.
+    deadline: Option<Deadline>,
+    /// The number of deadlines that have passed.
+    passed_deadline_count: u64,
     /// The attached debugger.
     debugger: Option<Box<Debugger>>,
     /// The time of the last check of the files with guest memory.

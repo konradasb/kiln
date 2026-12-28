@@ -93,6 +93,7 @@ const EVERYTHING: &str = r#"
     panic_dump = "web.core"
     hotplug = true
     shutdown_timeout_ms = 60000
+    deadline = { after_ms = 30000, action = "pause" }
     [rate_limits.storage]
     bandwidth = "1GiB"
     [[pmem]]

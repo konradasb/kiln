@@ -111,9 +111,8 @@ impl VmService for OneVm {
 
     fn update(&mut self, name: &str, update: UpdateVm) -> Result<kiln_api::Vm, Box<Problem>> {
         self.named(name)?;
-        if let Self::Present { vm, .. } = self {
-            live_changes::update(vm, update)?;
-        }
+        self.change(|vm| live_changes::update(vm, update))
+            .transpose()?;
         self.named(name).map(document)
     }
 

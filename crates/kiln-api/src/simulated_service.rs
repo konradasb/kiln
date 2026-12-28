@@ -7,15 +7,15 @@ use std::os::fd::OwnedFd;
 use std::thread;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::VmSpec;
+use kiln_spec::{DeadlineSpec, VmSpec};
 use kiln_units::ByteSize;
 
 use crate::{
     Action, AddDisk, AddHostDevice, AddNetwork, BalloonStatus, Change, CreateForks, CreateVm,
     Creation, DumpTarget, EventLog, ForkedChild, Forks, GuestMemoryUse, HostProcess,
     MigrationTarget, Problem, ReceiveVm, ReclaimedMemory, Saved, Snapshot, SnapshotTarget, Stop,
-    StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, VmCpu, VmDisk, VmOrigin,
-    VmService, VmState, WorkingSet,
+    StopReason, UpdateVm, UpgradedConnection, UseMergedLayer, Version, Vm, VmCpu, VmDeadline,
+    VmDisk, VmOrigin, VmService, VmState, WorkingSet,
 };
 
 /// A service with at most one VM, whose state changes immediately on request.
@@ -67,6 +67,7 @@ impl VmService for SimulatedService {
             cpu: Some(VmCpu {
                 count: spec.cpu.count,
             }),
+            deadline: spec.lifecycle.deadline.and_then(new_deadline),
             process: HostProcess { id: 1 },
             addresses: BTreeMap::new(),
             disks: BTreeMap::new(),
@@ -114,6 +115,10 @@ impl VmService for SimulatedService {
         if let Some(size) = update.balloon.and_then(|balloon| balloon.size) {
             let no_balloon = || Problem::new(ErrorCode::NoBalloon, "the VM has no balloon");
             vm.spec.balloon.as_mut().ok_or_else(no_balloon)?.size = size;
+        }
+        if let Some(deadline) = update.lifecycle.and_then(|lifecycle| lifecycle.deadline) {
+            vm.deadline = new_deadline(deadline);
+            vm.spec.lifecycle.deadline = vm.deadline.and(Some(deadline));
         }
         for (id, disk) in update.disks {
             vm.disks.extend(disk.size.map(|size| (id, VmDisk { size })));
@@ -506,4 +511,10 @@ fn serve_guest_port(client: &UpgradedConnection) -> io::Result<()> {
     }
     stream.write_all(b"connected\n")?;
     io::copy(&mut input, &mut stream).map(drop)
+}
+
+/// Returns the state of a new deadline, which never passes in the simulation.
+fn new_deadline(deadline: DeadlineSpec) -> Option<VmDeadline> {
+    let time_left_ms = deadline.after_ms?.get();
+    Some(VmDeadline { time_left_ms })
 }

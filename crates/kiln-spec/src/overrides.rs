@@ -18,8 +18,9 @@ use serde_json::Value;
 use crate::paths::{self, PathField};
 use crate::reader::{UnknownFields, read_value};
 use crate::{
-    BalloonOverrides, BootSpec, HugePages, LifecycleSpec, MemorySpec, Metadata, OnPanic, OnReboot,
-    OnStop, PmemOverrides, RateLimitSpec, ShareOverrides, SpecError, VhostUserOverrides, VmSpec,
+    BalloonOverrides, BootSpec, DeadlineSpec, HugePages, LifecycleSpec, MemorySpec, Metadata,
+    OnPanic, OnReboot, OnStop, PmemOverrides, RateLimitSpec, ShareOverrides, SpecError,
+    VhostUserOverrides, VmSpec,
 };
 pub use devices::{DiskOverrides, NetworkOverrides, SerialOverrides, VsockOverrides};
 
@@ -140,6 +141,10 @@ pub struct LifecycleOverrides {
     /// Time limit for a graceful shutdown, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shutdown_timeout_ms: Option<NonZeroU32>,
+    /// The deadline, which counts from the creation of the new VM. By default, it is as long as
+    /// that of the saved VM. An empty deadline removes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DeadlineSpec>,
 }
 
 impl SpecOverrides {
@@ -337,6 +342,9 @@ impl LifecycleOverrides {
             &mut spec.shutdown_timeout_ms,
             self.shutdown_timeout_ms.as_ref(),
         );
+        if let Some(deadline) = self.deadline {
+            spec.deadline = Some(deadline).filter(|deadline| *deadline != DeadlineSpec::default());
+        }
     }
 }
 

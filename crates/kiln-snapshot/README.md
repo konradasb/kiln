@@ -55,7 +55,7 @@ state, it also contains a function that converts the previous format:
 
 ```mermaid
 flowchart LR
-    f1["format 1"] -->|step| f2["format 2"] -->|step| f3["format 3"]
+    f1["format 1"] -->|step| f2["format 2"] -->|step| f3["format 3"] -->|step| f4["format 4"]
 ```
 
 The devices therefore only need to know the newest format. The tests restore snapshots from each

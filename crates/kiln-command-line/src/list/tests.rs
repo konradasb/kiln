@@ -16,6 +16,7 @@ fn the_columns_of_a_table_are_aligned() {
         panicked,
         memory: None,
         cpu: None,
+        deadline: None,
         process: HostProcess { id: 1234 },
         addresses: BTreeMap::new(),
         disks: BTreeMap::new(),

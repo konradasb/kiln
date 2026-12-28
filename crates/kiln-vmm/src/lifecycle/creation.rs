@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kiln_spec::{SavedClock, VmSpec};
 use kiln_trace::try_in_span;
 use rustix::rand::{GetRandomFlags, getrandom};
 
+use super::deadline::Deadline;
 use super::panic_dump::PanicReaction;
 use super::{Phase, Vm};
 use crate::{
@@ -26,7 +27,7 @@ impl Vm {
             let machine = PausedMachine::new(with_names(spec)?, provisions)?;
             let (spec, addresses) = (machine.spec().clone(), machine.addresses().clone());
             let phase = Phase::Created(Box::new(machine));
-            Ok(Self::in_phase(phase, spec, addresses))
+            Self::in_phase(phase, spec, addresses, None)
         })
     }
 
@@ -48,13 +49,24 @@ impl Vm {
             } else {
                 Phase::Planned(Box::new(machine))
             };
-            Ok(Self::in_phase(phase, spec, addresses))
+            Self::in_phase(phase, spec, addresses, None)
         })
     }
 
-    /// Returns a new VM in this phase.
-    fn in_phase(phase: Phase, spec: VmSpec, addresses: BTreeMap<String, Ipv4Addr>) -> Self {
-        Self {
+    /// Returns a new VM in this phase. `time_to_deadline` is the remaining time of a VM that has
+    /// migrated. The deadline of any other VM counts from now.
+    fn in_phase(
+        phase: Phase,
+        spec: VmSpec,
+        addresses: BTreeMap<String, Ipv4Addr>,
+        time_to_deadline: Option<Duration>,
+    ) -> Result<Self, MachineError> {
+        let rule = spec.lifecycle.deadline.unwrap_or_default().rule()?;
+        let deadline = rule.map(|(after, action)| {
+            let time_left = time_to_deadline.map_or(after, |left| left.min(after));
+            Deadline::new(time_left, action)
+        });
+        Ok(Self {
             spec,
             addresses,
             phase,
@@ -72,8 +84,10 @@ impl Vm {
             snapshot_outcome: None,
             creation_trace: kiln_trace::current(),
             snapshot_trace: None,
+            deadline: deadline.transpose()?,
+            passed_deadline_count: 0,
             debugger: None,
-        }
+        })
     }
 
     /// Creates a paused VM from a saved state. See [`RestingMachine::restore`].
@@ -82,23 +96,29 @@ impl Vm {
     ///
     /// Fails if the state is invalid, or if this host cannot provide the required resources.
     pub fn restore(
-        state: MachineState,
+        mut state: MachineState,
         memory: impl Into<RestoredMemory>,
         disks: RestoredDisks,
         clock: SavedClock,
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
         try_in_span("vm.restore", || {
+            let time_to_deadline = state.time_to_deadline_ms.take();
             let machine = RestingMachine::restore(state, memory, disks, clock, provisions)?;
-            Ok(Self::from_resting(machine))
+            Self::from_resting(machine, time_to_deadline.map(Duration::from_millis))
         })
     }
 
-    /// Returns a paused VM for a restored or forked machine.
-    pub(crate) fn from_resting(machine: RestingMachine) -> Self {
+    /// Returns a paused VM for a restored or forked machine. `time_to_deadline` is the remaining
+    /// time of a VM that has migrated.
+    pub(crate) fn from_resting(
+        machine: RestingMachine,
+        time_to_deadline: Option<Duration>,
+    ) -> Result<Self, MachineError> {
         let machine = machine.wake();
         let (spec, addresses) = (machine.spec().clone(), machine.addresses().clone());
-        Self::in_phase(Phase::Paused(Box::new(machine)), spec, addresses)
+        let phase = Phase::Paused(Box::new(machine));
+        Self::in_phase(phase, spec, addresses, time_to_deadline)
     }
 }
 

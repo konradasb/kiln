@@ -12,8 +12,9 @@ use super::{Phase, StopReason, Vm};
 use crate::{MachineError, MachineEvent, MachineEvents, PausedMachine};
 
 impl Vm {
-    /// Processes all pending machine events.
+    /// Processes all pending machine events, and halts the VM if its deadline has passed.
     pub fn take_events(&mut self) {
+        self.meet_deadline();
         while let Some(event) = self.events().and_then(MachineEvents::take) {
             self.take_event(event);
         }

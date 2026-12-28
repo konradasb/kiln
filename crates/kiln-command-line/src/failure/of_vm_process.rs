@@ -31,7 +31,7 @@ impl From<ActionError> for Failure {
         Self {
             code: error.code(),
             detail: error.to_string(),
-            fix: None,
+            fix: error.fix(),
         }
     }
 }

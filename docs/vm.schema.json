@@ -233,6 +233,48 @@
         }
       ]
     },
+    "DeadlineAction": {
+      "description": "What happens to a VM whose deadline passes. In both cases, the VM cannot run again until a\nclient extends or removes the deadline.",
+      "oneOf": [
+        {
+          "const": "pause",
+          "description": "The VM is paused.",
+          "type": "string"
+        },
+        {
+          "const": "stop",
+          "description": "The VM is killed.",
+          "type": "string"
+        }
+      ]
+    },
+    "DeadlineSpec": {
+      "additionalProperties": false,
+      "description": "A deadline that a client must extend before it passes. A deadline without any field has no\neffect, and removes an existing one.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeadlineAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What happens when the deadline passes."
+        },
+        "after_ms": {
+          "description": "The time until the deadline, in milliseconds. It counts from the creation of the VM in its\nprocess, or from the last change of the deadline, and includes the time during which the\nhost is suspended.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "DiskFormat": {
       "description": "The image format of a disk.",
       "oneOf": [
@@ -459,6 +501,17 @@
       "additionalProperties": false,
       "description": "Reactions to lifecycle events of a VM.",
       "properties": {
+        "deadline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeadlineSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The deadline at which Kiln pauses or kills the VM, unless a client extends it before. It\nholds without any client, so it also limits a VM that nobody controls any more."
+        },
         "forkable": {
           "default": false,
           "description": "Whether the VM can be forked while it runs. The seccomp filter of a forkable VM allows more\nsystem calls, which a compromised process could also use.",

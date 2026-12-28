@@ -37,7 +37,7 @@ mod vm_service;
 
 pub use documents::{
     Change, CreateVm, Event, HostProcess, MemoryState, SavedVm, SnapshotFormats, Stop, StopReason,
-    Version, Vm, VmCpu, VmDisk, VmList, VmMemory, VmOrigin, VmState,
+    Version, Vm, VmCpu, VmDeadline, VmDisk, VmList, VmMemory, VmOrigin, VmState,
 };
 pub use dumps::{CreateDump, DUMP_CONTENT_TYPE, Dump, DumpTarget, StreamedDump};
 pub use event_log::EventLog;
@@ -45,8 +45,8 @@ pub use features::Feature;
 pub use forks::{CreateForks, ForkedChild, Forks, NewChild, NewNetwork, NewOverlay, NewVsock};
 pub use kiln_unix_socket::ListenError;
 pub use live_changes::{
-    BalloonStatus, CpuUpdate, DiskUpdate, GuestMemoryUse, MemoryUpdate, NetworkUpdate,
-    ReclaimedMemory, SerialUpdate, UpdateVm,
+    BalloonStatus, CpuUpdate, DiskUpdate, GuestMemoryUse, LifecycleUpdate, MemoryUpdate,
+    NetworkUpdate, ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 pub use migrations::{MigrateVm, MigrationTarget, ReceiveVm};
 pub use new_devices::{AddDisk, AddHostDevice, AddNetwork, OverlayFiles, UseMergedLayer};

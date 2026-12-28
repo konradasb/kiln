@@ -110,6 +110,8 @@ error_codes! {
     DeviceExists = 314,
     /// A debugger is attached to the VM.
     DebuggerAttached = 315,
+    /// The deadline of a VM has passed.
+    DeadlinePassed = 316,
     /// The file of a disk cannot be opened.
     DiskNotOpened = 401,
     /// The path of a disk is neither a regular file nor a block device.

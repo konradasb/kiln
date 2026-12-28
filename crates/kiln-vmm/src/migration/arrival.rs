@@ -253,6 +253,9 @@ impl Contents {
         overrides
             .apply_to(&mut state.spec)
             .map_err(MachineError::from)?;
+        if overrides.lifecycle.deadline.is_some() {
+            state.time_to_deadline_ms = None;
+        }
         if MemoryLayout::of_state(&state)? != self.layout {
             let error = MigrationError::Damaged("the memory differs from that in the outline");
             return Err(error.into());

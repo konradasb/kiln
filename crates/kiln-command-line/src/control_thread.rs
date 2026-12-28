@@ -235,6 +235,10 @@ fn take_turn(
             .map(|events| PollFd::new(events, PollFlags::IN)),
     );
     files.extend(
+        vm.deadline_alarm()
+            .map(|alarm| PollFd::from_borrowed_fd(alarm, PollFlags::IN)),
+    );
+    files.extend(
         vm.debugger_interest()
             .map(|(debugger, events)| PollFd::from_borrowed_fd(debugger, events)),
     );

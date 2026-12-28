@@ -362,6 +362,22 @@ changes of the devices are not possible either.
 Continue the guest in the debugger, or detach the debugger with `detach` or `quit`. The end of
 `kiln debug` also detaches it. See [debugging.md](debugging.md).
 
+## KILN-E0316
+
+**The deadline of the VM has passed**
+
+The VM has a [deadline](deadlines.md), and no client has extended it in time. Until a client extends
+or removes the deadline, the VM cannot be started, resumed or forked.
+
+If this VM may run again, extend the deadline and then resume the VM:
+
+```
+kiln update web --set 'lifecycle.deadline={"after_ms":30000,"action":"pause"}'
+kiln resume web
+```
+
+If a program extends the deadline as a lease, first check that no other host runs the same workload.
+
 ## KILN-E0401
 
 **A disk cannot be opened**

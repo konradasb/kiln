@@ -253,7 +253,7 @@ impl RestingMachine {
                     boot_files: boot_files.map(Arc::clone),
                     start: None,
                 });
-                machine.map(Vm::from_resting)
+                machine.and_then(|machine| Vm::from_resting(machine, None))
             };
             if vm.is_err() {
                 span.fail();

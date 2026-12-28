@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -13,6 +13,7 @@ use std::{env, fs, io, process, thread};
 
 use kiln_api::Feature;
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
 /// Maximum time to wait for any condition.
@@ -191,6 +192,82 @@ fn the_api_controls_the_vm_lifecycle() {
     assert_eq!(vm["stop"], json!({ "reason": "killed" }));
     assert_eq!(served.send("DELETE", "/v1/vms/web", "").0, 204);
     assert!(served.wait_for_end().success());
+}
+
+/// Returns the request that sets a deadline.
+fn deadline(after_ms: u32, action: &str) -> String {
+    let deadline = json!({ "after_ms": after_ms, "action": action });
+    json!({ "lifecycle": { "deadline": deadline } }).to_string()
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_deadline_takes_effect_without_a_request() {
+    let mut served = Served::start();
+    let mut spec = spec("while true; do busybox sleep 1; done");
+    spec["lifecycle"] = json!({ "deadline": { "after_ms": 3_600_000, "action": "pause" } });
+    let (status, vm) = served.create(&spec, true);
+    assert_eq!(status, 201, "{vm}");
+    assert!(vm["deadline"]["time_left_ms"].as_u64().unwrap() > 3_000_000);
+
+    // No request arrives before the events.
+    let follower = UnixStream::connect(served.directory.join("api")).unwrap();
+    follower.set_read_timeout(Some(DEADLINE)).unwrap();
+    let request = "GET /v1/vms/web/events HTTP/1.1\r\n\r\n";
+    (&follower).write_all(request.as_bytes()).unwrap();
+    let mut events = BufReader::new(follower).lines().map(Result::unwrap);
+    let (status, vm) = served.send("PATCH", "/v1/vms/web", &deadline(200, "pause"));
+    assert_eq!((status, &vm["state"]), (200, &json!("running")), "{vm}");
+    for kind in ["deadline-passed", "paused"] {
+        let kind = format!(r#""type":"{kind}""#);
+        assert!(events.any(|line| line.contains(&kind)), "{kind}");
+    }
+    let (_, vm) = served.send("GET", "/v1/vms/web", "");
+    assert_eq!(vm["state"], "paused");
+    assert_eq!(vm["deadline"], json!({ "time_left_ms": 0 }));
+    let (status, problem) = served.send("POST", "/v1/vms/web/resume", "");
+    assert_eq!((status, &problem["code"]), (409, &json!("KILN-E0316")));
+    assert!(problem["fix"].is_string(), "{problem}");
+
+    // A request that fails does not extend the deadline.
+    let mut wrong: Value = serde_json::from_str(&deadline(3_600_000, "pause")).unwrap();
+    wrong["disks"] = json!({ "none": { "size": "1GiB" } });
+    let (status, _) = served.send("PATCH", "/v1/vms/web", &wrong.to_string());
+    assert_ne!(status, 200);
+    let (_, vm) = served.send("GET", "/v1/vms/web", "");
+    assert_eq!(vm["deadline"], json!({ "time_left_ms": 0 }));
+
+    let (status, _) = served.send("PATCH", "/v1/vms/web", &deadline(3_600_000, "stop"));
+    assert_eq!(status, 200);
+    let (_, vm) = served.send("POST", "/v1/vms/web/resume", "");
+    assert_eq!(vm["state"], "running");
+    served.send("PATCH", "/v1/vms/web", &deadline(1, "stop"));
+    let vm = served.wait_for_state("stopped");
+    assert_eq!(vm["stop"], json!({ "reason": "deadline" }));
+
+    // The deadline of a stopped VM can change too.
+    let removed = r#"{ "lifecycle": { "deadline": {} } }"#;
+    let (status, vm) = served.send("PATCH", "/v1/vms/web", removed);
+    assert_eq!((status, &vm["deadline"]), (200, &Value::Null), "{vm}");
+    let (_, vm) = served.send("POST", "/v1/vms/web/start", "");
+    assert_eq!(vm["state"], "running");
+    assert_eq!(served.send("DELETE", "/v1/vms/web", "").0, 204);
+    assert!(served.wait_for_end().success());
+}
+
+/// The kernel kills a process that does not halt its VM within 10 s after the deadline.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_process_that_does_not_react_is_killed_after_the_deadline() {
+    let mut served = Served::start();
+    let spec = spec("while true; do busybox sleep 1; done");
+    served.create(&spec, true);
+    let (status, _) = served.send("PATCH", "/v1/vms/web", &deadline(1000, "pause"));
+    assert_eq!(status, 200);
+    // A stopped thread can no more react than one that waits for storage.
+    kill_process(Pid::from_child(&served.kiln), Signal::STOP).unwrap();
+    let status = served.kiln.wait().unwrap();
+    assert_eq!(status.signal(), Some(Signal::KILL.as_raw()), "{status}");
 }
 
 /// The API guide.

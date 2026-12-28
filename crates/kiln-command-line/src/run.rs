@@ -187,8 +187,14 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         ));
         take_turns_until(OneVm::is_finished, &signals, server.as_mut(), &mut vm)?;
     }
-    if let Some(StopReason::Killed) | None = vm.conclude()? {
-        tell(format_args!("the VM was killed"));
+    match vm.conclude()? {
+        Some(StopReason::Killed) | None => tell(format_args!("the VM was killed")),
+        Some(StopReason::Deadline) => {
+            tell(format_args!(
+                "the VM was killed, because its deadline has passed"
+            ));
+        }
+        Some(_) => {}
     }
     Ok(())
 }

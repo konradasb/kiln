@@ -9,7 +9,7 @@ use crate::routes::{ROUTES, Route};
 
 /// The version of the API. The major number is part of the paths, and the minor number increases
 /// with each addition.
-pub(crate) const VERSION: &str = "1.3";
+pub(crate) const VERSION: &str = "1.4";
 
 /// Returns the document.
 #[must_use]

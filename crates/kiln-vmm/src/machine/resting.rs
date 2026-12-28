@@ -173,6 +173,7 @@ impl RestingMachine {
             memory: _,
             shares: _,
             resolved,
+            time_to_deadline_ms: _,
         } = state;
         let snapshot = memory.snapshot;
         make_room_for_open_files();
@@ -274,6 +275,7 @@ impl RestingMachine {
                 SharedDirectory::save_files,
             )?,
             resolved: parts.io_devices.resolved(),
+            time_to_deadline_ms: None,
         })
     }
 

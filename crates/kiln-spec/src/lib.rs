@@ -12,6 +12,7 @@
 mod balloon;
 mod boot;
 mod cpu;
+mod deadline;
 mod descriptors;
 mod devices;
 mod disk_format;
@@ -37,6 +38,7 @@ mod vm;
 pub use balloon::{BalloonOverrides, BalloonSpec};
 pub use boot::BootSpec;
 pub use cpu::CpuSpec;
+pub use deadline::{DeadlineAction, DeadlineSpec};
 pub use descriptors::descriptor_in;
 pub use devices::{
     DiskFormat, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, VsockSpec,

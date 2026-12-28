@@ -53,8 +53,9 @@ kiln-vhost.workspace = true
 kiln-vhost-user.workspace = true
 kiln-virtio.workspace = true
 kiln-vsock.workspace = true
+libc.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process", "rand", "stdio", "termios"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "rand", "stdio", "termios", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -76,7 +77,6 @@ kiln-memory-protocol = { workspace = true, features = ["server"] }
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
 kiln-vhost-user = { workspace = true, features = ["back-end"] }
 io-uring.workspace = true
-libc.workspace = true
 rustix = { workspace = true, features = ["net", "pty"] }
 seccompiler.workspace = true
 

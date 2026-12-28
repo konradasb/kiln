@@ -35,6 +35,9 @@ pub struct Vm {
     /// The vCPUs of the guest. Absent if the VM is stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu: Option<VmCpu>,
+    /// The deadline of the VM, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<VmDeadline>,
     /// The process that runs the VM.
     pub process: HostProcess,
     /// The addresses at which the host reaches the guest, keyed by the ID of the network card. Only
@@ -77,6 +80,14 @@ pub struct VmCpu {
     /// released the other vCPUs.
     #[schemars(range(min = 1, max = 255))]
     pub count: u32,
+}
+
+/// The current state of the deadline of a VM.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct VmDeadline {
+    /// The remaining time in milliseconds. If it is zero, the deadline has passed, and the VM
+    /// cannot run until a client extends or removes the deadline.
+    pub time_left_ms: u64,
 }
 
 /// The current state of a guest's memory.
@@ -216,6 +227,9 @@ pub enum Change {
     Panicked,
     /// The guest rebooted, and the VM continues to run.
     Rebooted,
+    /// The deadline of the VM passed. A VM that was running is now paused or stopped, which the
+    /// next event reports.
+    DeadlinePassed,
     /// The VM stopped.
     Stopped {
         /// The reason.
@@ -245,6 +259,8 @@ pub enum StopReason {
     Failed,
     /// The VM was migrated to another process, which continues to run it.
     Migrated,
+    /// The deadline of the VM passed, and its action is `stop`.
+    Deadline,
 }
 
 /// A process on the host.
@@ -327,6 +343,7 @@ impl Display for StopReason {
             Self::Killed => "killed",
             Self::Failed => "failed",
             Self::Migrated => "migrated",
+            Self::Deadline => "deadline",
         })
     }
 }

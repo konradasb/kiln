@@ -104,6 +104,9 @@ impl Vm {
 
     /// Performs an action, also for a debugger.
     pub(super) fn perform(&mut self, action: Action) -> Result<(), ActionError> {
+        if matches!(action, Action::Start | Action::Resume) && self.has_passed_deadline() {
+            return Err(ActionError::DeadlinePassed);
+        }
         self.assemble()?;
         if action == Action::Resume {
             self.check_memory()?;

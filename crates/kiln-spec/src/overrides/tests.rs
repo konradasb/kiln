@@ -1,11 +1,13 @@
 //! Tests of overrides.
 
+use std::num::NonZeroU64;
+
 use kiln_error_codes::ErrorCode;
 use kiln_units::ByteSize;
 use serde_json::json;
 
 use super::*;
-use crate::{NetworkBackend, SerialSpec};
+use crate::{DeadlineAction, NetworkBackend, SerialSpec};
 
 /// Returns the spec of a saved VM.
 fn saved() -> VmSpec {
@@ -168,6 +170,25 @@ fn settings_without_an_override_remain() {
     // The path and the size do not apply to a terminal.
     let terminal = restored(json!({ "serial": { "output": "terminal" } })).unwrap();
     assert_eq!(terminal.serial, SerialSpec::default());
+}
+
+#[test]
+fn a_deadline_remains_unless_it_is_replaced_or_removed() {
+    let mut spec = saved();
+    let after = NonZeroU64::new(5000).unwrap();
+    let deadline = Some(DeadlineSpec::new(after, DeadlineAction::Stop));
+    spec.lifecycle.deadline = deadline;
+    let other = Some(DeadlineSpec::new(after, DeadlineAction::Pause));
+    for (overrides, expected) in [
+        (json!({}), deadline),
+        (json!({ "deadline": other }), other),
+        (json!({ "deadline": {} }), None),
+    ] {
+        let overrides = SpecOverrides::from_value(json!({ "lifecycle": overrides })).unwrap();
+        let mut restored = spec.clone();
+        overrides.apply_to(&mut restored).unwrap();
+        assert_eq!(restored.lifecycle.deadline, expected);
+    }
 }
 
 #[test]

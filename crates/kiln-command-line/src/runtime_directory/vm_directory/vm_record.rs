@@ -54,6 +54,7 @@ impl VmRecord {
             panicked: false,
             memory: None,
             cpu: None,
+            deadline: None,
             process: HostProcess {
                 id: self.process.map_or(0, |process| process.id),
             },

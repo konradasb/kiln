@@ -121,6 +121,7 @@ panic_dump = "/var/crash/web.core" # a crash dump of a panicked guest: crash-dum
 forkable = false                   # allows forks, for which the process needs more system calls
 hotplug = false                    # devices can be added and removed: hotplug.md
 shutdown_timeout_ms = 10000        # for a shutdown by SIGTERM or `kiln stop`
+# deadline = { after_ms = 30000, action = "pause" }   # or "stop", unless extended: deadlines.md
 
 [metadata]
 hostname = "web"                   # any document, for the guest to read: metadata.md
@@ -167,7 +168,7 @@ These pages describe the effect of the fields:
 | `[[pmem]]` | [pmem devices](pmem.md) |
 | `[vsock]` | [vsock](vsock.md) |
 | `[serial]` | [Console](console.md) |
-| `[lifecycle]` | [States](#states), [forks](forks.md), [hotplug](hotplug.md), [crash dumps](crash-dumps.md#on-a-panic-of-the-guest) |
+| `[lifecycle]` | [States](#states), [forks](forks.md), [hotplug](hotplug.md), [crash dumps](crash-dumps.md#on-a-panic-of-the-guest), [deadlines](deadlines.md) |
 | `[metadata]` | [Metadata](metadata.md) |
 
 ### Kernel arguments
@@ -412,11 +413,11 @@ serves clients until the VM is deleted. With `"exit"` it exits once all clients 
 responses and events, and its exit code shows whether an error occurred. `kiln run` uses `exit` by
 default, and `kiln serve` uses `stay`. The process of a background VM always stays.
 
-A stopped VM records why it stopped: `powered-off`, `rebooted`, `crashed`, `killed`, `failed`
-or `migrated`. It can be started again, with the same spec, by `POST …/start`, except after a
-[migration](migration.md). Until it is deleted it keeps its disks
-and network cards, but none of the guest's memory. If the machine was lost because a device failed
-to quiesce, `start` fails with `KILN-E0301`.
+A stopped VM records why it stopped: `powered-off`, `rebooted`, `crashed`, `killed`, `failed`,
+`migrated` or `deadline`. It can be started again, with the same spec, by `POST …/start`, except
+after a [migration](migration.md) or a [deadline](deadlines.md#after-the-deadline) that no client
+has extended. Until it is deleted it keeps its disks and network cards, but none of the guest's
+memory. If the machine was lost because a device failed to quiesce, `start` fails with `KILN-E0301`.
 
 The reason is `crashed` if the guest kernel panicked, or if a fault shut a vCPU down. Kiln learns of
 a panic through the ACPI device `QEMU0001` (pvpanic). A guest whose kernel has no driver for this
@@ -505,9 +506,9 @@ client sends the files in ascending order of the numbers.
 ```json
 {
   "version": "1.0.0",
-  "api": "1.3",
+  "api": "1.4",
   "features": ["disk", "network.tap", "pause", "confinement.paths"],
-  "snapshot_format": { "writes": 3, "reads": [1, 2, 3] },
+  "snapshot_format": { "writes": 4, "reads": [1, 2, 3, 4] },
   "memory_protocol": [1, 2]
 }
 ```
@@ -564,6 +565,7 @@ there. `memory_protocol` lists the supported versions of the
 | `rate-limits.change` | Changing these limits while the VM runs | |
 | `hotplug` | [Adding and removing disks, network cards and PCI devices of the host](hotplug.md) while the VM runs (`lifecycle.hotplug`) | |
 | `on-stop` | The VM process can stay or exit when the VM has stopped | |
+| `deadline` | [Deadlines](deadlines.md) at which Kiln pauses or kills the VM, unless a client extends them (`lifecycle.deadline`) | |
 | `restart` | The VM can continue when its guest reboots, and can be started again after it has stopped | |
 | `snapshot` | Snapshot, and restore in another process | |
 | `snapshot.incremental` | Snapshots containing only the changes since another snapshot | |

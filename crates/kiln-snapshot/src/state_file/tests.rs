@@ -85,7 +85,10 @@ fn snapshots_of_other_versions_are_identified() {
     let newer = of_format("99");
     assert_eq!(
         error(&newer),
-        "the snapshot of Kiln 9.1.0 has format 99, but this version supports only formats up to 3"
+        format!(
+            "the snapshot of Kiln 9.1.0 has format 99, but this version supports only formats up to \
+             {NEWEST}"
+        )
     );
     assert_eq!(read_description(newer.as_bytes()).unwrap().kiln, "9.1.0");
     assert!(error(&of_format("0")).ends_with("supports only formats from 1"));

@@ -221,7 +221,9 @@ impl Vm {
             Restless::Unchanged(error) => SnapshotError::Machine(error),
             Restless::Ended => SnapshotError::Interrupted,
         })?;
-        match machine.save(target, live_copy) {
+        let is_migration = matches!(*target, SnapshotTarget::Migration(_));
+        let time_to_deadline = self.time_to_deadline().filter(|_| is_migration);
+        match machine.save(target, live_copy, time_to_deadline) {
             Ok(machine) => {
                 self.phase = Phase::Saving(Box::new(Saving {
                     machine,

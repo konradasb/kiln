@@ -212,6 +212,7 @@ pub fn api(data: &[u8]) {
         panicked: false,
         memory: None,
         cpu: None,
+        deadline: None,
         process: HostProcess { id: 1 },
         addresses: BTreeMap::new(),
         disks: BTreeMap::new(),

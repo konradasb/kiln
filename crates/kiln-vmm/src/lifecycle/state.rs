@@ -47,6 +47,8 @@ pub enum StopReason {
     Failed,
     /// The VM runs on the destination of its migration.
     Migrated,
+    /// The deadline of the VM has passed.
+    Deadline,
 }
 
 /// The actions on a VM.
@@ -83,6 +85,9 @@ pub enum ActionError {
     /// A debugger controls when the guest runs.
     #[error("a debugger is attached to the VM, and controls when the guest runs")]
     DebuggerAttached,
+    /// The deadline of the VM has passed, and the guest must not run.
+    #[error("the deadline of the VM has passed")]
+    DeadlinePassed,
     /// The VM was released to the destination of a migration, and another VM uses its disks now.
     #[error("the VM may run on the destination of its migration: {0}")]
     DisksInUse(MachineError),
@@ -116,9 +121,16 @@ impl ActionError {
             Self::NotAllowed { .. } | Self::MachineGone => ErrorCode::StateNotAllowed,
             Self::SnapshotInProgress => ErrorCode::SnapshotInProgress,
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
+            Self::DeadlinePassed => ErrorCode::DeadlinePassed,
             Self::DisksInUse(_) => ErrorCode::MigrationOutcomeUnknown,
             Self::Failed { code, .. } => *code,
         }
+    }
+
+    /// Returns the fix, if the text of the error does not contain it.
+    #[must_use]
+    pub fn fix(&self) -> Option<String> {
+        matches!(self, Self::DeadlinePassed).then(|| super::deadline::FIX.to_owned())
     }
 }
 

@@ -3,13 +3,14 @@
 use std::fmt::Display;
 
 use kiln_api::{
-    BalloonStatus, DiskUpdate, GuestMemoryUse, NetworkUpdate, Problem, ReclaimedMemory,
-    SerialUpdate, UpdateVm,
+    BalloonStatus, DiskUpdate, GuestMemoryUse, LifecycleUpdate, NetworkUpdate, Problem,
+    ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 use kiln_error_codes::ErrorCode;
-use kiln_spec::RateLimitSpec;
+use kiln_spec::{DeadlineSpec, RateLimitSpec};
 use kiln_vmm::{
-    GuestResourceError, GuestStatistics, LimitError, Limited, MetadataError, NewSizes, Vm,
+    GuestResourceError, GuestStatistics, LimitError, Limited, MachineError, MetadataError,
+    NewSizes, Vm,
 };
 
 /// Applies the changes of a client to a VM.
@@ -22,6 +23,7 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         disks,
         networks,
         serial,
+        lifecycle,
         rate_limits,
         metadata,
     } = update;
@@ -30,7 +32,10 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         memory: memory.and_then(|memory| memory.size),
         balloon: balloon.and_then(|balloon| balloon.size),
     };
-    vm.resize(sizes).map_err(problem)?;
+    // A stopped VM has no sizes, but can have a deadline.
+    if sizes != NewSizes::default() {
+        vm.resize(sizes).map_err(problem)?;
+    }
     for (name, limit) in rate_limits {
         let pointer = Pointer::new(["rate_limits", &name]);
         change_limit(vm, &Limited::Group(name), Some(limit), pointer)?;
@@ -50,7 +55,24 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         .map_err(|error| match error {
             MetadataError::Invalid(error) => Box::new(Problem::of_spec(&error, "")),
             error => problem_of(Pointer::new(["metadata"]), error.code(), &error),
-        })
+        })?;
+    // This is the last change, so a deadline is never extended by a request that fails.
+    if let Some(LifecycleUpdate {
+        deadline: Some(deadline),
+    }) = lifecycle
+    {
+        change_deadline(vm, deadline)?;
+    }
+    Ok(())
+}
+
+/// Changes the deadline.
+fn change_deadline(vm: &mut Vm, deadline: DeadlineSpec) -> Result<(), Box<Problem>> {
+    let pointer = Pointer::new(["lifecycle", "deadline"]);
+    vm.change_deadline(deadline).map_err(|error| match error {
+        MachineError::Spec(error) => Box::new(Problem::of_spec(&error, &pointer.0)),
+        error => problem_of(pointer, error.code(), &error),
+    })
 }
 
 /// Changes a disk.

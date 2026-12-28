@@ -140,6 +140,7 @@ impl NewVm {
             panicked: false,
             memory: None,
             cpu: None,
+            deadline: None,
             process,
             addresses: self.addresses.clone(),
             // Only the process knows the sizes of the disks, like that of the memory.
