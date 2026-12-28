@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::PAGE_SIZE;
+use crate::{MAX_IDENTITY_SIZE, PAGE_SIZE};
 
 /// A range of guest memory, by its position in the file `memory` of a full snapshot.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -37,6 +37,23 @@ impl From<Range<u64>> for Part {
             position: positions.start,
             size: positions.end.saturating_sub(positions.start),
         }
+    }
+}
+
+/// The memory that a server provides. After a restart, the next server must provide the same.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MemoryIdentity {
+    /// The size of the memory.
+    pub memory_bytes: u64,
+    /// The name of the content. Memories with different content must have different names.
+    pub identity: String,
+}
+
+impl MemoryIdentity {
+    /// Returns whether a string can be the name of a content.
+    #[must_use]
+    pub fn is_valid_name(name: &str) -> bool {
+        (1..=MAX_IDENTITY_SIZE).contains(&name.len())
     }
 }
 
@@ -73,6 +90,12 @@ pub enum KilnMessage {
         /// The ranges.
         ranges: Vec<Part>,
     },
+    /// The guest already has the memory in these ranges. Kiln sends this message only after it has
+    /// connected again.
+    Present {
+        /// The ranges.
+        ranges: Vec<Part>,
+    },
     /// The data of a `provide` message was read, or is not needed. Kiln does not access the file
     /// again.
     Taken {
@@ -93,6 +116,9 @@ pub enum ServerMessage {
     Welcome {
         /// The selected protocol version.
         version: u32,
+        /// The provided memory. This is required from [`crate::RECONNECTION_VERSION`] on.
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        memory: Option<MemoryIdentity>,
     },
     /// The content of a range is in the file that is attached to this message.
     Provide {

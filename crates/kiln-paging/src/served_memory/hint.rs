@@ -1,4 +1,5 @@
-//! The hints to a server about the working set of the guest.
+//! The hints to a server about the working set of the guest, and about the memory that the guest
+//! already has.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -35,6 +36,15 @@ pub(super) fn of(
     hints.collect()
 }
 
+/// Returns the messages about these present ranges.
+pub(super) fn of_present(ranges: impl IntoIterator<Item = Range<u64>>) -> Vec<KilnMessage> {
+    let parts: Vec<_> = ranges.into_iter().map(Part::from).collect();
+    let messages = parts.chunks(MAX_PARTS).map(|ranges| KilnMessage::Present {
+        ranges: ranges.to_vec(),
+    });
+    messages.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use kiln_message_socket::MAX_MESSAGE_SIZE;
@@ -56,12 +66,15 @@ mod tests {
     }
 
     #[test]
-    fn each_hint_fits_into_a_message() {
+    fn each_message_has_a_valid_size() {
         // The largest positions have the most digits.
         let last = u64::MAX / PIECE_SIZE * PIECE_SIZE;
         let hints = of(std::iter::once(last - 1500 * PIECE_SIZE..last), last);
         assert_eq!(hints.len(), 2);
-        for hint in hints {
+        let present = (0..1500).map(|number| last - number * 4096..last);
+        let present = of_present(present);
+        assert_eq!(present.len(), 2);
+        for hint in hints.into_iter().chain(present) {
             assert!(serde_json::to_vec(&hint).unwrap().len() < MAX_MESSAGE_SIZE);
         }
     }

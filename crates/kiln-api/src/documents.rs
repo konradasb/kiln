@@ -289,7 +289,7 @@ impl Version {
             api: openapi::VERSION.to_owned(),
             features: features.iter().map(Feature::to_string).collect(),
             snapshot_format,
-            memory_protocol: vec![kiln_memory_protocol::VERSION],
+            memory_protocol: kiln_memory_protocol::VERSIONS.to_vec(),
         }
     }
 

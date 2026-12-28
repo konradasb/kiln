@@ -1283,6 +1283,7 @@ dependencies = [
  "kiln-message-socket",
  "kiln-snapshot",
  "kiln-units",
+ "log",
  "proptest",
  "rustix",
  "serde_json",

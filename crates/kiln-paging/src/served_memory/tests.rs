@@ -15,6 +15,8 @@ use rustix::net::{AddressFamily, SocketFlags, SocketType, socket, socketpair};
 
 use super::*;
 
+mod restarts;
+
 /// Two ranges of 4 and 2 MiB with a gap between them.
 const LAYOUT: [RamRange; 2] = [
     RamRange {
@@ -99,6 +101,14 @@ fn provide(id: u64, positions: Range<u64>) -> ServerMessage {
         position: positions.start,
         size: positions.end - positions.start,
         offset: positions.start,
+    }
+}
+
+/// Returns the answer to `hello` in the first version of the protocol.
+fn first_welcome() -> ServerMessage {
+    ServerMessage::Welcome {
+        version: 1,
+        memory: None,
     }
 }
 
@@ -251,10 +261,7 @@ fn protocol_violations_are_reported_to_the_server() {
             send(part(u64::MAX - 4095, 4096), false),
             "not aligned to pages",
         ),
-        (
-            send(ServerMessage::Welcome { version: 1 }, false),
-            "second `welcome`",
-        ),
+        (send(first_welcome(), false), "second `welcome`"),
         (twice(2, |_| 7), "duplicate `id`"),
         (twice(65, |number| number), "window"),
         (
@@ -328,7 +335,11 @@ fn a_server_must_accept_the_version() {
         });
         served.unwrap_err().to_string()
     };
-    let wrong = agree(Some(ServerMessage::Welcome { version: 2 }));
+    // Kiln offers only the first version over a passed connection.
+    let wrong = agree(Some(ServerMessage::Welcome {
+        version: 2,
+        memory: None,
+    }));
     assert!(wrong.contains("version"), "{wrong}");
     assert!(agree(None).contains("closed"));
     let path = Path::new("/nonexistent/memory.sock");

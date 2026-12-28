@@ -40,6 +40,9 @@ pub enum ServerError {
     /// Kiln and this library have no protocol version in common.
     #[error("the VM does not support version {0} of the protocol")]
     Version(u32),
+    /// The VM has lost another server, and cannot check whether this one has the same memory.
+    #[error("the VM has connected again, but its memory has no identity")]
+    NoIdentity,
     /// Kiln could not continue.
     #[error("Kiln failed: {0}")]
     Kiln(String),

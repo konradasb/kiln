@@ -1,20 +1,30 @@
-//! The messages of a memory server, which is an external program.
+//! The messages of a memory server, which is an external program, and of its successors after
+//! restarts.
 
 use std::fs::File;
 use std::io::ErrorKind;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
+use std::path::Path;
 use std::sync::LazyLock;
+use std::thread;
 use std::time::Duration;
 
 use arbitrary::Arbitrary;
 use kiln_memory::{Backing, GuestMemory, RamRange};
-use kiln_memory_protocol::{Client, Failure, Part, ServerMessage, VERSION};
+use kiln_memory_protocol::{
+    Client, FIRST_VERSION, Failure, KilnMessage, MemoryIdentity, MemoryServer, Part,
+    RECONNECTION_VERSION, ServerMessage,
+};
 use kiln_paging::{ServedMemory, ServerSocket};
 use kiln_units::{ByteSize, GuestAddress};
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::ioctl_fionbio;
-use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+use rustix::net::{
+    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket, socketpair,
+};
+
+use crate::directory::Directory;
 
 /// The page size.
 const PAGE_SIZE: u64 = 4096;
@@ -50,11 +60,74 @@ static OFFERED: LazyLock<(File, Vec<u8>)> = LazyLock::new(|| {
 /// because Kiln would otherwise stop before it accepts an offer.
 const SILENCE: Duration = Duration::from_millis(1);
 
+/// The same time if servers are restarted. Their thread needs a part of it.
+const SILENCE_OF_THREAD: Duration = Duration::from_millis(5);
+
 /// The defect of an offer with an invalid size.
 const TOO_LONG: u8 = 1;
 
 /// The defect of an offer without a file.
 const NO_FILE: u8 = 2;
+
+/// The input.
+#[derive(Arbitrary, Debug)]
+struct Input {
+    /// The actions of the first server.
+    acts: Vec<Act>,
+    /// The servers that follow it. Without them, the first server does not end.
+    later: Vec<Session>,
+}
+
+/// The actions of a restarted server.
+#[derive(Arbitrary, Debug)]
+struct Session {
+    /// The answer to `hello`.
+    welcome: Welcome,
+    /// The later actions.
+    acts: Vec<Act>,
+}
+
+/// The answer of a restarted server to `hello`.
+#[derive(Arbitrary, Debug)]
+enum Welcome {
+    /// The same memory.
+    Same,
+    /// Arbitrary values.
+    Values(u32, Option<(u64, String)>),
+    /// An arbitrary packet.
+    Packet(Vec<u8>),
+}
+
+impl Welcome {
+    /// Returns the packet.
+    fn packet(&self) -> Vec<u8> {
+        let message = match self {
+            Self::Same => same_memory(),
+            Self::Values(version, memory) => ServerMessage::Welcome {
+                version: *version,
+                memory: memory
+                    .clone()
+                    .map(|(memory_bytes, identity)| MemoryIdentity {
+                        memory_bytes,
+                        identity,
+                    }),
+            },
+            Self::Packet(packet) => return packet.clone(),
+        };
+        serde_json::to_vec(&message).unwrap()
+    }
+}
+
+/// Returns the answer of a server that provides the memory of the first one.
+fn same_memory() -> ServerMessage {
+    ServerMessage::Welcome {
+        version: RECONNECTION_VERSION,
+        memory: Some(MemoryIdentity {
+            memory_bytes: PAGE_COUNT * PAGE_SIZE,
+            identity: "fuzz".to_owned(),
+        }),
+    }
+}
 
 /// An action of the server.
 #[derive(Arbitrary, Debug)]
@@ -138,15 +211,27 @@ impl Act {
 /// Runs arbitrary actions of a server. Each guest page has the offered content. A page is zeros if
 /// the server declared it so, or if the transfer is incomplete.
 pub fn memory_server(data: &[u8]) {
-    let Some(acts) = crate::input::<Vec<Act>>(data) else {
+    let Some(Input { acts, later }) = crate::input(data) else {
         return;
     };
+    if later.is_empty() {
+        one_server(&acts);
+    } else {
+        restarted_servers(&acts, &later);
+    }
+}
+
+/// Runs the actions of one server that stays connected.
+fn one_server(acts: &[Act]) {
     let (kiln, server) = pair();
     let mut client = Client::from(server);
-    let welcome = ServerMessage::Welcome { version: VERSION };
+    let welcome = ServerMessage::Welcome {
+        version: FIRST_VERSION,
+        memory: None,
+    };
     client.send(&welcome, None).unwrap();
     let mut said = Vec::new();
-    for act in &acts {
+    for act in acts {
         let (packet, has_file) = act.packet();
         let sent = client.send_packet(&packet, has_file.then_some(&OFFERED.0));
         if let Err(error) = sent {
@@ -161,6 +246,70 @@ pub fn memory_server(data: &[u8]) {
     let agreed = ServedMemory::connect(&memory, "fuzz", ServerSocket::Connection(kiln), SILENCE);
     let result = agreed.unwrap().provide_all();
     check(&memory, &said, result.is_ok());
+}
+
+/// Runs the actions of consecutive servers, each of which ends after them. Only messages after a
+/// valid answer to `hello` have an effect.
+fn restarted_servers(first: &[Act], later: &[Session]) {
+    let directory = Directory::new();
+    let path = directory.path("socket");
+    let server = MemoryServer::listen(&path).unwrap();
+    let memory = GuestMemory::new(&LAYOUT, Backing::Private).unwrap();
+    let (said, is_complete) = thread::scope(|scope| {
+        let servers = scope.spawn(|| {
+            let mut said = Vec::new();
+            let first = [(serde_json::to_vec(&same_memory()).unwrap(), first)];
+            let later = later
+                .iter()
+                .map(|session| (session.welcome.packet(), session.acts.as_slice()));
+            for (welcome, acts) in first.into_iter().chain(later) {
+                let mut client = server.accept().unwrap();
+                if !matches!(client.receive(), Ok(Some(KilnMessage::Hello { .. }))) {
+                    break;
+                }
+                let is_valid = serde_json::from_slice(&welcome).ok() == Some(same_memory());
+                let messages = act_and_wait(&mut client, &welcome, acts);
+                if is_valid {
+                    said.extend(messages);
+                }
+            }
+            drop(server);
+            said
+        });
+        let socket = ServerSocket::Path(&path);
+        let agreed = ServedMemory::connect(&memory, "fuzz", socket, SILENCE_OF_THREAD);
+        let result = agreed.and_then(|mut served| served.provide_all());
+        end_wait(&path);
+        (servers.join().unwrap(), result.is_ok())
+    });
+    check(&memory, &said, is_complete);
+}
+
+/// Sends the answer to `hello` and performs the actions. Then waits until Kiln has used an offer or
+/// closes the connection. Returns the valid messages.
+fn act_and_wait(client: &mut Client, welcome: &[u8], acts: &[Act]) -> Vec<ServerMessage> {
+    let mut said = Vec::new();
+    let mut is_connected = client.send_packet(welcome, None).is_ok();
+    for act in acts {
+        let (packet, has_file) = act.packet();
+        // Kiln closes the connection after an invalid message.
+        is_connected &= client
+            .send_packet(&packet, has_file.then_some(&OFFERED.0))
+            .is_ok();
+        said.extend(serde_json::from_slice::<ServerMessage>(&packet));
+    }
+    while is_connected {
+        let message = client.receive().unwrap();
+        is_connected = !matches!(message, None | Some(KilnMessage::Taken { .. }));
+    }
+    said
+}
+
+/// Ends the wait of a server for the next connection, if it is waiting.
+fn end_wait(path: &Path) {
+    let client = socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
+    // This fails if all servers have ended.
+    let _ = connect(&client, &SocketAddrUnix::new(path).unwrap());
 }
 
 /// Returns two connected non-blocking sockets.

@@ -34,7 +34,7 @@ pub(super) enum MissingMemory {
     /// The files of the snapshot and its parents.
     Files(LazyMemory),
     /// A memory server.
-    Server(ServedMemory),
+    Server(Box<ServedMemory>),
 }
 
 impl RestoredMemory {
@@ -120,7 +120,7 @@ impl RestoredMemory {
         }
         Ok(Self {
             memory,
-            missing: is_withheld.then_some(MissingMemory::Server(served)),
+            missing: is_withheld.then(|| MissingMemory::Server(Box::new(served))),
             snapshot: Some(snapshot),
             early_use: match working_set {
                 Some(working_set) => EarlyUse::Recorded(working_set),
@@ -131,6 +131,14 @@ impl RestoredMemory {
 }
 
 impl MissingMemory {
+    /// Returns whether the thread that loads the pages connects to a socket of the host.
+    pub(super) fn needs_host_sockets(&self) -> bool {
+        match self {
+            Self::Files(_) => false,
+            Self::Server(memory) => memory.can_reconnect(),
+        }
+    }
+
     /// Loads missing pages on access, until none is missing or `stop` is readable.
     ///
     /// # Errors

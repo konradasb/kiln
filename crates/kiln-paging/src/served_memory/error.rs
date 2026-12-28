@@ -32,6 +32,34 @@ pub enum ServerError {
     /// The server closed the connection.
     #[error("the memory server closed the connection")]
     Closed,
+    /// The server closed the connection, and no other server continued in time.
+    #[error(
+        "the guest waited for memory for {timeout:?}, and the memory server has not returned: \
+         {reason}"
+    )]
+    NotReturned {
+        /// The time limit.
+        timeout: Duration,
+        /// The reason for the end of the connection, or for the failure of the last attempt to
+        /// connect.
+        reason: String,
+    },
+    /// The memory of the server has another size than that of the guest.
+    #[error("the memory server offers {offered} bytes of memory instead of {expected}")]
+    OtherSize {
+        /// The offered size.
+        offered: u64,
+        /// The size of the guest memory.
+        expected: u64,
+    },
+    /// After a restart, the server provides other content.
+    #[error("the memory server now offers the memory `{offered}` instead of `{expected}`")]
+    OtherMemory {
+        /// The identity of the offered memory.
+        offered: String,
+        /// The identity of the memory that the guest already has in part.
+        expected: String,
+    },
     /// The server did not respond in time.
     #[error("the memory server did not respond within {timeout:?}")]
     Silent {
@@ -57,6 +85,14 @@ impl ServerError {
     pub(super) fn failed(message: &str) -> Self {
         Self::Failed {
             message: displayable(message),
+        }
+    }
+
+    /// Returns the error for a server that offers this identity instead of the expected one.
+    pub(super) fn other_memory(offered: &str, expected: &str) -> Self {
+        Self::OtherMemory {
+            offered: displayable(offered),
+            expected: displayable(expected),
         }
     }
 }

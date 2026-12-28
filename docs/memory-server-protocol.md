@@ -13,8 +13,10 @@ the data from that file.
 ## Connection
 
 The server listens on a Unix socket of type `SOCK_SEQPACKET` (`unixpacket` in Go). Kiln connects to
-it once per restore, before the guest runs. With `/dev/fd/N` as the `socket`, Kiln uses
-[a connection that the client sends](INTERFACE.md#file-descriptors-in-place-of-paths) instead:
+it before the guest runs, and again after [a restart of the server](#restarts). With `/dev/fd/N` as
+the `socket`, Kiln uses
+[a connection that the client sends](INTERFACE.md#file-descriptors-in-place-of-paths) instead, which
+no other server can continue:
 
 ```json
 {
@@ -60,12 +62,12 @@ of guest addresses. Positions and sizes are in bytes, and are multiples of `page
 **`hello`** is the first message.
 
 ```json
-{"hello":{"versions":[1],"snapshot":"000102030405060708090a0b0c0d0e0f","memory_bytes":536870912,"page_bytes":4096,"piece_bytes":2097152,"window":64}}
+{"hello":{"versions":[1,2],"snapshot":"000102030405060708090a0b0c0d0e0f","memory_bytes":536870912,"page_bytes":4096,"piece_bytes":2097152,"window":64}}
 ```
 
 | Field | Meaning |
 |---|---|
-| `versions` | Protocol versions that Kiln supports |
+| `versions` | Protocol versions that Kiln supports for this connection |
 | `snapshot` | The `id` in the snapshot's `state` |
 | `memory_bytes` | Guest memory size |
 | `page_bytes` | Unit of which positions and sizes are multiples |
@@ -81,9 +83,9 @@ message is more urgent.
 
 The server answers with one `provide` or `zeros` that covers the whole range, or with several that
 cover it together. They may cover much more: the surrounding memory is often wanted next. Kiln never
-requests a page twice. It may request a page that is already in flight, in which case the server
-need do nothing further. If all memory must be present before the guest runs (`"load": "eager"`),
-Kiln sends a `want` for all of it at once.
+requests a page twice over the same connection. It may request a page that is already in flight, in
+which case the server need do nothing further. If all memory must be present before the guest runs
+(`"load": "eager"`), Kiln sends a `want` for all of it at once.
 
 **`soon`** lists what the guest will probably want, in order. It is a hint. It may arrive at any
 time after `welcome`, more than once, and may include ranges that were already provided. Kiln sends
@@ -102,6 +104,15 @@ for it again.
 {"taken":{"id":7}}
 ```
 
+**`present`** lists memory that the guest already has, from an earlier server. Kiln sends it only
+after [a restart of the server](#restarts), before any other message except `hello`. The ranges
+consist of whole pieces, and do not overlap. A server does not need to provide them, even if a later
+`want` includes them. A long list is split over several messages.
+
+```json
+{"present":{"ranges":[{"position":0,"size":4194304},{"position":69206016,"size":2097152}]}}
+```
+
 **`complete`** reports that all memory is present. Kiln then closes the connection. If Kiln closes
 the connection without sending it, the VM has ended and the remaining memory is not needed.
 
@@ -118,6 +129,18 @@ document describes the selected version. A server that supports none of the offe
 ```json
 {"welcome":{"version":1}}
 ```
+
+In version 2, the server also identifies the memory. Kiln checks both fields before it uses any
+memory from the server.
+
+```json
+{"welcome":{"version":2,"memory_bytes":536870912,"identity":"sha256:9f86d081884c7d65"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `memory_bytes` | Size of the memory that the server has. It must equal the size in `hello`, but the server must take it from its own data |
+| `identity` | Name of the content, of 1 to 256 bytes. Two different contents must never have the same name. A hash is suitable, and so is the ID of the snapshot if the server never stores other content under it |
 
 **`provide`** offers data. An open file descriptor accompanies it, passed as `SCM_RIGHTS`.
 
@@ -154,25 +177,69 @@ for zeros.
 
 ### From both
 
-**`failed`** reports that the sender cannot continue, and why. No message follows it.
+**`failed`** reports that the sender cannot continue, and why. No message follows it. It is final:
+in version 2 too, the VM ends, and does not connect to another server.
 
 ```json
 {"failed":{"message":"chunk 4f1a is in no store"}}
 ```
+
+## Restarts
+
+In version 2, a server can end while VMs still load their memory, and another one can continue. The
+libraries for Go and Rust select this version if the memory has an identity (`Memory.Identity`,
+`Memory::with_identity`).
+
+1. The server closes the connection without `failed`, or crashes. Kiln drops all offers that it has
+   not taken yet.
+2. Kiln connects to the same path again: at once, and then at least every 100 ms. Threads that
+   access missing memory wait. The rest of the guest runs.
+3. Kiln sends `hello` with `versions` 2 only, because a server of version 1 cannot identify its
+   memory.
+4. The new server sends `welcome`. If `memory_bytes` or `identity` differ from those of the first
+   server, the VM ends: the guest already has a part of the memory, and a part of another one would
+   corrupt it.
+5. Kiln sends `present`, one `want` for each waiting access, and `soon` for the missing part of the
+   working set. The new server needs no information from the previous one.
+
+```text
+ Kiln                                    server
+  │ ◀───────────────────────────── end of file │   the server is restarted
+  │ hello ─────────────────────────────────▶ │   over a new connection
+  │ ◀───────────────────────────────── welcome │   with the same identity
+  │ present ───────────────────────────────▶ │   what the guest has
+  │ want ──────────────────────────────────▶ │   what the guest waits for
+  │ ◀───────────────────────────────── provide │
+  │ …                                        │
+```
+
+**The wait is limited.** The `timeout_ms` of a `want` continues during the interruption, and only
+new memory for its range restarts it. A server that crashes repeatedly therefore cannot delay the
+error. While nothing waits for memory, Kiln connects again without a time limit.
+
+**The new server must not change a file from which its predecessor has sent a `provide`.** Kiln may
+still be reading the file, because the end of the connection reaches it later. Create new files
+instead. Deleting the old ones is safe.
+
+**In a jail,** the new server must create its socket at the same path in the jail's root. A bind
+mount of the socket itself would still refer to the socket of the old server. Mount its directory
+instead.
 
 ## Errors
 
 There is no way to tell a guest that its memory cannot be read. The VM is therefore terminated, with
 the error code KILN-E0508 and the server's message, when:
 
-- the server sends `failed`, or closes the connection before `complete`, for example because it
-  crashed;
+- the server sends `failed`;
+- the server closes the connection before `complete`, for example because it crashed, and the
+  version is 1;
+- a new server has other memory;
 - the server violates a rule in this document, or a file does not contain the data;
-- `hello` gets no answer, or a `want` gets no further data, for `timeout_ms`. The default is 60
-  seconds. A server that needs longer than that to locate data should send `failed` itself.
+- the first `hello` gets no answer, or a `want` gets no further data, for `timeout_ms`, whether the
+  server is silent or absent. The default is 60 seconds. A server that needs longer than that to
+  locate data should send `failed` itself.
 
-The guest never sees incorrect memory, and never waits indefinitely. A restarted server cannot
-resume serving a VM that it was serving before.
+The guest never sees incorrect memory, and never waits indefinitely.
 
 A server should be equally strict. It should expect the other end to close the connection at any
 time, and then stop fetching memory for that VM.
@@ -182,3 +249,19 @@ time, and then stop fetching memory for that VM.
 A version is a single number. It changes when a message is added or changes meaning. Adding a field
 that can be ignored does not change it. Kiln supports every version that the previous two minor
 releases supported. `GET /v1/version` lists the supported versions in `memory_protocol`.
+
+| Version | Change |
+|---|---|
+| 1 | The only version of Kiln 1.0 |
+| 2 | VMs survive [a restart of the server](#restarts): `memory_bytes` and `identity` in `welcome`, and `present` |
+
+The server selects the version, so both sides can be updated in any order:
+
+- **A server of version 1 with a new Kiln** selects 1 from `[1,2]`. The VM ends with the server, as
+  before.
+- **A new server with Kiln 1.0** receives `[1]`, and selects 1.
+- **Over a connection that the client has opened,** Kiln offers only `[1]`, because it has no path
+  to connect to again.
+- **After a restart,** Kiln offers only `[2]`. A server of version 1 therefore refuses the
+  connection with `failed`, and the VM ends. Do not replace a server of version 2 with one of
+  version 1 while VMs load their memory.

@@ -286,7 +286,7 @@ fn the_version_and_the_openapi_document_are_served() {
         "api": "1.3",
         "features": ["pause"],
         "snapshot_format": { "writes": 0, "reads": [] },
-        "memory_protocol": [1],
+        "memory_protocol": [1, 2],
     });
     assert_eq!((status, &version), (200, &expected));
     let version: Version = serde_json::from_value(version).unwrap();

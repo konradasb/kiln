@@ -987,9 +987,15 @@ no server is listening on the socket, or it closed the connection, reported a fa
 long, or violated [the protocol](memory-server-protocol.md). The message says which, and includes
 what the server reported.
 
+A VM survives [a restart of its server](memory-server-protocol.md#restarts) if the server supports
+version 2 of the protocol. The error then means that no server has returned in time, or that the new
+server has other memory. "The memory server closed the connection" means that the server uses
+version 1, or that the client opened the connection. With the Go and Rust libraries, set the
+identity of the memory to select version 2.
+
 If the guest was already running, the VM has ended, because a guest cannot continue without its
 memory. It never ran with incorrect memory. Check the server's own output, and restore the VM again.
-If the server only needs more time, raise the limit with `--memory-timeout`.
+If the server only needs more time, also for a restart, raise the limit with `--memory-timeout`.
 
 ## KILN-E0509
 

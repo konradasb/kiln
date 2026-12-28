@@ -10,12 +10,21 @@ mod messages;
 #[cfg(all(feature = "server", target_os = "linux"))]
 mod server;
 
-pub use messages::{Failure, KilnMessage, Part, ServerMessage};
+pub use messages::{Failure, KilnMessage, MemoryIdentity, Part, ServerMessage};
 #[cfg(all(feature = "server", target_os = "linux"))]
 pub use server::{Client, MemoryServer};
 
-/// The protocol version.
-pub const VERSION: u32 = 1;
+/// The first version of the protocol. The VM ends if the server closes the connection.
+pub const FIRST_VERSION: u32 = 1;
+
+/// The version from which on Kiln connects again after the server has closed the connection.
+pub const RECONNECTION_VERSION: u32 = 2;
+
+/// The supported versions of the protocol.
+pub const VERSIONS: [u32; 2] = [FIRST_VERSION, RECONNECTION_VERSION];
+
+/// The maximum size of the identity of a memory, in bytes.
+pub const MAX_IDENTITY_SIZE: usize = 256;
 
 /// The unit of positions and sizes, in bytes.
 pub const PAGE_SIZE: u64 = 4096;

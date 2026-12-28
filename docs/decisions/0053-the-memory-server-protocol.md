@@ -78,7 +78,8 @@ different file. A server that knows which ranges are zero should therefore say s
   to a request.
 - *A binary format.* It would save a few microseconds out of a millisecond.
 - *Continuing after a server restart.* The new server would have to know what the old one had
-  provided. This can be added later in a new protocol version.
+  provided. This can be added later in a new protocol version. Version 2 now supports it
+  ([0229](0229-memory-server-restarts.md)).
 
 **Limits.** The protocol works only within one host, as files cannot be passed to another host. A
 remote server needs a small local server, which is what a cache is.

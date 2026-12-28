@@ -8,11 +8,14 @@ use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use kiln_memory_protocol::{Failure, KilnMessage, PAGE_SIZE, Part, ServerMessage, VERSION, WINDOW};
+use kiln_memory_protocol::{
+    FIRST_VERSION, Failure, KilnMessage, MemoryIdentity, PAGE_SIZE, Part, RECONNECTION_VERSION,
+    ServerMessage, WINDOW,
+};
 use kiln_message_socket::displayable;
 
 use super::chunk::{Content, file_in_memory};
-use super::{Chunk, Memory, Server, Vm};
+use super::{AtEnd, Chunk, Memory, Server, Vm};
 use crate::connection::{Connection, Event};
 use crate::error::catch;
 use crate::fetch_queue::FetchQueue;
@@ -69,17 +72,37 @@ struct Fetched {
     content: Result<Chunk, SourceError>,
 }
 
-/// Provides a VM with its memory. Returns after the VM has received all of it.
+/// The content of `hello`.
+struct Greeting {
+    /// The VM.
+    vm: Vm,
+    /// The size of the window.
+    window: usize,
+    /// The versions of the protocol that Kiln offers.
+    versions: Vec<u32>,
+}
+
+/// Provides a VM with its memory. Returns after the VM has received all of it. Sets `at_end` to the
+/// behavior of the VM if the conversation ends early.
 pub(super) fn serve<Open>(
     server: &Server<Open>,
     connection: &mut VmConnection,
     threads: &FetchThreads,
     cancellation: &Cancellation,
+    at_end: &mut AtEnd,
 ) -> Result<(), ServerError>
 where
     Open: Fn(&Vm, &Cancellation) -> Result<Memory, SourceError> + Send + Sync,
 {
-    let (vm, window) = greeting(connection.first()?)?;
+    let Greeting {
+        vm,
+        window,
+        versions,
+    } = greeting(connection.first()?)?;
+    // The VM may have lost another server before.
+    if versions.contains(&RECONNECTION_VERSION) {
+        *at_end = AtEnd::VmReturns;
+    }
     let open = || (server.open)(&vm, cancellation);
     let memory = connection.run_while_open(cancellation, open)?;
     if memory.size != vm.memory_bytes {
@@ -88,7 +111,11 @@ where
             vm: vm.memory_bytes,
         });
     }
-    connection.send(&ServerMessage::Welcome { version: VERSION }, None)?;
+    let welcome = welcome(&versions, &memory)?;
+    if matches!(welcome, ServerMessage::Welcome { memory: None, .. }) {
+        *at_end = AtEnd::VmFails;
+    }
+    connection.send(&welcome, None)?;
     // `Memory` limits the number of chunks, so it fits.
     let count = usize::try_from(memory.count()).unwrap_or_default();
     let (sender, fetched) = channel();
@@ -112,8 +139,8 @@ where
     session.run()
 }
 
-/// Checks the first message. Returns the VM, and the size of the window.
-fn greeting(message: KilnMessage) -> Result<(Vm, usize), ServerError> {
+/// Checks the first message.
+fn greeting(message: KilnMessage) -> Result<Greeting, ServerError> {
     let (versions, snapshot, memory_bytes, window) = match message {
         KilnMessage::Hello {
             versions,
@@ -125,8 +152,11 @@ fn greeting(message: KilnMessage) -> Result<(Vm, usize), ServerError> {
         KilnMessage::Failed(failure) => return Err(failed(&failure)),
         _ => return Err(ServerError::NotHello),
     };
-    if !versions.contains(&VERSION) {
-        return Err(ServerError::Version(VERSION));
+    if ![FIRST_VERSION, RECONNECTION_VERSION]
+        .iter()
+        .any(|version| versions.contains(version))
+    {
+        return Err(ServerError::Version(RECONNECTION_VERSION));
     }
     if memory_bytes == 0 || !memory_bytes.is_multiple_of(PAGE_SIZE) {
         return Err(ServerError::VmMemory(memory_bytes));
@@ -137,7 +167,34 @@ fn greeting(message: KilnMessage) -> Result<(Vm, usize), ServerError> {
         snapshot,
         memory_bytes,
     };
-    Ok((vm, window.get().min(WINDOW)))
+    Ok(Greeting {
+        vm,
+        window: window.get().min(WINDOW),
+        versions,
+    })
+}
+
+/// Selects the newest possible version of the protocol. The version with reconnections requires an
+/// identity.
+fn welcome(versions: &[u32], memory: &Memory) -> Result<ServerMessage, ServerError> {
+    let identity = memory.identity.clone();
+    let identity = identity.filter(|_| versions.contains(&RECONNECTION_VERSION));
+    if let Some(identity) = identity {
+        return Ok(ServerMessage::Welcome {
+            version: RECONNECTION_VERSION,
+            memory: Some(MemoryIdentity {
+                memory_bytes: memory.size,
+                identity,
+            }),
+        });
+    }
+    if !versions.contains(&FIRST_VERSION) {
+        return Err(ServerError::NoIdentity);
+    }
+    Ok(ServerMessage::Welcome {
+        version: FIRST_VERSION,
+        memory: None,
+    })
 }
 
 /// Returns the error for a failure of Kiln.
@@ -198,6 +255,7 @@ impl Session<'_> {
                 }
             }
             KilnMessage::Soon { ranges } => self.expect(&ranges)?,
+            KilnMessage::Present { ranges } => self.skip(&ranges)?,
             KilnMessage::Taken { id } => {
                 // This drops the file.
                 self.offers
@@ -232,6 +290,17 @@ impl Session<'_> {
         // with many long ranges.
         let limit = self.waited.len().saturating_add(ranges.len());
         self.queue.prefer(chunks.into_iter().flatten().take(limit));
+        Ok(())
+    }
+
+    /// Skips the chunks that the guest already has completely.
+    fn skip(&mut self, ranges: &[Part]) -> Result<(), ServerError> {
+        let chunks = ranges.iter().map(|range| self.memory.chunks_within(*range));
+        let chunks: Vec<_> = chunks.collect::<Result<_, _>>()?;
+        // The ranges do not overlap. The limit ends the work for a message in which they do.
+        for chunk in chunks.into_iter().flatten().take(self.waited.len()) {
+            self.queue.skip(chunk);
+        }
         Ok(())
     }
 

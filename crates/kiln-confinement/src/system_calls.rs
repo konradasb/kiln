@@ -118,7 +118,8 @@ const LOADER: &[c_long] = &[
 ];
 
 /// Additional system calls of the pager. It waits for page faults, reads open files, and
-/// communicates with a memory server over an existing connection.
+/// communicates with a memory server over an existing connection. A new connection after a restart
+/// of the server requires [`HostSockets::Allowed`].
 const PAGER: &[c_long] = &[
     libc::SYS_ppoll,
     libc::SYS_pread64,

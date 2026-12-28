@@ -1,5 +1,8 @@
 //! Memory server for the file `memory` of a snapshot, for benchmarks of restores. Usage:
 //! `serve_memory_file SOCKET FILE`. The server handles one VM at a time.
+//!
+//! The server can be restarted with the same file while a VM loads its memory. Remove the socket of
+//! the previous server first.
 #![cfg_attr(
     target_os = "linux",
     expect(clippy::print_stderr, reason = "the example is a command-line program")

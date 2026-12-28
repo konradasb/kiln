@@ -75,7 +75,7 @@ impl Pager {
         let (sender, is_confined) = channel();
         let of_thread = Arc::clone(&signals);
         let thread = thread("pager").spawn(move || {
-            let confined = confine();
+            let confined = confine(&memory);
             let can_run = confined.is_ok();
             // There is no receiver if the creation of the machine has failed.
             let _ = sender.send(confined);
@@ -153,9 +153,15 @@ fn wait_until_halted(signals: &Signals) {
     }
 }
 
-/// Limits this thread to the operations that are necessary to load memory from open files.
-fn confine() -> Result<(), MachineError> {
-    Confinement::new(ThreadKind::Pager)
+/// Limits this thread to the operations that are necessary to load this memory. The files are open,
+/// but a memory server can restart, and the thread then connects to its socket again.
+fn confine(memory: &MissingMemory) -> Result<(), MachineError> {
+    let confinement = if memory.needs_host_sockets() {
+        Confinement::with_host_sockets(ThreadKind::Pager)
+    } else {
+        Confinement::new(ThreadKind::Pager)
+    };
+    confinement
         .and_then(|confinement| confinement.apply())
         .map_err(|error| MachineError::exhausted("to confine a thread")(error.into()))
 }

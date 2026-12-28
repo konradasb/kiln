@@ -85,7 +85,7 @@ sent.
 | Case | Memory server | Disk server |
 |---|---|---|
 | A fetch fails or panics | The VM ends with the error message, because a guest cannot continue without its memory | The read of the guest fails with an I/O error. The next read fetches the piece again |
-| The server stops | VMs with missing memory end | VMs continue, and connect to the next server |
+| The server stops | VMs connect to the next server if the memory has an identity (`Memory::with_identity`). Otherwise, VMs with missing memory end | VMs continue, and connect to the next server |
 | The VM disconnects | The fetches are cancelled | The fetches are cancelled after the last VM |
 
 The library does not repeat a failed fetch, because only the store knows which errors are transient.
@@ -152,7 +152,7 @@ cargo test -p kiln-content-server
 The tests require Linux, but neither KVM nor root. They use real sockets:
 
 - Kiln's own clients, from `kiln-paging` and `kiln-served-image`, load a memory and read a disk. The
-  disk server is restarted in between.
+  servers are restarted in between.
 - A simulated VM sends each kind of invalid message, disconnects, or receives nothing.
 - Property tests send arbitrary sequences of messages.
 - `tests/open_file_limit.rs` checks that a server without free descriptors continues later.
@@ -162,5 +162,6 @@ The tests require Linux, but neither KVM nor root. They use real sockets:
 - [0220](../../docs/decisions/0220-rust-library-for-memory-and-disk-servers.md): the Rust library
 - [0053](../../docs/decisions/0053-the-memory-server-protocol.md) and
   [0158](../../docs/decisions/0158-disk-server-protocol.md): the protocols
+- [0229](../../docs/decisions/0229-memory-server-restarts.md): restarts of memory servers
 - [0079](../../docs/decisions/0079-the-go-library-for-memory-servers.md) and
   [0160](../../docs/decisions/0160-the-go-library-for-disk-servers.md): the Go libraries

@@ -467,6 +467,8 @@ names each file by a number:
   readable by the user of the VM process, and links cannot lead out of the directory. A snapshot
   with disks cannot be passed to a jailed Kiln.
 - **The socket of a memory server** must be a connected Unix socket of the type `SOCK_SEQPACKET`.
+  The VM ends with this connection. Only with a path can it survive
+  [a restart of the server](memory-server-protocol.md#restarts).
 - **`vsock.host_ports` accepts only paths**, because Kiln opens a connection per guest connection.
 
 ### Networks of the client
@@ -505,7 +507,7 @@ client sends the files in ascending order of the numbers.
   "api": "1.3",
   "features": ["disk", "network.tap", "pause", "confinement.paths"],
   "snapshot_format": { "writes": 3, "reads": [1, 2, 3] },
-  "memory_protocol": [1]
+  "memory_protocol": [1, 2]
 }
 ```
 

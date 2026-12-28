@@ -4,8 +4,10 @@
 //! pages in any order.
 
 use std::collections::BTreeMap;
+use std::iter::once;
 use std::ops::Range;
 
+use kiln_memory_protocol::PIECE_SIZE;
 use kiln_units::ByteSize;
 
 use super::overlap;
@@ -64,6 +66,23 @@ impl MissingParts {
         self.within(range).next().is_some()
     }
 
+    /// Returns the ranges without a missing part, in order. They consist of complete pieces, so
+    /// their number is limited, and smaller present ranges are not included.
+    pub(super) fn present_pieces(&self) -> impl Iterator<Item = Range<u64>> {
+        let starts = once(0).chain(self.ends.values().copied());
+        let ends = self.ends.keys().copied().chain(once(self.memory_size));
+        starts.zip(ends).filter_map(|(start, end)| {
+            let first = start.checked_next_multiple_of(PIECE_SIZE)?;
+            // The last piece of the memory can be shorter.
+            let last = if end == self.memory_size {
+                end
+            } else {
+                end.saturating_sub(end % PIECE_SIZE)
+            };
+            (first < last).then_some(first..last)
+        })
+    }
+
     /// Marks a range as present.
     pub(super) fn remove(&mut self, range: &Range<u64>) {
         let removed: Vec<_> = self.within(range).collect();
@@ -84,12 +103,25 @@ impl MissingParts {
 
 #[cfg(test)]
 mod tests {
-    use std::iter::once;
-
     use proptest::collection::vec;
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn present_ranges_consist_of_whole_pieces() {
+        let size = 6 * PIECE_SIZE + 4096;
+        let mut parts = MissingParts::of(size, once(0..size));
+        assert_eq!(parts.present_pieces().count(), 0);
+        parts.remove(&(PIECE_SIZE - 4096..3 * PIECE_SIZE + 4096));
+        // This range contains no complete piece.
+        parts.remove(&(4 * PIECE_SIZE + 4096..5 * PIECE_SIZE));
+        parts.remove(&(6 * PIECE_SIZE..size));
+        let present: Vec<_> = parts.present_pieces().collect();
+        assert_eq!(present, [PIECE_SIZE..3 * PIECE_SIZE, 6 * PIECE_SIZE..size]);
+        parts.remove(&(0..size));
+        assert!(parts.present_pieces().eq(once(0..size)));
+    }
 
     proptest! {
         #[test]

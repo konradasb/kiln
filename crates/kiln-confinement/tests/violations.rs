@@ -142,14 +142,16 @@ fn a_thread_can_do_its_work() {
     }
 }
 
-/// The threads of a VM connect to Unix sockets only if the VM has a device for it.
+/// The threads of a VM connect to Unix sockets only if a device or a memory server requires it.
 #[test]
 fn a_connection_to_the_host_needs_a_permission() {
-    for kind in ["vcpu", "worker", "client", "control", "hotplug", "forking"] {
+    for kind in [
+        "vcpu", "worker", "client", "pager", "control", "hotplug", "forking",
+    ] {
         let status = try_in_thread(kind, "use a socket of this host");
         assert_eq!(status.signal(), Some(libc::SIGSYS), "{kind}: {status}");
     }
-    for kind in ["worker", "client", "forking"] {
+    for kind in ["worker", "client", "pager", "forking"] {
         let status = try_in_thread(kind, "use a permitted socket");
         assert!(status.success(), "{kind}: {status}");
     }

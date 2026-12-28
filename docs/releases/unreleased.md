@@ -21,6 +21,12 @@ the release page on GitHub shows this text.
 - A new Rust crate,
   [`kiln-content-server`](https://github.com/konradasb/kiln/blob/main/crates/kiln-content-server/README.md),
   is a library for memory servers and disk servers. It has the features of the Go libraries.
+- A memory server can be restarted while VMs still load their memory. Threads of the guest that need
+  missing memory wait for the next server, up to `--memory-timeout`. This requires version 2 of the
+  protocol, which the server selects. Servers of version 1 work as before, and new servers also work
+  with Kiln 1.0. In the libraries, set `Memory.Identity` (Go) or call `Memory::with_identity`
+  (Rust). See [restarts of memory
+  servers](https://github.com/konradasb/kiln/blob/main/docs/memory-server-protocol.md#restarts).
 - Full snapshots of forked VMs skip unused memory, if the host has no swap space. For a guest with
   512 MiB in a Linux VM on an Apple M4, a snapshot takes 13.9 ms instead of 37.8 ms.
 - A restored guest answers earlier after the start of its process: 4.49 ms instead of 4.95 ms on an

@@ -96,11 +96,11 @@ The threads of a VM process share its memory. An attacker who has taken over one
 therefore use the permissions of all of them. If the process does not run in a jail, the attacker
 can also reach:
 
-- **Unix sockets of the host**, if the VM has `vsock.host_ports`, a vhost-user device or a disk
-  server, or if it is forkable and has a vsock device. The process can connect to every socket at a
-  path that its user can access, such as that of a session bus, of a container engine or of the API
-  of another VM. The program behind the socket can then start programs or open files for the
-  attacker.
+- **Unix sockets of the host**, if the VM has `vsock.host_ports`, a vhost-user device, a disk server
+  or a memory server that can be restarted, or if it is forkable and has a vsock device. The process
+  can connect to every socket at a path that its user can access, such as that of a session bus, of
+  a container engine or of the API of another VM. The program behind the socket can then start
+  programs or open files for the attacker.
 - **The directories of the VM's own sockets.** The process can remove files from them and from their
   subdirectories, but cannot open them. Use a separate directory for the sockets of each VM. On a
   host without Landlock, the process can remove all files that its user can remove. `kiln doctor`
@@ -167,8 +167,15 @@ confinement of the process, in code without `unsafe`, with limits for time and m
 
 **A memory server** can supply wrong guest memory and thereby take over the guest. It learns no
 address in Kiln's process. It cannot change memory that it has already provided, unless it changes
-the backing files before Kiln has read them. If it exits or stops responding, the VM terminates with
-an error and the host is unaffected ([0053](decisions/0053-the-memory-server-protocol.md)).
+the backing files before Kiln has read them. If it reports a failure or stops responding, the VM
+terminates with an error and the host is unaffected
+([0053](decisions/0053-the-memory-server-protocol.md)).
+
+After a restart of the server, the VM connects to the same path again. The new server names the
+memory that it serves, and a VM with other memory terminates. This protects against mistakes, not
+against a malicious server, which can name any memory. The thread that connects may open Unix
+sockets for this purpose, like the thread of a disk server
+([0229](decisions/0229-memory-server-restarts.md)).
 
 **A disk server** controls the content of its disk, and thereby usually the guest. Kiln validates
 every message. The server cannot take a part back that the guest has already read, but it can write

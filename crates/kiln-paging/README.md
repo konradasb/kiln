@@ -129,6 +129,10 @@ The server is untrusted: it can have bugs, crash or stop answering. The crate en
   128 messages before it serves faults again, so a fast server cannot starve the guest.
 - **Timeouts.** A server that leaves a wanted page unanswered for longer than `timeout_ms` ends the
   VM with an error.
+- **Restarts.** If a server at a path has selected version 2 of the protocol, Kiln connects again
+  after the end of the connection (`Link`). The next server must name the same memory. It learns
+  which pieces the guest has, and which ranges threads wait for. Unread offers are dropped, and the
+  timeout of a wanted page continues.
 - **Validation.** Every message is checked: whole pages, inside guest memory, one file per
   `provide`, unique offer IDs. A violation ends the VM with `ServerError::Rule` and a description of
   the rule that was broken.
@@ -186,9 +190,10 @@ this crate.
 | `lazy_memory.rs` | `LazyMemory`: the userfaultfd loop for snapshot files |
 | `pieces.rs` | division of guest memory into 2 MiB pieces; which pieces a snapshot holds |
 | `served_memory.rs` | `ServedMemory`: the protocol state machine, wants, offers and timeouts |
+| `served_memory/link.rs` | the connection: the agreement with the server, and new connections after a restart |
 | `served_memory/destination.rs` | delivery into guest memory, directly or through staging memory |
 | `served_memory/missing_parts.rs` | interval set of the byte ranges that are still missing |
-| `served_memory/hint.rs` | the `soon` messages built from a recorded working set |
+| `served_memory/hint.rs` | the `soon` messages built from a recorded working set, and the `present` messages |
 | `served_memory/error.rs` | `ServerError` |
 
 The `ioctl` calls for userfaultfd and the `SIGBUS` handler are in `kiln-memory`
@@ -221,7 +226,7 @@ cargo test -p kiln-paging          # on Linux 6.8 or later
 - Property tests (`proptest`) check the piece arithmetic and `MissingParts` against a plain list of
   positions.
 - `served_memory/tests.rs` runs a fake server that crashes, stops answering, overruns the window and
-  breaks each protocol rule.
+  breaks each protocol rule. `served_memory/tests/restarts.rs` replaces it by other servers.
 - The fuzz target for server messages is `fuzz/src/memory_server.rs`. Tests with real guests on KVM
   are in `crates/kiln/tests/`.
 
@@ -234,3 +239,4 @@ cargo test -p kiln-paging          # on Linux 6.8 or later
   guest memory
 - [0070](../../docs/decisions/0070-a-restore-reads-the-working-set-ahead.md): working-set prefetch
   on restore
+- [0229](../../docs/decisions/0229-memory-server-restarts.md): restarts of memory servers

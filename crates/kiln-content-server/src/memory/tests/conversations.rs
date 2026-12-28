@@ -95,6 +95,24 @@ fn wanted_chunks_precede_those_to_prefetch() {
 }
 
 #[test]
+fn chunks_that_the_guest_has_are_not_fetched() {
+    let source = Fetching(|chunk, _: &_| Ok(Chunk::bytes(page(chunk).repeat(2))));
+    // The last chunk has one page.
+    let memory = Memory::new(9 * PAGE_SIZE, 2 * PAGE_SIZE, Arc::new(source)).unwrap();
+    let vm = connect(memory);
+    greet(&vm, 9, 64);
+    // Chunks 0 and 4 are complete, and the guest has half of the chunks 1 and 3.
+    vm.say(
+        r#"{"present":{"ranges":[{"position":0,"size":12288},{"position":28672,"size":8192}]}}"#,
+    );
+    vm.want(0, 9 * PAGE_SIZE);
+    let mut offered: Vec<_> = (0..3).map(|_| hear_offer(&vm).1.position).collect();
+    offered.sort_unstable();
+    assert_eq!(offered, [2, 4, 6].map(|page| page * PAGE_SIZE));
+    vm.hear_nothing();
+}
+
+#[test]
 fn chunks_that_the_guest_waited_for_are_reported_once() {
     let source = Arc::new(Numbered::default());
     let memory = Memory::new(

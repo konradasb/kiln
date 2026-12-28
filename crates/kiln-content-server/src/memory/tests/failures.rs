@@ -1,5 +1,7 @@
 //! Tests of disconnects, errors and violations of the protocol.
 
+use std::sync::mpsc::channel;
+
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -92,7 +94,8 @@ fn a_violation_of_the_protocol_ends_the_connection() {
         let sizes = r#""snapshot":"5f","page_bytes":4096,"piece_bytes":2097152"#;
         format!(r#"{{"hello":{{{sizes},{fields}}}}}"#)
     };
-    let later = hello(r#""versions":[2],"memory_bytes":8192,"window":1"#);
+    let later = hello(r#""versions":[3],"memory_bytes":8192,"window":1"#);
+    let returning = hello(r#""versions":[2],"memory_bytes":8192,"window":1"#);
     let closed = hello(r#""versions":[1],"memory_bytes":8192,"window":0"#);
     let uneven = hello(r#""versions":[1],"memory_bytes":8193,"window":1"#);
     let empty = hello(r#""versions":[1],"memory_bytes":0,"window":1"#);
@@ -104,7 +107,8 @@ fn a_violation_of_the_protocol_ends_the_connection() {
             vec![r#"{"failed":{"message":"no\u001b memory"}}"#],
             "failed: no  memory",
         ),
-        (vec![&later], "does not support version 1"),
+        (vec![&later], "does not support version 2"),
+        (vec![&returning], "its memory has no identity"),
         (vec![&closed], "accepts no `provide`"),
         (vec![&uneven], "invalid memory size of 8193 bytes"),
         (vec![&empty], "invalid memory size of 0 bytes"),
@@ -127,6 +131,10 @@ fn a_violation_of_the_protocol_ends_the_connection() {
         ),
         (vec![HELLO, far], "at 4096 is invalid"),
         (
+            vec![HELLO, r#"{"present":{"ranges":[{"position":0,"size":1}]}}"#],
+            "1 bytes at 0 is invalid",
+        ),
+        (
             vec![HELLO, r#"{"failed":{"message":"no memory"}}"#],
             "Kiln failed: no memory",
         ),
@@ -145,6 +153,62 @@ fn a_server_that_stops_tells_the_vm() {
 }
 
 #[test]
+fn a_vm_with_an_identity_returns_after_a_stop() {
+    let hello = HELLO.replace("[1]", "[1,2]");
+    let end_without_message = |vm: &SimulatedVm<ServerMessage>, stop: &Cancellation| {
+        stop.cancel();
+        assert!(vm.hear_or_end().is_none());
+        assert!(matches!(vm.end(), Err(ServerError::Stopped)));
+    };
+    let stop = Cancellation::new().unwrap();
+    let named = memory(2, Numbered::default()).with_identity("5f").unwrap();
+    let vm = connect_until(named.clone(), &stop);
+    vm.say(&hello);
+    let welcome = ServerMessage::Welcome {
+        version: 2,
+        memory: Some(MemoryIdentity {
+            memory_bytes: 8192,
+            identity: "5f".to_owned(),
+        }),
+    };
+    assert_eq!(vm.hear(), welcome);
+    end_without_message(&vm, &stop);
+
+    // Kiln 1.0 supports only the first version.
+    let stop = Cancellation::new().unwrap();
+    let vm = connect_until(named, &stop);
+    vm.say(HELLO);
+    assert_eq!(vm.hear(), FIRST_WELCOME);
+    stop.cancel();
+    check_failure(&vm, &[], "the server is stopping");
+
+    // The next server can also stop before it has opened the memory.
+    let stop = Cancellation::new().unwrap();
+    let (sender, opening) = channel();
+    let open = move |_: &Vm, cancellation: &Cancellation| {
+        sender.send(()).unwrap();
+        assert!(cancellation.wait(LIMIT));
+        Err("cancelled".into())
+    };
+    let vm = {
+        let stop = stop.clone();
+        SimulatedVm::connect(move |socket| Server::new(open).serve_connection(socket, &stop))
+    };
+    vm.say(&hello);
+    opening.recv_timeout(LIMIT).unwrap();
+    end_without_message(&vm, &stop);
+}
+
+#[test]
+fn an_error_is_final_for_a_vm_with_an_identity() {
+    let source = Fetching(|_, _: &_| Err("the chunk is gone".into()));
+    let vm = connect(memory(2, source).with_identity("5f").unwrap());
+    let hello = HELLO.replace("[1]", "[1,2]");
+    let want = r#"{"want":{"position":0,"size":4096}}"#;
+    check_failure(&vm, &[&hello, want], "chunk 0: the chunk is gone");
+}
+
+#[test]
 fn invalid_memories_are_refused() {
     let new = |size, chunk_size| Memory::new(size, chunk_size, Arc::new(Numbered::default()));
     let error = |size, chunk_size| new(size, chunk_size).unwrap_err();
@@ -158,6 +222,10 @@ fn invalid_memories_are_refused() {
     let expected = InvalidMemory::Ahead { chunk: 2, count: 2 };
     assert_eq!(ahead.unwrap_err(), expected);
     assert_eq!(new(4096, u64::MAX - 4095).unwrap().count(), 1);
+    for (identity, size) in [("", 0), (&"5".repeat(257), 257)] {
+        let named = new(8192, 4096).unwrap().with_identity(identity);
+        assert_eq!(named.unwrap_err(), InvalidMemory::Identity(size));
+    }
 }
 
 /// Returns messages of which many are almost valid.
@@ -172,8 +240,10 @@ fn messages() -> impl Strategy<Value = String> {
     prop_oneof![
         part.clone()
             .prop_map(|part| format!(r#"{{"want":{part}}}"#)),
-        vec(part, 0..4)
+        vec(part.clone(), 0..4)
             .prop_map(|ranges| { format!(r#"{{"soon":{{"ranges":[{}]}}}}"#, ranges.join(",")) }),
+        vec(part, 0..4)
+            .prop_map(|ranges| { format!(r#"{{"present":{{"ranges":[{}]}}}}"#, ranges.join(",")) }),
         number.prop_map(|id| format!(r#"{{"taken":{{"id":{id}}}}}"#)),
         Just(HELLO.to_owned()),
         Just(r#"{"complete":{}}"#.to_owned()),

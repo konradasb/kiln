@@ -5,6 +5,10 @@
 //! can have bugs, crash or stop responding. In every case, the guest reads either the content that
 //! the server offered for an address, or is stopped before the access completes.
 //!
+//! After a crash, another server can continue ([`Link`]). The accesses of the guest wait, and are
+//! requested again. The unread offers are dropped, because the next server does not know that their
+//! files are in use.
+//!
 //! All messages from the server are processed before the next piece is copied, and pieces with a
 //! waiting thread are copied first. A server can therefore send any amount of data in advance, and
 //! delays a waiting thread by at most one piece.
@@ -21,9 +25,8 @@ use std::time::{Duration, Instant};
 
 use kiln_memory::{GuestMemory, MemoryError};
 use kiln_memory_protocol::{
-    Failure, KilnMessage, PAGE_SIZE, PIECE_SIZE, Part, ServerMessage, VERSION, WINDOW,
+    Failure, KilnMessage, PAGE_SIZE, PIECE_SIZE, Part, ServerMessage, WINDOW,
 };
-use kiln_message_socket::{MessageSocket, adopt, connect};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
@@ -31,11 +34,13 @@ use crate::Progress;
 use crate::pieces::{positions_of, ranges_of};
 use destination::Destination;
 pub use error::ServerError;
+use link::Link;
 use missing_parts::MissingParts;
 
 mod destination;
 mod error;
 mod hint;
+mod link;
 mod missing_parts;
 
 /// The maximum number of messages processed before other work, so that a server cannot occupy Kiln
@@ -53,13 +58,15 @@ pub struct ServedMemory {
     /// The method that writes the content to the guest memory.
     destination: Destination,
     /// The connection to the server.
-    connection: MessageSocket<KilnMessage, ServerMessage>,
+    link: Link,
     /// The missing ranges.
     missing: MissingParts,
     /// The ranges with waiting threads, oldest first.
     wants: Vec<Want>,
     /// The offers of the server, oldest first.
     offers: VecDeque<Offer>,
+    /// The working set of the guest, for the next server.
+    expected: Vec<Range<u64>>,
     /// The time limit of the server for a range with a waiting thread.
     timeout: Duration,
 }
@@ -89,11 +96,15 @@ struct Offer {
 /// The socket of a memory server.
 #[derive(Debug)]
 pub enum ServerSocket<'path> {
-    /// The path of the socket at which the server listens.
+    /// The path of the socket at which the server listens. After a restart, the next server must
+    /// listen there too.
     Path(&'path Path),
-    /// An open connection to the server.
+    /// An open connection to the server, which another server cannot continue.
     Connection(OwnedFd),
 }
+
+/// A message of the server, with its file.
+type Received = (ServerMessage, Option<File>);
 
 impl ServedMemory {
     /// Connects to the server at `socket` if necessary, and waits until it has agreed to provide
@@ -113,48 +124,29 @@ impl ServedMemory {
         socket: ServerSocket<'_>,
         timeout: Duration,
     ) -> Result<Self, MemoryError> {
-        let connection = match socket {
-            ServerSocket::Path(path) => {
-                connect(path, timeout).map_err(|source| ServerError::Connect {
-                    path: path.to_owned(),
-                    source,
-                })?
-            }
-            ServerSocket::Connection(connection) => adopt(connection).map_err(ServerError::from)?,
-        };
-        Self::over(connection, memory, snapshot, timeout)
-    }
-
-    /// Does the same over an existing connection, which must be a non-blocking socket of the type
-    /// `SOCK_SEQPACKET`.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the server does not agree.
-    fn over(
-        connection: OwnedFd,
-        memory: &GuestMemory,
-        snapshot: &str,
-        timeout: Duration,
-    ) -> Result<Self, MemoryError> {
         let ranges = memory.regions();
         let size = ranges.fold(0_u64, |sum, (range, _)| {
             sum.saturating_add(range.size.as_u64())
         });
         let usable = ranges_of(memory);
         let usable = usable.iter().map(|range| positions_of(memory, *range));
-        let mut served = Self {
+        Ok(Self {
             memory: memory.clone(),
             destination: Destination::Guest,
-            connection: MessageSocket::new(connection),
+            link: Link::establish(socket, snapshot, size, timeout)?,
             missing: MissingParts::of(size, usable),
             wants: Vec::new(),
             offers: VecDeque::new(),
+            expected: Vec::new(),
             timeout,
-        };
-        let agreed = served.agree(snapshot);
-        agreed.inspect_err(|error| served.report(error))?;
-        Ok(served)
+        })
+    }
+
+    /// Returns whether this process connects to the path of the socket again if the server closes
+    /// the connection. The thread that provides the memory needs a permission for this.
+    #[must_use]
+    pub fn can_reconnect(&self) -> bool {
+        self.link.can_reconnect()
     }
 
     /// Withholds the missing memory, so that an access to it blocks.
@@ -173,8 +165,16 @@ impl ServedMemory {
     /// Sends the working set of the guest to the server as complete pieces. The server can ignore
     /// it.
     pub fn expect(&mut self, positions: impl IntoIterator<Item = Range<u64>>) {
-        for hint in hint::of(positions, self.missing.memory_size()) {
-            self.connection.queue(hint);
+        self.expected = positions.into_iter().collect();
+        self.send_expected();
+    }
+
+    /// Sends the missing part of the working set to the server.
+    fn send_expected(&mut self) {
+        let missing = self.expected.iter().cloned();
+        let missing = missing.filter(|positions| self.missing.has_some_of(positions));
+        for hint in hint::of(missing, self.missing.memory_size()) {
+            self.link.queue(hint);
         }
     }
 
@@ -212,43 +212,7 @@ impl ServedMemory {
 
     /// Reports a failure to the server, if it is still connected.
     fn report(&mut self, error: &MemoryError) {
-        self.connection.queue(KilnMessage::Failed(Failure {
-            message: error.to_string(),
-        }));
-        // A failure to send this message has no remedy.
-        let _ = self.connection.flush();
-    }
-
-    /// Negotiates the protocol version with the server.
-    fn agree(&mut self, snapshot: &str) -> Result<(), MemoryError> {
-        self.connection.queue(KilnMessage::Hello {
-            versions: vec![VERSION],
-            snapshot: snapshot.to_owned(),
-            memory_bytes: self.missing.memory_size(),
-            page_bytes: PAGE_SIZE,
-            piece_bytes: PIECE_SIZE,
-            window: WINDOW,
-        });
-        self.connection.flush().map_err(ServerError::from)?;
-        let asked = Instant::now();
-        loop {
-            match self.connection.receive().map_err(ServerError::from)? {
-                Some((ServerMessage::Welcome { version: VERSION }, _)) => return Ok(()),
-                Some((ServerMessage::Failed(Failure { message }), _)) => {
-                    return Err(ServerError::failed(&message).into());
-                }
-                Some(_) => {
-                    let rule = "the selected version was not offered";
-                    return Err(ServerError::Rule(rule).into());
-                }
-                None => {}
-            }
-            let rest = self.timeout.saturating_sub(asked.elapsed());
-            if rest.is_zero() {
-                return Err(self.silent().into());
-            }
-            self.wait(None, Some(rest))?;
-        }
+        self.link.report(&error.to_string());
     }
 
     /// Provides memory until none is missing, or `stop` is readable.
@@ -257,11 +221,11 @@ impl ServedMemory {
             self.settle();
             if self.missing.is_empty() {
                 self.memory.declare_whole();
-                self.connection.queue(KilnMessage::Complete {});
-                self.connection.flush_within(FAREWELL);
+                self.link.queue(KilnMessage::Complete {});
+                self.link.flush_within(FAREWELL);
                 return Ok(Progress::Complete);
             }
-            self.connection.flush().map_err(ServerError::from)?;
+            self.link.flush()?;
             if self.wait(stop, self.patience())? {
                 return Ok(Progress::Stopped);
             }
@@ -275,6 +239,9 @@ impl ServedMemory {
                         self.destination.provide_again(address)?;
                     }
                 }
+            }
+            if self.link.reconnect()? {
+                self.brief_server();
             }
             self.receive()?;
             self.check_patience()?;
@@ -296,7 +263,7 @@ impl ServedMemory {
             offers.any(|offer| offer.start <= positions.start && positions.end <= offer.end);
         if !is_offered {
             let part = Part::from(positions.clone());
-            self.connection.queue(KilnMessage::Want(part));
+            self.link.queue(KilnMessage::Want(part));
         }
         self.wants.push(Want {
             positions,
@@ -304,12 +271,35 @@ impl ServedMemory {
         });
     }
 
+    /// Tells a server that continues the work of another one what the guest has, and what it needs.
+    fn brief_server(&mut self) {
+        // The ranges that follow can include present memory, which the server then does not fetch.
+        for message in hint::of_present(self.missing.present_pieces()) {
+            self.link.queue(message);
+        }
+        for want in &self.wants {
+            let mut missing = self.missing.within(&want.positions);
+            if let Some(first) = missing.next() {
+                let last = missing.last().map_or(first.end, |last| last.end);
+                let part = Part::from(first.start..last);
+                self.link.queue(KilnMessage::Want(part));
+            }
+        }
+        self.send_expected();
+    }
+
     /// Processes the messages of the server.
     fn receive(&mut self) -> Result<(), MemoryError> {
         for _ in 0..MESSAGES_AT_ONCE {
-            let Some((message, file)) = self.connection.receive().map_err(ServerError::from)?
-            else {
-                break;
+            let (message, file) = match self.link.receive() {
+                Ok(Some(received)) => received,
+                Ok(None) => break,
+                Err(ServerError::Closed) => {
+                    self.link.lose()?;
+                    self.offers.clear();
+                    break;
+                }
+                Err(error) => return Err(error.into()),
             };
             match (message, file) {
                 (
@@ -366,7 +356,7 @@ impl ServedMemory {
     /// Records an offer of the server.
     fn take_offer(&mut self, offer: Offer) -> Result<(), ServerError> {
         // The window counts an offer until the server is told that it was taken.
-        let messages = self.connection.unsent();
+        let messages = self.link.unsent();
         let unsent = messages.filter(|message| matches!(message, KilnMessage::Taken { .. }));
         if self.offers.len().saturating_add(unsent.count()) >= WINDOW {
             return Err(ServerError::Rule("more offers than the window allows"));
@@ -374,7 +364,8 @@ impl ServedMemory {
         if self.offers.iter().any(|other| other.id == offer.id) {
             return Err(ServerError::Rule("duplicate `id` of an offer"));
         }
-        self.renew_patience(&offer.positions);
+        // The time limit restarts only when the content is provided. A server could otherwise crash
+        // after each offer, and the thread would wait forever.
         self.offers.push_back(offer);
         Ok(())
     }
@@ -434,14 +425,14 @@ impl ServedMemory {
             missing,
             wants,
             offers,
-            connection,
+            link,
             ..
         } = self;
         wants.retain(|want| missing.has_some_of(&want.positions));
         offers.retain(|offer| {
             let is_needed = missing.has_some_of(&offer.positions);
             if !is_needed {
-                connection.queue(KilnMessage::Taken { id: offer.id });
+                link.queue(KilnMessage::Taken { id: offer.id });
             }
             is_needed
         });
@@ -457,13 +448,17 @@ impl ServedMemory {
         }
     }
 
-    /// Returns the maximum time to wait for an event, or `None` if no thread waits for memory.
+    /// Returns the maximum time to wait for an event, or `None` if there is no limit.
     fn patience(&self) -> Option<Duration> {
         if !self.offers.is_empty() {
             return Some(Duration::ZERO);
         }
         let oldest = self.wants.iter().map(|want| want.since.elapsed()).max();
-        oldest.map(|elapsed| self.timeout.saturating_sub(elapsed))
+        let patience = oldest.map(|elapsed| self.timeout.saturating_sub(elapsed));
+        [patience, self.link.time_to_next_step()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Fails if the server has exceeded the time limit.
@@ -474,16 +469,9 @@ impl ServedMemory {
                 && !offers.any(|offer| overlap(&offer.positions, &want.positions).is_some())
         };
         if self.wants.iter().any(is_late) {
-            return Err(self.silent());
+            return Err(self.link.late());
         }
         Ok(())
-    }
-
-    /// Returns the error for a server that does not respond.
-    fn silent(&self) -> ServerError {
-        ServerError::Silent {
-            timeout: self.timeout,
-        }
     }
 
     /// Waits for an event, `stop`, or the end of the timeout. Returns whether `stop` is readable.
@@ -492,7 +480,7 @@ impl ServedMemory {
         stop: Option<BorrowedFd<'_>>,
         timeout: Option<Duration>,
     ) -> Result<bool, MemoryError> {
-        let mut files = vec![PollFd::new(&self.connection, self.connection.awaited())];
+        let mut files: Vec<_> = self.link.awaited().into_iter().collect();
         files.extend(
             self.destination
                 .as_file()

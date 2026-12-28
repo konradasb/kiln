@@ -16,6 +16,12 @@ use crate::simulated_vm::SimulatedVm;
 /// The first message of a VM with two pages of memory.
 const HELLO: &str = r#"{"hello":{"versions":[1],"snapshot":"5f","memory_bytes":8192,"page_bytes":4096,"piece_bytes":2097152,"window":64}}"#;
 
+/// The answer in the first version of the protocol.
+const FIRST_WELCOME: ServerMessage = ServerMessage::Welcome {
+    version: 1,
+    memory: None,
+};
+
 /// A memory in which every byte of a chunk is the number of the chunk.
 #[derive(Default)]
 struct Numbered {
@@ -98,7 +104,8 @@ fn greet(vm: &SimulatedVm<ServerMessage>, pages: u64, window: usize) {
     vm.say(format!(
         r#"{{"hello":{{"versions":[1,2],"snapshot":"5f","memory_bytes":{size},"page_bytes":4096,"piece_bytes":2097152,"window":{window}}}}}"#
     ));
-    assert_eq!(vm.hear(), ServerMessage::Welcome { version: 1 });
+    // These memories have no identity.
+    assert_eq!(vm.hear(), FIRST_WELCOME);
 }
 
 /// Acknowledges an offer.

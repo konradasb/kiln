@@ -29,7 +29,9 @@
 //!     let directory = PathBuf::from("/shared").join(name);
 //!     let file = File::open(directory.join("memory"))?;
 //!     let size = file.metadata()?.len();
-//!     Ok(Memory::new(size, CHUNK_SIZE, Arc::new(SharedFile(Arc::new(file))))?)
+//!     let memory = Memory::new(size, CHUNK_SIZE, Arc::new(SharedFile(Arc::new(file))))?;
+//!     // The name of the directory identifies the content.
+//!     Ok(memory.with_identity(&vm.snapshot)?)
 //! }
 //!
 //! # fn main() -> Result<(), SourceError> {
@@ -48,6 +50,10 @@
 //! If a chunk cannot be fetched, the VM is terminated, because a guest cannot continue with a part
 //! of its memory missing. [`MemorySource::fetch`] should therefore retry as long as success is
 //! possible.
+//!
+//! A server can be restarted while VMs load their memory, if it calls [`Memory::with_identity`].
+//! Until the next server listens at the same path, the guests wait for missing memory, but not
+//! longer than `timeout_ms` in their settings.
 
 mod chunk;
 mod session;
@@ -61,7 +67,7 @@ use std::ops::Range;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
-use kiln_memory_protocol::{Failure, PAGE_SIZE, Part, ServerMessage};
+use kiln_memory_protocol::{Failure, MemoryIdentity, PAGE_SIZE, Part, ServerMessage};
 use kiln_message_socket::MessageError;
 use thiserror::Error;
 
@@ -127,6 +133,8 @@ pub struct Memory {
     chunk_size: NonZeroU64,
     /// The chunks to prefetch, in descending order of priority.
     ahead: Vec<u64>,
+    /// The identity of the content. Without one, a VM does not survive the end of the server.
+    identity: Option<String>,
     /// The content.
     source: Arc<dyn MemorySource>,
 }
@@ -152,6 +160,9 @@ pub enum InvalidMemory {
         /// The number of chunks.
         count: u64,
     },
+    /// The identity is empty or too long.
+    #[error("an identity of {0} bytes is not allowed, only 1 to 256 bytes")]
+    Identity(usize),
 }
 
 impl Memory {
@@ -178,6 +189,7 @@ impl Memory {
             size,
             chunk_size,
             ahead: Vec::new(),
+            identity: None,
             source,
         };
         let count = memory.count();
@@ -201,6 +213,26 @@ impl Memory {
         Ok(self)
     }
 
+    /// Names the content, so that VMs survive a restart of the server. They connect again, and
+    /// continue only if the memory has the same identity. Without this call, they are terminated
+    /// when the server ends.
+    ///
+    /// The guest already has a part of the content, and would be corrupted by a part of another
+    /// one. The identity must therefore be different for each content. The ID of the snapshot is
+    /// sufficient if the content is stored under this ID and never changes. Otherwise, use a hash.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the identity is empty or longer than 256 bytes.
+    pub fn with_identity(mut self, identity: impl Into<String>) -> Result<Self, InvalidMemory> {
+        let identity = identity.into();
+        if !MemoryIdentity::is_valid_name(&identity) {
+            return Err(InvalidMemory::Identity(identity.len()));
+        }
+        self.identity = Some(identity);
+        Ok(self)
+    }
+
     /// Returns the number of chunks.
     fn count(&self) -> u64 {
         self.size.div_ceil(self.chunk_size.get())
@@ -217,6 +249,17 @@ impl Memory {
         let positions = part.positions(self.size).ok_or(part)?;
         Ok(positions.start / self.chunk_size..positions.end.div_ceil(self.chunk_size.get()))
     }
+
+    /// Returns the chunks that the range of a message contains completely.
+    fn chunks_within(&self, part: Part) -> Result<Range<u64>, ServerError> {
+        let positions = part.positions(self.size).ok_or(part)?;
+        let end = if positions.end == self.size {
+            self.count()
+        } else {
+            positions.end / self.chunk_size
+        };
+        Ok(positions.start.div_ceil(self.chunk_size.get())..end)
+    }
 }
 
 impl Debug for Memory {
@@ -224,8 +267,18 @@ impl Debug for Memory {
         let mut fields = formatter.debug_struct("Memory");
         fields.field("size", &self.size);
         fields.field("chunk_size", &self.chunk_size);
+        fields.field("identity", &self.identity);
         fields.finish_non_exhaustive()
     }
+}
+
+/// What a VM does after the server has closed the connection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AtEnd {
+    /// The VM ends, because it cannot continue without its memory.
+    VmFails,
+    /// The VM connects to the next server.
+    VmReturns,
 }
 
 /// A memory server.
@@ -273,7 +326,8 @@ where
 
     /// Provides all connecting VMs with their memory until `stop`. Then removes the socket, and
     /// returns after all connections have ended. VMs that have not received all of their memory by
-    /// then are terminated.
+    /// then connect to the next server at the same path, or are terminated if their memory has no
+    /// identity ([`Memory::with_identity`]).
     ///
     /// The errors of single VMs go to the log.
     ///
@@ -299,18 +353,28 @@ where
         let mut connection = Connection::new(connection, stop)?;
         let cancellation = CancelOnDrop(stop.child()?);
         let threads = FetchThreads::new(self.parallel);
-        let result = session::serve(self, &mut connection, &threads, &cancellation.0);
+        let mut at_end = AtEnd::VmFails;
+        let result = session::serve(
+            self,
+            &mut connection,
+            &threads,
+            &cancellation.0,
+            &mut at_end,
+        );
         let result = match result {
             Err(ServerError::Connection(MessageError::Closed)) => Ok(()),
+            // The first sign of the stop can be the error of a cancelled fetch.
+            Err(_) if stop.is_cancelled() => Err(ServerError::Stopped),
             result => result,
         };
         drop(cancellation);
-        if let Err(error) = &result {
-            connection.finish(ServerMessage::Failed(Failure {
+        match &result {
+            // Without a last message, the VM connects to the next server.
+            Err(ServerError::Stopped) if at_end == AtEnd::VmReturns => drop(connection),
+            Err(error) => connection.finish(ServerMessage::Failed(Failure {
                 message: failure_text(error),
-            }));
-        } else {
-            drop(connection);
+            })),
+            Ok(()) => drop(connection),
         }
         threads.finish();
         result

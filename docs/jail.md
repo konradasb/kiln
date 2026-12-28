@@ -50,7 +50,9 @@ need no entry in `/etc/passwd`.
 
 Put everything that the spec names into the directory before the VM is created: the kernel, disks,
 and the sockets of a memory server, of `vsock.host_ports`, of passt or of a
-[vhost-user back end](vhost-user.md#security). Bind mounts work too.
+[vhost-user back end](vhost-user.md#security). Bind mounts work too. For the socket of a server that
+can be restarted, mount its directory: a mount of the socket itself still refers to the old one
+after a restart.
 
 - **The jail user must be able to read these files**, and to write to its disks.
 - **`kiln jail` adds** `/dev/kvm`, `/dev/net/tun`, `/dev/vhost-net`, `/dev/userfaultfd` and the

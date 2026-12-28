@@ -65,6 +65,69 @@ fn kiln_loads_its_memory_from_the_server() {
     assert!(!path.exists());
 }
 
+#[test]
+fn kiln_continues_with_the_next_server() {
+    const SIZE: u64 = 6 << 20;
+    const CHUNK_SIZE: u64 = 2 << 20;
+    let path = path("restart");
+    let ranges = [RamRange {
+        start: GuestAddress::new(0),
+        size: ByteSize::from_bytes(SIZE),
+    }];
+    let (sender, fetched) = channel();
+    // The first server has only the first chunk, and waits for the others.
+    let memory_of = |available: Range<u64>| {
+        let sender = sender.clone();
+        let source = Fetching(move |chunk, cancellation: &Cancellation| {
+            sender.send(chunk).unwrap();
+            if !available.contains(&chunk) {
+                let _ = cancellation.wait(LIMIT);
+                return Err("cancelled".into());
+            }
+            let byte = u8::try_from(chunk + 1)?;
+            Ok(Chunk::bytes(vec![byte; usize::try_from(CHUNK_SIZE)?]))
+        });
+        let memory = Memory::new(SIZE, CHUNK_SIZE, Arc::new(source)).unwrap();
+        memory.with_identity("web-1").unwrap()
+    };
+    thread::scope(|scope| {
+        let serve = |memory: Memory| {
+            let (listener, stop) = (Listener::new(&path).unwrap(), Cancellation::new().unwrap());
+            let end = stop.clone();
+            let server = Server::new(move |_: &Vm, _: &Cancellation| Ok(memory.clone()));
+            (scope.spawn(move || server.serve(listener, &end)), stop)
+        };
+        let (first, stop_first) = serve(memory_of(0..1));
+        let guest = GuestMemory::new(&ranges, Backing::Private).unwrap();
+        let socket = ServerSocket::Path(&path);
+        let mut loading = ServedMemory::connect(&guest, "web", socket, LIMIT).unwrap();
+        let loaded = scope.spawn(move || loading.provide_all());
+        let mut chunks: Vec<_> = (0..3)
+            .map(|_| fetched.recv_timeout(LIMIT).unwrap())
+            .collect();
+        chunks.sort_unstable();
+        assert_eq!(chunks, [0, 1, 2]);
+        while guest.read::<u64>(GuestAddress::new(0)).unwrap() == 0 {
+            thread::yield_now();
+        }
+        stop_first.cancel();
+        first.join().unwrap().unwrap();
+        let (second, stop_second) = serve(memory_of(0..3));
+        loaded.join().unwrap().unwrap();
+        // The guest has kept the first chunk.
+        let mut chunks: Vec<_> = fetched.try_iter().collect();
+        chunks.sort_unstable();
+        assert_eq!(chunks, [1, 2]);
+        for chunk in 0..3 {
+            let last = GuestAddress::new((chunk + 1) * CHUNK_SIZE - 8);
+            let value: u64 = guest.read(last).unwrap();
+            assert_eq!(value, (chunk + 1) * 0x0101_0101_0101_0101);
+        }
+        stop_second.cancel();
+        second.join().unwrap().unwrap();
+    });
+}
+
 /// Announces more ranges than fit in the buffer of the socket.
 struct Alternating;
 

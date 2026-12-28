@@ -33,7 +33,7 @@ fn the_page_shows_every_message_as_it_is() {
             ..
         } = message
         {
-            assert_eq!(versions, [VERSION]);
+            assert_eq!(versions, VERSIONS);
             let constants = (page_bytes, piece_bytes, window);
             assert_eq!(constants, (PAGE_SIZE, PIECE_SIZE, WINDOW));
         }
@@ -43,8 +43,8 @@ fn the_page_shows_every_message_as_it_is() {
         check(example, serde_json::to_vec(&message).unwrap());
     }
     let all = [
-        "hello", "want", "soon", "taken", "complete", "failed", "welcome", "provide", "zeros",
-        "failed",
+        "hello", "want", "soon", "taken", "present", "complete", "failed", "welcome", "welcome",
+        "provide", "zeros", "failed",
     ];
     assert_eq!(names, all);
 }
@@ -52,8 +52,15 @@ fn the_page_shows_every_message_as_it_is() {
 #[test]
 fn fields_can_be_added_but_not_messages() {
     let read = serde_json::from_str::<ServerMessage>;
+    let first = ServerMessage::Welcome {
+        version: 1,
+        memory: None,
+    };
     let welcome = read(r#"{"welcome":{"version":1,"name":"store"}}"#).unwrap();
-    assert_eq!(welcome, ServerMessage::Welcome { version: 1 });
+    assert_eq!(welcome, first);
+    // Kiln 1.0 sends and expects exactly this message.
+    let sent = serde_json::to_string(&first).unwrap();
+    assert_eq!(sent, r#"{"welcome":{"version":1}}"#);
     for wrong in [
         "",
         "{}",
@@ -65,6 +72,34 @@ fn fields_can_be_added_but_not_messages() {
     ] {
         assert!(read(wrong).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn an_identity_is_complete_or_missing() {
+    let identity = |fields: &str| {
+        let message = format!(r#"{{"welcome":{{"version":2{fields}}}}}"#);
+        match serde_json::from_str(&message).unwrap() {
+            ServerMessage::Welcome { version: 2, memory } => memory,
+            other => unreachable!("{other:?}"),
+        }
+    };
+    let complete = identity(r#","memory_bytes":4096,"identity":"5f","later":1"#).unwrap();
+    assert_eq!(
+        (complete.memory_bytes, complete.identity.as_str()),
+        (4096, "5f")
+    );
+    for incomplete in [
+        "",
+        r#","identity":"5f""#,
+        r#","memory_bytes":4096"#,
+        r#","memory_bytes":-1,"identity":"5f""#,
+        r#","memory_bytes":4096,"identity":null"#,
+    ] {
+        assert_eq!(identity(incomplete), None, "{incomplete}");
+    }
+    let names = ["", "5", &"é".repeat(128), &"é".repeat(129)];
+    let are_valid = names.map(MemoryIdentity::is_valid_name);
+    assert_eq!(are_valid, [false, true, true, false]);
 }
 
 #[test]
