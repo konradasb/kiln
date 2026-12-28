@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"os"
 	"slices"
@@ -14,6 +15,11 @@ import (
 	"github.com/konradasb/kiln/sdk/go/internal/messagesocket"
 	"github.com/konradasb/kiln/sdk/go/internal/readonly"
 )
+
+// maxWindow is the maximum number of chunks that are being fetched or offered.
+// Each can be an open file. Kiln requests this window. A larger one would allow
+// a VM to keep more files of the server open.
+const maxWindow = 64
 
 // session provides one VM with its memory. A single goroutine owns its state.
 // Other goroutines wait for packets and chunks, and send them to it.
@@ -99,7 +105,7 @@ func converse(ctx context.Context, connection messagesocket.Connection, server *
 		queue:      fetchqueue.New(chunks),
 		waited:     make([]bool, chunks),
 		parallel:   parallel,
-		window:     hello.Window,
+		window:     min(hello.Window, maxWindow),
 		fetched:    make(chan fetched, parallel),
 		offers:     make(map[uint64]Chunk),
 	}
@@ -225,18 +231,33 @@ func (s *session) want(index int) {
 // expect gives the chunks in these ranges priority over earlier ones to
 // prefetch.
 func (s *session) expect(ranges []part) error {
-	var expected []int
+	expected := make([]chunkRange, 0, len(ranges))
 	for _, part := range ranges {
 		chunks, err := s.memory.overlapping(part)
 		if err != nil {
 			return err
 		}
-		for index := chunks.first; index < chunks.end; index++ {
-			expected = append(expected, index)
+		expected = append(expected, chunks)
+	}
+	// Two ranges can share a chunk, but do not overlap. The limit ends the work for
+	// a message with many long ranges.
+	s.queue.Prefer(firstChunks(expected, s.memory.chunks()+len(ranges)))
+	return nil
+}
+
+// firstChunks returns the chunks of these ranges, up to a number of chunks.
+func firstChunks(ranges []chunkRange, limit int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		count := 0
+		for _, chunks := range ranges {
+			for index := chunks.first; index < chunks.end; index++ {
+				if count == limit || !yield(index) {
+					return
+				}
+				count++
+			}
 		}
 	}
-	s.queue.Prefer(expected)
-	return nil
 }
 
 // fetch starts as many fetches as the limits allow. At most half of them

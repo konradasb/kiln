@@ -4147,6 +4147,7 @@ VM processes are untrusted, because a guest may have taken one over. The package
 
   - An invalid message ends the connection.
   - The server processes no further messages of a VM that does not read the answers.
+  - At most 64 chunks are fetched or offered at the same time for each VM.
   - A VM receives the file of a chunk for reading only. This is not effective if the VM process has permission to open the file for writing. Run it as another user, for example in a jail.
 
 A panic in a function of the caller ends only the connection that it belongs to, and is logged.
@@ -4217,11 +4218,13 @@ Memory is the memory of one VM, which corresponds to the file "memory" of a full
 
 ```go
 type Memory struct {
-    // Size is the memory size in bytes. It must equal that of the VM.
+    // Size is the memory size in bytes. It must equal that of the VM. Take it from
+    // the snapshot rather than from [VM.MemoryBytes], because the memory use of the
+    // server depends on it.
     Size int64
     // ChunkSize is the size of each chunk except the last, which can be shorter.
     // It must be a multiple of 4096. A multiple of 2 MiB allows huge pages, which
-    // make the guest faster.
+    // make the guest faster. A memory has at most 67,108,864 chunks.
     ChunkSize int64
     // Fetch returns the chunk with this index, starting with 0. It is called once
     // for each chunk, from several goroutines concurrently. Its context ends when

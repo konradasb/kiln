@@ -3,11 +3,71 @@ package memoryserver
 import (
 	"context"
 	"errors"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/konradasb/kiln/sdk/go/internal/callback"
 )
+
+func TestALargeWindowIsReduced(t *testing.T) {
+	memory := numbered(2 * maxWindow)
+	kiln := connect(t, t.Context(), serving(memory))
+	kiln.greet(memory.Size, 1_000_000)
+	kiln.Want(0, memory.Size)
+	for range maxWindow {
+		kiln.hearOffer()
+	}
+	kiln.HearNothing()
+}
+
+func TestTheMemorySizeOfAVMIsLimited(t *testing.T) {
+	// This function uses the size that the VM names.
+	kiln := connect(t, t.Context(), &Server{Open: func(_ context.Context, vm VM) (*Memory, error) {
+		memory := numbered(0)
+		memory.Size = vm.MemoryBytes
+		return memory, nil
+	}})
+	kiln.Say(`{"hello":{"versions":[1],"memory_bytes":%d,"window":64}}`, int64(1)<<62)
+	if failure := kiln.hearFailure(); failure != "the memory has more than 67108864 chunks" {
+		t.Error(failure)
+	}
+}
+
+func TestOverlappingRangesUseLimitedMemory(t *testing.T) {
+	const chunks = 1 << 20
+	memory := numbered(chunks)
+	memory.Fetch = func(ctx context.Context, index int) (Chunk, error) {
+		if index == 0 {
+			return Zeros(), nil
+		}
+		<-ctx.Done()
+		return Chunk{}, ctx.Err()
+	}
+	kiln := connect(t, t.Context(), serving(memory))
+	kiln.greet(memory.Size, 64)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	const ranges = 1000
+	all := `{"position":4096,"size":4294963200}`
+	kiln.Say(`{"soon":{"ranges":[%s]}}`, strings.Repeat(all+",", ranges-1)+all)
+	kiln.Want(0, pageSize)
+	if zeros := kiln.Hear().Zeros; zeros == nil || zeros.Position != 0 {
+		t.Errorf("got %+v", zeros)
+	}
+	runtime.ReadMemStats(&after)
+	if size := after.TotalAlloc - before.TotalAlloc; size > 4<<20 {
+		t.Errorf("the server allocated %d bytes for a message", size)
+	}
+}
+
+func TestTheWorkForOverlappingRangesIsLimited(t *testing.T) {
+	chunks := slices.Collect(firstChunks([]chunkRange{{1, 4}, {2, 3}, {0, 4}, {0, 4}}, 6))
+	if !slices.Equal(chunks, []int{1, 2, 3, 2, 0, 1}) {
+		t.Errorf("got the chunks %v", chunks)
+	}
+}
 
 func TestAPanicEndsTheConnection(t *testing.T) {
 	broken := func(change func(*Memory)) func(context.Context, VM) (*Memory, error) {

@@ -2,7 +2,7 @@
 // for precede those to prefetch.
 package fetchqueue
 
-import "slices"
+import "iter"
 
 // progress is the state of a chunk.
 type progress uint8
@@ -21,8 +21,8 @@ const (
 // Queue contains the chunks to fetch, each at most once.
 type Queue struct {
 	progress []progress
-	wanted   []int
-	expected []int
+	wanted   runs
+	expected runs
 }
 
 // New returns an empty queue for a number of chunks.
@@ -34,7 +34,7 @@ func New(chunks int) *Queue {
 func (q *Queue) Want(index int) {
 	if q.progress[index] < wanted {
 		q.progress[index] = wanted
-		q.wanted = append(q.wanted, index)
+		q.wanted.add(index)
 	}
 }
 
@@ -42,20 +42,23 @@ func (q *Queue) Want(index int) {
 func (q *Queue) Expect(index int) {
 	if q.progress[index] < expected {
 		q.progress[index] = expected
-		q.expected = append(q.expected, index)
+		q.expected.add(index)
 	}
 }
 
 // Prefer gives chunks to prefetch priority over earlier ones.
-func (q *Queue) Prefer(chunks []int) {
+func (q *Queue) Prefer(chunks iter.Seq[int]) {
 	before := q.expected
 	q.expected = nil
-	for _, index := range before {
+	for index := range before.all() {
 		if q.progress[index] == expected {
 			q.progress[index] = idle
 		}
 	}
-	for _, index := range slices.Concat(chunks, before) {
+	for index := range chunks {
+		q.Expect(index)
+	}
+	for index := range before.all() {
 		q.Expect(index)
 	}
 }
@@ -81,11 +84,9 @@ func (q *Queue) NextExpected() (int, bool) {
 }
 
 // next removes the next chunk of a list that is still in the given state.
-func (q *Queue) next(list *[]int, still progress) (int, bool) {
+func (q *Queue) next(list *runs, still progress) (int, bool) {
 	for len(*list) > 0 {
-		index := (*list)[0]
-		*list = (*list)[1:]
-		if q.progress[index] == still {
+		if index := list.take(); q.progress[index] == still {
 			q.progress[index] = started
 			return index, true
 		}

@@ -7,8 +7,13 @@ import (
 	"os"
 )
 
-// pageSize is the alignment of positions and sizes.
-const pageSize = 4096
+const (
+	// pageSize is the alignment of positions and sizes.
+	pageSize = 4096
+	// maxChunks is the maximum number of chunks. The server keeps the state of each
+	// chunk.
+	maxChunks = 64 << 20
+)
 
 // VM describes a VM that requests its memory. The values come from the VM
 // process, which is untrusted. Check them before you use them, for example in a
@@ -24,11 +29,13 @@ type VM struct {
 // Memory is the memory of one VM, which corresponds to the file "memory" of a
 // full snapshot. It consists of chunks of equal size.
 type Memory struct {
-	// Size is the memory size in bytes. It must equal that of the VM.
+	// Size is the memory size in bytes. It must equal that of the VM. Take it from
+	// the snapshot rather than from [VM.MemoryBytes], because the memory use of the
+	// server depends on it.
 	Size int64
 	// ChunkSize is the size of each chunk except the last, which can be shorter.
 	// It must be a multiple of 4096. A multiple of 2 MiB allows huge pages, which
-	// make the guest faster.
+	// make the guest faster. A memory has at most 67,108,864 chunks.
 	ChunkSize int64
 	// Fetch returns the chunk with this index, starting with 0. It is called once
 	// for each chunk, from several goroutines concurrently. Its context ends when
@@ -58,6 +65,8 @@ func (m *Memory) check(vm VM) error {
 		return fmt.Errorf("the memory has a size of %d bytes, but the VM has %d bytes", m.Size, vm.MemoryBytes)
 	case m.ChunkSize <= 0 || m.ChunkSize%pageSize != 0:
 		return fmt.Errorf("the chunk size of %d bytes is not a multiple of %d", m.ChunkSize, pageSize)
+	case (m.Size-1)/m.ChunkSize >= maxChunks:
+		return fmt.Errorf("the memory has more than %d chunks", maxChunks)
 	case m.Fetch == nil:
 		return errors.New("Memory.Fetch is not set")
 	}

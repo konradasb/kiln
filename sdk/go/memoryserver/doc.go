@@ -44,6 +44,7 @@
 //   - An invalid message ends the connection.
 //   - The server processes no further messages of a VM that does not read the
 //     answers.
+//   - At most 64 chunks are fetched or offered at the same time for each VM.
 //   - A VM receives the file of a chunk for reading only. This is not effective
 //     if the VM process has permission to open the file for writing. Run it as
 //     another user, for example in a jail.

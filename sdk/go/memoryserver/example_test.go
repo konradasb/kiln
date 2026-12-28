@@ -15,14 +15,19 @@ import (
 func Example() {
 	server := memoryserver.Server{
 		Open: func(ctx context.Context, vm memoryserver.VM) (*memoryserver.Memory, error) {
-			file, err := os.Open(filepath.Join("/shared", filepath.Base(vm.Snapshot), "memory"))
+			// The ID comes from the VM process, which is untrusted.
+			file, err := os.OpenInRoot("/shared", filepath.Join(vm.Snapshot, "memory"))
 			if err != nil {
 				return nil, err
 			}
 			context.AfterFunc(ctx, func() { file.Close() })
+			status, err := file.Stat()
+			if err != nil {
+				return nil, err
+			}
 			const chunkSize = 2 << 20
 			return &memoryserver.Memory{
-				Size:      vm.MemoryBytes,
+				Size:      status.Size(),
 				ChunkSize: chunkSize,
 				Fetch: func(_ context.Context, index int) (memoryserver.Chunk, error) {
 					return memoryserver.File(file, int64(index)*chunkSize, nil), nil
