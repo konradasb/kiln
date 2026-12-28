@@ -92,20 +92,25 @@ fn a_fatal_signal_ends_kiln_during_startup_and_later() {
 }
 
 /// Limits the private writable memory of a process. Under the lowest limits, the kernel cannot load
-/// the program, and kills it with `SIGSEGV` before its first instruction.
+/// the program, and kills it with `SIGSEGV` before its first instruction. The limit then rises
+/// until the program succeeds, because the size of its data depends on the build.
 #[test]
 #[ignore = "needs a lab host"]
 fn a_failed_allocation_ends_kiln_with_a_report() {
     let kiln = arguments("").remove(0);
     let mut reports = 0;
-    for limit_kib in (300..=1500).step_by(100) {
+    let mut is_sufficient = false;
+    for limit_kib in (300..=100_000).step_by(100) {
         let mut shell = Command::new("sh");
         shell.args(["-c", "ulimit -d $1; exec \"$2\" config schema", "sh"]);
         shell.args([&limit_kib.to_string(), &kiln]);
         let output = shell.output().unwrap();
         let error = String::from_utf8(output.stderr).unwrap();
-        let is_not_loaded = output.status.signal() == Some(11) && error.is_empty();
-        if output.status.success() || is_not_loaded {
+        if output.status.success() {
+            is_sufficient = true;
+            break;
+        }
+        if output.status.signal() == Some(11) && error.is_empty() {
             continue;
         }
         println!("{limit_kib} KiB: {}: {error}", output.status);
@@ -114,6 +119,7 @@ fn a_failed_allocation_ends_kiln_with_a_report() {
         assert_eq!(error.lines().count(), 3);
         reports += 1;
     }
+    assert!(is_sufficient, "the program fails under every limit");
     assert!(reports > 0, "no limit caused a failed allocation");
 }
 
