@@ -52,6 +52,19 @@ fn a_waiting_flush_does_not_delay_a_stop() {
     assert!(read_all(&mut guest) == content_with(&[(1, 0xaa), (2, 0xbb), (3, 0xcc)]));
 }
 
+#[test]
+fn a_disk_writer_stops_early_while_the_layer_below_is_not_durable() {
+    let image = Image::new();
+    let (guest, settler, queues) = stop_with_open_flush(&image);
+    let writer = guest.device.disk_writer();
+    writer.write(|| false).unwrap();
+    assert!(writer.has_changes());
+    settler.run().unwrap();
+    writer.write(|| true).unwrap();
+    assert!(!writer.has_changes());
+    guest.resume(queues);
+}
+
 /// Forks a disk with an open flush. The guest continues in the parent, or in the child. Returns the
 /// guest and both settlers.
 fn fork_with_open_flush(image: &Image, is_child: bool) -> (Guest, [Settler; 2]) {

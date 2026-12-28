@@ -318,6 +318,8 @@ fn a_merged_layer_replaces_the_original_layers() {
         merge_layers(wrong, merged, || true).unwrap_err();
         assert!(!merged.exists());
     }
+    merge_layers(&layers, merged, || false).unwrap_err();
+    assert!(!merged.exists());
 }
 
 #[test]

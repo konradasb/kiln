@@ -250,3 +250,18 @@ fn a_fork_has_its_own_connection() {
     child.answers(0, 1);
     assert_eq!(result(&child, 0, 512), (DONE, vec![8]));
 }
+
+#[test]
+fn a_broken_device_does_not_wait_for_the_server() {
+    let (mut server, disk) = Server::start(IoMethod::IoUring, DEADLINE, OnTimeout::FailRead);
+    let mut guest = start(disk, IoMethod::IoUring, 1);
+    begin_read(&mut guest, 0, 0, 0, 512);
+    assert_eq!(server.wanted(), pieces(0, 1));
+    // The header is not in RAM.
+    guest.ask(0, &[(1 << 40, 16)], &[(DATA + 0xfff, 1)]);
+    guest.wait_until_broken();
+    let started = Instant::now();
+    assert_eq!(guest.stop().len(), 1);
+    assert!(started.elapsed() < DEADLINE / 2);
+    assert_eq!(result(&guest, 0, 0).0, 0xff);
+}

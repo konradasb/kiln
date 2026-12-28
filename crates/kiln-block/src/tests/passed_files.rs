@@ -2,6 +2,8 @@
 
 use std::fs::OpenOptions;
 
+use kiln_overlay::WhenNew;
+
 use super::overlays::{read_all, write};
 use super::*;
 
@@ -82,4 +84,50 @@ fn a_passed_overlay_keeps_its_content_and_has_one_user() {
         assert!(read_all(&mut guest) == expected);
     }
     assert!(fs::read(&image.0).unwrap() == content());
+}
+
+#[test]
+fn an_overlay_with_content_is_not_a_new_one() {
+    let image = Image::new();
+    let path = image.overlay();
+    let passed = || {
+        let options = OpenOptions::new().read(true).write(true).clone();
+        let writable = options.open(&path).unwrap();
+        let location = OverlayLocation::File(path.clone());
+        NewOverlay::from_files(location, writable, File::open(&path).unwrap())
+    };
+    fs::write(&path, "content").unwrap();
+    let error = passed().unwrap_err();
+    assert!(matches!(error, DiskError::NotANewOverlay), "{error}");
+    fs::write(&path, "").unwrap();
+    passed().unwrap();
+}
+
+#[test]
+fn the_files_of_a_disk_at_rest_can_be_unlocked_and_locked_again() {
+    let image = Image::new();
+    let mut guest = image.start_overlaid(FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+    let open = || {
+        let disk = image.open(ImageAccess::ReadOnly).unwrap();
+        disk.with_overlay(&image.overlay(), &[], WhenNew::Refuse)
+    };
+    let queues = guest.stop();
+    guest.device.unlock_files().unwrap();
+    let other = open().unwrap();
+    let error = guest.device.lock_files_again().unwrap_err();
+    assert!(
+        matches!(error, DiskError::Image(ImageError::InUse)),
+        "{error}"
+    );
+    drop(other);
+    guest.device.lock_files_again().unwrap();
+    let error = open().unwrap_err();
+    assert!(
+        matches!(error, DiskError::Image(ImageError::InUse)),
+        "{error}"
+    );
+    guest.resume(queues);
+    write(&mut guest, 2, 0xaa);
 }

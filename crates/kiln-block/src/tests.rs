@@ -1,6 +1,7 @@
 //! Tests of the device with a simulated driver.
 
 use std::fs::{self, File};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
@@ -18,6 +19,7 @@ use proptest::prelude::*;
 use super::*;
 
 mod clearing;
+mod failed_writes;
 mod forks;
 mod formatted_images;
 mod memory_files;

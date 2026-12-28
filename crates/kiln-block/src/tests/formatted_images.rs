@@ -45,6 +45,11 @@ impl Qcow2 {
         self.0.0.with_extension("qcow2")
     }
 
+    /// Returns the path of an image whose backing file is this one.
+    fn upper_path(&self) -> PathBuf {
+        self.0.0.with_extension("upper")
+    }
+
     fn open(&self) -> Result<Disk, DiskError> {
         self.open_with(std::slice::from_ref(&self.0.0))
     }
@@ -91,6 +96,78 @@ fn every_method_reads_a_qcow2_image() {
             assert_eq!(read[..SECTOR], [expected; SECTOR]);
             assert_eq!(read[SECTOR..], [expected + 1; SECTOR]);
         }
+    }
+}
+
+#[test]
+fn compressed_clusters_of_a_backing_image_are_read() {
+    let image = Qcow2::new(IoMethod::IoUring);
+    let settings = Qcow2Settings {
+        cluster_bits: 12,
+        size: u64::try_from(content().len()).unwrap(),
+        backing: Some((
+            image.path().file_name().unwrap().to_str().unwrap().into(),
+            "qcow2".to_owned(),
+        )),
+        ..Qcow2Settings::default()
+    };
+    let file = File::create_new(image.upper_path()).unwrap();
+    let mut writer = Qcow2Writer::new(&file, None, settings);
+    writer.write(1, Cluster::Zeros).unwrap();
+    writer.finish().unwrap();
+    let open = || {
+        let opened = kiln_image::Image::open(&image.upper_path(), ImageAccess::ReadOnly);
+        let referenced = [image.path(), image.0.0.clone()];
+        let opened = opened.unwrap();
+        Disk::from_formatted_image(opened, ImageFormat::Qcow2, &referenced, "disk0").unwrap()
+    };
+    let mut expected = content();
+    expected[CLUSTER..2 * CLUSTER].fill(0);
+    assert!(read_all(&mut image.start(open())) == expected);
+
+    // With an overlay, the files of the image have other numbers.
+    let disk = open().with_overlay(&image.0.overlay(), &[], WhenNew::Create);
+    let mut guest = image.start(disk.unwrap());
+    write(&mut guest, 0, 0xaa);
+    expected[..SECTOR].fill(0xaa);
+    assert!(read_all(&mut guest) == expected);
+}
+
+#[test]
+fn large_reads_of_zeros_and_compressed_clusters_are_complete() {
+    // The worker produces the content of these reads itself, and needs several turns for it.
+    const MIB: u64 = 1 << 20;
+    const LARGE_CLUSTER: usize = 64 << 10;
+    let image = Qcow2::new(IoMethod::IoUring);
+    let settings = Qcow2Settings {
+        cluster_bits: 16,
+        size: 12 * MIB,
+        ..Qcow2Settings::default()
+    };
+    let file = File::create_new(image.upper_path()).unwrap();
+    let mut writer = Qcow2Writer::new(&file, None, settings);
+    for index in 0..96 {
+        let cluster = vec![u8::try_from(index).unwrap(); LARGE_CLUSTER];
+        writer.write(index, Cluster::Compressed(&cluster)).unwrap();
+    }
+    writer.finish().unwrap();
+    let opened = kiln_image::Image::open(&image.upper_path(), ImageAccess::ReadOnly).unwrap();
+    let disk = Disk::from_formatted_image(opened, ImageFormat::Qcow2, &[], "disk0").unwrap();
+    let mut guest = image.start(disk);
+
+    let last = (80..96).map(|number| vec![number; LARGE_CLUSTER]);
+    let compressed = last.collect::<Vec<_>>().concat();
+    let zeros = vec![0; 16 * LARGE_CLUSTER];
+    for (first_sector, expected) in [(0, compressed), (6 * MIB / 512, zeros)] {
+        let sector: u64 = first_sector;
+        guest.write(DATA, &[&[0; 8][..], &sector.to_le_bytes()].concat());
+        // Each buffer replaces the content of the previous one.
+        let mut writable = vec![(DATA + 0x1000, MIB); 6];
+        writable.push((DATA + 0xfff, 1));
+        guest.ask(0, &[(DATA, 16)], &writable);
+        assert_eq!(guest.answers(0, 1)[0].1, 6 * (1 << 20) + 1);
+        assert_eq!(guest.read(DATA + 0xfff, 1), [DONE]);
+        assert!(guest.read(DATA + 0x1000, expected.len()) == expected);
     }
 }
 

@@ -200,3 +200,43 @@ fn an_unwanted_copy_stops_immediately() {
     assert_eq!(fs::metadata(&path).unwrap().len(), 0);
     guest.resume(queues);
 }
+
+#[test]
+fn a_copy_can_be_aborted_between_the_overlay_and_a_layer() {
+    let image = Image::new();
+    let directory = Directory::new(&image);
+    let mut guest = start_temporary(&image, &directory, FEATURE_FLUSH);
+    write(&mut guest, 1, 0xaa);
+    let queues = guest.stop();
+    let frozen = guest.device.freeze_overlay(directory.new_overlay());
+    assert!(matches!(frozen, Ok(FreezeOutcome::Frozen { .. })));
+    guest.resume(queues);
+    write(&mut guest, 3, 0xaa);
+
+    let queues = guest.stop();
+    let copy = guest.device.disk_copy(SnapshotBasis::ListedLayers).unwrap();
+    guest.device.guard_copy(copy.guard());
+    guest.resume(queues);
+    let one_step = || {
+        let mut step_count = 0;
+        move |_| {
+            step_count += 1;
+            step_count <= 1
+        }
+    };
+    let path = directory.file("aborted");
+    let file = File::create_new(&path).unwrap();
+    let written = write_copies(&[(&copy, &file)], one_step());
+    assert!(written.unwrap().is_break());
+    // The sector of the overlay is copied, so its writes no longer wait.
+    write(&mut guest, 3, 0xbb);
+    let read = copy.read(one_step(), |_, _| Ok(()));
+    assert!(read.unwrap().is_break());
+    drop(copy);
+    write(&mut guest, 1, 0xbb);
+
+    // No disk can use the incomplete file.
+    let disk = image.open(ImageAccess::ReadOnly).unwrap();
+    let refused = disk.with_new_overlay(directory.new_overlay(), &[], &[path.into()]);
+    refused.unwrap_err();
+}
