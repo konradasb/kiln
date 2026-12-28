@@ -45,8 +45,8 @@ passthrough as a developer preview, with containers only. Cloud Hypervisor suppo
     fits between the end of the memory, including the range for memory hotplug, and the end of the
     physical addresses: 256 GiB with 39 address bits, and at most 4 TiB. Only VMs with a device of
     the host or with hotplug have the window. Snapshots contain its position, because it depends on
-    the processor, and the guest knows it from its first boot. VMs with firmware have no window
-    ([0201](0201-uefi-firmware.md)).
+    the processor, and the guest knows it from its first boot. The window of a VM with firmware has
+    another position and more conditions ([0252](0252-large-bars-with-uefi-firmware.md)).
 12. **No dependency on the `vfio-ioctls` crates.** Kiln needs 20 requests. The crates would add a
     second model for guest memory and for the hypervisor.
 

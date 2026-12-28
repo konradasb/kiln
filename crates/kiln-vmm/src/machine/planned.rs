@@ -102,7 +102,8 @@ impl PlannedMachine {
         address_limit.check(&memory)?;
         let empty = groundwork.take_vm()?;
         let large_bars = if LargeBarWindow::is_needed_by(spec) {
-            LargeBarWindow::behind(&memory, guest_address_bits(&spec.cpu, &mut groundwork)?)
+            let address_bits = guest_address_bits(&spec.cpu, &mut groundwork)?;
+            LargeBarWindow::of_guest(spec, &memory, address_bits)
         } else {
             None
         };

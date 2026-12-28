@@ -172,6 +172,8 @@ take additional time. To avoid all of it, restore a [snapshot](snapshots.md) of 
   Images that boot from the default path are not affected.
 - **There is no Secure Boot.**
 - **Only x86-64 guests** can use firmware.
+- **PCI devices of the host with large BARs,** such as GPUs, exclude `memory.max`, pmem devices and
+  `lifecycle.hotplug` ([PCI passthrough](pci-passthrough.md#limits)).
 - **Windows has not been tested.** It needs `cpu.hyper_v = true`, which gives the guest the Hyper-V
   interface of KVM, and the drivers for virtio devices of the project `virtio-win`.
 
@@ -187,3 +189,4 @@ Decision records:
 
 - [0201](decisions/0201-uefi-firmware.md): UEFI firmware
 - [0202](decisions/0202-hyper-v-interface.md): Hyper-V interface
+- [0252](decisions/0252-large-bars-with-uefi-firmware.md): large BARs with UEFI firmware

@@ -1,4 +1,4 @@
-//! A UEFI application without an operating system.
+//! UEFI applications without an operating system.
 
 /// The first line of the program.
 pub(super) const GREETING: &str = "the program of the disk runs\n";
@@ -54,9 +54,15 @@ const FILE_ALIGNMENT: usize = 0x200;
 /// The address of the code, relative to the start of the image.
 const CODE_ADDRESS: u32 = 0x1000;
 
-/// Returns the program as a PE file with one section.
+/// Returns the program with its greeting.
 pub(super) fn program() -> Vec<u8> {
-    let mut code = [CODE, GREETING.as_bytes(), &[0]].concat();
+    application(&[CODE, GREETING.as_bytes(), &[0]].concat())
+}
+
+/// Returns a PE file with one section, which contains this code of at most 512 bytes.
+pub(super) fn application(code: &[u8]) -> Vec<u8> {
+    assert!(code.len() <= FILE_ALIGNMENT);
+    let mut code = code.to_vec();
     code.resize(FILE_ALIGNMENT, 0);
     let mut file = headers();
     file.resize(FILE_ALIGNMENT, 0);

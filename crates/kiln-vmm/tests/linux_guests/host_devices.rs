@@ -23,7 +23,7 @@ use crate::vsock::ask;
 
 /// Returns the first device that is bound to `vfio-pci`. No other test uses it until the second
 /// value is dropped.
-fn free_device() -> Option<(PciAddress, HostDevice)> {
+pub(crate) fn free_device() -> Option<(PciAddress, HostDevice)> {
     let device = host_device();
     if device.is_none() {
         eprintln!("skipped: no PCI device of this host is bound to vfio-pci");

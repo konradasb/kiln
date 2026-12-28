@@ -25,7 +25,7 @@ ports.
    | PCI configuration ports `0xcf8` to `0xcff` | both builds find PCI devices through these ports |
    | ACPI timer at port `0x608` | EDK2 measures time with it |
    | PCI ID `8086:0d57` of the host bridge | EDK2 recognises its platform by this ID |
-   | 32-bit BARs instead of 64-bit BARs | EDK2 moves the BARs. It assigns 32-bit addresses within the PCI window of Kiln, and 64-bit addresses above the RAM, where a VM with firmware has no window |
+   | 32-bit BARs instead of 64-bit BARs | EDK2 moves the BARs. It assigns 32-bit addresses within the PCI window of Kiln, and 64-bit addresses directly above the RAM. PCI devices of the host can have 64-bit BARs since [0252](0252-large-bars-with-uefi-firmware.md) |
 
    A VM with direct boot is unchanged. Linux would otherwise prefer the ports to ECAM, with two
    exits per access ([0029](0029-configuration-spaces-as-memory.md)).
@@ -67,6 +67,7 @@ same order).
 - *A window for 64-bit BARs above the RAM.* EDK2 determines its position from the RAM, and does not
   know the range for memory hotplug. The window below 4 GiB has space for all virtio devices. A VM
   without firmware has such a window for PCI devices of the host
-  ([0203](0203-pci-passthrough.md)).
+  ([0203](0203-pci-passthrough.md)). [0252](0252-large-bars-with-uefi-firmware.md) adds one for VMs
+  with firmware whose RAM is the last memory.
 - *A build of EDK2 for Kiln.* It would have to be maintained and updated after each vulnerability.
   The existing build works without changes.

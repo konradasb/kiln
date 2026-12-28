@@ -4,6 +4,7 @@
 //! support for EFI, because no benchmark needs it.
 
 mod boot_disk;
+mod host_device_bars;
 mod program;
 
 use std::path::Path;

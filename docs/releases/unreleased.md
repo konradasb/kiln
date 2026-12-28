@@ -27,6 +27,10 @@ the release page on GitHub shows this text.
   are added. Previously, an aarch64 guest received only the kernel of the file. A VM from a container
   image still uses only the kernel. See [unified kernel
   images](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#unified-kernel-images).
+- PCI devices of the host can have 64-bit BARs above the RAM in a VM with UEFI firmware. Previously,
+  the BARs of all devices had to fit into 480 MiB. The VM must not have `memory.max`, a pmem device
+  or `lifecycle.hotplug`. See [limits of PCI
+  passthrough](https://github.com/konradasb/kiln/blob/main/docs/pci-passthrough.md#limits).
 - Traces show the parts of a request that adds or removes a device of a running VM: the creation of
   the device on the host, its connection to the guest, and the request to release it. See
   [spans](https://github.com/konradasb/kiln/blob/main/docs/tracing.md#spans).

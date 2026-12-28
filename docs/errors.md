@@ -894,7 +894,8 @@ The kernel of the host or the device itself does not permit the use. The message
   `/dev/iommu` if it exists.
 - **The device is a bridge, or is not a PCI device.** Only endpoints can be passed through.
 - **The registers do not fit into the address space of the guest.** Pass fewer devices through to
-  this VM, or reduce `memory.max`. A VM with UEFI firmware has only 480 MiB for registers.
+  this VM, or reduce `memory.max`. A VM with UEFI firmware has only 480 MiB for registers if it has
+  `memory.max`, a pmem device or `lifecycle.hotplug`.
 - **Interrupt remapping is missing.** The kernel log contains `No interrupt remapping support`. A
   guest could then send arbitrary interrupts to the host.
 

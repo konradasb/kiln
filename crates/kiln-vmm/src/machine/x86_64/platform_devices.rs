@@ -82,7 +82,9 @@ impl BoardState {
         }
     }
 
-    /// Returns the size of the address in the BARs of the PCI devices.
+    /// Returns the size of the address in the BARs of the virtio devices, and of the PCI devices of
+    /// the host without a [`Self::large_bar_window`]. `rust-hypervisor-firmware` can access only
+    /// the first 4 GiB.
     pub(in crate::machine) fn bar_width(&self) -> BarWidth {
         match self.firmware_hardware {
             Some(_) => BarWidth::Bits32,

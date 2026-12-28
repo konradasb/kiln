@@ -135,7 +135,9 @@ and KVM converts its interrupts. Kiln has no part in the data path.
 - **32-bit BARs must fit** into 480 MiB of the address space of the guest. 64-bit BARs, such as those
   of GPUs, are above the RAM. The space there depends on the physical address size of the processor:
   256 GiB with 39 bits, and 4 TiB with 43 bits or more. A guest with much memory has less.
-- **A VM with [UEFI firmware](firmware.md)** has only the 480 MiB, also for 64-bit BARs.
+- **A VM with [UEFI firmware](firmware.md)** has only the 480 MiB, also for 64-bit BARs, if it has
+  `memory.max`, a pmem device or `lifecycle.hotplug`. The firmware would otherwise assign the
+  addresses of this memory to BARs.
 - **Tested devices:** NVMe disks and a network card, on hosts with Intel and AMD processors. No GPU,
   virtual function or aarch64 host has been tested.
 - **Devices access the registers of each other** if the VM has several. With iommufd, this requires
@@ -170,3 +172,4 @@ Decision records:
 
 - [0203](decisions/0203-pci-passthrough.md): PCI passthrough
 - [0204](decisions/0204-interrupt-pins.md): interrupt pins
+- [0252](decisions/0252-large-bars-with-uefi-firmware.md): large BARs with UEFI firmware

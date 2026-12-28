@@ -11,7 +11,7 @@ use kiln_passthrough::{
     AttachedDevice, BarSpace, DmaMemoryController, DmaSpace, GuestSide, HostFunction,
     PassedThroughFunction, PassthroughError, PeerMemoryController,
 };
-use kiln_pci::Slot;
+use kiln_pci::{BarWidth, Slot};
 use kiln_units::PciAddress;
 use kiln_vfio_files::HostDeviceFiles;
 
@@ -237,13 +237,19 @@ impl Board {
         host: Arc<dyn HostFunction>,
         slot: Slot,
     ) -> Result<Arc<PassedThroughFunction>, MachineError> {
+        // With firmware, the virtio devices have 32-bit BARs. A device of the host still gets
+        // 64-bit BARs if the VM has a window for them.
+        let bar_width = match self.large_bar_window() {
+            Some(_) => BarWidth::Bits64,
+            None => self.host.bar_width,
+        };
         let guest = GuestSide {
             memory: Arc::new(PeerMemoryController::new(
                 self.vm.clone(),
                 Arc::clone(&self.host_devices.memory),
             )),
             interrupts: Arc::clone(&self.host.interrupts),
-            bar_width: self.host.bar_width,
+            bar_width,
             pin: self.platform.pin_connection(slot),
         };
         let addresses = &mut self.host_devices.addresses;
