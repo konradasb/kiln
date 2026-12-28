@@ -365,6 +365,10 @@ const (
 	// ErrNotPossibleRemotely: the operation works only on the host of the VM.
 	ErrNotPossibleRemotely ErrorCode = "KILN-E1004"
 
+	// ErrAccessDenied: the server of a remote VM refused the access token or the
+	// certificate of the client.
+	ErrAccessDenied ErrorCode = "KILN-E1005"
+
 	// ErrContainerImageNotFound: the store has no such container image.
 	ErrContainerImageNotFound ErrorCode = "KILN-E1101"
 

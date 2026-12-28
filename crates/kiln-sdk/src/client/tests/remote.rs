@@ -12,7 +12,7 @@ use super::*;
 use crate::{Child, ForkOptions, MigrationOptions, RemoteError};
 
 /// The time limit for everything in a test.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A gateway on a thread, a served VM behind it, and a remote client.
 struct Exposed {

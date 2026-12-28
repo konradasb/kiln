@@ -59,6 +59,8 @@ flowchart LR
     program -->|"Unix socket:<br>requests and open files"| api
     program -->|"vsock socket:<br>commands and files"| agent
     program -->|"mutual TLS:<br>requests, commands and files"| expose
+    program -->|"TLS and an access token"| gateway["gateway of<br>another system"]
+    gateway --> vm2
 ```
 
 **Requests.** Each request uses a new connection, which takes a few microseconds. A persistent
@@ -84,6 +86,13 @@ program can wait for it together with other files. The events are an iterator.
 The requests are the same. TCP cannot carry open files, so a remote VM sends a snapshot as a stream
 in the response, and neither forks nor new devices are available.
 
+**Gateways.** A platform with many VMs can place its own gateway in front of them.
+`Client::remote_with_token` sends an access token with each request, including those that become a
+console or a connection to the guest. The address can be a URL with a path, such as
+`https://gateway.example/team`. The path precedes that of the API, so one host can serve many VMs.
+The token does not leave the client except over TLS to this host: the client accepts no `http://`
+URL, follows no redirection, and prints the token neither in errors nor in `Debug` output.
+
 **The guest.** `connect_to_guest` opens a connection to a program in the guest. `GuestAgent` runs
 commands, copies files and connects to TCP servers with [`kiln-agent`](../kiln-agent). Both retry until
 the guest has booted.
@@ -104,6 +113,7 @@ are listed in [docs/errors.md](../../docs/errors.md). The other errors concern t
 |---|---|---|
 | `Problem` | Kiln refused the request | no |
 | `NotConnected`, `HostNotReached` | the VM process does not exist, or the host is not reachable | no |
+| `AccessDenied` | a gateway refused the access token | no |
 | `Interrupted` | the connection ended before the response | unknown |
 | `TimedOut` | the time limit of the client expired | unknown |
 | `Cancelled` | the program cancelled the request | unknown, except for a snapshot: no |
@@ -141,7 +151,7 @@ generated.
 | `new_networks.rs` | networks from the `kiln` program |
 | `launch.rs` | the start of a `kiln` process |
 | `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |
-| `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS |
+| `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS, remote addresses and access tokens |
 | `timed_stream.rs` | streams with a deadline and a cancellation |
 | `events.rs` | the event iterator |
 | `vsock.rs`, `guest_agent.rs` | connections to the guest, and the client of the agent |
@@ -158,7 +168,8 @@ cargo run -p kiln-sdk --example run_vm -- vmlinux rootfs.ext4
 ```
 
 - The unit tests use the API server of `kiln-api` with simulated VMs, a real `kiln expose` gateway,
-  and servers that send invalid responses. A property test parses arbitrary bytes.
+  a simulated gateway with access tokens, and servers that send invalid responses. Property tests
+  parse arbitrary bytes.
 - `tests/real_kiln.rs` boots, saves, restores and forks Linux guests. It requires KVM.
 - The examples in the documentation are compiled as tests.
 

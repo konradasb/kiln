@@ -265,6 +265,8 @@ error_codes! {
     HostNotReached = 1003,
     /// The operation works only on the host of the VM.
     NotPossibleRemotely = 1004,
+    /// The server of a remote VM refused the access token or the certificate of the client.
+    AccessDenied = 1005,
     /// The store has no such container image.
     ContainerImageNotFound = 1101,
     /// A container image is invalid, or Kiln does not support it.

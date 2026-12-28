@@ -19,7 +19,8 @@ The gateway and the SDK are different programs, often of different versions. Wit
 both, the algorithms are chosen in one function.
 
 A registry of container images is a public server instead: it has a certificate of an authority that
-the host trusts, and identifies its clients in another way.
+the host trusts, and identifies its clients in another way. The same applies to a gateway that
+identifies the clients of its VMs by access tokens.
 
 ## Background: mutual TLS
 

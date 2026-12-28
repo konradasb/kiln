@@ -225,6 +225,8 @@ export const ErrorCode = {
   HostNotReached: "KILN-E1003",
   /** The operation works only on the host of the VM. */
   NotPossibleRemotely: "KILN-E1004",
+  /** The server of a remote VM refused the access token or the certificate of the client. */
+  AccessDenied: "KILN-E1005",
   /** The store has no such container image. */
   ContainerImageNotFound: "KILN-E1101",
   /** A container image is invalid, or Kiln does not support it. */

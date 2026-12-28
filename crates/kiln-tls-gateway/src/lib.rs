@@ -12,6 +12,10 @@
 
 mod connection;
 mod gateway;
+#[cfg(feature = "test-router")]
+mod test_router;
 
 pub use gateway::{Gateway, GatewayError, VmPresence};
 pub use kiln_tls::HostCredentials;
+#[cfg(feature = "test-router")]
+pub use test_router::TestRouter;

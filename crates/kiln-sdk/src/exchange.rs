@@ -93,7 +93,7 @@ pub(crate) fn open_stream(
 /// Sends a request over a new connection.
 fn send(endpoint: &Endpoint, limits: Limits, request: &Request<'_>) -> Result<Connection, Error> {
     let mut connection = endpoint.connect(limits)?;
-    connection.send(&request.to_bytes(), request.files)?;
+    connection.send(&request.to_bytes(endpoint), request.files)?;
     Ok(connection)
 }
 
@@ -135,8 +135,8 @@ fn read_body(head: Head, source: impl Read) -> Result<Response, Error> {
 }
 
 impl Request<'_> {
-    /// Returns the serialised request.
-    fn to_bytes(&self) -> Vec<u8> {
+    /// Returns the serialised request for an endpoint.
+    fn to_bytes(&self, endpoint: &Endpoint) -> Vec<u8> {
         let Self {
             method,
             path,
@@ -145,9 +145,9 @@ impl Request<'_> {
             files: _,
         } = self;
         let length = body.len();
+        let start = endpoint.request_start(method, path);
         let head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: kiln\r\n{headers}\
-             Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n"
+            "{start}{headers}Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n"
         );
         [head.as_bytes(), body].concat()
     }

@@ -1,20 +1,26 @@
 //! Where a VM serves its API, and connections to there.
 //!
 //! On the same host, that is a Unix socket. On another host, it is `kiln expose`, which forwards
-//! the bytes between a TLS connection and that socket. Requests and responses are the same, but
-//! TCP cannot carry open files.
+//! the bytes between a TLS connection and that socket, or a gateway in front of many VMs. Requests
+//! and responses are the same, but TCP cannot carry open files.
 
 #[cfg(feature = "tls")]
 mod remote;
 #[cfg(feature = "tls")]
+mod remote_address;
+#[cfg(feature = "tls")]
 mod tcp_connection;
 #[cfg(feature = "tls")]
 mod tls_relay;
+#[cfg(feature = "tls")]
+mod token_credentials;
 
 use std::io::{self, Read};
 use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "tls")]
+use std::sync::Arc;
 
 use crate::Error;
 #[cfg(feature = "tls")]
@@ -26,15 +32,17 @@ pub use remote::RemoteError;
 pub(crate) use remote::RemoteHost;
 #[cfg(feature = "tls")]
 use remote::TlsStream;
+#[cfg(feature = "tls")]
+pub use token_credentials::TokenCredentials;
 
 /// Where a VM serves its API.
 #[derive(Clone, Debug)]
 pub(crate) enum Endpoint {
     /// A Unix socket on this host.
     Socket(PathBuf),
-    /// A `kiln expose` on another host.
+    /// A `kiln expose` or a gateway on another host.
     #[cfg(feature = "tls")]
-    Remote(RemoteHost),
+    Remote(Arc<RemoteHost>),
 }
 
 /// A connection to an endpoint.
@@ -61,6 +69,16 @@ impl Endpoint {
             Self::Socket(socket) => Some(socket),
             #[cfg(feature = "tls")]
             Self::Remote(_) => None,
+        }
+    }
+
+    /// Returns the start of a request: its first line, and the headers that depend on the endpoint.
+    /// The result can contain a secret.
+    pub(crate) fn request_start(&self, method: &str, path: &str) -> String {
+        match self {
+            Self::Socket(_) => format!("{method} {path} HTTP/1.1\r\nHost: kiln\r\n"),
+            #[cfg(feature = "tls")]
+            Self::Remote(host) => host.request_start(method, path),
         }
     }
 

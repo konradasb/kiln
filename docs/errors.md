@@ -1512,6 +1512,16 @@ of the host are not part of the API. Therefore these commands do not work with a
 
 Run the command on the host of the VM, for example with `ssh`.
 
+## KILN-E1005
+
+**Access to a remote VM denied**
+
+The server at the URL has answered with the HTTP status 401, because it does not accept the access
+token or the certificate of the client. The token may have expired, or belong to another gateway.
+`kiln expose` never sends this status.
+
+Request a new token from the operator of the gateway.
+
 ## KILN-E1101
 
 **No such container image**

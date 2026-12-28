@@ -5,8 +5,8 @@
 //! Therefore one crate decides all of that:
 //!
 //! - [`HostCredentials`] and [`ClientCredentials`] turn PEM files into a `rustls` configuration.
-//! - [`public_client_config`] is for servers on the internet, such as registries of container images. It
-//!   trusts the authorities of the host.
+//! - [`public_client_config`] is for servers that identify their clients in another way, such as
+//!   registries of container images. By default, it trusts the authorities of the host.
 //! - [`set_tcp_options`] detects a dead peer and avoids delays.
 #![forbid(unsafe_code)]
 

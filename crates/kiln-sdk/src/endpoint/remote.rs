@@ -1,15 +1,16 @@
-//! TLS connections to `kiln expose` on another host.
+//! TLS connections to `kiln expose` or a gateway on another host.
 
 use std::io::{self, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 
 use kiln_tls::{ClientCredentials, CredentialsError, set_tcp_options};
-use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use thiserror::Error;
 
+use super::remote_address::RemoteAddress;
 use super::tcp_connection::connect_to_any;
+use super::token_credentials::{AccessToken, TokenCredentials};
 use crate::timed_stream::{Limits, TimedStream};
 
 /// A TLS connection with a deadline.
@@ -19,44 +20,74 @@ pub(crate) type TlsStream = StreamOwned<ClientConnection, TimedStream<TcpStream>
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum RemoteError {
-    /// The address is not a host and a port.
-    #[error("`{0}` is not an address such as `10.0.0.2:7443` or `host.example:7443`")]
+    /// The address is neither a host with a port nor a URL.
+    #[error(
+        "`{0}` is neither an address such as `10.0.0.2:7443` nor a URL such as \
+         `https://gateway.example/team`"
+    )]
     InvalidAddress(String),
+    /// The address has a part that could contain a secret. The error does not contain the address.
+    #[error("the address of a remote VM must not contain a user name, a query or a fragment")]
+    UnexpectedPart,
+    /// The access token is empty, or contains an invalid character.
+    #[error("the access token is empty or contains a character that is not allowed in a token")]
+    InvalidToken,
+    /// The operating system has no list of authorities, and the credentials name none.
+    #[error("this host has no list of certificate authorities")]
+    NoHostAuthority,
     /// The credentials cannot be used.
     #[error(transparent)]
     Credentials(#[from] CredentialsError),
 }
 
-/// A `kiln expose` on another host.
+/// A `kiln expose` or a gateway on another host.
 #[derive(Clone, Debug)]
 pub(crate) struct RemoteHost {
-    /// The host, as a name or an IP address, and the port.
-    address: String,
-    /// The host in the form that its certificate must contain.
-    name: ServerName<'static>,
+    /// The address.
+    address: RemoteAddress,
     /// The TLS configuration.
     config: Arc<ClientConfig>,
+    /// The access token, unless the client has a certificate. It is only sent to this host.
+    token: Option<AccessToken>,
 }
 
 impl RemoteHost {
-    /// Reads the credentials for a host.
-    pub(crate) fn new(
-        address: String,
-        credentials: &ClientCredentials,
-    ) -> Result<Self, RemoteError> {
-        let Some(name) = host_in(&address) else {
-            return Err(RemoteError::InvalidAddress(address));
-        };
+    /// Reads the certificate of the client for a host.
+    pub(crate) fn new(address: &str, credentials: &ClientCredentials) -> Result<Self, RemoteError> {
         Ok(Self {
-            address,
-            name,
+            address: RemoteAddress::parse(address)?,
+            config: Arc::new(credentials.client_config()?),
+            token: None,
+        })
+    }
+
+    /// Returns a host that identifies the client by an access token.
+    pub(crate) fn with_token(
+        address: &str,
+        credentials: &TokenCredentials,
+    ) -> Result<Self, RemoteError> {
+        Ok(Self {
+            address: RemoteAddress::parse(address)?,
+            token: Some(AccessToken::parse(&credentials.token)?),
             config: Arc::new(credentials.client_config()?),
         })
     }
 
-    /// Returns the address.
+    /// Returns the host and the port.
     pub(crate) fn address(&self) -> &str {
-        &self.address
+        &self.address.host_and_port
+    }
+
+    /// Returns the start of a request: its first line, and the headers for this host.
+    pub(super) fn request_start(&self, method: &str, path: &str) -> String {
+        let RemoteAddress {
+            host_header,
+            base_path,
+            ..
+        } = &self.address;
+        let authorization = self.token.as_ref().map(AccessToken::header);
+        let authorization = authorization.unwrap_or_default();
+        format!("{method} {base_path}{path} HTTP/1.1\r\nHost: {host_header}\r\n{authorization}")
     }
 
     /// Opens a connection, and verifies the certificate of the host.
@@ -64,10 +95,10 @@ impl RemoteHost {
     /// The host verifies the certificate of this client after that. A client that it refuses
     /// learns that from its first read, as TLS 1.3 specifies.
     pub(super) fn connect(&self, limits: Limits) -> io::Result<TlsStream> {
-        let stream = connect_to_any(self.address.to_socket_addrs()?, &limits)?;
+        let stream = connect_to_any(self.address().to_socket_addrs()?, &limits)?;
         set_tcp_options(&stream)?;
         let mut stream = TimedStream::new(stream, limits);
-        let tls = ClientConnection::new(Arc::clone(&self.config), self.name.clone());
+        let tls = ClientConnection::new(Arc::clone(&self.config), self.address.name.clone());
         let mut tls = tls.map_err(io::Error::other)?;
         while tls.is_handshaking() {
             tls.complete_io(&mut stream)?;
@@ -80,47 +111,4 @@ impl RemoteHost {
 pub(super) fn send(stream: &mut TlsStream, bytes: &[u8]) -> io::Result<()> {
     stream.write_all(bytes)?;
     stream.flush()
-}
-
-/// Returns the host in an address with a port, such as `10.0.0.2:7443` or `[2001:db8::2]:7443`.
-fn host_in(address: &str) -> Option<ServerName<'static>> {
-    let (host, port) = address.rsplit_once(':')?;
-    port.parse::<u16>().ok()?;
-    let host = match host.strip_prefix('[') {
-        Some(host) => host.strip_suffix(']')?,
-        // Without brackets, the last part of an IPv6 address would be taken for the port.
-        None if host.contains(':') => return None,
-        None => host,
-    };
-    ServerName::try_from(host.to_owned()).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_address_has_a_host_and_a_port() {
-        let valid = [
-            ("10.0.0.2:7443", "10.0.0.2"),
-            ("[2001:db8::2]:7443", "2001:db8::2"),
-            ("host.example:1", "host.example"),
-        ];
-        for (address, host) in valid {
-            let expected = ServerName::try_from(host).unwrap();
-            assert_eq!(host_in(address), Some(expected), "{address}");
-        }
-        for invalid in [
-            "",
-            ":7443",
-            "host.example",
-            "host.example:",
-            "host.example:65536",
-            "2001:db8::2:7443",
-            "[2001:db8::2:7443",
-            "a host:7443",
-        ] {
-            assert_eq!(host_in(invalid), None, "{invalid}");
-        }
-    }
 }

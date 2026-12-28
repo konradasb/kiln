@@ -35,7 +35,7 @@ use crate::exchange::{Body, CLOSE, Request, Response, exchange, open_stream};
 use crate::launch::launch;
 use crate::timed_stream::{Limits, deadline_after};
 #[cfg(feature = "tls")]
-use crate::{ClientCredentials, RemoteError};
+use crate::{ClientCredentials, RemoteError, TokenCredentials};
 use crate::{Error, Events, LaunchError};
 
 /// A client for one `kiln` process, on this host or on another host.
@@ -59,17 +59,16 @@ impl Client {
     /// for each request, and none before the first request.
     #[must_use]
     pub fn new(socket: impl Into<PathBuf>) -> Self {
-        Self {
-            endpoint: Endpoint::Socket(socket.into()),
-            timeout: None,
-            cancellation: None,
-            trace_header: String::new(),
-        }
+        Self::at(Endpoint::Socket(socket.into()))
     }
 
     /// Returns a client for a VM on another host, where `kiln expose` listens at `address`, such as
     /// `10.0.0.2:7443`. The certificate of the host must be valid for the host name or IP address
     /// in `address`.
+    ///
+    /// The address can also be a URL with a path, such as `https://gateway.example/team`, if a
+    /// gateway serves several VMs. The client then sends its requests to paths such as
+    /// `/team/v1/vms`. The default port of a URL is 443.
     ///
     /// All requests work as on the same host, except those that pass open files: a fork, a working
     /// set, and paths such as `/dev/fd/5`. These fail with [`Error::FilesNotSent`]. Paths in a spec
@@ -94,19 +93,60 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Fails if the address has no port, or if the credentials are invalid. The first request opens
-    /// the first connection.
+    /// Fails if the address or the credentials are invalid. The first request opens the first
+    /// connection.
     #[cfg(feature = "tls")]
     pub fn remote(
         address: impl Into<String>,
         credentials: &ClientCredentials,
     ) -> Result<Self, RemoteError> {
-        Ok(Self {
-            endpoint: Endpoint::Remote(RemoteHost::new(address.into(), credentials)?),
+        let host = RemoteHost::new(&address.into(), credentials)?;
+        Ok(Self::at(Endpoint::Remote(Arc::new(host))))
+    }
+
+    /// Returns a client for VMs behind a gateway that identifies its clients by access tokens.
+    /// `address` has the same forms as for [`remote`](Self::remote), and the same requests are
+    /// possible.
+    ///
+    /// The client sends the token with each request, only to the host in `address` and only over TLS.
+    /// It never follows a redirection. If the gateway refuses the token, a request fails with
+    /// [`Error::AccessDenied`]. A client keeps its token, so create another client for a new one.
+    ///
+    /// ```no_run
+    /// use std::fs;
+    ///
+    /// use kiln_sdk::{Client, TokenCredentials};
+    ///
+    /// let credentials = TokenCredentials {
+    ///     token: fs::read_to_string("/run/secrets/kiln-token")?,
+    ///     host_authority: None,
+    /// };
+    /// let client = Client::remote_with_token("https://gateway.example/team", &credentials)?;
+    /// println!("{:?}", client.vm("web")?.state);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails if the address or the credentials are invalid. The first request opens the first
+    /// connection.
+    #[cfg(feature = "tls")]
+    pub fn remote_with_token(
+        address: impl Into<String>,
+        credentials: &TokenCredentials,
+    ) -> Result<Self, RemoteError> {
+        let host = RemoteHost::with_token(&address.into(), credentials)?;
+        Ok(Self::at(Endpoint::Remote(Arc::new(host))))
+    }
+
+    /// Returns a client for an endpoint, without limits.
+    fn at(endpoint: Endpoint) -> Self {
+        Self {
+            endpoint,
             timeout: None,
             cancellation: None,
             trace_header: String::new(),
-        })
+        }
     }
 
     /// Sets a time limit for each request. Without a limit, a request waits until the operation is
@@ -482,7 +522,7 @@ impl Client {
         };
         match open_stream(&self.endpoint, self.limits(), &request)? {
             Ok(stream) => Ok(stream),
-            Err(response) => Err(Error::Problem(read(&response.body)?)),
+            Err(response) => Err(error_in(&response)),
         }
     }
 
@@ -512,7 +552,22 @@ impl Client {
         if (200..300).contains(&response.status) {
             return Ok(response);
         }
-        Err(Error::Problem(read(&response.body)?))
+        Err(error_in(&response))
+    }
+}
+
+/// Returns the error in the response to a request that failed.
+fn error_in(response: &Response) -> Error {
+    let status = response.status;
+    // Only a gateway sends this status. Its text is not in the error, because it could repeat the
+    // access token.
+    if status == 401 {
+        return Error::AccessDenied;
+    }
+    match read(&response.body) {
+        Ok(problem) => Error::Problem(problem),
+        // A gateway that cannot reach the VM may send a page for a browser.
+        Err(_) => Error::InvalidResponse(format!("HTTP status {status} without a Kiln error")),
     }
 }
 

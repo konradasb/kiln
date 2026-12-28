@@ -339,6 +339,9 @@ class ErrorCode(Word):
     NOT_POSSIBLE_REMOTELY = "KILN-E1004"
     """The operation works only on the host of the VM."""
 
+    ACCESS_DENIED = "KILN-E1005"
+    """The server of a remote VM refused the access token or the certificate of the client."""
+
     CONTAINER_IMAGE_NOT_FOUND = "KILN-E1101"
     """The store has no such container image."""
 

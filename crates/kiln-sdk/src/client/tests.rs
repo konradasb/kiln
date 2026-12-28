@@ -3,6 +3,8 @@
 mod migration;
 #[cfg(feature = "tls")]
 mod remote;
+#[cfg(feature = "tls")]
+mod token;
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write as _};

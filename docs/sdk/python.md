@@ -1719,6 +1719,7 @@ The codes of what can go wrong. A code never changes its meaning.
 | <a name="ErrorCode.CERTIFICATE_NOT_USABLE"></a>`CERTIFICATE_NOT_USABLE` | `'KILN-E1002'` | A certificate or key cannot be used. |
 | <a name="ErrorCode.HOST_NOT_REACHED"></a>`HOST_NOT_REACHED` | `'KILN-E1003'` | The host of a remote VM cannot be reached, or the TLS handshake failed. |
 | <a name="ErrorCode.NOT_POSSIBLE_REMOTELY"></a>`NOT_POSSIBLE_REMOTELY` | `'KILN-E1004'` | The operation works only on the host of the VM. |
+| <a name="ErrorCode.ACCESS_DENIED"></a>`ACCESS_DENIED` | `'KILN-E1005'` | The server of a remote VM refused the access token or the certificate of the client. |
 | <a name="ErrorCode.CONTAINER_IMAGE_NOT_FOUND"></a>`CONTAINER_IMAGE_NOT_FOUND` | `'KILN-E1101'` | The store has no such container image. |
 | <a name="ErrorCode.CONTAINER_IMAGE_NOT_USABLE"></a>`CONTAINER_IMAGE_NOT_USABLE` | `'KILN-E1102'` | A container image is invalid, or Kiln does not support it. |
 | <a name="ErrorCode.IMAGE_STORE_NOT_USABLE"></a>`IMAGE_STORE_NOT_USABLE` | `'KILN-E1103'` | The store for container images cannot be read or written. |

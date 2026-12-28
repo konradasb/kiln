@@ -33,7 +33,7 @@ fn start_with<T: Send + 'static>(
         let tls = ServerConnection::new(Arc::new(config)).unwrap();
         handle(StreamOwned::new(tls, stream))
     });
-    let remote = RemoteHost::new(address, &credentials).unwrap();
+    let remote = RemoteHost::new(&address, &credentials).unwrap();
     let stream = remote.connect(Limits::default()).unwrap();
     fs::remove_dir_all(directory).unwrap();
     (start(stream).unwrap(), host)

@@ -3246,6 +3246,7 @@ The codes of what can go wrong. A code never changes its meaning.
 
 | Name | Type | Default value | Description |
 | ------ | ------ | ------ | ------ |
+| <a id="property-accessdenied"></a> `AccessDenied` | `"KILN-E1005"` | `"KILN-E1005"` | The server of a remote VM refused the access token or the certificate of the client. |
 | <a id="property-addressestooshort"></a> `AddressesTooShort` | `"KILN-E0430"` | `"KILN-E0430"` | The guest memory exceeds the physical addresses of the guest. |
 | <a id="property-addressnotusable"></a> `AddressNotUsable` | `"KILN-E1001"` | `"KILN-E1001"` | Kiln cannot listen on an address. |
 | <a id="property-agentnotreached"></a> `AgentNotReached` | `"KILN-E0904"` | `"KILN-E0904"` | The guest agent does not respond. |

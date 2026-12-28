@@ -86,6 +86,7 @@ With the other two VMMs, a separate proxy such as `socat` or Envoy has to provid
 
 - `gateway.rs`: the listener, the admission of clients and the detection of the VM's exit
 - `connection.rs`: one client, its connection to the VM and the data between them
+- `test_router.rs`: a simulated gateway with access tokens and several VMs, for tests of the clients
 
 The unit tests use real sockets on the loopback interface, with clients that present no certificate,
 send nothing, read nothing or disconnect. `crates/kiln/tests/expose.rs` controls a Linux guest
