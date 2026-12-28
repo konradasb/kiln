@@ -383,6 +383,30 @@ fn a_dhcp_request_is_answered_and_does_not_leave() {
 }
 
 #[test]
+fn a_frame_without_room_for_a_mac_address_is_no_dhcp_request() {
+    let lease = Lease {
+        address: Ipv4Addr::new(198, 18, 0, 2),
+        prefix: 30,
+        gateway: Ipv4Addr::new(198, 18, 0, 1),
+    };
+    let (near, far) = UnixDatagram::pair().unwrap();
+    let (mut guest, active) = TestQueue::new(16);
+    let mut transmitter = Transmitter::new(active, None, Some(lease), Arc::default());
+    // One byte of the MAC address is missing.
+    guest.write(DATA, &[&[0; 12][..], &[0xff; 5]].concat());
+    guest.add(&[(DATA, 17)], &[]);
+    let progress = transmitter.serve(
+        &mut LinkAccess::Packets(near.as_fd()),
+        &RateLimits::default(),
+        None,
+        &mut idle_polling(),
+    );
+    assert_eq!(progress.unwrap(), Progress::Waiting);
+    assert_eq!(transmitter.take_answer(), None);
+    assert_eq!(far.recv(&mut [0; 64]).unwrap(), 17);
+}
+
+#[test]
 fn frames_stay_in_the_queue_while_a_stream_is_full() {
     let (near, mut far) = UnixStream::pair().unwrap();
     far.set_nonblocking(true).unwrap();

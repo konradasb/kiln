@@ -196,3 +196,30 @@ fn a_closed_stream_loses_frames_without_blocking_the_queue() {
     assert!(send(&stream, &memory(), &frame(60)).is_err());
     assert!(stream.access().flush());
 }
+
+#[test]
+fn a_connection_closes_when_the_peer_ends_during_a_transfer() {
+    let memory = memory();
+    // The peer ends before the device sends.
+    let (stream, far) = stream();
+    drop(far);
+    let error = send(&stream, &memory, &frame(60)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(refusal(&stream), io::ErrorKind::NotConnected);
+    // The peer ends without reading what the device has sent.
+    let (stream, far) = self::stream();
+    send(&stream, &memory, &frame(60)).unwrap();
+    drop(far);
+    assert_eq!(refusal(&stream), io::ErrorKind::ConnectionReset);
+    assert_eq!(refusal(&stream), io::ErrorKind::NotConnected);
+    // The peer ends while the device keeps the rest of a frame.
+    let (stream, far) = self::stream();
+    while stream.access().flush() {
+        send(&stream, &memory, &frame(MAX_FRAME_SIZE)).unwrap();
+    }
+    let error = send(&stream, &memory, &frame(60)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    drop(far);
+    assert!(stream.access().flush());
+    assert_eq!(refusal(&stream), io::ErrorKind::NotConnected);
+}

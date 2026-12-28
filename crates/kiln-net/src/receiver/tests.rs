@@ -397,6 +397,22 @@ fn the_filter_reads_a_response_before_the_guest_can_change_it() {
 }
 
 #[test]
+fn a_frame_beyond_the_maximum_is_lost_while_a_response_is_expected() {
+    let filter = Arc::new(name_filter());
+    let mut setup = Setup::with_filter(FrameLayout::ManyChains, Some(Arc::clone(&filter)));
+    let now = Instant::now();
+    let rules = filter.rules().unwrap();
+    assert!(rules.permit_question(&dns_question(), now));
+    drop(rules);
+    setup.add_chains(0, 20, 0x1000);
+    setup.far.send(&frame(MAX_FRAME_SIZE + 1)).unwrap();
+    setup.far.send(&frame(100)).unwrap();
+    assert!(!setup.serve());
+    assert_eq!(setup.guest.used(), [(0, 100)]);
+    assert_eq!(setup.counted(), (1, 88, 1));
+}
+
+#[test]
 fn a_denied_question_is_answered() {
     let filter = Arc::new(name_filter());
     let mut setup = Setup::with_filter(FrameLayout::OneChain, Some(Arc::clone(&filter)));

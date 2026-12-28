@@ -3,6 +3,7 @@
 use std::os::unix::net::UnixDatagram;
 use std::time::{Duration, Instant};
 
+use kiln_rate_limit::{Rate, RateLimit};
 use kiln_virtio::DeviceUnderTest;
 
 use super::*;
@@ -20,6 +21,11 @@ const DATA: u64 = DeviceUnderTest::<Network>::DATA;
 /// Returns a device with [`PAIRS`] pairs and this number of workers, and the far ends of the
 /// sockets.
 fn device(worker_count: usize) -> (Network, Vec<UnixDatagram>) {
+    limited_device(worker_count, NetworkLimits::default())
+}
+
+/// Returns a device like [`device`] with these rate limits.
+fn limited_device(worker_count: usize, limits: NetworkLimits) -> (Network, Vec<UnixDatagram>) {
     let sockets = (0..PAIRS).map(|_| UnixDatagram::pair().unwrap());
     let (mut near, far): (Vec<_>, Vec<_>) = sockets.unzip();
     for socket in &near {
@@ -35,7 +41,7 @@ fn device(worker_count: usize) -> (Network, Vec<UnixDatagram>) {
         mtu: None,
     };
     let link = Tap::from_sockets(first, near).into();
-    let network = Network::new(workers, link, settings, NetworkLimits::default());
+    let network = Network::new(workers, link, settings, limits);
     (network, far)
 }
 
@@ -123,7 +129,10 @@ fn a_driver_selects_the_number_of_pairs() {
     for bytes in invalid {
         assert_eq!(command(&mut guest, control, bytes), [1], "{bytes:?}");
     }
-    assert_eq!(guest.device.commanded_settings(), [2, 0]);
+    // A command without room for the response is ignored.
+    guest.write(DATA, &[4, 0, 3, 0]);
+    let head = guest.ask(control, &[(DATA, 4)], &[]);
+    assert_eq!(guest.answers(control, 1), [(head.into(), 0)]);
     assert!(!guest.signal.is_broken());
 
     // The next driver starts with one pair.
@@ -151,4 +160,55 @@ fn a_snapshot_contains_the_selected_pairs() {
     for invalid in [&[0, 0][..], &[4, 0], &[1], &[1, 0, 0]] {
         assert!(!device.restore_commanded_settings(invalid), "{invalid:?}");
     }
+}
+
+#[test]
+fn frames_continue_after_the_removal_of_a_limit() {
+    let one_byte_per_second = RateLimit {
+        bandwidth: Some(Rate {
+            per_second: 1.try_into().unwrap(),
+            burst: Some(0),
+        }),
+        operations: None,
+    };
+    let limits = NetworkLimits {
+        receive: RateLimits::new(one_byte_per_second, None),
+        send: RateLimits::new(one_byte_per_second, None),
+    };
+    let (device, far) = limited_device(1, limits);
+    let mut guest = DeviceUnderTest::start(device, FEATURES);
+    let mut frame = [0; 128];
+    guest.write(DATA, &[0; 12 + 60]);
+    // The first frame in each direction exceeds the limit for a minute.
+    for _ in 0..2 {
+        guest.ask(0, &[], &[(DATA + 0x1000, 0x1000)]);
+        far[0].send(&[1; 12 + 60]).unwrap();
+        guest.ask(1, &[(DATA, 12 + 60)], &[]);
+    }
+    assert_eq!(guest.answers(0, 1).len(), 1);
+    assert_eq!(guest.answers(1, 1).len(), 1);
+    far[0].recv(&mut frame).unwrap();
+    let wait = Duration::from_millis(50);
+    far[0].set_read_timeout(Some(wait)).unwrap();
+    far[0].recv(&mut frame).unwrap_err();
+
+    let started = Instant::now();
+    far[0].set_read_timeout(None).unwrap();
+    guest
+        .device
+        .limits()
+        .receive
+        .own()
+        .change(RateLimit::default());
+    guest
+        .device
+        .limits()
+        .send
+        .own()
+        .change(RateLimit::default());
+    guest.device.apply_limits();
+    assert_eq!(guest.answers(0, 1).len(), 1);
+    assert_eq!(guest.answers(1, 1).len(), 1);
+    assert_eq!(far[0].recv(&mut frame).unwrap(), 12 + 60);
+    assert!(started.elapsed() < Duration::from_secs(30));
 }
