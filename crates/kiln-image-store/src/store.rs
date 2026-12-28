@@ -135,6 +135,22 @@ impl ImageStore {
         self.directory.join(VM_DIRECTORY)
     }
 
+    /// Returns the store whose [`ImageStore::vm_directory`] is `directory`, or `None` if no store
+    /// has this directory. The store may not exist.
+    #[must_use]
+    pub fn of_vm_directory(directory: &Path) -> Option<Self> {
+        let is_vm_directory = directory.is_absolute() && directory.ends_with(VM_DIRECTORY);
+        let store = directory.parent().filter(|_| is_vm_directory)?;
+        Some(Self::new(store.to_owned()))
+    }
+
+    /// Returns whether a path has the file name of a disk in a store. The disk may not exist.
+    #[must_use]
+    pub fn is_disk_name(path: &Path) -> bool {
+        let name = path.file_name().and_then(|name| name.to_str());
+        name.and_then(DiskName::of_disk).is_some()
+    }
+
     /// Adds an image with names, unless the store already contains it. `write` writes the disk to an
     /// empty file. A name that another image has moves to this one.
     ///

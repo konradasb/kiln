@@ -11,8 +11,9 @@ use std::path::{Component, Path, PathBuf};
 
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
-use kiln_spec::VmSpec;
+use kiln_spec::{DiskSpec, VmSpec};
 
+use super::ROOT_DISK;
 use crate::failure::Failure;
 use crate::image;
 use crate::runtime_directory::RECORD;
@@ -81,6 +82,21 @@ impl VmFiles {
         let name = path.parent()?.file_name()?.to_str()?;
         let files = Self::of(store.clone(), name);
         (files.initramfs() == path).then_some(path)
+    }
+
+    /// Returns the store in which Kiln has created the initramfs in a spec from a snapshot, which
+    /// can be that of another user or host. Returns `None` if the user may have chosen the path.
+    ///
+    /// The paths in the spec are the only evidence. A path of the user can look like the initramfs
+    /// of Kiln. The root disk must therefore also have the name of a converted image. The image can
+    /// be in another store, because a restored VM does not copy it.
+    pub(super) fn original_store(spec: &VmSpec) -> Option<ImageStore> {
+        let is_root = |disk: &&DiskSpec| disk.id.as_deref() == Some(ROOT_DISK);
+        let root = spec.disks.iter().find(is_root)?;
+        let directory = spec.boot.initramfs.as_deref()?.parent()?.parent()?;
+        let store = ImageStore::of_vm_directory(directory)?;
+        let is_own = ImageStore::is_disk_name(&root.path);
+        (is_own && Self::initramfs_in(spec, &store).is_some()).then_some(store)
     }
 
     /// Returns the files in the directory of the VM with this name, if there is one. Without a VM,

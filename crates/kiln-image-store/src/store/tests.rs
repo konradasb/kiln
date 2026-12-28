@@ -307,3 +307,21 @@ fn files_that_the_user_has_removed_are_created_again() {
         "{result:?}"
     );
 }
+
+#[test]
+fn files_of_vms_lead_to_their_store() {
+    let store = ImageStore::new("/images".into());
+    assert_eq!(
+        ImageStore::of_vm_directory(&store.vm_directory()),
+        Some(store)
+    );
+    for other in ["/images", "/images/vms/web", "images/vms", "/"] {
+        assert_eq!(ImageStore::of_vm_directory(Path::new(other)), None);
+    }
+    let digits = "0".repeat(64);
+    let disk = format!("/images/sha256-{digits}-v1.ext4");
+    assert!(ImageStore::is_disk_name(Path::new(&disk)));
+    for other in ["root.ext4", "sha256-0-v1.ext4", ".."] {
+        assert!(!ImageStore::is_disk_name(Path::new(other)));
+    }
+}

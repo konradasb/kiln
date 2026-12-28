@@ -166,7 +166,8 @@ the VM is stopped. `kiln start NAME` starts it with its data and the same option
 `kiln rm NAME` deletes it ([restart of the host](operations.md#restart-of-the-host)).
 
 A snapshot always contains the changes to the root disk, and each VM that is restored from it has an
-overlay of its own. The original VM can continue to run, or no longer exist:
+overlay of its own in the store of the user who restores it. The original VM can continue to run, or
+no longer exist:
 
 ```console
 $ kiln snapshot create web /snapshots/web

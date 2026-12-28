@@ -2,11 +2,13 @@
 //!
 //! Kiln creates the overlay and the initramfs of such a VM, and removes them with the VM. A
 //! snapshot therefore contains both. A restored VM receives an overlay and an initramfs of its own,
-//! so that it depends neither on the original VM nor on its files. A stream has no place for the
-//! initramfs.
+//! so that it depends neither on the original VM nor on its files. These are always in the image
+//! store of the current user, even if the original VM belongs to another store. A stream has no
+//! place for the initramfs.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
+use std::iter;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
@@ -50,8 +52,14 @@ impl RestoredFiles {
     ) -> Result<Option<Self>, Failure> {
         let store = image::store_of_user()?;
         let files = VmFiles::of(store.clone(), name);
+        let stores: Vec<_> = iter::once(store)
+            .chain(VmFiles::original_store(saved))
+            .collect();
         let mut is_needed = false;
-        for id in VmFiles::disks_in(saved, &store) {
+        let own_disks = stores
+            .iter()
+            .flat_map(|store| VmFiles::disks_in(saved, store));
+        for id in own_disks {
             // Without the content of the disk, only the original overlay is suitable.
             if disks.contains(&id) {
                 let disk = overrides.disks.entry(id).or_default();
@@ -62,7 +70,10 @@ impl RestoredFiles {
             }
         }
         let mut initramfs = None;
-        if let Some(original) = VmFiles::initramfs_in(saved, &store)
+        let original = stores
+            .iter()
+            .find_map(|store| VmFiles::initramfs_in(saved, store));
+        if let Some(original) = original
             && overrides.boot.initramfs.is_none()
         {
             let copy = directory.map(|directory| directory.join(SAVED_INITRAMFS));
@@ -141,13 +152,15 @@ mod tests {
 
     use super::*;
 
-    /// Returns the spec of a VM `web` from an image, with a disk of the user.
-    fn spec() -> VmSpec {
-        let files = VmFiles::of(image::store_of_user().unwrap(), "web");
+    /// Returns the spec of a VM `web` from an image in a store, with a disk of the user.
+    fn spec(store: ImageStore) -> VmSpec {
+        let image = format!("sha256-{}-v1.ext4", "0".repeat(64));
+        let image = store.directory().join(image);
+        let files = VmFiles::of(store, "web");
         let mut spec = VmSpec::default();
         spec.boot.initramfs = Some(files.initramfs());
         for (id, overlay) in [("root", files.overlay()), ("own", "/own.overlay".into())] {
-            let mut disk = DiskSpec::new("/image");
+            let mut disk = DiskSpec::new(&image);
             disk.id = Some(id.to_owned());
             disk.overlay = Some(overlay);
             spec.disks.push(disk);
@@ -163,14 +176,25 @@ mod tests {
         directory
     }
 
-    /// Plans the files of a VM `web2`.
+    /// Plans the files of a VM `web2` from a snapshot of a VM in the store of the user.
     fn plan(
         disks: &[&str],
         directory: Option<&Path>,
         overrides: &mut SpecOverrides,
     ) -> Option<RestoredFiles> {
+        let spec = spec(image::store_of_user().unwrap());
+        plan_from(&spec, disks, directory, overrides)
+    }
+
+    /// Plans the files of a VM `web2` from a snapshot with this spec.
+    fn plan_from(
+        spec: &VmSpec,
+        disks: &[&str],
+        directory: Option<&Path>,
+        overrides: &mut SpecOverrides,
+    ) -> Option<RestoredFiles> {
         let disks: Vec<_> = disks.iter().map(|&id| id.to_owned()).collect();
-        RestoredFiles::plan(&spec(), &disks, directory, "web2", overrides).unwrap()
+        RestoredFiles::plan(spec, &disks, directory, "web2", overrides).unwrap()
     }
 
     #[test]
@@ -186,6 +210,40 @@ mod tests {
         // The user chooses the place of the other disk.
         assert!(!overrides.disks.contains_key("own"));
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_vm_from_another_store_gets_files_in_the_store_of_the_user() {
+        let directory = directory("other-store");
+        fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
+        let spec = spec(ImageStore::new("/other/images".into()));
+        let mut overrides = SpecOverrides::default();
+        let files = plan_from(&spec, &["root", "own"], Some(&directory), &mut overrides).unwrap();
+        let vm_files = VmFiles::of(image::store_of_user().unwrap(), "web2");
+        assert_eq!(files.files, vm_files);
+        assert_eq!(files.initramfs.as_deref(), Some(&b"agent"[..]));
+        assert_eq!(overrides.boot.initramfs, Some(vm_files.initramfs()));
+        assert_eq!(overrides.disks["root"].overlay, Some(vm_files.overlay()));
+        assert!(!overrides.disks.contains_key("own"));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_vm_with_files_of_the_user_keeps_them() {
+        let from_image = spec(ImageStore::new("/other/images".into()));
+        let mut other_disk = from_image.clone();
+        other_disk.disks[0].path = "/other/images/root.ext4".into();
+        let mut other_directory = from_image.clone();
+        other_directory.boot.initramfs = Some("/other/images/web/initramfs.cpio".into());
+        let mut other_name = from_image.clone();
+        other_name.boot.initramfs = Some("/other/images/vms/web/agent.cpio".into());
+        let mut relative = from_image.clone();
+        relative.boot.initramfs = Some("vms/web/initramfs.cpio".into());
+        for spec in [other_disk, other_directory, other_name, relative] {
+            let mut overrides = SpecOverrides::default();
+            assert!(plan_from(&spec, &["root", "own"], None, &mut overrides).is_none());
+            assert_eq!(overrides, SpecOverrides::default());
+        }
     }
 
     #[test]
