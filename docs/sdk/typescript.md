@@ -38,7 +38,7 @@ Documents such as a [VmSpec](#vmspec) have the field names of the API and of spe
 - [`Agent`](#agent): [`connect()`](#connect), [`copyIn()`](#copyin), [`copyOut()`](#copyout), [`run()`](#run), [`start()`](#start), [`waitUntilReady()`](#waituntilready), [`writeFile()`](#writefile)
 - [`AgentError`](#agenterror)
 - [`AgentTooOldError`](#agenttooolderror)
-- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
+- [`Client`](#client): [`addDisk()`](#adddisk), [`addHostDevice()`](#addhostdevice), [`addNetwork()`](#addnetwork), [`addShare()`](#addshare), [`agent()`](#agent-1), [`balloon()`](#balloon), [`connectToGuest()`](#connecttoguest), [`console()`](#console), [`create()`](#create), [`createDump()`](#createdump), [`debugger()`](#debugger), [`delete()`](#delete), [`events()`](#events), [`fork()`](#fork), [`mergeUnlistedLayers()`](#mergeunlistedlayers), [`metrics()`](#metrics), [`migrate()`](#migrate), [`pause()`](#pause), [`reclaimMemory()`](#reclaimmemory), [`recordWorkingSet()`](#recordworkingset), [`removeDisk()`](#removedisk), [`removeHostDevice()`](#removehostdevice), [`removeNetwork()`](#removenetwork), [`removeShare()`](#removeshare), [`restore()`](#restore), [`resume()`](#resume), [`run()`](#run-1), [`shutdown()`](#shutdown), [`snapshot()`](#snapshot), [`start()`](#start-1), [`stop()`](#stop), [`streamSnapshot()`](#streamsnapshot), [`update()`](#update), [`useMergedLayer()`](#usemergedlayer), [`version()`](#version), [`vm()`](#vm), [`vms()`](#vms), [`wait()`](#wait), [`withSocket()`](#withsocket), [`withTraceContext()`](#withtracecontext), [`remote()`](#remote)
 - [`Command`](#command): [`[asyncDispose]()`](#asyncdispose), [`close()`](#close), [`kill()`](#kill), [`resize()`](#resize), [`wait()`](#wait-1)
 - [`CommandError`](#commanderror)
 - [`ConnectionLostError`](#connectionlosterror)
@@ -700,6 +700,32 @@ the guest, so only this user can read it.
 ###### Returns
 
 `Promise`\<[`Dump`](#dump)\>
+
+##### debugger()
+
+> **debugger**(`name`, `options?`): `Promise`\<`Socket`\>
+
+Attaches a debugger to the kernel of a guest.
+
+The connection carries the remote protocol of GDB, which
+https://github.com/konradasb/kiln/blob/main/docs/debugging.md describes. The VM is paused until
+the debugger continues it. After the end of the connection, the guest continues, unless the VM
+was paused before. The signal and the time limit of the client apply only until the promise is
+fulfilled.
+
+If the VM already has a debugger, the promise is rejected with a [ProblemError](#problemerror) whose code
+is [ErrorCode.DebuggerAttached](#property-debuggerattached).
+
+###### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `name` | `string` |
+| `options?` | [`RequestOptions`](#requestoptions) |
+
+###### Returns
+
+`Promise`\<`Socket`\>
 
 ##### delete()
 

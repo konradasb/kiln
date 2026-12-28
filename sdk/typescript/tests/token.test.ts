@@ -118,6 +118,7 @@ describe("access tokens", () => {
     const client = await Client.remote(`https://${address}/team`, tokenCredentials());
     for (const connection of [
       await client.console("web"),
+      await client.debugger("web"),
       await client.connectToGuest("web", 80),
     ]) {
       assertHidden(connection);

@@ -155,9 +155,9 @@ Every user of the host can connect to this port and control the guest.
 `GET /v1/vms/{vm}/debugger` with `Connection: Upgrade` and `Upgrade: kiln-debugger` turns the
 connection into one with the [remote protocol of
 GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html). The feature
-`debugger` announces it. `Client::debugger` in Rust,
-[`Client.Debugger`](sdk/go.md#kiln.Client.Debugger) in Go and
-[`Client.debugger`](sdk/python.md#Client.debugger) in Python return this connection.
+`debugger` announces it. The SDKs return this connection: `Client::debugger` in Rust,
+[`Client.Debugger`](sdk/go.md#kiln.Client.Debugger) in Go, and `Client.debugger` in
+[Python](sdk/python.md#Client.debugger) and [TypeScript](sdk/typescript.md#debugger).
 
 ## Comparison
 

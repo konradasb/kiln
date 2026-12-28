@@ -385,6 +385,23 @@ export class Client {
   }
 
   /**
+   * Attaches a debugger to the kernel of a guest.
+   *
+   * The connection carries the remote protocol of GDB, which
+   * https://github.com/konradasb/kiln/blob/main/docs/debugging.md describes. The VM is paused until
+   * the debugger continues it. After the end of the connection, the guest continues, unless the VM
+   * was paused before. The signal and the time limit of the client apply only until the promise is
+   * fulfilled.
+   *
+   * If the VM already has a debugger, the promise is rejected with a {@link ProblemError} whose code
+   * is {@link ErrorCode.DebuggerAttached}.
+   */
+  debugger(name: string, options?: RequestOptions): Promise<Socket> {
+    const path = pathOf(name, "debugger");
+    return upgrade(this.#target(), path, "kiln-debugger", this.#signal(options));
+  }
+
+  /**
    * Connects to a vsock port of a guest, like the function {@link connectToGuest}.
    *
    * The VM can be on another host, because the connection uses the API instead of the vsock socket.

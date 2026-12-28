@@ -38,6 +38,7 @@ import {
   Client,
   CopyTooLargeError,
   type DiskSpec,
+  ErrorCode,
   type ForkedChild,
   GuestFileNotFoundError,
   type Jail,
@@ -243,6 +244,32 @@ test("the console reaches the guest", async (t) => {
   const vmm = await lab.launch("web");
   await vmm.run(lab.spec("web", ECHO));
   await expectEcho(vmm, "web");
+});
+
+test("a debugger stops the guest", async (t) => {
+  const lab = await Lab.create(t);
+  const vmm = await lab.launch("web");
+  await vmm.run(lab.spec("web"));
+  await lab.agent("web").waitUntilReady();
+  const connection = await vmm.debugger("web");
+  await assert.rejects(
+    vmm.debugger("web"),
+    (error) => error instanceof ProblemError && error.code === ErrorCode.DebuggerAttached,
+  );
+  // The packet asks for the reason of the stop, which is a trap of the first vCPU.
+  connection.write("$?#3f");
+  const expected = "+$T05thread:1;";
+  let reply = "";
+  // Leaving the loop closes the connection.
+  for await (const text of connection.setEncoding("utf8")) {
+    reply += text;
+    if (reply.length >= expected.length) {
+      break;
+    }
+  }
+  assert(reply.startsWith(expected), reply);
+  // The guest continues without a debugger.
+  await lab.shell("web", "true");
 });
 
 /** Waits until a guest answers what is typed. */
