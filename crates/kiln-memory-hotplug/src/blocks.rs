@@ -197,9 +197,9 @@ impl Blocks {
     /// memory.
     fn unplug_one(&self, block: RamRange) -> Result<(), HypervisorError> {
         self.controller.unplug_memory(block)?;
+        self.memory.unplug(block)?;
         let size = block.size.as_u64();
         self.plugged.fetch_sub(size, Ordering::Relaxed);
-        self.memory.unplug(block)?;
         Ok(())
     }
 
