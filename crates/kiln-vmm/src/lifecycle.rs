@@ -5,6 +5,7 @@
 //! line.
 
 mod activity;
+mod creation;
 mod debugging;
 mod disk_sizes;
 mod file_checks;
@@ -31,17 +32,16 @@ use std::time::Instant;
 
 use kiln_confinement::{Confinement, ConfinementError};
 use kiln_memory::{GuestMemory, MemoryState};
-use kiln_spec::{OnStop, SavedClock, VmSpec};
+use kiln_spec::{OnStop, VmSpec};
 use kiln_trace::{TraceContext, enter, try_in_span};
 use kiln_units::ByteSize;
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use crate::{
-    AttachError, ConsoleClient, MachineError, MachineEvents, MachineState, PausedMachine,
-    PlannedMachine, Provisions, RestingMachine, RestoredDisks, RestoredMemory, RunningMachine,
-    Saved, SnapshotError, SnapshotProgress, StoppedMachine,
+    AttachError, ConsoleClient, MachineError, MachineEvents, PausedMachine, PlannedMachine,
+    RunningMachine, Saved, SnapshotError, SnapshotProgress, StoppedMachine,
 };
 pub use activity::VmActivity;
+pub use creation::random_name;
 use debugging::Debugger;
 pub use debugging::{DebuggerClient, DebuggerError};
 pub use disk_sizes::ResizeDiskError;
@@ -117,91 +117,6 @@ enum Phase {
 }
 
 impl Vm {
-    /// Creates a VM from a spec.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the spec is invalid, or if the host cannot provide the required resources.
-    pub fn new(spec: VmSpec, provisions: impl Into<Provisions>) -> Result<Self, MachineError> {
-        try_in_span("vm.create", || {
-            let machine = PausedMachine::new(with_names(spec)?, provisions)?;
-            let (spec, addresses) = (machine.spec().clone(), machine.addresses().clone());
-            let phase = Phase::Created(Box::new(machine));
-            Ok(Self::in_phase(phase, spec, addresses))
-        })
-    }
-
-    /// Creates a VM from a spec, and postpones the creation of its devices and vCPUs until
-    /// [`Self::prepare_to_run`]. The caller can thereby answer a client sooner. It must call that
-    /// method before any operation on the VM except [`Action::Start`], and may read its spec, state,
-    /// addresses and sizes before.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the spec is invalid, or if the host cannot provide the required resources.
-    pub fn plan(spec: VmSpec, provisions: impl Into<Provisions>) -> Result<Self, MachineError> {
-        try_in_span("vm.create", || {
-            let mut spec = with_names(spec)?;
-            let machine = PausedMachine::plan(&mut spec, provisions)?;
-            let addresses = machine.addresses().clone();
-            let phase = if PlannedMachine::has_unchecked_features(&spec) {
-                Phase::Created(Box::new(machine.assemble(spec.clone())?))
-            } else {
-                Phase::Planned(Box::new(machine))
-            };
-            Ok(Self::in_phase(phase, spec, addresses))
-        })
-    }
-
-    /// Returns a new VM in this phase.
-    fn in_phase(phase: Phase, spec: VmSpec, addresses: BTreeMap<String, Ipv4Addr>) -> Self {
-        Self {
-            spec,
-            addresses,
-            phase,
-            reboot_count: 0,
-            panic_count: 0,
-            is_memory_restored: false,
-            is_panic_unreported: false,
-            files_checked: Instant::now(),
-            panic_reaction: PanicReaction::default(),
-            resized_memory: None,
-            is_changing_vcpus: false,
-            device_changes: Vec::new(),
-            snapshot_progress: None,
-            unfinished_snapshot: None,
-            snapshot_outcome: None,
-            creation_trace: kiln_trace::current(),
-            snapshot_trace: None,
-            debugger: None,
-        }
-    }
-
-    /// Creates a paused VM from a saved state. See [`RestingMachine::restore`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the state is invalid, or if this host cannot provide the required resources.
-    pub fn restore(
-        state: MachineState,
-        memory: impl Into<RestoredMemory>,
-        disks: RestoredDisks,
-        clock: SavedClock,
-        provisions: impl Into<Provisions>,
-    ) -> Result<Self, MachineError> {
-        try_in_span("vm.restore", || {
-            let machine = RestingMachine::restore(state, memory, disks, clock, provisions)?;
-            Ok(Self::from_resting(machine))
-        })
-    }
-
-    /// Returns a paused VM for a restored or forked machine.
-    pub(crate) fn from_resting(machine: RestingMachine) -> Self {
-        let machine = machine.wake();
-        let (spec, addresses) = (machine.spec().clone(), machine.addresses().clone());
-        Self::in_phase(Phase::Paused(Box::new(machine)), spec, addresses)
-    }
-
     /// Returns the spec, including all generated values.
     #[must_use]
     pub fn spec(&self) -> &VmSpec {
@@ -543,27 +458,6 @@ impl Vm {
         };
         mem::replace(&mut self.phase, Phase::Stopped(stop, None))
     }
-}
-
-/// Returns the spec with an ID for each device, and with a name.
-fn with_names(mut spec: VmSpec) -> Result<VmSpec, MachineError> {
-    spec.name_devices();
-    if spec.name.is_none() {
-        spec.name = Some(random_name()?);
-    }
-    Ok(spec)
-}
-
-/// Returns a random name for a VM, which is very likely unique.
-///
-/// # Errors
-///
-/// Fails if the host cannot provide random numbers.
-pub fn random_name() -> Result<String, MachineError> {
-    let mut random = [0; 4];
-    getrandom(&mut random, GetRandomFlags::empty())
-        .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
-    Ok(format!("vm-{:08x}", u32::from_ne_bytes(random)))
 }
 
 /// Returns the existing IDs, for the error about an unknown ID.
