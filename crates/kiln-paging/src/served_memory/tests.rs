@@ -341,6 +341,10 @@ fn a_server_must_accept_the_version() {
         memory: None,
     }));
     assert!(wrong.contains("version"), "{wrong}");
+    let short = Duration::from_millis(100);
+    let (served, _) = served_within(short, &memory(), |mut client| listen(&mut client));
+    let silent = served.unwrap_err().to_string();
+    assert!(silent.contains("did not respond within 100ms"), "{silent}");
     assert!(agree(None).contains("closed"));
     let path = Path::new("/nonexistent/memory.sock");
     let connect = |socket| ServedMemory::connect(&memory(), "web", socket, TIMEOUT).unwrap_err();
@@ -434,6 +438,48 @@ fn ranges_with_waiting_threads_have_priority() {
     assert_eq!(taken.collect::<Vec<_>>(), [3, 1, 2]);
     for position in (0..SIZE).step_by(4096) {
         let is_zero = position >= (4 << 20) + 0x8000;
+        let expected = if is_zero { 0 } else { content(position) };
+        assert_eq!(read(&memory, position), expected, "{position:#x}");
+    }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn zeros_wake_the_threads_that_wait_for_them() {
+    // The first range contains a complete huge page, with some pages before and after it.
+    let zeros = 0x1000..(4 << 20) - 0x2000;
+    let of_server = zeros.clone();
+    let memory = memory();
+    let (served, other_end) = served(&memory, move |mut client| {
+        client.greet().unwrap();
+        // The client waits for a thread before it processes the message.
+        client.receive().unwrap();
+        let zeros = ServerMessage::Zeros(Part::from(of_server.clone()));
+        client.send(&zeros, None).unwrap();
+        let file = file();
+        for (id, positions) in [(1, 0..of_server.start), (2, of_server.end..SIZE)] {
+            client.send(&provide(id, positions), Some(&file)).unwrap();
+        }
+        listen(&mut client)
+    });
+    let mut served = served.unwrap();
+    served.withhold().unwrap();
+    thread::scope(|scope| {
+        let positions = [zeros.start, 2 << 20, zeros.end - 4096];
+        let waiting = positions.map(|position| {
+            let memory = &memory;
+            scope.spawn(move || read(memory, position))
+        });
+        let never = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+        assert_eq!(served.provide_until(&never).unwrap(), Progress::Complete);
+        for thread in waiting {
+            assert_eq!(thread.join().unwrap(), 0);
+        }
+    });
+    drop(served);
+    other_end.join().unwrap();
+    for position in (0..SIZE).step_by(4096) {
+        let is_zero = zeros.contains(&position);
         let expected = if is_zero { 0 } else { content(position) };
         assert_eq!(read(&memory, position), expected, "{position:#x}");
     }

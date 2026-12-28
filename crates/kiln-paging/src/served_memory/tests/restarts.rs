@@ -245,6 +245,47 @@ fn the_guest_does_not_wait_forever_for_another_server() {
 }
 
 #[test]
+fn a_silent_server_is_an_error_for_a_waiting_guest() {
+    let address = Address::new("silent");
+    let (_, mut served, servers) = address.connect(2 * ABSENCE, |address| {
+        address.serve(|mut client| client.greet_as(identity()).unwrap());
+        address.serve(|mut client| listen(&mut client))
+    });
+    let error = served.provide_all().unwrap_err().to_string();
+    assert!(error.contains("did not respond within"), "{error}");
+    drop(served);
+    let said = servers.join().unwrap();
+    assert!(matches!(
+        said[..],
+        [KilnMessage::Hello { .. }, KilnMessage::Failed(_)]
+    ));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_silent_server_is_left_for_another_one() {
+    let address = Address::new("left");
+    let (memory, mut served, servers) = address.connect(2 * ABSENCE, |address| {
+        address.serve(|mut client| client.greet_as(identity()).unwrap());
+        // This ends when the client has closed the connection.
+        let said = address.serve(|mut client| listen(&mut client));
+        address.serve(|mut client| {
+            client.greet_as(identity()).unwrap();
+            client.send(&provide(1, 0..SIZE), Some(&file())).unwrap();
+            listen(&mut client);
+        });
+        said
+    });
+    served.withhold().unwrap();
+    // No thread waits for memory, so there is no time limit for the whole transfer.
+    let never = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+    assert_eq!(served.provide_until(&never).unwrap(), Progress::Complete);
+    assert_eq!(read(&memory, 0x5000), content(0x5000));
+    drop(served);
+    assert_eq!(servers.join().unwrap().len(), 1);
+}
+
+#[test]
 fn a_passed_connection_cannot_be_replaced() {
     let (served, other_end) = served(&memory(), |mut client| client.greet_as(identity()).unwrap());
     let mut served = served.unwrap();

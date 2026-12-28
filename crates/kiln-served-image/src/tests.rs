@@ -152,15 +152,21 @@ impl Lab {
         self.client = Client::from(OwnedFd::from(unused));
     }
 
-    /// Accepts the next connection of the task, and offers this file.
-    fn accept_again(&mut self, cache: &File) {
+    /// Accepts the next connection of the task.
+    fn accept(&self) -> Client {
+        let server = &self.server;
         thread::scope(|scope| {
-            let accepted = scope.spawn(|| self.server.accept().unwrap());
+            let accepted = scope.spawn(|| server.accept().unwrap());
             while !accepted.is_finished() {
                 self.worker.step(Duration::from_millis(10));
             }
-            self.client = accepted.join().unwrap();
-        });
+            accepted.join().unwrap()
+        })
+    }
+
+    /// Accepts the next connection of the task, and offers this file.
+    fn accept_again(&mut self, cache: &File) {
+        self.client = self.accept();
         self.client.greet(pieces(), cache).unwrap();
         self.run();
     }
@@ -240,21 +246,25 @@ fn a_restarted_server_receives_the_open_requests_again() {
 
 #[test]
 fn a_violation_ends_the_connection_but_not_the_reads() {
-    let wrong = |position, size| ServerMessage::Ready(Part { position, size });
-    for message in [
-        wrong(1, PIECE),
-        wrong(0, COUNT * PIECE + PIECE),
-        wrong(0, 0),
-        ServerMessage::Welcome {
-            version: 1,
-            disk_bytes: COUNT * PIECE,
-            piece_bytes: PIECE,
-        },
+    let ready = |position, size| ServerMessage::Ready(Part { position, size });
+    let second_welcome = ServerMessage::Welcome {
+        version: 1,
+        disk_bytes: COUNT * PIECE,
+        piece_bytes: PIECE,
+    };
+    let unexpected = cache_file(0);
+    for (message, file) in [
+        (ready(1, PIECE), None),
+        (ready(0, COUNT * PIECE + PIECE), None),
+        (ready(0, 0), None),
+        (ready(0, PIECE), Some(&unexpected)),
+        (second_welcome, None),
     ] {
         let mut lab = Lab::new(LONG, OnTimeout::FailRead);
         let want = lab.want(0..1, &event());
         assert_eq!(lab.wanted(), part(0..1));
-        lab.say(&message);
+        lab.client.send(&message, file).unwrap();
+        lab.run();
         let answer = lab.client.receive().unwrap();
         assert!(matches!(answer, Some(KilnMessage::Failed(_))), "{answer:?}");
         assert!(lab.client.receive().unwrap().is_none());
@@ -263,6 +273,39 @@ fn a_violation_ends_the_connection_but_not_the_reads() {
         assert_eq!(lab.wanted(), part(0..1));
         assert_eq!(want.outcome(), None);
     }
+}
+
+#[test]
+fn a_server_that_does_not_answer_is_left() {
+    let mut lab = Lab::new(Duration::from_millis(50), OnTimeout::FailRead);
+    let cache = lab.cache.try_clone().unwrap();
+    lab.disconnect();
+    let mut silent = lab.accept();
+    // The next connection shows that the task does not wait forever.
+    lab.accept_again(&cache);
+    assert!(matches!(
+        silent.receive().unwrap(),
+        Some(KilnMessage::Hello { .. })
+    ));
+    assert!(silent.receive().unwrap().is_none());
+    lab.say(&ServerMessage::Ready(part(0..1)));
+    assert!(lab.image.is_ready(&(0..PIECE)));
+}
+
+#[test]
+fn an_abandoned_read_is_not_requested_again() {
+    let mut lab = Lab::new(LONG, OnTimeout::FailRead);
+    let event = event();
+    let abandoned = lab.want(0..1, &event);
+    let kept = lab.want(2..3, &event);
+    assert_eq!([lab.wanted(), lab.wanted()], [part(0..1), part(2..3)]);
+    drop(abandoned);
+    let cache = lab.cache.try_clone().unwrap();
+    lab.disconnect();
+    lab.accept_again(&cache);
+    assert_eq!(lab.wanted(), part(2..3));
+    lab.say(&ServerMessage::Ready(part(0..3)));
+    assert_eq!(kept.outcome(), Some(Outcome::Ready));
 }
 
 #[test]
