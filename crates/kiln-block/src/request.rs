@@ -17,10 +17,13 @@ use crate::disk_ring::DiskFile;
 use crate::ring::{Clearing, Operation};
 
 mod demand;
+mod parts_ahead;
 #[cfg(kani)]
 mod proofs;
 
 pub(crate) use demand::{Demand, MAX_CLEARED_SECTORS};
+#[cfg(test)]
+pub(crate) use parts_ahead::ranges_of;
 
 /// The size of the status.
 const STATUS_SIZE: ByteSize = ByteSize::from_bytes(1);
@@ -73,6 +76,9 @@ pub(crate) struct Request {
     done: ByteSize,
     /// The part to submit next.
     part: FilePart,
+    /// The end of the parts that [`Self::parts_ahead`] has returned, counted from the start of the
+    /// data. It is missing until a part has waited for the storage.
+    announced: Option<ByteSize>,
 }
 
 /// The effect of a completed operation of the kernel on a request.

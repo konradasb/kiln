@@ -1,8 +1,8 @@
 //! The creation of an `io_uring` that can access only the files of one disk.
 //!
 //! Requests through `io_uring` bypass seccomp filters, so a thread with an unrestricted ring could
-//! open any file or create a socket. The kernel therefore accepts only reads, writes and flushes of
-//! the registered files. The restrictions cannot be removed.
+//! open any file or create a socket. The kernel therefore accepts only reads, writes, flushes and
+//! hints for the registered files. The restrictions cannot be removed.
 //!
 //! A ring must be created by a trusted thread: before the filters apply, or in the ring server.
 
@@ -91,6 +91,7 @@ pub(crate) fn create(
         Restriction::sqe_op(opcode::Write::CODE),
         Restriction::sqe_op(opcode::Fsync::CODE),
         Restriction::sqe_op(opcode::Fallocate::CODE),
+        Restriction::sqe_op(opcode::Fadvise::CODE),
         Restriction::sqe_flags_required(squeue::Flags::FIXED_FILE.bits()),
     ];
     register(&ring, REGISTER_RESTRICTIONS, &restrictions)?;
@@ -133,6 +134,7 @@ mod tests {
     use std::fs::File;
     use std::os::fd::AsFd;
     use std::thread;
+    use std::time::{Duration, Instant};
 
     use io_uring::types::Fd;
 
@@ -151,6 +153,30 @@ mod tests {
             }
             thread::yield_now();
         }
+    }
+
+    #[test]
+    fn hints_are_limited_and_have_no_visible_result() {
+        let file = File::open("/dev/null").unwrap();
+        let (ring, description) = create(&[file.as_fd()], 32).unwrap();
+        let mut queues = KernelQueues::map(ring, description).unwrap();
+        let read = opcode::Readv::new(DiskFile::Base.registered(), std::ptr::null(), 0);
+        let read = read.build().user_data(7);
+        for _ in 0..100 {
+            for _ in 0..32 {
+                queues.push_hint(DiskFile::Base, &(0..4096));
+            }
+            // Space remains for the requests.
+            assert_eq!(result_of(&mut queues, &read), 0);
+        }
+        // The results of all hints have arrived, so others can follow.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while queues.hint_count() != 0 {
+            assert_eq!(queues.next_completion(), None);
+            assert!(Instant::now() < deadline, "a hint has no result");
+        }
+        queues.push_hint(DiskFile::Base, &(0..4096));
+        assert!(queues.has_waiting());
     }
 
     #[test]

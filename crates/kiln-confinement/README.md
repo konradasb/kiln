@@ -92,8 +92,8 @@ sequenceDiagram
 - map executable memory, or make memory executable;
 - use IP sockets, or connect to Unix sockets of the host;
 - create an `io_uring`. The kernel does not run the filter for requests in a ring. Kiln creates the
-  ring of a disk before the confinement, or in another process, and restricts it to reading, writing
-  and flushing that disk.
+  ring of a disk before the confinement, or in another process, and restricts it to the files of
+  that disk, and to the operations that a disk needs.
 
 **A violation kills the whole process.** An error code instead would leave a compromised thread
 running, and would hide mistakes in the rules.
@@ -148,8 +148,8 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
   directory that the VM process has open.
 - **`FileServer`.** This process opens files on behalf of the guest. Landlock limits it to the
   shared directory, and it has no access to guest memory.
-- **`FileServerStarter`.** This process of a VM with `lifecycle.hotplug` forks a file server for each
-  shared directory that a client adds. The file servers inherit its filter, and Landlock rules
+- **`FileServerStarter`.** This process of a VM with `lifecycle.hotplug` forks a file server for
+  each shared directory that a client adds. The file servers inherit its filter, and Landlock rules
   would apply to them too, so it has the permissions of a file server, no Landlock rules, and
   `CAP_SYS_CHROOT`. It has no access to guest memory, and serves only directories that a client has
   opened. It also calls `pidfd_open`, to count the file servers that run ([the

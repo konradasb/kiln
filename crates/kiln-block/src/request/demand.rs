@@ -130,6 +130,7 @@ impl Demand {
                 position: 0,
                 size: ByteSize::ZERO,
             },
+            announced: None,
         };
         let range = action.range();
         if range.is_some_and(|range| range.size == ByteSize::ZERO) {

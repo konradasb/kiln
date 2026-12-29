@@ -37,6 +37,7 @@ fn any_request(sector_count: u64) -> ManuallyDrop<Request> {
             size: ByteSize::ZERO,
         }
         .in_file(DiskFile::Base),
+        announced: None,
     })
 }
 

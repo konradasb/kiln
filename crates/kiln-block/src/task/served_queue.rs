@@ -53,6 +53,15 @@ pub(super) struct ServedQueue {
     pub(super) _sources: QueueSources,
 }
 
+/// The time at which the kernel has completed operations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Timing {
+    /// The operations were submitted in this turn, so their data was in the page cache.
+    Immediate,
+    /// The operations were submitted in an earlier turn, and have waited for the storage.
+    Delayed,
+}
+
 /// Work in flight.
 pub(super) enum Work {
     /// A request of the driver.
@@ -119,7 +128,11 @@ impl ServedQueue {
     }
 
     /// Completes the requests that the kernel has processed.
-    pub(super) fn answer_completed(&mut self, disk: &Disk) -> Result<(), QueueError> {
+    pub(super) fn answer_completed(
+        &mut self,
+        disk: &Disk,
+        timing: Timing,
+    ) -> Result<(), QueueError> {
         while let Some((work, result)) = self.ring.take_completed() {
             let mut request = match work {
                 Work::Request(request) => request,
@@ -138,6 +151,9 @@ impl ServedQueue {
                     continue;
                 }
                 Ok(Advance::Partial) => {
+                    if timing == Timing::Delayed {
+                        request.note_wait();
+                    }
                     self.submit(request)?;
                     continue;
                 }
@@ -225,13 +241,31 @@ impl ServedQueue {
                 None => return Ok(()),
             }
         }
-        let Some(request) = self.locate(request)? else {
+        let Some(mut request) = self.locate(request)? else {
             return Ok(());
         };
+        self.announce_parts_ahead(&mut request);
         match self.ring.push(Work::Request(request))? {
             // The ring has a slot for every entry of the queue, so the cause is lost data.
             Err(Work::Request(request)) => self.answer(request.into_answer(Status::Failed)),
             _ => Ok(()),
+        }
+    }
+
+    /// Tells the kernel of the parts after the located one, so that it reads them at the same time.
+    fn announce_parts_ahead(&mut self, request: &mut Request) {
+        let Some(overlaid) = &self.overlaid else {
+            return;
+        };
+        // A disk server may not have provided the later parts yet.
+        if self.fetching.is_some() || !request.has_parts_ahead() {
+            return;
+        }
+        for (file, positions) in overlaid.parts_ahead(request) {
+            // The positions in an image of another format are not those in its file.
+            if file != DiskFile::Base || self.formatted.is_none() {
+                self.ring.announce(file, &positions);
+            }
         }
     }
 

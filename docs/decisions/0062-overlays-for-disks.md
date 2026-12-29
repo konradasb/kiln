@@ -69,6 +69,7 @@ without an overlay takes the same path as before, apart from one check per reque
   raw disk loses such writes only if the host crashes.
 - A read that needs both files is performed one part after another. It is slow only if the requested
   range is badly fragmented between the base and the overlay.
+  [0259](0259-read-ahead-of-divided-reads.md) reduces this cost.
 - The overlay cannot shrink. [0126](0126-discard-and-write-zeroes.md) removes this limit.
 - An overlay has the same size as its base. The user is responsible for supplying the correct,
   unmodified base.

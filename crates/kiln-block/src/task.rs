@@ -21,7 +21,7 @@ use crate::formatted_reads::FormattedReads;
 use crate::overlaid::Overlaid;
 use crate::ring::Ring;
 use crate::storage::Storage;
-use served_queue::{ServedQueue, Work, outcome_of};
+use served_queue::{ServedQueue, Timing, Work, outcome_of};
 
 mod served_queue;
 
@@ -180,7 +180,7 @@ impl BlockTask {
         queue.bytes_left = WRITTEN_AT_ONCE;
         queue.ring.begin_turn();
         queue.submit_postponed()?;
-        queue.answer_completed(&self.storage.disk)?;
+        queue.answer_completed(&self.storage.disk, Timing::Delayed)?;
         queue.submit_held()?;
         queue.submit_fetched()?;
         let mut progress = Progress::Waiting;
@@ -193,7 +193,7 @@ impl BlockTask {
         queue.proceed_with_commit(may_commit)?;
         queue.ring.submit();
         // Data in the page cache is available immediately.
-        queue.answer_completed(&self.storage.disk)?;
+        queue.answer_completed(&self.storage.disk, Timing::Immediate)?;
         queue.proceed_with_commit(may_commit)?;
         let is_paused = matches!(progress, Progress::Paused(_));
         let now = Instant::now();

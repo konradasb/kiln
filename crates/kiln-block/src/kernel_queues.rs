@@ -10,13 +10,16 @@
 
 use std::io::{self, ErrorKind};
 use std::mem::size_of;
+use std::ops::Range;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use io_uring::squeue;
+use io_uring::{opcode, squeue};
 use libc::{c_long, c_void, off_t};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
+
+use crate::disk_ring::DiskFile;
 
 /// The position of both queues in the file of a ring, `IORING_OFF_SQ_RING`.
 const QUEUES: off_t = 0;
@@ -26,6 +29,13 @@ const REQUESTS: off_t = 0x1000_0000;
 
 /// `IORING_FEAT_SINGLE_MMAP`: both queues are in one mapping. Linux has it since version 5.4.
 const HAS_ONE_MAPPING: u32 = 1 << 0;
+
+/// The maximum number of hints in flight. A ring needs this number of entries in addition to those
+/// for requests.
+pub(crate) const MAX_HINTS: u16 = 8;
+
+/// The user data of all hints. Requests have the index of a slot instead.
+const HINT: u64 = u64::MAX;
 
 /// The description of a ring from the kernel, `struct io_uring_params`.
 #[derive(Clone, Copy, Debug, Default, FromBytes, Immutable, IntoBytes)]
@@ -139,6 +149,9 @@ pub(crate) struct KernelQueues {
     submitted: u32,
     /// The number of entries that this process has taken from the completion queue.
     taken: u32,
+    /// The number of hints in flight. A hint can outlive the session of a driver, because it has no
+    /// address.
+    hints: u16,
 }
 
 impl KernelQueues {
@@ -184,6 +197,7 @@ impl KernelQueues {
             description,
             submitted: 0,
             taken: 0,
+            hints: 0,
         };
         // Entry N always refers to request N.
         for index in 0..requests {
@@ -230,6 +244,30 @@ impl KernelQueues {
         true
     }
 
+    /// Adds a hint that a range of a file will be read soon, which the kernel receives with the
+    /// next [`Self::submit`]. The hint is dropped if too many others are in flight.
+    pub(crate) fn push_hint(&mut self, file: DiskFile, positions: &Range<u64>) {
+        let size = positions.end.saturating_sub(positions.start);
+        let Ok(size) = off_t::try_from(size) else {
+            return;
+        };
+        if self.hints >= MAX_HINTS {
+            return;
+        }
+        let hint = opcode::Fadvise::new(file.registered(), size, libc::POSIX_FADV_WILLNEED);
+        let hint = hint.offset(positions.start).build().user_data(HINT);
+        // SAFETY: the entry contains no address.
+        if unsafe { self.push(&hint) } {
+            self.hints = self.hints.saturating_add(1);
+        }
+    }
+
+    /// Returns the number of hints in flight.
+    #[cfg(test)]
+    pub(crate) fn hint_count(&self) -> u16 {
+        self.hints
+    }
+
     /// Passes all waiting requests to the kernel.
     ///
     /// # Errors
@@ -252,8 +290,19 @@ impl KernelQueues {
         check(result).map(drop)
     }
 
-    /// Takes the next result.
+    /// Takes the next result of a request. The results of hints are dropped.
     pub(crate) fn next_completion(&mut self) -> Option<Completion> {
+        loop {
+            let completion = self.next_result()?;
+            if completion.user_data != HINT {
+                return Some(completion);
+            }
+            self.hints = self.hints.saturating_sub(1);
+        }
+    }
+
+    /// Takes the next result.
+    fn next_result(&mut self) -> Option<Completion> {
         let layout = self.description.completion;
         // The kernel writes the result before the new end of the queue.
         if self.word(position(layout.tail)).load(Ordering::Acquire) == self.taken {

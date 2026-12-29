@@ -28,6 +28,7 @@ mod memory_files;
 mod migrating_disks;
 mod open_flushes;
 mod overlays;
+mod parts_ahead;
 mod passed_files;
 mod resizing;
 mod running_copies;

@@ -56,8 +56,8 @@ requests in flight.
 
 io_uring has a drawback for sandboxes: a seccomp filter examines system calls, but not the requests
 in a ring. Without further measures, a compromised thread could open files through a ring although
-its filter forbids `openat`. Kiln restricts each ring to reads, writes and flushes of the files of
-one disk (`IORING_REGISTER_RESTRICTIONS`), and no confined thread can create a ring.
+its filter forbids `openat`. Kiln restricts each ring to reads, writes, flushes and read-ahead of
+the files of one disk (`IORING_REGISTER_RESTRICTIONS`), and no confined thread can create a ring.
 
 ## How it works
 
@@ -93,7 +93,7 @@ other devices.
 
 **Restricted rings.** Each disk has its own ring. It is created before the seccomp filters are
 installed, and only for the files of this disk. The kernel then refuses every other file, and every
-operation except reads, writes and syncs.
+operation except reads, writes, syncs, `fallocate` and `fadvise`.
 
 **Files in memory.** A tmpfs does not support non-blocking requests, so io_uring passes each of them
 to a kernel thread. The switch to this thread takes longer than the copy of a small request. For a
@@ -107,9 +107,9 @@ page cache of the host. Such a write can wait for the storage, for example if th
 modified pages. The disk therefore has a worker thread that no other device uses. After a write of
 more than 5 ms, the kernel receives all writes for ten times as long, so that reads continue.
 
-**Direct I/O.** On request, a disk bypasses the page cache of the host. The kernel then transfers the
-data between the storage and guest memory, but only for aligned requests. The task passes all others
-through an aligned buffer, in steps of at most 64 KiB:
+**Direct I/O.** On request, a disk bypasses the page cache of the host. The kernel then transfers
+the data between the storage and guest memory, but only for aligned requests. The task passes all
+others through an aligned buffer, in steps of at most 64 KiB:
 
 ```mermaid
 flowchart LR
@@ -140,9 +140,11 @@ that many in flight. [`kiln-virtio`](../kiln-virtio/README.md) describes how it 
 every completed write is durable. Kiln then makes each write durable before its completion.
 
 **Overlays.** With an overlay, the base never changes. A read may alternate between the overlay, the
-frozen layers and the base. A write goes to the overlay, and is entered in the overlay's map after
-its completion. The disk can be larger than the base. Kiln then answers a read beyond the end of the
-base itself, with zeros: at most 4 MiB in one turn, so that a guest cannot delay its other devices.
+frozen layers and the base. The task reads one part after another. If a part has waited for the
+storage, the task announces the later ones to the kernel, which reads them at the same time. A write
+goes to the overlay, and is entered in the overlay's map after its completion. The disk can be
+larger than the base. Kiln then answers a read beyond the end of the base itself, with zeros: at
+most 4 MiB in one turn, so that a guest cannot delay its other devices.
 [`kiln-overlay`](../kiln-overlay/README.md) describes the format.
 
 **Images in other formats.** The base can be a qcow2, VHD, VHDX or VMDK image, whose sectors are at
@@ -313,6 +315,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
+| `request/parts_ahead.rs` | The announcement of the later parts of a read |
 | `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
 | `ring/direct_requests.rs`, `ring/bounce.rs` | Requests to a disk with direct I/O, and transfers through an aligned buffer |
 | `block_order.rs` | The order of writes from several queues to the same block |

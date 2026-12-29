@@ -10,6 +10,7 @@ use kiln_units::ByteSize;
 
 use crate::disk::Disk;
 use crate::disk_ring::DiskFile;
+use crate::kernel_queues::MAX_HINTS;
 use crate::memory_files::{self, Executor, is_in_memory};
 use crate::ring::Operation;
 use crate::ring_supply::RingSupply;
@@ -62,14 +63,15 @@ impl Storage {
         };
         // The guest can have as many requests in flight as its queue has entries. The task of any
         // queue can execute a commit, whose steps need additional slots.
-        let queue_size = match disk.overlay() {
-            Some(_) => QUEUE_SIZE.saturating_add(MAX_STEPS),
-            None => QUEUE_SIZE,
+        let (queue_size, hint_count) = match disk.overlay() {
+            Some(_) => (QUEUE_SIZE.saturating_add(MAX_STEPS), MAX_HINTS),
+            None => (QUEUE_SIZE, 0),
         };
         let files: Vec<_> = disk.served_files().collect();
         let queues = (0..queue_count).map(|_| match method {
             IoMethod::IoUring | IoMethod::SynchronousWrites => {
-                rings.create(&files, queue_size).map(Some)
+                let count = queue_size.saturating_add(hint_count);
+                rings.create(&files, count).map(Some)
             }
             IoMethod::Synchronous => Ok(None),
         });
@@ -121,12 +123,16 @@ impl Storage {
         self.disk.served_files().nth(file.index())
     }
 
+    /// Returns whether a file is in the memory of the host.
+    pub(crate) fn is_in_memory(&self, file: DiskFile) -> bool {
+        self.are_in_memory.get(file.index()) == Some(&true)
+    }
+
     /// Returns the executor of an operation.
     pub(crate) fn executor_of(&self, operation: &Operation<'_>) -> Executor {
-        let is_in_memory = self.are_in_memory.get(operation.file().index());
         match self.method {
             IoMethod::Synchronous => Executor::Worker,
-            _ if is_in_memory == Some(&true) => memory_files::executor_of(operation),
+            _ if self.is_in_memory(operation.file()) => memory_files::executor_of(operation),
             IoMethod::SynchronousWrites if is_small_write(operation) => Executor::WorkerWhileFast,
             _ => Executor::Kernel,
         }

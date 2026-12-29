@@ -57,9 +57,12 @@ the release page on GitHub shows this text.
 - `kiln run --net` returns earlier after the end of the guest: 63 ms instead of 98 ms after the last
   message of the kernel (medians of 34 runs, 256 MiB, Intel Pentium J5040, with other load on the
   host).
-- Programs in a guest use many small files in a shared directory faster: a shell reads 2,000 files in
-  0.78 s instead of 0.86 s, and creates them in 0.96 s instead of 1.04 s (medians of 23 boots, 1 vCPU,
-  files on a tmpfs, Intel Pentium J5040).
+- Programs in a guest use many small files in a shared directory faster: a shell reads 2,000 files
+  in 0.78 s instead of 0.86 s, and creates them in 0.96 s instead of 1.04 s (medians of 23 boots, 1
+  vCPU, files on a tmpfs, Intel Pentium J5040).
+- Reads of a disk with an overlay are faster if small blocks of the overlay and of its base
+  alternate and are not in the page cache of the host: 80 MiB/s instead of 39 MiB/s for blocks of 4
+  KiB (sequential reads of 128 KiB one at a time, medians of 4 boots, SATA SSD).
 - A restored guest answers earlier after the start of its process: 4.49 ms instead of 4.95 ms on an
   AWS `m7i.metal-24xl` host (Intel), 4.31 ms instead of 4.55 ms on `c8a.metal-24xl` (AMD), and
   3.88 ms instead of 4.20 ms on `c7g.metal` (Graviton3). `kiln serve` opens its API socket before it

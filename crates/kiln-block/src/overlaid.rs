@@ -28,6 +28,7 @@ use kiln_virtio::QueueError;
 use vmm_sys_util::eventfd::EventFd;
 
 use crate::copy_guard::{CopyGuard, WriteOrder};
+use crate::disk_ring::DiskFile;
 use crate::overlay_file::{Lifetime, OverlayFile, record_failed_sync};
 use crate::request::{Located, Request, Status};
 use crate::settling::{Settlement, Settling};
@@ -281,6 +282,11 @@ impl Overlaid {
         bytes_left: &mut ByteSize,
     ) -> Result<Located, QueueError> {
         request.locate(Some(&self.shared.state().overlay), memory, bytes_left)
+    }
+
+    /// Returns the location of the parts after the located one; see [`Request::parts_ahead`].
+    pub(crate) fn parts_ahead(&self, request: &mut Request) -> Vec<(DiskFile, Range<u64>)> {
+        request.parts_ahead(&self.shared.state().overlay)
     }
 
     /// Queues a request until all earlier writes are durable. Returns the request if it can be

@@ -18,6 +18,7 @@ mod direct_requests;
 use std::collections::VecDeque;
 use std::io;
 use std::mem;
+use std::ops::Range;
 use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Instant;
@@ -386,6 +387,18 @@ impl<Request: Submission> Ring<Request> {
         self.requests.free.pop();
         self.share_with_kernel();
         Ok(Ok(()))
+    }
+
+    /// Tells the kernel that a range of a file will be read soon, so that it reads the range into
+    /// the page cache. The kernel receives the hint with the next [`Ring::submit`].
+    pub(crate) fn announce(&mut self, file: DiskFile, positions: &Range<u64>) {
+        // Direct I/O does not use the page cache.
+        if self.direct.is_none()
+            && !self.storage.is_in_memory(file)
+            && let Some(queues) = &mut self.queues
+        {
+            queues.push_hint(file, positions);
+        }
     }
 
     /// Passes shared reads to the kernel, up to its limit. It receives them with the next
