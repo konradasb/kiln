@@ -176,6 +176,7 @@ $ echo $?
 | The guest does not react to the power button | The VM is killed after 10 s, or after the limit in its spec |
 | The guest causes many warnings | At most 100 at once and one per minute afterwards, with the number of dropped ones |
 | The terminal is closed | The VM shuts down |
+| An API client does not read the last responses of an ended VM | The process exits after 5 s |
 
 ## Comparison
 

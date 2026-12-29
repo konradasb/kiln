@@ -24,6 +24,10 @@ use crate::stop::REPEAT_INTERVAL;
 /// the resources.
 const IDLE_TIME: Duration = Duration::from_millis(5);
 
+/// The time for the clients to read the last responses after the end of the VM. A client that reads
+/// nothing must not keep the process alive.
+const LAST_RESPONSES_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// The size of the stack below [`take_turn`] that the creation of a VM uses, with some reserve.
 const STACK_OF_REQUEST: usize = 48 << 10;
 
@@ -107,7 +111,7 @@ pub(crate) enum Turn {
 }
 
 /// Serves the VM and the clients of its API until `is_enough` returns true and all responses are
-/// sent.
+/// sent, or until the clients have not read them in time.
 ///
 /// A signal ends the VM and the loop. The first signal presses the power button of a running guest.
 /// The VM is killed at the second signal, or at the time limit in its spec.
@@ -122,11 +126,22 @@ pub(crate) fn take_turns_until(
         server.is_some_and(Server::has_output)
     };
     let mut shutdown: Option<Shutdown> = None;
-    while !is_enough(vm) || has_output(&server) {
+    let mut enough_since = None;
+    loop {
+        enough_since = is_enough(vm).then(|| enough_since.unwrap_or_else(Instant::now));
+        let time_for_clients =
+            enough_since.map(|since| LAST_RESPONSES_TIMEOUT.saturating_sub(since.elapsed()));
+        if time_for_clients.is_some_and(|time| time.is_zero() || !has_output(&server)) {
+            return Ok(Turn::Done);
+        }
         if let Some(shutdown) = &mut shutdown {
             shutdown.repeat_request(vm);
         }
-        let time_left = shutdown.as_ref().map(Shutdown::time_to_next_step);
+        let time_to_next_step = shutdown.as_ref().map(Shutdown::time_to_next_step);
+        let time_left = [time_to_next_step, time_for_clients]
+            .into_iter()
+            .flatten()
+            .min();
         let request = take_turn(signals, server.as_deref_mut(), vm, time_left)?;
         let must_end = match (&shutdown, request) {
             (None, None) => false,
@@ -146,7 +161,6 @@ pub(crate) fn take_turns_until(
             return Ok(Turn::Signalled);
         }
     }
-    Ok(Turn::Done)
 }
 
 /// A graceful shutdown after a signal.
@@ -288,5 +302,52 @@ impl EndRequest {
             Signal::SIGQUIT => Self::Kill,
             _ => Self::ShutDown,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::{env, fs, process, thread};
+
+    use kiln_api::EventLog;
+
+    use super::*;
+    use crate::version;
+
+    /// The time after which the client of the test leaves, so that the test ends in any case.
+    const CLIENT_TIME: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn a_client_that_reads_nothing_does_not_keep_the_process() {
+        let path = env::temp_dir().join(format!("kiln-control-{}", process::id()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut server = Server::with_listener(listener, version::of_this_process()).unwrap();
+        let mut client = UnixStream::connect(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let mut vm = OneVm::Deleted {
+            name: "web".to_owned(),
+            events: EventLog::new(),
+        };
+        while !server.has_output() {
+            // This fails when the server has not read the previous requests yet.
+            let _ = client.write(b"GET /v1/version HTTP/1.1\r\n\r\n");
+            server.serve(&mut vm);
+        }
+        thread::spawn(move || {
+            thread::sleep(CLIENT_TIME);
+            drop(client);
+        });
+        let signals = EndSignals::block().unwrap();
+        let begin = Instant::now();
+        let turn = take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm);
+        assert_eq!(turn.unwrap(), Turn::Done);
+        assert!(begin.elapsed() >= LAST_RESPONSES_TIMEOUT);
+        assert!(
+            begin.elapsed() < CLIENT_TIME,
+            "the server waits for the client"
+        );
     }
 }

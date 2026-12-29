@@ -336,3 +336,5 @@ the release page on GitHub shows this text.
   accepted as soon as a file is available. Previously, it could wait for the next program.
 - The process of a VM raises its limit of open files to the hard limit of the host. Previously, it
   kept the soft limit, which is 1,024 in most distributions.
+- The process of an ended VM exits after 5 s even if an API client does not read its responses.
+  Previously, it waited until the client had disconnected.
