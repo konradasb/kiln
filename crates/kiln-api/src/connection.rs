@@ -154,7 +154,7 @@ impl Connection {
     /// Sends the response to a snapshot request if the snapshot is complete, and cancels the
     /// snapshot if the client has disconnected.
     pub(crate) fn answer_about_snapshot(&mut self, service: &mut dyn VmService) -> Liveness {
-        let Some(mut awaited) = self.awaited_snapshot.take() else {
+        let Some(awaited) = self.awaited_snapshot.take() else {
             return Liveness::Open;
         };
         let vm = &awaited.vm;
@@ -184,15 +184,22 @@ impl Connection {
             request_span::end(awaited.span, &response);
             return Liveness::Open;
         }
+        self.awaited_snapshot = Some(awaited);
         if self.has_left() {
-            service.cancel_snapshot(vm);
-            awaited.span.fail();
+            self.cancel_snapshot(service);
             // Requests that the client sent before it left are not executed.
             self.persistence = Persistence::Close;
             return Liveness::Over;
         }
-        self.awaited_snapshot = Some(awaited);
         Liveness::Open
+    }
+
+    /// Cancels the snapshot that the client waits for, if any. The connection must end afterwards.
+    pub(crate) fn cancel_snapshot(&mut self, service: &mut dyn VmService) {
+        if let Some(mut awaited) = self.awaited_snapshot.take() {
+            service.cancel_snapshot(&awaited.vm);
+            awaited.span.fail();
+        }
     }
 
     /// Cancels the snapshot that the client waits for if the client has disconnected. The next

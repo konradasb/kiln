@@ -1,5 +1,6 @@
 //! Tests of the server with real sockets.
 
+mod failed_accept;
 mod migration;
 mod postponed;
 mod tracing;

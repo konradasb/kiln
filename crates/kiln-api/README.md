@@ -108,6 +108,10 @@ The limits protect the VM process from its clients:
 | Body | 1 MiB | error, and the connection is closed |
 | Open files | 253 for each request | the connection is closed |
 
+If the server cannot accept a client, for example at the limit of open files of the process, it
+closes the other connections, and tries again after 100 ms. A snapshot whose client loses its
+connection in this way is cancelled, so the next one can start.
+
 The parser refuses everything that the API does not need, such as chunked bodies and contradictory
 lengths. The parser for the request line and the headers is the crate `httparse`.
 

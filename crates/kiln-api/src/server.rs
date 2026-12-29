@@ -3,7 +3,7 @@
 use std::io::{self, ErrorKind};
 use std::os::unix::net::UnixListener;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_unix_socket::{ListenError, SocketPath, listen};
 use rustix::event::{PollFd, PollFlags};
@@ -20,6 +20,10 @@ const MAX_CONNECTIONS: usize = 64;
 /// a pause, so this time is insignificant in comparison.
 const REPETITION_INTERVAL: Duration = Duration::from_millis(5);
 
+/// The delay before another attempt to accept clients, if the host lacks resources for a
+/// connection. The listening socket remains ready in the meantime.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
 /// A server for the API on a Unix socket, which is removed on drop.
 #[derive(Debug)]
 pub struct Server {
@@ -29,6 +33,8 @@ pub struct Server {
     _path: Option<SocketPath>,
     /// The open connections.
     connections: Vec<Connection>,
+    /// The time of the next attempt to accept clients, if the last one has failed.
+    next_attempt: Option<Instant>,
     /// The version document of this process.
     version: Version,
 }
@@ -47,6 +53,7 @@ impl Server {
             listener,
             _path: Some(path),
             connections: Vec::new(),
+            next_attempt: None,
             version,
         })
     }
@@ -63,6 +70,7 @@ impl Server {
             listener,
             _path: None,
             connections: Vec::new(),
+            next_attempt: None,
             version,
         })
     }
@@ -70,8 +78,9 @@ impl Server {
     /// Returns the files to poll and their events. When one of them is ready, call
     /// [`Server::serve`].
     pub fn files(&self) -> impl Iterator<Item = PollFd<'_>> {
-        let has_room = self.connections.len() < MAX_CONNECTIONS;
-        let listener = has_room.then(|| PollFd::new(&self.listener, PollFlags::IN));
+        let can_accept =
+            self.connections.len() < MAX_CONNECTIONS && self.time_to_next_attempt().is_none();
+        let listener = can_accept.then(|| PollFd::new(&self.listener, PollFlags::IN));
         let connections = self.connections.iter();
         let connections = connections.filter(|connection| !connection.is_postponed());
         let connections =
@@ -80,11 +89,19 @@ impl Server {
     }
 
     /// Returns the time after which [`Self::serve`] must be called even if no file is ready. There
-    /// is one while a request is postponed.
+    /// is one while a request is postponed, and after a failure to accept a client.
     #[must_use]
     pub fn time_to_repetition(&self) -> Option<Duration> {
         let is_postponed = self.connections.iter().any(Connection::is_postponed);
-        is_postponed.then_some(REPETITION_INTERVAL)
+        let repetition = is_postponed.then_some(REPETITION_INTERVAL);
+        let times = [repetition, self.time_to_next_attempt()];
+        times.into_iter().flatten().min()
+    }
+
+    /// Returns the time during which the server accepts no clients, if the last attempt has failed.
+    fn time_to_next_attempt(&self) -> Option<Duration> {
+        let time_left = self.next_attempt?.checked_duration_since(Instant::now());
+        time_left.filter(|time_left| !time_left.is_zero())
     }
 
     /// Handles all pending requests without blocking. Also repeats those that were postponed until
@@ -143,27 +160,49 @@ impl Server {
     /// Accepts new connections, up to the maximum number. The request of a client usually arrives
     /// with its connection, so it is answered before the next client is accepted.
     fn accept(&mut self, service: &mut dyn VmService) {
+        if self.time_to_next_attempt().is_some() {
+            return;
+        }
         while self.connections.len() < MAX_CONNECTIONS {
             let client = self.listener.accept();
             match client.and_then(|(stream, _)| Connection::new(stream)) {
                 Ok(connection) => {
+                    self.next_attempt = None;
                     let index = self.connections.len();
                     self.connections.push(connection);
                     if self.advance(index, service) == Liveness::Over {
                         self.connections.pop();
                     }
                 }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    self.next_attempt = None;
+                    return;
+                }
                 Err(error) => {
-                    // The process has probably reached its limit of open files. Disconnected
-                    // clients can connect again.
-                    log::warn!("cannot accept a connection: {error}");
-                    // The guest is halted for a postponed request, and continues only after it.
-                    self.connections.retain(Connection::is_postponed);
+                    // Only the first failure of a series is logged.
+                    if self.next_attempt.is_none() {
+                        log::warn!("cannot accept a connection: {error}");
+                    }
+                    self.next_attempt = Instant::now().checked_add(ACCEPT_PAUSE);
+                    self.disconnect_clients(service);
                     return;
                 }
             }
         }
+    }
+
+    /// Closes the connections, because the process has probably reached its limit of open files.
+    /// The clients can connect again.
+    fn disconnect_clients(&mut self, service: &mut dyn VmService) {
+        self.connections.retain_mut(|connection| {
+            // The guest is halted for a postponed request, and continues only after it.
+            if connection.is_postponed() {
+                return true;
+            }
+            // No other connection can take the result, which would prevent the next snapshot.
+            connection.cancel_snapshot(service);
+            false
+        });
     }
 }
 

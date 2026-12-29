@@ -329,3 +329,6 @@ the release page on GitHub shows this text.
   sent all of it. Previously, the connection could end without a response.
 - `kiln expose` closes the connection of a client that has disappeared even while the VM accepts no
   data from it. Previously, the client kept its place until the VM continued.
+- At the limit of open files, the process of a VM waits between its attempts to accept API clients.
+  If it closes the connection of a client that waits for a snapshot, it cancels the snapshot, and
+  the next one can start.
