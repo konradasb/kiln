@@ -22,11 +22,14 @@ use kiln_hypervisor::{
     VcpuInterrupter, VcpuStart, VcpuState, VcpuStop,
 };
 use kiln_units::GuestAddress;
-use serde_json::json;
+use serde_json::{Value, json};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The address of the code of the second vCPU.
 const SECOND_CODE: u64 = RAM + 0x1000;
+
+/// The ID of `CNTV_CTL_EL0`, the control register of the virtual timer, in a saved state.
+const TIMER_CONTROL: &str = "0x603000000013df19";
 
 /// Resets the guest with the PSCI call `SYSTEM_RESET`.
 const RESET: &[u32] = &[
@@ -231,6 +234,23 @@ fn run_to_pause(mut vcpu: Box<dyn Vcpu>) -> Box<dyn Vcpu> {
     thread.join().unwrap()
 }
 
+/// Returns the saved state without the status bit of the virtual timer in `CNTV_CTL_EL0`. This bit
+/// is read-only, and undefined for a disabled timer. Linux 6.18 returns the bit of the processor.
+fn without_timer_status(state: &VcpuState) -> Value {
+    /// `ISTATUS`, in the first byte of the register.
+    const STATUS: u8 = 1 << 2;
+    let mut state = serde_json::to_value(state).unwrap();
+    let registers = state["registers"].as_array_mut().unwrap();
+    let control = registers
+        .iter_mut()
+        .find(|register| register["id"] == TIMER_CONTROL)
+        .unwrap();
+    let value = control["value"].as_str().unwrap();
+    let first = u8::from_str_radix(&value[..2], 16).unwrap() & !STATUS;
+    control["value"] = format!("{first:02x}{}", &value[2..]).into();
+    state
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vcpu_continues_in_another_vm() {
@@ -257,7 +277,8 @@ fn a_vcpu_continues_in_another_vm() {
         saved.len()
     );
     copy.vcpu.set_clock(&clock, &now).unwrap();
-    assert_eq!(copy.vcpu.state().unwrap(), state);
+    let copied = copy.vcpu.state().unwrap();
+    assert_eq!(without_timer_status(&copied), without_timer_status(&state));
 
     // The copy does not repeat the read, and its registers have the saved values. Its counter
     // continues from the saved value.
