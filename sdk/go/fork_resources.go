@@ -111,6 +111,9 @@ func (r *resources) child(parent Spec, child Child) (newChild, error) {
 	}
 	sent.Listener = listener
 	if child.VsockSocket != "" {
+		if err := makeAbsolute(&child.VsockSocket); err != nil {
+			return sent, err
+		}
 		listener, err := r.listen(child.VsockSocket)
 		if err != nil {
 			return sent, err
@@ -132,6 +135,22 @@ func (r *resources) child(parent Spec, child Child) (newChild, error) {
 	}
 	sent.Disks, err = r.overlays(parent.Disks, child.Disks)
 	return sent, err
+}
+
+// makeAbsolute converts relative paths to absolute ones, because Kiln has another
+// working directory and refuses relative paths. Empty paths stay empty.
+func makeAbsolute(paths ...*string) error {
+	for _, path := range paths {
+		if *path == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(*path)
+		if err != nil {
+			return err
+		}
+		*path = absolute
+	}
+	return nil
 }
 
 // listen creates a listening socket that only this user can connect to.
@@ -236,6 +255,9 @@ func (r *resources) overlayBeside(path string, flags int) (sentOverlay, error) {
 // overlay creates an overlay and opens it twice, with additional flags. A
 // process that later uses it as a layer must not be able to modify it.
 func (r *resources) overlay(overlay NewOverlay, flags int) (sentOverlay, error) {
+	if err := makeAbsolute(&overlay.Path, &overlay.TemporaryDirectory); err != nil {
+		return sentOverlay{}, err
+	}
 	var writable *os.File
 	var err error
 	if overlay.TemporaryDirectory != "" {

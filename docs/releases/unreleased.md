@@ -302,3 +302,5 @@ the release page on GitHub shows this text.
   stayed open until the garbage collection.
 - TypeScript SDK: a client of a remote VM sends the name of the host in the TLS handshake (SNI), as
   the other SDKs do. Load balancers that select the certificate or the server by name need it.
+- Go SDK: `Client.Fork` accepts relative paths for the vsock sockets and the overlays of the
+  children. Previously, Kiln refused them.

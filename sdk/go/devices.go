@@ -523,15 +523,8 @@ func (r *resources) disk(ctx context.Context, disk Disk) (*addDisk, error) {
 		return nil, fmt.Errorf("a disk with referenced files cannot be added to a running VM; "+
 			"convert its image with \"kiln disk convert\": %w", errors.ErrUnsupported)
 	}
-	for _, path := range []*string{&disk.Path, &disk.Overlay, &disk.TemporaryOverlay} {
-		if *path == "" {
-			continue
-		}
-		absolute, err := filepath.Abs(*path)
-		if err != nil {
-			return nil, err
-		}
-		*path = absolute
+	if err := makeAbsolute(&disk.Path, &disk.Overlay, &disk.TemporaryOverlay); err != nil {
+		return nil, err
 	}
 	body := &addDisk{Disk: disk}
 	if disk.Server == nil {

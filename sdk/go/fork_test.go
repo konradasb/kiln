@@ -95,6 +95,26 @@ func TestAForkGetsSocketsAndOverlays(t *testing.T) {
 	}
 }
 
+func TestAForkSendsAbsolutePaths(t *testing.T) {
+	directory := scratch(t)
+	client, requests := forkable(t, directory, 201,
+		`{"vm":THE_VM,"children":[{"name":"a","process":{"id":8}}]}`)
+	t.Chdir(directory)
+	child := Child{Name: "a", Socket: "a.sock", VsockSocket: "a.vsock",
+		Disks: map[string]NewOverlay{"disk0": {Path: "a.o"}, "disk1": {TemporaryDirectory: "."}}}
+	if _, err := client.Fork(t.Context(), "web", []Child{child}); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.ReplaceAll(requests()[1].body, directory, "D")
+	for _, want := range []string{
+		`"socket":"D/a.vsock"`, `"overlay":"D/a.o"`, `"temporary_overlay":"D"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s is not in %s", want, body)
+		}
+	}
+}
+
 func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 	directory := scratch(t)
 	in := func(name string) string { return filepath.Join(directory, name) }
