@@ -5,6 +5,7 @@
 //! environment therefore changes no task. See decision 0159.
 
 mod aws;
+mod guard;
 mod host;
 mod job;
 mod lab_host;

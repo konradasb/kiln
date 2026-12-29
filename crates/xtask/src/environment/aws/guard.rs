@@ -1,18 +1,14 @@
 //! Termination of AWS hosts, which must not depend on the end of the task.
 //!
-//! The guard is another process of `xtask`. It holds the read end of a pipe, and terminates the
-//! host when the pipe closes. The kernel closes the write end when the task ends for any reason,
-//! including Ctrl-C and SIGKILL. The guard is also the only code that terminates the host of a
-//! successful task, so every run tests it.
+//! A [`Guard`] terminates the host. It is also the only code that terminates the host of a
+//! successful task.
 
 use std::error::Error;
-use std::io::{self, Read, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::io;
 use std::thread;
 use std::time::Duration;
-use std::{env, mem};
 
+use super::super::guard::{Guard, report, wait_for_end_of_task};
 use super::command::{AwsError, request};
 use super::project::Project;
 use super::texts;
@@ -31,52 +27,16 @@ const ATTEMPTS: u32 = 300;
 /// seconds after its launch.
 const EMPTY_ANSWERS: u32 = 5;
 
-/// The process that terminates the hosts of a task.
-#[derive(Debug)]
-pub(super) struct Guard(Child);
-
-impl Guard {
-    /// Starts the process for all instances whose client token begins with `token`.
-    pub(super) fn start(token: &str) -> io::Result<Self> {
-        let process = Command::new(env::current_exe()?)
-            .args(["host", "guard", token])
-            .stdin(Stdio::piped())
-            // The terminal sends the signal of Ctrl-C to the process group of the task.
-            .process_group(0)
-            .spawn()?;
-        Ok(Self(process))
-    }
-
-    /// Terminates the hosts, and waits until AWS has confirmed it.
-    pub(super) fn terminate(mut self) -> Result<(), Box<dyn Error>> {
-        if self.finish()? {
-            Ok(())
-        } else {
-            Err("a host may still be running: see `cargo xtask host list`".into())
-        }
-    }
-
-    /// Closes the pipe, and returns whether the guard has terminated the hosts.
-    fn finish(&mut self) -> io::Result<bool> {
-        drop(mem::take(&mut self.0.stdin));
-        Ok(self.0.wait()?.success())
-    }
-}
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        // After `terminate`, this returns the same status again.
-        if !matches!(self.finish(), Ok(true)) {
-            eprintln!("a host may still be running: see `cargo xtask host list`");
-        }
-    }
+/// Starts the guard for all instances whose client token begins with `token`.
+pub(super) fn start(token: &str) -> io::Result<Guard> {
+    let warning = "a host may still be running: see `cargo xtask host list`";
+    Guard::start(&["guard", token], warning, None)
 }
 
 /// Runs the guard: waits until the task closes the pipe on the standard input, and terminates its
 /// hosts.
 pub(crate) fn guard(token: &str) -> Result<(), Box<dyn Error>> {
-    // An error is also the end of the pipe.
-    let _ = io::stdin().read_to_end(&mut Vec::new());
+    wait_for_end_of_task();
     terminate(&format!("Name=client-token,Values={token}-*"))
 }
 
@@ -126,9 +86,4 @@ fn terminate_once(filter: &str) -> Result<Vec<String>, AwsError> {
         request(&arguments)?;
     }
     Ok(hosts)
-}
-
-/// Prints a message. The terminal may already be closed, which must not stop the guard.
-fn report(message: &str) {
-    let _ = writeln!(io::stderr(), "{message}");
 }

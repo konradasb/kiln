@@ -17,8 +17,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use self::command::{AwsError, request, request_once};
-use self::guard::Guard;
 use self::project::Project;
+use super::guard::Guard;
 use super::host::Host;
 use crate::architecture::Architecture;
 use crate::process::workspace_root;
@@ -101,7 +101,7 @@ impl Rental {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
         let token = format!("kiln-{}-{}", now.as_secs(), process::id());
         // The guard must exist first: this program could end during the request.
-        let guard = Guard::start(&token)?;
+        let guard = guard::start(&token)?;
         let instance = launch(&project, model, &token)?;
         let address = address(&instance)?;
         println!("{instance}: started at {address}");
@@ -125,7 +125,7 @@ impl Rental {
     /// results are then incomplete.
     pub(super) fn end(self) -> Result<(), Box<dyn Error>> {
         let interrupted = self.is_interrupted();
-        self.guard.terminate()?;
+        self.guard.finish()?;
         if interrupted? {
             return Err("AWS interrupted the spot instance: repeat the task".into());
         }
