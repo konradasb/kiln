@@ -1,13 +1,14 @@
 """New files for the process of a VM, which cannot open any, and the content of crash dumps."""
 
 import contextlib
+import http.client
 import os
 import re
 from collections.abc import Iterator
 from typing import Protocol
 
 from ._models import Dump
-from .errors import InvalidResponseError
+from .errors import ConnectionLostError, InvalidResponseError
 
 _PIECE = 1 << 18
 _HEADER_SIZE = 64
@@ -39,7 +40,7 @@ def new_file(path: "str | os.PathLike[str]") -> Iterator[int]:
 def store(source: Input, file: int) -> Dump:
     """Stores a dump, and verifies that it is complete."""
     size = 0
-    while piece := source.read(_PIECE):
+    while piece := _read_piece(source):
         view = memoryview(piece)
         while view:
             written = os.write(file, view)
@@ -48,6 +49,15 @@ def store(source: Input, file: int) -> Dump:
     dump = _read(file, size)
     os.fsync(file)
     return dump
+
+
+def _read_piece(source: Input) -> bytes:
+    try:
+        return source.read(_PIECE)
+    except TimeoutError:
+        raise
+    except (OSError, http.client.HTTPException) as error:
+        raise ConnectionLostError(f"the connection ended early: {error}") from error
 
 
 def _read(file: int, size: int) -> Dump:

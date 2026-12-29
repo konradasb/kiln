@@ -310,3 +310,6 @@ the release page on GitHub shows this text.
   and leaves no unfinished file after an error.
 - Go SDK: `Cmd.Wait` returns the error of a command whose `Start` failed. Previously, it could wait
   without an end.
+- Go, Python and TypeScript SDKs: if the connection to a remote VM breaks during a crash dump, the
+  error is the one for a lost connection. In the Python SDK, the same applies to events from a
+  gateway. Previously, it was an error of the HTTP library.

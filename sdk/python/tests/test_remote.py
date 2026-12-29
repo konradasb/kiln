@@ -228,6 +228,16 @@ class RemoteTest(EncryptedTest):
                     client.create_dump("web", path)
                 self.assertFalse(path.exists())
 
+    def test_an_incomplete_chunk_is_a_lost_connection(self) -> None:
+        head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
+        client = self.remote_kiln(lambda _: head + b"100\r\n: hello\n")
+        with self.assertRaises(kiln.ConnectionLostError):
+            list(client.events("web"))
+        path = self.directory / "web.core"
+        with self.assertRaises(kiln.ConnectionLostError):
+            client.create_dump("web", path)
+        self.assertFalse(path.exists())
+
     def test_a_snapshot_is_stored_on_this_host(self) -> None:
         directory = self.directory / "snapshot"
         snapshot = self.remote_snapshot(VALID).snapshot("web", directory, changes_since="s1")

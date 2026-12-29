@@ -362,7 +362,7 @@ class Client:
                     line = response.readline(_MAX_EVENT_SIZE)
                 except TimeoutError:
                     raise
-                except OSError as error:
+                except (OSError, http.client.HTTPException) as error:
                     raise ConnectionLostError(f"the connection ended early: {error}") from error
                 if not line:
                     return

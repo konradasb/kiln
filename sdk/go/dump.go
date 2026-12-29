@@ -74,7 +74,7 @@ func (c *Client) receiveDump(ctx context.Context, name string, file *os.File) (*
 		return nil, err
 	}
 	defer response.Body.Close()
-	size, err := io.Copy(file, response.Body)
+	size, err := io.Copy(file, responseBody{response.Body})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
@@ -89,6 +89,21 @@ func (c *Client) receiveDump(ctx context.Context, name string, file *os.File) (*
 		return nil, fmt.Errorf("kiln: cannot make a crash dump: %w", err)
 	}
 	return dump, nil
+}
+
+// responseBody is the body of a response. A failed read matches [ErrInterrupted],
+// unlike a failed write to the destination of a copy.
+type responseBody struct {
+	io.Reader
+}
+
+// Read reads the next bytes.
+func (b responseBody) Read(data []byte) (int, error) {
+	size, err := b.Reader.Read(data)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%w: %w", ErrInterrupted, err)
+	}
+	return size, err
 }
 
 // readDump verifies that a stored dump has this size. An interrupted connection

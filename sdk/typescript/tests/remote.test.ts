@@ -281,6 +281,13 @@ describe("Client.remote", () => {
     }
   });
 
+  test("a dump ends with the connection", async (t) => {
+    const client = await remoteKiln(t, () => "HTTP/1.1 200 X\r\nContent-Length: 8192\r\n\r\nshort");
+    const path = join(await newDirectory(t), "web.core");
+    await assert.rejects(client.createDump("web", path), ConnectionLostError);
+    await assert.rejects(readFile(path), { code: "ENOENT" });
+  });
+
   test("a snapshot is stored on this host", async (t) => {
     const directory = join(await newDirectory(t), "snapshot");
     const client = await remoteSnapshot(t, VALID);

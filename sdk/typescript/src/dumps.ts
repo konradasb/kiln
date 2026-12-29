@@ -2,6 +2,7 @@
 
 import { type FileHandle, open, unlink } from "node:fs/promises";
 
+import { connectionError } from "./connection.js";
 import type { Dump } from "./documents.js";
 import { InvalidResponseError } from "./errors.js";
 
@@ -29,7 +30,7 @@ export async function withNewFile<T>(
 /** Stores a dump, and verifies that it is complete. */
 export async function storeDump(input: AsyncIterable<Buffer>, file: FileHandle): Promise<Dump> {
   let size = 0;
-  for await (const piece of input) {
+  for await (const piece of receivedPieces(input)) {
     let written = 0;
     while (written < piece.length) {
       const { bytesWritten } = await file.write(piece, written, undefined, size);
@@ -40,6 +41,15 @@ export async function storeDump(input: AsyncIterable<Buffer>, file: FileHandle):
   const dump = await readDump(file, BigInt(size));
   await file.sync();
   return dump;
+}
+
+/** Passes on the pieces of a response. In contrast to a failed write, a failed read is converted. */
+async function* receivedPieces(input: AsyncIterable<Buffer>): AsyncGenerator<Buffer, void, void> {
+  try {
+    yield* input;
+  } catch (error) {
+    throw connectionError(error);
+  }
 }
 
 /**

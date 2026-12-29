@@ -86,3 +86,18 @@ func TestADumpOfARemoteVMIsStoredOnThisHost(t *testing.T) {
 		}
 	}
 }
+
+func TestADumpEndsWithTheConnection(t *testing.T) {
+	client := remoteClient(t, func(w http.ResponseWriter, r *http.Request) {
+		// The server closes the connection, because the content is shorter.
+		w.Header().Set("Content-Length", "8192")
+		w.Write(coreFile()[:100])
+	})
+	path := filepath.Join(t.TempDir(), "web.core")
+	if _, err := client.CreateDump(t.Context(), "web", path); !errors.Is(err, ErrInterrupted) {
+		t.Error(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Error(err)
+	}
+}
