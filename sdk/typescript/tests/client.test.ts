@@ -246,6 +246,23 @@ describe("Client", () => {
     assert.deepEqual(await client.wait("web"), stop);
   });
 
+  test("wait tolerates the end of the process", async (t) => {
+    const stop = { reason: "powered-off" };
+    const later = { ...vmDocument(), state: "stopped", stop: { reason: "crashed" } };
+    for (const [lostCount, reason] of [
+      [1, "crashed"],
+      [2, "powered-off"],
+    ] as const) {
+      const answers: Answer[] = [
+        `HTTP/1.1 200 X\r\n\r\n${event(3, "stopped", { stop })}`,
+        ...Array<Answer>(lostCount).fill(""),
+        [200, later],
+      ];
+      const { client } = await fakeKiln(t, () => answers.shift() ?? "");
+      assert.deepEqual(await client.wait("web"), { reason });
+    }
+  });
+
   test("the console carries both directions", async (t) => {
     const socket = await serve(t, async (connection) => {
       const next = () => new Promise<Buffer>((resolve) => connection.once("data", resolve));

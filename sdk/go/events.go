@@ -240,7 +240,14 @@ func (c *Client) Wait(ctx context.Context, name string) (*Stop, error) {
 		}
 		// The VM may have been started again since then.
 		vm, err := c.VM(ctx, name)
-		if errors.Is(err, ErrNotConnected) && event.Stop != nil {
+		if errors.Is(err, ErrInterrupted) {
+			// The process may have ended after the kernel accepted the connection. If so,
+			// the second request cannot connect. For a remote VM, it can be interrupted
+			// too, because the gateway accepts connections without the process.
+			vm, err = c.VM(ctx, name)
+		}
+		hasEnded := errors.Is(err, ErrNotConnected) || errors.Is(err, ErrInterrupted)
+		if hasEnded && event.Stop != nil {
 			// With OnStopExit, the process ends too.
 			return event.Stop, nil
 		}

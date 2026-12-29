@@ -296,3 +296,5 @@ the release page on GitHub shows this text.
 - A restored guest or a fork keeps its processor at a reboot. On aarch64, the reboot ended the VM if
   its spec had a CPU profile that hides features. On x86-64, the guest lost the microcode revision.
 - An ELF kernel or firmware image can have at most 128 segments. Linux has about five.
+- Go, Python and TypeScript SDKs: a wait for the end of a VM returns the reason of the stop even if
+  the process of the VM ends at the same time. Previously, it could fail with a lost connection.

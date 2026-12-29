@@ -204,6 +204,20 @@ class ClientTest(FakeTest):
 
         self.assertEqual(self.kiln(respond).wait("web").reason, kiln.StopReason.POWERED_OFF)
 
+    def test_wait_tolerates_the_end_of_the_process(self) -> None:
+        for lost_count, reason in (
+            (1, kiln.StopReason.CRASHED),
+            (2, kiln.StopReason.POWERED_OFF),
+        ):
+            answers: list[Answer] = [(200, event(3, "stopped", stop={"reason": "powered-off"}))]
+            answers += [b""] * lost_count
+            stopped = {**vm_document(), "state": "stopped", "stop": {"reason": "crashed"}}
+            answers.append((200, stopped))
+            remaining = iter(answers)
+            client = self.kiln(lambda _, remaining=remaining: next(remaining))  # type: ignore[misc]
+            with self.subTest(lost_count):
+                self.assertEqual(client.wait("web").reason, reason)
+
     def test_the_console_carries_both_directions(self) -> None:
         def serve(connection: socket.socket) -> None:
             self.assertIn(b"Upgrade: kiln-console", connection.recv(4096))

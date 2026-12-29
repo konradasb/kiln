@@ -163,6 +163,27 @@ func TestWaitReturnsHowTheVMEnded(t *testing.T) {
 	}
 }
 
+func TestWaitToleratesTheEndOfTheProcess(t *testing.T) {
+	stopped := `data: {"id":3,"time":"2026-12-23T01:02:03Z","type":"stopped",` +
+		`"stop":{"reason":"powered-off"}}` + "\n\n"
+	for lostCount, want := range map[int]StopReason{1: StopCrashed, 2: StopPoweredOff} {
+		client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+			if strings.HasSuffix(request.line, "/events") {
+				return 200, stopped
+			}
+			if lostCount > 0 {
+				lostCount--
+				return 0, ""
+			}
+			return 200, `{"name":"web","state":"stopped","stop":{"reason":"crashed"}}`
+		})
+		stop, err := client.Wait(t.Context(), "web")
+		if err != nil || stop.Reason != want {
+			t.Errorf("got %+v, %v, want %s", stop, err, want)
+		}
+	}
+}
+
 func TestTheConsoleGoesBothWays(t *testing.T) {
 	socket := serveConnections(t, func(conn *net.UnixConn) {
 		request, _ := readFakeRequest(t, conn)

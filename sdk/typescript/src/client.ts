@@ -362,19 +362,35 @@ export class Client {
       }
       try {
         // The VM may have been started again since then.
-        const { state, stop } = await this.vm(name, options);
+        const { state, stop } = await this.#vmAfterStop(name, options);
         if (state === "stopped" && stop) {
           return stop;
         }
       } catch (error) {
         // With `on_stop = exit`, the process ends too.
-        if (event.type === "stopped" && error instanceof NotConnectedError) {
+        const hasEnded = error instanceof NotConnectedError || error instanceof ConnectionLostError;
+        if (event.type === "stopped" && hasEnded) {
           return event.stop;
         }
         throw error;
       }
     }
     throw new ConnectionLostError("the VM no longer exists");
+  }
+
+  /** Returns a VM whose process may be ending. */
+  async #vmAfterStop(name: string, options: RequestOptions): Promise<Vm> {
+    try {
+      return await this.vm(name, options);
+    } catch (error) {
+      if (!(error instanceof ConnectionLostError)) {
+        throw error;
+      }
+      // The process may have ended after the kernel accepted the connection. If so, the second
+      // request cannot connect. For a remote VM, it can lose the connection too, because the gateway
+      // accepts connections without the process.
+      return await this.vm(name, options);
+    }
   }
 
   /**

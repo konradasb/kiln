@@ -379,8 +379,8 @@ class Client:
                 continue
             # The VM may have been started again since then.
             try:
-                vm = self.vm(name)
-            except NotConnectedError:
+                vm = self._vm_after_stop(name)
+            except (NotConnectedError, ConnectionLostError):
                 # With ``on_stop = exit``, the process ends too.
                 if event.stop is None:
                     raise
@@ -388,6 +388,16 @@ class Client:
             if vm.state == VmState.STOPPED and vm.stop is not None:
                 return vm.stop
         raise ConnectionLostError("the VM no longer exists")
+
+    def _vm_after_stop(self, name: str) -> Vm:
+        """Returns a VM whose process may be ending."""
+        try:
+            return self.vm(name)
+        except ConnectionLostError:
+            # The process may have ended after the kernel accepted the connection. If so, the second
+            # request cannot connect. For a remote VM, it can lose the connection too, because the
+            # gateway accepts connections without the process.
+            return self.vm(name)
 
     def console(self, name: str) -> socket.socket:
         """Connects to the console of a VM.
