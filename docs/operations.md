@@ -26,8 +26,8 @@ programs.
 - **IP forwarding** (`net.ipv4.ip_forward=1`) for guests on networks created by Kiln, if they are to
   reach other hosts.
 - **A Linux VM on a Mac** can run aarch64 VMs with nested virtualization. Use Linux 6.12 in it:
-  [guests hang with Linux 7.3](research/fixed-upstream-bugs.md#host-problems-outside-kiln) on
-  macOS 26.5.
+  [guests hang with Linux 6.18 and 7.3](research/fixed-upstream-bugs.md#host-problems-outside-kiln)
+  on macOS 26.5.
 - **Untrusted guests** need more: follow [the checklist of the threat
   model](threat-model.md#what-you-have-to-do).
 
@@ -153,8 +153,8 @@ restored only 420 VMs/s on the same server ([decision
 
 **CPU.** Each vCPU is a thread, and so is each writable disk whose image or overlay is not on a
 tmpfs, unless the disk has [`direct_io`](disks.md#direct-io). The other devices share one more
-thread, or `io.workers`. vCPUs can exceed the number of processors. To pin VMs to processors, use the cpuset of the control group
-(`AllowedCPUs=` in systemd).
+thread, or `io.workers`. vCPUs can exceed the number of processors. To pin VMs to processors, use
+the cpuset of the control group (`AllowedCPUs=` in systemd).
 
 **Networks.** The host runs programs for each new interface, which delays the start of VMs. The deb
 and rpm packages install a udev rule that prevents this for Kiln's interfaces. With the rule, ten

@@ -42,10 +42,12 @@ VM on it:
 
 ## Host problems outside Kiln
 
-**Guests hang on a Mac with Linux 7.3.8 as the nested host.** The Linux VM ran in
-Virtualization.framework of macOS 26.5.1 on an Apple M4. About half of the Kiln guests hung during
-the boot. QEMU 10.0.13 is affected too: 7 of 36 guests with virtio devices hung. A hung vCPU repeats
-one store instruction, and the trace events of KVM show no fault for it. The cause is not known.
+**Guests hang on a Mac with Linux 6.18.15 or 7.3.8 as the nested host.** The Linux VM ran in
+Virtualization.framework of macOS 26.5.1 on an Apple M4. With Linux 7.3.8, about half of the Kiln
+guests hung during the boot. QEMU 10.0.13 is affected too: 7 of 36 guests with virtio devices hung.
+A hung vCPU repeats one store instruction, and the trace events of KVM show no fault for it. With
+Linux 6.18.15, 14 tests of Kiln exceeded their time limits in a run of all tests. The five of them
+that report the CPU time of their vCPU show that it ran without a pause. The cause is not known.
 
 - With Linux 6.12.122 as the nested host, all tests of Kiln pass on the same Mac.
 - The parameter `kvm-arm.vgic_v3_group1_trap=1` does not help. It is the workaround for a different
