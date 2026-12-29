@@ -1,6 +1,8 @@
 //! Tests of restore with a memory server.
 
 use std::fs::{self, File};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -77,13 +79,12 @@ fn a_vm_answers_while_a_pause_waits_for_the_memory_server() {
     user.kiln(&["rm", "--force", "web"]);
     let memory = File::open(format!("{snapshot}/memory")).unwrap();
     let server = MemoryServer::listen(socket.as_ref()).unwrap();
+    let is_silent = Arc::new(AtomicBool::new(false));
+    let silence = Arc::clone(&is_silent);
     let server = thread::spawn(move || {
-        // The first requests get responses, and the guest waits for the memory of the next one.
-        let mut answers = 0..2;
         let mut client = server.accept().unwrap();
-        client
-            .serve_while(|| answers.next().is_some(), &memory)
-            .unwrap();
+        let can_answer = || !silence.load(Ordering::Relaxed);
+        client.serve_while(can_answer, &memory).unwrap();
         // The connection stays open until the VM closes it.
         while client.receive().is_ok_and(|message| message.is_some()) {}
     });
@@ -93,8 +94,12 @@ fn a_vm_answers_while_a_pause_waits_for_the_memory_server() {
         "--memory-server",
         &socket,
         "--memory-timeout=15",
+        "--paused",
         &snapshot,
     ]);
+    // The devices have the memory that they need for the restore. The guest waits for its memory.
+    is_silent.store(true, Ordering::Relaxed);
+    user.kiln(&["resume", "web"]);
     thread::sleep(Duration::from_millis(500));
     thread::scope(|scope| {
         // On x86_64, the pause does not wait. On aarch64, the end of the VM ends the wait.
