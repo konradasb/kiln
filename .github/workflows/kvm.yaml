@@ -199,6 +199,11 @@ jobs:
           sudo mkdir /var/lib/kiln-lab
           sudo tar --extract --zstd --no-same-owner --file kvm-tests.tar.zst \
             --directory /var/lib/kiln-lab
+          # If a VM entry fails because of invalid control fields, KVM prints these fields.
+          details=/sys/module/kvm_intel/parameters/dump_invalid_vmcs
+          if [[ -e $details ]]; then
+            echo 1 | sudo tee "$details"
+          fi
           # The guests run under nested virtualization, which is slower.
           sudo env KILN_TEST_SECONDS=500 \
             KILN_TEST_PROCESSORS="0-$(($(nproc) - 1))" bash lab/test-scripts/run-tests.sh
@@ -207,9 +212,9 @@ jobs:
         run: |
           sudo chmod a+rw /dev/kvm
           /var/lib/kiln-lab/programs/kiln cpu profile >processor/profile.json
-      - name: Print the audit log of refused system calls
+      - name: Print the refused system calls and the messages of KVM
         if: failure()
-        run: sudo dmesg | grep -a 'type=1326\|kvm' | tail -40
+        run: sudo dmesg | grep -a 'type=1326\|kvm' | tail -200
       - name: Upload the processor details
         if: steps.processor.outputs.is_tested == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
