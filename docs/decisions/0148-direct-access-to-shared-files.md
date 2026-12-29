@@ -21,8 +21,8 @@ content itself.
 - **The device only reads files that are open with `O_SYNC` or `O_DSYNC`.** It splits large writes,
   and each part would sync the file.
 - **The device keeps up to 64 files for each directory.** It closes a file when the guest does, and
-  closes the oldest one at the limit. If the process has no free descriptor, the server continues to
-  transfer the content.
+  closes the least recently used one at the limit. If the process has no free descriptor, the server
+  continues to transfer the content.
 - **Each directory has its own worker thread,** because a transfer can wait for the storage of the
   host. Other devices do not wait.
 

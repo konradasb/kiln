@@ -24,9 +24,23 @@ const MAX_FILES: usize = 64;
 /// copies each page. The time for a write is then quadratic in its size.
 const WRITE_PIECE: ByteSize = ByteSize::from_kib(64);
 
-/// The files, by the number of their handle in the file server.
+/// The files that the guest used last.
 #[derive(Debug, Default)]
-pub(crate) struct OpenFiles(BTreeMap<u64, GrantedFile>);
+pub(crate) struct OpenFiles {
+    /// The files, by the number of their handle in the file server.
+    files: BTreeMap<u64, UsedFile>,
+    /// The number of uses of all files.
+    uses: u64,
+}
+
+/// A file, and the time of its last use.
+#[derive(Debug)]
+struct UsedFile {
+    /// The file.
+    file: GrantedFile,
+    /// The value of [`OpenFiles::uses`] at the last use.
+    last_use: u64,
+}
 
 /// A file with the permitted transfers.
 #[derive(Debug)]
@@ -49,17 +63,28 @@ pub(crate) enum Route {
 }
 
 impl OpenFiles {
-    /// Adds a file. If there are too many, the one that the guest opened first is closed.
+    /// Adds a file. If there are too many, the least recently used one is closed.
     pub(crate) fn add(&mut self, handle: u64, file: GrantedFile) {
-        self.0.insert(handle, file);
-        if self.0.len() > MAX_FILES {
-            self.0.pop_first();
+        let last_use = self.next_use();
+        self.files.insert(handle, UsedFile { file, last_use });
+        if self.files.len() > MAX_FILES {
+            let unused = self.files.iter().min_by_key(|(_, file)| file.last_use);
+            if let Some(handle) = unused.map(|(handle, _)| *handle) {
+                self.files.remove(&handle);
+            }
         }
+    }
+
+    /// Counts a use, and returns its number.
+    fn next_use(&mut self) -> u64 {
+        // An overflow would take centuries, and would only close another file.
+        self.uses = self.uses.wrapping_add(1);
+        self.uses
     }
 
     /// Closes all files.
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.files.clear();
     }
 
     /// Handles a request if it transfers content of one of the files. Closes the files that the
@@ -76,7 +101,7 @@ impl OpenFiles {
         let transfer = match file_use(memory, chain)? {
             FileUse::Transfer(transfer) => transfer,
             FileUse::Release(handle) => {
-                self.0.remove(&handle);
+                self.files.remove(&handle);
                 return Ok(Route::Server);
             }
             FileUse::ReleaseAll => {
@@ -85,9 +110,12 @@ impl OpenFiles {
             }
             FileUse::None => return Ok(Route::Server),
         };
-        let Some(file) = self.0.get(&transfer.handle) else {
+        let last_use = self.next_use();
+        let Some(used) = self.files.get_mut(&transfer.handle) else {
             return Ok(Route::ServerWithFile(transfer.handle));
         };
+        used.last_use = last_use;
+        let file = &used.file;
         if !file.grant.includes(transfer.direction) || !has_room(&transfer, chain) {
             return Ok(Route::Server);
         }

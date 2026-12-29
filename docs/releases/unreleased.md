@@ -322,6 +322,9 @@ the release page on GitHub shows this text.
   bit. Previously, it accepted the bit for a file that already had it on the host.
 - In a shared directory, `fchmod` works on an open file that has been deleted, and `chmod` on a file
   that the user of Kiln can only write.
+- A guest with more than 64 open files in a shared directory reads and writes the 64 that it used
+  last without the file server. Previously, these were the 64 files that it opened last, so that all
+  requests for an older file went through the file server.
 - `kiln run IMAGE` fails if five attempts in a row to download a layer return no new data.
   Previously, a registry that repeatedly sent the same part of a layer could keep the download
   running without an end.

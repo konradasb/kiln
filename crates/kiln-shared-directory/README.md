@@ -47,8 +47,8 @@ sequenceDiagram
 - **Neither direction blocks the worker.** If the socket is full or empty, the transfer stops in the
   middle and continues at the next event. Other devices of the same worker run meanwhile.
 - **Reads and writes of a passed file skip the server.** Such a transfer blocks the worker, so each
-  directory has a worker of its own. The device keeps up to 64 files, and closes a file when the
-  guest does.
+  directory has a worker of its own. The device keeps up to 64 files. It closes a file when the
+  guest does, and closes the least recently used one at the limit.
 - **Interrupts are saved at high queue depths.** The device polls the queue and holds completed
   requests for up to 100 µs, as a disk does, if this has proved useful. It completes transfers of
   64 KiB or more immediately.

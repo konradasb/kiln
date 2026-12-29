@@ -201,7 +201,7 @@ fn an_interrupted_write_returns_the_written_size() {
 }
 
 #[test]
-fn the_number_of_open_files_is_limited() {
+fn the_least_recently_used_file_is_closed() {
     /// The maximum number of files of a device.
     const LIMIT: u64 = 64;
     let mut sharing = Sharing::with_file(file(b"0123"), READS);
@@ -209,14 +209,15 @@ fn the_number_of_open_files_is_limited() {
         sharing.handle = handle;
         sharing.send(READ, 0, 4, &[]);
         sharing.pass(&file(b"4567").into(), READS);
+        // The guest continues to use the file that it opened first.
+        sharing.handle = HANDLE;
+        sharing.send(READ, 0, 4, &[]);
+        assert_eq!(sharing.result(), (0, b"0123".to_vec()));
     }
-    // The device has closed the first file, and requests it again.
-    sharing.handle = HANDLE;
-    sharing.send(READ, 0, 4, &[]);
-    sharing.expect_frame(KINDS[1]);
+    // The device has closed the second file, and requests it again.
     sharing.handle = HANDLE + 1;
     sharing.send(READ, 0, 4, &[]);
-    assert_eq!(sharing.result(), (0, b"4567".to_vec()));
+    sharing.expect_frame(KINDS[1]);
 }
 
 #[test]
