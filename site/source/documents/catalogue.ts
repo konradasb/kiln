@@ -116,6 +116,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
     pages: [
       document("operations.md", "operations", "Host operation"),
       document("deadlines.md", "deadlines", "Deadlines"),
+      document("ssh-hosts.md", "ssh-hosts", "VMs on several hosts"),
       document("remote-access.md", "remote-access", "Remote access"),
       document("versions-and-support.md", "versions-and-support", "Versions and support"),
       { source: "docs/releases", path: RELEASES_PATH, label: "Release notes" },

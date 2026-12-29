@@ -190,6 +190,12 @@ the release page on GitHub shows this text.
   marks the fields that refer to resources of the host with the key `x-kiln-host-resource`. In the
   Rust SDK, `VmSpec::host_resources` returns the resources that a VM needs. See [the
   spec](https://github.com/konradasb/kiln/blob/main/docs/INTERFACE.md#the-spec).
+- One client manages the VMs of several hosts over SSH. `kiln host add fra1 root@10.0.0.2` adds a
+  host, `kiln ps --all-hosts` lists the VMs of all hosts, `kiln exec fra1/web -- uptime` uses a VM of
+  a host, and `kiln --host fra1 run alpine` runs any command there. The hosts need only `kiln` and an
+  SSH server. This also works on macOS. See [VMs on several
+  hosts](https://github.com/konradasb/kiln/blob/main/docs/ssh-hosts.md).
+- The Rust SDK can use connections that the program opens itself, with `Client::with_connector`.
 
 ## Fixes
 

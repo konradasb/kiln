@@ -385,6 +385,7 @@ lists the tests behind each of Kiln's features.
 | [VMs from container images](docs/oci-images.md), without Docker or root | ✓ | — | — |
 | Container images from registries, with the credentials of `docker login` or `podman login` | ✓ | — | — |
 | Commands for managing many VMs, without a daemon | ✓ | — | — |
+| [VMs of several hosts](docs/ssh-hosts.md) from one client, over SSH, without a daemon | ✓ | — | — |
 | Attach to and detach from a VM's console | ✓ | — | socket |
 | Console to a FIFO, whose reader may connect and disconnect | ✓ | existing FIFO only | — |
 | Size limit for the console log file | ✓ | rate only | — |

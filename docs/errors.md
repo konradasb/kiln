@@ -1601,7 +1601,7 @@ For a VM with a URL, there is no TLS connection to the address. The message give
 
 `openssl s_client -connect <address>:<port>` shows the certificate of the host.
 
-For a host of `kiln host`, the command could not run `kiln` there over SSH. `kiln --host <host>
+For a [host over SSH](ssh-hosts.md), the command could not run `kiln` there over SSH. `kiln --host <host>
 version` runs the shortest command on the host, with all messages of `ssh`:
 
 - **`ssh` cannot connect.** The message is that of `ssh`, such as `Permission denied` or `Host key
@@ -1628,7 +1628,7 @@ of the host are not part of the API. Therefore these commands do not work with a
 
 Run the command on the host of the VM, for example with `ssh`.
 
-For a VM `HOST/VM` on a host of `kiln host`, the same commands except `logs` have this restriction,
+For a VM `HOST/VM` on a [host over SSH](ssh-hosts.md), the same commands except `logs` have this restriction,
 and also `expose`. `kiln --host HOST` runs them on the host, for example `kiln --host fra1 fork web
 web-1`. All paths then refer to files of the host.
 
@@ -1650,7 +1650,7 @@ its SDK. See [access tokens](remote-access.md#access-tokens).
 
 The list of the user has no host with the name before the slash in `HOST/VM`, or with the name after
 `--host`. Unlike names of VMs, names of hosts cannot be shortened. `kiln host ls` shows all hosts, and
-`kiln host add fra1 root@10.0.0.2` adds one.
+`kiln host add fra1 root@10.0.0.2` adds one. See [hosts](ssh-hosts.md#hosts).
 
 A path with one slash looks like `HOST/VM` to a command that expects the name of a VM. Such a command
 accepts no path.
@@ -1659,7 +1659,7 @@ accepts no path.
 
 **The list of hosts cannot be used**
 
-`kiln host` keeps the hosts in `~/.config/kiln/hosts.json`, or in `$XDG_CONFIG_HOME/kiln/hosts.json`.
+`kiln host` keeps the [hosts](ssh-hosts.md#hosts) in `~/.config/kiln/hosts.json`, or in `$XDG_CONFIG_HOME/kiln/hosts.json`.
 The message says why the file cannot be read or written: for example, it is not valid JSON, has an
 unknown field, or belongs to another user. A valid file:
 

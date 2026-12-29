@@ -73,6 +73,8 @@ list that VM, and commands use its URL.
   them.
 - **A paused VM** arrives paused.
 - **A [deadline](deadlines.md#copies-of-a-vm)** keeps its remaining time.
+- **Over SSH**, `kiln expose` is not necessary: after `kiln host add fra2 root@10.0.0.3` on the source,
+  the command is `kiln migrate web fra2/web`. See [VMs on several hosts](ssh-hosts.md).
 - **On the same host**, the name of the process replaces the URL. After
   `kiln serve --detach --name web2`, the command is `kiln migrate web web2`. For a process started
   by `kiln serve --socket` or `kiln jail`, use the path of its API socket, which must contain a

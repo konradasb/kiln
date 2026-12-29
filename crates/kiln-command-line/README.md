@@ -126,6 +126,13 @@ The VM can also be behind a gateway, whose URL has a path and can end with `/v1/
 name, the gateway must have exactly one VM at this path. The access token for a gateway is in a
 directory with the name of its host, so a command cannot send it to another host by mistake.
 
+### VMs on other hosts
+
+`HOST/VM` refers to a VM on a host that [`kiln-ssh-hosts`](../kiln-ssh-hosts/README.md) reaches over
+SSH. The commands use its API as if it were local. Changes that need a process on the host, such as
+`start`, run as a command of `kiln` there. `kiln --host HOST COMMAND` does not parse the command: the
+process becomes `ssh`, which runs the command on the host.
+
 ### Flags and files
 
 All flags of `kiln run` are fields of the [spec](../kiln-spec/README.md). They are inserted into the
@@ -200,6 +207,8 @@ $ echo $?
 | `background.rs`, `background/` | Background VMs, their forks and their devices. `absent.rs` replaces them on macOS |
 | `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, their locks, and their records on the disk |
 | `named_vm.rs`, `vm_client.rs`, `remote_vm.rs` | The VM that a command refers to, locally or by URL |
+| `host.rs`, `host/` | The list of hosts, and their free resources |
+| `host_vm.rs`, `on_host.rs` | `HOST/VM`, and commands that run on another host |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
 | `terminal.rs`, `terminal_text.rs`, `console.rs` | Raw mode, escaping, and the attached console |
@@ -213,7 +222,7 @@ $ echo $?
 
 **Tests.** `cargo test -p kiln-command-line` parses the command line, and checks every example in
 the help and in the documentation. The tests in [`crates/kiln/tests`](../kiln/tests) run the program
-with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simulated VM.
+with real VMs on a lab host. On macOS, `remote_commands.rs` and `ssh_hosts.rs` run it with a simulated VM.
 
 **Decisions.** [0010](../../docs/decisions/0010-one-spec-for-files-flags-and-api.md) one spec,
 [0033](../../docs/decisions/0033-clients-of-a-console.md) consoles,
@@ -228,5 +237,6 @@ with real VMs on a lab host. On macOS, `remote_commands.rs` runs it with a simul
 [0198](../../docs/decisions/0198-connections-to-tcp-ports-of-the-guest.md) forwarded ports,
 [0221](../../docs/decisions/0221-records-of-background-vms.md) records of VMs,
 [0225](../../docs/decisions/0225-clients-of-a-running-program.md) `attach`,
-[0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md) access tokens.
+[0226](../../docs/decisions/0226-access-tokens-for-remote-clients.md) access tokens,
+[0255](../../docs/decisions/0255-hosts-over-ssh.md) hosts over SSH.
 [`docs/INTERFACE.md`](../../docs/INTERFACE.md) specifies the commands and the exit codes.

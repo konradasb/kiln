@@ -244,6 +244,8 @@ to the user that the VM runs as.**
   running commands through the [guest agent](guest-agent.md)
   ([Reaching a VM over the network](remote-access.md)). A client without a certificate reaches only
   the TLS code, in a process that has its own filters and no guest.
+- [SSH](ssh-hosts.md) gives a client the rights of the user that it logs in as. `kiln host` adds no
+  access to a host. The client treats the answers of a host as untrusted.
 - A client can attach a [debugger](debugging.md), which reads and changes all memory and registers
   of the guest. The page tables that it uses belong to the guest, so Kiln checks every address in
   them and limits the work. The vCPU threads may therefore set breakpoints (`KVM_SET_GUEST_DEBUG`),
