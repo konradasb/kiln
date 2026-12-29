@@ -69,3 +69,8 @@ median of 5 runs.
   the file has the bit on the host. Linux itself clears the set-group-ID bit silently if the caller
   lacks `CAP_FSETID`. An error is better here, because `tar`, `cp -p` and `install` then report that
   the file lacks the bit, and a file of the host does not lose the bit through an unrelated change.
+- The server changes the mode of a file with `fchmod`, which needs an open file. It therefore
+  refuses a `chmod` of sockets and FIFOs, which it does not open, and of files that its user can
+  neither read nor write. `fchmodat2` of Linux 6.6 has no such limit. But Landlock does not restrict
+  changes of modes, and without root privileges it is the only barrier around the server. With
+  `fchmodat2`, a compromised server could change the mode of every file of its user.

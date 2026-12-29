@@ -107,12 +107,14 @@ impl Server {
         Ok(())
     }
 
-    /// Opens a file for access to its attributes. An `O_PATH` descriptor does not support them.
+    /// Opens a file for access to its extended attributes or its mode, which an `O_PATH` descriptor
+    /// does not support.
     ///
     /// # Errors
     ///
     /// Fails if the file cannot be opened. Fails with the error `without` if the file is neither a
-    /// regular file nor a directory, because Linux allows no `user` attributes on others.
+    /// regular file nor a directory. The server does not open such files, and Linux allows no
+    /// `user` attributes on them.
     pub(super) fn file_with_attributes(
         &mut self,
         node: u64,

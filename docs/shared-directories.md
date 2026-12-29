@@ -59,6 +59,9 @@ directories](hotplug.md#adding-a-shared-directory) while the VM runs.
 - **`chmod` of a file fails with `Operation not permitted`** if the new mode has the set-user-ID or
   set-group-ID bit, even if the file has the bit on the host. Directories can have the set-group-ID
   bit.
+- **`chmod` works only on regular files and directories that Kiln can open.** For a Unix socket or a
+  FIFO, it fails with `Operation not supported`. If Kiln does not run as root, `chmod 000 file` in
+  the guest can be undone only on the host.
 
 ## Extended attributes
 

@@ -65,13 +65,9 @@ impl Server {
 
     /// Sets the mode of a file.
     fn set_mode(&mut self, node: u64, mode: Mode) -> Result<(), Errno> {
-        let flags = if self.nodes.kind(node)?.is_dir() {
-            OFlags::DIRECTORY
-        } else {
-            OFlags::empty()
-        };
-        // `fchmod` does not support an `O_PATH` descriptor.
-        let file = self.nodes.open(node, flags)?;
+        // `fchmodat2` also supports files that cannot be opened. But Landlock does not restrict
+        // it, so the system call filter does not allow it.
+        let file = self.file_with_attributes(node, Errno::OPNOTSUPP)?;
         if !FileType::from_raw_mode(fstat(&file)?.st_mode).is_dir() {
             check_file_mode(mode)?;
         }

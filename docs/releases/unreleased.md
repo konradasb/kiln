@@ -320,3 +320,5 @@ the release page on GitHub shows this text.
   longer share it on hosts with Linux 6.10 or later.
 - In a shared directory, `chmod` of a file refuses every mode with the set-user-ID or set-group-ID
   bit. Previously, it accepted the bit for a file that already had it on the host.
+- In a shared directory, `fchmod` works on an open file that has been deleted, and `chmod` on a file
+  that the user of Kiln can only write.

@@ -108,6 +108,45 @@ fn a_mode_with_the_set_user_id_bit_is_refused_for_a_file_that_has_it() {
 }
 
 #[test]
+fn the_mode_of_an_open_file_without_a_name_can_change() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, _) = share.create("a", OFlags::RDWR, 0o644).unwrap();
+    share.unlink("a").unwrap();
+    share.change(node, &mode(0o600)).unwrap();
+    let request = fuse::GetAttributes::default();
+    let reply = share.send(Operation::GetAttributes, node, &[request.as_bytes()]);
+    let reply = fuse::AttributesReply::read_from_bytes(&reply.unwrap()).unwrap();
+    assert_eq!(reply.attributes.mode & 0o7777, 0o600);
+    let refused = share.change(node, &mode(0o4755));
+    assert_eq!(refused, Err(Errno::PERM));
+}
+
+#[test]
+fn the_mode_of_a_file_without_read_permission_can_change() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, _) = share.create("a", OFlags::RDWR, 0o200).unwrap();
+    share.change(node, &mode(0o600)).unwrap();
+    assert_eq!(mode_of(&share.path("a")), 0o600);
+}
+
+#[test]
+fn the_mode_of_a_socket_or_fifo_cannot_change() {
+    let mut share = Share::new(Access::ReadWrite);
+    for (kind, name) in [(0o140_000, "socket"), (0o010_000, "fifo")] {
+        let request = fuse::MakeNode {
+            mode: kind | 0o644,
+            ..Default::default()
+        };
+        let parts = [request.as_bytes(), &text(name)];
+        let entry = share.send(Operation::MakeNode, fuse::ROOT, &parts).unwrap();
+        let node = fuse::Entry::read_from_bytes(&entry).unwrap().node;
+        let refused = share.change(node, &mode(0o600));
+        assert_eq!(refused, Err(Errno::OPNOTSUPP), "{name}");
+        assert_eq!(mode_of(&share.path(name)), 0o644, "{name}");
+    }
+}
+
+#[test]
 fn a_directory_can_have_the_set_group_id_bit() {
     let mut share = Share::new(Access::ReadWrite);
     let path = share.path("directory");
