@@ -257,7 +257,7 @@ The Kiln column has one of these values:
 | Live upgrade of the VMM under a running VM | no | local migration, with shared memory | deferred | | |
 | VMs preserved across a host kernel update | no | no (#8852) | deferred | | |
 | Live migration with local disks | no | no (#8006) | deferred | | |
-| Live migration with [copied overlays](migration.md#copied-overlays) of disks | no | no (#8006) | partial | Without a guest: an overlay with writes and discards during the copy, layers of a snapshot, an existing file, invalid messages, and a crash of the destination at every step ([0254](decisions/0254-migration-of-persistent-overlays.md)) | not hardware-specific |
+| Live migration with [copied overlays](migration.md#copied-overlays) of disks | no | no (#8006) | works | A guest that writes to its disk during the copy, and compares every block after its arrival; layers of a snapshot, an existing file, invalid messages, and a crash of the destination at every step ([0254](decisions/0254-migration-of-persistent-overlays.md)) | Intel |
 | Live migration over RDMA | no | no (#7395) | not planned | | |
 | Live migration, precopy | announced | yes | works | a running guest with a disk, a paused guest, a disk with a temporary overlay, a pmem device, a guest that writes too fast, a refusing and a lost destination; a bridge that learns the new port of a silent guest; an arrival as a background VM; all SDKs, also over TLS; two hosts by hand ([0175](decisions/0175-live-migration-by-precopy.md)) | Intel |
 | Live migration, postcopy | announced | experimental | deferred | | |
