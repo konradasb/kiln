@@ -16,6 +16,9 @@ _SET_HEADER_SIZE = 0x400454D8
 _GET_MTU = 0x8921
 _ETHTOOL = 0x8946
 
+_GET_LINK = 0xA
+"""``ETHTOOL_GLINK``, from linux/ethtool.h."""
+
 _GET_CHANNELS = 0x3C
 """``ETHTOOL_GCHANNELS``, from linux/ethtool.h."""
 
@@ -39,23 +42,29 @@ def open_tap(name: str, queues: int) -> tuple[list[int], int]:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as any_socket:
         try:
             answer = fcntl.ioctl(any_socket, _GET_MTU, struct.pack("16s24x", interface))
-            possible, attached = _queues_of(any_socket, interface)
+            queue_counts = _queues_of(any_socket, interface)
+            if queue_counts is None:
+                # Before Linux 6.10, the kernel does not report the queues of tap devices. A device
+                # that is up then has a link only while a program uses it.
+                is_in_use = _has_link(any_socket, interface)
+                has_several = not is_in_use and _accepts_several_queues(interface)
+            else:
+                possible, attached = queue_counts
+                has_several = possible > 1
+                # The kernel would let several VMs share the device.
+                is_in_use = has_several and attached > 0
         except OSError as error:
             raise OSError(error.errno, f"tap device {name}: {error.strerror}") from error
     (mtu,) = struct.unpack_from("i", answer, 16)
-    flags = _FLAGS
-    if possible > 1:
-        # The kernel would let several VMs share the device.
-        if attached:
-            raise OSError(errno.EBUSY, f"tap device {name} is in use")
-        flags |= _MULTI_QUEUE
-    elif queues > 1:
+    if is_in_use:
+        raise OSError(errno.EBUSY, f"tap device {name} is in use")
+    if queues > 1 and not has_several:
         raise OSError(errno.EINVAL, f"tap device {name} has one queue: it lacks `multi_queue`")
     opened: list[int] = []
     try:
         for _ in range(queues):
-            opened.append(os.open("/dev/net/tun", os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC))
-            fcntl.ioctl(opened[-1], _SET_INTERFACE, struct.pack("16sH22x", interface, flags))
+            opened.append(_open_tun())
+            _attach(opened[-1], interface, has_several)
             fcntl.ioctl(opened[-1], _SET_HEADER_SIZE, struct.pack("i", _HEADER_SIZE))
     except OSError as error:
         for file in opened:
@@ -64,18 +73,67 @@ def open_tap(name: str, queues: int) -> tuple[list[int], int]:
     return opened, mtu
 
 
-def _queues_of(any_socket: socket.socket, interface: bytes) -> tuple[int, int]:
-    """Returns the number of queues that a tap device can have, and the number in use.
+def _open_tun() -> int:
+    """Returns a new file that can be attached to a tap device."""
+    return os.open("/dev/net/tun", os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
 
-    Both are zero if the kernel does not report them, as for other interfaces.
-    """
+
+def _attach(file: int, interface: bytes, has_several: bool) -> None:
+    """Attaches a file to a tap device as a queue."""
     import fcntl
 
+    flags = _FLAGS | _MULTI_QUEUE if has_several else _FLAGS
+    fcntl.ioctl(file, _SET_INTERFACE, struct.pack("16sH22x", interface, flags))
+
+
+def _accepts_several_queues(interface: bytes) -> bool:
+    """Returns whether an unused tap device has the flag ``multi_queue``."""
+    file = _open_tun()
+    try:
+        _attach(file, interface, has_several=True)
+    except OSError as error:
+        # The kernel refuses a flag that differs from that of the device.
+        if error.errno == errno.EINVAL:
+            return False
+        raise
+    finally:
+        os.close(file)
+    return True
+
+
+def _queues_of(any_socket: socket.socket, interface: bytes) -> tuple[int, int] | None:
+    """Returns the number of queues that a tap device can have, and the number in use.
+
+    Returns ``None`` if the kernel does not report them.
+    """
     # The struct ethtool_channels: a command, the maximum numbers, and the current ones.
     channels = (ctypes.c_uint32 * 9)(_GET_CHANNELS)
-    request = struct.pack("16sP", interface, ctypes.addressof(channels)).ljust(40, b"\0")
     try:
-        fcntl.ioctl(any_socket, _ETHTOOL, request)
-    except OSError:
-        return 0, 0
+        _ask_ethtool(any_socket, interface, channels)
+    except OSError as error:
+        return None if error.errno == errno.EOPNOTSUPP else (0, 0)
     return channels[4], channels[8]
+
+
+def _has_link(any_socket: socket.socket, interface: bytes) -> bool:
+    """Returns whether a network device has a link.
+
+    A tap device has one while it is up and a file is attached to it.
+    """
+    # The struct ethtool_value: a command and the response.
+    link = (ctypes.c_uint32 * 2)(_GET_LINK)
+    try:
+        _ask_ethtool(any_socket, interface, link)
+    except OSError:
+        return False
+    return link[1] != 0
+
+
+def _ask_ethtool(
+    any_socket: socket.socket, interface: bytes, request: "ctypes.Array[ctypes.c_uint32]"
+) -> None:
+    """Sends a request about a network device to the kernel, which writes the response to it."""
+    import fcntl
+
+    message = struct.pack("16sP", interface, ctypes.addressof(request)).ljust(40, b"\0")
+    fcntl.ioctl(any_socket, _ETHTOOL, message)
