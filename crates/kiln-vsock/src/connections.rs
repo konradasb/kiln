@@ -3,14 +3,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::sync::Arc;
 
 use kiln_event_loop::{Source, Sources, Token};
 use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_units::ByteSize;
+use kiln_unix_socket::connect_now;
 use kiln_virtio::{Chain, QueueError};
-use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
 use rustix::rand::{GetRandomFlags, getrandom};
 
 use crate::VsockSettings;
@@ -325,9 +324,9 @@ impl Connections {
             log::debug!("the guest requested vsock port {port}, which is not configured");
             return false;
         };
-        match connect_without_waiting(path) {
-            Ok(stream) => {
-                let stream = Arc::new(stream);
+        match connect_now(path) {
+            Ok(socket) => {
+                let stream = Arc::new(UnixStream::from(socket));
                 let connection = Connection::from_guest(Arc::clone(&stream), request);
                 let is_added = self.add(stream, Stage::Known(Box::new(connection)), sources);
                 self.counters.begun_by_guest.add(is_added.into());
@@ -452,12 +451,4 @@ impl Connections {
             }
         }
     }
-}
-
-/// Connects to a Unix socket. Fails if the connection would block.
-fn connect_without_waiting(path: &Path) -> io::Result<UnixStream> {
-    let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
-    let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
-    connect(&socket, &SocketAddrUnix::new(path)?)?;
-    Ok(socket.into())
 }
