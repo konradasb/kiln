@@ -327,6 +327,8 @@ the release page on GitHub shows this text.
   running without an end.
 - A client of `kiln expose` receives the response if the VM refuses a request before the client has
   sent all of it. Previously, the connection could end without a response.
+- `kiln expose` no longer resets the connection of a client that still sends data when the VM closes
+  the connection. Previously, the client could lose the last response.
 - `kiln expose` closes the connection of a client that has disappeared even while the VM accepts no
   data from it. Previously, the client kept its place until the VM continued.
 - At the limit of open files, the process of a VM waits between its attempts to accept API clients.

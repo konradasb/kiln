@@ -5,7 +5,7 @@ use std::iter;
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
 use rustls::ServerConnection;
@@ -17,6 +17,9 @@ const PIECE_SIZE: usize = 16 << 10;
 
 /// The number of pieces that one client can move before the next client gets its turn.
 const PIECES_PER_TURN: usize = 16;
+
+/// The time that a client has to close the connection after the last data of the VM.
+const DISCARD_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A client and its connection to the VM. No operation blocks. Data is read from one side only
 /// after the other side has accepted all previous data.
@@ -45,6 +48,9 @@ enum VmSide {
     Open(UnixStream),
     /// The VM has closed the connection.
     Finished,
+    /// The client has all data of the VM. Until this time, the gateway discards what the client
+    /// still sends.
+    Discarding(Instant),
 }
 
 /// The state of the data stream from a client.
@@ -95,12 +101,17 @@ impl Connection {
         })
     }
 
-    /// Returns the deadline of the handshake, if the handshake is incomplete.
+    /// Returns the time at which the connection must be closed, if there is one.
     pub(crate) fn deadline(&self) -> Option<Instant> {
         match self.vm {
-            VmSide::Closed(deadline) => Some(deadline),
+            VmSide::Closed(deadline) | VmSide::Discarding(deadline) => Some(deadline),
             VmSide::Open(_) | VmSide::Finished => None,
         }
+    }
+
+    /// Returns whether the handshake is incomplete.
+    pub(crate) fn is_unverified(&self) -> bool {
+        matches!(self.vm, VmSide::Closed(_))
     }
 
     /// Returns the sockets to poll, and the events. The socket of the client is always included,
@@ -140,6 +151,12 @@ impl Connection {
     /// Does the same, and fails if one side has disconnected.
     fn try_advance(&mut self, socket: &Path) -> io::Result<Liveness> {
         for _ in 0..PIECES_PER_TURN {
+            if matches!(self.vm, VmSide::Discarding(_)) {
+                match self.discard()? {
+                    Progress::Made => continue,
+                    Progress::None => break,
+                }
+            }
             let steps = [
                 self.receive_from_client()?,
                 self.let_in(socket)?,
@@ -148,7 +165,10 @@ impl Connection {
                 self.send_to_client()?,
             ];
             if matches!(self.vm, VmSide::Finished) && !self.tls.wants_write() {
-                return Ok(Liveness::Over);
+                if self.input != Input::Open {
+                    return Ok(Liveness::Over);
+                }
+                self.stop_sending()?;
             }
             if !steps.contains(&Progress::Made) {
                 break;
@@ -162,9 +182,32 @@ impl Connection {
         Ok(Liveness::Open)
     }
 
-    /// Returns whether there is room for data from the client.
+    /// Returns whether the gateway can process data from the client.
     fn can_receive_from_client(&self) -> bool {
-        self.for_vm.is_empty() && self.tls.wants_read()
+        match self.vm {
+            VmSide::Discarding(_) => true,
+            _ => self.for_vm.is_empty() && self.tls.wants_read(),
+        }
+    }
+
+    /// Closes the stream to the client, but not the stream from the client. If data arrived after a
+    /// complete close, the kernel would reset the connection, and the client could lose the last
+    /// response.
+    fn stop_sending(&mut self) -> io::Result<()> {
+        self.client.shutdown(Shutdown::Write)?;
+        let now = Instant::now();
+        self.vm = VmSide::Discarding(now.checked_add(DISCARD_TIMEOUT).unwrap_or(now));
+        Ok(())
+    }
+
+    /// Discards data from the client. Fails at the end of the stream.
+    fn discard(&mut self) -> io::Result<Progress> {
+        match self.client.read(&mut [0; PIECE_SIZE]) {
+            Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
+            Ok(_) => Ok(Progress::Made),
+            Err(error) if is_temporary(&error) => Ok(Progress::None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Receives and decrypts data from the client.

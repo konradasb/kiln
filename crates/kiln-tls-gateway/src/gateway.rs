@@ -188,7 +188,7 @@ impl Gateway {
         } else {
             // There is no last data for clients with an incomplete handshake.
             self.connections
-                .retain(|connection| connection.deadline().is_none());
+                .retain(|connection| !connection.is_unverified());
             let now = Instant::now();
             VmProcess::Gone(now.checked_add(self.farewell_timeout).unwrap_or(now))
         };
@@ -196,11 +196,12 @@ impl Gateway {
 
     /// Returns whether another client can be accepted.
     fn has_room(&self) -> bool {
-        self.connections.len() < MAX_CONNECTIONS || self.oldest_unverified().is_some()
+        self.connections.len() < MAX_CONNECTIONS || self.oldest_replaceable().is_some()
     }
 
-    /// Returns the index of the oldest connection with an incomplete handshake.
-    fn oldest_unverified(&self) -> Option<usize> {
+    /// Returns the index of the oldest connection that a new client can replace: its handshake is
+    /// incomplete, or the client has all data of the VM.
+    fn oldest_replaceable(&self) -> Option<usize> {
         let mut connections = self.connections.iter();
         connections.position(|connection| connection.deadline().is_some())
     }
@@ -230,7 +231,7 @@ impl Gateway {
     /// Adds a new client.
     fn add(&mut self, stream: TcpStream, address: SocketAddr) {
         if self.connections.len() >= MAX_CONNECTIONS
-            && let Some(position) = self.oldest_unverified()
+            && let Some(position) = self.oldest_replaceable()
         {
             // Clients that never complete a handshake must not block others.
             self.connections.remove(position);

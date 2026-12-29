@@ -242,7 +242,9 @@ fn known_clients_keep_their_places() {
         vm.write_all(b"3").unwrap();
         assert_eq!(read_exactly(client, 1), b"3");
     }
-    drop(pairs.pop());
+    // A client that has all data of the VM can be replaced, although it is still connected.
+    let (_ended, vm) = pairs.pop().unwrap();
+    drop(vm);
     next.sock.set_nonblocking(false).unwrap();
     next.write_all(b"2").unwrap();
     assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
@@ -340,6 +342,31 @@ fn a_client_gets_the_answer_of_a_vm_that_does_not_read_everything() {
     client.read_to_end(&mut answer).unwrap();
     assert_eq!(answer, b"answer");
     fixture.finish();
+}
+
+#[test]
+fn a_client_that_still_sends_gets_the_last_response() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client();
+    client.write_all(b"1").unwrap();
+    let mut vm = fixture.accept();
+    assert_eq!(read_exactly(&mut vm, 1), b"1");
+    vm.write_all(b"answer").unwrap();
+    drop(vm);
+    // The gateway has closed its stream as soon as the client sees the end.
+    let mut answer = Vec::new();
+    client.read_to_end(&mut answer).unwrap();
+    assert_eq!(answer, b"answer");
+    // A reset by the kernel would fail one of these writes.
+    for _ in 0..10 {
+        client.sock.write_all(&[1; 1000]).unwrap();
+        thread::sleep(Duration::from_millis(5));
+    }
+    let begin = Instant::now();
+    fixture.finish();
+    // The client has not closed the connection.
+    assert!(begin.elapsed() < Duration::from_secs(5));
+    drop(client);
 }
 
 #[test]
