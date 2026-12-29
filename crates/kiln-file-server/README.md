@@ -213,10 +213,10 @@ and child have the same files open and use the same directory.
 - **The guest sends an invalid request**: it gets an error number, such as `EINVAL`. Names that
   contain `/`, and `.` and `..`, are refused. Symbolic links are never followed on the host.
 - **The guest wants more than it may**: device nodes (other than the whiteouts of an overlay file
-  system) and set-user-ID files are refused with `EPERM`,
-  changes to a read-only directory with `EROFS`, more than 2²⁰ nodes with `ENOMEM`,
-  and more than 2²⁰ open files with `ENFILE`. The descriptor limit of the host can permit fewer
-  files.
+  system) are refused with `EPERM`, as is every mode with the set-user-ID or set-group-ID bit for a
+  file, even if the file has the bit on the host. Changes to a read-only directory are refused with
+  `EROFS`, more than 2²⁰ nodes with `ENOMEM`, and more than 2²⁰ open files with `ENFILE`. The
+  descriptor limit of the host can permit fewer files.
 - **The server exits**: `Connection::is_lost` is true from then on. The device answers every request
   with `EIO`, and the VM continues.
 - **The starter cannot start a server**, for example at a limit of processes: it logs the reason and

@@ -44,7 +44,7 @@ impl Server {
         let is_set = |field| request.valid & field != 0;
         let file = self.nodes.descriptor(node)?;
         if is_set(set::MODE) {
-            self.set_mode(node, &file, Mode::from_raw_mode(request.mode))?;
+            self.set_mode(node, Mode::from_raw_mode(request.mode))?;
         }
         let owner = is_set(set::USER_ID).then(|| Uid::from_raw(request.user_id));
         let group = is_set(set::GROUP_ID).then(|| Gid::from_raw(request.group_id));
@@ -64,16 +64,18 @@ impl Server {
     }
 
     /// Sets the mode of a file.
-    fn set_mode(&mut self, node: u64, file: &OwnedFd, mode: Mode) -> Result<(), Errno> {
-        let current = fstat(file)?;
-        check_mode(mode, &current)?;
-        let flags = if FileType::from_raw_mode(current.st_mode).is_dir() {
+    fn set_mode(&mut self, node: u64, mode: Mode) -> Result<(), Errno> {
+        let flags = if self.nodes.kind(node)?.is_dir() {
             OFlags::DIRECTORY
         } else {
             OFlags::empty()
         };
         // `fchmod` does not support an `O_PATH` descriptor.
-        fchmod(self.nodes.open(node, flags)?, mode)
+        let file = self.nodes.open(node, flags)?;
+        if !FileType::from_raw_mode(fstat(&file)?.st_mode).is_dir() {
+            check_file_mode(mode)?;
+        }
+        fchmod(file, mode)
     }
 
     /// Sets the owner and the group of a file, as far as they are given.
@@ -121,27 +123,17 @@ impl Server {
     }
 }
 
-/// Checks that a guest does not set the set-user-ID or set-group-ID bit. If the server runs as
-/// root, such a file would give every host user root privileges.
+/// Checks that a mode for a file that is not a directory has neither the set-user-ID nor the
+/// set-group-ID bit. If the server runs as root, such a file would give every host user root
+/// privileges.
 ///
-/// # Errors
-///
-/// Fails if the mode sets one of these bits and the file does not have it.
-fn check_mode(mode: Mode, current: &Stat) -> Result<(), Errno> {
-    let is_directory = FileType::from_raw_mode(current.st_mode).is_dir();
-    let added = mode.difference(Mode::from_raw_mode(current.st_mode));
-    if !is_directory && added.intersects(Mode::SUID.union(Mode::SGID)) {
-        return Err(Errno::PERM);
-    }
-    Ok(())
-}
-
-/// Checks the mode of a new file in the same way.
+/// This also applies to a file that already has the bit, so the check does not depend on the state
+/// of the file.
 ///
 /// # Errors
 ///
 /// Fails if the mode has one of the bits.
-pub(super) fn check_new_mode(mode: Mode) -> Result<(), Errno> {
+pub(super) fn check_file_mode(mode: Mode) -> Result<(), Errno> {
     if mode.intersects(Mode::SUID.union(Mode::SGID)) {
         return Err(Errno::PERM);
     }

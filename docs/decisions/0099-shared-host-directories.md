@@ -65,4 +65,7 @@ median of 5 runs.
   ([0147](0147-extended-attributes-in-shared-directories.md)). File locks apply within one guest
   only.
 - The guest cannot create device nodes other than whiteouts, or files with the set-user-ID or
-  set-group-ID bit. The host would honour both.
+  set-group-ID bit. The host would honour both. A `chmod` to such a mode fails with `EPERM`, even if
+  the file has the bit on the host. Linux itself clears the set-group-ID bit silently if the caller
+  lacks `CAP_FSETID`. An error is better here, because `tar`, `cp -p` and `install` then report that
+  the file lacks the bit, and a file of the host does not lose the bit through an unrelated change.

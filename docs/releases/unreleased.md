@@ -318,3 +318,5 @@ the release page on GitHub shows this text.
 - Go and Python SDKs: a fork or a new network card waits for up to 100 ms for a tap device that is
   in use, as Kiln does. Two programs that open a device with `multi_queue` at the same time no
   longer share it on hosts with Linux 6.10 or later.
+- In a shared directory, `chmod` of a file refuses every mode with the set-user-ID or set-group-ID
+  bit. Previously, it accepted the bit for a file that already had it on the host.

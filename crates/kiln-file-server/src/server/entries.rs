@@ -13,7 +13,7 @@ use rustix::process::{Gid, Uid};
 
 use super::Server;
 use super::arguments::Arguments;
-use super::attributes::{VALID, check_new_mode, of_host};
+use super::attributes::{VALID, check_file_mode, of_host};
 use super::names::check_name;
 use crate::fuse::{self, RequestHeader};
 
@@ -82,7 +82,7 @@ impl Server {
         let request: fuse::MakeNode = arguments.take()?;
         let name = arguments.text()?;
         let mode = Mode::from_raw_mode(request.mode);
-        check_new_mode(mode)?;
+        check_file_mode(mode)?;
         let kind = match FileType::from_raw_mode(request.mode) {
             // A mode without a type is that of a regular file.
             FileType::Unknown => FileType::RegularFile,
@@ -124,7 +124,7 @@ impl Server {
         let request: fuse::Create = arguments.take()?;
         let name = arguments.text()?;
         let mode = Mode::from_raw_mode(request.mode);
-        check_new_mode(mode)?;
+        check_file_mode(mode)?;
         let flags = OFlags::from_bits_retain(request.flags);
         let directory = self.parent_of_new(header.node, name)?;
         let new = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;

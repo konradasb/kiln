@@ -77,6 +77,46 @@ fn a_file_without_read_permission_can_change() {
     }
 }
 
+/// Returns a request that changes the mode.
+fn mode(mode: u32) -> fuse::SetAttributes {
+    fuse::SetAttributes {
+        valid: set::MODE,
+        mode,
+        ..Default::default()
+    }
+}
+
+/// Returns the permission bits of a file, with the set-user-ID, set-group-ID and sticky bits.
+fn mode_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn a_mode_with_the_set_user_id_bit_is_refused_for_a_file_that_has_it() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, _) = share.create("a", OFlags::RDWR, 0o755).unwrap();
+    let path = share.path("a");
+    for old in [0o4755, 0o2755, 0o6755] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(old)).unwrap();
+        for new in [old, old & !0o055, old | 0o020] {
+            assert_eq!(share.change(node, &mode(new)), Err(Errno::PERM), "{new:o}");
+            assert_eq!(mode_of(&path), old);
+        }
+        share.change(node, &mode(0o755)).unwrap();
+        assert_eq!(mode_of(&path), 0o755);
+    }
+}
+
+#[test]
+fn a_directory_can_have_the_set_group_id_bit() {
+    let mut share = Share::new(Access::ReadWrite);
+    let path = share.path("directory");
+    fs::create_dir(&path).unwrap();
+    let node = share.look_up(fuse::ROOT, "directory").unwrap().node;
+    share.change(node, &mode(0o2750)).unwrap();
+    assert_eq!(mode_of(&path), 0o2750);
+}
+
 #[test]
 fn a_listing_without_attributes_has_all_entries() {
     let mut share = Share::new(Access::ReadWrite);

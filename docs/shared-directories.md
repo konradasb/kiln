@@ -56,6 +56,9 @@ directories](hotplug.md#adding-a-shared-directory) while the VM runs.
 - **Extended attributes** are off by default ([below](#extended-attributes)).
 - **Not supported:** POSIX ACLs, device nodes, the set-user-ID and set-group-ID bits on files, and
   locks between the guest and the host.
+- **`chmod` of a file fails with `Operation not permitted`** if the new mode has the set-user-ID or
+  set-group-ID bit, even if the file has the bit on the host. Directories can have the set-group-ID
+  bit.
 
 ## Extended attributes
 
