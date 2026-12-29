@@ -6,6 +6,7 @@ use std::os::fd::AsFd;
 use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 
 use super::loss_note;
 
@@ -91,8 +92,13 @@ impl PendingOutput {
 
 /// Waits until a file is writable. Returns false at the deadline.
 fn has_room(file: &impl AsFd, deadline: Instant) -> bool {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let timeout = Timespec::try_from(remaining).unwrap_or_default();
-    let mut files = [PollFd::new(file, PollFlags::OUT)];
-    matches!(poll(&mut files, Some(&timeout)), Ok(count) if count > 0)
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let timeout = Timespec::try_from(remaining).unwrap_or_default();
+        match poll(&mut [PollFd::new(file, PollFlags::OUT)], Some(&timeout)) {
+            Ok(count) => return count > 0,
+            Err(Errno::INTR) => {}
+            Err(_) => return false,
+        }
+    }
 }

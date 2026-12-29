@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use kiln_units::ByteSize;
 use kiln_unix_socket::send_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::io::Errno;
+use rustix::io::{Errno, retry_on_intr};
 use zerocopy::{FromZeros, IntoBytes};
 
 use crate::frame::{FrameHeader, FrameKind, MAX_STATE, ReplyHeader};
@@ -153,8 +153,9 @@ impl Connection {
     pub fn is_server_running(&self) -> bool {
         // The host reports a closed connection without being asked for it.
         let mut socket = [PollFd::new(&self.socket, PollFlags::empty())];
-        let is_open = poll(&mut socket, Some(&Timespec::default())).is_ok()
-            && !socket[0].revents().contains(PollFlags::HUP);
+        // A signal can interrupt the call although it does not wait.
+        let result = retry_on_intr(|| poll(&mut socket, Some(&Timespec::default())));
+        let is_open = result.is_ok() && !socket[0].revents().contains(PollFlags::HUP);
         is_open && !self.is_lost()
     }
 

@@ -964,11 +964,13 @@ dependencies = [
  "kiln-fork",
  "kiln-units",
  "kiln-unix-socket",
+ "libc",
  "log",
  "proptest",
  "rustix",
  "serde",
  "serde_json",
+ "vmm-sys-util",
  "zerocopy",
 ]
 

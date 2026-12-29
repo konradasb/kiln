@@ -219,7 +219,7 @@ impl Connection {
     /// sending side still waits for the response.
     fn has_left(&self) -> bool {
         let mut files = [PollFd::new(&self.stream, PollFlags::HUP)];
-        // An error is only possible with invalid arguments.
+        // A signal can interrupt the call. The next check then detects the end.
         poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
     }
 

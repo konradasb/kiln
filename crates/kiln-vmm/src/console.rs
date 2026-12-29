@@ -21,6 +21,7 @@ use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::retry_on_intr;
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::MachineEvent;
@@ -207,7 +208,8 @@ impl InputFile {
         // The open file description is shared with other processes, such as the user's shell.
         // `O_NONBLOCK` would affect these processes too.
         let mut files = [PollFd::new(self.file(), PollFlags::IN)];
-        if poll(&mut files, Some(&Timespec::default()))? == 0 {
+        // A signal can interrupt the call although it does not wait.
+        if retry_on_intr(|| poll(&mut files, Some(&Timespec::default())))? == 0 {
             return Ok(None);
         }
         let mut bytes = vec![0; READ_SIZE];
