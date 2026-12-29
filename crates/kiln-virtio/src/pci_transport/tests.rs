@@ -451,7 +451,6 @@ fn the_state_of_another_device_is_refused() {
     };
     let wrong = [
         text.replace("\"size\":8", "\"size\":32"),
-        with_features(FEATURES_OK),
         // `DRIVER_OK` requires `FEATURES_OK`.
         with_features(DRIVER | 4),
     ];
@@ -462,6 +461,13 @@ fn the_state_of_another_device_is_refused() {
         let refused = PausedTransport::new(&guest.host, device, slot(), &state).unwrap_err();
         assert!(matches!(refused, TransportError::WrongState), "{refused}");
     }
+    let state = serde_json::from_str(&with_features(FEATURES_OK)).unwrap();
+    let device: Arc<dyn Device> = guest.device.clone();
+    let refused = PausedTransport::new(&guest.host, device, slot(), &state).unwrap_err();
+    assert!(
+        matches!(refused, TransportError::MissingFeatures { features: 64 }),
+        "{refused}"
+    );
 }
 
 #[test]

@@ -70,6 +70,15 @@ pub enum TransportError {
     /// The saved state belongs to another device.
     #[error("the saved state belongs to another device")]
     WrongState,
+    /// The guest uses features that the device does not offer, for example because the host kernel
+    /// is older than that of the previous host.
+    #[error(
+        "the guest uses features of a virtio device that this host does not offer: {features:#x}"
+    )]
+    MissingFeatures {
+        /// The feature bits.
+        features: u64,
+    },
     /// The device-specific registers, such as the disk size, differ from those that the guest has
     /// read, and the driver does not read them again.
     #[error("the device differs from the one that the guest has initialised")]
@@ -256,6 +265,10 @@ impl PausedTransport {
         let count = device.queue_sizes().len();
         if count > MAX_QUEUES {
             return Err(TransportError::TooManyQueues { count });
+        }
+        let features = state.front_end.missing_features(&*device);
+        if features != 0 {
+            return Err(TransportError::MissingFeatures { features });
         }
         let has_same_vectors = state.msix.vector_count() == vector_count(&*device);
         if !has_same_vectors || !state.front_end.fits(&*device) {

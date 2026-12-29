@@ -292,3 +292,5 @@ the release page on GitHub shows this text.
   a device.
 - On hosts before Linux 6.4, a Kiln process that crashes ends even if its standard error is a full
   pipe. Previously, it waited for the reader of the pipe.
+- If a host does not offer a virtio feature that the guest of a snapshot or of a migrated VM uses,
+  the error now says so. Previously, it said that the state belongs to another device.

@@ -33,7 +33,9 @@ impl MachineError {
             | Self::NetworkChanged { .. }
             | Self::BackEndChanged { .. }
             | Self::PmemChanged { .. }
-            | Self::Transport(TransportError::WrongState)
+            | Self::Transport(
+                TransportError::WrongState | TransportError::MissingFeatures { .. },
+            )
             | Self::Interrupts(InterruptError::WrongState)
             | Self::Vcpus(VcpuThreadError::Restore { .. }) => ErrorCode::StateNotRestorable,
             Self::Hypervisor(error) | Self::Identity(IdentityError::Hypervisor(error)) => {

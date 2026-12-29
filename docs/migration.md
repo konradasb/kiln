@@ -15,6 +15,10 @@ web
   NFS or a network block device. The contents of a `temporary_overlay` are always copied. The file
   of an `overlay` is copied with [`--copy-overlay`](#copied-overlays). Such a disk needs only its
   image, its layers and the referenced files on the destination.
+- **A host kernel with the same features.** The destination refuses a guest that uses a feature of a
+  virtio device that its kernel does not offer. For example, a guest with a network card cannot move
+  from Linux 6.2 or later to Linux 6.1, which cannot [segment UDP
+  packets](versions-and-support.md#host-kernels).
 - **A suitable CPU.** The destination must have every CPU feature that the guest was given. To
   migrate between different processors, start the guest with a [CPU profile](cpu-profiles.md).
 - **A suitable counter frequency.** An x86-64 destination whose time stamp counter has another

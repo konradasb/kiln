@@ -63,21 +63,32 @@ impl FrontEndState {
         self.registers.features
     }
 
+    /// Returns the feature bits that the device has accepted, but that this device does not offer.
+    pub(crate) fn missing_features(&self, device: &dyn Device) -> u64 {
+        if self
+            .registers
+            .status
+            .contains(DeviceStatus::FEATURES_ACCEPTED)
+        {
+            self.registers.features & !offered_features(device)
+        } else {
+            0
+        }
+    }
+
     /// Returns whether this can be the state of `device`. The state is untrusted.
     pub(crate) fn fits(&self, device: &dyn Device) -> bool {
         let queues = &self.registers.queues;
         let sizes = device.queue_sizes();
         // A driver can write any feature bits until the device has accepted them.
         let status = self.registers.status;
-        let has_agreed = status.contains(DeviceStatus::FEATURES_ACCEPTED);
-        let are_offered = self.registers.features & !offered_features(device) == 0;
-        let can_agree = if has_agreed {
-            are_offered
-        } else {
-            !status.contains(DeviceStatus::DRIVER_READY)
-        };
+        let can_agree = status.contains(DeviceStatus::FEATURES_ACCEPTED)
+            || !status.contains(DeviceStatus::DRIVER_READY);
         let is_smaller = |(queue, size): (&registers::QueueSetup, &u16)| queue.layout.size <= *size;
-        can_agree && queues.len() == sizes.len() && queues.iter().zip(sizes).all(is_smaller)
+        can_agree
+            && self.missing_features(device) == 0
+            && queues.len() == sizes.len()
+            && queues.iter().zip(sizes).all(is_smaller)
     }
 }
 
