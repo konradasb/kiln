@@ -258,7 +258,12 @@ func (c *Client) RecordWorkingSet(
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(unfinished))
 	}
-	if err := errors.Join(file.Sync(), os.Rename(unfinished, path)); err != nil {
+	err = file.Sync()
+	if err == nil {
+		err = os.Rename(unfinished, path)
+	}
+	if err != nil {
+		err = errors.Join(err, os.Remove(unfinished))
 		return nil, fmt.Errorf("kiln: cannot record a working set: %w", err)
 	}
 	return set, nil

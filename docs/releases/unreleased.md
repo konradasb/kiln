@@ -306,3 +306,5 @@ the release page on GitHub shows this text.
   children. Previously, Kiln refused them.
 - Go SDK: if the response to a fork is invalid, `Client.Fork` ends the children and removes their
   files, as after a lost connection.
+- Go SDK: `Client.RecordWorkingSet` adds the working set to the snapshot only once it is on the disk,
+  and leaves no unfinished file after an error.
