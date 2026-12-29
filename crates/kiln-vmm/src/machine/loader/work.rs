@@ -233,6 +233,7 @@ impl Work {
             Request::RepairHugePages(huge_pages) => {
                 *repair = HugePageRepair::after_fork(huge_pages, repair.take());
             }
+            Request::Close(files) => files.close(),
         }
     }
 

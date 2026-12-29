@@ -26,7 +26,7 @@ use super::disk_files::warn_about_format;
 use super::empty_vm::EmptyVm;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::large_bar_window::LargeBarWindow;
-use super::loader::{BootFiles, Loader};
+use super::loader::{BootFiles, LateFiles, Loader};
 use super::memory_layout::MemoryLayout;
 use super::parts::Parts;
 use super::pmem_files::attach_images;
@@ -248,6 +248,7 @@ impl PlannedMachine {
             host_rules: assembly.host_rules,
             addresses: assembly.addresses,
             console: assembly.console,
+            late_files: LateFiles::default(),
             panic_target,
             changes: None,
             earlier_disk_changes: Vec::new(),

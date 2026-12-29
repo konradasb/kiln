@@ -22,6 +22,7 @@
 
 mod boot_files;
 mod huge_page_repair;
+mod late_files;
 mod placement;
 mod start;
 mod work;
@@ -41,6 +42,7 @@ use kiln_trace::{TraceContext, enter, try_in_span};
 use kiln_units::GuestAddress;
 
 pub(super) use boot_files::BootFiles;
+pub(super) use late_files::LateFiles;
 pub(super) use start::Start;
 
 use super::MachineError;
@@ -50,6 +52,7 @@ use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
 use crate::prepared_threads::start_thread;
 use crate::snapshot::{MemoryPass, SnapshotJob};
+use late_files::SharedFiles;
 use placement::Placement;
 use work::{Work, confine};
 
@@ -84,6 +87,8 @@ pub(super) struct Loader {
     is_repairing: bool,
     /// The channel for the result of the confinement, until it has succeeded.
     is_confined: Option<Receiver<Confined>>,
+    /// The files that the thread closes when this value is dropped, if there are any.
+    late_files: Option<SharedFiles>,
     /// The end of the thread. This field is dropped last, after the senders above, because the
     /// thread ends only without them.
     _end: ThreadEnd,
@@ -133,6 +138,8 @@ enum Request {
     PrepareFork(Sender<()>),
     /// Repairs the memory at these addresses, which consisted of huge pages at a fork.
     RepairHugePages(Vec<GuestAddress>),
+    /// Closes files at the end of the machine.
+    Close(SharedFiles),
 }
 
 impl Loader {
@@ -247,6 +254,7 @@ impl Loader {
             placement,
             is_repairing: false,
             is_confined: Some(is_confined),
+            late_files: None,
             _end: ThreadEnd {
                 thread: Some(thread),
                 memory,
@@ -390,6 +398,11 @@ impl Loader {
         self.ask(Request::HandOver(vm, guest));
     }
 
+    /// Lets the thread close these files when this value is dropped.
+    pub(super) fn close_at_end(&mut self, files: &LateFiles) {
+        self.late_files = Some(files.share());
+    }
+
     /// Sends a request to the thread.
     fn ask(&self, request: Request) {
         if let Some(read_ahead) = &self.read_ahead {
@@ -407,6 +420,15 @@ impl Loader {
     /// Fails if the kernel file is invalid, or if the guest memory is too small.
     pub(super) fn wait(&self) -> Result<EntryState, MachineError> {
         self.entry.recv().map_err(|_| has_ended())?
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        if let Some(files) = self.late_files.take() {
+            // A thread that still waits at the gate ends without the request.
+            let _ = self.requests.send((None, Request::Close(files)));
+        }
     }
 }
 

@@ -54,6 +54,9 @@ the release page on GitHub shows this text.
   servers](https://github.com/konradasb/kiln/blob/main/docs/memory-server-protocol.md#restarts).
 - Full snapshots of forked VMs skip unused memory, if the host has no swap space. For a guest with
   512 MiB in a Linux VM on an Apple M4, a snapshot takes 13.9 ms instead of 37.8 ms.
+- `kiln run --net` returns earlier after the end of the guest: 63 ms instead of 98 ms after the last
+  message of the kernel (medians of 34 runs, 256 MiB, Intel Pentium J5040, with other load on the
+  host).
 - A restored guest answers earlier after the start of its process: 4.49 ms instead of 4.95 ms on an
   AWS `m7i.metal-24xl` host (Intel), 4.31 ms instead of 4.55 ms on `c8a.metal-24xl` (AMD), and
   3.88 ms instead of 4.20 ms on `c7g.metal` (Graviton3). `kiln serve` opens its API socket before it

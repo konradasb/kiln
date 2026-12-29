@@ -19,7 +19,7 @@ use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, Stopped
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
 use super::host_files::{DiskOrigin, HostFiles, Servers};
-use super::loader::{BootFiles, Loader, Start};
+use super::loader::{BootFiles, LateFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
 use super::pager::Pager;
@@ -253,6 +253,7 @@ impl RestingMachine {
                 host_rules: assembly.host_rules,
                 addresses: assembly.addresses,
                 console: assembly.console,
+                late_files: LateFiles::default(),
                 panic_target,
                 changes,
                 earlier_disk_changes: Vec::new(),

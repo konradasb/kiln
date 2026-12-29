@@ -149,6 +149,9 @@ sequenceDiagram
 - **The loader and the first vCPU of a restored guest use different CPUs.** Otherwise, the guest
   waits for the thread that reads its working set ([decision
   0218](../../docs/decisions/0218-loader-placement-after-a-restore.md)).
+- **The loader closes the networks at the end.** The kernel needs tens of milliseconds each to close
+  a tap device, firewall rules and a VM. The loader closes the first two while the main thread closes
+  the VM (`loader/late_files.rs`).
 - **Creation reports all errors.** A missing file or an invalid value makes the creation fail, not
   the later start ([decision
   0095](../../docs/decisions/0095-work-deferred-until-after-the-create-response.md)).

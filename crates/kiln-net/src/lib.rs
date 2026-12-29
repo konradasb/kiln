@@ -133,6 +133,12 @@ struct NetworkConfiguration {
 }
 
 impl Network {
+    /// Returns the host side of the device, which is closed after the drop of all references.
+    #[must_use]
+    pub fn link(&self) -> Arc<Link> {
+        Arc::clone(&self.link)
+    }
+
     /// Returns a device that is connected to `link`, with a queue pair for each queue of the link.
     /// The worker with the same index serves the pair. Pairs can share workers. A pair without a
     /// worker is not served.

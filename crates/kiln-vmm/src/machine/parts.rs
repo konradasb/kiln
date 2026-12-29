@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::mem;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use super::address_limit::AddressLimit;
 use super::architecture::{GuestProcessors, StoppedClocks};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
-use super::loader::Loader;
+use super::loader::{LateFiles, Loader};
 use super::memory_changes::MemoryChanges;
 use super::pager::Pager;
 use super::workers::Workers;
@@ -56,7 +57,8 @@ pub(crate) struct Parts {
     pub(super) workers: Workers,
     /// The hypervisor, for forks of this machine.
     pub(super) kvm: Arc<Kvm>,
-    /// The loader of the boot files.
+    /// The loader of the boot files. It is dropped after the devices, because it then closes
+    /// `late_files`.
     pub(super) loader: Loader,
     /// The firewall rules on the host for automatic networks, by the ID of the network card.
     pub(super) host_rules: BTreeMap<String, HostRules>,
@@ -64,6 +66,9 @@ pub(crate) struct Parts {
     pub(super) addresses: BTreeMap<String, Ipv4Addr>,
     /// The console, if there is one.
     pub(super) console: Option<ConnectedConsole>,
+    /// The files that the loader closes while this thread closes the VM. The console has the last
+    /// reference to the VM, so this field is dropped after it.
+    pub(super) late_files: LateFiles,
     /// The files for a crash dump or a snapshot after a panic of the guest, if there are any. They
     /// are closed after a complete snapshot.
     pub(super) panic_target: Option<Arc<SnapshotTarget>>,
@@ -248,6 +253,11 @@ impl Parts {
 impl Drop for Parts {
     fn drop(&mut self) {
         self.report_halt();
+        for network in &self.io_devices.networks {
+            self.late_files.add(network.link());
+        }
+        self.late_files.add(mem::take(&mut self.host_rules));
+        self.loader.close_at_end(&self.late_files);
     }
 }
 
