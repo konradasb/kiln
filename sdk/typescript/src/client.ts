@@ -798,10 +798,14 @@ export class Client {
     socketOf(this.#target());
     const id = network.id ?? freeId(await this.vm(name, options), "net");
     const device = new NewDevice();
-    const document = await device.network({ ...network, id }, options.backend);
-    const path = pathOf(name, "networks", encodeURIComponent(id));
-    const request: HttpRequest = { method: "PUT", path, document, files: device.files };
-    return this.#fetch<Vm>("Vm", request, options);
+    try {
+      const document = await device.network({ ...network, id }, options.backend);
+      const path = pathOf(name, "networks", encodeURIComponent(id));
+      const request: HttpRequest = { method: "PUT", path, document, files: device.files };
+      return await this.#fetch<Vm>("Vm", request, options);
+    } finally {
+      await device.close();
+    }
   }
 
   /**

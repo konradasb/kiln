@@ -298,3 +298,5 @@ the release page on GitHub shows this text.
 - An ELF kernel or firmware image can have at most 128 segments. Linux has about five.
 - Go, Python and TypeScript SDKs: a wait for the end of a VM returns the reason of the stop even if
   the process of the VM ends at the same time. Previously, it could fail with a lost connection.
+- TypeScript SDK: `addNetwork` closes the files of vhost-net that it has opened. Previously, they
+  stayed open until the garbage collection.

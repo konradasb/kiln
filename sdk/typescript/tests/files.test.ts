@@ -294,6 +294,25 @@ describe("devices", () => {
     });
   });
 
+  test("the files of a network are closed after the request", async (t) => {
+    const device = await open(join(await newDirectory(t), "tap"), "w");
+    t.after(() => device.close());
+    const answers: Answer[] = [
+      [201, vmDocument()],
+      [404, NOT_FOUND],
+    ];
+    const { client, requests } = await fakeKiln(t, () => answers.shift() ?? "");
+    const counts: number[] = [];
+    // Only a host with vhost-net has files that this object opens itself.
+    t.mock.method(NewDevice.prototype, "close", async () => {
+      counts.push(requests.length);
+    });
+    const options = { backend: { device: device.fd, mtu: 1500 } };
+    await client.addNetwork("web", { id: "lan" }, options);
+    await assert.rejects(client.addNetwork("web", { id: "lan" }, options), ProblemError);
+    assert.deepEqual(counts, [1, 2]);
+  });
+
   test("the relay connects to the back end of a vhost-user device", async (t) => {
     const socket = join(await newDirectory(t), "socket");
     const { client, requests } = await fakeKiln(t, () => [200, vmDocument()]);
