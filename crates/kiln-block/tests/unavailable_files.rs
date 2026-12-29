@@ -8,10 +8,13 @@ use std::io::Read;
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_block::{RingSupply, SocketTypes};
 use kiln_unix_socket::send_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, setrlimit};
 
 /// The size of a message to the server, which would end the connection after a shorter one.
@@ -35,8 +38,20 @@ fn a_vm_keeps_its_connection_after_a_message_with_too_many_files() {
     let size = send_with_files(socket, &request, &[file.as_fd(); 200]).unwrap();
     assert_eq!(size, MESSAGE_SIZE);
 
-    // The server receives this connection after the message, and then notices its end.
-    let child = parent.for_child().unwrap();
+    // The server receives this connection after the message, and then notices its end. Until it has
+    // received the message, the kernel refuses further files of a user without privileges.
+    let started = Instant::now();
+    let child = loop {
+        match parent.for_child() {
+            Err(error)
+                if error.raw_os_error() == Some(Errno::TOOMANYREFS.raw_os_error())
+                    && started.elapsed() < Duration::from_secs(10) =>
+            {
+                thread::sleep(Duration::from_millis(1));
+            }
+            child => break child.unwrap(),
+        }
+    };
     let mut child = UnixStream::from(child.socket().unwrap().try_clone_to_owned().unwrap());
     child.shutdown(Shutdown::Write).unwrap();
     assert_eq!(child.read(&mut [0]).unwrap(), 0);
