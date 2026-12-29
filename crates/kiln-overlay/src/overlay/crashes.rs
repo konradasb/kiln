@@ -23,6 +23,8 @@ enum Event {
     Flush,
     /// All possible steps of the commit start, and the oldest one completes.
     Proceed,
+    /// All possible steps of the commit start, and the oldest one fails.
+    Fail,
 }
 
 /// Storage that preserves synced writes, and an arbitrary subset of the others.
@@ -78,6 +80,8 @@ struct Model {
     history: BTreeMap<u64, Vec<u8>>,
     /// The contents at the start of the active commit, where the history begins after it.
     committing: BTreeMap<u64, u8>,
+    /// Whether a sync has failed. No later flush may succeed.
+    has_failed_sync: bool,
 }
 
 impl Model {
@@ -93,6 +97,7 @@ impl Model {
             writes: 0,
             history: BTreeMap::new(),
             committing: BTreeMap::new(),
+            has_failed_sync: false,
         }
     }
 
@@ -120,28 +125,46 @@ impl Model {
                     .unwrap();
             }
             Event::Flush if !self.overlay.committer.is_active() => {
-                self.overlay.begin_commit().unwrap();
+                let begun = self.overlay.begin_commit();
+                assert_eq!(begun.is_err(), self.has_failed_sync);
+                if begun.is_err() {
+                    return;
+                }
                 let newest =
                     |(sector, history): (&u64, &Vec<u8>)| (*sector, history[history.len() - 1]);
                 self.committing = self.history.iter().map(newest).collect();
             }
             Event::Flush => {}
-            Event::Proceed => self.proceed(),
+            Event::Proceed => self.proceed(StepOutcome::Done),
+            Event::Fail => self.proceed(StepOutcome::Failed),
         }
     }
 
-    fn proceed(&mut self) {
+    /// Executes the next step of the commit, or a part of it if it fails.
+    fn proceed(&mut self, outcome: StepOutcome) {
+        let is_done = outcome == StepOutcome::Done;
         while let Some(step) = self.overlay.next_step() {
             self.steps.push_back(step);
         }
         match self.steps.pop_front() {
             None => return,
-            Some(Step::Sync) => self.storage.sync(),
+            Some(Step::Sync) if is_done => self.storage.sync(),
+            // The kernel discards some of the data, and later syncs do not report it.
+            Some(Step::Sync) => {
+                self.has_failed_sync = true;
+                self.storage.crash(&mut [true, false].into_iter().cycle());
+            }
             Some(Step::WritePage { position, page }) => {
-                self.storage.write(position, page.as_bytes());
+                let bytes = page.as_bytes();
+                let written = if is_done {
+                    bytes.len()
+                } else {
+                    bytes.len() / 2
+                };
+                self.storage.write(position, &bytes[..written]);
             }
         }
-        if self.overlay.end_step(StepOutcome::Done) == Some(CommitOutcome::Durable) {
+        if self.overlay.end_step(outcome) == Some(CommitOutcome::Durable) {
             for (sector, number) in std::mem::take(&mut self.committing) {
                 let history = self.history.get_mut(&sector).unwrap();
                 let position = history.iter().position(|other| *other == number).unwrap();
@@ -189,12 +212,13 @@ fn events() -> impl Strategy<Value = Event> {
         1 => Just(Event::Grow),
         2 => Just(Event::Flush),
         10 => Just(Event::Proceed),
+        1 => Just(Event::Fail),
     ]
 }
 
 proptest! {
     /// After a crash at any point, with any subset of the unsynced writes, each sector has its
-    /// content from the last flush or from a later write.
+    /// content from the last successful flush or from a later write. Steps of a flush can fail.
     #[test]
     fn a_crash_of_the_host_loses_nothing_that_was_flushed(
         events in prop::collection::vec(events(), 0..80),

@@ -165,9 +165,9 @@ cargo test -p kiln-overlay
 cargo xtask prove
 ```
 
-- `overlay/crashes.rs` simulates crashes of the host. After random writes, flushes and resizes, an
-  arbitrary subset of the unsynced writes survives, and the test compares all sectors with the last
-  flush. Another test interrupts the copy of a migration.
+- `overlay/crashes.rs` simulates crashes of the host. After random writes, flushes, I/O errors and
+  resizes, an arbitrary subset of the unsynced writes survives, and the test compares all sectors
+  with the last successful flush. Another test interrupts the copy of a migration.
 - Further property tests compare the map with a simple set, and restored chains with the original
   disk.
 - `layout/proofs.rs` proves with Kani, for every layout and every sector, that the data of a sector
