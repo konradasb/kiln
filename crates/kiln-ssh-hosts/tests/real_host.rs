@@ -1,5 +1,5 @@
-//! A test with the `ssh` program and the SSH configuration of the user, and a host with this version
-//! of Kiln. The variable `KILN_TEST_SSH_HOST` contains its destination:
+//! A test with the `ssh` program and the SSH configuration of the user, and a host with this
+//! version of Kiln. The variable `KILN_TEST_SSH_HOST` contains its destination:
 //!
 //! ```sh
 //! KILN_TEST_SSH_HOST=root@10.0.0.2 cargo test -p kiln-ssh-hosts --test real_host -- --ignored

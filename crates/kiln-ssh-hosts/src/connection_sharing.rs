@@ -50,8 +50,9 @@ fn directory(variable: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     Some(cache.join("kiln/ssh"))
 }
 
-/// Returns the path of the sockets in a directory, or nothing if `ssh` could not use it: because the
-/// path is too long for a socket, or has characters with a meaning in the configuration of `ssh`.
+/// Returns the path of the sockets in a directory, or nothing if `ssh` could not use it: because
+/// the path is too long for a socket, or has characters with a meaning in the configuration of
+/// `ssh`.
 fn path_in(directory: &Path) -> Option<String> {
     let text = directory.to_str()?;
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte);

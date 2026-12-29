@@ -66,9 +66,12 @@ struct Add {
     /// Name for the host in other commands.
     #[arg(value_name = "NAME")]
     name: String,
-    /// Destination as for `ssh`: [USER@]ADDRESS, ssh://[USER@]ADDRESS[:PORT], or a host in the
-    /// configuration of `ssh`.
-    #[arg(value_name = "DESTINATION")]
+    /// Destination for `ssh`.
+    #[arg(
+        value_name = "DESTINATION",
+        help = "Destination as for `ssh`: [USER@]ADDRESS, ssh://[USER@]ADDRESS[:PORT], or a host in \
+                the configuration of `ssh`"
+    )]
     destination: Destination,
 }
 

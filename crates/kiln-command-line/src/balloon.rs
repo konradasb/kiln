@@ -19,8 +19,8 @@ Examples:
   kiln balloon web --size 256MiB
   kiln balloon web --output json | jq .guest.available")]
 pub(crate) struct ShowBalloon {
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The spec must have a
-    /// `balloon`.
+    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The spec must
+    /// have a `balloon`.
     #[arg(value_name = "VM")]
     name: String,
     /// New target size of the balloon. The host reclaims this much guest memory.

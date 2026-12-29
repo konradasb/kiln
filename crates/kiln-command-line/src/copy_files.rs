@@ -84,8 +84,8 @@ fn parse_place(text: &str) -> Result<Place, String> {
 }
 
 impl Place {
-    /// Returns the location in a guest for a path such as `fra1/web:/srv`, if the user has added the
-    /// host `fra1`. Otherwise, the text remains a path, because file names can contain colons.
+    /// Returns the location in a guest for a path such as `fra1/web:/srv`, if the user has added
+    /// the host `fra1`. Otherwise, the text remains a path, because file names can contain colons.
     fn resolved(&self) -> Result<Self, Failure> {
         let Self::Host(path) = self else {
             return Ok(self.clone());

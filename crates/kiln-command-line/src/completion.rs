@@ -66,7 +66,7 @@ fn with_completed_values(command: Command) -> Command {
         .mut_subcommands(with_completed_values)
 }
 
-/// Adds the completion of VM names, hosts or paths to an argument, depending on the name of its value.
+/// Adds the completion of VM names, hosts or paths to an argument, depending on its value name.
 fn with_completed_value(argument: Arg) -> Arg {
     let names = argument.get_value_names().unwrap_or_default();
     // `PATH|FIELDS` is a path or a list of fields.
@@ -86,8 +86,8 @@ fn with_completed_value(argument: Arg) -> Arg {
     }
 }
 
-/// Returns the VMs whose names start with this text, and the beginning of `HOST/VM` for each host. A
-/// completion must be quick, so it does not ask the hosts for their VMs.
+/// Returns the VMs whose names start with this text, and the beginning of `HOST/VM` for each host.
+/// A completion must be quick, so it does not ask the hosts for their VMs.
 fn vms_with_prefix(start: &OsStr) -> Vec<CompletionCandidate> {
     let hosts = host_names().into_iter().map(|name| name + "/");
     candidates(vm_names().into_iter().chain(hosts), start)

@@ -2,8 +2,8 @@
 //!
 //! On the same host, that is a Unix socket. On another host, it is `kiln expose`, which forwards
 //! the bytes between a TLS connection and that socket, or a gateway in front of many VMs. A
-//! [`Connector`] of the program can provide any other transport, such as SSH. Requests and responses
-//! are the same, but only a Unix socket can carry open files.
+//! [`Connector`] of the program can provide any other transport, such as SSH. Requests and
+//! responses are the same, but only a Unix socket can carry open files.
 
 #[cfg(feature = "tls")]
 mod remote;

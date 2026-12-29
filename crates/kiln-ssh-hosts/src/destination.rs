@@ -10,8 +10,8 @@ use thiserror::Error;
 const MAX_LENGTH: usize = 512;
 
 /// The permitted characters besides ASCII letters and digits. None of them has a special meaning in
-/// a shell, which can receive parts of a destination from a `ProxyCommand` of the user. `%` precedes
-/// the zone of an IPv6 address.
+/// a shell, which can receive parts of a destination from a `ProxyCommand` of the user. `%`
+/// precedes the zone of an IPv6 address.
 const PUNCTUATION: &[u8] = b".-_+@:/[]%";
 
 /// The scheme of a destination in the form of a URL.

@@ -1,7 +1,7 @@
 //! The command line for the shell of a host.
 //!
-//! `ssh` passes a single text to the login shell of the user on the host, so each argument is quoted
-//! for this shell.
+//! `ssh` passes a single text to the login shell of the user on the host, so each argument is
+//! quoted for this shell.
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};

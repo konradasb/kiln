@@ -20,8 +20,8 @@ or an idle period, and prints the amount of host memory that it freed. The guest
 host discards the memory. If the guest kernel lacks free page hinting, the command reclaims nothing
 and prints 0B.")]
 pub(crate) struct Reclaim {
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The VM must be running,
-    /// and its spec must have a `balloon`.
+    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The VM must be
+    /// running, and its spec must have a `balloon`.
     #[arg(value_name = "VM")]
     name: String,
 }
