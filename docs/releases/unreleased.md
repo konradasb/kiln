@@ -325,6 +325,9 @@ the release page on GitHub shows this text.
 - A guest with more than 64 open files in a shared directory reads and writes the 64 that it used
   last without the file server. Previously, these were the 64 files that it opened last, so that all
   requests for an older file went through the file server.
+- The creation, restore or fork of a VM with `vhost` could fail with `KILN-E0420` and the message
+  "Out of memory", although memory was available, if a signal arrived while the host kernel started
+  the thread of the network card.
 - `kiln run IMAGE` fails if five attempts in a row to download a layer return no new data.
   Previously, a registry that repeatedly sent the same part of a layer could keep the download
   running without an end.

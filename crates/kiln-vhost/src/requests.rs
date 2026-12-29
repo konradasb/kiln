@@ -17,6 +17,9 @@ const SET_FEATURES: c_ulong = 0x4008_af00;
 /// `VHOST_SET_OWNER`: assigns the file to this process, and starts the kernel thread.
 const SET_OWNER: c_ulong = 0xaf01;
 
+/// The maximum number of repetitions of [`SET_OWNER`].
+const MAX_REPETITIONS: u32 = 10;
+
 /// `VHOST_SET_MEM_TABLE`: sets the memory of the guest.
 const SET_MEMORY: c_ulong = 0x4008_af03;
 
@@ -169,8 +172,18 @@ pub(crate) fn to_u64(number: usize) -> u64 {
 
 /// Assigns the file to this process, and starts the kernel thread.
 pub(crate) fn set_owner(file: &File) -> io::Result<()> {
-    // SAFETY: The request has no argument, and does not access memory of this process.
-    check(unsafe { ioctl(file, SET_OWNER) })
+    let mut repetitions = 0..MAX_REPETITIONS;
+    loop {
+        // SAFETY: The request has no argument, and does not access memory of this process.
+        match check(unsafe { ioctl(file, SET_OWNER) }) {
+            // Linux cannot create the thread while the caller has a pending signal. Since version
+            // 6.4, it reports every failure to create the thread as a lack of memory. The signal is
+            // no longer pending when the request returns.
+            Err(error)
+                if error.kind() == io::ErrorKind::OutOfMemory && repetitions.next().is_some() => {}
+            result => return result,
+        }
+    }
 }
 
 /// Reads the supported virtio features.
@@ -269,7 +282,56 @@ fn check(result: c_int) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
+
+    /// A signal handler without effect.
+    extern "C" fn ignore(_signal: c_int) {}
+
+    #[test]
+    #[ignore = "needs a lab host"]
+    #[expect(
+        clippy::as_conversions,
+        reason = "the C library takes the function pointer as an integer"
+    )]
+    fn a_signal_does_not_prevent_the_start_of_the_thread() {
+        let signal = libc::SIGUSR1;
+        // SAFETY: A zeroed `sigaction` is valid, and the handler does nothing.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = ignore as extern "C" fn(c_int) as libc::sighandler_t;
+            assert_eq!(
+                libc::sigaction(signal, &raw const action, std::ptr::null_mut()),
+                0
+            );
+        }
+        // SAFETY: These calls have no arguments, and cannot fail.
+        let (process, owner) = unsafe { (libc::getpid(), libc::gettid()) };
+        let has_ended = Arc::new(AtomicBool::new(false));
+        let is_over = Arc::clone(&has_ended);
+        let sender = thread::spawn(move || {
+            while !is_over.load(Ordering::Relaxed) {
+                // SAFETY: The call does not access memory of this process.
+                unsafe { libc::syscall(libc::SYS_tgkill, process, owner, signal) };
+                thread::sleep(Duration::from_micros(200));
+            }
+        });
+        let start = || {
+            let file = File::options()
+                .read(true)
+                .write(true)
+                .open(crate::VHOST_NET)?;
+            set_owner(&file)
+        };
+        let result = (0..100).try_for_each(|_| start());
+        has_ended.store(true, Ordering::Relaxed);
+        sender.join().unwrap();
+        result.unwrap();
+    }
 
     #[test]
     fn a_table_contains_all_regions_or_is_refused() {
