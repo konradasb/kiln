@@ -49,6 +49,9 @@ const ETHTOOL: c_ulong = 0x8946;
 /// `ETHTOOL_GCHANNELS`: reads the number of queues. Requires no privileges.
 const GET_CHANNELS: u32 = 0x3c;
 
+/// `ETHTOOL_GLINK`: reads whether a network interface has a link. Requires no privileges.
+const GET_LINK: u32 = 0xa;
+
 /// The maximum number of queues that the kernel reports for each tap device with `multi_queue`.
 const MAX_TAP_QUEUES: u32 = 256;
 
@@ -87,13 +90,13 @@ struct MacAddressRequest {
     _unused: [u8; 16],
 }
 
-/// `struct ifreq` for `SIOCETHTOOL`.
+/// `struct ifreq` for `SIOCETHTOOL`, with a response of the type `Response`.
 #[repr(C)]
-struct ChannelsRequest {
+struct EthtoolRequest<Response> {
     /// The interface name, padded with zeros.
     name: [u8; NAME_SIZE],
     /// The destination of the response.
-    channels: *mut Channels,
+    response: *mut Response,
     /// Padding to the size of `struct ifreq`.
     _unused: [u8; 16],
 }
@@ -112,6 +115,16 @@ struct Channels {
     _separate_counts: [u32; 3],
     /// The number of combined queues.
     combined_count: u32,
+}
+
+/// `struct ethtool_value`: a request with a single value as its response.
+#[derive(Debug, Default)]
+#[repr(C)]
+struct SingleValue {
+    /// The request, such as `ETHTOOL_GLINK`.
+    command: u32,
+    /// The response.
+    value: u32,
 }
 
 /// The queues of an existing network interface.
@@ -208,12 +221,12 @@ pub(super) fn read_queues(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> Interf
         command: GET_CHANNELS,
         ..Channels::default()
     };
-    let mut request = ChannelsRequest {
+    let mut request = EthtoolRequest {
         name,
-        channels: ptr::from_mut(&mut channels),
+        response: ptr::from_mut(&mut channels),
         _unused: [0; 16],
     };
-    // SAFETY: The socket is open. The ioctl reads a `struct ifreq`, and `ChannelsRequest` has the
+    // SAFETY: The socket is open. The ioctl reads a `struct ifreq`, and `EthtoolRequest` has the
     // same size and layout. It writes a `struct ethtool_channels` to `channels`, which has the
     // layout of `Channels`, and which no other reference uses during the call.
     let result = unsafe { ioctl_with_mut_ref(any_socket, ETHTOOL, &mut request) };
@@ -224,6 +237,26 @@ pub(super) fn read_queues(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> Interf
         Err(error) if error.raw_os_error() == Some(libc::EOPNOTSUPP) => InterfaceQueues::Unknown,
         _ => InterfaceQueues::Other,
     }
+}
+
+/// Returns whether a network interface has a link. A tap device has one while it is up and a file
+/// is attached to it. Returns `false` if the link is unknown. The kernel accepts any socket for
+/// this request.
+pub(super) fn has_link(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> bool {
+    let mut link = SingleValue {
+        command: GET_LINK,
+        ..SingleValue::default()
+    };
+    let mut request = EthtoolRequest {
+        name,
+        response: ptr::from_mut(&mut link),
+        _unused: [0; 16],
+    };
+    // SAFETY: The socket is open. The ioctl reads a `struct ifreq`, and `EthtoolRequest` has the
+    // same size and layout. It writes a `struct ethtool_value` to `link`, which has the layout of
+    // `SingleValue`, and which no other reference uses during the call.
+    let result = unsafe { ioctl_with_mut_ref(any_socket, ETHTOOL, &mut request) };
+    check(result).is_ok() && link.value != 0
 }
 
 /// Returns the name of the device that a file is attached to, and whether its frames have the
@@ -320,7 +353,11 @@ mod tests {
         assert_eq!(size_of::<InterfaceRequest>(), size_of::<libc::ifreq>());
         assert_eq!(size_of::<MtuRequest>(), size_of::<libc::ifreq>());
         assert_eq!(size_of::<MacAddressRequest>(), size_of::<libc::ifreq>());
-        assert_eq!(size_of::<ChannelsRequest>(), size_of::<libc::ifreq>());
+        assert_eq!(
+            size_of::<EthtoolRequest<Channels>>(),
+            size_of::<libc::ifreq>()
+        );
         assert_eq!(size_of::<Channels>(), 36);
+        assert_eq!(size_of::<SingleValue>(), 8);
     }
 }

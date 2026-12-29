@@ -82,7 +82,9 @@ kernel for it and reports the answer.
 - **Another process uses a device with several queues** (KILN-E0405). The kernel would divide the
   frames between both. `Tap::open` therefore reads the number of attached queues with
   `ETHTOOL_GCHANNELS`, before and after it opens the device. Before Linux 6.10, the kernel does not
-  report this number for tap devices, and the use by another process stays undetected.
+  report this number for tap devices. `Tap::open` then reads the state of the link with
+  `ETHTOOL_GLINK` instead, because a device that is up has a link only while a file is attached. If
+  the device is down, or if two processes open it at the same time, the other user stays undetected.
 - **The device has one queue, but the card has several** (KILN-E0406). The device was created
   without `multi_queue`. Before Linux 6.10, the kernel does not report this flag. `Tap::open` then
   tries both kinds, because the kernel refuses to attach a file with another flag than the device

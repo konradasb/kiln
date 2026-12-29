@@ -249,8 +249,8 @@ queues = 4
 - **The pairs share one card.** Its rate limits and its egress policy apply to all pairs together.
 - **A tap device** that you create needs the flag `multi_queue`:
   `sudo ip tuntap add dev tap0 mode tap multi_queue user $USER`. A card with one pair can use such a
-  device too. Do not use one device for two VMs: Kiln detects this error only with Linux 6.10 or
-  later on the host.
+  device too. Two VMs cannot use one device. On a host with a kernel before Linux 6.10, Kiln
+  detects this error only if the device is up.
 - **Not available** for the backend `user`, and for a tap device that is passed as a
   [file descriptor](INTERFACE.md#file-descriptors-in-place-of-paths).
 

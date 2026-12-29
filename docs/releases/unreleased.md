@@ -288,8 +288,7 @@ the release page on GitHub shows this text.
   make the destination use files that it had not checked. The guest continues on the source.
 - Kiln accepts tap devices with the flag `multi_queue` on hosts with a kernel before Linux 6.10,
   such as the kernel 6.8 of Ubuntu 24.04. Previously, it reported that the device had only one
-  queue. These kernels do not report the flag. Kiln does not detect there that another VM uses such
-  a device.
+  queue. These kernels do not report the flag.
 - On hosts before Linux 6.4, a Kiln process that crashes ends even if its standard error is a full
   pipe. Previously, it waited for the reader of the pipe.
 - If a host does not offer a virtio feature that the guest of a snapshot or of a migrated VM uses,

@@ -199,6 +199,10 @@ impl Tap {
                     return Err(TapError::OneQueue { name: owned() });
                 }
                 InterfaceQueues::Other => Some(false),
+                // Each attached file gives the device a link, if the device is up.
+                InterfaceQueues::Unknown if requests::has_link(&any_socket, bytes) => {
+                    return Err(TapError::InUse { name: owned() });
+                }
                 InterfaceQueues::Unknown => None,
             },
         };
@@ -470,6 +474,8 @@ fn open_by_trial(
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use rustix::thread::{UnshareFlags, unshare_unsafe};
 
     use super::*;
@@ -519,6 +525,37 @@ mod tests {
             assert!(matches!(error, TapError::InUse { .. }), "{error}");
             let error = open("kiln-one", 2).unwrap_err();
             assert!(matches!(error, TapError::OneQueue { .. }), "{error}");
+        };
+        thread::spawn(test).join().unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn a_device_has_a_link_while_it_is_in_use() {
+        let test = || {
+            // Only this namespace contains the devices below.
+            let _other = tap_in_new_namespace("kiln-other", 1500);
+            let ip = |arguments: &str| {
+                let mut ip = Command::new("ip");
+                assert!(ip.args(arguments.split(' ')).status().unwrap().success());
+            };
+            let name = "kiln-link";
+            ip(&format!("tuntap add {name} mode tap vnet_hdr multi_queue"));
+            ip(&format!("link set {name} up"));
+            let any_socket = socket(AddressFamily::INET, SocketType::DGRAM, None).unwrap();
+            let bytes = requests::name_bytes(name).unwrap();
+            assert!(!requests::has_link(&any_socket, bytes));
+            let tap = Tap::open(name, 2).unwrap();
+            assert!(requests::has_link(&any_socket, bytes));
+            // The check of the number of queues or that of the link detects the other user.
+            let error = Tap::open(name, 1).unwrap_err();
+            assert!(matches!(error, TapError::InUse { .. }), "{error}");
+            // A driver with one queue detaches the other one.
+            tap.activate_queues(1).unwrap();
+            assert!(requests::has_link(&any_socket, bytes));
+            drop(tap);
+            assert!(!requests::has_link(&any_socket, bytes));
+            Tap::open(name, 1).unwrap();
         };
         thread::spawn(test).join().unwrap();
     }
