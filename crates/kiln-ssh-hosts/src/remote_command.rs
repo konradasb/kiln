@@ -48,7 +48,9 @@ fn append_quoted(line: &mut Vec<u8>, text: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
+    use std::os::unix::fs::symlink;
+    use std::process::{self, Command};
+    use std::{env, fs};
 
     use proptest::prelude::*;
 
@@ -103,12 +105,18 @@ mod tests {
 
     #[test]
     fn a_missing_program_is_reported() {
+        // The computer can have Kiln in the directory of `sh`.
+        let name = format!("kiln-ssh-hosts-shell-{}", process::id());
+        let directory = env::temp_dir().join(name);
+        fs::create_dir_all(&directory).unwrap();
+        symlink("/bin/sh", directory.join("sh")).unwrap();
         let output = Command::new("/bin/sh")
             .arg("-c")
             .arg(command_line(["ps"]))
-            .env("PATH", "/nonexistent:/bin")
-            .output()
-            .unwrap();
+            .env("PATH", &directory)
+            .output();
+        fs::remove_dir_all(&directory).unwrap();
+        let output = output.unwrap();
         assert_eq!(output.status.code(), Some(127));
         let message = String::from_utf8(output.stderr).unwrap();
         assert!(message.contains("not installed"), "{message}");

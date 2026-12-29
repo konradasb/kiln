@@ -4,8 +4,8 @@
 //! necessary to start the VM again. It is next to the files of VMs from container images.
 //!
 //! A user can have several runtime directories: root has one in a login session, and another one in
-//! a service. A VM in one of them is not visible in the others, so the record names its own. It also
-//! identifies the host, because several hosts can share the disk.
+//! a service. A VM in one of them is not visible in the others, so the record names its own. It
+//! also identifies the host, because several hosts can share the disk.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Write};

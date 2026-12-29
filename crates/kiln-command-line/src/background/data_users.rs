@@ -29,8 +29,8 @@ enum DataUser {
     Vm(String),
     /// The spec of this VM is unknown.
     Lost(LostVm),
-    /// A running VM has locked the files, and is not in this runtime directory. After a migration on
-    /// shared storage, it is the same VM on another host.
+    /// A running VM has locked the files, and is not in this runtime directory. After a migration
+    /// on shared storage, it is the same VM on another host.
     Elsewhere,
 }
 

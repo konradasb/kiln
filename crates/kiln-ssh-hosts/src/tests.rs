@@ -312,8 +312,15 @@ fn each_failure_has_a_reason() {
     assert!(matches!(old, HostError::TooOld { .. }), "{old}");
     let absent = error("exit 127");
     assert!(matches!(absent, HostError::NoKiln { .. }), "{absent}");
+    // The shell of the host either has replaced itself with the program or reports its end.
     let crashed = error("kill -9 $$");
-    assert!(matches!(crashed, HostError::NotReached { .. }), "{crashed}");
+    assert!(
+        matches!(
+            crashed,
+            HostError::NotReached { .. } | HostError::InvalidAnswer { .. }
+        ),
+        "{crashed}"
+    );
 
     let host = TestHost::with_kiln("");
     let ssh = SshProgram::at(host.directory.join("absent"));
