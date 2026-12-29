@@ -8,6 +8,7 @@ use rustix::io::Errno;
 
 use super::Server;
 use super::arguments::Arguments;
+use crate::frame::MAX_CONTENT;
 use crate::fuse;
 
 /// The buffer size for reading a directory.
@@ -34,7 +35,7 @@ impl Server {
         let directory: Rc<OwnedFd> = self.handles.file(request.handle, &mut self.nodes)?;
         // The guest sends the position, so a restored server can continue.
         seek(&directory, SeekFrom::Start(request.offset))?;
-        let size = usize::try_from(request.size).map_err(|_| Errno::INVAL)?;
+        let size = usize::try_from(request.size.min(MAX_CONTENT)).map_err(|_| Errno::INVAL)?;
         let mut room = size.min(self.reply.room());
         let mut chunk = Vec::with_capacity(CHUNK);
         let mut entries = RawDir::new(&*directory, chunk.spare_capacity_mut());

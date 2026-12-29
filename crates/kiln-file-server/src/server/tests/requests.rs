@@ -206,6 +206,33 @@ fn a_listing_without_attributes_has_all_entries() {
 }
 
 #[test]
+fn the_size_of_a_listing_is_limited() {
+    let mut share = Share::new(Access::ReadWrite);
+    // Each entry takes 280 bytes, so all of them take more than the limit.
+    for number in 0..4000 {
+        fs::write(share.path(&format!("{number:0255}")), "").unwrap();
+    }
+    let opened = share.send(Operation::OpenDirectory, fuse::ROOT, &[&[0; 8]]);
+    let opened = fuse::Opened::read_from_bytes(&opened.unwrap()).unwrap();
+    let header = RequestHeader {
+        operation: number_of(Operation::ReadDirectory),
+        node: fuse::ROOT,
+        ..Default::default()
+    };
+    let request = fuse::Transfer {
+        handle: opened.handle,
+        size: u32::MAX,
+        ..Default::default()
+    };
+    let request = [header.as_bytes(), request.as_bytes()].concat();
+    let frame = share.server.answer(&request, 1 << 30, None);
+    let headers = size_of::<crate::ReplyHeader>() + size_of::<fuse::ReplyHeader>();
+    let size = frame.len() - headers;
+    let limit = usize::try_from(crate::frame::MAX_CONTENT).unwrap();
+    assert!((limit - 280..=limit).contains(&size), "{size}");
+}
+
+#[test]
 fn invalid_requests_are_errors() {
     let mut share = Share::new(Access::ReadWrite);
     let (_, handle) = share.create("a", OFlags::RDWR, 0o644).unwrap();
