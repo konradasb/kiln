@@ -56,7 +56,7 @@ impl Hosts {
         let path = env::var("PATH").unwrap_or_default();
         command
             .env("PATH", format!("{}:{path}", programs.display()))
-            .env("XDG_CONFIG_HOME", &self.client.directory);
+            .env("XDG_CONFIG_HOME", &programs);
         command
     }
 
@@ -231,4 +231,7 @@ fn a_vm_moves_to_a_host() {
     let fix = "kiln --host fra1 migrate moved fra2/moved";
     assert!(refused.error.contains(fix), "{refused:?}");
     assert_eq!(fra1.list(), [("moved".to_owned(), "running".to_owned())]);
+    // No list contains a process that still waits for its VM.
+    fra2.kiln(&["rm", "moved"]);
+    fra2.expect_no_vms();
 }
