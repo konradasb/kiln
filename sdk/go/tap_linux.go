@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -23,6 +24,11 @@ const (
 	ethtoolGetLink     = 0xa
 	ethtoolGetChannels = 0x3c
 
+	// tapPatience is the time limit for a device in use to become free, and
+	// tapInterval the time between two attempts to open the device.
+	tapPatience = 100 * time.Millisecond
+	tapInterval = time.Millisecond
+
 	// The flags for TUNSETIFF.
 	tapDevice       = 0x0002
 	tapMultiQueue   = 0x0100
@@ -32,7 +38,25 @@ const (
 
 // openTap opens a tap device with this number of queues, and returns a file for
 // each of them and the MTU.
+//
+// If the device is in use, openTap waits for up to tapPatience. A device stays in
+// use after its VM has closed it if the VM process was forking or starting a
+// program at that moment: the new process has a copy of the open file until it
+// closes the copy or calls exec.
 func openTap(name string, queues int) ([]*os.File, int, error) {
+	started := time.Now()
+	for {
+		files, mtu, err := openUnusedTap(name, queues)
+		if !errors.Is(err, syscall.EBUSY) || time.Since(started) >= tapPatience {
+			return files, mtu, err
+		}
+		time.Sleep(tapInterval)
+	}
+}
+
+// openUnusedTap does the same, but fails with EBUSY at once if the device is in
+// use.
+func openUnusedTap(name string, queues int) ([]*os.File, int, error) {
 	// The kernel would create a missing device, which would not be connected to
 	// anything.
 	device, err := net.InterfaceByName(name)
@@ -71,7 +95,21 @@ func openTap(name string, queues int) ([]*os.File, int, error) {
 		}
 		files = append(files, file)
 	}
+	if hasOtherQueues(name, queues) {
+		for _, file := range files {
+			file.Close()
+		}
+		return nil, 0, fmt.Errorf("tap device %q: %w", name, syscall.EBUSY)
+	}
 	return files, device.MTU, nil
+}
+
+// hasOtherQueues returns whether a tap device has more queues than the caller has
+// attached. Another program may have opened the device at the same time, and the
+// kernel would then divide the frames between both.
+func hasOtherQueues(name string, own int) bool {
+	possible, attached, err := queuesOf(name)
+	return err == nil && possible > 1 && int64(attached) > int64(own)
 }
 
 // oneQueue returns the error for a device that several queues cannot use.

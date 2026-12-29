@@ -306,8 +306,8 @@ the release page on GitHub shows this text.
   children. Previously, Kiln refused them.
 - Go SDK: if the response to a fork is invalid, `Client.Fork` ends the children and removes their
   files, as after a lost connection.
-- Go SDK: `Client.RecordWorkingSet` adds the working set to the snapshot only once it is on the disk,
-  and leaves no unfinished file after an error.
+- Go SDK: `Client.RecordWorkingSet` adds the working set to the snapshot only once it is on the
+  disk, and leaves no unfinished file after an error.
 - Go SDK: `Cmd.Wait` returns the error of a command whose `Start` failed. Previously, it could wait
   without an end.
 - Go, Python and TypeScript SDKs: if the connection to a remote VM breaks during a crash dump, the
@@ -315,3 +315,6 @@ the release page on GitHub shows this text.
   gateway. Previously, it was an error of the HTTP library.
 - TypeScript SDK: a cancelled removal of a device always rejects with the reason of the signal.
   Previously, it could reject with an `AbortError`.
+- Go and Python SDKs: a fork or a new network card waits for up to 100 ms for a tap device that is
+  in use, as Kiln does. Two programs that open a device with `multi_queue` at the same time no
+  longer share it on hosts with Linux 6.10 or later.

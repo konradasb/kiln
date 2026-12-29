@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/konradasb/kiln/sdk/go"
 )
@@ -34,6 +36,32 @@ func (h host) enterNetwork(taps map[string]string) {
 			h.command("ip", strings.Fields(arguments)...)
 		}
 	}
+}
+
+// holdTap uses a tap device for a time, like a VM process that is starting a
+// program while it closes the device.
+func (h host) holdTap(name string, duration time.Duration) {
+	h.Helper()
+	const (
+		setInterface = 0x400454ca
+		// IFF_TAP, IFF_MULTI_QUEUE, IFF_NO_PI and IFF_VNET_HDR.
+		flags = 0x0002 | 0x0100 | 0x1000 | 0x4000
+	)
+	file, err := os.OpenFile("/dev/net/tun", os.O_RDWR, 0)
+	h.check(err)
+	// The argument is a struct ifreq.
+	request := struct {
+		name  [syscall.IFNAMSIZ]byte
+		flags uint16
+		_     [22]byte
+	}{flags: flags}
+	copy(request.name[:syscall.IFNAMSIZ-1], name)
+	_, _, errno := syscall.Syscall(
+		syscall.SYS_IOCTL, file.Fd(), setInterface, uintptr(unsafe.Pointer(&request)))
+	if errno != 0 {
+		h.Fatal(errno)
+	}
+	time.AfterFunc(duration, func() { file.Close() })
 }
 
 func TestAForkGetsATapDevice(t *testing.T) {
@@ -63,6 +91,7 @@ func TestAForkGetsATapDevice(t *testing.T) {
 		t.Error(err)
 	}
 	child.Networks["net0"] = kiln.ChildNetwork{Tap: "tap1"}
+	h.holdTap("tap1", 30*time.Millisecond)
 	forks, err := vmm.Fork(h.ctx, "web", []kiln.Child{child})
 	h.check(err)
 	h.killLater(forks.Children[0])

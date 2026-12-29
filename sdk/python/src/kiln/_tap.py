@@ -6,6 +6,7 @@ import os
 import socket
 import struct
 import sys
+import time
 
 _HEADER_SIZE = 12
 """The size of the virtio header before each frame."""
@@ -29,8 +30,32 @@ _MULTI_QUEUE = 0x0100
 """``IFF_MULTI_QUEUE``."""
 
 
+_PATIENCE = 0.1
+"""The time limit in seconds for a device in use to become free."""
+
+_INTERVAL = 0.001
+"""The time in seconds between two attempts to open a device in use."""
+
+
 def open_tap(name: str, queues: int) -> tuple[list[int], int]:
-    """Opens a tap device, and returns a file for each of its queues, and its MTU."""
+    """Opens a tap device, and returns a file for each of its queues, and its MTU.
+
+    If the device is in use, this waits for up to 100 ms. A device stays in use after its VM has
+    closed it if the VM process was forking or starting a program at that moment: the new process
+    has a copy of the open file until it closes the copy or calls ``exec``.
+    """
+    end = time.monotonic() + _PATIENCE
+    while True:
+        try:
+            return _open_unused_tap(name, queues)
+        except OSError as error:
+            if error.errno != errno.EBUSY or time.monotonic() >= end:
+                raise
+        time.sleep(_INTERVAL)
+
+
+def _open_unused_tap(name: str, queues: int) -> tuple[list[int], int]:
+    """Does the same, but fails with ``EBUSY`` at once if the device is in use."""
     if sys.platform != "linux":
         raise OSError(errno.ENOTSUP, "tap devices are available only on Linux")
     import fcntl
@@ -66,6 +91,8 @@ def open_tap(name: str, queues: int) -> tuple[list[int], int]:
             opened.append(_open_tun())
             _attach(opened[-1], interface, has_several)
             fcntl.ioctl(opened[-1], _SET_HEADER_SIZE, struct.pack("i", _HEADER_SIZE))
+        if has_several and _has_other_queues(interface, queues):
+            raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
     except OSError as error:
         for file in opened:
             os.close(file)
@@ -99,6 +126,17 @@ def _accepts_several_queues(interface: bytes) -> bool:
     finally:
         os.close(file)
     return True
+
+
+def _has_other_queues(interface: bytes, own: int) -> bool:
+    """Returns whether a tap device has more queues than the caller has attached.
+
+    Another program may have opened the device at the same time, and the kernel would then divide
+    the frames between both.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as any_socket:
+        queue_counts = _queues_of(any_socket, interface)
+    return queue_counts is not None and queue_counts[1] > own
 
 
 def _queues_of(any_socket: socket.socket, interface: bytes) -> tuple[int, int] | None:
