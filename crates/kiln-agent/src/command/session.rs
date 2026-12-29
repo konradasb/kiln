@@ -126,15 +126,18 @@ impl Session {
         terminal: Option<TerminalSize>,
         role: Role,
     ) -> Result<Self, ServiceError> {
-        let start = || {
-            let streams = Streams::new(&mut process, terminal)?;
-            let child = process.spawn()?;
-            // Dropping `process` closes the ends of the pipes that belong to the command.
-            drop(process);
-            Ok((child, streams))
-        };
+        // Without its own message, a guest without `/dev/pts` would appear to lack the program.
+        let streams = Streams::new(&mut process, terminal).map_err(|error| {
+            let action = match terminal {
+                Some(_) => "create a terminal, which needs a mounted /dev/pts",
+                None => "create a pipe",
+            };
+            ServiceError::new(Reason::Failed, format!("cannot {action}: {error}"))
+        })?;
         let refused = |error: io::Error| ServiceError::refused("start a process", &error);
-        let (mut child, streams) = start().map_err(refused)?;
+        let mut child = process.spawn().map_err(refused)?;
+        // This closes the ends of the pipes that belong to the command.
+        drop(process);
         let id = Pid::from_child(&child);
         let process = pidfd_open(id, PidfdFlags::empty()).map_err(|error| {
             let _ = child.kill().and_then(|()| child.wait());

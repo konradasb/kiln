@@ -360,3 +360,5 @@ the release page on GitHub shows this text.
   then.
 - A program receives the input of a client of `kiln attach` that disconnects directly after it has
   sent the input.
+- If a guest has no `/dev/pts`, `kiln exec --terminal=always` names it as the cause. Previously, the
+  error looked as if the guest lacked the program.

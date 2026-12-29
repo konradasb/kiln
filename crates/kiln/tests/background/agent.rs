@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use nix::sched::{CloneFlags, unshare};
 
 use crate::kill;
-use crate::user::{User, wait};
+use crate::user::{Outcome, User, wait};
 
 /// A guest script that only runs the agent.
 const AGENT: &str = "busybox mount -t devtmpfs none /dev; busybox mkdir /dev/pts; \
@@ -147,6 +147,11 @@ fn exec_supports_a_terminal() {
     for expected in ["/dev/pts/0\r\n", "24 80\r\n", "42\r\n"] {
         assert!(text.contains(expected), "{expected:?}: {text:?}");
     }
+
+    // The reason is not a missing program.
+    script(&user, "busybox umount /dev/pts");
+    let outcome = Outcome::of(user.command(&shell));
+    assert!(outcome.error.contains("mounted /dev/pts"), "{outcome:?}");
 }
 
 #[test]
