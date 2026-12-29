@@ -77,8 +77,8 @@ list that VM, and commands use its URL.
   them.
 - **A paused VM** arrives paused.
 - **A [deadline](deadlines.md#copies-of-a-vm)** keeps its remaining time.
-- **Over SSH**, `kiln expose` is not necessary: after `kiln host add fra2 root@10.0.0.3` on the source,
-  the command is `kiln migrate web fra2/web`. See [VMs on several hosts](ssh-hosts.md).
+- **Over SSH**, `kiln expose` is not necessary: after `kiln host add fra2 root@10.0.0.3` on the
+  source, the command is `kiln migrate web fra2/web`. See [VMs on several hosts](ssh-hosts.md).
 - **On the same host**, the name of the process replaces the URL. After
   `kiln serve --detach --name web2`, the command is `kiln migrate web web2`. For a process started
   by `kiln serve --socket` or `kiln jail`, use the path of its API socket, which must contain a
@@ -129,8 +129,8 @@ What happens to the files:
 - **After `KILN-E0522`, check the destination** before you continue the VM on the source. On shared
   storage, the lock of the overlay prevents that both VMs run. Two copies have no common lock.
 - **The next disk snapshot is a full one**, because the copy is a new overlay.
-- **Rate limits do not apply.** The limits of the disk apply to requests of the guest, but not to the
-  copy.
+- **Rate limits do not apply.** The limits of the disk apply to requests of the guest, but not to
+  the copy.
 
 A destination in a [jail](jail.md) creates the file in its own directory, so the path must be valid
 there.
@@ -157,9 +157,11 @@ runs, [decision 0179](decisions/0179-vm-creation-before-the-migration-pause.md))
 
 ## Failures
 
-**The guest never runs on both hosts.** The destination starts the guest only after the source has
-unlocked the disk images and released the VM. The source removes its copy only after the destination
-has reported that the guest runs.
+**Kiln never runs the guest on both hosts.** The destination starts the guest only after the source
+has unlocked the disk images and released the VM. The source removes its copy only after the
+destination has reported that the guest runs. After `KILN-E0522`, a [copied
+overlay](#copied-overlays) is an exception: check the destination before you resume the VM on the
+source.
 
 | Failure | Result |
 |---|---|
