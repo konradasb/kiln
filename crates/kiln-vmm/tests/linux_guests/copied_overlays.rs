@@ -43,13 +43,14 @@ const LOAD: &str = "(n=0; while [ ! -e /tmp/end ]; do place=$((n % 64)); \
                     busybox md5sum </tmp/block >/tmp/sum.$place; echo round >>/tmp/rounds; \
                     n=$((n + 1)); done; echo >/tmp/ended) >/dev/null 2>&1 &";
 
-/// Ends the load, and compares the disk with all checksums.
+/// Ends the load, and compares the disk with all checksums. Prints the number of compared blocks.
 const CHECK: &str = "echo >/tmp/end; while [ ! -e /tmp/ended ]; do busybox sleep 0.1; done; \
-                     echo 3 >/proc/sys/vm/drop_caches; for place in $(busybox seq 0 63); do \
-                     [ -e /tmp/sum.$place ] || continue; \
-                     busybox dd if=/dev/vdb bs=128k skip=$place count=1 2>/dev/null \
-                     | busybox md5sum | busybox cmp - /tmp/sum.$place || echo wrong $place; done; \
-                     busybox rm /tmp/end /tmp/ended; echo checked";
+                     echo 3 >/proc/sys/vm/drop_caches; place=0; count=0; \
+                     while [ $place -lt 64 ]; do if [ -e /tmp/sum.$place ]; then \
+                     sum=$(busybox dd if=/dev/vdb bs=128k skip=$place count=1 2>/dev/null \
+                     | busybox md5sum); [ \"$sum\" = \"$(busybox cat /tmp/sum.$place)\" ] \
+                     || echo wrong $place; count=$((count + 1)); fi; place=$((place + 1)); done; \
+                     busybox rm /tmp/end /tmp/ended; echo checked $count";
 
 /// The files of a test.
 struct Files(Directory);
@@ -130,8 +131,15 @@ fn wait_for_rounds(socket: &Path, count: usize) {
 #[track_caller]
 fn check_blocks(socket: &Path) {
     let answer = ask(socket, CHECK);
-    assert!(answer.contains("checked"), "{answer}");
     assert!(!answer.contains("wrong"), "{answer}");
+    let count = answer
+        .lines()
+        .find_map(|line| line.strip_prefix("checked "));
+    // The load has written at least the first blocks before and after each migration.
+    assert!(
+        count.is_some_and(|count| count.parse::<u32>().unwrap() >= 40),
+        "{answer}"
+    );
 }
 
 #[test]
@@ -142,21 +150,26 @@ fn an_overlay_moves_while_the_guest_writes_to_it() {
     let mut vm = start(files.spec("vm0"));
     ask(&files.at("vm0"), FILL);
     let sum = ask(&files.at("vm0"), SUM_OF_DISK);
+    ask(&files.at("vm0"), LOAD);
     for number in 0..4 {
         let [before, after] = [number, number + 1].map(|number| format!("vm{number}"));
-        ask(&files.at(&before), LOAD);
-        wait_for_rounds(&files.at(&before), 20);
+        // Each block has content from the current VM.
+        wait_for_rounds(&files.at(&before), 64);
         let (sent, arrived) = migrate(&mut vm, files.moved(&after));
         assert_eq!(sent, Ok(()));
         assert_eq!(vm.stop_cause().unwrap().reason, StopReason::Migrated);
         vm = arrived.unwrap();
-        // The VM on the source has ended, but the user decides about its file.
-        let earlier = fingerprint(&files.overlay(&before));
-        wait_for_rounds(&files.at(&after), 20);
+        // The load soon replaces all blocks, and with them those that the migration has missed.
         check_blocks(&files.at(&after));
         assert_eq!(ask(&files.at(&after), SUM_OF_DISK), sum);
+
+        // The VM on the source has ended, but the user decides about its file.
+        let earlier = fingerprint(&files.overlay(&before));
+        ask(&files.at(&after), LOAD);
+        wait_for_rounds(&files.at(&after), 20);
         assert_eq!(fingerprint(&files.overlay(&before)), earlier);
     }
+    check_blocks(&files.at("vm4"));
     change(&files.at("vm4"), "written");
     vm.kill();
     drop(vm);
