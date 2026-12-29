@@ -45,12 +45,16 @@ struct Served {
 
 impl Served {
     fn start() -> Self {
+        Self::start_with(Command::new(kiln_program()))
+    }
+
+    /// Starts the process with a command that needs only the arguments of Kiln.
+    fn start_with(mut command: Command) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let directory = env::temp_dir().join(format!("kiln-serve-{}-{number}", process::id()));
         fs::create_dir(&directory).unwrap();
         let socket = directory.join("api");
-        let mut command = Command::new(kiln_program());
         command.arg("serve").arg("--socket").arg(&socket);
         let kiln = command.stdin(Stdio::null()).spawn().unwrap();
         let deadline = Instant::now() + DEADLINE;
@@ -444,6 +448,22 @@ fn the_api_reports_the_available_features() {
     assert_eq!(served.send("GET", "/v1/version", ""), (200, version_as(0)));
     // A user without access to KVM.
     assert_eq!(version_as(65534)["features"], json!([]));
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_process_can_open_as_many_files_as_the_host_permits() {
+    let mut shell = Command::new("sh");
+    let script = "ulimit -Sn 256 && exec \"$0\" \"$@\"";
+    shell.args(["-c", script]).arg(kiln_program());
+    let served = Served::start_with(shell);
+    let limits = fs::read_to_string(format!("/proc/{}/limits", served.kiln.id())).unwrap();
+    let limit = limits
+        .lines()
+        .find(|line| line.starts_with("Max open files"));
+    let numbers: Vec<_> = limit.unwrap().split_whitespace().skip(3).take(2).collect();
+    assert_ne!(numbers[1], "256", "the host permits no higher limit");
+    assert_eq!(numbers[0], numbers[1]);
 }
 
 #[test]

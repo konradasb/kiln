@@ -20,9 +20,9 @@ use kiln_sdk::fork_files::{OverlayNames, without_unaccepted_vhost};
 use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 
-use super::open_file_limit::raise_open_file_limit;
 use super::{BackgroundVm, PATIENCE, last_words};
 use crate::failure::Failure;
+use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory};
 use child_networks::check_networks;
 use new_child::NewVm;

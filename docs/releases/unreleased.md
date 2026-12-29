@@ -334,3 +334,5 @@ the release page on GitHub shows this text.
   the next one can start.
 - A program on the host that connects to the vsock socket of a VM at its limit of open files is
   accepted as soon as a file is available. Previously, it could wait for the next program.
+- The process of a VM raises its limit of open files to the hard limit of the host. Previously, it
+  kept the soft limit, which is 1,024 in most distributions.

@@ -23,6 +23,7 @@ use crate::failure::{Failure, host_failure};
 use crate::image_vm::{ImageArguments, Purpose, StreamArguments, run_attached};
 use crate::inherited_files::duplicates;
 use crate::one_vm::{OneVm, document};
+use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory};
 use crate::signals::EndSignals;
 use crate::terminal::{self, Terminal};
@@ -154,6 +155,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         }
         Err(failure) => return Err(failure),
     };
+    raise_open_file_limit();
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;

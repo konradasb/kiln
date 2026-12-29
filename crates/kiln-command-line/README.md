@@ -200,6 +200,7 @@ $ echo $?
 | `run.rs`, `serve.rs`, `jail.rs` | The commands with a VM in their process |
 | `one_vm.rs`, `one_vm/` | The API of the VM in this process: actions, forks, snapshots, changes, devices, metrics |
 | `control_thread.rs` | The event loop and confinement |
+| `open_file_limit.rs` | The limit of open files of the processes with a VM and of `kiln fork` |
 | `signals.rs`, `signals/` | Signals as files: a `signalfd` on Linux, a `kqueue` on macOS |
 | `deferred_signals.rs` | Removal of incomplete snapshots, and complete removal of a VM, after Ctrl-C |
 | `snapshot.rs`, `snapshot/` | The snapshot commands, and the progress line on the terminal |

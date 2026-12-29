@@ -17,6 +17,7 @@ use crate::control_thread::{OwnPaths, Turn, take_turns_until};
 use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::one_vm::{OneVm, Preparations};
+use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::Claim;
 use crate::signals::EndSignals;
 use crate::version;
@@ -94,6 +95,7 @@ fn serve(socket: &Path) -> Result<(), Failure> {
     // name of the process. The name is only for tools such as `ps`.
     let _ = rustix::thread::set_name(c"kiln");
     end_with_parent()?;
+    raise_open_file_limit();
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;

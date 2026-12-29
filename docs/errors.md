@@ -62,7 +62,8 @@ The host refused to give Kiln memory, a thread or a file. The error says which.
   limit.
 - Huge pages: with `memory.huge_pages = "reserved-2MiB"`, the pool of the host needs a free page for
   each 2 MiB of the guest. [Reserve more](memory.md#huge-pages), or use `transparent`.
-- Files: raise the limit on open files, which `ulimit -n` shows.
+- Files: raise the hard limit on open files, which `ulimit -Hn` shows. The process of a VM raises
+  its soft limit to this value.
 - Threads: raise the task limit of the control group or of the user. `ulimit -u` shows the latter.
 
 ## KILN-E0105
