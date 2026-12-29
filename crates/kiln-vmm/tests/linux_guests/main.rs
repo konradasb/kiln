@@ -33,6 +33,7 @@ mod huge_pages;
 mod hyper_v;
 mod identity;
 mod incremental;
+mod interrupted_migration;
 mod invalid_states;
 mod large_requests;
 mod lazy_restore;

@@ -53,33 +53,33 @@ const CHECK: &str = "echo >/tmp/end; while [ ! -e /tmp/ended ]; do busybox sleep
                      busybox rm /tmp/end /tmp/ended; echo checked $count";
 
 /// The files of a test.
-struct Files(Directory);
+pub(crate) struct Files(Directory);
 
 impl Files {
     /// Creates a directory with a base for the disk. Every byte of the base is 0xff, so that
     /// missing sectors are noticed.
-    fn new(test: &str) -> Self {
+    pub(crate) fn new(test: &str) -> Self {
         let directory = Directory::new(&format!("copied-overlay-{test}"));
         std::fs::write(directory.0.join("base"), vec![0xff; DISK_BYTES]).unwrap();
         Self(directory)
     }
 
-    fn at(&self, name: &str) -> PathBuf {
+    pub(crate) fn at(&self, name: &str) -> PathBuf {
         self.0.0.join(name)
     }
 
     /// Returns the path of the overlay of this VM.
-    fn overlay(&self, vm: &str) -> PathBuf {
+    pub(crate) fn overlay(&self, vm: &str) -> PathBuf {
         self.at(&format!("{vm}.overlay"))
     }
 
     /// Returns the spec of this VM.
-    fn spec(&self, vm: &str) -> VmSpec {
+    pub(crate) fn spec(&self, vm: &str) -> VmSpec {
         serving(&self.at("base"), &self.overlay(vm), &self.at(vm))
     }
 
     /// Returns the overrides for the migration to this VM, whose overlay is a new file.
-    fn moved(&self, vm: &str) -> Value {
+    pub(crate) fn moved(&self, vm: &str) -> Value {
         let mut overrides = moved(&self.at(vm));
         overrides["disks"] = json!({ DISK: { "overlay": self.overlay(vm) } });
         overrides
@@ -87,7 +87,7 @@ impl Files {
 }
 
 /// Returns the target with a copy of the overlay.
-fn copying(target: MigrationTarget) -> MigrationTarget {
+pub(crate) fn copying(target: MigrationTarget) -> MigrationTarget {
     target.copying_overlays(BTreeSet::from([DISK.to_owned()]))
 }
 
