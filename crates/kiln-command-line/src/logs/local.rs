@@ -9,6 +9,7 @@ use std::time::Duration;
 use kiln_api::Change;
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{SerialOutput, descriptor_in};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::Logs;
 use crate::Error;
@@ -51,6 +52,9 @@ impl Logs {
                 ));
             }
             if is_last {
+                return Ok(());
+            }
+            if has_no_reader() {
                 return Ok(());
             }
             // The next read follows the stop, so it includes the last output.
@@ -108,6 +112,15 @@ fn wait_for_stop(vm: &BackgroundVm) {
 /// Waits for the next check of the log. Returns early if the VM stops, and then returns true.
 fn has_stopped_after_wait(stop: &Receiver<()>) -> bool {
     stop.recv_timeout(INTERVAL) == Err(RecvTimeoutError::Disconnected)
+}
+
+/// Returns whether nobody can read the standard output any more. Without this check, the command
+/// would continue until the next output of the guest, for example after the end of an SSH session.
+fn has_no_reader() -> bool {
+    let output = io::stdout();
+    let mut files = [PollFd::new(&output, PollFlags::empty())];
+    // The errors are reported without being requested. A file has none.
+    poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
 }
 
 /// Returns the error for a console log that was passed as a file descriptor.

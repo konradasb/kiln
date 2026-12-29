@@ -154,6 +154,7 @@ For requests to a VM, `ssh` runs `kiln relay` on the host, which ends with the r
 ## Limits
 
 - Without a terminal, a command with `--host` can continue on the host after Ctrl-C on the client.
+  `kiln logs --follow` ends within 0.2 s.
 - If only the `kiln` process on the client is killed with `SIGKILL`, a relay on the host can remain
   for up to 10 minutes.
 - A stopped VM has no API. `inspect`, `logs`, `metrics`, `start` and `rm` work with it.

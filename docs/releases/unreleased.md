@@ -199,6 +199,8 @@ the release page on GitHub shows this text.
 
 ## Fixes
 
+- `kiln logs --follow` ends when nobody reads its output any more. Previously, it continued until the
+  next output of the guest, for example on a host after the end of an SSH session.
 - A snapshot of a running VM whose files fill the disk leaves these files empty, as documented.
   Previously, they kept the part of the memory that was written while the guest ran. `kiln snapshot
   create` always removed them, but clients of the API had to do so themselves.

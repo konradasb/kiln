@@ -261,6 +261,28 @@ fn followed_logs_end_with_a_killed_process() {
 
 #[test]
 #[ignore = "needs a lab host"]
+fn followed_logs_end_with_their_reader() {
+    let user = User::new();
+    let script = "echo READY; busybox sleep 1000";
+    user.run_script(&["run", "--detach"], "web", script);
+    user.wait_for_output("web", "READY\r\n");
+    let mut command = user.command(&["logs", "--follow", "web"]);
+    let mut followed = command.stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = followed.stdout.take().unwrap();
+    output.read_exact(&mut [0]).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(followed.try_wait().unwrap(), None);
+    // The guest prints nothing more.
+    drop(output);
+    wait("the end of the command", || {
+        followed.try_wait().unwrap().is_some()
+    });
+    user.kiln(&["rm", "--force", "web"]);
+    user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
 fn a_vm_with_a_killed_process_can_start_again() {
     let user = User::new();
     let vsock = ["run", "--detach", "--vsock=cid=3"];
