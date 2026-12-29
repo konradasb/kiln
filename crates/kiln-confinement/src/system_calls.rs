@@ -18,9 +18,9 @@ use seccompiler::BpfProgram;
 use crate::{ConfinementError, HostSockets, NewRings, ThreadKind};
 
 /// System calls of every thread, for memory, locks, open files and exit. This includes the crash
-/// handler, which reports the location of a crash and restores the default action of the signal. A
-/// compromised thread gains nothing from these calls, because it can already write to the memory of
-/// all other threads.
+/// handler, which reports the location of a crash and restores the default action of the signal.
+/// Before Linux 6.4, it asks with `ppoll` whether a pipe accepts the report. A compromised thread
+/// gains nothing from these calls, because it can already write to the memory of all other threads.
 const EVERY_THREAD: &[c_long] = &[
     libc::SYS_brk,
     libc::SYS_clock_gettime,
@@ -33,6 +33,7 @@ const EVERY_THREAD: &[c_long] = &[
     libc::SYS_madvise,
     libc::SYS_mremap,
     libc::SYS_munmap,
+    libc::SYS_ppoll,
     libc::SYS_pwritev2,
     libc::SYS_read,
     libc::SYS_restart_syscall,
@@ -71,7 +72,6 @@ const WORKER: &[c_long] = &[
     libc::SYS_getrandom,
     libc::SYS_io_uring_enter,
     libc::SYS_lseek,
-    libc::SYS_ppoll,
     libc::SYS_preadv,
     libc::SYS_pwritev,
     libc::SYS_readv,
@@ -110,7 +110,6 @@ const LOADER: &[c_long] = &[
     libc::SYS_lseek,
     libc::SYS_mincore,
     libc::SYS_nanosleep,
-    libc::SYS_ppoll,
     libc::SYS_pread64,
     libc::SYS_pwrite64,
     libc::SYS_sync_file_range,
@@ -120,12 +119,7 @@ const LOADER: &[c_long] = &[
 /// Additional system calls of the pager. It waits for page faults, reads open files, and
 /// communicates with a memory server over an existing connection. A new connection after a restart
 /// of the server requires [`HostSockets::Allowed`].
-const PAGER: &[c_long] = &[
-    libc::SYS_ppoll,
-    libc::SYS_pread64,
-    libc::SYS_recvmsg,
-    libc::SYS_sendmsg,
-];
+const PAGER: &[c_long] = &[libc::SYS_pread64, libc::SYS_recvmsg, libc::SYS_sendmsg];
 
 /// Additional system calls of the control thread:
 ///
@@ -149,7 +143,6 @@ const CONTROL: &[c_long] = &[
     libc::SYS_getrandom,
     libc::SYS_lseek,
     libc::SYS_mincore,
-    libc::SYS_ppoll,
     libc::SYS_pread64,
     libc::SYS_pwrite64,
     libc::SYS_recvfrom,
@@ -175,7 +168,6 @@ const RING_SERVER: &[c_long] = &[
     libc::SYS_fchdir,
     libc::SYS_io_uring_register,
     libc::SYS_io_uring_setup,
-    libc::SYS_ppoll,
     libc::SYS_recvmsg,
     libc::SYS_sendmsg,
     libc::SYS_sendto,
@@ -186,7 +178,6 @@ const RING_SERVER: &[c_long] = &[
 const GATEWAY: &[c_long] = &[
     libc::SYS_accept4,
     libc::SYS_getrandom,
-    libc::SYS_ppoll,
     libc::SYS_recvfrom,
     libc::SYS_sendto,
     libc::SYS_shutdown,
@@ -249,7 +240,6 @@ const FILE_SERVER_STARTER: &[c_long] = &[
     libc::SYS_landlock_create_ruleset,
     libc::SYS_landlock_restrict_self,
     libc::SYS_pidfd_open,
-    libc::SYS_ppoll,
     libc::SYS_seccomp,
 ];
 
@@ -260,7 +250,6 @@ const TRACE_EXPORTER: &[c_long] = &[
     libc::SYS_connect,
     libc::SYS_getsockopt,
     libc::SYS_nanosleep,
-    libc::SYS_ppoll,
     libc::SYS_recvfrom,
     libc::SYS_sendto,
 ];
@@ -297,7 +286,6 @@ const IMAGE_DOWNLOADER: &[c_long] = &[
     libc::SYS_nanosleep,
     #[cfg(target_arch = "x86_64")]
     libc::SYS_poll,
-    libc::SYS_ppoll,
     libc::SYS_pwrite64,
     libc::SYS_readv,
     libc::SYS_recvfrom,

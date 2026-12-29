@@ -167,11 +167,38 @@ pub(crate) fn write(text: &[u8]) {
             how,
         )
     };
-    // Some files and terminals do not support `RWF_NOWAIT`. A write to them does not block forever.
-    if result == -1 && last_error() != libc::EAGAIN {
+    // Some files and terminals do not support `RWF_NOWAIT`, and before Linux 6.4, pipes do not.
+    if result == -1 && last_error() != libc::EAGAIN && accepts_text(file) {
         // SAFETY: the kernel reads `text`, and writes to no memory.
         unsafe { libc::write(file, text.as_ptr().cast(), text.len()) };
     }
+}
+
+/// Returns whether a write to a file does not block. A pipe that accepts any data accepts a
+/// message, because a message is smaller than a page.
+fn accepts_text(file: c_int) -> bool {
+    let mut request = libc::pollfd {
+        fd: file,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    let at_once = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let (count, no_mask, mask_size) = (1_usize, ptr::null::<libc::sigset_t>(), 0_usize);
+    // SAFETY: the kernel reads the time, and reads and writes one request. Both are local.
+    let ready = unsafe {
+        libc::syscall(
+            libc::SYS_ppoll,
+            &raw mut request,
+            count,
+            &raw const at_once,
+            no_mask,
+            mask_size,
+        )
+    };
+    ready != 0
 }
 
 /// Returns the error number of the last failed call.
@@ -184,4 +211,22 @@ fn last_error() -> c_int {
 pub(crate) fn end(code: c_int) -> ! {
     // SAFETY: the call does not return, and runs no code of the program.
     unsafe { libc::_exit(code) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Write, pipe};
+    use std::os::fd::AsRawFd;
+
+    use super::*;
+
+    #[test]
+    fn a_full_pipe_accepts_no_text() {
+        let (_reader, mut writer) = pipe().unwrap();
+        assert!(accepts_text(writer.as_raw_fd()));
+        // SAFETY: the pipe is open, and the call changes only its flags.
+        unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+        while writer.write(&[b'.'; 4096]).is_ok() {}
+        assert!(!accepts_text(writer.as_raw_fd()));
+    }
 }

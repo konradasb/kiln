@@ -59,8 +59,9 @@ flowchart TD
 ```
 
 **The message** has a fixed size of 1 KiB and needs no memory from the heap. The write fails instead
-of blocking if standard error is a full pipe. The message is then lost, and the process exits
-regardless. For a background VM, `kiln logs --kiln` shows the message.
+of blocking if standard error is a full pipe. Before Linux 6.4, the kernel does not offer such a
+write for pipes, so the handler first asks whether the pipe accepts data. The message is then lost,
+and the process exits regardless. For a background VM, `kiln logs --kiln` shows the message.
 
 **A fault keeps its signal.** After the report, the handler restores the default action and returns.
 The instruction faults again, and the signal terminates the process. A core dump then contains the
