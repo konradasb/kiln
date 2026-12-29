@@ -16,7 +16,7 @@ use std::os::fd::OwnedFd;
 use kiln_units::ByteSize;
 use rustix::fs::{Mode, OFlags};
 
-use crate::fault_file::{Origin, Watched, address_range, open, register};
+use crate::fault_file::{Origin, Watched, address_range, has_feature, open, register};
 use crate::written_pages::PAGE;
 use crate::{GuestMemory, MemoryError};
 
@@ -64,6 +64,13 @@ pub struct PageUse {
 }
 
 impl PageUse {
+    /// Returns whether the kernel can report the used pages, or `None` if the host does not permit
+    /// this process to find out.
+    #[must_use]
+    pub fn is_supported() -> Option<bool> {
+        has_feature(FEATURE_NOBODY_WAITS)
+    }
+
     /// Starts to monitor the memory. The memory must already be mapped from files
     /// ([`GuestMemory::map_whole_file`]), and must be unused.
     ///

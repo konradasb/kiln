@@ -190,6 +190,20 @@ fn a_host_without_landlock_can_run_vms() {
 }
 
 #[test]
+fn an_old_kernel_limits_the_operations_on_guest_memory() {
+    for (reports_use, provides_memory, expected) in [
+        (true, true, Verdict::Good),
+        (true, false, Verdict::Limited),
+        (false, true, Verdict::Limited),
+        (false, false, Verdict::Limited),
+    ] {
+        let finding = guest_memory::finding(reports_use, provides_memory);
+        assert_eq!(finding.verdict, expected, "{}", finding.detail);
+        assert!(failure(&[finding]).is_none());
+    }
+}
+
+#[test]
 fn the_json_output_contains_the_code() {
     let missing = HypervisorError::Open {
         source: io::ErrorKind::NotFound.into(),

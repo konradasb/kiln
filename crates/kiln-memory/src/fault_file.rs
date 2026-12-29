@@ -120,6 +120,15 @@ pub(crate) fn open(feature: u64, origin: Origin) -> Result<OwnedFd, Errno> {
     Ok(file)
 }
 
+/// Returns whether the kernel has a feature, or `None` if this process may not open such a file.
+pub(crate) fn has_feature(feature: u64) -> Option<bool> {
+    match open(feature, Origin::Programs) {
+        Ok(_) => Some(true),
+        Err(Errno::INVAL) => Some(false),
+        Err(_) => None,
+    }
+}
+
 /// Registers a range of guest memory with a file, until the file is closed.
 pub(crate) fn register(file: &OwnedFd, range: AddressRange, watched: Watched) -> Result<(), Errno> {
     let mut registration = Registration {

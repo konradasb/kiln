@@ -49,6 +49,7 @@ kiln-crash-report.workspace = true
 kiln-hypervisor.workspace = true
 kiln-image-store.workspace = true
 kiln-jailer.workspace = true
+kiln-memory.workspace = true
 kiln-oci-image.workspace = true
 kiln-registry.workspace = true
 kiln-tls-gateway.workspace = true

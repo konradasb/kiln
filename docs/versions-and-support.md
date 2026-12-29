@@ -84,9 +84,8 @@ A stable feature is removed only in a major version, and in these steps:
 ## Hosts and guests
 
 - **Architectures:** x86-64 with Intel and AMD processors, and aarch64.
-- **Host kernel:** tests run on Linux 6.12, and in CI on the kernel of Ubuntu 26.04. Older kernels
-  lack some features that Kiln uses. For example, a restore from a memory server needs Linux 6.8.
-  `kiln doctor` lists what is missing on a host.
+- **Host kernel:** Linux 6.12 or later is recommended. [Older kernels](#host-kernels) from Linux 6.1
+  run VMs without some of the features. `kiln doctor` lists what is missing on a host.
 - **Guest kernel:** tests run with Linux 6.18, and with the kernels of [common
   distributions](guest-distributions.md). Kiln has only virtio devices and other standard
   hardware, so guests need no patches.
@@ -95,3 +94,23 @@ A stable feature is removed only in a major version, and in these steps:
 
 A bug on another host or guest is still a bug. Please [report
 it](https://github.com/konradasb/kiln/issues/new/choose).
+
+### Host kernels
+
+All tests run on Linux 6.12 before each release, and in CI on the kernel of Ubuntu 26.04. On x86-64,
+they also ran on Linux 6.1, 6.18 and 7.3, in a VM with nested virtualization. A host with an older
+kernel lacks these features:
+
+| Feature | Host kernel |
+|---|---|
+| Landlock rules for abstract Unix sockets, as [defence in depth](threat-model.md) | Linux 6.12 |
+| Detection of another VM that uses the same tap device, for devices with [`multi_queue`](networks.md#queues) | Linux 6.10 |
+| Memory from a [memory server](memory-server-protocol.md), and a start of the guest before its kernel is in memory | Linux 6.8 |
+| Record of the [working set](snapshots.md#working-sets) of a guest | Linux 6.7 |
+| Landlock rules for TCP connections, as defence in depth | Linux 6.7 |
+| [CPU profiles](cpu-profiles.md#aarch64) on aarch64 that hide features | Linux 6.7 |
+| [Extended attributes](shared-directories.md#extended-attributes) of a shared directory on `tmpfs` | Linux 6.6 |
+| Segmentation of UDP packets by the host | Linux 6.2 |
+
+Distributions backport features to older kernels. `kiln doctor` therefore tests the features of the
+host instead of its version.

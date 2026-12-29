@@ -5,6 +5,7 @@
 
 mod disk_requests;
 mod finding;
+mod guest_memory;
 mod host_files;
 mod image_files;
 mod isolation;
@@ -54,6 +55,7 @@ impl Doctor {
             userspace_network::check(),
             image_files::check(),
         ];
+        findings.extend(guest_memory::check());
         findings.extend(HostFiles::of_this_host().check());
         match self.output {
             OutputFormat::Table => print_table(&findings, output)?,

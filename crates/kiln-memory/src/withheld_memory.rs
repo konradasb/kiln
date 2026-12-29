@@ -15,7 +15,9 @@ use kiln_units::{ByteSize, GuestAddress};
 use rustix::io::Errno;
 use rustix::ioctl::{Updater, ioctl, opcode};
 
-use crate::fault_file::{AddressRange, Origin, VERSION, Watched, address_range, open, register};
+use crate::fault_file::{
+    AddressRange, Origin, VERSION, Watched, address_range, has_feature, open, register,
+};
 use crate::written_pages::{BYTES_IN_PAGE, PAGE};
 use crate::{GuestMemory, MemoryError, RamRange};
 
@@ -78,6 +80,13 @@ pub struct WithheldMemory {
 }
 
 impl WithheldMemory {
+    /// Returns whether the kernel can provide withheld memory, or `None` if the host does not
+    /// permit this process to find out.
+    #[must_use]
+    pub fn is_supported() -> Option<bool> {
+        has_feature(FEATURE_MOVE)
+    }
+
     /// Withholds ranges, which must consist of whole unused pages. Used pages are not withheld, and
     /// cannot be provided.
     ///

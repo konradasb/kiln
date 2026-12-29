@@ -713,6 +713,7 @@ dependencies = [
  "kiln-hypervisor",
  "kiln-image-store",
  "kiln-jailer",
+ "kiln-memory",
  "kiln-metrics",
  "kiln-oci-image",
  "kiln-registry",

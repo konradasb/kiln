@@ -197,6 +197,10 @@ the release page on GitHub shows this text.
   and an SSH server. This also works on macOS. See [VMs on several
   hosts](https://github.com/konradasb/kiln/blob/main/docs/ssh-hosts.md).
 - The Rust SDK can use connections that the program opens itself, with `Client::with_connector`.
+- `kiln doctor` reports whether the kernel is too old to record the working set of a VM, or to
+  provide the memory of a VM from a memory server. Previously, only the failed command showed it.
+  See [host
+  kernels](https://github.com/konradasb/kiln/blob/main/docs/versions-and-support.md#host-kernels).
 
 ## Fixes
 
@@ -286,3 +290,5 @@ the release page on GitHub shows this text.
   such as the kernel 6.8 of Ubuntu 24.04. Previously, it reported that the device had only one
   queue. These kernels do not report the flag. Kiln does not detect there that another VM uses such
   a device.
+- On hosts before Linux 6.4, a Kiln process that crashes ends even if its standard error is a full
+  pipe. Previously, it waited for the reader of the pipe.
