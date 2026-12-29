@@ -263,24 +263,23 @@ func (c *Client) Fork(
 	answer, err := do[forks](ctx, c, request{
 		method: http.MethodPost, path: vmPath(name, "forks"), body: body, files: making.passed,
 	})
+	if err == nil && len(answer.Children) != len(children) {
+		err = fmt.Errorf("%w: the response has %d children instead of %d",
+			ErrInvalidResponse, len(answer.Children), len(children))
+	}
 	if err != nil {
 		if refusal := (*Error)(nil); !errors.As(err, &refusal) {
-			// The children may exist nevertheless.
+			// Without a valid response, the children may exist nevertheless.
 			making.endChildren(ctx, children)
 		}
 		return nil, errors.Join(err, making.removeUnused(ctx, c, name))
 	}
-	return finishFork(answer, children, body, &making)
+	return finishFork(answer, children, body, &making), nil
 }
 
-// finishFork removes unused files, and returns the VM and its children.
-func finishFork(
-	answer *forks, children []Child, body createForks, making *resources,
-) (*Forks, error) {
-	if len(answer.Children) != len(children) {
-		return nil, fmt.Errorf("%w: the response has %d children instead of %d",
-			ErrInvalidResponse, len(answer.Children), len(children))
-	}
+// finishFork removes unused files, and returns the VM and its children. The
+// response contains all children of the request.
+func finishFork(answer *forks, children []Child, body createForks, making *resources) *Forks {
 	result := &Forks{VM: answer.VM}
 	// If the guest had written no data, the VM keeps its overlay.
 	for _, disk := range answer.VM.Spec.Disks {
@@ -305,7 +304,7 @@ func finishFork(
 	}
 	// A file that cannot be removed does no harm.
 	_ = making.removePaths(making.unused)
-	return result, nil
+	return result
 }
 
 // paths returns the paths of all files that were created for a child.

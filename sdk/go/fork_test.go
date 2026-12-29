@@ -133,6 +133,49 @@ func TestNothingIsLeftOfAForkThatFailed(t *testing.T) {
 	}
 }
 
+func TestAForkWithAnInvalidResponseEndsTheChildren(t *testing.T) {
+	received := make(chan string, 1)
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasPrefix(request.line, "GET") {
+			return 200, vmDocument("[]")
+		}
+		listener, err := net.FileListener(request.files[0])
+		if err != nil {
+			t.Error(err)
+			return 0, ""
+		}
+		t.Cleanup(func() { listener.Close() })
+		go func() {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			request, _ := readFakeRequest(t, conn.(*net.UnixConn))
+			received <- request.line
+			io.WriteString(conn, "HTTP/1.1 204 No Content\r\n\r\n")
+		}()
+		return 201, `{"vm":` + vmDocument("[]") + `,"children":[]}`
+	})
+	directory := scratch(t)
+	child := Child{Name: "a", Socket: filepath.Join(directory, "a.sock")}
+	_, err := client.Fork(t.Context(), "web", []Child{child})
+	if !errors.Is(err, ErrInvalidResponse) {
+		t.Error(err)
+	}
+	select {
+	case line := <-received:
+		if line != "DELETE /v1/vms/a" {
+			t.Error(line)
+		}
+	default:
+		t.Error("the child still exists")
+	}
+	if names := directoryNames(t, directory); names != "" {
+		t.Error(names)
+	}
+}
+
 func TestAForkNeedsAPlaceForTheOverlayOfAPassedOne(t *testing.T) {
 	for _, field := range []string{"overlay", "temporary_overlay"} {
 		client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
