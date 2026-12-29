@@ -105,8 +105,13 @@ fn a_repair_adds_no_memory() {
         start: START,
         size: ByteSize::from_kib(4),
     };
-    memory.forget(returned).unwrap();
-    assert_eq!(memory.repair_huge_page(START), Repair::Impossible);
+    // The kernel thread `khugepaged` can add the page again at any time, and repair the huge page.
+    let repairs = iter::repeat_with(|| {
+        memory.forget(returned).unwrap();
+        memory.repair_huge_page(START)
+    });
+    let repair = repairs.take(10).find(|repair| *repair != Repair::NotNeeded);
+    assert_eq!(repair, Some(Repair::Impossible));
     assert_eq!(memory.huge_pages().len(), 3);
     let beyond = START.checked_add(ByteSize::from_mib(8)).unwrap();
     assert_eq!(memory.repair_huge_page(beyond), Repair::Impossible);

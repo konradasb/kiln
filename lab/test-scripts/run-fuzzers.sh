@@ -34,10 +34,25 @@ count_runs() {
 }
 export -f count_runs
 
+# Saves the states of all threads of a target every 3 s, until the target ends. libFuzzer only
+# reports that an input has reached the time limit, and not the system call that does not return.
+save_thread_states() {
+  local program=$1 file=$2 thread
+  while sleep 3 && [[ -d /proc/$program ]]; do
+    for thread in "/proc/$program/task/"*; do
+      # A thread can end at any time, and only root can read the stack.
+      cat "$thread/comm" "$thread/wchan" "$thread/syscall" "$thread/stat" "$thread/stack" || true
+      echo
+    done >"$file.new" 2>/dev/null
+    mv "$file.new" "$file"
+  done
+}
+export -f save_thread_states
+
 # Fuzzes one target. Its files are in memory, and are removed at the end. Only those of
 # `direct_block` are in /var/tmp, because direct I/O requires a storage device.
 run_one() {
-  local name=$1 temporary options=()
+  local name=$1 temporary options=() program watcher status=0
   temporary=$(mktemp -d /dev/shm/kiln-fuzz-XXXXXX)
   trap 'rm -rf "$temporary"' RETURN
   mkdir -p "corpus/$name" "failures/$name" "seeds/$name"
@@ -51,15 +66,25 @@ run_one() {
     # machines, so several processes run at once.
     options=(-len_control=0 -max_len=64 -fork=4 -ignore_timeouts=0 -ignore_ooms=0)
   fi
-  if TMPDIR=$temporary taskset --cpu-list "$CPUS" "programs/$name" \
+  TMPDIR=$temporary taskset --cpu-list "$CPUS" "programs/$name" \
     -max_total_time="$SECONDS_EACH" -timeout=10 -rss_limit_mb=1024 -print_final_stats=1 \
     -artifact_prefix="failures/$name/" "${options[@]}" \
-    "corpus/$name" "seeds/$name" >"logs/$name.log" 2>&1; then
+    "corpus/$name" "seeds/$name" >"logs/$name.log" 2>&1 &
+  program=$!
+  save_thread_states "$program" "$temporary/threads" &
+  watcher=$!
+  wait "$program" || status=$?
+  # This takes up to 3 s.
+  wait "$watcher"
+  if ((status == 0)); then
     printf '%-10s ok      %s runs, %s\n' "$name" \
       "$(count_runs "logs/$name.log")" \
       "$(grep -o 'cov: [0-9]*' "logs/$name.log" | tail -1)"
   else
     printf '%-10s FAILED\n%s\n' "$name" "$(grep -v '^#' "logs/$name.log" | tail -30)"
+    if grep -q 'libFuzzer: timeout' "logs/$name.log"; then
+      printf 'threads before the time limit:\n%s\n' "$(cat "$temporary/threads")"
+    fi
     return 1
   fi
 }
