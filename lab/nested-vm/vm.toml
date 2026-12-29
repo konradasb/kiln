@@ -1,0 +1,25 @@
+# The VM that runs the tests with another host kernel. Its paths are relative to the directory of the
+# run, `nested-vm` on the lab host. `run-vm.sh` adds the number of vCPUs.
+name = "nested-tests"
+
+[boot]
+kernel = "kernel"
+initramfs = "initramfs"
+arguments = "console=ttyS0 quiet root=/dev/vda rw init=/sbin/run-job-as-init"
+
+[cpu]
+nested_virtualization = true
+
+[memory]
+size = "6GiB"
+
+[[disks]]
+id = "root"
+path = "disk.ext4"
+
+[[shares]]
+tag = "share"
+path = "share"
+
+[lifecycle]
+on_panic = "stop"

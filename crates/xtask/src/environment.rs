@@ -13,6 +13,7 @@ mod lab_host;
 mod local;
 mod lock;
 mod mac;
+mod nested_vm;
 mod vm_image;
 
 use std::error::Error;
@@ -26,7 +27,8 @@ use lab_host::LabHost;
 
 pub(crate) use aws::{guard, list, stop_all};
 pub(crate) use host::Host;
-pub(crate) use job::{Files, Job, Program};
+pub(crate) use job::{Files, Job, JobOutcome, Program};
+pub(crate) use vm_image::VmImage;
 
 /// The directory for the results of all environments, relative to the workspace root.
 const RESULTS_DIRECTORY: &str = ".lab/results";
@@ -148,6 +150,30 @@ impl Environment {
         }
     }
 
+    /// Fails if this environment cannot run a job in a VM with another host kernel.
+    pub(crate) fn check_nested_vm(self) -> Result<(), Box<dyn Error>> {
+        if !matches!(self, Self::Lab) {
+            return Err("other host kernels require a lab host: use `--on lab`".into());
+        }
+        match self.architecture()? {
+            Architecture::X86_64 => Ok(()),
+            Architecture::Aarch64 => {
+                Err("other host kernels require a lab host with an x86-64 processor".into())
+            }
+        }
+    }
+
+    /// Runs a job on the permanent lab host, in a VM with the image in this directory. Copies its
+    /// results to the directory `results`, also after a failure of the script.
+    pub(crate) fn run_in_nested_vm(
+        self,
+        job: &Job,
+        image: &Path,
+        results: &Path,
+    ) -> Result<JobOutcome, Box<dyn Error>> {
+        nested_vm::run(&self.host()?, job, image, results)
+    }
+
     /// Runs jobs until one fails, and copies their results to the directory of this environment,
     /// also after a failure. A rented host exists only for these jobs.
     pub(crate) fn run(self, jobs: &[Job]) -> Result<(), Box<dyn Error>> {
@@ -198,6 +224,11 @@ impl Environment {
     }
 }
 
+/// Runs the guard of a VM on the permanent lab host: removes the VM when the task has ended.
+pub(crate) fn remove_nested_vm() -> Result<(), Box<dyn Error>> {
+    nested_vm::guard(&Environment::Lab.host()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +242,13 @@ mod tests {
             "local"
         };
         assert_eq!(Environment::default_with(false).name(), own);
+    }
+
+    #[test]
+    fn only_a_lab_host_runs_other_host_kernels() {
+        for environment in [Environment::Mac, Environment::Local, Environment::AwsIntel] {
+            let error = environment.check_nested_vm().unwrap_err().to_string();
+            assert!(error.contains("--on lab"), "{error}");
+        }
     }
 }

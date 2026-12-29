@@ -2,6 +2,9 @@
 # Runs every test binary that `cargo xtask test` copied to this machine, three at a time, and saves
 # their logs. All arguments are passed to each binary.
 #
+# The file test-logs/failed-programs contains the names of the logs of all failed binaries, one per
+# line.
+#
 # KILN_LAB_DIRECTORY overrides the directory of the binaries. KILN_TEST_PROCESSORS overrides the
 # CPUs for the tests, which by default exclude CPU 0 for the services of the host. KILN_TEST_SECONDS
 # overrides the time limit of 240 s per binary. Test programs of the Go SDK end with .test, those of
@@ -87,6 +90,13 @@ run_with_limit() {
   return 124
 }
 
+# Prints the reason why a test binary has failed, and records its name.
+report_failure() {
+  local name=$1 reason=$2
+  echo "$name" >>test-logs/failed-programs
+  printf '%-20s FAILED\n%s\n' "$name" "$reason"
+}
+
 # Runs one binary with its own runtime directory and its own directory for temporary files. Its output
 # is printed at once, and not mixed with that of others. The binary fails if its tests succeed, but
 # leave temporary files.
@@ -123,7 +133,7 @@ run_one() {
     taskset --cpu-list "$KILN_TEST_PROCESSORS" "$binary" "$@" >"$log" 2>&1; then
     left=$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -printf '%f ')
     if [[ -n $left ]]; then
-      printf '%-20s FAILED\nthe tests left temporary files: %s\n' "$name" "$left"
+      report_failure "$name" "the tests left temporary files: $left"
       return 1
     fi
     result=$(sed -n 's/^# pass \([0-9]*\)$/test result: ok. \1 passed/p; /^test result/p' "$log" | tail -1)
@@ -131,11 +141,11 @@ run_one() {
     printf '%-20s %s\n' "$name" \
       "${result:-test result: ok. $(grep --count '^--- PASS' "$log") passed}"
   else
-    printf '%-20s FAILED\n%s\n' "$name" "$(cat "$log")"
+    report_failure "$name" "$(cat "$log")"
     return 1
   fi
 }
-export -f processes_of print_threads clean_up run_with_limit run_one
+export -f processes_of print_threads clean_up run_with_limit report_failure run_one
 
 printf '%s\0' tests/* |
   xargs --null --max-procs 3 --replace='{}' bash -c 'run_one "$@"' run_one '{}' "$@" || {

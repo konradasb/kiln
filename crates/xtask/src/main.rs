@@ -20,6 +20,7 @@ mod firmware;
 mod fuzz;
 mod guest;
 mod guides;
+mod host_kernels;
 mod kvm_tests;
 mod node_package;
 mod other_vmms;
@@ -41,6 +42,7 @@ use clap::{Parser, Subcommand};
 
 use crate::architecture::Architecture;
 use crate::environment::{Files, Selection};
+use crate::host_kernels::HostKernel;
 use crate::kvm_tests::Instrumentation;
 
 /// Development tasks of Kiln.
@@ -109,6 +111,15 @@ enum Task {
         /// The environment.
         #[command(flatten)]
         on: Selection,
+        /// Linux versions of the host, such as `6.1,7.3`. For each of them, the tests run in a VM
+        /// with this kernel on the lab host. The default is the kernel of the environment.
+        #[arg(
+            long = "kernel",
+            value_name = "VERSION",
+            value_enum,
+            value_delimiter = ','
+        )]
+        kernels: Vec<HostKernel>,
         /// Arguments for each test binary, after `--`.
         #[arg(last = true)]
         arguments: Vec<String>,
@@ -196,6 +207,9 @@ enum HostTask {
         /// The start of the client token of each host.
         token: String,
     },
+    /// Remove the VM of `test --kernel` from the lab host when the standard input ends.
+    #[command(hide = true)]
+    RemoveNestedVm,
 }
 
 fn main() -> ExitCode {
@@ -255,9 +269,18 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::GenerateReadme => readme::write()?,
         Task::GenerateSdkReference => sdk_documentation::write()?,
         Task::GenerateCommandReference => command_reference::write()?,
-        Task::Test { on, arguments } => {
+        Task::Test {
+            on,
+            kernels,
+            arguments,
+        } if kernels.is_empty() => {
             kvm_tests::run(on.environment(), Instrumentation::None, arguments)?;
         }
+        Task::Test {
+            on,
+            kernels,
+            arguments,
+        } => host_kernels::test(on.environment(), &kernels, arguments)?,
         Task::Coverage(options) => coverage::run(options)?,
         Task::Fuzz { on, options } => fuzz::run(on.environment(), &options)?,
         Task::Prove(options) => prove::run(&options)?,
@@ -278,6 +301,7 @@ fn run(task: Task) -> Result<(), Box<dyn Error>> {
         Task::Host(HostTask::List) => environment::list()?,
         Task::Host(HostTask::Stop) => environment::stop_all()?,
         Task::Host(HostTask::Guard { token }) => environment::guard(&token)?,
+        Task::Host(HostTask::RemoveNestedVm) => environment::remove_nested_vm()?,
     }
     Ok(())
 }
@@ -304,5 +328,27 @@ mod tests {
             assert_eq!(task.get_name(), name);
             assert_eq!(task.get_visible_aliases().count(), 0);
         }
+    }
+
+    #[test]
+    fn several_host_kernels_can_be_selected() {
+        let words = [
+            "xtask", "test", "--on", "lab", "--kernel", "6.1,7.3", "--kernel", "6.18",
+        ];
+        let words = words.into_iter().chain(["--", "vsock"]);
+        let Task::Test {
+            kernels, arguments, ..
+        } = Arguments::parse_from(words).task
+        else {
+            panic!("another task");
+        };
+        let expected = [
+            HostKernel::Linux6_1,
+            HostKernel::Linux7_3,
+            HostKernel::Linux6_18,
+        ];
+        assert_eq!(kernels, expected);
+        assert_eq!(arguments, ["vsock"]);
+        assert!(Arguments::try_parse_from(["xtask", "test", "--kernel", "6.2"]).is_err());
     }
 }

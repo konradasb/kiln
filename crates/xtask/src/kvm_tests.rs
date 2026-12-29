@@ -80,14 +80,26 @@ pub(crate) fn run(
     arguments: Vec<String>,
 ) -> Result<(), Box<dyn Error>> {
     environment.check_tests()?;
-    let architecture = environment.architecture()?;
+    environment.run(&[job(
+        environment.architecture()?,
+        instrumentation,
+        arguments,
+    )?])
+}
+
+/// Builds the tests for an architecture, and returns the job that runs them.
+pub(crate) fn job(
+    architecture: Architecture,
+    instrumentation: Instrumentation,
+    arguments: Vec<String>,
+) -> Result<Job, Box<dyn Error>> {
     let files = build(architecture, instrumentation)?;
     guest::ensure_current(architecture)?;
     let built = |name| Files::Directory {
         from: files.join(name),
         to: name,
     };
-    environment.run(&[Job {
+    Ok(Job {
         files: vec![
             built("tests"),
             built("programs"),
@@ -102,7 +114,7 @@ pub(crate) fn run(
         arguments,
         variables: instrumentation.variables(),
         results: instrumentation.results(),
-    }])
+    })
 }
 
 /// Builds the tests, and gathers the programs and the firmware that they run. The returned

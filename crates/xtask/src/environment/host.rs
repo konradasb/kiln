@@ -106,7 +106,7 @@ impl Host {
              && sysctl --quiet --write net.ipv4.ip_forward=1"
         )))?;
         let packages: Vec<_> = packages.iter().map(|&name| name.to_owned()).collect();
-        self.run_script("lab/infrastructure/prepare-host.sh", &packages, &[])
+        self.run_script(None, "lab/infrastructure/prepare-host.sh", &packages, &[])
     }
 
     /// Returns the architecture.
@@ -125,7 +125,7 @@ impl Host {
         self.ssh(&format!("mkdir -p . {}", directories.join(" ")), None)?;
         let finished = match job.program {
             Program::Script(script) | Program::PrivilegedScript(script) => {
-                self.run_script(script, &job.arguments, &job.assignments())
+                self.run_script(None, script, &job.arguments, &job.assignments())
             }
             Program::Benchmark(program) if self.shared.is_none() => {
                 self.saving_results(job, results, || self.run_benchmark(program, &job.arguments))
@@ -143,7 +143,8 @@ impl Host {
         let Some(shared) = &self.shared else {
             return Ok(());
         };
-        self.run_script("lab/infrastructure/check-host.sh", &shared.services, &[])
+        let script = "lab/infrastructure/check-host.sh";
+        self.run_script(None, script, &shared.services, &[])
     }
 
     /// Copies files to the host.
@@ -188,13 +189,12 @@ impl Host {
     /// Copies the results of a job to the directory `results`.
     fn copy_results(&self, job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
         let mut names = job.results.iter();
-        names.try_for_each(|name| self.copy_back(name, results))
+        names.try_for_each(|name| self.copy_back(name, &results.join(name)))
     }
 
-    /// Replaces a directory in `results` with the directory of the same name on the host.
-    fn copy_back(&self, name: &str, results: &Path) -> Result<(), Box<dyn Error>> {
-        let to = results.join(name);
-        fs::create_dir_all(&to)?;
+    /// Replaces the local directory `to` with a directory of the host.
+    pub(super) fn copy_back(&self, name: &str, to: &Path) -> Result<(), Box<dyn Error>> {
+        fs::create_dir_all(to)?;
         process::run(
             self.rsync()
                 .args(["--recursive", "--times", "--compress", "--delete"])
@@ -214,20 +214,32 @@ impl Host {
     fn run_benchmark(&self, program: &str, arguments: &[String]) -> Result<(), ProcessError> {
         let words = quote_all(arguments);
         let program = quote(program);
-        let scope = self.scope();
+        let scope = self.scope(None);
         self.ssh(&format!("{scope} -- ./{program} {words}"), None)
     }
 
-    /// Returns the command that starts a program in a control group with the limit of tasks.
-    fn scope(&self) -> String {
+    /// Returns the command that starts a program in a control group with the limit of tasks. `name`
+    /// is the name of its systemd scope, by default a new one.
+    fn scope(&self, name: Option<&str>) -> String {
         let limit = self.task_limit;
-        format!("systemd-run --quiet --scope --collect --property=TasksMax={limit}")
+        let name = name.map(|name| format!(" --unit={name}"));
+        let name = name.unwrap_or_default();
+        format!("systemd-run --quiet --scope --collect --property=TasksMax={limit}{name}")
+    }
+
+    /// Kills all processes in a systemd scope, and removes a directory in the lab directory.
+    /// Neither has to exist.
+    pub(super) fn remove_run(&self, scope: &str, directory: &str) -> Result<(), ProcessError> {
+        let command = removal(scope, directory);
+        self.ssh(&command, None)
     }
 
     /// Runs a local script. If the host has other purposes, the script has the lowest priority and
-    /// a memory limit. `variables` are assignments of environment variables.
-    fn run_script(
+    /// a memory limit. `scope` is the name of its systemd scope, by default a new one. `variables`
+    /// are assignments of environment variables.
+    pub(super) fn run_script(
         &self,
+        scope: Option<&str>,
         script: &str,
         arguments: &[String],
         variables: &[String],
@@ -248,7 +260,7 @@ impl Host {
             },
         );
         let processors = quote(&self.processors);
-        let scope = self.scope();
+        let scope = self.scope(scope);
         self.ssh(
             &format!(
                 "{scope} {limits} env KILN_TEST_PROCESSORS={processors} {variables} \
@@ -287,6 +299,19 @@ impl Host {
     }
 }
 
+/// Returns the shell command that kills all processes in a systemd scope, and removes a directory.
+///
+/// After an interruption, a script can still start during the first removal. It then fails without
+/// its directory, or the second round ends it.
+fn removal(scope: &str, directory: &str) -> String {
+    let directory = quote(directory);
+    format!(
+        "for _ in 1 2; do \
+         {{ systemctl kill --signal=KILL {scope}; systemctl stop {scope}; }} 2>/dev/null; \
+         rm -rf {directory}; done; [ ! -e {directory} ]"
+    )
+}
+
 /// Quotes a word for the shell of the host.
 fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
@@ -300,6 +325,8 @@ fn quote_all(words: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     #[test]
@@ -310,5 +337,22 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(output.stdout, b"it's $HOME; `x`||two words|");
+    }
+
+    #[test]
+    fn a_removal_succeeds_only_without_the_directory() {
+        let root = env::temp_dir().join(format!("kiln-xtask-removal-{}", std::process::id()));
+        fs::create_dir_all(root.join("run/inner")).unwrap();
+        let remove = |directory| {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", &removal("kiln-no-such.scope", directory)]);
+            shell.current_dir(&root).stderr(Stdio::null());
+            shell.status().unwrap().success()
+        };
+        // The second removal finds neither the scope nor the directory.
+        assert!(remove("run") && !root.join("run").exists());
+        assert!(remove("run"));
+        assert!(!remove("."));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

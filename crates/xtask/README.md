@@ -30,7 +30,7 @@ program, so developers need no additional tool.
 | `cargo xtask pack-release` | all files of a release |
 | `cargo xtask download-vmms` | downloads of Firecracker and Cloud Hypervisor |
 | `cargo xtask generate-readme` | the generated parts of the main README and of the benchmark documentation |
-| `cargo xtask test` | all tests, including those that need KVM |
+| `cargo xtask test` | all tests, including those that need KVM; with `--kernel`, on [other host kernels](#how-it-works) |
 | `cargo xtask coverage` | all tests, and the [share of lines](../../docs/test-coverage.md) of each crate that they execute |
 | `cargo xtask fuzz` | the fuzz targets |
 | `cargo xtask prove` | the [proofs with Kani](../../docs/decisions/0223-proofs-with-kani.md), in a container |
@@ -96,7 +96,8 @@ developer owns the directory, and the build has no privileges.
 **The Mac as a lab host.** The tests for aarch64 run on the development machine itself. A Mac with
 an M3 or later supports nested virtualization, so a Linux VM on it has a working `/dev/kvm`.
 [`lab/mac-vm/`](../../lab/mac-vm) contains a launcher for Apple's Virtualization.framework, and
-[`lab/test-vm/`](../../lab/test-vm) a Dockerfile for the disk with Debian 13. `cargo xtask test --on mac` proceeds as follows:
+[`lab/test-vm/`](../../lab/test-vm) a Dockerfile for the disk with Debian 13. `cargo xtask test --on
+mac` proceeds as follows:
 
 1. Build the launcher and the disk, if their sources have changed.
 2. Cross-compile the tests, and put them in a directory that the VM shares.
@@ -109,6 +110,38 @@ exit to KVM takes about 33 µs there, so guests are slow, and the VM is not suit
 A run of all tests takes about 8 minutes on an M4. The arguments after `--` select tests: `cargo
 xtask test --on mac -- vsock` takes less than a minute. A second run, also from another worktree,
 waits for the end of the first, because two such VMs overload a Mac.
+
+**Other host kernels.** `cargo xtask test --on lab --kernel 6.1,7.3` runs the tests in a VM on the
+lab host, once for each kernel. Kiln runs this VM too, with nested virtualization, so the kernel of
+the VM is the host kernel for the tests:
+
+```text
+ lab host, its own kernel
+ └─ kiln run ── VM of lab/nested-vm: Debian 13, Linux 6.1
+                └─ run-tests.sh ── tests and kiln
+                                   └─ VMs of the tests
+```
+
+`host_kernels.rs` pins the packages of Linux 6.1, 6.12, 6.18 and 7.3, which come from Debian. Docker
+builds the same disk as for the Mac, with this kernel, in `.lab/host-kernels/`. The VM requires an
+x86-64 host. It has 6 GiB of memory and the CPUs of the host for tests, and no network. All tests on
+all four kernels took 57 minutes on an Intel Pentium J5040, with 3 of its 4 CPUs.
+
+Some tests cannot pass there. `host_kernels/expected_failures.rs` lists each of them with its
+reason: a kernel feature that the older kernel lacks, or a limit of nested virtualization. These
+tests still run, and the report for each kernel contains three lists:
+
+- the expected failures, with their reasons;
+- the tests that passed, although the list contains them;
+- the unexpected failures, which are the only ones that make the task fail. They include a test
+  program that crashed or exceeded its time limit.
+
+The logs are in `.lab/results/lab/linux-VERSION/test-logs/`.
+
+A guard, like that for AWS hosts, removes the VM and its directory `nested-vm` from the lab host
+when the task ends, also after Ctrl-C. The lab host keeps the test programs, as after every other
+task. A second run waits for this cleanup ([decision
+0257](../../docs/decisions/0257-tests-on-other-host-kernels.md)).
 
 **AWS hosts.** A task builds all programs first. It then starts a spot instance from a launch
 template of [`lab/infrastructure/aws`](../../lab/infrastructure/aws/README.md), in the cheapest zone
@@ -234,6 +267,8 @@ publication, another commit points to the new release:
   an on-demand instance, which costs two to three times as much.
 - **The guard cannot terminate a host:** it tries for ten minutes, and then prints an error.
   `cargo xtask host list` shows the hosts, and `cargo xtask host stop` terminates them.
+- **The guard cannot remove the VM with another host kernel:** it also tries for ten minutes. The
+  next run with `--kernel` removes the VM before it starts.
 - **A service of the lab host is not healthy:** the task fails, even if all tests passed.
 
 ## Code map
@@ -247,6 +282,7 @@ publication, another commit points to the new release:
 | `guest.rs` | the guest kernel and root file system |
 | `environment.rs`, `environment/` | the environments: lab host, VM on a Mac, AWS hosts, and this machine |
 | `kvm_tests.rs`, `sdk_tests.rs`, `example_tests.rs` | the tests, with those of the SDKs and of the example applications |
+| `host_kernels.rs`, `host_kernels/` | the tests on other host kernels: packages, expected failures and report |
 | `distributions.rs` | the distributions with their own kernel, which Docker builds |
 | `cloud_images.rs`, `cloud_images/`, `firmware.rs` | the cloud images, their seed disk, and UEFI firmware |
 | `coverage.rs`, `coverage/` | the share of lines that the tests execute |
@@ -288,3 +324,4 @@ In addition to unit tests, this crate contains the tests for the repository itse
 - [0077](../../docs/decisions/0077-what-a-release-consists-of.md): release contents and the quick
   start
 - [0233](../../docs/decisions/0233-test-coverage.md): test coverage
+- [0257](../../docs/decisions/0257-tests-on-other-host-kernels.md): tests on other host kernels
