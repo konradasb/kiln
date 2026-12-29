@@ -1,7 +1,7 @@
 /** TLS connections to `kiln expose` or a gateway on another host. */
 
 import { readFile } from "node:fs/promises";
-import type { Socket } from "node:net";
+import { isIP, type Socket } from "node:net";
 import { connect, createSecureContext, type SecureContext } from "node:tls";
 
 import { KilnError, NotConnectedError } from "./errors.js";
@@ -125,6 +125,8 @@ export function connectToHost(remote: RemoteHost, signal?: AbortSignal): Promise
     const socket = connect({
       host,
       port,
+      // Node.js does not send the name of the host by itself. TLS allows no IP address here.
+      ...(isIP(host) ? {} : { servername: host }),
       secureContext,
       ALPNProtocols: ["http/1.1"],
       minVersion: "TLSv1.3",

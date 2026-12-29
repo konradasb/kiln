@@ -300,3 +300,5 @@ the release page on GitHub shows this text.
   the process of the VM ends at the same time. Previously, it could fail with a lost connection.
 - TypeScript SDK: `addNetwork` closes the files of vhost-net that it has opened. Previously, they
   stayed open until the garbage collection.
+- TypeScript SDK: a client of a remote VM sends the name of the host in the TLS handshake (SNI), as
+  the other SDKs do. Load balancers that select the certificate or the server by name need it.

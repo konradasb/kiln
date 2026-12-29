@@ -25,7 +25,7 @@ sign() {
         -extfile extensions -out $1.pem
 }
 set -e
-echo "subjectAltName=IP:127.0.0.1" >extensions
+echo "subjectAltName=IP:127.0.0.1,DNS:localhost" >extensions
 authority ours
 authority other
 sign host ours 1

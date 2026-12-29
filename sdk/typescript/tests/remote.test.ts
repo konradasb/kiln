@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
+import type { TLSSocket } from "node:tls";
 import { crc32 } from "node:zlib";
 
 import {
@@ -190,6 +191,19 @@ describe("Client.remote", () => {
     await assert.rejects(distrustful.vms(), NotConnectedError);
     const stranger = await Client.remote(address, credentials("stranger"));
     await assert.rejects(stranger.vms(), ConnectionLostError);
+  });
+
+  test("the host receives the name that the client uses", async (t) => {
+    const names: unknown[] = [];
+    const respond = answering(() => [200, { vms: [] }], []);
+    const address = await serveRemotely(t, (connection) => {
+      names.push((connection as TLSSocket).servername);
+      return respond(connection);
+    });
+    for (const server of [address, address.replace("127.0.0.1", "localhost")]) {
+      await (await Client.remote(server, credentials())).vms();
+    }
+    assert.deepEqual(names, [false, "localhost"]);
   });
 
   test("a remote client needs an address and credentials", async () => {
