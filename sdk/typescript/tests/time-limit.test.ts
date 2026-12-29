@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
-import { withTimeLimit } from "../src/time-limit.js";
+import { pause, withTimeLimit } from "../src/time-limit.js";
 
 /** Returns the function that runs the garbage collector. */
 function garbageCollector(): () => void {
@@ -35,4 +35,12 @@ test("the caller can end an operation before its time limit", () => {
   const signal = withTimeLimit(caller.signal, 60_000);
   caller.abort(new Error("stopped"));
   assert.equal(signal.reason.message, "stopped");
+});
+
+test("a pause ends with the reason of the signal", async () => {
+  const reason = new Error("enough");
+  const caller = new AbortController();
+  const paused = pause(10_000, caller.signal);
+  caller.abort(reason);
+  await assert.rejects(paused, reason);
 });

@@ -426,7 +426,7 @@ describe("devices", () => {
     assert.deepEqual(lines, ["DELETE /v1/vms/web/disks/data", get, get]);
     count = Number.NEGATIVE_INFINITY;
     const signal = AbortSignal.timeout(50);
-    await assert.rejects(client.removeDisk("web", "data", { signal }));
+    await assert.rejects(client.removeDisk("web", "data", { signal }), { name: "TimeoutError" });
   });
 });
 

@@ -5,7 +5,6 @@ import { open, unlink } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { resolve } from "node:path";
 import type { Readable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Agent, type AgentOptions } from "./agent.js";
 import { parseDocument } from "./checked-document.js";
@@ -80,7 +79,7 @@ import {
 } from "./remote.js";
 import { storeSnapshot } from "./snapshot-stream.js";
 import { disksToSave, NewSnapshot, readSnapshotId, withNewWorkingSet } from "./snapshots.js";
-import { withTimeLimit } from "./time-limit.js";
+import { pause, withTimeLimit } from "./time-limit.js";
 import { withoutUnacceptedVhost } from "./vhost.js";
 
 const MAX_EVENT_SIZE = 1 << 20;
@@ -954,7 +953,7 @@ export class Client {
     // A tag can be the same as the ID of another device.
     const isPresent = kind === "shares" ? hasShare : hasDevice;
     while (vm.state !== "stopped" && isPresent(vm, id)) {
-      await sleep(this.#intervalMs(), undefined, options?.signal ? { signal: options.signal } : {});
+      await pause(this.#intervalMs(), options?.signal);
       vm = await this.vm(name, options);
     }
   }

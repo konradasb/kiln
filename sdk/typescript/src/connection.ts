@@ -3,7 +3,6 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { connect, type Socket } from "node:net";
 import { type Duplex, PassThrough, pipeline, type Readable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { parseDocument } from "./checked-document.js";
 import type { Problem } from "./documents.js";
@@ -18,6 +17,7 @@ import {
 } from "./errors.js";
 import { openRelay, type PassedFile } from "./relay.js";
 import { connectToHost, type RemoteHost } from "./remote.js";
+import { pause } from "./time-limit.js";
 
 /** The maximum size of a response, in bytes. The process may be under the control of its guest. */
 export const MAX_RESPONSE_SIZE = 16 << 20;
@@ -59,7 +59,7 @@ export async function connectToSocket(path: string, signal?: AbortSignal): Promi
         });
       }
       // The process has more connections waiting than it accepts at once.
-      await sleep(BUSY_INTERVAL_MS, undefined, { signal });
+      await pause(BUSY_INTERVAL_MS, signal);
     }
   }
 }

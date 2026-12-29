@@ -313,3 +313,5 @@ the release page on GitHub shows this text.
 - Go, Python and TypeScript SDKs: if the connection to a remote VM breaks during a crash dump, the
   error is the one for a lost connection. In the Python SDK, the same applies to events from a
   gateway. Previously, it was an error of the HTTP library.
+- TypeScript SDK: a cancelled removal of a device always rejects with the reason of the signal.
+  Previously, it could reject with an `AbortError`.
