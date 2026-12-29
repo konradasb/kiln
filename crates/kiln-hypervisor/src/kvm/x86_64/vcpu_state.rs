@@ -12,6 +12,8 @@ mod events;
 mod model_registers;
 mod nested_guest;
 
+use std::ops::RangeInclusive;
+
 use kiln_units::HexBytes;
 use kvm_bindings::{kvm_debugregs, kvm_lapic_state, kvm_mp_state, kvm_xcr, kvm_xcrs, kvm_xsave};
 use kvm_ioctls::VcpuFd;
@@ -22,7 +24,10 @@ use super::refused;
 use super::registers::{
     general_registers, set_general_registers, set_system_registers, system_registers,
 };
-use crate::{ExtendedRegisters, GeneralRegisters, HypervisorError, ModelRegister, SystemRegisters};
+use crate::{
+    ARCH_CAPABILITIES, ExtendedRegisters, GeneralRegisters, HypervisorError, MICROCODE_REVISION,
+    ModelRegister, SystemRegisters,
+};
 use events::PendingEvents;
 use nested_guest::NestedGuest;
 
@@ -151,6 +156,16 @@ impl VcpuState {
         let registers = self.model.iter_mut();
         for register in registers.filter(|register| register.index == index) {
             register.value = value;
+        }
+    }
+
+    /// Takes over the registers that describe the processor from the state of another vCPU. They
+    /// are constant for a guest: KVM rejects a change of most of them after the first run of a
+    /// vCPU.
+    pub fn adopt_processor(&mut self, other: &Self) {
+        let constant = |register: &&ModelRegister| describes_processor(register.index);
+        for register in other.model.iter().filter(constant) {
+            self.set_model_register(register.index, register.value);
         }
     }
 
@@ -286,9 +301,32 @@ fn invalid(part: &'static str) -> HypervisorError {
     HypervisorError::InvalidState { part }
 }
 
+/// Returns whether a model-specific register describes the processor. KVM calls these registers
+/// feature MSRs (`KVM_GET_MSR_FEATURE_INDEX_LIST`).
+fn describes_processor(index: u32) -> bool {
+    /// The capabilities of VMX, from `IA32_VMX_BASIC` to `IA32_VMX_VMFUNC`.
+    const VMX: RangeInclusive<u32> = 0x480..=0x491;
+
+    /// The registers `IA32_PLATFORM_INFO`, `IA32_PERF_CAPABILITIES`, and `DE_CFG` of AMD.
+    const OTHERS: [u32; 3] = [0xce, 0x345, 0xc001_1029];
+
+    [ARCH_CAPABILITIES, MICROCODE_REVISION].contains(&index)
+        || VMX.contains(&index)
+        || OTHERS.contains(&index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_constant_registers_describe_the_processor() {
+        let constant = [MICROCODE_REVISION, ARCH_CAPABILITIES, 0x480, 0x491, 0x345];
+        assert!(constant.into_iter().all(describes_processor));
+        // `IA32_APIC_BASE`, `IA32_FEATURE_CONTROL` and `EFER`.
+        let changing = [0x1b, 0x3a, 0x47f, 0x492, 0xc000_0080];
+        assert!(!changing.into_iter().any(describes_processor));
+    }
 
     #[test]
     fn run_states_match_their_numbers() {

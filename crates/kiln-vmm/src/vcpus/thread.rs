@@ -506,7 +506,11 @@ impl VcpuLoop {
                     visit(&*self.vcpu);
                     continue;
                 }
-                Request::Restore(state) => Pause::Requested(self.vcpu.set_state(&state)),
+                Request::Restore(state) => {
+                    // A reset must not give the guest the processor of a new vCPU.
+                    self.initial_state.adopt_processor(&state);
+                    Pause::Requested(self.vcpu.set_state(&state))
+                }
                 Request::SetAvailability(availability) => {
                     Pause::Requested(self.vcpu.set_availability(availability))
                 }

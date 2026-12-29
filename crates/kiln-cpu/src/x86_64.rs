@@ -69,7 +69,7 @@ pub struct ProcessorDescription {
     pub cpuid: Vec<CpuidLeaf>,
     /// The value of `IA32_ARCH_CAPABILITIES`, if the CPUID leaves declare this register.
     pub arch_capabilities: Option<u64>,
-    /// The microcode revision of a new vCPU. A restored vCPU receives it with its other registers.
+    /// The microcode revision of a new vCPU. A restored vCPU receives it with its state.
     #[serde(skip)]
     pub microcode_revision: Option<u64>,
 }

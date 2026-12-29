@@ -25,6 +25,16 @@ const CORE: u64 = 0x0010_0000;
 /// The part of an ID that denotes a system register.
 const SYSTEM: u64 = 0x0013_0000;
 
+/// The part of an ID that denotes the size of a cache (`KVM_REG_ARM_DEMUX`).
+const CACHE_SIZES: u64 = 0x0011_0000;
+
+/// The part of an ID that denotes a property of the firmware, such as the version of PSCI
+/// (`KVM_REG_ARM_FW`).
+const FIRMWARE: u64 = 0x0014_0000;
+
+/// The part of an ID that denotes a set of hypercalls (`KVM_REG_ARM_FW_FEAT_BMAP`).
+const FIRMWARE_FEATURES: u64 = 0x0016_0000;
+
 /// The ID of a register. KVM assigns the IDs, and they are part of its stable interface
 /// (`Documentation/virt/kvm/api.rst`, `KVM_SET_ONE_REG`).
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -144,6 +154,24 @@ impl RegisterId {
         }
     }
 
+    /// Returns whether the register describes the processor or the firmware, and is constant for a
+    /// guest.
+    pub(crate) const fn describes_processor(self) -> bool {
+        /// The bits of an ID that denote the group of the register (`KVM_REG_ARM_COPROC_MASK`).
+        const GROUP: u64 = 0x0fff_0000;
+
+        match self.0 & GROUP {
+            FIRMWARE | FIRMWARE_FEATURES | CACHE_SIZES => true,
+            // The registers with `op0` = 3 and `CRn` = 0 identify the processor. The only writable
+            // one is `CSSELR_EL1`, with `op1` = 2.
+            SYSTEM => {
+                let (op0, op1, crn) = (self.0 >> 14 & 3, self.0 >> 11 & 7, self.0 >> 7 & 0xf);
+                matches!((op0, op1, crn), (3, 0 | 1 | 3..=7, 0))
+            }
+            _ => false,
+        }
+    }
+
     /// Returns the ID of a 64-bit core register, by its index in the structure `kvm_regs`.
     const fn core(index: u64) -> Self {
         // KVM counts in units of 32 bits.
@@ -222,6 +250,33 @@ impl<'de> Deserialize<'de> for RegisterId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_constant_registers_describe_the_processor() {
+        let constant = [
+            RegisterId::MAIN_ID,
+            RegisterId::AFFINITY,
+            RegisterId::DEBUG_FEATURES,
+            RegisterId::CACHE_LEVELS,
+            FeatureRegister::new(7, 7).into(),
+            // `CTR_EL0`, the first cache, the version of PSCI and the standard hypercalls.
+            RegisterId::system([3, 3, 0, 0, 1]),
+            RegisterId::new(0x6020_0000_0011_0000),
+            RegisterId::new(0x6030_0000_0014_0000),
+            RegisterId::new(0x6030_0000_0016_0000),
+        ];
+        assert!(constant.iter().all(|id| id.describes_processor()));
+        let changing = [
+            RegisterId::X0,
+            RegisterId::SYSTEM_CONTROL,
+            RegisterId::VECTOR_LENGTHS,
+            RegisterId::scalable_vector(0),
+            // `CSSELR_EL1` and `MDSCR_EL1`.
+            RegisterId::system([3, 2, 0, 0, 0]),
+            RegisterId::system([2, 0, 0, 2, 2]),
+        ];
+        assert!(!changing.iter().any(|id| id.describes_processor()));
+    }
 
     #[test]
     fn ids_have_the_values_of_the_kvm_interface() {

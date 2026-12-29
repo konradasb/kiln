@@ -293,3 +293,5 @@ the release page on GitHub shows this text.
   pipe. Previously, it waited for the reader of the pipe.
 - If a host does not offer a virtio feature that the guest of a snapshot or of a migrated VM uses,
   the error now says so. Previously, it said that the state belongs to another device.
+- A restored guest or a fork keeps its processor at a reboot. On aarch64, the reboot ended the VM if
+  its spec had a CPU profile that hides features. On x86-64, the guest lost the microcode revision.

@@ -16,7 +16,7 @@ use kiln_vmm::{
     Action, MachineEvent, MachineState, PausedMachine, RestingMachine, RestoredDisks, StopReason,
     Vm, VmState,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::machine::spec_with_root;
 use crate::scratch_file::ScratchFile;
@@ -270,20 +270,28 @@ fn the_host_reaches_a_restored_guest() {
     drop(running);
 }
 
+/// Prints how a guest sees its first processor.
+const PRINT_PROCESSOR: &str = "busybox mount -t proc proc /proc; \
+    busybox mount -t sysfs sysfs /sys; \
+    echo CPU $(busybox grep -m1 -e ^microcode -e ^Features /proc/cpuinfo) \
+    $(busybox cat /sys/devices/system/cpu/cpu0/cache/index*/type)";
+
 /// Restores a guest that then reboots, and that powers off in its second run. Calls a function
-/// between the two machines. Returns the stopped VM.
+/// between the two machines. Returns the stopped VM, and the output of both runs.
 fn restart_after_restore(
     name: &str,
     change: impl FnOnce(&mut VmSpec),
     between: impl FnOnce(),
-) -> Vm {
+) -> (Vm, String) {
     let output = ScratchFile::new(name);
     let disk = ScratchFile::new(&format!("{name}-starts"));
     fs::write(disk.path(), format!("{:<1024}", "0\n")).unwrap();
-    let script = "read count </dev/vdb; count=$((count + 1)); \
+    let script = format!(
+        "{PRINT_PROCESSOR}; read count </dev/vdb; count=$((count + 1)); \
         echo $count | dd of=/dev/vdb conv=fsync,sync 2>/dev/null; echo START $count; \
-        if [ $count = 2 ]; then busybox poweroff -f; fi; busybox sleep 1; busybox reboot -f";
-    let mut spec = scripted(script, output.path());
+        if [ $count = 2 ]; then busybox poweroff -f; fi; busybox sleep 1; busybox reboot -f"
+    );
+    let mut spec = scripted(&script, output.path());
     spec.disks.push(DiskSpec::new(disk.path()));
     spec.lifecycle.on_reboot = OnReboot::Restart;
     change(&mut spec);
@@ -315,16 +323,41 @@ fn restart_after_restore(
         thread::sleep(Duration::from_millis(1));
         vm.take_events();
     }
-    vm
+    (vm, fs::read_to_string(output.path()).unwrap())
 }
 
 #[test]
 #[ignore = "needs a lab host"]
 fn a_restored_guest_can_reboot() {
-    let vm = restart_after_restore("restarted", |_| {}, || {});
+    let (vm, _) = restart_after_restore("restarted", |_| {}, || {});
     let stop = vm.stop_cause().unwrap();
     assert_eq!(stop.reason, StopReason::PoweredOff, "{stop:?}");
     assert_eq!(vm.reboot_count(), 1);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_reboot_after_a_restore_preserves_the_processor() {
+    // On aarch64, KVM accepts no change of the features after the first run of a vCPU.
+    let limit = |spec: &mut VmSpec| {
+        if cfg!(target_arch = "aarch64") {
+            let profile = json!({ "architecture": "aarch64", "without": ["atomics"] });
+            spec.cpu.profile = Some(serde_json::from_value(profile).unwrap());
+        }
+    };
+    let (vm, output) = restart_after_restore("same-processor", limit, || {});
+    let stop = vm.stop_cause().unwrap();
+    assert_eq!(stop.reason, StopReason::PoweredOff, "{stop:?}");
+    let processors: Vec<_> = output
+        .lines()
+        .filter(|line| line.starts_with("CPU "))
+        .collect();
+    println!("{processors:?}");
+    assert!(
+        processors.len() == 2 && processors[0].len() > 20,
+        "{output}"
+    );
+    assert_eq!(processors[0], processors[1]);
 }
 
 #[test]
@@ -338,7 +371,7 @@ fn a_restored_guest_needs_its_kernel_file_only_for_a_reboot() {
         spec.boot.kernel = Some(path);
         spec.memory.size = ByteSize::from_mib(3584);
     };
-    let vm = restart_after_restore("kernel-gone", change, || drop(file));
+    let (vm, _) = restart_after_restore("kernel-gone", change, || drop(file));
     let stop = vm.stop_cause().unwrap();
     assert_eq!(stop.reason, StopReason::Failed, "{stop:?}");
     let error = stop.error.as_ref().unwrap();
