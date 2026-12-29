@@ -34,6 +34,10 @@ killed, so all commands work without a special case.
 - **A VM belongs to one runtime directory.** Root has `/run/user/0/kiln` in a login session, and
   `/run/kiln` in a service. A VM in one of them is not visible in the other, before and after a
   restart. A record is never replaced by that of a VM in another runtime directory.
+- **A VM belongs to one host.** Several hosts can share a home directory, and the runtime directory of
+  a user has the same path on each of them. The record contains a hash of `/etc/machine-id`, so a
+  host neither lists nor starts the VMs of another one. A second VM with the same name on another
+  host has no record, and does not exist after a restart.
 - **The runtime directory names the image store.** Each directory contains a file `store` with the
   path of the store that has the record and the data of the VM. A command with another value of
   `KILN_IMAGES` could otherwise not find the record: `kiln rm` left it behind, and the VM existed

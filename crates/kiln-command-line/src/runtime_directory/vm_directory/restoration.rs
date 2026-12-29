@@ -82,16 +82,27 @@ impl VmDirectory {
         place.is_some_and(|place| place.read().is_err())
     }
 
-    /// Checks that the record with this name is not that of a VM in another runtime directory. A
-    /// damaged record could be that of any VM, and is accepted.
+    /// Checks that the record with this name is not that of a VM on another host or in another
+    /// runtime directory. A damaged record could be that of any VM, and is accepted.
     pub(crate) fn check_that_it_is_not_elsewhere(&self) -> Result<(), Failure> {
         let place = self.record_place()?;
         let record = place.and_then(|place| place.read().ok().flatten());
-        let elsewhere = record.map(|record| record.runtime_directory);
-        let elsewhere = elsewhere.filter(|directory| directory != self.runtime_directory());
-        let Some(directory) = elsewhere else {
+        let Some(record) = record.filter(|record| !self.owns(record)) else {
             return Ok(());
         };
+        if !record.is_of_this_host() {
+            return Err(Failure {
+                code: ErrorCode::NameTaken,
+                detail: format!(
+                    "a VM `{}` belongs to another host with the same image store",
+                    self.name
+                ),
+                fix: Some(
+                    "use another name, or select another store with `KILN_IMAGES`".to_owned(),
+                ),
+            });
+        }
+        let directory = record.runtime_directory;
         let variable = directory.parent().unwrap_or(&directory).display();
         Err(Failure {
             code: ErrorCode::NameTaken,
@@ -155,8 +166,12 @@ impl VmDirectory {
         let Some(place) = self.record_place()? else {
             return Ok(None);
         };
-        let is_own = |it: &VmRecord| it.runtime_directory == self.runtime_directory();
-        Ok(place.read()?.filter(is_own))
+        Ok(place.read()?.filter(|record| self.owns(record)))
+    }
+
+    /// Returns whether a record with this name is that of this VM.
+    fn owns(&self, record: &VmRecord) -> bool {
+        record.is_of_this_host() && record.runtime_directory == self.runtime_directory()
     }
 
     /// Checks that the process of a VM without a directory has ended. The directory can also

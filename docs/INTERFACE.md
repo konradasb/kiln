@@ -670,8 +670,8 @@ killed is shown as stopped.
 
 The runtime directory is in memory. Each background VM therefore also has a record on the disk,
 `vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime
-directory and the identity of the process. After a restart of the host, the first command that looks
-for VMs creates their directories again from the records. Commands with another value of
+directory, the identity of the process and that of the host. After a restart of the host, the first
+command that looks for VMs creates their directories again from the records. Commands with another value of
 `KILN_IMAGES` find the record of an existing VM through the file `store`. If this file does not
 exist, as for VMs of Kiln 1.0, they use the directory that `KILN_IMAGES` selects.
 

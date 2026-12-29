@@ -2,6 +2,8 @@
 
 use std::os::unix::fs::PermissionsExt;
 
+use serde_json::Value;
+
 use super::*;
 
 /// A user with a runtime directory and an image store, which are deleted at the end of the test.
@@ -93,6 +95,10 @@ fn the_field_names_of_a_record_never_change() {
     fs::write(host.record("web"), record.to_string()).unwrap();
     let vm = host.runtime.0.find("web").unwrap().read_vm().unwrap();
     assert_eq!(vm.process.id, 4711);
+    host.add(&ended("db"));
+    let written: Value = serde_json::from_slice(&fs::read(host.record("db")).unwrap()).unwrap();
+    let names: Vec<_> = written.as_object().unwrap().keys().collect();
+    assert_eq!(names, ["host", "process", "runtime_directory", "spec"]);
     assert_eq!(vm.spec.boot.kernel, Some("/kernels/web".into()));
 }
 
@@ -201,6 +207,23 @@ fn a_vm_belongs_to_one_runtime_directory() {
     host.restart();
     let restored = host.runtime.0.find("web").unwrap().read_vm().unwrap();
     assert_eq!(restored.spec, ended("web").spec);
+}
+
+#[test]
+fn a_vm_of_another_host_is_not_restored() {
+    let host = Host::new();
+    host.add(&ended("web"));
+    host.restart();
+    let path = host.record("web");
+    let mut record: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    record["host"] = "sha256:other".into();
+    fs::write(&path, record.to_string()).unwrap();
+    assert_eq!(host.runtime.names(), [""; 0]);
+    let directory = host.runtime.0.vm("web");
+    let elsewhere = directory.check_that_it_is_not_elsewhere();
+    assert_eq!(code(elsewhere), Some(ErrorCode::NameTaken));
+    directory.remove_record().unwrap();
+    assert!(path.exists());
 }
 
 #[test]

@@ -4,7 +4,8 @@
 //! necessary to start the VM again. It is next to the files of VMs from container images.
 //!
 //! A user can have several runtime directories: root has one in a login session, and another one in
-//! a service. A VM in one of them is not visible in the others, so the record names its own.
+//! a service. A VM in one of them is not visible in the others, so the record names its own. It also
+//! identifies the host, because several hosts can share the disk.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -17,6 +18,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{UnknownFields, VmSpec};
 use serde::{Deserialize, Serialize};
 
+use super::host_identity;
 use super::process_identity::ProcessIdentity;
 use crate::failure::Failure;
 use crate::runtime_directory::not_usable;
@@ -29,6 +31,9 @@ pub(crate) const RECORD: &str = "vm.json";
 pub(super) struct VmRecord {
     /// The runtime directory that contains the VM.
     pub(super) runtime_directory: PathBuf,
+    /// The identity of the host with this directory, if it has one. Every host accepts a record
+    /// without an identity.
+    pub(super) host: Option<String>,
     /// The process of the VM, unless it had ended already.
     pub(super) process: Option<ProcessIdentity>,
     /// The spec, with all defaults filled in. It can contain secrets, for example in the metadata.
@@ -40,9 +45,15 @@ impl VmRecord {
     fn of(vm: &Vm, runtime_directory: &Path) -> Self {
         Self {
             runtime_directory: runtime_directory.to_owned(),
+            host: host_identity::of_this_host(),
             process: ProcessIdentity::of(vm.process.id).ok(),
             spec: vm.spec.clone(),
         }
+    }
+
+    /// Returns whether the VM belongs to this host.
+    pub(super) fn is_of_this_host(&self) -> bool {
+        self.host.is_none() || self.host == host_identity::of_this_host()
     }
 
     /// Returns the VM, whose process has ended.

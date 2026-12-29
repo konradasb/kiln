@@ -4,6 +4,7 @@
 //! until it ends. The name, the disks and the networks of a VM can therefore not be reused while
 //! its process is still ending.
 
+mod host_identity;
 mod process_identity;
 mod restoration;
 mod store_path;
