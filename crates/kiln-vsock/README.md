@@ -113,6 +113,8 @@ buffer.
 - **The guest ignores the credit:** Kiln resets this connection.
 - **The guest opens many connections:** the limit is 1024 connections, including those of host
   programs. The buffers therefore occupy at most 64 MiB.
+- **The process has no free file descriptor for a host program:** the program waits. The device
+  tries again after 100 ms.
 - **The guest sends many invalid packets, and does not read the replies:** Kiln queues up to 256
   replies. After that, it stops processing packets of the guest until the guest reads.
 - **The driver violates the virtio protocol:** the device stops until the driver resets it. The VM
@@ -164,6 +166,8 @@ cargo xtask fuzz vsock
 
 - The tests use a simulated driver, which can violate the protocol. A property test sends arbitrary
   packets, and then checks that a new connection still works.
+- `tests/open_file_limit.rs` checks that a device without free descriptors accepts a host program
+  later.
 - The fuzz target `vsock` sends arbitrary packets.
 - The integration tests of `kiln-vmm` and `kiln` use vsock with Linux guests, including after a
   restore and in forks.

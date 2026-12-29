@@ -3,6 +3,7 @@
 use std::io;
 use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::IoBuffers;
@@ -17,6 +18,10 @@ use crate::connections::Connections;
 /// The maximum number of packets per direction and of accepted host programs in one turn. Other
 /// tasks can run between the turns.
 const PACKETS_AT_ONCE: usize = 64;
+
+/// The delay before another attempt to accept host programs, if the host lacks resources for a
+/// connection.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 /// The event token of the listening socket. The lower tokens are the indices of the queues.
 const LISTENER: Token = Token(3);
@@ -98,6 +103,9 @@ pub(crate) struct VsockTask {
     list: IoBuffers,
     /// Whether connections of host programs may be pending.
     has_pending_programs: bool,
+    /// The time of the next attempt to accept host programs, if the last one has failed. The
+    /// listening socket causes no further event for the programs that already wait.
+    next_attempt: Option<Instant>,
     /// The state of the reset event.
     reset: TransportReset,
     /// Whether the task has run. The first run checks all connections.
@@ -154,6 +162,7 @@ impl VsockTask {
             _notifications: notifications,
             list,
             has_pending_programs: true,
+            next_attempt: None,
             reset,
             has_run: false,
             signal: session.signal,
@@ -161,8 +170,8 @@ impl VsockTask {
         })
     }
 
-    /// Performs one turn. Returns whether more work may be available.
-    fn serve(&mut self) -> Result<bool, QueueError> {
+    /// Performs one turn, and returns when the task must continue.
+    fn serve(&mut self) -> Result<Progress, QueueError> {
         self.reset = self.advance_reset()?;
         let accepts_programs = self.reset == TransportReset::Handled;
         if accepts_programs {
@@ -174,8 +183,13 @@ impl VsockTask {
         // Packets of the guest were not processed because of queued resets, and can be processed
         // now.
         let is_relieved = was_congested && !self.connections.is_congested();
-        let has_more_programs = self.has_pending_programs && accepts_programs;
-        Ok(has_more_from_guest || has_more_to_guest || is_relieved || has_more_programs)
+        let has_more = has_more_from_guest || has_more_to_guest || is_relieved;
+        let programs = match self.next_attempt {
+            _ if !self.has_pending_programs || !accepts_programs => Progress::Waiting,
+            Some(time) => Progress::Paused(time),
+            None => Progress::More,
+        };
+        Ok(Progress::with(has_more).and(programs))
     }
 
     /// Sends the reset event if the guest provides a buffer, or checks whether the driver has
@@ -214,18 +228,30 @@ impl VsockTask {
                 self.connections.add_host_program(stream, &self.sources);
             }
         }
+        if self.next_attempt.is_some_and(|time| Instant::now() < time) {
+            return;
+        }
         for _ in 0..PACKETS_AT_ONCE {
             if !self.has_pending_programs {
                 return;
             }
             match self.listener.accept() {
-                Ok((stream, _)) => self.connections.add_host_program(stream, &self.sources),
+                Ok((stream, _)) => {
+                    self.next_attempt = None;
+                    self.connections.add_host_program(stream, &self.sources);
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    self.next_attempt = None;
+                    self.has_pending_programs = false;
+                }
                 Err(error) => {
-                    if error.kind() != io::ErrorKind::WouldBlock {
+                    // Only the first failure of a series is logged.
+                    if self.next_attempt.is_none() {
                         log::warn!("cannot accept a vsock connection of a host program: {error}");
                     }
-                    self.has_pending_programs = false;
+                    self.next_attempt = Instant::now().checked_add(ACCEPT_PAUSE);
+                    return;
                 }
             }
         }
@@ -292,7 +318,7 @@ impl Task for VsockTask {
             self.connections.wake_by_token(token);
         }
         let progress = match self.serve() {
-            Ok(has_more) => Progress::with(has_more),
+            Ok(progress) => progress,
             Err(error) => {
                 log::warn!("the vsock driver of the guest violated the protocol: {error}");
                 self.is_broken = true;

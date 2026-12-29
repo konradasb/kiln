@@ -332,3 +332,5 @@ the release page on GitHub shows this text.
 - At the limit of open files, the process of a VM waits between its attempts to accept API clients.
   If it closes the connection of a client that waits for a snapshot, it cancels the snapshot, and
   the next one can start.
+- A program on the host that connects to the vsock socket of a VM at its limit of open files is
+  accepted as soon as a file is available. Previously, it could wait for the next program.
