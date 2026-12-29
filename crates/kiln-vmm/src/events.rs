@@ -4,6 +4,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -134,6 +135,8 @@ pub struct MachineEvents {
     receiver: Receiver<MachineEvent>,
     /// The event file, which is signalled for each event.
     signal: Arc<OwnedFd>,
+    /// The requests of the guest that are in the channel.
+    pending: Arc<PendingRequests>,
 }
 
 /// The sender of machine events. It never blocks.
@@ -143,6 +146,29 @@ pub(crate) struct EventSender {
     sender: Sender<MachineEvent>,
     /// The event file, which is signalled for each event.
     signal: Arc<OwnedFd>,
+    /// The requests of the guest that are in the channel.
+    pending: Arc<PendingRequests>,
+}
+
+/// The requests of the guest that the owner of the machine has not received yet. A guest can repeat
+/// them without a limit, so the channel contains at most one event for each.
+#[derive(Debug, Default)]
+struct PendingRequests {
+    /// The request for a reset.
+    reset: AtomicBool,
+    /// The request to power off.
+    power_off: AtomicBool,
+}
+
+impl PendingRequests {
+    /// Returns the flag for an event, if the event is such a request.
+    fn flag(&self, event: &MachineEvent) -> Option<&AtomicBool> {
+        match event {
+            MachineEvent::Reset => Some(&self.reset),
+            MachineEvent::PowerOff => Some(&self.power_off),
+            _ => None,
+        }
+    }
 }
 
 /// Returns a connected sender and receiver.
@@ -154,16 +180,28 @@ pub(crate) fn machine_events() -> io::Result<(EventSender, MachineEvents)> {
     let signal = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
     let signal = Arc::new(signal);
     let (sender, receiver) = channel();
+    let pending = Arc::new(PendingRequests::default());
     let sender = EventSender {
         sender,
         signal: Arc::clone(&signal),
+        pending: Arc::clone(&pending),
     };
-    Ok((sender, MachineEvents { receiver, signal }))
+    let events = MachineEvents {
+        receiver,
+        signal,
+        pending,
+    };
+    Ok((sender, events))
 }
 
 impl EventSender {
-    /// Sends an event. Has no effect if the receiver no longer exists.
+    /// Sends an event. Has no effect if the receiver no longer exists, or if it has not received
+    /// the same request of the guest yet.
     pub(crate) fn send(&self, event: MachineEvent) {
+        let flag = self.pending.flag(&event);
+        if flag.is_some_and(|is_pending| is_pending.swap(true, Ordering::AcqRel)) {
+            return;
+        }
         if self.sender.send(event).is_ok() {
             // This write fails only if the counter overflows, and the file is readable in that
             // case.
@@ -186,15 +224,28 @@ impl MachineEvents {
             // A later event signals the file again. An event that arrived in the meantime is
             // returned by the next call, because callers repeat the call until it returns `None`.
             let _ = rustix::io::read(&self.signal, &mut [0; 8]);
-            return self.receiver.try_recv().ok();
+            return self
+                .receiver
+                .try_recv()
+                .ok()
+                .map(|event| self.received(event));
         }
-        event
+        event.map(|event| self.received(event))
     }
 
     /// Waits for the next event. Returns `None` after the timeout.
     #[must_use]
     pub fn wait(&self, timeout: Duration) -> Option<MachineEvent> {
-        self.receiver.recv_timeout(timeout).ok()
+        let event = self.receiver.recv_timeout(timeout).ok();
+        event.map(|event| self.received(event))
+    }
+
+    /// Permits the guest to repeat a request.
+    fn received(&self, event: MachineEvent) -> MachineEvent {
+        if let Some(is_pending) = self.pending.flag(&event) {
+            is_pending.store(false, Ordering::Release);
+        }
+        event
     }
 }
 
@@ -229,5 +280,20 @@ mod tests {
         assert!(!is_readable(&events));
         sender.send(MachineEvent::Reset);
         assert!(is_readable(&events));
+    }
+
+    #[test]
+    fn repeated_requests_of_a_guest_are_one_event() {
+        let (sender, events) = machine_events().unwrap();
+        for _ in 0..1000 {
+            sender.clone().send(MachineEvent::Reset);
+            sender.send(MachineEvent::PowerOff);
+        }
+        assert!(matches!(events.take(), Some(MachineEvent::Reset)));
+        sender.send(MachineEvent::Reset);
+        let next = events.wait(Duration::ZERO);
+        assert!(matches!(next, Some(MachineEvent::PowerOff)));
+        assert!(matches!(events.take(), Some(MachineEvent::Reset)));
+        assert!(events.take().is_none());
     }
 }
