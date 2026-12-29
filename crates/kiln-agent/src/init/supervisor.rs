@@ -47,9 +47,10 @@ const USUAL_SIZE: TerminalSize = TerminalSize {
     columns: 80,
 };
 
-/// The time for a client of a running program to read output. Such a client may have been
-/// forgotten, so it must not stop the program. `kiln stop` waits longer than this by default.
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// The time for a client of a running program to read output, and to send the rest of a message.
+/// Such a client may have been forgotten, so it must not stop the program or its supervision.
+/// `kiln stop` waits longer than this by default.
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The time for a client of a running program to close its connection after the end of the program.
 /// The guest powers off afterwards.
@@ -208,8 +209,11 @@ fn follow(
 /// Prepares the connection of a new client, and describes the running program to it.
 fn greet(client: &Attachment, session: &Session) -> Result<(), ServiceError> {
     let connection = &client.connection;
-    set_socket_timeout(connection, Timeout::Send, Some(READ_TIMEOUT))
-        .map_err(|error| ServiceError::refused("limit the time for the client", &error.into()))?;
+    for direction in [Timeout::Send, Timeout::Recv] {
+        set_socket_timeout(connection, direction, Some(TRANSFER_TIMEOUT)).map_err(|error| {
+            ServiceError::refused("limit the time for the client", &error.into())
+        })?;
+    }
     if let Some(size) = client.terminal {
         session.resize(size)?;
     }
@@ -231,10 +235,11 @@ fn exit_code_of(result: &Result<Ending, ServiceError>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
     use std::process;
+    use std::time::Instant;
 
     use kiln_agent_protocol::{AttachedProgram, FromHost};
 
@@ -419,6 +424,29 @@ mod tests {
         assert_eq!(result.unwrap(), Ending::Exited(0));
         assert!(client.is_none());
         drop(host);
+    }
+
+    #[test]
+    fn a_client_with_an_incomplete_message_does_not_stop_the_supervisor() {
+        /// The time after which the client leaves, so that the test ends in any case.
+        const CLIENT_TIME: Duration = Duration::from_secs(20);
+
+        let session = program("exit 3", None);
+        let (entrance, arrivals) = clients::queue(Start::Immediately).unwrap();
+        let (mut host, guest) = UnixStream::pair().unwrap();
+        entrance
+            .attach(&File::from(OwnedFd::from(guest)), None)
+            .unwrap();
+        host.write_all(&[4, 0, 0]).unwrap();
+        thread::spawn(move || {
+            thread::sleep(CLIENT_TIME);
+            drop(host);
+        });
+        let console = File::create("/dev/null").unwrap();
+        let begin = Instant::now();
+        let result = follow(session, &mut None, &arrivals, &console);
+        assert_eq!(result.unwrap(), Ending::Exited(3));
+        assert!(begin.elapsed() < CLIENT_TIME, "the supervisor waits");
     }
 
     #[test]

@@ -116,8 +116,8 @@ separate arguments, and never to a shell.
   new VM.
 - **The program of an image cannot start, or the kernel lacks a driver:** the console contains the
   cause, and the guest powers off with the exit code 126 or 127.
-- **A client of a running program reads no output for 5 s:** the agent closes its connection, and
-  the program continues.
+- **A client of a running program reads no output for 5 s, or stops for 5 s within a message:** the
+  agent closes its connection, and the program continues.
 - **The program ignores its stop signal:** the host kills the VM after its time limit.
 - **`/sys` is not mounted:** the agent does not bring additional vCPUs online.
 - **An aarch64 guest has no real-time clock, or `/sys` is not mounted:** the agent does not correct
