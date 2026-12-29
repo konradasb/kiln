@@ -168,16 +168,18 @@ impl<'download> Download<'download> {
     /// Downloads the missing part of the layer with as many attempts as necessary.
     fn fetch(&mut self, client: &mut HttpClient<'_>) -> Result<(), Failure> {
         let mut attempts = Attempts::new(Phase::Transfer);
+        // An attempt can discard the earlier part. The same bytes again are no progress.
+        let mut furthest = self.position;
         // A layer without a size in the manifest needs a request too, which then fails.
         while !(self.has_earlier_part && self.position == self.layer.size.as_u64()) {
-            let start = self.position;
             let Err(failure) = self.attempt(client) else {
                 break;
             };
             if self.is_cancelled.load(Ordering::Relaxed) {
                 return Err(failure);
             }
-            if self.position > start {
+            if self.position > furthest {
+                furthest = self.position;
                 attempts.record_progress();
             }
             attempts.wait(failure)?;

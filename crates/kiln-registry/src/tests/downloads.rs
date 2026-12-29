@@ -50,6 +50,21 @@ fn an_interrupted_download_continues() {
 }
 
 #[test]
+fn a_repeated_part_of_a_layer_is_no_progress() {
+    let registry = changing(|number, response| match response.status {
+        // Without a limit, the download would now end with another error.
+        _ if number >= 20 => TestResponse::new(404, ""),
+        206 => TestResponse::new(416, ""),
+        _ => TestResponse {
+            sent: (response.body.len() > 100_000).then_some(100_000),
+            ..response
+        },
+    });
+    let error = result(&registry).unwrap_err();
+    assert!(error.to_string().contains("connection"), "{error:?}");
+}
+
+#[test]
 fn a_server_without_ranges_sends_everything_again() {
     let image = image();
     let is_first = Mutex::new(true);
