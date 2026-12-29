@@ -198,6 +198,7 @@ $ echo $?
 |---|---|
 | `lib.rs` | The definition of the command line, and the exit code |
 | `deferred_options.rs` | Definition of a command's options only when it is used |
+| `shared_options.rs` | Options of all commands, such as `--log`, which only the used command receives |
 | `run.rs`, `serve.rs`, `jail.rs` | The commands with a VM in their process |
 | `one_vm.rs`, `one_vm/` | The API of the VM in this process: actions, forks, snapshots, changes, devices, metrics |
 | `control_thread.rs` | The event loop and confinement |

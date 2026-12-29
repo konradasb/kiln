@@ -92,6 +92,7 @@ mod runtime_directory;
 #[cfg(target_os = "linux")]
 mod serve;
 mod session_threads;
+mod shared_options;
 mod signals;
 mod snapshot;
 mod spec_file;
@@ -113,7 +114,6 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use log::LevelFilter;
 
 use crate::{
     attach::Attach,
@@ -128,7 +128,7 @@ use crate::{
     debug::Debug,
     deferred_options::Deferred,
     device::Devices,
-    diagnostics::{LogFormat, report, tell},
+    diagnostics::{report, tell},
     dump::DumpMemory,
     events::Events,
     exec::Exec,
@@ -146,6 +146,7 @@ use crate::{
     on_host::OnHost,
     reclaim::Reclaim,
     resize::Resize,
+    shared_options::SharedOptions,
     snapshot::Snapshots,
     stop::Stop,
     update::Update,
@@ -190,26 +191,9 @@ the URL of a VM in place of its name.
 #[command(name = "kiln", version, arg_required_else_help = true)]
 #[command(after_help = HELP)]
 struct Arguments {
-    /// Log level on standard error: off, error, warn, info, debug or trace.
-    #[arg(
-        long = "log",
-        global = true,
-        env = "KILN_LOG",
-        default_value = "warn",
-        value_name = "LEVEL"
-    )]
-    log_level: LevelFilter,
-    /// Format of the log on standard error: lines for people, or one JSON object per line.
-    #[arg(
-        long,
-        global = true,
-        env = "KILN_LOG_FORMAT",
-        default_value = "text",
-        value_name = "FORMAT",
-        hide_possible_values = true,
-        value_enum
-    )]
-    log_format: LogFormat,
+    /// The options that can also follow the command.
+    #[command(flatten)]
+    shared: SharedOptions,
     /// Run the command on this host of `kiln host ls`, over SSH. All names and paths are those of
     /// the host. The option precedes the command.
     #[arg(long, value_name = "HOST")]
@@ -404,7 +388,7 @@ pub unsafe fn run() -> ExitCode {
     }
     let output = &mut io::stdout().lock();
     let arguments = on_host::parse_local();
-    diagnostics::start(arguments.log_level, arguments.log_format);
+    diagnostics::start(arguments.shared.log_level, arguments.shared.log_format);
     #[cfg(target_os = "linux")]
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");

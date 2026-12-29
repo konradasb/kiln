@@ -9,6 +9,8 @@ use std::ops::Deref;
 use clap::error::Error;
 use clap::{ArgMatches, Args, Command, FromArgMatches};
 
+use crate::shared_options::SharedOptions;
+
 /// The options of a command, which are defined when the command is parsed or its help is printed.
 ///
 /// `#[command(defer = true)]` of clap does the same, but the doc comment of `T` then replaces the
@@ -51,11 +53,11 @@ impl<T: FromArgMatches> FromArgMatches for Deferred<T> {
     }
 }
 
-/// Adds the options, and keeps the texts that the command already has.
+/// Adds the options and those of all commands, and keeps the texts that the command already has.
 fn define<T: Args>(command: Command) -> Command {
     let description = command.get_about().cloned();
     let examples = command.get_after_help().cloned();
-    let command = T::augment_args(command)
+    let command = SharedOptions::add_to(T::augment_args(command))
         .about(description.unwrap_or_default())
         .long_about(None);
     match examples {
