@@ -36,6 +36,8 @@ pub(crate) struct ShareTask {
     queues: Vec<ActiveQueue>,
     /// The connection to the file server.
     connection: Source<SharedConnection>,
+    /// Whether the task wakes up when the socket has room again.
+    awaits_room: bool,
     /// The requests in flight.
     exchange: Exchange,
     /// The files whose content the device transfers itself.
@@ -112,7 +114,8 @@ impl ShareTask {
         Ok(Self {
             _notifications: notifications.collect::<Result<_, _>>()?,
             queues: session.queues,
-            connection: sources.add_duplex(SharedConnection(connection), SOCKET)?,
+            connection: sources.add(SharedConnection(connection), SOCKET)?,
+            awaits_room: false,
             exchange: Exchange::new(),
             files: OpenFiles::default(),
             polling: AdaptivePolling::new(Instant::now()),
@@ -155,8 +158,9 @@ impl ShareTask {
     /// Handles or sends requests, and completes those with a reply, until neither is possible or
     /// other tasks must run.
     fn handle_requests(&mut self) -> Result<Pause, QueueError> {
+        // The socket wakes up this task when further replies arrive.
+        self.receive()?;
         for number in 0..REQUESTS_AT_ONCE {
-            self.receive()?;
             if self.phase == Phase::Serving
                 && !self.exchange.is_sending()
                 && self.begin_next()? == Next::Completed
@@ -169,7 +173,9 @@ impl ShareTask {
             if !self.exchange.is_sending() {
                 return Ok(Pause::NoRequest);
             }
-            if self.send()? == Transfer::Blocked {
+            let transfer = self.send()?;
+            self.await_room(transfer == Transfer::Blocked)?;
+            if transfer == Transfer::Blocked {
                 return Ok(Pause::Blocked);
             }
         }
@@ -243,6 +249,20 @@ impl ShareTask {
         }
         self.abandon_all()?;
         Ok(Transfer::Done)
+    }
+
+    /// Selects whether the task wakes up when the socket has room again. The task does not wake up
+    /// each time that the server receives a request, because it would take the CPU from the server.
+    fn await_room(&mut self, is_awaited: bool) -> Result<(), QueueError> {
+        if self.awaits_room == is_awaited {
+            return Ok(());
+        }
+        self.awaits_room = is_awaited;
+        let Err(error) = self.connection.await_room(is_awaited) else {
+            return Ok(());
+        };
+        self.connection.0.lose(&error);
+        self.abandon_all()
     }
 
     /// Completes all requests whose replies have arrived.

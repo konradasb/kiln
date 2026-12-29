@@ -16,17 +16,17 @@ mod names;
 mod nodes;
 mod reply;
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 
-use kiln_unix_socket::{receive_with_available_files, send_with_files};
+use kiln_unix_socket::send_with_files;
 use rustix::fs::{AtFlags, OFlags, RenameFlags};
 use rustix::io::Errno;
-use zerocopy::IntoBytes;
 
-use crate::frame::{FrameHeader, FrameKind};
+use crate::frame::FrameKind;
+use crate::frame_reader::FrameReader;
 use crate::fuse::{self, Operation, RequestHeader, capabilities};
 use crate::open_file::{FileGrant, FileUse};
 use crate::saved::SavedFiles;
@@ -99,12 +99,11 @@ impl Server {
     /// Fails if the other end violates the protocol, or the socket fails.
     pub(crate) fn serve(&mut self, mut socket: &UnixStream, fork: Fork) -> io::Result<()> {
         let mut payload = Vec::new();
-        while let Some((header, files)) = next_header(socket)? {
-            let mut sockets = files.into_iter().map(UnixStream::from);
-            let (kind, size, capacity) = header.check()?;
-            payload.resize(size, 0);
-            socket.read_exact(&mut payload)?;
-            let frame = match kind {
+        let mut reader = FrameReader::new();
+        while let Some(frame) = reader.next(socket, &mut payload)? {
+            let mut sockets = frame.files.into_iter().map(UnixStream::from);
+            let capacity = frame.capacity;
+            let frame = match frame.kind {
                 FrameKind::Request => self.answer(&payload, capacity, None),
                 FrameKind::RequestWithFile => {
                     let shared = self.file_to_share(&payload);
@@ -371,29 +370,6 @@ fn reply_to(mut client: &UnixStream, frame: &[u8]) {
     if let Err(error) = client.write_all(frame) {
         log::warn!("the VM has not waited for the file server of a shared directory: {error}");
     }
-}
-
-/// Reads the header of the next frame, and the sockets that are sent with it. Returns `None` once
-/// the other end is closed.
-///
-/// If this process has reached its limit of open files, some of the sockets are missing. The VM
-/// then receives an error, because the kernel has closed them.
-fn next_header(socket: &UnixStream) -> io::Result<Option<(FrameHeader, Vec<OwnedFd>)>> {
-    let mut header = FrameHeader::default();
-    let mut files = Vec::new();
-    let mut size = 0;
-    while let Some(room) = header.as_mut_bytes().get_mut(size..)
-        && !room.is_empty()
-    {
-        match receive_with_available_files(socket, room, &mut files) {
-            Ok(0) if size == 0 => return Ok(None),
-            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(count) => size = size.saturating_add(count),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(Some((header, files)))
 }
 
 /// Returns the payload of a reply that contains only a success or an error.

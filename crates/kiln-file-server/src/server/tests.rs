@@ -8,6 +8,8 @@ use rustix::fs::OFlags;
 use rustix::process::{getegid, geteuid};
 use zerocopy::FromBytes;
 
+use zerocopy::IntoBytes;
+
 use super::*;
 
 /// A shared directory, and the server for it.

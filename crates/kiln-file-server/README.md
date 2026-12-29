@@ -258,6 +258,7 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | `process.rs` | the forks and their confinement |
 | `starter.rs` | `ServerStarter`, the process that starts servers for a confined VM |
 | `frame.rs` | frame and reply headers, and size limits |
+| `frame_reader.rs` | `FrameReader`, which receives the requests with few system calls |
 | `open_file.rs` | the interface for transfers without the server: `FileUse`, `FileGrant` and the replies |
 | `fuse.rs`, `fuse/` | the FUSE protocol of Linux: operations, requests and replies |
 | `saved.rs` | `SavedFiles`, the state in a snapshot |
@@ -291,6 +292,8 @@ cargo test -p kiln-file-server     # on Linux
 - [0099](../../docs/decisions/0099-shared-host-directories.md): shared host directories without
   vhost-user
 - [0148](../../docs/decisions/0148-direct-access-to-shared-files.md): open files for the device
+- [0258](../../docs/decisions/0258-metadata-requests-of-shared-directories.md): fewer system calls
+  and wakeups for metadata requests
 - [0147](../../docs/decisions/0147-extended-attributes-in-shared-directories.md): extended
   attributes under other names
 - [0058](../../docs/decisions/0058-a-forked-vm-is-a-forked-process.md): a live fork as a fork of the

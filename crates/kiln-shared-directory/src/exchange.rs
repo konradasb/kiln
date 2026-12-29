@@ -187,8 +187,16 @@ impl Exchange {
             return Ok(None);
         };
         let header_size = size_of::<ReplyHeader>();
+        // No other reply can follow the only one. The device can therefore receive the payload
+        // together with the header, although it does not know the size of the payload yet.
+        let is_only = self.in_flight.len() == 1 && self.outgoing.is_none();
         loop {
-            let received = if self.received < header_size {
+            let received = if self.received == 0 && is_only && request.wanted_file.is_none() {
+                let room = io_buffers(memory, request.chain.writable(), 0);
+                let room = room.map_err(io::Error::other);
+                let count = room?.read_after(self.header.as_mut_bytes(), socket);
+                count.map(ByteSize::as_usize)
+            } else if self.received < header_size {
                 let room = self.header.as_mut_bytes().get_mut(self.received..);
                 let room = room.unwrap_or_default();
                 if request.wanted_file.is_some() {
@@ -207,8 +215,11 @@ impl Exchange {
                 let mut room = request.chain.writable();
                 let room = room.take(size).map_err(io::Error::other)?;
                 let skipped = self.received.saturating_sub(header_size);
-                if skipped >= size.as_usize() {
+                if skipped == size.as_usize() {
                     break;
+                }
+                if skipped > size.as_usize() {
+                    return Err(io::Error::other("the file server sent more than the reply"));
                 }
                 let room = io_buffers(memory, room, skipped).map_err(io::Error::other);
                 let count = room?.read_from(socket, &mut []);

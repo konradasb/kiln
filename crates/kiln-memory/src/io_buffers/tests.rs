@@ -147,6 +147,32 @@ fn a_header_can_precede_the_buffers() {
 }
 
 #[test]
+fn a_header_is_received_together_with_the_buffers() {
+    let memory = memory();
+    let (near, far) = UnixDatagram::pair().unwrap();
+    let mut buffers = IoBuffers::new(memory.clone());
+    for address in [0x1000, 0x2000, 0x3000] {
+        add(&mut buffers, address, 2).unwrap();
+    }
+    buffers.remove_front(1);
+    let mut header = [0; 4];
+    for (message, expected) in [
+        (&b"headabcd"[..], b"ab"),
+        (b"HE", b"ab"),
+        (b"headAB", b"AB"),
+    ] {
+        far.send(message).unwrap();
+        let size = buffers.read_after(&mut header, &near).unwrap();
+        assert_eq!(size, ByteSize::from_usize(message.len()));
+        assert_eq!(header[..2], message[..2]);
+        let address = GuestAddress::new(0x2000);
+        assert_eq!(&memory.read::<[u8; 2]>(address).unwrap(), expected);
+    }
+    let address = GuestAddress::new(0x3000);
+    assert_eq!(&memory.read::<[u8; 2]>(address).unwrap(), b"cd");
+}
+
+#[test]
 fn lost_memory_is_never_written_to_a_file() {
     let memory = memory();
     let (near, far) = UnixDatagram::pair().unwrap();

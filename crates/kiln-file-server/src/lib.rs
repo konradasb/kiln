@@ -13,6 +13,7 @@
 
 mod connection;
 mod frame;
+mod frame_reader;
 mod fuse;
 mod open_file;
 #[expect(unsafe_code, reason = "a fork is unsafe")]

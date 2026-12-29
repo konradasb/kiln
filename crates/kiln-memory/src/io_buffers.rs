@@ -31,7 +31,7 @@ pub struct IoBuffers {
     files: Vec<AttachedFile>,
     /// The buffers as addresses in this process, after an unused element. The first buffers may
     /// already be removed. The element before the others is therefore always free, and holds the
-    /// head in [`Self::write_after`].
+    /// head in [`Self::write_after`] and [`Self::read_after`].
     vectors: Vec<libc::iovec>,
     /// The guest addresses of the buffers.
     addresses: Vec<GuestAddress>,
@@ -374,6 +374,31 @@ impl IoBuffers {
         // kernel only reads the vectors, and tolerates concurrent changes by the guest.
         let result = unsafe { libc::writev(file, vectors.as_ptr(), count) };
         transferred(result)
+    }
+
+    /// Reads from a file into `head` and then into the buffers with a single system call. Returns
+    /// the total number of bytes read.
+    ///
+    /// # Errors
+    ///
+    /// Fails under the same conditions as [`Self::read_from`].
+    pub fn read_after(&mut self, head: &mut [u8], file: impl AsFd) -> io::Result<ByteSize> {
+        if let Some(free) = self.vectors.get_mut(self.removed) {
+            *free = libc::iovec {
+                iov_base: head.as_mut_ptr().cast(),
+                iov_len: head.len(),
+            };
+        }
+        let vectors = self.vectors.get(self.removed..).unwrap_or_default();
+        let count = libc::c_int::try_from(vectors.len()).unwrap_or(libc::c_int::MAX);
+        let file = file.as_fd().as_raw_fd();
+        // SAFETY: there are at least `count` vectors. The first is `head`, which is borrowed
+        // exclusively. Each other vector is a validated range of guest memory, which `self` keeps
+        // mapped. No reference to it exists, so the kernel may write to it.
+        let size = transferred(unsafe { libc::readv(file, vectors.as_ptr(), count) })?;
+        let head = ByteSize::from_usize(head.len());
+        self.mark_written(size.checked_sub(head).unwrap_or(ByteSize::ZERO));
+        Ok(size)
     }
 
     /// Writes the buffers to a file. Returns the number of bytes written.

@@ -167,3 +167,5 @@ Decision records:
   directories
 - [0148](decisions/0148-direct-access-to-shared-files.md): Direct access to shared files
 - [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories
+- [0258](decisions/0258-metadata-requests-of-shared-directories.md): Metadata requests of shared
+  directories

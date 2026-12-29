@@ -46,6 +46,8 @@ sequenceDiagram
   guest memory directly.
 - **Neither direction blocks the worker.** If the socket is full or empty, the transfer stops in the
   middle and continues at the next event. Other devices of the same worker run meanwhile.
+- **Only replies wake the worker up.** It waits for room in the socket only while the socket is full.
+  Otherwise, it would interrupt the server after each request.
 - **Reads and writes of a passed file skip the server.** Such a transfer blocks the worker, so each
   directory has a worker of its own. The device keeps up to 64 files. It closes a file when the
   guest does, and closes the least recently used one at the limit.
@@ -103,3 +105,5 @@ cargo test -p kiln-shared-directory     # on Linux
 - [0099](../../docs/decisions/0099-shared-host-directories.md): shared host directories without
   vhost-user
 - [0148](../../docs/decisions/0148-direct-access-to-shared-files.md): open files for the device
+- [0258](../../docs/decisions/0258-metadata-requests-of-shared-directories.md): fewer system calls
+  and wakeups for metadata requests

@@ -123,6 +123,21 @@ fn requests_in_flight_can_exceed_the_socket_buffer() {
 }
 
 #[test]
+fn a_request_can_exceed_the_socket_buffer() {
+    const PART: u64 = 0x1_0000;
+    const PARTS: usize = 16;
+    let (mut guest, mut server) = shared_directory();
+    let size = usize::try_from(PART).unwrap() * PARTS;
+    guest.write(DATA, &request(1, usize::try_from(PART).unwrap()));
+    // All parts have the same content. No reply can arrive before the device has sent all of them.
+    guest.ask(REQUESTS, &[(DATA, PART); PARTS], &[(REPLY, 16)]);
+    let (request, _) = receive(&mut server);
+    assert_eq!(request.len(), size);
+    reply(&mut server, &[7; 16]);
+    assert_eq!(guest.answers(REQUESTS, 1)[0].1, 16);
+}
+
+#[test]
 fn a_reply_that_is_too_large_ends_the_connection() {
     let (mut guest, mut server) = shared_directory();
     guest.write(DATA, &request(5, 40));
@@ -136,7 +151,6 @@ fn a_reply_that_is_too_large_ends_the_connection() {
         &5_u64.to_ne_bytes(),
     ];
     assert_eq!(guest.read(REPLY, 16), expected.concat());
-    assert_eq!(guest.read(REPLY + 16, 48), [0; 48]);
 }
 
 #[test]

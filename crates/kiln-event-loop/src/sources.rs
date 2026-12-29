@@ -97,12 +97,13 @@ impl Sources {
         token: Token,
         events: EventSet,
     ) -> io::Result<Source<File>> {
-        let events = events | EventSet::EDGE_TRIGGERED;
-        let event = EpollEvent::new(events, self.task.event_data(token));
+        let data = self.task.event_data(token);
+        let event = EpollEvent::new(events | EventSet::EDGE_TRIGGERED, data);
         let operation = ControlOperation::Add;
         self.epoll.ctl(operation, file.as_raw_fd(), event)?;
         Ok(Source {
             file,
+            data,
             epoll: Arc::clone(&self.epoll),
         })
     }
@@ -116,8 +117,29 @@ impl Sources {
 pub struct Source<File: AsRawFd> {
     /// The file.
     file: File,
+    /// The identification of the task and of the file in the events.
+    data: u64,
     /// The epoll instance of the worker.
     epoll: Arc<Epoll>,
+}
+
+impl<File: AsRawFd> Source<File> {
+    /// Selects whether the task also wakes up when the file accepts writes again, for a file of
+    /// [`Sources::add`]. If the file already accepts writes, the task wakes up immediately.
+    ///
+    /// A socket reports this event each time that the peer has received data. The task should
+    /// therefore request it only while the socket is full.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel has no memory.
+    pub fn await_room(&self, is_awaited: bool) -> io::Result<()> {
+        let mut events = EventSet::IN | EventSet::EDGE_TRIGGERED;
+        events.set(EventSet::OUT, is_awaited);
+        let event = EpollEvent::new(events, self.data);
+        self.epoll
+            .ctl(ControlOperation::Modify, self.file.as_raw_fd(), event)
+    }
 }
 
 impl<File: AsRawFd> Deref for Source<File> {
