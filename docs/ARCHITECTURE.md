@@ -254,7 +254,7 @@ them ([decision 0197](decisions/0197-withheld-vcpus-on-aarch64.md)).
 | Command or option | `kiln-command-line/src`, with one file for most commands | `cargo xtask generate-command-reference` |
 | Error code | `kiln-error-codes` | [errors.md](errors.md), the SDKs |
 | Metric | `kiln-command-line/src/one_vm/metrics` | [metrics.md](metrics.md) |
-| System call of a thread | the thread, and `kiln-confinement/src/system_calls.rs` | the reason, in a comment |
+| System call of a thread | the thread, and `kiln-confinement/src/system_calls/allowed.rs` | the reason, in a comment |
 | Virtio device | its crate, and `kiln-virtio` for all devices | [writing-a-device.md](writing-a-device.md) |
 | State in snapshots | the state type of the part, and `kiln-snapshot` for the format of the files | [snapshot-format.md](snapshot-format.md) |
 | CPU features of guests | `kiln-cpu`, and `kiln-cpu-profile` for their names | [cpu-profiles.md](cpu-profiles.md) |

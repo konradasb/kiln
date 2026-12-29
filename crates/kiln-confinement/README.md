@@ -203,6 +203,7 @@ reflect the conditions on arguments that all three use.
 |---|---|
 | `lib.rs` | `ThreadKind`, and `Confinement` with all mechanisms |
 | `system_calls.rs` | the seccomp rules of each kind of thread |
+| `system_calls/allowed.rs` | the system calls that each kind of thread may use with any arguments |
 | `system_calls/program.rs` | the filter program for a set of rules |
 | `system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
 | `system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
