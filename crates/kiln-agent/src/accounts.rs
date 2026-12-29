@@ -91,6 +91,17 @@ fn absent(what: &str, name: &str) -> ServiceError {
     ServiceError::new(Reason::NotFound, message)
 }
 
+/// Reads a database. Other programs accept any bytes in the comments of the users, so bytes that
+/// are not UTF-8 are replaced.
+fn read(path: &str) -> Result<String, ServiceError> {
+    match fs::read(path) {
+        Ok(content) => Ok(String::from_utf8_lossy(&content).into_owned()),
+        // The files are optional in an image. The user root exists in any case.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(ServiceError::refused("read the user database", &error)),
+    }
+}
+
 /// The contents of both databases.
 #[derive(Debug, Default)]
 struct Databases {
@@ -103,13 +114,6 @@ struct Databases {
 impl Databases {
     /// Reads the databases.
     fn read() -> Result<Self, ServiceError> {
-        let read = |path| match fs::read_to_string(path) {
-            // The files are optional in an image. The user root exists in any case.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-            result => {
-                result.map_err(|error| ServiceError::refused("read the user database", &error))
-            }
-        };
         Ok(Self {
             users: read(USERS)?,
             groups: read(GROUPS)?,
@@ -191,6 +195,19 @@ mod tests {
         for name in ["", "we", "broken", "x"] {
             Account::find(name, &databases()).unwrap_err();
         }
+    }
+
+    #[test]
+    fn a_database_can_contain_other_encodings() {
+        let path = std::env::temp_dir().join(format!("kiln-agent-users-{}", std::process::id()));
+        // The comment is in Latin-1.
+        fs::write(&path, b"jose:x:1000:100:Jos\xe9:/home/jose:/bin/sh\n").unwrap();
+        let users = read(path.to_str().unwrap()).unwrap();
+        fs::remove_file(&path).unwrap();
+        let groups = read("/nowhere").unwrap();
+        let account = Account::find("jose", &Databases { users, groups }).unwrap();
+        assert_eq!((account.user, account.group), (1000, 100));
+        assert_eq!(account.home, "/home/jose");
     }
 
     #[test]

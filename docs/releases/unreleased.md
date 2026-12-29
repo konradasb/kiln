@@ -338,3 +338,5 @@ the release page on GitHub shows this text.
   kept the soft limit, which is 1,024 in most distributions.
 - The process of an ended VM exits after 5 s even if an API client does not read its responses.
   Previously, it waited until the client had disconnected.
+- `kiln exec` and VMs from container images work if `/etc/passwd` or `/etc/group` contains bytes
+  that are not UTF-8.
