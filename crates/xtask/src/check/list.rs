@@ -44,6 +44,34 @@ const TEST_ARGUMENTS: &[&str] = &[
 #[cfg(not(target_os = "linux"))]
 const TEST_ARGUMENTS: &[&str] = &["test", "--workspace", "--quiet", "--no-fail-fast"];
 
+/// The arguments for the concurrency models. On Linux, the target is that of the tests.
+#[cfg(target_os = "linux")]
+const MODEL_ARGUMENTS: &[&str] = &[
+    "test",
+    "--quiet",
+    "--package",
+    "kiln-virtio",
+    "--test",
+    "notification_model",
+    "--target",
+    if cfg!(target_arch = "x86_64") {
+        TARGET
+    } else {
+        "aarch64-unknown-linux-musl"
+    },
+];
+
+/// The arguments for the concurrency models.
+#[cfg(not(target_os = "linux"))]
+const MODEL_ARGUMENTS: &[&str] = &[
+    "test",
+    "--quiet",
+    "--package",
+    "kiln-virtio",
+    "--test",
+    "notification_model",
+];
+
 /// A check, which is a command that fails if it finds a problem.
 pub(super) struct Check {
     /// The name in the report.
@@ -141,14 +169,7 @@ pub(super) const CHECKS: &[Check] = &[
     Check {
         name: "concurrency models",
         tool: Tool::CargoLoom,
-        arguments: &[
-            "test",
-            "--quiet",
-            "--package",
-            "kiln-virtio",
-            "--test",
-            "notification_model",
-        ],
+        arguments: MODEL_ARGUMENTS,
     },
     Check {
         name: "documentation",
