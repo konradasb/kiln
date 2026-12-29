@@ -345,3 +345,5 @@ the release page on GitHub shows this text.
 - A client of `kiln attach` that stops within a message is disconnected after 5 s. Previously, the
   agent forwarded no output and did not notice the power button or the end of the program until
   then.
+- A program receives the input of a client of `kiln attach` that disconnects directly after it has
+  sent the input.

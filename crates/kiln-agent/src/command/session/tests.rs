@@ -1,5 +1,6 @@
 //! Tests with shell scripts as commands.
 
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::{fs, thread};
 
@@ -62,4 +63,32 @@ fn the_end_does_not_wait_longer_than_the_processes() {
     let begin = Instant::now();
     session.end(LIMIT);
     assert!(begin.elapsed() < LIMIT);
+}
+
+#[test]
+fn the_input_of_a_client_that_has_left_reaches_the_program() {
+    let role = Role::Main {
+        stop_signal: Signal::TERM,
+        input_devices: Vec::new(),
+    };
+    let mut session = script("read one; read two; test $one$two = 12", role);
+    let (host, guest) = UnixStream::pair().unwrap();
+    for text in ["1\n", "2\n"] {
+        let input = FromHost::Input(text.as_bytes().to_vec());
+        input.write(&mut &host).unwrap();
+    }
+    drop(host);
+    let guest = File::from(OwnedFd::from(guest));
+    let mut peers = Peers {
+        host: Some(&guest),
+        console: None,
+        arrivals: None,
+    };
+    let gone = session.exchange(peers);
+    assert!(matches!(gone, Err(ServiceError::Connection(_))), "{gone:?}");
+    // The program would otherwise wait for more input if some of it is missing.
+    session.end_input();
+    peers.host = None;
+    let ending = session.exchange(peers).unwrap();
+    assert_eq!(ending, Some(Ending::Exited(0)));
 }

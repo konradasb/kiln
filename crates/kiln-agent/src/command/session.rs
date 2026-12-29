@@ -201,13 +201,12 @@ impl Session {
                 .map_err(|error| ServiceError::refused("wait for the command", &error))?;
             for event in events {
                 match event {
-                    Event::HostGone => {
-                        let gone = io::Error::from(ErrorKind::ConnectionAborted);
-                        return Err(ProtocolError::Interrupted(gone).into());
-                    }
+                    Event::HostGone => return Err(host_gone()),
                     Event::Message => {
-                        if let Some(connection) = peers.host {
-                            self.receive(connection)?;
+                        if let Some(connection) = peers.host
+                            && self.receive(connection)? == Received::End
+                        {
+                            return Err(host_gone());
                         }
                     }
                     Event::Input => self.feed(),
@@ -268,9 +267,13 @@ impl Session {
             Err(error) => return Err(error.into()),
         }
         let gone = PollFlags::RDHUP | PollFlags::HUP | PollFlags::ERR;
+        // The program of the image continues without its client, so it receives the input that the
+        // client has sent before it left. Any other command is terminated.
+        let reads_rest = matches!(self.role, Role::Main { .. });
         let ready = events.into_iter().zip(files).filter_map(|(event, file)| {
             let what = file.revents();
-            if event == Event::Message && what.intersects(gone) {
+            let has_rest = reads_rest && what.contains(PollFlags::IN);
+            if event == Event::Message && what.intersects(gone) && !has_rest {
                 Some(Event::HostGone)
             } else {
                 (!what.is_empty()).then_some(event)
@@ -280,7 +283,7 @@ impl Session {
     }
 
     /// Processes the next message from the host.
-    fn receive(&mut self, mut connection: &File) -> Result<(), ServiceError> {
+    fn receive(&mut self, mut connection: &File) -> Result<Received, ServiceError> {
         match FromHost::read(&mut connection)? {
             Some(FromHost::Input(bytes)) if bytes.is_empty() => {
                 self.input = InputState::Ending;
@@ -299,10 +302,9 @@ impl Session {
                 let message = "unexpected message for a running command";
                 return Err(ServiceError::new(Reason::InvalidRequest, message));
             }
-            // The next call of `wait` reports the closed connection.
-            None => {}
+            None => return Ok(Received::End),
         }
-        Ok(())
+        Ok(Received::Message)
     }
 
     /// Writes buffered input to the command, as far as possible without blocking.
@@ -398,6 +400,15 @@ impl Session {
     }
 }
 
+/// The result of [`Session::receive`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Received {
+    /// The message was processed.
+    Message,
+    /// The host has closed the connection.
+    End,
+}
+
 /// The result of [`forward`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Forwarded {
@@ -439,6 +450,11 @@ fn forward(
             Ok(Forwarded::Nothing)
         }
     }
+}
+
+/// Returns the error for a closed connection.
+fn host_gone() -> ServiceError {
+    ProtocolError::Interrupted(ErrorKind::ConnectionAborted.into()).into()
 }
 
 /// Converts an exit status to the message for the host.
