@@ -40,6 +40,21 @@ fn elf(physical_address: u64, code: &[u8], memory_size: usize) -> Vec<u8> {
     elf
 }
 
+/// Returns an ELF file with this number of segments, at different addresses.
+fn elf_with_segments(count: u16) -> Vec<u8> {
+    const HEADER_SIZE: usize = 64;
+
+    let mut file = elf(0x10_0000, &[], 0)[..HEADER_SIZE].to_vec();
+    file[56..58].copy_from_slice(&count.to_le_bytes());
+    for index in 0..count {
+        let address = 0x10_0000 + u64::from(index) * 0x1000;
+        let segment = &elf(address, &[0xf4], 0x1000)[HEADER_SIZE..];
+        file.extend(&segment[..size_of_val(segment) - 1]);
+    }
+    file.push(0xf4);
+    file
+}
+
 /// Adds a section header table to an ELF file, with one section without data in the file.
 fn with_unwritten_section(mut elf: Vec<u8>, virtual_address: u64, size: u64) -> Vec<u8> {
     let position = u64::try_from(elf.len()).unwrap();
@@ -74,6 +89,14 @@ fn an_elf_file_without_notes_uses_the_linux_protocol() {
         entry,
         Entry::Linux { address, header: None } if address == GuestAddress::new(0x10_0000)
     ));
+}
+
+#[test]
+fn the_number_of_segments_is_limited() {
+    let (_, end) = load_bytes(&elf_with_segments(128)).unwrap();
+    assert_eq!(end, GuestAddress::new(0x18_0000));
+    let error = load_bytes(&elf_with_segments(129)).unwrap_err();
+    assert!(error.to_string().contains("128 segments"), "{error}");
 }
 
 #[test]

@@ -32,6 +32,10 @@ const SEGMENT_LOAD: u32 = 1;
 /// The type of a note segment, `PT_NOTE`.
 const SEGMENT_NOTE: u32 = 4;
 
+/// The maximum number of segments. Linux has about 5. The limit also bounds the memory for the
+/// parts of all segments, and the time to read the notes.
+const MAXIMUM_SEGMENTS: u16 = 128;
+
 /// The maximum size of the notes. Linux has less than 200 bytes.
 const MAXIMUM_NOTES_SIZE: ByteSize = ByteSize::from_kib(64);
 
@@ -124,6 +128,9 @@ pub(super) fn place<'file>(
 ) -> Result<Kernel<'file>, BootError> {
     if usize::from(header.segment_size) != size_of::<Segment>() {
         return Err(invalid("its program headers have an unexpected size"));
+    }
+    if header.segment_count > MAXIMUM_SEGMENTS {
+        return Err(invalid("it has more than 128 segments"));
     }
     let unwritten = unwritten_memory(file, header)?;
     let mut images = Vec::new();
