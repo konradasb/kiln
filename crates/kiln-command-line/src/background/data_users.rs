@@ -5,6 +5,8 @@
 //! as one that may need them.
 
 use std::fmt::{self, Display, Formatter};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
 
@@ -14,6 +16,12 @@ use crate::failure::Failure;
 use crate::image_vm::VmFiles;
 use crate::runtime_directory::{LostVm, RuntimeDirectory};
 
+/// The time for the kernel to release the files of a process that has ended.
+const RELEASE_TIME: Duration = Duration::from_secs(1);
+
+/// The interval between checks of a lock.
+const INTERVAL: Duration = Duration::from_millis(1);
+
 /// A VM that prevents the removal of files. Its text is the start of a sentence.
 #[derive(Debug)]
 enum DataUser {
@@ -21,7 +29,8 @@ enum DataUser {
     Vm(String),
     /// The spec of this VM is unknown.
     Lost(LostVm),
-    /// A running VM has locked the files, and is not in this runtime directory.
+    /// A running VM has locked the files, and is not in this runtime directory. After a migration on
+    /// shared storage, it is the same VM on another host.
     Elsewhere,
 }
 
@@ -36,7 +45,9 @@ impl Display for DataUser {
                     "the VM `{name}`, whose spec is unknown ({reason}), may use"
                 )
             }
-            Self::Elsewhere => formatter.write_str("a VM in another runtime directory uses"),
+            Self::Elsewhere => {
+                formatter.write_str("a VM on another host or in another runtime directory uses")
+            }
         }
     }
 }
@@ -68,7 +79,24 @@ pub(super) fn remove_unless_needed(files: &VmFiles) -> Result<(), Failure> {
              `kiln rm {name}` later"
         ));
     }
-    user.map_or_else(|| files.remove(), |_| Ok(()))
+    // The records do not contain the VMs of other hosts and other runtime directories.
+    if user.is_none() && !remains_locked(files) {
+        files.remove()?;
+    }
+    Ok(())
+}
+
+/// Returns whether a running VM has locked the files. When a process ends, the lock of its runtime
+/// directory can be free shortly before that of its overlay.
+fn remains_locked(files: &VmFiles) -> bool {
+    let started = Instant::now();
+    while files.is_locked() {
+        if started.elapsed() >= RELEASE_TIME {
+            return true;
+        }
+        thread::sleep(INTERVAL);
+    }
+    false
 }
 
 impl BackgroundVm {

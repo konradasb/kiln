@@ -5,11 +5,16 @@ use std::fs;
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
-use crate::user::User;
+use crate::user::{Outcome, User, wait};
 
 /// A program that keeps a file up to date, and saves another one when it is stopped with the signal
 /// of the image.
 const SERVICE: &str = "cat /saved; trap 'echo SAVED >/saved; exit 4' INT; echo READY; \
+    while true; do busybox usleep 10000; done";
+
+/// A program that writes a file, or prints that of an earlier start.
+const FILE_SERVICE: &str = "if [ -e /saved ]; then echo FOUND $(cat /saved); \
+    else echo kept >/saved; busybox sync; echo WRITTEN; fi; \
     while true; do busybox usleep 10000; done";
 
 /// Returns a user with an image whose program is [`SERVICE`].
@@ -185,4 +190,39 @@ fn the_api_can_create_a_vm_from_the_spec_of_an_image() {
     user.kiln(&["rm", "web"]);
     // The file belongs to the user.
     assert!(initramfs.exists());
+}
+
+/// Two hosts that share the image store, such as in a home directory on a network file system. A
+/// runtime directory of its own stands for the second host.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_migrated_vm_keeps_its_files_in_a_shared_store() {
+    let source = User::new();
+    import(&source, &json!({ "Cmd": ["sh", "-c", FILE_SERVICE] }));
+    let destination = User::new();
+    let at_destination = |arguments: &[&str]| {
+        let mut command = destination.command(arguments);
+        command.env("KILN_IMAGES", source.directory.join("images"));
+        let outcome = Outcome::of(command);
+        assert_eq!(outcome.code, Some(0), "{arguments:?}: {outcome:?}");
+        outcome.output
+    };
+    source.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    source.wait_for_output("web", "WRITTEN\n");
+    at_destination(&["serve", "--detach", "--name=moved"]);
+    let socket = destination.directory.join("kiln/moved/api.sock");
+    source.kiln(&["migrate", "web", socket.to_str().unwrap()]);
+    source.expect_no_vms();
+    let overlay = source.directory.join("images/vms/web");
+    assert!(overlay.is_dir());
+
+    // The guest reads the file again from the disk after each start.
+    at_destination(&["stop", "--force", "moved"]);
+    at_destination(&["start", "moved"]);
+    wait("the file", || {
+        at_destination(&["logs", "moved"]).contains("FOUND kept\n")
+    });
+    at_destination(&["rm", "--force", "moved"]);
+    assert_eq!(vms_with_files(&source), 0);
+    destination.expect_no_vms();
 }

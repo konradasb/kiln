@@ -120,7 +120,8 @@ What happens to the files:
   copies would then differ.
 - **The overlay in the image store is an exception.** For a VM from a [container
   image](oci-images.md#data-of-a-vm), Kiln has created the overlay. `kiln migrate` removes it with
-  the VM on the source, like `kiln rm`, unless another VM on the source needs it.
+  the VM on the source, like `kiln rm`, unless another VM needs it. This includes the VM on the
+  destination, if both hosts share the store.
 - **After `KILN-E0522`, check the destination** before you continue the VM on the source. On shared
   storage, the lock of the overlay prevents that both VMs run. Two copies have no common lock.
 - **The next disk snapshot is a full one**, because the copy is a new overlay.
