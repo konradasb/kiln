@@ -220,6 +220,12 @@ impl Connection {
                 Ok(Progress::Made)
             }
             Err(error) if is_temporary(&error) => Ok(Progress::None),
+            // The VM reads no more, for example because it has refused a request before its end.
+            // The client still needs the last response.
+            Err(error) if is_closed(&error) => {
+                self.for_vm.clear();
+                Ok(Progress::Made)
+            }
             Err(error) => Err(error),
         }
     }
@@ -233,17 +239,19 @@ impl Connection {
             return Ok(Progress::None);
         }
         let mut piece = [0; PIECE_SIZE];
-        match vm.read(&mut piece) {
-            Ok(0) => {
-                self.tls.send_close_notify();
-                self.vm = VmSide::Finished;
-            }
-            Ok(count) => {
-                let received = piece.get(..count).unwrap_or_default();
-                self.tls.writer().write_all(received)?;
-            }
+        let count = match vm.read(&mut piece) {
+            Ok(count) => count,
             Err(error) if is_temporary(&error) => return Ok(Progress::None),
+            // Linux reports this after the last data if the VM has not read everything.
+            Err(error) if is_closed(&error) => 0,
             Err(error) => return Err(error),
+        };
+        if count == 0 {
+            self.tls.send_close_notify();
+            self.vm = VmSide::Finished;
+        } else {
+            let received = piece.get(..count).unwrap_or_default();
+            self.tls.writer().write_all(received)?;
         }
         Ok(Progress::Made)
     }
@@ -259,4 +267,12 @@ impl Connection {
             Err(error) => Err(error),
         }
     }
+}
+
+/// Returns whether an error of a socket means that the other side has closed it.
+fn is_closed(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+    )
 }

@@ -325,3 +325,5 @@ the release page on GitHub shows this text.
 - `kiln run IMAGE` fails if five attempts in a row to download a layer return no new data.
   Previously, a registry that repeatedly sent the same part of a layer could keep the download
   running without an end.
+- A client of `kiln expose` receives the response if the VM refuses a request before the client has
+  sent all of it. Previously, the connection could end without a response.

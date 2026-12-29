@@ -71,6 +71,7 @@ connection. Each client may move 16 pieces of 16 KiB before the next client gets
 | A client has no valid certificate | The connection is closed with a TLS alert, and a warning is logged |
 | 48 clients are connected | The oldest client without a verified certificate is dropped; if there is none, new clients wait |
 | The process has too many open files | All connections are closed, and clients can connect again |
+| The VM closes a connection before it has read all data | The client still receives the last response, and the gateway discards the unread data |
 | The VM process exits | Clients have 10 s to receive the last data, and then `Gateway::serve` returns `VmPresence::Gone` |
 | The host of a client loses its power | TCP keepalive closes the connection after about 2 minutes |
 
