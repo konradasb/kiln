@@ -308,3 +308,5 @@ the release page on GitHub shows this text.
   files, as after a lost connection.
 - Go SDK: `Client.RecordWorkingSet` adds the working set to the snapshot only once it is on the disk,
   and leaves no unfinished file after an error.
+- Go SDK: `Cmd.Wait` returns the error of a command whose `Start` failed. Previously, it could wait
+  without an end.

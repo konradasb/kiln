@@ -240,6 +240,25 @@ func TestAFileIsWritten(t *testing.T) {
 	}
 }
 
+func TestWaitReturnsTheErrorOfACommandThatWasNotSent(t *testing.T) {
+	agent := fakeAgent(t, func(fakeGuest) {})
+	command := agent.Command("echo", strings.Repeat("x", maxContentSize))
+	started := command.Start(t.Context())
+	if started == nil {
+		t.Fatal("the command was started")
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- command.Wait() }()
+	select {
+	case err := <-waited:
+		if !errors.Is(err, started) {
+			t.Errorf("got %v, want %v", err, started)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Wait does not return")
+	}
+}
+
 // send makes a guest send a tree and then report success.
 func send(messages ...string) func(fakeGuest) {
 	return func(guest fakeGuest) {

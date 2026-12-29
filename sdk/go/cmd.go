@@ -188,16 +188,21 @@ func (c *Cmd) Start(ctx context.Context) error {
 		Terminal:    c.Terminal,
 	}
 	if err := c.send(messageRequest, agentRequest{Run: run}); err != nil {
-		c.close()
-		return c.failure(err)
+		c.end(err)
+		return c.err
 	}
 	go c.sendInput()
-	go func() {
-		c.err = c.failure(c.receive())
-		c.close()
-		close(c.ended)
-	}()
+	go func() { c.end(c.receive()) }()
 	return nil
+}
+
+// end stores the result of the command, which Wait then returns, and closes the
+// connection.
+func (c *Cmd) end(err error) {
+	c.err = c.failure(err)
+	c.stop()
+	c.conn.Close()
+	close(c.ended)
 }
 
 // Wait waits until the command has ended and all of its output is written.
@@ -299,12 +304,6 @@ func (c *Cmd) failure(err error) error {
 		return context.Cause(c.ctx)
 	}
 	return err
-}
-
-// close closes the connection.
-func (c *Cmd) close() {
-	c.stop()
-	c.conn.Close()
 }
 
 // writeOutput writes output up to the limit, unless it is discarded.
