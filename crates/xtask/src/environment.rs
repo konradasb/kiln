@@ -8,9 +8,12 @@ mod aws;
 mod guard;
 mod host;
 mod job;
+mod job_share;
 mod lab_host;
 mod local;
+mod lock;
 mod mac;
+mod vm_image;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};

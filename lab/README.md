@@ -7,7 +7,8 @@ which they run.
 | Path | Contents | Needed by |
 |---|---|---|
 | [`test-scripts/`](test-scripts) | the scripts that run tests, fuzz targets and guides | contributors and CI |
-| [`mac-vm/`](mac-vm) | the Linux VM with KVM for tests on a Mac | contributors with a Mac |
+| [`test-vm/`](test-vm) | the disk and the init script of the Linux VM in which tests run | contributors with a Mac |
+| [`mac-vm/`](mac-vm) | the launcher of the VM with KVM for tests on a Mac | contributors with a Mac |
 | [`proofs/`](proofs) | the image with Kani for `cargo xtask prove` | contributors and CI |
 | [`infrastructure/`](infrastructure/README.md) | AWS hosts and the care of permanent lab hosts | maintainers |
 | [`host.example.json`](host.example.json) | an example of `host.json`, the description of your own lab host | contributors with a lab host |

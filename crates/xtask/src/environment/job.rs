@@ -1,5 +1,6 @@
 //! The part of a task that runs in an environment.
 
+use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,24 @@ impl Job {
             .map(|(name, value)| format!("{name}={value}"))
             .collect()
     }
+
+    /// Returns the path of the script, relative to the workspace root. Fails for a benchmark,
+    /// which a VM would distort.
+    pub(super) fn script(&self) -> Result<&'static str, Box<dyn Error>> {
+        match self.program {
+            Program::Script(script) | Program::PrivilegedScript(script) => Ok(script),
+            Program::Benchmark(_) => Err("a test VM runs only scripts".into()),
+        }
+    }
+}
+
+/// The outcome of a script that has ended by itself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum JobOutcome {
+    /// The exit status was 0.
+    Succeeded,
+    /// The exit status was another one.
+    Failed,
 }
 
 /// The program of a job.

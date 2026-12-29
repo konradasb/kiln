@@ -95,8 +95,8 @@ developer owns the directory, and the build has no privileges.
 
 **The Mac as a lab host.** The tests for aarch64 run on the development machine itself. A Mac with
 an M3 or later supports nested virtualization, so a Linux VM on it has a working `/dev/kvm`.
-[`lab/mac-vm/`](../../lab/mac-vm) contains a launcher for Apple's Virtualization.framework,
-and a Dockerfile for the disk with Debian 13. `cargo xtask test --on mac` proceeds as follows:
+[`lab/mac-vm/`](../../lab/mac-vm) contains a launcher for Apple's Virtualization.framework, and
+[`lab/test-vm/`](../../lab/test-vm) a Dockerfile for the disk with Debian 13. `cargo xtask test --on mac` proceeds as follows:
 
 1. Build the launcher and the disk, if their sources have changed.
 2. Cross-compile the tests, and put them in a directory that the VM shares.

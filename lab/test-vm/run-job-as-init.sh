@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The init process of the Linux VM that runs jobs on a Mac. It copies the files of the job from the
-# directory that the Mac shares, runs its script, copies the results back, and turns the VM off.
+# The init process of a Linux VM that runs a job. It copies the files of the job from the directory
+# that the host shares, runs its script, copies the results back, and turns the VM off.
 #
 # The shared directory contains:
 #
@@ -10,7 +10,7 @@
 #   variables     one environment variable of the script per line, as NAME=VALUE
 #   result-names  one directory with results per line, relative to /var/lib/kiln-lab
 #
-# It receives the directory results/ and the file status, the exit code of the script.
+# It receives the directory results/, with the file status for the exit code of the script.
 set -uo pipefail
 
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=dumb
@@ -34,10 +34,14 @@ mountpoint --quiet /dev/pts || mount -t devpts devpts /dev/pts
 mount -t tmpfs -o mode=1777 tmpfs /dev/shm
 ip link set lo up
 modprobe --all loop nf_tables tun vhost_net vhost_vsock
+# On aarch64, KVM is a part of the kernel.
+if [[ $(uname --machine) == x86_64 ]]; then
+  modprobe --quiet kvm_intel || modprobe --quiet kvm_amd
+fi
 mount -t virtiofs share /share || exit
 
 if [[ ! -c /dev/kvm ]]; then
-  echo "error: this Mac does not support nested virtualization" >&2
+  echo "error: the host of this VM does not offer nested virtualization" >&2
   exit
 fi
 
@@ -76,4 +80,4 @@ while read -r name; do
   mkdir -p "/share/results/$name"
   cp -r "$name/." "/share/results/$name/"
 done </share/result-names
-echo "$status" >/share/status
+echo "$status" >/share/results/status
