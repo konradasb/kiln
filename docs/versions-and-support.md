@@ -104,9 +104,10 @@ kernel lacks these features:
 | Feature | Host kernel |
 |---|---|
 | Landlock rules for abstract Unix sockets, as [defence in depth](threat-model.md) | Linux 6.12 |
-| Detection of another VM that uses the same tap device, for devices with [`multi_queue`](networks.md#queues) | Linux 6.10 |
 | Memory from a [memory server](memory-server-protocol.md), and a start of the guest before its kernel is in memory | Linux 6.8 |
 | Record of the [working set](snapshots.md#working-sets) of a guest | Linux 6.7 |
+| Huge pages for the memory of a VM again after its [clones](forks.md) have ended, without a scan by the host | Linux 6.7 |
+| A second start with [reserved huge pages](memory.md#huge-pages) that allocates only the used pages | Linux 6.7 |
 | Landlock rules for TCP connections, as defence in depth | Linux 6.7 |
 | [CPU profiles](cpu-profiles.md#aarch64) on aarch64 that hide features | Linux 6.7 |
 | [Extended attributes](shared-directories.md#extended-attributes) of a shared directory on `tmpfs` | Linux 6.6 |
