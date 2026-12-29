@@ -1,0 +1,65 @@
+//! Tests with shell scripts as commands.
+
+use std::os::unix::process::CommandExt;
+use std::{fs, thread};
+
+use super::*;
+
+/// A time limit that no test reaches unless it fails.
+const LIMIT: Duration = Duration::from_secs(30);
+
+/// Starts a shell script in its own process group, as the launcher does.
+fn script(text: &str, role: Role) -> Session {
+    let mut shell = process::Command::new("/bin/sh");
+    shell.args(["-c", text]).process_group(0);
+    Session::of_process(shell, None, role).unwrap()
+}
+
+/// Returns the first line of the output of a command.
+fn first_line(session: &mut Session) -> String {
+    let output = session.streams.output.as_mut().unwrap();
+    let mut line = String::new();
+    while !line.ends_with('\n') {
+        let mut files = [PollFd::new(&*output, PollFlags::IN)];
+        let limit = Timespec::try_from(LIMIT).unwrap();
+        assert_eq!(poll(&mut files, Some(&limit)), Ok(1));
+        let mut byte = [0];
+        output.read_exact(&mut byte).unwrap();
+        line.push(byte[0].into());
+    }
+    line
+}
+
+#[test]
+fn the_host_learns_how_a_command_ended() {
+    assert_eq!(ending_of(ExitStatus::from_raw(0)), Ending::Exited(0));
+    assert_eq!(ending_of(ExitStatus::from_raw(3 << 8)), Ending::Exited(3));
+    assert_eq!(ending_of(ExitStatus::from_raw(9)), Ending::Signalled(9));
+}
+
+#[test]
+fn all_processes_of_a_command_are_killed_after_the_grace_time() {
+    // The subshell prints its process ID, and ignores SIGTERM. The first process does not.
+    let text = "(trap '' TERM; sh -c 'echo $PPID'; while :; do sleep 0.01; done) & wait";
+    let mut session = script(text, Role::Requested);
+    let id = first_line(&mut session);
+    let grace = Duration::from_millis(200);
+    let begin = Instant::now();
+    session.end(grace);
+    assert!(begin.elapsed() >= grace);
+    // The parent of an orphan may not wait for it.
+    let status = format!("/proc/{}/stat", id.trim());
+    while fs::read_to_string(&status).is_ok_and(|status| !status.contains(") Z ")) {
+        assert!(begin.elapsed() < LIMIT, "the subshell is still running");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_end_does_not_wait_longer_than_the_processes() {
+    let mut session = script("sleep 1000 & echo; wait", Role::Requested);
+    first_line(&mut session);
+    let begin = Instant::now();
+    session.end(LIMIT);
+    assert!(begin.elapsed() < LIMIT);
+}

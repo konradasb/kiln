@@ -3,12 +3,15 @@
 //! A single thread waits for all events. While the command does not read its input, the agent reads
 //! no further messages from the host. It therefore never buffers more than one message.
 
+mod group;
+
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{self, Child, ExitStatus};
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use kiln_agent_protocol::{
     AttachedProgram, Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError, Reason,
@@ -28,6 +31,9 @@ const END_OF_INPUT: u8 = 4;
 
 /// The time between `SIGTERM` and `SIGKILL` after the host has disconnected.
 const GRACE: Duration = Duration::from_secs(5);
+
+/// The time between two searches for the remaining processes of a command.
+const SEARCH_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The maximum number of output messages after a command has exited. Its background processes may
 /// otherwise write output indefinitely.
@@ -160,7 +166,7 @@ impl Session {
             }
         };
         if result.is_err() {
-            self.end();
+            self.end(GRACE);
         }
         result
     }
@@ -374,14 +380,18 @@ impl Session {
         Ok(ending_of(status))
     }
 
-    /// Terminates the command.
-    fn end(&mut self) {
+    /// Terminates all processes of the command, and kills those that remain after `grace`.
+    fn end(&mut self, grace: Duration) {
+        let begin = Instant::now();
         self.kill(Signal::TERM);
         let mut files = [PollFd::new(&self.process, PollFlags::IN)];
-        let grace = Timespec::try_from(GRACE).ok();
-        if !matches!(poll(&mut files, grace.as_ref()), Ok(1)) {
-            self.kill(Signal::KILL);
+        let timeout = Timespec::try_from(grace).ok();
+        let _ = poll(&mut files, timeout.as_ref());
+        while begin.elapsed() < grace && group::is_running(self.id) {
+            sleep(SEARCH_INTERVAL);
         }
+        // The ID of the group is valid until the agent has waited for the first process.
+        self.kill(Signal::KILL);
         if let Err(error) = self.child.wait() {
             eprintln!("kiln-agent: cannot wait for a command: {error}");
         }
@@ -441,13 +451,4 @@ fn ending_of(status: ExitStatus) -> Ending {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_host_learns_how_a_command_ended() {
-        assert_eq!(ending_of(ExitStatus::from_raw(0)), Ending::Exited(0));
-        assert_eq!(ending_of(ExitStatus::from_raw(3 << 8)), Ending::Exited(3));
-        assert_eq!(ending_of(ExitStatus::from_raw(9)), Ending::Signalled(9));
-    }
-}
+mod tests;

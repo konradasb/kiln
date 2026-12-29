@@ -139,6 +139,7 @@ image.
 | `command.rs` | the search for the program, and its environment |
 | `command/launcher.rs` | the launcher |
 | `command/session.rs` | a running command with its input and output |
+| `command/session/group.rs` | the search for the remaining processes of a command |
 | `command/streams.rs` | pipes and pseudoterminals |
 | `init.rs` | the init process for guests from container images |
 | `init/root.rs` | the root disk and the virtual filesystems |

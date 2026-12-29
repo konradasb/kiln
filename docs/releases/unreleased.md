@@ -340,3 +340,5 @@ the release page on GitHub shows this text.
   Previously, it waited until the client had disconnected.
 - `kiln exec` and VMs from container images work if `/etc/passwd` or `/etc/group` contains bytes
   that are not UTF-8.
+- If `kiln exec` is terminated, processes of its command that ignore SIGTERM are killed after 5 s,
+  as documented. Previously, they continued if the first process of the command had ended.
