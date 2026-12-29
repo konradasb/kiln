@@ -4815,6 +4815,8 @@ func Listen(path string) (*net.UnixListener, error)
 
 Listen creates a socket for connections from Kiln. A process that can replace the socket controls the disks of the guests, so other users must not have write access to its directory.
 
+The path must not exist. A server that was killed leaves its socket there. Remove it before the next call, but only if no other server uses it.
+
 <a name="diskserver.Image"></a>
 ### type Image
 
