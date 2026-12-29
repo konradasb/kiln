@@ -297,8 +297,9 @@ impl Contents {
             let error = MigrationError::Damaged("the memory differs from that in the outline");
             return Err(error.into());
         }
-        // Rate limits and other settings can change during the transfer, and the guest can release
-        // a device. Everything else was checked with the spec in the outline.
+        // Rate limits and other settings can change during the transfer. The source removes devices
+        // that the guest has released only afterwards. Everything else was checked with the spec in
+        // the outline.
         if !state.spec.host_resources().are_covered_by(&self.resources) {
             let problem = "the host resources differ from those in the outline";
             return Err(MigrationError::Damaged(problem).into());
