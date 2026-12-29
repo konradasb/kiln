@@ -24,7 +24,7 @@ A thread of a VMM needs few of them, and the kernel can deny the rest:
 | `Control` | handles events, serves the API | 51 |
 | `HotplugControl` | the same, for a VM with hotplug | 68 |
 | `ForkingControl` | the same, for a VM that can fork | 89 |
-| `Gateway` | forwards remote API connections; no guest in the process | 34 |
+| `Gateway` | forwards remote API connections; no guest in the process | 35 |
 | `RingServer` | creates the rings of a confined VM, and connects to its disk servers, in a separate process | 35 |
 | `FileServer` | serves a shared directory in a separate process | 62 |
 | `FileServerStarter` | starts the file servers of shared directories that are added to a running VM, in a separate process | 73 |

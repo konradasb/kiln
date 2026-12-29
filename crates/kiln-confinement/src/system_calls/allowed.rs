@@ -162,10 +162,11 @@ pub(super) const RING_SERVER: &[c_long] = &[
 ];
 
 /// Additional system calls of a gateway. It accepts connections, opens a connection to the VM for
-/// each of them, and forwards data. Encryption requires random numbers.
+/// each of them, forwards data, and reads errors of sockets. Encryption requires random numbers.
 pub(super) const GATEWAY: &[c_long] = &[
     libc::SYS_accept4,
     libc::SYS_getrandom,
+    libc::SYS_getsockopt,
     libc::SYS_recvfrom,
     libc::SYS_sendto,
     libc::SYS_shutdown,

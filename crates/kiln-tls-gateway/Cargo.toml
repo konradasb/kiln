@@ -21,6 +21,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 kiln-tls = { workspace = true, features = ["test-authority"] }
+rustix = { workspace = true, features = ["net"] }
 
 [lints]
 workspace = true

@@ -263,6 +263,35 @@ fn a_client_that_vanishes_leaves_the_vm_too() {
     fixture.finish();
 }
 
+/// macOS does not report a reset to `poll` without any requested events.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_client_that_resets_its_connection_leaves_a_vm_that_reads_nothing() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client();
+    client.write_all(b"1").unwrap();
+    let vm = fixture.accept();
+    client.sock.set_nonblocking(true).unwrap();
+    let mut last = Instant::now();
+    while last.elapsed() < Duration::from_millis(100) {
+        match client.write(&[1; 4096]) {
+            Ok(count) => {
+                assert!(count > 0);
+                last = Instant::now();
+            }
+            Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
+        }
+    }
+    // The kernel then resets the connection instead of sending the remaining data.
+    rustix::net::sockopt::set_socket_linger(&client.sock, Some(Duration::ZERO)).unwrap();
+    drop(client);
+    let mut files = [PollFd::new(&vm, PollFlags::empty())];
+    let patience = Timespec::try_from(PATIENCE).unwrap();
+    assert_eq!(poll(&mut files, Some(&patience)).unwrap(), 1);
+    assert!(files[0].revents().contains(PollFlags::HUP));
+    fixture.finish();
+}
+
 /// Has the VM say so much to a client that some of it is still on the way, and returns how
 /// much that was.
 fn say_all_that_fits(vm: &mut UnixStream) -> usize {

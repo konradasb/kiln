@@ -73,6 +73,7 @@ connection. Each client may move 16 pieces of 16 KiB before the next client gets
 | The process has too many open files | All connections are closed, and clients can connect again |
 | The VM closes a connection before it has read all data | The client still receives the last response, and the gateway discards the unread data |
 | The VM process exits | Clients have 10 s to receive the last data, and then `Gateway::serve` returns `VmPresence::Gone` |
+| A client resets its connection | The connection to the VM is closed too, even while the VM accepts no data |
 | The host of a client loses its power | TCP keepalive closes the connection after about 2 minutes |
 
 ## Comparison

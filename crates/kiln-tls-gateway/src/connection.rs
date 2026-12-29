@@ -1,6 +1,7 @@
 //! The connection of one client, and the connection to the VM that belongs to it.
 
 use std::io::{self, ErrorKind, Read, Write};
+use std::iter;
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -102,13 +103,15 @@ impl Connection {
         }
     }
 
-    /// Returns the sockets to poll, and the events. A socket is left out while none of its events
-    /// can be handled, because `poll` would otherwise return immediately.
+    /// Returns the sockets to poll, and the events. The socket of the client is always included,
+    /// because `poll` reports a reset even without any requested events. The socket of the VM is
+    /// left out while none of its events can be handled, because `poll` would otherwise return
+    /// immediately after the VM has closed it.
     pub(crate) fn files(&self) -> impl Iterator<Item = PollFd<'_>> {
         let mut client = PollFlags::empty();
         client.set(PollFlags::IN, self.can_receive_from_client());
         client.set(PollFlags::OUT, self.tls.wants_write());
-        let client = (!client.is_empty()).then(|| PollFd::new(&self.client, client));
+        let client = PollFd::new(&self.client, client);
 
         let mut awaited = PollFlags::empty();
         awaited.set(PollFlags::IN, !self.tls.wants_write());
@@ -118,7 +121,7 @@ impl Connection {
             VmSide::Open(vm) if !awaited.is_empty() => Some(PollFd::new(vm, awaited)),
             _ => None,
         };
-        client.into_iter().chain(vm)
+        iter::once(client).chain(vm)
     }
 
     /// Moves all data that can be moved without blocking. The VM serves at `socket`.
@@ -150,6 +153,11 @@ impl Connection {
             if !steps.contains(&Progress::Made) {
                 break;
             }
+        }
+        let is_client_in_use = self.can_receive_from_client() || self.tls.wants_write();
+        // Without a transfer, only this shows that the client has reset the connection.
+        if !is_client_in_use && let Some(error) = self.client.take_error()? {
+            return Err(error);
         }
         Ok(Liveness::Open)
     }
