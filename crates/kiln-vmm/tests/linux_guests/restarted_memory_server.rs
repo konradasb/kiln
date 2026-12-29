@@ -112,6 +112,17 @@ impl Saved {
     }
 }
 
+/// Lets a restored guest continue, and returns once its vCPUs have run.
+///
+/// KVM accesses some of the guest memory itself when a vCPU enters the guest for the first time. A
+/// signal cannot interrupt a vCPU that waits for this memory.
+fn resume_and_run(vm: &mut Vm, saved: &Saved) {
+    vm.act(Action::Resume).unwrap();
+    // Linux updates these statistics on each vCPU before the read returns.
+    let output = ask(saved.socket.path(), "cat /proc/sys/vm/stat_refresh");
+    assert_eq!(output, "\nexit 0\n");
+}
+
 /// Answers the first requests of a VM.
 fn serve_first(client: &mut Client, memory: &File) {
     let mut answers = 0..ANSWERS;
@@ -168,7 +179,7 @@ fn a_vm_can_be_paused_and_stopped_without_its_server() {
     let saved = Saved::new("absent");
     let (first, must_end) = saved.serve();
     let mut vm = restore(&saved.directory, saved.origin());
-    vm.act(Action::Resume).unwrap();
+    resume_and_run(&mut vm, &saved);
     must_end.store(true, Ordering::Relaxed);
     // The guest reads its file, and thus waits for memory.
     let path = saved.socket.path().to_owned();
@@ -198,7 +209,7 @@ fn a_vm_can_be_paused_and_stopped_without_its_server() {
 
     let (server, must_end) = saved.serve();
     let mut vm = restore(&saved.directory, saved.origin());
-    vm.act(Action::Resume).unwrap();
+    resume_and_run(&mut vm, &saved);
     must_end.store(true, Ordering::Relaxed);
     // This command gets no response, so the test does not wait for one.
     let path = saved.socket.path().to_owned();
@@ -225,7 +236,7 @@ fn progress_of_pause(vm: &mut Vm) -> PauseProgress {
 fn vm_without_server(saved: &Saved) -> (Vm, JoinHandle<String>) {
     let (server, must_end) = saved.serve();
     let mut vm = restore(&saved.directory, saved.origin());
-    vm.act(Action::Resume).unwrap();
+    resume_and_run(&mut vm, saved);
     must_end.store(true, Ordering::Relaxed);
     let path = saved.socket.path().to_owned();
     let sum = thread::spawn(move || ask(&path, SUM));
