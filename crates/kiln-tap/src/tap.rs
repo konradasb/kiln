@@ -184,13 +184,13 @@ impl Tap {
         let has_several_queues = match origin {
             // A device that is to be created is not looked up, because the kernel would first
             // search for a module of that name, which takes 8 ms.
-            Origin::New => queue_count > 1,
+            Origin::New => Some(queue_count > 1),
             // `TUNSETIFF` creates a missing device, which would then be connected to nothing.
             Origin::Existing if netdevice::name_to_index(&any_socket, name).is_err() => {
                 return Err(TapError::NotFound { name: owned() });
             }
             Origin::Existing => match requests::read_queues(&any_socket, bytes) {
-                InterfaceQueues::Several { attached: 0 } => true,
+                InterfaceQueues::Several { attached: 0 } => Some(true),
                 // The kernel would let several processes share the device.
                 InterfaceQueues::Several { .. } => {
                     return Err(TapError::InUse { name: owned() });
@@ -198,10 +198,14 @@ impl Tap {
                 InterfaceQueues::Other if queue_count > 1 => {
                     return Err(TapError::OneQueue { name: owned() });
                 }
-                InterfaceQueues::Other => false,
+                InterfaceQueues::Other => Some(false),
+                InterfaceQueues::Unknown => None,
             },
         };
-        let first = open_queue(name, bytes, origin, has_several_queues)?;
+        let (first, has_several_queues) = match has_several_queues {
+            Some(several) => (open_queue(name, bytes, origin, several)?, several),
+            None => open_by_trial(name, bytes, queue_count)?,
+        };
         let others = 1..queue_count;
         let others = others.map(|_| open_queue(name, bytes, Origin::Existing, has_several_queues));
         let others = others.collect::<Result<Vec<_>, _>>()?;
@@ -443,6 +447,27 @@ fn open_queue(
     Ok(file)
 }
 
+/// Returns a new file that is attached to an existing device as its first queue, and whether the
+/// device has the flag `multi_queue`. This is for kernels that do not report the flag. They refuse
+/// a request whose flag differs from that of the device.
+fn open_by_trial(
+    name: &str,
+    bytes: [u8; requests::NAME_SIZE],
+    queue_count: usize,
+) -> Result<(File, bool), TapError> {
+    match open_queue(name, bytes, Origin::Existing, true) {
+        Err(TapError::Attach { source, .. }) if source.kind() == io::ErrorKind::InvalidInput => {
+            if queue_count > 1 {
+                return Err(TapError::OneQueue {
+                    name: name.to_owned(),
+                });
+            }
+            Ok((open_queue(name, bytes, Origin::Existing, false)?, false))
+        }
+        result => Ok((result?, true)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
@@ -473,6 +498,27 @@ mod tests {
             assert_eq!(passed_mtu(), 1400);
             let _other = tap_in_new_namespace("kiln-passed", 1300);
             assert_eq!(passed_mtu(), ETHERNET_MTU);
+        };
+        thread::spawn(test).join().unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn a_trial_detects_a_device_with_several_queues() {
+        let test = || {
+            let _one = tap_in_new_namespace("kiln-one", 1500);
+            let _several = Tap::create("kiln-several", 2).unwrap();
+            let open = |name, queue_count| {
+                let bytes = requests::name_bytes(name).unwrap();
+                open_by_trial(name, bytes, queue_count).map(|(_, has_several)| has_several)
+            };
+            assert!(open("kiln-several", 1).unwrap());
+            assert!(open("kiln-several", 2).unwrap());
+            // The device has one queue, which is attached to the file of `_one`.
+            let error = open("kiln-one", 1).unwrap_err();
+            assert!(matches!(error, TapError::InUse { .. }), "{error}");
+            let error = open("kiln-one", 2).unwrap_err();
+            assert!(matches!(error, TapError::OneQueue { .. }), "{error}");
         };
         thread::spawn(test).join().unwrap();
     }

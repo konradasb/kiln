@@ -124,6 +124,9 @@ pub(super) enum InterfaceQueues {
     },
     /// Any other interface.
     Other,
+    /// The kernel does not report the queues of this interface. Before Linux 6.10, it does so for
+    /// no tap device.
+    Unknown,
 }
 
 /// Whether a queue takes part in the traffic of its device.
@@ -214,13 +217,12 @@ pub(super) fn read_queues(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> Interf
     // same size and layout. It writes a `struct ethtool_channels` to `channels`, which has the
     // layout of `Channels`, and which no other reference uses during the call.
     let result = unsafe { ioctl_with_mut_ref(any_socket, ETHTOOL, &mut request) };
-    // Interfaces without queues of their own do not support the request.
-    if check(result).is_ok() && channels.combined_limit == MAX_TAP_QUEUES {
-        InterfaceQueues::Several {
+    match check(result) {
+        Ok(()) if channels.combined_limit == MAX_TAP_QUEUES => InterfaceQueues::Several {
             attached: channels.combined_count,
-        }
-    } else {
-        InterfaceQueues::Other
+        },
+        Err(error) if error.raw_os_error() == Some(libc::EOPNOTSUPP) => InterfaceQueues::Unknown,
+        _ => InterfaceQueues::Other,
     }
 }
 

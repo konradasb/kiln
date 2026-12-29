@@ -18,14 +18,14 @@ the release page on GitHub shows this text.
   a text output with `--output table`. `kiln cpu check` also accepts a snapshot, and names the
   features that this host lacks. See [requirements of a
   snapshot](https://github.com/konradasb/kiln/blob/main/docs/cpu-profiles.md#requirements-of-a-snapshot).
-- `kiln kernel decompress` writes the uncompressed kernel of an aarch64 distribution to a new file, on
-  any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at each
-  boot. See [decompression of a
+- `kiln kernel decompress` writes the uncompressed kernel of an aarch64 distribution to a new file,
+  on any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at
+  each boot. See [decompression of a
   kernel](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#decompression-of-a-kernel).
 - Kiln boots unified kernel images on x86-64 too, and uses the initramfs and the command line in the
   file on both architectures. `--initramfs` and `--arguments` replace them, and `--extra-arguments`
-  are added. Previously, an aarch64 guest received only the kernel of the file. A VM from a container
-  image still uses only the kernel. See [unified kernel
+  are added. Previously, an aarch64 guest received only the kernel of the file. A VM from a
+  container image still uses only the kernel. See [unified kernel
   images](https://github.com/konradasb/kiln/blob/main/docs/guest-distributions.md#unified-kernel-images).
 - PCI devices of the host can have 64-bit BARs above the RAM in a VM with UEFI firmware. Previously,
   the BARs of all devices had to fit into 480 MiB. The VM must not have `memory.max`, a pmem device
@@ -93,8 +93,8 @@ the release page on GitHub shows this text.
 - An archive of `docker save` can contain at most 1,000 images, and at most 32 MiB of paths and link
   targets.
 - The commands and all SDKs can connect to VMs behind a gateway, with an access token instead of a
-  client certificate, and with a URL such as `https://gateway.example/team/v1/vms/web`. The new error
-  code `KILN-E1005` means that the gateway refused the token. See [access
+  client certificate, and with a URL such as `https://gateway.example/team/v1/vms/web`. The new
+  error code `KILN-E1005` means that the gateway refused the token. See [access
   tokens](https://github.com/konradasb/kiln/blob/main/docs/remote-access.md#access-tokens).
 - A disk with a disk server can be added to a running VM, with `kiln device add` and all SDKs. The
   request `AddDisk` of the API has a new field for it, `server_directory`. See [adding a
@@ -116,10 +116,11 @@ the release page on GitHub shows this text.
   [vhost-net](https://github.com/konradasb/kiln/blob/main/docs/networks.md#vhost-net).
 - A network card with `vhost = true` can be added to a running VM, with `kiln device add` and all
   SDKs. The request `AddNetwork` of the API has the new field `vhost`.
-- A shared directory can be added to a running VM with `lifecycle.hotplug`, and removed from it, with
-  `kiln device add --share`, `kiln device rm` and all SDKs. New are the API operations `addShare` and
-  `removeShare`, the events `share-added` and `share-removed`, and the feature `share.hotplug`. A VM
-  with `lifecycle.hotplug` has another idle process for this. See [adding a shared
+- A shared directory can be added to a running VM with `lifecycle.hotplug`, and removed from it,
+  with `kiln device add --share`, `kiln device rm` and all SDKs. New are the API operations
+  `addShare` and `removeShare`, the events `share-added` and `share-removed`, and the feature
+  `share.hotplug`. A VM with `lifecycle.hotplug` has another idle process for this. See [adding a
+  shared
   directory](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-shared-directory).
 - A pmem device can be added to a running VM with `lifecycle.hotplug`, and removed from it, with
   `kiln device add --pmem`, `kiln device rm` and all SDKs. New are the API operations `addPmem` and
@@ -130,13 +131,13 @@ the release page on GitHub shows this text.
   the control queue itself. See [vhost-user
   devices](https://github.com/konradasb/kiln/blob/main/docs/vhost-user.md#configuration).
 - A vhost-user device can be added to a running VM with `lifecycle.hotplug` and the new field
-  `memory.shared`, and removed from it, with `kiln device add --vhost-user`, `kiln device rm` and all
-  SDKs. New are the API operations `addVhostUser` and `removeVhostUser`, the events
+  `memory.shared`, and removed from it, with `kiln device add --vhost-user`, `kiln device rm` and
+  all SDKs. New are the API operations `addVhostUser` and `removeVhostUser`, the events
   `vhost-user-added` and `vhost-user-removed`, and the feature `vhost-user.hotplug`. See [adding a
   vhost-user
   device](https://github.com/konradasb/kiln/blob/main/docs/hotplug.md#adding-a-vhost-user-device).
-- A live migration can copy the persistent overlay of a disk to the destination, which then needs only
-  the image and the layers of the disk: `kiln migrate --copy-overlay disk0`, and all SDKs. The
+- A live migration can copy the persistent overlay of a disk to the destination, which then needs
+  only the image and the layers of the disk: `kiln migrate --copy-overlay disk0`, and all SDKs. The
   overlay is copied while the guest runs, and `--max-pause` includes the rest. The API request
   `migrateVm` has the new field `copy_overlays`, from version 1.4 of the API. Both hosts need this
   version of Kiln. See [copied
@@ -176,8 +177,8 @@ the release page on GitHub shows this text.
   request only the missing parts of the layers. Kiln keeps incomplete layers for 24 hours, and at
   most 8 GiB of them. See
   [registries](https://github.com/konradasb/kiln/blob/main/docs/oci-images.md#registries).
-- `kiln logs --follow` learns of the end of a VM from its events, and no longer requests the state of
-  the VM ten times a second.
+- `kiln logs --follow` learns of the end of a VM from its events, and no longer requests the state
+  of the VM ten times a second.
 - A migration to a host that cannot provide the counter frequency of the guest fails before the
   memory is copied. Previously, it failed after the copy. If one side is Kiln 1.0, this is still the
   case. See [requirements of a
@@ -191,18 +192,18 @@ the release page on GitHub shows this text.
   Rust SDK, `VmSpec::host_resources` returns the resources that a VM needs. See [the
   spec](https://github.com/konradasb/kiln/blob/main/docs/INTERFACE.md#the-spec).
 - One client manages the VMs of several hosts over SSH. `kiln host add fra1 root@10.0.0.2` adds a
-  host, `kiln ps --all-hosts` lists the VMs of all hosts, `kiln exec fra1/web -- uptime` uses a VM of
-  a host, and `kiln --host fra1 run alpine` runs any command there. The hosts need only `kiln` and an
-  SSH server. This also works on macOS. See [VMs on several
+  host, `kiln ps --all-hosts` lists the VMs of all hosts, `kiln exec fra1/web -- uptime` uses a VM
+  of a host, and `kiln --host fra1 run alpine` runs any command there. The hosts need only `kiln`
+  and an SSH server. This also works on macOS. See [VMs on several
   hosts](https://github.com/konradasb/kiln/blob/main/docs/ssh-hosts.md).
 - The Rust SDK can use connections that the program opens itself, with `Client::with_connector`.
 
 ## Fixes
 
-- `kiln migrate` keeps the data of a VM from a container image if the destination uses it. Previously,
-  it deleted the overlay of the running VM if both hosts shared the image store.
-- `kiln logs --follow` ends when nobody reads its output any more. Previously, it continued until the
-  next output of the guest, for example on a host after the end of an SSH session.
+- `kiln migrate` keeps the data of a VM from a container image if the destination uses it.
+  Previously, it deleted the overlay of the running VM if both hosts shared the image store.
+- `kiln logs --follow` ends when nobody reads its output any more. Previously, it continued until
+  the next output of the guest, for example on a host after the end of an SSH session.
 - A snapshot of a running VM whose files fill the disk leaves these files empty, as documented.
   Previously, they kept the part of the memory that was written while the guest ran. `kiln snapshot
   create` always removed them, but clients of the API had to do so themselves.
@@ -212,7 +213,8 @@ the release page on GitHub shows this text.
   limit, and then wait without an end.
 - SIGTERM and Ctrl-] end `kiln console`, `kiln attach` and `kiln exec` even if the terminal or the
   reader of a pipe accepts no output. Previously, the command waited until it could print. The same
-  applies to Ctrl-] and the second SIGTERM for `kiln run IMAGE`, whose program receives the first one.
+  applies to Ctrl-] and the second SIGTERM for `kiln run IMAGE`, whose program receives the first
+  one.
 - `kiln rm` removes the data of a VM from a container image even if `KILN_IMAGES` has another value
   than at the creation of the VM. `kiln start`, `kiln fork` and `kiln snapshot create` also use the
   original directory.
@@ -280,3 +282,7 @@ the release page on GitHub shows this text.
 - The destination of a migration refuses a VM whose final state needs other host resources, such as
   other files, than those that it has checked before the transfer. Previously, a faulty source could
   make the destination use files that it had not checked. The guest continues on the source.
+- Kiln accepts tap devices with the flag `multi_queue` on hosts with a kernel before Linux 6.10,
+  such as the kernel 6.8 of Ubuntu 24.04. Previously, it reported that the device had only one
+  queue. These kernels do not report the flag. Kiln does not detect there that another VM uses such
+  a device.

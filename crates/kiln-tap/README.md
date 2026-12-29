@@ -81,9 +81,12 @@ kernel for it and reports the answer.
   removed between the check and `TUNSETIFF` is created again if the process has the privilege.
 - **Another process uses a device with several queues** (KILN-E0405). The kernel would divide the
   frames between both. `Tap::open` therefore reads the number of attached queues with
-  `ETHTOOL_GCHANNELS`, before and after it opens the device.
-- **The device has one queue, but the card has several** (KILN-E0406). The device was created without
-  `multi_queue`.
+  `ETHTOOL_GCHANNELS`, before and after it opens the device. Before Linux 6.10, the kernel does not
+  report this number for tap devices, and the use by another process stays undetected.
+- **The device has one queue, but the card has several** (KILN-E0406). The device was created
+  without `multi_queue`. Before Linux 6.10, the kernel does not report this flag. `Tap::open` then
+  tries both kinds, because the kernel refuses to attach a file with another flag than the device
+  has.
 - **The name is taken.** `Tap::create` passes `IFF_TUN_EXCL`, so that the kernel refuses instead of
   opening the existing device.
 - **The device is in another network namespace.** The name is then not found. A passed file still
@@ -118,8 +121,8 @@ cargo test -p kiln-tap     # on Linux
 ```
 
 - Unit tests need no privileges. They cover names, foreign files and the layout of the requests.
-- The feature `socket` replaces the device by datagram sockets, one for each queue, for the tests of other crates and
-  the fuzz target `network`.
+- The feature `socket` replaces the device by datagram sockets, one for each queue, for the tests of
+  other crates and the fuzz target `network`.
 - Tests with real devices are in `crates/kiln-vmm/tests/linux_guests/network.rs`: a device that a
   new process holds, and a name that is taken. `multiqueue_network.rs` tests devices with several
   queues.
