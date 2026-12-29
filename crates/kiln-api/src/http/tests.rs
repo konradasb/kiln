@@ -102,6 +102,16 @@ fn a_response_has_a_content_length() {
     assert_eq!(nothing, b"HTTP/1.1 204 No Content\r\n\r\n");
 }
 
+#[test]
+fn every_error_has_the_reason_phrase_of_its_status() {
+    for code in ErrorCode::ALL {
+        let answer = Response::problem(&Problem::new(*code, ""));
+        let bytes = answer.to_bytes(Persistence::Close);
+        let is_internal = bytes.starts_with(b"HTTP/1.1 500 Internal Server Error\r\n");
+        assert_eq!(is_internal, answer.status() == 500, "{code}");
+    }
+}
+
 proptest! {
     #[test]
     fn arbitrary_bytes_do_not_panic(bytes in prop::collection::vec(any::<u8>(), 0..400)) {
