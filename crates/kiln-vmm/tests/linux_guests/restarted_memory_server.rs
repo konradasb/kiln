@@ -123,6 +123,13 @@ fn resume_and_run(vm: &mut Vm, saved: &Saved) {
     assert_eq!(output, "\nexit 0\n");
 }
 
+/// Fails if no memory is missing. A host kernel without support for withheld memory loads all of it
+/// before the restore returns. The VM then never connects to the next server, and a test that waits
+/// for the end of this server would not end.
+fn check_restoring(vm: &Vm) {
+    assert!(is_restoring(vm), "no memory is missing");
+}
+
 /// Answers the first requests of a VM.
 fn serve_first(client: &mut Client, memory: &File) {
     let mut answers = 0..ANSWERS;
@@ -156,6 +163,7 @@ fn a_guest_survives_restarts_of_its_server() {
         client.serve(&memory).unwrap()
     });
     let mut vm = restore(&saved.directory, saved.origin());
+    check_restoring(&vm);
     vm.act(Action::Resume).unwrap();
     assert_eq!(ask(saved.socket.path(), SUM), saved.sum);
     // A snapshot loads the rest of the memory.
@@ -250,6 +258,7 @@ fn vm_without_server(saved: &Saved) -> (Vm, JoinHandle<String>) {
 fn a_begun_pause_does_not_wait_for_the_server() {
     let saved = Saved::new("begun");
     let (mut vm, sum) = vm_without_server(&saved);
+    check_restoring(&vm);
     let first = progress_of_pause(&mut vm);
     println!("without a server: {first:?}");
     assert_eq!(vm.state(), VmState::Running);
