@@ -138,6 +138,8 @@ fn check_late_loading(images: &GuestImages<'_>, layout: &[RamRange], expected: &
         withheld => withheld.unwrap(),
     };
     withheld.load().unwrap();
+    // The load leaves out pieces that contain only zeros, and accesses to them block until then.
+    drop(withheld);
     for (range, _) in expected.regions() {
         for offset in (0..range.size.as_u64()).step_by(4096) {
             let address = range.start.checked_add(ByteSize::from_bytes(offset));
@@ -175,5 +177,11 @@ mod tests {
             let guest = input.parameters.write(plan, &memory).unwrap();
             guest.images.load(&memory).unwrap();
         }
+    }
+
+    #[test]
+    fn a_kernel_with_a_large_section_of_zeros_is_loaded() {
+        // The load leaves out a piece of this kernel.
+        super::super::kernel(b"\x04\x03\x81\x0a\xfb\x17\xfb\xd9\x0a\xe8");
     }
 }
