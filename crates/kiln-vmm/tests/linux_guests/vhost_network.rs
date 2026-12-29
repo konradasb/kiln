@@ -4,7 +4,7 @@ use std::fs;
 use std::io::pipe;
 use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -38,19 +38,23 @@ const LITTLE: Duration = Duration::from_millis(1);
 /// Sets the address of the guest.
 const SET_ADDRESS: &str = "busybox ifconfig eth0 10.200.0.2 netmask 255.255.255.0 up";
 
-/// Returns the CPU time of the threads of vhost-net in a process. All other tests with vhost-net
-/// run in processes of their own.
+/// Returns the CPU time of the threads of vhost-net for a process. They belong to this process
+/// since Linux 6.4, and are processes of the kernel before. All other tests with vhost-net run in
+/// processes of their own.
 fn kernel_time(process: Pid) -> Duration {
-    let threads = fs::read_dir(format!("/proc/{}/task", process.as_raw_nonzero())).unwrap();
-    let times = threads.filter_map(|thread| {
+    let own = PathBuf::from(format!("/proc/{}/task", process.as_raw_nonzero()));
+    let threads = [Path::new("/proc"), &own].map(|directory| fs::read_dir(directory).unwrap());
+    let times = threads.into_iter().flatten().filter_map(|thread| {
         // A thread of another test can end at any time.
         let path = thread.ok()?.path();
         let name = fs::read_to_string(path.join("comm")).ok()?;
         let statistics = fs::read_to_string(path.join("schedstat")).ok()?;
         let nanoseconds = statistics.split(' ').next()?.parse().ok()?;
-        // The kernel appends a thread ID. Kiln has threads with the name `vhost-user`.
+        // The kernel appends the ID of the thread that has opened the device. Kiln has threads with
+        // the name `vhost-user`.
         let id = name.trim_end().strip_prefix("vhost-")?;
         id.parse::<u32>().ok()?;
+        own.join(id).exists().then_some(())?;
         Some(Duration::from_nanos(nanoseconds))
     });
     times.sum()
