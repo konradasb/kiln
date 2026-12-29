@@ -3,7 +3,7 @@
 //! A single thread waits for all events. While the command does not read its input, the agent reads
 //! no further messages from the host. It therefore never buffers more than one message.
 
-mod group;
+mod groups;
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
@@ -365,6 +365,17 @@ impl Session {
         }
     }
 
+    /// Sends a signal to all process groups in the session of the command, such as the background
+    /// jobs of an interactive shell.
+    fn kill_all(&self, signal: Signal) {
+        self.kill(signal);
+        let groups = groups::of_session(self.id).unwrap_or_default();
+        for group in groups.into_iter().filter(|group| *group != self.id) {
+            // The group may have ended in the meantime.
+            let _ = kill_process_group(group, signal);
+        }
+    }
+
     /// Transfers the remaining output, and returns the result of the command.
     fn conclude(&mut self, peers: Peers<'_>) -> Result<Ending, ServiceError> {
         for _ in 0..MAX_LAST_MESSAGES {
@@ -385,15 +396,16 @@ impl Session {
     /// Terminates all processes of the command, and kills those that remain after `grace`.
     fn end(&mut self, grace: Duration) {
         let begin = Instant::now();
-        self.kill(Signal::TERM);
+        self.kill_all(Signal::TERM);
         let mut files = [PollFd::new(&self.process, PollFlags::IN)];
         let timeout = Timespec::try_from(grace).ok();
         let _ = poll(&mut files, timeout.as_ref());
-        while begin.elapsed() < grace && group::is_running(self.id) {
+        let has_ended = || groups::of_session(self.id).is_some_and(|groups| groups.is_empty());
+        while begin.elapsed() < grace && !has_ended() {
             sleep(SEARCH_INTERVAL);
         }
-        // The ID of the group is valid until the agent has waited for the first process.
-        self.kill(Signal::KILL);
+        // The ID of the session is valid until the agent has waited for the first process.
+        self.kill_all(Signal::KILL);
         if let Err(error) = self.child.wait() {
             eprintln!("kiln-agent: cannot wait for a command: {error}");
         }

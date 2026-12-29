@@ -1,7 +1,6 @@
 //! Tests with shell scripts as commands.
 
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::{fs, thread};
 
 use super::*;
@@ -9,10 +8,10 @@ use super::*;
 /// A time limit that no test reaches unless it fails.
 const LIMIT: Duration = Duration::from_secs(30);
 
-/// Starts a shell script in its own process group, as the launcher does.
+/// Starts a shell script in its own session, as the launcher does.
 fn script(text: &str, role: Role) -> Session {
-    let mut shell = process::Command::new("/bin/sh");
-    shell.args(["-c", text]).process_group(0);
+    let mut shell = process::Command::new("setsid");
+    shell.args(["bash", "-c", text]);
     Session::of_process(shell, None, role).unwrap()
 }
 
@@ -38,11 +37,11 @@ fn the_host_learns_how_a_command_ended() {
     assert_eq!(ending_of(ExitStatus::from_raw(9)), Ending::Signalled(9));
 }
 
-#[test]
-fn all_processes_of_a_command_are_killed_after_the_grace_time() {
-    // The subshell prints its process ID, and ignores SIGTERM. The first process does not.
-    let text = "(trap '' TERM; sh -c 'echo $PPID'; while :; do sleep 0.01; done) & wait";
-    let mut session = script(text, Role::Requested);
+/// Ends a command whose subshell ignores SIGTERM, unlike its first process, and checks that the
+/// subshell is killed. `options` precedes the script.
+fn expect_the_end_of_a_subshell(options: &str) {
+    let subshell = "(trap '' TERM; echo $BASHPID; while :; do sleep 0.01; done)";
+    let mut session = script(&format!("{options} {subshell} & wait"), Role::Requested);
     let id = first_line(&mut session);
     let grace = Duration::from_millis(200);
     let begin = Instant::now();
@@ -54,6 +53,16 @@ fn all_processes_of_a_command_are_killed_after_the_grace_time() {
         assert!(begin.elapsed() < LIMIT, "the subshell is still running");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn all_processes_of_a_command_are_killed_after_the_grace_time() {
+    expect_the_end_of_a_subshell("");
+}
+
+#[test]
+fn background_jobs_with_their_own_process_group_are_killed_too() {
+    expect_the_end_of_a_subshell("set -m;");
 }
 
 #[test]

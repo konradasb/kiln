@@ -342,6 +342,8 @@ the release page on GitHub shows this text.
   that are not UTF-8.
 - If `kiln exec` is terminated, processes of its command that ignore SIGTERM are killed after 5 s,
   as documented. Previously, they continued if the first process of the command had ended.
+- If `kiln exec` is terminated, the background jobs of an interactive shell receive SIGTERM and
+  SIGKILL too. Previously, only the process group of the shell received these signals.
 - A client of `kiln attach` that stops within a message is disconnected after 5 s. Previously, the
   agent forwarded no output and did not notice the power button or the end of the program until
   then.
