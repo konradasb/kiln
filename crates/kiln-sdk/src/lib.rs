@@ -35,6 +35,13 @@
 //! threads can share a [`Client`]. Each error reported by Kiln has a [code](Error::code), so
 //! programs do not need to parse error messages.
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(feature = "tls"),
+    expect(
+        rustdoc::broken_intra_doc_links,
+        reason = "the documentation names functions of the feature `tls`"
+    )
+)]
 
 mod back_end;
 mod children;
