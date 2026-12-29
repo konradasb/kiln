@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,10 @@ const READ_ONLY: [u8; 3] = [1, 0, 0];
 
 /// The time limit for the exit of servers.
 const DEADLINE: Duration = Duration::from_secs(30);
+
+/// Lets only one test run at a time. The kernel limits the files in unread messages of a user
+/// without privileges, and one of the tests sends more than the limit.
+static TURN: Mutex<()> = Mutex::new(());
 
 /// Starts a starter with [`LIMIT`].
 fn starter() -> ServerStarter {
@@ -46,6 +51,7 @@ fn start(starter: &ServerStarter, directory: &OwnedFd) -> io::Result<Connection>
 
 #[test]
 fn a_child_cannot_use_up_the_servers_of_its_parent() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let parent = starter();
     let directory = OwnedFd::from(File::open("/").unwrap());
     let child = parent.for_child().unwrap();
@@ -67,6 +73,7 @@ fn a_child_cannot_use_up_the_servers_of_its_parent() {
 
 #[test]
 fn a_vm_keeps_its_connection_after_a_message_with_too_many_files() {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let starter = starter();
     let directory = OwnedFd::from(File::open("/").unwrap());
     let (mut near, far) = UnixStream::pair().unwrap();
