@@ -1,8 +1,10 @@
 //! The boot images of a guest.
 
+use std::io::ErrorKind;
+
 use arbitrary::Arbitrary;
 use kiln_boot::{BootSources, EmbeddedParts, GuestImages, plan, plan_firmware};
-use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_memory::{Backing, GuestMemory, MemoryError, RamRange};
 use kiln_unified_kernel::files::efi_program;
 use kiln_units::ByteSize;
 
@@ -125,7 +127,17 @@ fn check_late_loading(images: &GuestImages<'_>, layout: &[RamRange], expected: &
     let memory = GuestMemory::new(layout, Backing::Private).unwrap();
     // The boot parameters were written before the images were withheld.
     let parameters_end = layout[0].start.checked_add(ByteSize::from_mib(2)).unwrap();
-    images.withhold(&memory).unwrap().load().unwrap();
+    let mut withheld = match images.withhold(&memory) {
+        // A user without privileges can run the tests of this crate. When fuzzing, this must not
+        // hide that no late loading takes place.
+        Err(MemoryError::Host { source, .. })
+            if source.kind() == ErrorKind::PermissionDenied && !cfg!(feature = "libfuzzer") =>
+        {
+            return;
+        }
+        withheld => withheld.unwrap(),
+    };
+    withheld.load().unwrap();
     for (range, _) in expected.regions() {
         for offset in (0..range.size.as_u64()).step_by(4096) {
             let address = range.start.checked_add(ByteSize::from_bytes(offset));
