@@ -4,12 +4,22 @@
 //! that has stopped reading would otherwise block the thread that serves the API and receives the
 //! signals. The message is dropped in this case.
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
 use std::io::{self, ErrorKind, Write};
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+
+#[cfg(target_os = "linux")]
+use linux::write_at_once;
+#[cfg(target_os = "macos")]
+use macos::write_at_once;
 
 /// The time limit for the reader to accept a message.
 const TIMEOUT: Duration = Duration::from_millis(500);
@@ -89,25 +99,6 @@ fn write_within(
     Ok(())
 }
 
-/// Writes a part of a message to a file that has room, without blocking if the kernel supports it.
-/// Linux before 6.4 does not for a pipe. The write can then block if another thread or process
-/// fills the pipe at the same time.
-fn write_at_once(output: &mut (impl Write + AsFd), piece: &[u8]) -> io::Result<usize> {
-    #[cfg(target_os = "linux")]
-    {
-        use rustix::io::{ReadWriteFlags, pwritev2};
-
-        // This is the position for files that have none.
-        let position = u64::MAX;
-        let pieces = [io::IoSlice::new(piece)];
-        match pwritev2(&*output, &pieces, position, ReadWriteFlags::NOWAIT) {
-            Err(Errno::OPNOTSUPP | Errno::INVAL | Errno::NOSYS) => {}
-            result => return Ok(result?),
-        }
-    }
-    output.write(piece)
-}
-
 /// Waits until a file is writable. Returns false at the deadline.
 fn has_room(file: &impl AsFd, deadline: Instant) -> io::Result<bool> {
     loop {
@@ -124,16 +115,20 @@ fn has_room(file: &impl AsFd, deadline: Instant) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use std::io::{Read, pipe};
+    use std::sync::mpsc::channel;
     use std::thread;
+
+    use rustix::fs::{OFlags, fcntl_setfl};
 
     use super::*;
 
     /// A pipe that accepts nothing until someone reads.
     fn full_pipe() -> (io::PipeReader, io::PipeWriter) {
         let (reader, mut writer) = pipe().unwrap();
-        while has_room(&writer, Instant::now()).unwrap() {
-            writer.write_all(&[b'x'; PIECE]).unwrap();
-        }
+        // macOS enlarges a pipe only during a write.
+        fcntl_setfl(&writer, OFlags::NONBLOCK).unwrap();
+        while writer.write(&[b'x'; PIECE]).is_ok() {}
+        fcntl_setfl(&writer, OFlags::empty()).unwrap();
         (reader, writer)
     }
 
@@ -144,6 +139,18 @@ mod tests {
         let error = write_within(TIMEOUT, &mut writer, b"lost").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         assert!(started.elapsed() >= TIMEOUT);
+    }
+
+    #[test]
+    fn a_long_message_does_not_block_on_a_nearly_full_pipe() {
+        let (mut reader, mut writer) = full_pipe();
+        reader.read_exact(&mut [0; 1000]).unwrap();
+        let (sender, result) = channel();
+        thread::spawn(move || sender.send(write_within(TIMEOUT, &mut writer, &[b'y'; PIECE])));
+        let result = result.recv_timeout(Duration::from_secs(20));
+        let error = result.expect("the write blocks").unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        drop(reader);
     }
 
     #[test]

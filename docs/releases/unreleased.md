@@ -754,3 +754,5 @@ the release page on GitHub shows this text.
   after its user has closed it. Previously, the connection stayed open until the VM sent data.
 - On macOS, the commands and the Rust SDK wait for a VM whose accept queue is full, as on Linux.
   Previously, they reported that its process no longer exists.
+- On macOS, a VM never waits for a program that has stopped reading its log from standard error.
+  Previously, a long message could block the VM process, although it drops messages after 500 ms.
