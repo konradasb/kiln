@@ -635,3 +635,5 @@ the release page on GitHub shows this text.
   `\n`.
 - A host receives the last input of a client of the Rust SDK that closes a console or a connection
   to a remote guest, even if the guest still sends output. Previously, this input could be lost.
+- `RunningCommand::write_input` of the Rust SDK accepts an input of any size. Previously, an input
+  of more than 64 KiB failed.

@@ -229,6 +229,24 @@ fn write_file_sends_the_content_in_parts() {
 }
 
 #[test]
+fn a_command_receives_a_large_input_in_parts() {
+    let input = vec![b'x'; MAX_CONTENT_SIZE + 1];
+    let (result, said) = run_client(Vec::new(), |agent| {
+        let command = agent.start(&Command::default())?;
+        command.write_input(&[])?;
+        command.write_input(&input)?;
+        command.end_input()
+    });
+    result.unwrap();
+    let expected = [
+        FromHost::Input(input[1..].to_vec()),
+        FromHost::Input(b"x".to_vec()),
+        FromHost::Input(Vec::new()),
+    ];
+    assert_eq!(said[1..], expected);
+}
+
+#[test]
 fn copy_out_writes_only_to_the_destination() {
     let directory = TestDirectory::new("out");
     let to = directory.join("to");

@@ -5,7 +5,7 @@ use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 
-use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, ProtocolError};
+use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError};
 
 use super::AgentError;
 
@@ -47,17 +47,16 @@ impl RunningCommand {
         })
     }
 
-    /// Writes to the standard input of the command, up to [`MAX_CONTENT_SIZE`] per call. An empty
-    /// input has no effect.
+    /// Writes to the standard input of the command. An empty input has no effect.
     ///
     /// # Errors
     ///
     /// Fails if the connection breaks. A write after the end of the command is not an error.
     pub fn write_input(&self, input: &[u8]) -> Result<(), AgentError> {
-        if input.is_empty() {
-            return Ok(());
-        }
-        self.send(&FromHost::Input(input.to_vec()))
+        // An empty message would end the input. An empty slice has no chunks.
+        input
+            .chunks(MAX_CONTENT_SIZE)
+            .try_for_each(|part| self.send(&FromHost::Input(part.to_vec())))
     }
 
     /// Closes the standard input of the command.
