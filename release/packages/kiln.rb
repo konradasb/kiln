@@ -1,6 +1,6 @@
 # Homebrew formula. release/formula.sh fills in the version and the checksums.
 class Kiln < Formula
-  desc "Virtual machine monitor for KVM with snapshots and live fork"
+  desc "Virtual machine monitor for Linux and macOS hosts"
   homepage "https://github.com/konradasb/kiln"
   version "@VERSION@"
   license all_of: ["Apache-2.0", "GPL-2.0-only"]

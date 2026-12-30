@@ -12,8 +12,15 @@ formula installs the client on macOS, with its manual pages and completions.
 - **The tools are pinned.** `release/zig-requirements.txt` contains the versions and the checksums
   of zig and `cargo-zigbuild`. The workflow installs them from PyPI with `uv`, which the release job
   already uses.
-- **The signature is ad hoc.** The linker adds it, because an Apple Silicon Mac runs no program
-  without one. It does not identify an author.
+- **The signature is ad hoc.** An Apple Silicon Mac runs no program without a signature. This one
+  does not identify an author.
+
+**Addition of 30 December 2026.** The program can also run VMs
+([0261](0261-hypervisor-independent-core.md)), which requires the entitlement
+`com.apple.security.hypervisor` in its signature. The linker of zig cannot add one, so `cargo xtask
+pack-release` replaces the signature of the linker. It writes the signature itself, because
+`codesign` exists only on a Mac. *`rcodesign`*, a program for the same purpose on Linux, was
+rejected: it would be one more tool with access to the release files, for about 250 lines of code.
 
 **Tests.** The program was built in a Debian 13 container without the SDK, and ran on macOS 26.5.
 `remote_commands.rs` tests the commands on macOS with a build of the same source.

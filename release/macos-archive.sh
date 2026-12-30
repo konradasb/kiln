@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packs kiln-macos-aarch64.tar.gz, with kiln as a client of remote VMs.
+# Packs kiln-macos-aarch64.tar.gz, with kiln for a Mac with Apple silicon.
 #
 #   ./macos-archive.sh PARTS OUT
 #

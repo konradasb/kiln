@@ -1,4 +1,4 @@
-# The compiler and linker for the client on macOS, which cargo xtask pack-release builds on Linux.
+# The compiler and linker for the program for macOS, which cargo xtask pack-release builds on Linux.
 cargo-zigbuild==0.25.1 \
     --hash=sha256:0a59cf90b305e236976de207eafd9cda689d41056e599a01bc95e80a54f5ab59 \
     --hash=sha256:1d6647f41e8557538f15504031eb1029ca61b7e6d892dcadb01bb03a15a3abd2 \

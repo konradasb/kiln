@@ -2,7 +2,7 @@
 # Packs the files of a release:
 #
 #   kiln-ARCH.tar.gz           kiln and kiln-agent, both static, and a kernel for container images
-#   kiln-macos-aarch64.tar.gz  kiln for macOS, as a client of remote VMs
+#   kiln-macos-aarch64.tar.gz  kiln for a Mac with Apple silicon
 #   kiln-guest-ARCH.tar.gz     a small Linux guest: a kernel and a root file system
 #   kiln-kernel-source.tar     the source of that kernel, with the patches and the build scripts
 #   the packages               deb and rpm for each architecture, and the Homebrew formula

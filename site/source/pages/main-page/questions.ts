@@ -71,7 +71,7 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
     {
       id: "hosts",
       question: "Does it run in a cloud VM, or on a Mac?",
-      answer: html`<p>In a cloud VM, yes, if the provider allows nested virtualization. Otherwise, choose a bare-metal instance. The host needs Linux with KVM, on an Intel, AMD or 64-bit Arm processor. macOS is not supported as a host: Kiln runs there only in a Linux VM that offers KVM. <code>kiln doctor</code> lists what is missing on a host.</p><p><a href="docs/versions-and-support/#hosts-and-guests">Hosts and guests</a></p>`,
+      answer: html`<p>In a cloud VM, yes, if the provider allows nested virtualization. Otherwise, choose a bare-metal instance. The host needs Linux with KVM, on an Intel, AMD or 64-bit Arm processor. On a Mac with Apple silicon and macOS 26, Kiln runs Linux guests through Hypervisor.framework, but without networks, shared directories, snapshots and forks. <code>kiln doctor</code> lists what is missing on a host.</p><p><a href="docs/versions-and-support/#hosts-and-guests">Hosts and guests</a>, <a href="docs/macos/">VMs on a Mac</a></p>`,
       evidence: [
         ["docs/errors.md", "choose a bare-metal instance or one that allows nested virtualization"],
         ["docs/versions-and-support.md", "x86-64 with Intel and AMD processors, and aarch64."],
@@ -79,8 +79,11 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
           "docs/operations.md",
           "`kiln doctor` checks the host, and says how to fix what is missing.",
         ],
-        ["docs/guest-distributions.md", "on aarch64, in a Linux VM on an Apple M4"],
-        ["docs/FEATURES.md", "| macOS on Apple Silicon as the host | no (#2845) | no | deferred |"],
+        [
+          "docs/FEATURES.md",
+          "without networks, shared directories, snapshots and forks | no (#2845) | no | works |",
+        ],
+        ["docs/macos.md", "macOS 26 or later."],
       ],
     },
     {

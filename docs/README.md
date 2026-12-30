@@ -9,7 +9,8 @@ root file system of the quick start.
 | Page | Content |
 |---|---|
 | [Quick start](../README.md#quick-start) | Download, first VM, fork, snapshot and restore |
-| [Installation](../README.md#install) | Packages for Linux, Homebrew, and the client for macOS |
+| [Installation](../README.md#install) | Packages for Linux, Homebrew, and the program for macOS |
+| [VMs on a Mac](macos.md) | Requirements, first VM and missing features on macOS |
 | [Concepts](concepts.md) | Processes, specs, states, names, images, and the ways to copy a VM |
 | [Cookbook](cookbook.md) | Tested recipes for networks, warm snapshots, sandboxes and CI runners |
 | [Transition from other VMMs](firecracker-and-cloud-hypervisor.md) | Equivalents of the requests and options of Firecracker and Cloud Hypervisor |

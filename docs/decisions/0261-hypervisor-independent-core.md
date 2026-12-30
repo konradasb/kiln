@@ -4,7 +4,8 @@
 but the crate and 39 others compile only for Linux, and KVM shows through the traits in several
 places. Kiln should also run on Hypervisor.framework of macOS, and later perhaps on the Microsoft
 Hypervisor (MSHV). This decision replaces [0068](0068-no-macos-backend-for-now.md), which deferred
-the macOS backend.
+the macOS backend, and the part of [0152](0152-client-commands-on-macos.md) that limits local VMs to
+Linux.
 
 Two boundaries are involved. The *hypervisor* runs vCPUs and delivers interrupts. The *host system*
 provides events, memory, files, threads and confinement. MSHV is a second hypervisor on the same
@@ -196,7 +197,8 @@ column has the 95% confidence interval of the change.
   vCPUs. The address map of Kiln has room for them.
 - The counter of the guest stops while the Mac sleeps, so its wall clock is late afterwards.
 - The program needs the entitlement `com.apple.security.hypervisor`, so each build must be signed. A
-  local signature is sufficient.
+  local signature is sufficient, and the release task writes it on Linux
+  ([0156](0156-macos-client-in-releases.md)).
 
 **Consequences.**
 

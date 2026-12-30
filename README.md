@@ -220,15 +220,15 @@ $ sudo apt install ./kiln-$(uname -m).deb     # Debian, Ubuntu
 $ sudo dnf install ./kiln-$(uname -m).rpm     # Fedora, AlmaLinux
 ```
 
-With [Homebrew](https://brew.sh), on Linux or for the client on macOS:
+With [Homebrew](https://brew.sh), on Linux or macOS:
 
 ```console
 $ brew tap konradasb/kiln https://github.com/konradasb/kiln
 $ brew install konradasb/kiln/kiln
 ```
 
-On macOS, `kiln` is a client that manages
-[VMs on other hosts](docs/remote-access.md#commands). It cannot run VMs itself.
+On a Mac with Apple silicon and macOS 26, Kiln runs [aarch64 guests](docs/macos.md), with fewer
+features than on Linux. It also manages [VMs on other hosts](docs/remote-access.md#commands).
 
 The packages `kiln-agent-*.deb` and `.rpm` are for
 [guest images](docs/guest-agent.md#guest-installation).
@@ -445,6 +445,7 @@ lists the tests behind each of Kiln's features.
 | Reset through ACPI | ✓ | — | ✓ |
 | Userspace I/O APIC | ✓ | — | ✓ |
 | MSI-X | ✓ | ✓ | ✓ |
+| [macOS on Apple Silicon as the host](docs/macos.md), without networks, shared directories, snapshots and forks | ✓ | — | — |
 | [CPU templates and profiles](docs/cpu-profiles.md) | ✓ | ✓ | experimental |
 | aarch64 guests | ✓ | ✓ | ✓ |
 | Scalable vectors (SVE) for aarch64 guests | ✓ | with a custom template | ✓ |
@@ -452,7 +453,6 @@ lists the tests behind each of Kiln's features.
 | [Nested virtualization](docs/nested-virtualization.md) | ✓ | — | ✓ |
 | [UEFI firmware](docs/firmware.md) | ✓ | — | ✓ |
 | riscv64 | — | — | experimental (#6978) |
-| macOS on Apple Silicon as the host | on&nbsp;request | — | — |
 | Persistent UEFI variables, and Secure Boot | on&nbsp;request | — | — |
 | Boot order for the firmware | on&nbsp;request | — | — |
 | Configurable guest TSC rate | on&nbsp;request | only on restore | — |

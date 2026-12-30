@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Writes the Homebrew formula kiln.rb, which installs the archives of both architectures, and the
-# client on macOS.
+# Writes the Homebrew formula kiln.rb, which installs the archives of both architectures on Linux,
+# and the archive for macOS.
 #
 #   ./formula.sh KILN OUT
 #

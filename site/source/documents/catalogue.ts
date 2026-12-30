@@ -77,6 +77,7 @@ export const NAVIGATION: readonly NavigationGroup[] = [
       INDEX,
       part("README.md", QUICK_START_PATH, "Quick start", ["Quick start"]),
       part("README.md", "docs/installation/", "Installation", ["Install"]),
+      document("macos.md", "macos", "VMs on a Mac"),
       document("concepts.md", "concepts", "Concepts"),
       document("cookbook.md", "cookbook", "Cookbook"),
       document(

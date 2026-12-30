@@ -86,6 +86,8 @@ A stable feature is removed only in a major version, and in these steps:
 - **Architectures:** x86-64 with Intel and AMD processors, and aarch64.
 - **Host kernel:** Linux 6.12 or later is recommended. [Older kernels](#host-kernels) from Linux 6.1
   run VMs without some of the features.
+- **Mac:** macOS 26 or later on Apple silicon, with [fewer features](macos.md#missing-features). CI
+  does not boot guests on macOS.
 - **Guest kernel:** tests run with Linux 6.18, and with the kernels of [common
   distributions](guest-distributions.md). Kiln has only virtio devices and other standard
   hardware, so guests need no patches.

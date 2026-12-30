@@ -30,7 +30,6 @@ Some features are not planned, because no user has needed them yet. Examples are
 - NUMA topologies for guests: [issue 15](https://github.com/konradasb/kiln/issues/15)
 - virtio-gpu and a graphical console: [issue 16](https://github.com/konradasb/kiln/issues/16)
 - live migration with local disks: [issue 17](https://github.com/konradasb/kiln/issues/17)
-- macOS as a host: [issue 18](https://github.com/konradasb/kiln/issues/18)
 
 All of them are marked as "deferred" in the [feature comparison](FEATURES.md), or as "on request" in
 the [README](../README.md#compared-with-firecracker-and-cloud-hypervisor).

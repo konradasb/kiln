@@ -79,8 +79,8 @@ signed the host's certificate. `KILN_CREDENTIALS` selects another directory.
 - `logs`, `fork`, `device add`, `disk merge --vm`, `migrate` and `snapshot record` work only on the
   host of the VM. The destination of [`migrate`](migration.md) can be a URL.
 
-The same commands work on a Mac with Apple Silicon. Each release contains the client for
-macOS, which has no commands for local VMs, such as `run` and `ps`:
+The same commands work on a Mac with Apple Silicon. Each release contains the program for macOS,
+which can also run [VMs on the Mac itself](macos.md):
 
 ```console
 $ releases=https://github.com/konradasb/kiln/releases/latest/download

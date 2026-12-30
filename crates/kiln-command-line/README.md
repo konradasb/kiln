@@ -111,8 +111,8 @@ The main thread of a VM process waits for clients, signals and events of the mac
 for a single client.
 
 - **Confinement.** Before the guest runs, the thread installs its seccomp filter and its Landlock
-  rules, or on macOS a sandbox profile for the process. From then on it cannot open files. A client must therefore open the files of a later
-  snapshot, fork or device, and send them as descriptors.
+  rules, or on macOS a sandbox profile for the process. From then on it cannot open files. A client
+  must therefore open the files of a later snapshot, fork or device, and send them as descriptors.
 - **Signals.** The first `SIGTERM` presses the power button of the guest. The second one, or the
   time limit in the spec, kills the VM.
 - **Events.** The thread records every change of the state, and sends it to the clients that follow
@@ -121,9 +121,7 @@ for a single client.
 ### Remote VMs
 
 A URL in place of a name refers to a VM behind [`kiln expose`](../kiln-tls-gateway/README.md) on
-another host. The commands send the same requests, but over TLS instead of the Unix socket. On macOS
-this is the only possibility: the type of a local VM has no values there, so the compiler removes
-all code for local VMs from the commands.
+another host. The commands send the same requests, but over TLS instead of the Unix socket.
 
 The VM can also be behind a gateway, whose URL has a path and can end with `/v1/vms/NAME`. Without a
 name, the gateway must have exactly one VM at this path. The access token for a gateway is in a
