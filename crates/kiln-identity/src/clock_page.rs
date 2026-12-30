@@ -90,6 +90,15 @@ mod tests {
     }
 
     #[test]
+    fn a_page_announces_what_it_contains() {
+        let page = ClockPage::new(&IdentitySeed::from_random([1; IdentitySeed::SIZE]));
+        assert_eq!((&page.magic, page.version), (b"VCLK", 1));
+        // The clone counter is present, the guest receives notifications, and nothing else.
+        assert_eq!(page.flags, 0b11_0000_0000);
+        assert_eq!((page.counter, page.time), (0xff, [0; 9]));
+    }
+
+    #[test]
     fn readers_do_not_wait_for_a_complete_page() {
         let page = ClockPage::new(&IdentitySeed::from_random([0xff; IdentitySeed::SIZE]));
         assert_eq!(page.sequence, u32::MAX - 1);
