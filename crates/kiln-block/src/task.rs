@@ -131,19 +131,19 @@ impl BlockTask {
             .transpose()?;
         let copy_progress = shared.map(Overlaid::copy_progress).transpose()?.flatten();
         let copy_progress = copy_progress
-            .map(|event| sources.add(event, COPY_PROGRESS))
+            .map(|event| sources.add_event(event, COPY_PROGRESS))
             .transpose()?;
         // Both refer to the same event of the queue.
         let commits = shared.and_then(Overlaid::wakeup);
         let commits = commits.or_else(|| claims.as_ref()?.wakeup());
         let commits = commits
-            .map(|event| sources.add(event, COMMIT))
+            .map(|event| sources.add_event(event, COMMIT))
             .transpose()?;
         let fetched = fetching.as_ref().map(Fetching::event);
         let fetched = fetched
-            .map(|event| sources.add(event, FETCHED))
+            .map(|event| sources.add_event(event, FETCHED))
             .transpose()?;
-        let notifications = sources.add(Arc::clone(&active.notifications), NOTIFICATION)?;
+        let notifications = sources.add_event(Arc::clone(&active.notifications), NOTIFICATION)?;
         let memory = active.queue.memory();
         let (ring, completions) = take_ring(&storage, memory, claims, sources)?;
         let sources = QueueSources {

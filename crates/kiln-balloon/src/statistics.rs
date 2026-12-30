@@ -6,7 +6,7 @@
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kiln_event::Event;
@@ -95,7 +95,7 @@ impl GuestStatistics {
 #[derive(Debug)]
 pub(crate) struct StatisticsRequests {
     /// Wakes up the task after each request.
-    event: Event,
+    event: Arc<Event>,
     /// Whether a request has arrived that the task has not taken yet.
     is_requested: AtomicBool,
     /// The responses of the driver.
@@ -117,7 +117,7 @@ impl StatisticsRequests {
     /// Returns an object without requests.
     pub(crate) fn new() -> io::Result<Self> {
         Ok(Self {
-            event: Event::new()?,
+            event: Arc::new(Event::new()?),
             is_requested: AtomicBool::new(false),
             responses: Mutex::default(),
             has_responded: Condvar::new(),
@@ -125,7 +125,7 @@ impl StatisticsRequests {
     }
 
     /// Returns the event that is signalled for each request.
-    pub(crate) fn event(&self) -> &Event {
+    pub(crate) fn event(&self) -> &Arc<Event> {
         &self.event
     }
 

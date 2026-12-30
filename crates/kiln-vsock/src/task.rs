@@ -141,11 +141,11 @@ impl VsockTask {
         let list = IoBuffers::new(memory.clone());
         // The queues, by index.
         let mut queues = [None, None, None];
-        let arrivals = sources.add(Arc::clone(&host_side.arrivals.event), ARRIVALS)?;
+        let arrivals = sources.add_event(Arc::clone(&host_side.arrivals.event), ARRIVALS)?;
         let mut notifications = vec![arrivals];
         for active in session.queues {
             let token = Token(u16::try_from(active.index).unwrap_or(u16::MAX));
-            notifications.push(sources.add(Arc::clone(&active.notifications), token)?);
+            notifications.push(sources.add_event(Arc::clone(&active.notifications), token)?);
             if let Some(queue) = queues.get_mut(active.index) {
                 *queue = Some(active);
             }

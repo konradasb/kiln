@@ -83,7 +83,7 @@ impl Device for TwoTasks {
             let notifications = Arc::clone(&active.notifications);
             Ok(OneQueue {
                 in_flight: Arc::clone(&self.in_flight[active.index]),
-                _notifications: sources.add(notifications, Token(0))?,
+                _notifications: sources.add_event(notifications, Token(0))?,
                 active,
             })
         });

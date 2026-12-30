@@ -1,6 +1,6 @@
 [package]
 name = "kiln-event-loop"
-description = "Edge-triggered epoll event loop for device threads"
+description = "Edge-triggered event loop for device threads"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,18 +13,15 @@ publish.workspace = true
 stepped = []
 
 [dependencies]
-kiln-event.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
 kiln-confinement.workspace = true
+kiln-event.workspace = true
 kiln-thread.workspace = true
 libc.workspace = true
 log.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["thread"] }
 vmm-sys-util.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-libc.workspace = true
 
 [lints]
 workspace = true

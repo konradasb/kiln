@@ -106,7 +106,7 @@ pub(super) const LOADER: &[c_long] = &[
 
 /// Additional system calls of the pager. It waits for page faults, reads open files, and
 /// communicates with a memory server over an existing connection. A new connection after a restart
-/// of the server requires [`HostSockets::Allowed`](crate::HostSockets::Allowed).
+/// of the server requires [`HostSockets::Allowed`](crate::linux::HostSockets::Allowed).
 pub(super) const PAGER: &[c_long] = &[libc::SYS_pread64, libc::SYS_recvmsg, libc::SYS_sendmsg];
 
 /// Additional system calls of the control thread:

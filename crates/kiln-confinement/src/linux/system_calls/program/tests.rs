@@ -329,7 +329,7 @@ fn a_rule_with_too_many_values_is_an_error() {
 #[test]
 #[cfg(target_arch = "x86_64")]
 fn the_readme_has_the_number_of_system_calls_of_each_kind() {
-    let readme = include_str!("../../../README.md");
+    let readme = include_str!("../../../../README.md");
     let rows: Vec<Vec<&str>> = readme
         .lines()
         .map(|line| line.split('|').collect())

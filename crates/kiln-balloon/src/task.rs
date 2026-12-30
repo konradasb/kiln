@@ -1,7 +1,6 @@
 //! The task that serves the queues of the device.
 
 use std::io;
-use std::os::fd::{AsRawFd, RawFd};
 use std::sync::Arc;
 
 use kiln_event::Event;
@@ -70,22 +69,12 @@ pub(crate) struct BalloonTask {
     /// The events of the queues, which stay registered as long as they exist.
     _notifications: Vec<Source<Arc<Event>>>,
     /// The event for statistics requests, which stays registered as long as it exists.
-    _statistics_event: Source<StatisticsEvent>,
+    _statistics_event: Source<Arc<Event>>,
     /// The signal to the driver after a protocol violation.
     signal: Arc<DriverSignal>,
     /// Whether the driver has violated the protocol. It is not served again until it resets the
     /// device.
     is_broken: bool,
-}
-
-/// The event for statistics requests.
-#[derive(Debug)]
-struct StatisticsEvent(Arc<StatisticsRequests>);
-
-impl AsRawFd for StatisticsEvent {
-    fn as_raw_fd(&self) -> RawFd {
-        self.0.event().as_raw_fd()
-    }
 }
 
 impl BalloonTask {
@@ -99,7 +88,7 @@ impl BalloonTask {
         let notifications = session
             .queues
             .iter()
-            .map(|active| sources.add(Arc::clone(&active.notifications), QUEUES));
+            .map(|active| sources.add_event(Arc::clone(&active.notifications), QUEUES));
         let notifications = notifications.collect::<Result<_, _>>()?;
         let purposes: Vec<_> = purposes(session.features).collect();
         let with_purpose = |active: ActiveQueue| (purposes.get(active.index).copied(), active);
@@ -108,7 +97,7 @@ impl BalloonTask {
             exchange: Exchange::default(),
             _notifications: notifications,
             _statistics_event: sources
-                .add(StatisticsEvent(Arc::clone(&statistics)), STATISTICS_EVENT)?,
+                .add_event(Arc::clone(statistics.event()), STATISTICS_EVENT)?,
             statistics,
             hinting,
             signal: session.signal,

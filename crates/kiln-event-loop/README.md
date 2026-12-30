@@ -1,9 +1,9 @@
 # kiln-event-loop
 
-Edge-triggered epoll event loop for device threads.
+Edge-triggered event loop for device threads.
 
-**Used by** all device crates and `kiln-vmm` · **Uses** `kiln-confinement`, `kiln-thread` · **Linux
-only**, with a queue for macOS that no worker uses yet · `unsafe` for system calls
+**Used by** all device crates and `kiln-vmm` · **Uses** `kiln-confinement`, `kiln-event`,
+`kiln-thread` · **Works on** Linux and macOS · `unsafe` for system calls
 
 ## The problem
 
@@ -63,6 +63,11 @@ While a task has more work, `epoll_wait` only polls. A pause becomes the timeout
 so that no timer is needed. This variant of `epoll_wait` takes nanoseconds instead of milliseconds,
 because the pauses of a disk last only 50 µs. By default, Linux may end the sleep of a thread 50 µs
 late, to combine timer interrupts. The worker sets this *timer slack* to 1 ns.
+
+**On macOS**, the worker waits with `kqueue`, which has edge-triggered reports too. An event is a
+kernel queue there, and a queue in another one is reported only once until somebody reads it. The
+worker therefore takes each reported event before it runs the task. For the task, this makes no
+difference: it registers an event with `Sources::add_event`, and never takes it.
 
 **A source** is a file that a task has registered, with a token that the task chose. All sources are
 edge-triggered. This rule follows for every task: on `Wakeup::Continue`, it must check all its
@@ -124,17 +129,18 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 | File | Contents |
 |---|---|
 | `task.rs` | the trait `Task`, the reason for a run, and its result |
-| `sources.rs` | registration of files with epoll |
-| `kernel_queue.rs` | registration and wait on macOS, with `kqueue` (`unsafe`); not connected to the worker yet |
+| `sources.rs` | registration of files and events for a task |
+| `epoll.rs` | registration and wait on Linux |
+| `epoll/precise_wait.rs` | the system call for a wait with a precise timeout (`unsafe`) |
+| `kernel_queue.rs` | registration and wait on macOS, with `kqueue` (`unsafe`) |
 | `worker.rs` | the thread, and the handles to running and stopping tasks |
 | `worker/event_loop.rs` | the loop itself |
-| `worker/epoll_wait.rs` | the system call that waits for events (`unsafe`) |
 | `worker/stepped.rs` | a worker without a thread (feature `stepped`) |
 
 ## Tests
 
 ```bash
-cargo test -p kiln-event-loop     # on a Mac, only the kernel queue
+cargo test -p kiln-event-loop
 ```
 
 - Unit tests run tasks that report each wakeup. They cover fairness, pauses, both phases of a stop

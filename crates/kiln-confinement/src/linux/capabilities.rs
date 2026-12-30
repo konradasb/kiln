@@ -8,7 +8,8 @@ use std::io;
 
 use rustix::thread::{CapabilitySet, CapabilitySets, capabilities, set_capabilities};
 
-use crate::{HostSockets, ThreadKind};
+use super::HostSockets;
+use crate::ThreadKind;
 
 /// Drops the capabilities that a kind of thread does not need. This does not affect the other
 /// threads of the process.

@@ -19,7 +19,7 @@ pub(super) const MEMORY: &[u32] = &[
 ];
 
 /// The requests that open and configure a device, for hotplug.
-pub(in crate::system_calls) const SETUP: &[u32] = &[
+pub(in crate::linux::system_calls) const SETUP: &[u32] = &[
     0xc00c_aee0, // `KVM_CREATE_DEVICE`, for the list of devices in KVM
     0x4018_aee1, // `KVM_SET_DEVICE_ATTR`, for the same list
     0x3b64,      // `VFIO_GET_API_VERSION`

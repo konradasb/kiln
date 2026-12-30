@@ -1,13 +1,16 @@
 //! The files whose events wake up a task.
 
+use std::borrow::Borrow;
 use std::io;
 use std::ops::Deref;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
 
-use vmm_sys_util::epoll::{ControlOperation, Epoll, EpollEvent, EventSet};
+use kiln_event::Event;
 
-/// The number of bits for the token in the data of an epoll event.
+use crate::system::Poller;
+
+/// The number of bits for the token in the data of a source.
 const TOKEN_BITS: u32 = 16;
 
 /// The identifier of a source within its task, which assigns it.
@@ -22,13 +25,13 @@ impl TaskId {
     /// The worker itself, whose only source is the event for commands.
     pub(crate) const WORKER: Self = Self(0);
 
-    /// Returns the data of the epoll events for a source of this task. The 48 bits for the task
+    /// Returns the data that identifies a source of this task in a report. The 48 bits for the task
     /// suffice for one new task per microsecond for eight years.
     fn event_data(self, token: Token) -> u64 {
         self.0 << TOKEN_BITS | u64::from(token.0)
     }
 
-    /// Returns the task and the token from the data of an epoll event.
+    /// Returns the task and the token from the data of a report.
     pub(crate) fn from_event_data(data: u64) -> (Self, Token) {
         let [low, high, ..] = data.to_le_bytes();
         let token = Token(u16::from_le_bytes([low, high]));
@@ -36,33 +39,60 @@ impl TaskId {
     }
 }
 
-/// The registration of a task's sources with the epoll instance of its worker.
+/// What a file is watched for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Interest {
+    /// New data in a file, or its end.
+    Data,
+    /// Room for new data in a file that was full.
+    Room,
+    /// Both.
+    DataAndRoom,
+}
+
+/// The registration of a task's sources with its worker.
 #[derive(Clone, Debug)]
 pub struct Sources {
-    /// The epoll instance of the worker.
-    epoll: Arc<Epoll>,
+    /// The files that the worker watches.
+    poller: Arc<Poller>,
     /// The task that the sources belong to.
     task: TaskId,
 }
 
 impl Sources {
     /// Returns the registration for a task.
-    pub(crate) fn new(epoll: Arc<Epoll>, task: TaskId) -> Self {
-        Self { epoll, task }
+    pub(crate) fn new(poller: Arc<Poller>, task: TaskId) -> Self {
+        Self { poller, task }
+    }
+
+    /// Wakes up the task for each signal of an event. The task never has to take the event, and
+    /// nothing else may do so.
+    ///
+    /// # Errors
+    ///
+    /// Fails if this process has reached its limit of files, or if the user's limit of epoll
+    /// watches is reached.
+    pub fn add_event<E: Borrow<Event> + AsRawFd>(
+        &self,
+        event: E,
+        token: Token,
+    ) -> io::Result<Source<E>> {
+        let data = self.task.event_data(token);
+        self.poller.add_event(event.borrow(), data)?;
+        Ok(self.source(event, data))
     }
 
     /// Wakes up the task whenever new data arrives in a file.
     ///
     /// The source is edge-triggered: the task runs once for each arrival, even if it reads nothing.
-    /// An eventfd therefore never has to be read. Any other file must be read until a read would
-    /// block.
+    /// The file must therefore be read until a read would block.
     ///
     /// # Errors
     ///
-    /// Fails if the file does not support epoll, or if the user's limit of epoll watches is
-    /// reached.
+    /// Fails if the file cannot be watched, as regular files on Linux, or if the user's limit of
+    /// epoll watches is reached.
     pub fn add<File: AsRawFd>(&self, file: File, token: Token) -> io::Result<Source<File>> {
-        self.add_events(file, token, EventSet::IN)
+        self.watch(file, token, Interest::Data)
     }
 
     /// Wakes up the task whenever new data arrives in a file, or a full file accepts writes again.
@@ -73,7 +103,7 @@ impl Sources {
     ///
     /// Fails under the same conditions as [`Sources::add`].
     pub fn add_duplex<File: AsRawFd>(&self, file: File, token: Token) -> io::Result<Source<File>> {
-        self.add_events(file, token, EventSet::IN | EventSet::OUT)
+        self.watch(file, token, Interest::DataAndRoom)
     }
 
     /// Wakes up the task whenever a full file accepts writes again. The source is edge-triggered,
@@ -87,40 +117,43 @@ impl Sources {
         file: File,
         token: Token,
     ) -> io::Result<Source<File>> {
-        self.add_events(file, token, EventSet::OUT)
+        self.watch(file, token, Interest::Room)
     }
 
-    /// Registers a file for these events.
-    fn add_events<File: AsRawFd>(
+    /// Registers a file.
+    fn watch<File: AsRawFd>(
         &self,
         file: File,
         token: Token,
-        events: EventSet,
+        interest: Interest,
     ) -> io::Result<Source<File>> {
         let data = self.task.event_data(token);
-        let event = EpollEvent::new(events | EventSet::EDGE_TRIGGERED, data);
-        let operation = ControlOperation::Add;
-        self.epoll.ctl(operation, file.as_raw_fd(), event)?;
-        Ok(Source {
+        self.poller.add(file.as_raw_fd(), interest, data)?;
+        Ok(self.source(file, data))
+    }
+
+    /// Returns a registered source.
+    fn source<File: AsRawFd>(&self, file: File, data: u64) -> Source<File> {
+        Source {
             file,
             data,
-            epoll: Arc::clone(&self.epoll),
-        })
+            poller: Arc::clone(&self.poller),
+        }
     }
 }
 
 /// A file whose events wake up a task until this value is dropped.
 ///
-/// Dropping it removes the file from the epoll instance explicitly. Closing the file would not be
-/// enough if it has other descriptors, as the eventfd of a queue notification does.
+/// Dropping it removes the file from the worker explicitly. Closing the file would not be enough if
+/// it has other descriptors, as the event of a queue notification does.
 #[derive(Debug)]
 pub struct Source<File: AsRawFd> {
     /// The file.
     file: File,
-    /// The identification of the task and of the file in the events.
+    /// The identification of the task and of the file in a report.
     data: u64,
-    /// The epoll instance of the worker.
-    epoll: Arc<Epoll>,
+    /// The files that the worker watches.
+    poller: Arc<Poller>,
 }
 
 impl<File: AsRawFd> Source<File> {
@@ -134,11 +167,13 @@ impl<File: AsRawFd> Source<File> {
     ///
     /// Fails if the kernel has no memory.
     pub fn await_room(&self, is_awaited: bool) -> io::Result<()> {
-        let mut events = EventSet::IN | EventSet::EDGE_TRIGGERED;
-        events.set(EventSet::OUT, is_awaited);
-        let event = EpollEvent::new(events, self.data);
-        self.epoll
-            .ctl(ControlOperation::Modify, self.file.as_raw_fd(), event)
+        let interest = if is_awaited {
+            Interest::DataAndRoom
+        } else {
+            Interest::Data
+        };
+        let file = self.file.as_raw_fd();
+        self.poller.change(file, interest, self.data)
     }
 }
 
@@ -152,11 +187,8 @@ impl<File: AsRawFd> Deref for Source<File> {
 
 impl<File: AsRawFd> Drop for Source<File> {
     fn drop(&mut self) {
-        let operation = ControlOperation::Delete;
-        let descriptor = self.file.as_raw_fd();
-        let result = self.epoll.ctl(operation, descriptor, EpollEvent::default());
-        if let Err(error) = result {
-            log::error!("cannot remove a file from epoll: {error}");
+        if let Err(error) = self.poller.remove(self.file.as_raw_fd(), self.data) {
+            log::error!("a worker cannot stop to watch a file: {error}");
         }
     }
 }

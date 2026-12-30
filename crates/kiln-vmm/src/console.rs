@@ -274,7 +274,7 @@ impl ConsoleTask {
         let input = files.input.map(|file| InputFile::new(file, sources));
         Ok(Self {
             serial,
-            _wakeups: sources.add(Arc::clone(&guest.event), GUEST)?,
+            _wakeups: sources.add_event(Arc::clone(&guest.event), GUEST)?,
             guest,
             input: input.transpose()?,
             waiting: Vec::new(),

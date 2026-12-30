@@ -8,7 +8,7 @@
 //! therefore takes each reported event before it returns. A signal that arrives before the take
 //! belongs to the run of the task that follows, and a later one is reported by the next wait.
 //!
-//! [`wait`]: KernelQueue::wait
+//! [`wait`]: Poller::wait
 #![expect(unsafe_code, reason = "`rustix` has no immediate `kevent` call")]
 
 use std::collections::BTreeMap;
@@ -20,33 +20,39 @@ use std::time::Duration;
 
 use kiln_event::Event;
 use libc::{
-    EV_ADD, EV_CLEAR, EV_DELETE, EVFILT_READ, EVFILT_WRITE, F_SETFD, FD_CLOEXEC,
+    ENOENT, EV_ADD, EV_CLEAR, EV_DELETE, EVFILT_READ, EVFILT_WRITE, F_SETFD, FD_CLOEXEC,
     KEVENT_FLAG_IMMEDIATE, kevent64_s, timespec,
 };
 
-/// The maximum number of reports for each call of [`KernelQueue::wait`].
+use crate::sources::Interest;
+
+/// The maximum number of reports for each call of [`Poller::wait`].
 const REPORTS_AT_ONCE: usize = 32;
 
-/// The arrival for which a worker waits.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Arrival {
-    /// New data in a file, or its end.
-    Data,
-    /// Room for new data in a file that was full.
-    Room,
+/// Makes the timeouts of the calling thread precise. macOS has no such setting for a thread, and no
+/// timeout of a worker depends on it.
+///
+/// # Errors
+///
+/// Never fails. The function has the signature of its equivalent for Linux.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the module for Linux has the same function"
+)]
+pub(crate) fn make_timeouts_precise() -> io::Result<()> {
+    Ok(())
 }
 
-impl Arrival {
-    /// Returns the filter of the kernel.
-    fn filter(self) -> i16 {
-        match self {
-            Self::Data => EVFILT_READ,
-            Self::Room => EVFILT_WRITE,
-        }
+/// Returns the filters of the kernel for an interest.
+fn filters(interest: Interest) -> &'static [i16] {
+    match interest {
+        Interest::Data => &[EVFILT_READ],
+        Interest::Room => &[EVFILT_WRITE],
+        Interest::DataAndRoom => &[EVFILT_READ, EVFILT_WRITE],
     }
 }
 
-/// The reports of one call of [`KernelQueue::wait`]. A worker reuses the buffer, because clearing
+/// The reports of one call of [`Poller::wait`]. A worker reuses the buffer, because clearing
 /// it for each call takes time.
 #[derive(Debug)]
 pub(crate) struct Reports {
@@ -65,8 +71,13 @@ impl Reports {
         }
     }
 
-    /// Returns the data of each source that was reported. A source can occur twice, once for each
-    /// [`Arrival`].
+    /// Returns whether there is no report.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Returns the data of each source that was reported. A source can occur twice, once for data
+    /// and once for room.
     pub(crate) fn sources(&self) -> impl Iterator<Item = u64> {
         let reports = self.buffer.iter().take(self.count);
         reports.map(|report| report.udata)
@@ -75,15 +86,16 @@ impl Reports {
 
 /// A kernel queue, which any thread can change while its worker waits.
 #[derive(Debug)]
-pub(crate) struct KernelQueue {
+pub(crate) struct Poller {
     /// The file descriptor.
     queue: OwnedFd,
-    /// The watched events by their data. The queue has file descriptors of its own for them, so it
-    /// never takes a signal from another event whose file descriptor has the same number later.
-    events: Mutex<BTreeMap<u64, Event>>,
+    /// The watched events, by their data and the number of their file descriptor. Several events of
+    /// a task can have the same data. The queue has file descriptors of its own for the events, so
+    /// it never takes a signal from another event whose file descriptor has the same number later.
+    events: Mutex<BTreeMap<(u64, RawFd), Event>>,
 }
 
-impl KernelQueue {
+impl Poller {
     /// Creates a queue that watches nothing.
     ///
     /// # Errors
@@ -107,44 +119,58 @@ impl KernelQueue {
         })
     }
 
-    /// Watches a file for an arrival. Data or room that exists already counts as one.
+    /// Watches a file. Data or room that exists already counts as an arrival.
     ///
     /// # Errors
     ///
     /// Fails if the file does not support this.
-    pub(crate) fn add(&self, file: &impl AsRawFd, arrival: Arrival, data: u64) -> io::Result<()> {
-        let flags = EV_ADD | EV_CLEAR;
-        self.apply(file.as_raw_fd(), arrival.filter(), flags, data)
+    pub(crate) fn add(&self, file: RawFd, interest: Interest, data: u64) -> io::Result<()> {
+        let mut filters = filters(interest).iter();
+        filters.try_for_each(|filter| self.apply(file, *filter, EV_ADD | EV_CLEAR, data))
     }
 
-    /// Stops to watch a file for an arrival.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the queue does not watch the file for this arrival.
-    pub(crate) fn remove(&self, file: &impl AsRawFd, arrival: Arrival) -> io::Result<()> {
-        self.apply(file.as_raw_fd(), arrival.filter(), EV_DELETE, 0)
-    }
-
-    /// Watches an event. The data must differ from those of all other events. The queue takes each
-    /// signal, so nothing else can wait for the event.
+    /// Watches an event. The queue takes each signal, so nothing else can wait for the event.
     ///
     /// # Errors
     ///
     /// Fails if this process has reached its limit of files.
     pub(crate) fn add_event(&self, event: &Event, data: u64) -> io::Result<()> {
-        let event = event.try_clone()?;
+        let watched = event.try_clone()?;
         // The lock is held during the change. A report can therefore never precede the entry.
         let mut events = self.events();
-        self.add(&event, Arrival::Data, data)?;
-        events.insert(data, event);
+        self.add(watched.as_raw_fd(), Interest::Data, data)?;
+        events.insert((data, event.as_raw_fd()), watched);
         Ok(())
     }
 
-    /// Stops to watch the event with this data. Later signals remain in the event.
-    pub(crate) fn remove_event(&self, data: u64) {
+    /// Changes what a watched file is watched for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel has no memory.
+    pub(crate) fn change(&self, file: RawFd, interest: Interest, data: u64) -> io::Result<()> {
+        for filter in [EVFILT_READ, EVFILT_WRITE] {
+            if filters(interest).contains(&filter) {
+                self.apply(file, filter, EV_ADD | EV_CLEAR, data)?;
+            } else {
+                self.forget(file, filter)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stops to watch a file or an event with this data. Later signals remain in the event.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file is not open.
+    pub(crate) fn remove(&self, file: RawFd, data: u64) -> io::Result<()> {
         // The kernel removes the event when its file descriptor is closed.
-        self.events().remove(&data);
+        if self.events().remove(&(data, file)).is_some() {
+            return Ok(());
+        }
+        self.forget(file, EVFILT_READ)?;
+        self.forget(file, EVFILT_WRITE)
     }
 
     /// Waits for arrivals for at most this timeout, or without a limit if there is none.
@@ -187,11 +213,19 @@ impl KernelQueue {
         }
         let events = self.events();
         for source in reports.sources() {
-            if let Some(event) = events.get(&source) {
+            for (_, event) in events.range((source, RawFd::MIN)..=(source, RawFd::MAX)) {
                 event.take()?;
             }
         }
         Ok(())
+    }
+
+    /// Removes a filter of a file, if the queue has it.
+    fn forget(&self, file: RawFd, filter: i16) -> io::Result<()> {
+        match self.apply(file, filter, EV_DELETE, 0) {
+            Err(error) if error.raw_os_error() == Some(ENOENT) => Ok(()),
+            result => result,
+        }
     }
 
     /// Changes what the queue watches.
@@ -219,7 +253,7 @@ impl KernelQueue {
 
     /// Locks the events. They are consistent even after a panic of another thread, because each
     /// change is one step.
-    fn events(&self) -> MutexGuard<'_, BTreeMap<u64, Event>> {
+    fn events(&self) -> MutexGuard<'_, BTreeMap<(u64, RawFd), Event>> {
         self.events.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -256,20 +290,20 @@ mod tests {
     use super::*;
 
     /// Returns the sources that are reported within a timeout.
-    fn reported(queue: &KernelQueue, timeout: Duration) -> Vec<u64> {
+    fn reported(queue: &Poller, timeout: Duration) -> Vec<u64> {
         let mut reports = Reports::new();
         queue.wait(Some(timeout), &mut reports).unwrap();
         reports.sources().collect()
     }
 
     /// Returns the sources that are reported immediately.
-    fn reported_now(queue: &KernelQueue) -> Vec<u64> {
+    fn reported_now(queue: &Poller) -> Vec<u64> {
         reported(queue, Duration::ZERO)
     }
 
     #[test]
     fn an_event_is_reported_for_each_signal_without_a_take_by_the_task() {
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let (first, second) = (Event::new().unwrap(), Event::new().unwrap());
         // A signal before the registration counts.
         first.signal().unwrap();
@@ -285,11 +319,28 @@ mod tests {
     }
 
     #[test]
+    fn events_with_the_same_data_are_independent() {
+        let queue = Poller::new().unwrap();
+        let events = [(); 3].map(|()| Event::new().unwrap());
+        for event in &events {
+            queue.add_event(event, 1).unwrap();
+        }
+        queue.remove(events[1].as_raw_fd(), 1).unwrap();
+        for _ in 0..3 {
+            for (event, reports) in events.iter().zip([1, 0, 1]) {
+                event.signal().unwrap();
+                assert_eq!(reported_now(&queue), vec![1; reports]);
+                assert_eq!(reported_now(&queue), []);
+            }
+        }
+    }
+
+    #[test]
     fn a_removed_event_keeps_its_signals() {
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let event = Event::new().unwrap();
         queue.add_event(&event, 1).unwrap();
-        queue.remove_event(1);
+        queue.remove(event.as_raw_fd(), 1).unwrap();
         event.signal().unwrap();
         assert_eq!(reported_now(&queue), []);
         assert!(event.take().unwrap());
@@ -302,7 +353,7 @@ mod tests {
     fn no_signal_of_another_thread_is_lost() {
         const SIGNALS: usize = 50_000;
 
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let event = Event::new().unwrap();
         queue.add_event(&event, 1).unwrap();
         let sent = AtomicUsize::new(0);
@@ -324,9 +375,9 @@ mod tests {
 
     #[test]
     fn a_socket_is_reported_for_each_arrival() {
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let (mut local, mut peer) = UnixStream::pair().unwrap();
-        queue.add(&local, Arrival::Data, 7).unwrap();
+        queue.add(local.as_raw_fd(), Interest::Data, 7).unwrap();
         assert_eq!(reported_now(&queue), []);
         for _ in 0..2 {
             peer.write_all(b"data").unwrap();
@@ -340,10 +391,10 @@ mod tests {
 
     #[test]
     fn a_full_socket_is_reported_once_it_has_room() {
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let (mut local, mut peer) = UnixStream::pair().unwrap();
         local.set_nonblocking(true).unwrap();
-        queue.add(&local, Arrival::Room, 7).unwrap();
+        queue.add(local.as_raw_fd(), Interest::Room, 7).unwrap();
         assert_eq!(reported_now(&queue), [7]);
         let mut written = 0;
         while let Ok(count) = local.write(&[0; 4096]) {
@@ -352,15 +403,21 @@ mod tests {
         assert_eq!(reported_now(&queue), []);
         peer.read_exact(&mut vec![0; written]).unwrap();
         assert_eq!(reported_now(&queue), [7]);
-        queue.remove(&local, Arrival::Room).unwrap();
-        assert!(queue.remove(&local, Arrival::Room).is_err());
-        queue.add(&local, Arrival::Room, 8).unwrap();
-        assert_eq!(reported_now(&queue), [8]);
+        queue.remove(local.as_raw_fd(), 7).unwrap();
+        assert_eq!(reported_now(&queue), []);
+        queue.add(local.as_raw_fd(), Interest::Data, 8).unwrap();
+        assert_eq!(reported_now(&queue), []);
+        for _ in 0..2 {
+            let file = local.as_raw_fd();
+            queue.change(file, Interest::DataAndRoom, 8).unwrap();
+            assert_eq!(reported_now(&queue), [8]);
+            queue.change(file, Interest::Data, 8).unwrap();
+        }
     }
 
     #[test]
     fn a_wait_ends_after_its_timeout() {
-        let queue = KernelQueue::new().unwrap();
+        let queue = Poller::new().unwrap();
         let start = Instant::now();
         let timeout = Duration::from_millis(5);
         assert_eq!(reported(&queue, timeout), []);

@@ -110,7 +110,7 @@ impl ShareTask {
     ) -> io::Result<Self> {
         let queues = session.queues.iter();
         let notifications =
-            queues.map(|queue| sources.add(Arc::clone(&queue.notifications), NOTIFICATION));
+            queues.map(|queue| sources.add_event(Arc::clone(&queue.notifications), NOTIFICATION));
         Ok(Self {
             _notifications: notifications.collect::<Result<_, _>>()?,
             queues: session.queues,

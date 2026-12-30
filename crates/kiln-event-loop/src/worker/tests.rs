@@ -66,7 +66,7 @@ fn run(
     let task = worker.run(|sources| {
         let sources = (0..).zip(events).map(|(token, event)| {
             let event = Arc::clone(event);
-            sources.add(event, Token(token))
+            sources.add_event(event, Token(token))
         });
         Ok(Reporter {
             _sources: sources.collect::<Result<_, _>>()?,
@@ -89,7 +89,7 @@ fn a_task_is_told_which_source_is_ready() {
     let events = [event(), event()];
     let (task, reports) = run(&worker, &events, 0, 0);
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
-    // The events are never read, and each write is still reported once.
+    // The task never takes the events, and each signal is still reported once.
     for _ in 0..3 {
         events[1].signal().unwrap();
         let expected = Wakeup::Ready(Token(1));
@@ -144,7 +144,7 @@ fn a_task_goes_on_when_its_pause_is_over() {
         let (wakeups, reports) = channel();
         let task = worker.run(|sources| {
             Ok(Pausing {
-                _source: sources.add(Arc::clone(event), Token(7))?,
+                _source: sources.add_event(Arc::clone(event), Token(7))?,
                 wakeups,
                 pause,
             })
@@ -285,7 +285,7 @@ fn a_task_that_pauses_can_be_woken_by_another_thread() {
     let (wakeups, reports) = channel();
     let task = worker.run(|sources| {
         Ok(Pausing {
-            _source: sources.add(event(), Token(0))?,
+            _source: sources.add_event(event(), Token(0))?,
             wakeups,
             pause: Duration::from_hours(1),
         })

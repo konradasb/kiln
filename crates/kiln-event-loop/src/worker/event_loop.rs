@@ -7,28 +7,24 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use kiln_event::Event;
-use vmm_sys_util::epoll::{Epoll, EpollEvent};
 
 use super::Command;
-use super::epoll_wait::epoll_wait;
 use crate::sources::TaskId;
+use crate::system::{Poller, Reports};
 use crate::{Progress, Source, Task, Token, Wakeup};
-
-/// The maximum number of events for each call of `epoll_wait`.
-const EVENTS_AT_ONCE: usize = 32;
 
 /// Runs tasks, and reports the events of their sources to them.
 pub(super) struct EventLoop {
-    /// The epoll instance.
-    epoll: Arc<Epoll>,
+    /// The files that the loop watches.
+    poller: Arc<Poller>,
     /// The commands from other threads. Each is followed by a signal of the event below.
     commands: Receiver<Command>,
-    /// The event for commands. The field keeps it registered with epoll.
+    /// The event for commands. The field keeps it registered.
     _wakeups: Source<Arc<Event>>,
     /// The tasks.
     tasks: BTreeMap<TaskId, RunState>,
-    /// The buffer for events. It is reused, because clearing it for each turn takes time.
-    events: [EpollEvent; EVENTS_AT_ONCE],
+    /// The reports of the last wait.
+    reports: Reports,
 }
 
 /// The result of one turn of the loop.
@@ -93,16 +89,16 @@ impl RunState {
 impl EventLoop {
     /// Returns a loop without tasks.
     pub(super) fn new(
-        epoll: Arc<Epoll>,
+        poller: Arc<Poller>,
         commands: Receiver<Command>,
         wakeups: Source<Arc<Event>>,
     ) -> Self {
         Self {
-            epoll,
+            poller,
             commands,
             _wakeups: wakeups,
             tasks: BTreeMap::new(),
-            events: [EpollEvent::default(); EVENTS_AT_ONCE],
+            reports: Reports::new(),
         }
     }
 
@@ -115,18 +111,17 @@ impl EventLoop {
     pub(super) fn turn(&mut self, timeout: Option<Duration>) -> Turn {
         let time_left = self.tasks.values().filter_map(RunState::time_left).min();
         let timeout = [time_left, timeout].into_iter().flatten().min();
-        let count = match epoll_wait(&self.epoll, timeout, &mut self.events) {
-            Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => 0,
-            Err(error) => {
-                // The remaining errors are caused by invalid arguments, and these are valid.
-                log::error!("a worker cannot wait for events: {error}");
-                return Turn::Over;
-            }
-        };
+        // After an interrupted wait, there is no report.
+        if let Err(error) = self.poller.wait(timeout, &mut self.reports)
+            && error.kind() != io::ErrorKind::Interrupted
+        {
+            // The remaining errors are caused by invalid arguments, and these are valid.
+            log::error!("a worker cannot wait for events: {error}");
+            return Turn::Over;
+        }
         let mut has_commands = false;
-        for event in self.events.iter().take(count) {
-            let (id, token) = TaskId::from_event_data(event.data());
+        for source in self.reports.sources() {
+            let (id, token) = TaskId::from_event_data(source);
             has_commands |= id == TaskId::WORKER;
             // A task that has finished can still have an event in the list.
             if let Some(state) = self.tasks.get_mut(&id) {
@@ -157,7 +152,7 @@ impl EventLoop {
         if is_any_stopping {
             self.finish_stopped_tasks();
         }
-        if has_more || count > 0 {
+        if has_more || !self.reports.is_empty() {
             Turn::Busy
         } else {
             Turn::Idle

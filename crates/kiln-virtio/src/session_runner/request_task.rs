@@ -45,7 +45,7 @@ where
     ) -> io::Result<Self> {
         let queues = session.queues.iter();
         let notifications =
-            queues.map(|active| sources.add(Arc::clone(&active.notifications), Token(0)));
+            queues.map(|active| sources.add_event(Arc::clone(&active.notifications), Token(0)));
         Ok(Self {
             kind,
             _notifications: notifications.collect::<Result<_, _>>()?,

@@ -1,7 +1,7 @@
 //! The requests of KVM on x86-64.
 
 /// Requests that create and configure a VM and its vCPUs.
-pub(in crate::system_calls) const KVM_NEW_MACHINE: &[u32] = &[
+pub(in crate::linux::system_calls) const KVM_NEW_MACHINE: &[u32] = &[
     0x0000_ae03, // KVM_CHECK_EXTENSION
     0x0000_ae01, // KVM_CREATE_VM
     0x0000_ae04, // KVM_GET_VCPU_MMAP_SIZE

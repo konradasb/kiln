@@ -1,7 +1,6 @@
 //! The thread that runs tasks, and the handles with which other threads control them.
 
 use std::io;
-use std::num::NonZero;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -10,14 +9,11 @@ use std::thread::JoinHandle;
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_event::Event;
 use kiln_thread::thread;
-use rustix::thread::set_current_timer_slack;
-use vmm_sys_util::epoll::Epoll;
 
 use crate::sources::TaskId;
+use crate::system::{Poller, make_timeouts_precise};
 use crate::{Source, Sources, Task, Token};
 
-#[expect(unsafe_code, reason = "waits for events with a precise timeout")]
-mod epoll_wait;
 mod event_loop;
 #[cfg(any(test, feature = "stepped"))]
 mod stepped;
@@ -26,18 +22,14 @@ use event_loop::{EventLoop, TaskWithOutput};
 #[cfg(any(test, feature = "stepped"))]
 pub use stepped::Step;
 
-/// The maximum delay of the end of a pause, in nanoseconds. The default is 50 µs, as long as the
-/// shortest pauses.
-const TIMER_SLACK: NonZero<u64> = NonZero::<u64>::MIN;
-
 /// A thread that runs tasks.
 ///
 /// Dropping it ends the thread. Idle tasks are finished first. Tasks with operations in flight are
 /// dropped, and return no output.
 #[derive(Debug)]
 pub struct Worker {
-    /// The epoll instance of the thread.
-    epoll: Arc<Epoll>,
+    /// The files that the thread watches.
+    poller: Arc<Poller>,
     /// The channel for commands to the thread.
     commands: Arc<Commands>,
     /// The identifier of the most recent task.
@@ -105,8 +97,7 @@ impl Commands {
 }
 
 impl Worker {
-    /// Starts a thread with this name. A seccomp filter restricts it to the system calls that a
-    /// worker needs.
+    /// Starts a thread with this name, which is confined to what a worker needs.
     ///
     /// # Errors
     ///
@@ -116,7 +107,7 @@ impl Worker {
         Self::start_as(ThreadKind::Worker, name)
     }
 
-    /// Like [`Self::start`], with the system calls of another kind of thread.
+    /// Like [`Self::start`], with the confinement of another kind of thread.
     ///
     /// # Errors
     ///
@@ -149,8 +140,7 @@ impl Worker {
         let (mut worker, event_loop) = Self::without_thread()?;
         let (confined_sender, confined) = channel();
         let thread = thread(name).spawn(move || {
-            let result = set_current_timer_slack(Some(TIMER_SLACK)).map_err(io::Error::from);
-            let result = result.and_then(|()| Ok(confinement.apply()?));
+            let result = make_timeouts_precise().and_then(|()| Ok(confinement.apply()?));
             let is_confined = result.is_ok();
             // There is no receiver if the worker was dropped without a wait.
             let _ = confined_sender.send(result);
@@ -164,14 +154,14 @@ impl Worker {
 
     /// Returns a worker without a thread, and the event loop that the caller has to run.
     fn without_thread() -> io::Result<(Self, EventLoop)> {
-        let epoll = Arc::new(Epoll::new()?);
+        let poller = Arc::new(Poller::new()?);
         let event = Arc::new(Event::new()?);
-        let own_sources = Sources::new(Arc::clone(&epoll), TaskId::WORKER);
-        let wakeups: Source<_> = own_sources.add(Arc::clone(&event), Token(0))?;
+        let own_sources = Sources::new(Arc::clone(&poller), TaskId::WORKER);
+        let wakeups: Source<_> = own_sources.add_event(Arc::clone(&event), Token(0))?;
         let (sender, receiver) = channel();
-        let event_loop = EventLoop::new(Arc::clone(&epoll), receiver, wakeups);
+        let event_loop = EventLoop::new(Arc::clone(&poller), receiver, wakeups);
         let worker = Self {
-            epoll,
+            poller,
             commands: Arc::new(Commands { sender, event }),
             last_task: AtomicU64::new(TaskId::WORKER.0),
             thread: None,
@@ -192,7 +182,7 @@ impl Worker {
     ) -> io::Result<RunningTask<T::Output>> {
         let previous = self.last_task.fetch_add(1, Ordering::Relaxed);
         let id = TaskId(previous.wrapping_add(1));
-        let task = create(&Sources::new(Arc::clone(&self.epoll), id))?;
+        let task = create(&Sources::new(Arc::clone(&self.poller), id))?;
         let (sender, output) = channel();
         let task = Box::new(TaskWithOutput::new(task, sender));
         self.commands.send(Command::Run(id, task));

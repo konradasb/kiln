@@ -16,7 +16,8 @@ use std::collections::btree_map::Entry;
 use libc::{c_int, c_long};
 use seccompiler::BpfProgram;
 
-use crate::{ConfinementError, HostSockets, NewRings, ThreadKind};
+use super::{HostSockets, NewRings};
+use crate::{ConfinementError, ThreadKind};
 use allowed::{
     CONTROL, DEVICE_CLIENT, EVERY_THREAD, FILE_SERVER, FILE_SERVER_STARTER, FORKED_MACHINE,
     GATEWAY, IMAGE_CONVERTER, IMAGE_DOWNLOADER, LOADER, NEW_DEVICE, PAGER, PASSTHROUGH,

@@ -139,7 +139,7 @@ impl NetworkTask {
         let mut other_sources = Vec::new();
         if let Some(kernel) = &parts.kernel {
             kernel.release()?;
-            other_sources.push(sources.add(Arc::clone(kernel.errors()), KERNEL_ERROR)?);
+            other_sources.push(sources.add_event(Arc::clone(kernel.errors()), KERNEL_ERROR)?);
         }
         let mut task = Self {
             link,
@@ -178,7 +178,7 @@ impl NetworkTask {
                 QueueRole::Control => {
                     let notifications = Arc::clone(&active.notifications);
                     task.other_sources
-                        .push(sources.add(notifications, COMMANDS)?);
+                        .push(sources.add_event(notifications, COMMANDS)?);
                     task.commands = Some(CommandQueue::new(active));
                 }
                 QueueRole::Unused => task.unused.push(active),
@@ -196,7 +196,7 @@ impl NetworkTask {
         let queues = [(receive, ROOM), (transmit, OUTGOING)].into_iter();
         let notifications = queues.filter_map(|(active, token)| {
             let notifications = Arc::clone(&active?.notifications);
-            Some(self.sources.add(notifications, token))
+            Some(self.sources.add_event(notifications, token))
         });
         Ok(FrameSources {
             // A tap device is always writable, because it drops the frames that it has no room for.

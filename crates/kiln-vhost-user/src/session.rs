@@ -122,7 +122,7 @@ impl SessionTask {
                 None | Some(QueueRole::Receive | QueueRole::Transmit) => queues.push(active),
                 Some(QueueRole::Control) => {
                     let event = Arc::clone(&active.notifications);
-                    notifications = Some(sources.add(event, COMMANDS)?);
+                    notifications = Some(sources.add_event(event, COMMANDS)?);
                     commands = Some(CommandQueue::new(active));
                 }
                 Some(QueueRole::Unused) => unused.push(active),

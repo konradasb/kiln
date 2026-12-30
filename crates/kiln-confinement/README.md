@@ -4,7 +4,8 @@ Seccomp filters, Landlock rules and capabilities for each kind of thread.
 
 **Used by** `kiln-vmm`, `kiln-event-loop`, `kiln-file-server`, `kiln-trace-exporter`,
 `kiln-image-store`, `kiln-command-line`, `kiln-block`, `kiln-served-image`, `kiln-shared-directory`,
-`kiln-vhost-user` · **Linux only** · **No `unsafe`**
+`kiln-vhost-user` · **Works on** Linux; on macOS, nothing is confined yet · **Uses `unsafe`** for
+calls of another process
 
 ## The problem
 
@@ -202,15 +203,17 @@ reflect the conditions on arguments that all three use.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `ThreadKind`, and `Confinement` with all mechanisms |
-| `system_calls.rs` | the seccomp rules of each kind of thread |
-| `system_calls/allowed.rs` | the system calls that each kind of thread may use with any arguments |
-| `system_calls/program.rs` | the filter program for a set of rules |
-| `system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
-| `system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
-| `paths.rs` | the Landlock rules |
-| `capabilities.rs` | the capabilities that each kind of thread keeps |
-| `trapped_calls.rs` | system calls that another process answers |
+| `lib.rs` | `ThreadKind`, and the selection of the system |
+| `linux.rs` | `Confinement` with all mechanisms of Linux |
+| `macos.rs` | `Confinement` of macOS, which has no effect yet |
+| `linux/system_calls.rs` | the seccomp rules of each kind of thread |
+| `linux/system_calls/allowed.rs` | the system calls that each kind of thread may use with any arguments |
+| `linux/system_calls/program.rs` | the filter program for a set of rules |
+| `linux/system_calls/requests.rs` | the permitted `ioctl` requests of each kind of thread |
+| `linux/system_calls/requests/` | the requests of KVM that differ between x86-64 and aarch64 |
+| `linux/paths.rs` | the Landlock rules |
+| `linux/capabilities.rs` | the capabilities that each kind of thread keeps |
+| `linux/trapped_calls.rs` | system calls that another process answers |
 
 The threads apply the rules where they start: `kiln-vmm` for vCPUs, loader and pager,
 `kiln-event-loop` for workers, `kiln-command-line` for the control thread and the gateway,
@@ -228,9 +231,9 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - `tests/violations.rs` runs each forbidden action in a separate process, for each kind of thread of
   a VM, and expects `SIGSYS`.
 - `tests/confined_vm.rs` creates, saves and runs a VM on aarch64 in confined threads.
-- `src/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
+- `src/linux/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
   their decisions with the rules.
-- `src/paths/tests.rs` tests the Landlock rules without a filter.
+- `src/linux/paths/tests.rs` tests the Landlock rules without a filter.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether
   any thread violated its rules.
 - `crates/kiln/tests/background/narrow_filters.rs` runs each API operation on VMs without forks and

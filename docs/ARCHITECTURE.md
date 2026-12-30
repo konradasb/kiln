@@ -258,7 +258,7 @@ them ([decision 0197](decisions/0197-withheld-vcpus-on-aarch64.md)).
 | Command or option | `kiln-command-line/src`, with one file for most commands | `cargo xtask generate-command-reference` |
 | Error code | `kiln-error-codes` | [errors.md](errors.md), the SDKs |
 | Metric | `kiln-command-line/src/one_vm/metrics` | [metrics.md](metrics.md) |
-| System call of a thread | the thread, and `kiln-confinement/src/system_calls/allowed.rs` | the reason, in a comment |
+| System call of a thread | the thread, and `kiln-confinement/src/linux/system_calls/allowed.rs` | the reason, in a comment |
 | Virtio device | its crate, and `kiln-virtio` for all devices | [writing-a-device.md](writing-a-device.md) |
 | State in snapshots | the state type of the part, and `kiln-snapshot` for the format of the files | [snapshot-format.md](snapshot-format.md) |
 | CPU features of guests | `kiln-cpu`, and `kiln-cpu-profile` for their names | [cpu-profiles.md](cpu-profiles.md) |
@@ -342,7 +342,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-trace-exporter` | OTLP exporter for trace spans, in a confined process |
 | `kiln-user-network` | Starts passt, which serves a network without privileges |
 | `kiln-event` | Events between threads, on Linux and macOS |
-| `kiln-event-loop` | The epoll loop of the workers and the control thread |
+| `kiln-event-loop` | The event loop of the workers, with epoll or `kqueue` |
 | `kiln-hypervisor` | The traits for a VM and its vCPUs |
 | `kiln-kvm` | The backend for KVM |
 | `kiln-hypervisor-framework` | The backend for Hypervisor.framework of macOS, which `kiln` does not use yet |
