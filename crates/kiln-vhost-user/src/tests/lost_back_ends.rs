@@ -169,6 +169,29 @@ fn a_reset_does_not_wait_for_a_back_end() {
 }
 
 #[test]
+fn a_failed_back_end_must_close_its_connection_before_the_next_guest() {
+    let path = socket("failed");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = start(path.clone(), DeviceKind::Block);
+    back_end.wait_for_queues(1);
+    let wait = |duration| {
+        let deadline = Instant::now() + duration;
+        device.device.wait_for_lost_back_ends(deadline)
+    };
+    wait(Duration::ZERO).unwrap();
+    // The device cannot connect again.
+    fs::remove_file(&path).unwrap();
+    back_end.set_failed(true);
+    wait_until(|| wait(Duration::ZERO).is_err());
+    device.device.abandon_requests();
+    assert_eq!(device.stop().len(), 1);
+    assert!(matches!(wait(PATIENCE), Err(BackEndError::StillRunning)));
+    // The back end now detects that the front end has given up.
+    back_end.set_failed(false);
+    wait(DEADLINE).unwrap();
+}
+
+#[test]
 fn a_stopped_device_survives_the_loss_of_its_back_end() {
     let path = socket("loss-at-rest");
     let service = disk();

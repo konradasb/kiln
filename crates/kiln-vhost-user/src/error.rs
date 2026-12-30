@@ -66,6 +66,9 @@ pub enum BackEndError {
         /// The requirement.
         expected: &'static str,
     },
+    /// A back end that no longer serves the device may still access the guest memory.
+    #[error("an earlier back end failed, but still keeps its connection open")]
+    StillRunning,
     /// The guest memory cannot be shared with the back end.
     #[error("the guest memory is private to this process")]
     PrivateMemory,

@@ -284,6 +284,7 @@ impl SessionTask {
             && back_end.may_have_requests
         {
             self.phase = Phase::Lost;
+            self.shared.record_loss(back_end.connection.give_up());
         }
         self.shared.memory_updates.report(MemoryProgress::Unused);
     }

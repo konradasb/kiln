@@ -5,6 +5,7 @@
 //! other.
 
 use std::io::{self, ErrorKind};
+use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -76,6 +77,16 @@ impl Connection {
             is_changed: false,
             time_limit,
             end: None,
+        }
+    }
+
+    /// Tells the back end that the front end sends no more requests, upon which it has to close the
+    /// connection.
+    pub(crate) fn give_up(self) -> LostConnection {
+        // This fails only if the back end has closed the connection already.
+        let _ = self.socket.shutdown(Shutdown::Write);
+        LostConnection {
+            socket: self.socket,
         }
     }
 
@@ -362,6 +373,32 @@ pub(crate) fn name(request: Request) -> &'static str {
         Request::Record => "SET_INFLIGHT_FD",
         Request::StateTransfer => "SET_DEVICE_STATE_FD",
         Request::StateCheck => "CHECK_DEVICE_STATE",
+    }
+}
+
+/// The connection to a back end that no longer serves the device. The process may still run and
+/// access the guest memory, for example if it did not reply in time.
+#[derive(Debug)]
+pub(crate) struct LostConnection {
+    /// The socket for requests of the front end, without its sending half.
+    socket: Arc<UnixStream>,
+}
+
+impl LostConnection {
+    /// Waits until the back end has closed its socket, or until the deadline. Returns whether it
+    /// has.
+    pub(crate) fn wait_until_closed(&self, deadline: Instant) -> bool {
+        loop {
+            let mut files = [PollFd::new(&self.socket, PollFlags::HUP)];
+            // The remaining errors are caused by invalid arguments, and these are valid.
+            let result = wait(&mut files, deadline);
+            if result.is_ok() && files[0].revents().contains(PollFlags::HUP) {
+                return true;
+            }
+            if result.is_err() || Instant::now() >= deadline {
+                return false;
+            }
+        }
     }
 }
 

@@ -112,6 +112,23 @@ impl IoDevices {
         })
     }
 
+    /// Ensures that no process of the host writes to the memory of the next guest. The devices must
+    /// be at rest. Waits up to 5 s for back ends of vhost-user devices that have failed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel does not return the queues of a card, or if such a back end does not
+    /// close its connection.
+    pub(super) fn release_memory(&self, spec: &VmSpec) -> Result<(), MachineError> {
+        self.release_vhost(spec)?;
+        let now = Instant::now();
+        let deadline = now.checked_add(TIME_FOR_MEMORY).unwrap_or(now);
+        self.back_ends.iter().try_for_each(|device| {
+            let result = device.wait_for_lost_back_ends(deadline);
+            result.map_err(|source| error_of_back_end(device, source))
+        })
+    }
+
     /// Lets the host kernel serve the network cards with vhost-net again.
     fn resume_vhost(&self) {
         self.networks.iter().for_each(|card| card.resume_vhost());

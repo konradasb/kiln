@@ -794,5 +794,8 @@ the release page on GitHub shows this text.
 - A restore on a host with another TSC frequency computes the TSC of the guest like KVM. Previously,
   it was up to 2 ms too low per 100 days of host uptime on AMD processors, and it jumped forward for
   a frequency exactly at the lower limit of the tolerance.
+- A VM does not reboot while a vhost-user back end that violated the protocol or did not reply in time
+  keeps its connection open, because it could write to the memory of the next guest. The VM stops
+  with an error after 5 s.
 - `kiln ps` and `kiln inspect` no longer show the exit code of an earlier boot for a guest that powers
   off before it starts its vsock driver.

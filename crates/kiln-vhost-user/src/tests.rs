@@ -8,18 +8,18 @@ mod queue_pairs;
 mod state_transfers;
 mod write_logs;
 
-use std::env;
 use std::path::PathBuf;
 use std::process;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use std::{env, fs};
 
 use kiln_event_loop::{Step, Worker};
 use kiln_virtio::{Device, DeviceKind, DeviceUnderTest, features};
 
 use crate::back_end_socket::BackEndSocket;
 use crate::message::{HAS_PROTOCOL_FEATURES, protocol};
-use crate::test_back_end::{Service, TestBackEnd};
+use crate::test_back_end::{DEADLINE, Service, TestBackEnd};
 use crate::{BackEndError, VhostUser, VhostUserSettings, default_queue_count};
 
 /// The features that every back end of these tests has.

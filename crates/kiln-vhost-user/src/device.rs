@@ -3,7 +3,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
@@ -16,7 +16,7 @@ use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_reg
 use crate::BackEndError;
 use crate::back_end::{BackEnd, NO_WRITE_LOG, RequestRecord};
 use crate::back_end_socket::{BackEndSocket, PassedBackEnd};
-use crate::connection::Connection;
+use crate::connection::{Connection, LostConnection};
 use crate::device_state::NO_STATE_TRANSFER;
 use crate::kinds::{
     NETWORK_REGISTERS, default_queue_count, network_registers, registers_size, set_queue_count,
@@ -78,6 +78,8 @@ pub(crate) struct Shared {
     pub(crate) pairs: Option<QueuePairs>,
     /// The back end between two sessions.
     pub(crate) resting: Mutex<Resting>,
+    /// The connections to earlier back ends that may still access the guest memory.
+    lost: Mutex<Vec<LostConnection>>,
     /// The changes in the use of the guest memory.
     pub(crate) memory_updates: MemoryUpdates,
     /// Whether the newest back end can log its writes to the guest memory.
@@ -191,6 +193,7 @@ impl VhostUser {
                     back_end: Some(back_end),
                     record: None,
                 }),
+                lost: Mutex::default(),
                 memory_updates: MemoryUpdates::default(),
                 is_abandoned: AtomicBool::new(false),
                 no_interrupt,
@@ -209,6 +212,23 @@ impl VhostUser {
     pub fn update_memory(&self) -> MemoryUpdate {
         self.shared.memory_updates.announce();
         self.pass_update()
+    }
+
+    /// Waits until no earlier back end can access the guest memory any more. A back end that has
+    /// failed, but not exited, could otherwise write to the memory of the next guest. The device
+    /// must be at rest.
+    ///
+    /// # Errors
+    ///
+    /// Fails at the deadline.
+    pub fn wait_for_lost_back_ends(&self, deadline: Instant) -> Result<(), BackEndError> {
+        let mut lost = self.shared.lost();
+        lost.retain(|connection| !connection.wait_until_closed(deadline));
+        if lost.is_empty() {
+            Ok(())
+        } else {
+            Err(BackEndError::StillRunning)
+        }
     }
 
     /// Returns whether the back end can log its writes to the guest memory.
@@ -313,6 +333,19 @@ impl VhostUser {
 }
 
 impl Shared {
+    /// Records the loss of a back end that may still access the guest memory.
+    pub(crate) fn record_loss(&self, connection: LostConnection) {
+        let mut lost = self.lost();
+        let now = Instant::now();
+        lost.retain(|connection| !connection.wait_until_closed(now));
+        lost.push(connection);
+    }
+
+    /// Locks the connections to earlier back ends.
+    fn lost(&self) -> MutexGuard<'_, Vec<LostConnection>> {
+        self.lost.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Connects to a new back end, which has to continue the work of the previous one. The driver
     /// has accepted `accepted`.
     pub(crate) fn connect_again(&self, accepted: u64) -> Result<BackEnd, BackEndError> {

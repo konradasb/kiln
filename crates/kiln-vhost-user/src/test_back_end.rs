@@ -30,7 +30,7 @@ use state_transfer::StateTransfers;
 const TURN: Duration = Duration::from_millis(5);
 
 /// The time limit for a message.
-const DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const DEADLINE: Duration = Duration::from_secs(10);
 
 /// The size of a sector.
 const SECTOR: usize = 512;
@@ -76,6 +76,8 @@ struct Controls {
     enabled: Mutex<BTreeSet<u32>>,
     /// The fault in the transfer of the state, if there is one.
     state_fault: Mutex<Option<StateFault>>,
+    /// Whether the thread violates the protocol, and does nothing afterwards.
+    has_failed: AtomicBool,
     /// Whether the thread has to end.
     has_ended: AtomicBool,
 }
@@ -136,6 +138,7 @@ impl TestBackEnd {
             connection_count: AtomicUsize::new(0),
             enabled: Mutex::default(),
             state_fault: Mutex::default(),
+            has_failed: AtomicBool::new(false),
             has_ended: AtomicBool::new(false),
         });
         let thread = thread::Builder::new().name("back-end".to_owned());
@@ -220,6 +223,11 @@ impl TestBackEnd {
     /// Panics if the thread of the back end has panicked.
     pub fn set_state_fault(&self, fault: Option<StateFault>) {
         *self.controls.state_fault.lock().unwrap() = fault;
+    }
+
+    /// Makes the back end violate the protocol without closing its connection, or ends this state.
+    pub fn set_failed(&self, has_failed: bool) {
+        self.controls.has_failed.store(has_failed, Ordering::SeqCst);
     }
 
     /// Changes the size of the disk, and notifies the front end, which must be connected.
@@ -320,6 +328,14 @@ impl<'a> FrontEnd<'a> {
 
     /// Handles a message, and serves the queues. Returns `None` at the end of the connection.
     fn turn(&mut self) -> Option<()> {
+        let has_failed = || self.controls.has_failed.load(Ordering::SeqCst);
+        if has_failed() {
+            // The front end has not sent a request.
+            rustix::net::send(self.socket, &[0], rustix::net::SendFlags::empty()).unwrap();
+            while has_failed() {
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
         let mut files = vec![PollFd::new(self.socket, PollFlags::IN)];
         files.extend(self.queues.events());
         wait_for(&files);
