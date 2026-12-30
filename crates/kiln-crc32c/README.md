@@ -11,9 +11,10 @@ Kiln writes ext4 filesystems from [container images](../kiln-oci-image/README.md
 Linux refuses to use an ext4 structure with a wrong checksum.
 
 The conversion of a container image computes the checksum of each inode and each directory. The
-usual implementation with one table processes one byte at a time, at 530 MiB/s on one core of an
-Apple M4. The implementation in this crate reaches 1,610 MiB/s. Both were measured with blocks of
-64 KiB at `opt-level = "z"`, which the release profile sets for this crate.
+usual implementation with one table processes one byte at a time, at 550 MiB/s on one core of an
+Apple M4. The implementation in this crate reaches 1,600 MiB/s. Both are medians of 9 runs over
+1 GiB in blocks of 64 KiB, in a separate program with `opt-level = "z"`, which the release profile
+sets for this crate.
 
 ## Background: CRC-32C
 
