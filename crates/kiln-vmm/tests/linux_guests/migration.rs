@@ -146,7 +146,9 @@ fn a_guest_moves_while_its_devices_change() {
         vm.change_limit(&disk, limit).unwrap();
     });
     assert_eq!(sent, Ok(()));
-    let destination = arrived.unwrap();
+    // The source keeps the device until the end, and the destination then removes it.
+    let mut destination = arrived.unwrap();
+    destination.take_events();
     let [_, staying] = &*destination.spec().disks else {
         panic!("{:?}", destination.spec().disks);
     };

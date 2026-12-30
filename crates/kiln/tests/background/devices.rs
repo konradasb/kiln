@@ -199,7 +199,9 @@ fn a_refused_device_leaves_no_files() {
     });
 
     // Without a process, nobody uses the new overlay.
+    let process = format!("/proc/{}", user.inspect("web")["process"]["id"]);
     user.kiln(&["stop", "--force", "web"]);
+    wait("the end of the process", || !fs::exists(&process).unwrap());
     fs::remove_file(path("overlay")).unwrap();
     user.expect_failure(&add, 5, "kiln start web");
     assert!(!fs::exists(path("overlay")).unwrap());
