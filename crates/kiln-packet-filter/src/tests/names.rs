@@ -259,6 +259,18 @@ fn a_pause_does_not_permit_an_expired_address() {
 }
 
 #[test]
+fn a_restore_ignores_addresses_beyond_the_limit() {
+    let addresses = (0..1025).map(|index| ResolvedAddress {
+        address: Ipv4Addr::from_bits(PUBLIC.to_bits() + index),
+        name: "a.example.org".to_owned(),
+    });
+    let addresses: Vec<_> = addresses.collect();
+    let filter = filter(&["*.example.org"]);
+    filter.restore(addresses.clone(), Instant::now());
+    assert_eq!(filter.resolved(), addresses[..1024]);
+}
+
+#[test]
 fn a_guest_cannot_create_state_without_bound() {
     let now = Instant::now();
     let filter = filter(&["*.example.org"]);

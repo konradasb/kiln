@@ -192,7 +192,11 @@ impl Lookups {
     }
 
     /// Permits these addresses as if they had just been used by a VM that is paused since then.
-    pub(crate) fn restore(&mut self, addresses: Vec<ResolvedAddress>, now: Instant) {
+    ///
+    /// Kiln never saves more than [`MAX_ADDRESSES`], but the state is untrusted. Each further
+    /// address would require a search for the oldest one.
+    pub(crate) fn restore(&mut self, mut addresses: Vec<ResolvedAddress>, now: Instant) {
+        addresses.truncate(MAX_ADDRESSES);
         self.begin_pause(now);
         self.permit_all(addresses, now);
     }
