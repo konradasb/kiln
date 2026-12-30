@@ -13,7 +13,7 @@ use kiln_api::STREAM_CONTENT_TYPE;
 
 use crate::Error;
 use crate::endpoint::{Connection, Endpoint};
-use crate::timed_stream::Limits;
+use crate::timed_stream::{Limits, is_closed_by_peer};
 pub(crate) use body::{Body, Framing};
 
 /// Maximum size of the headers of a response in bytes.
@@ -114,11 +114,7 @@ fn send(endpoint: &Endpoint, limits: Limits, request: &Request<'_>) -> Result<Co
     match connection.send(&request.to_bytes(endpoint), request.files) {
         // The server refuses a request that is too large before it has read all of it. The response
         // with the reason can still be read. Without a response, the read fails.
-        Err(Error::Interrupted(error))
-            if [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset].contains(&error.kind()) =>
-        {
-            Ok(connection)
-        }
+        Err(Error::Interrupted(error)) if is_closed_by_peer(&error) => Ok(connection),
         sent => sent.map(|()| connection),
     }
 }

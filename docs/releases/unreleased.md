@@ -679,3 +679,5 @@ the release page on GitHub shows this text.
   request could block forever.
 - `kiln fork` fails before it changes the VM if the runtime directory is full. Previously, a VM with
   an overlay could lose the path of its new overlay, and did not start again.
+- On macOS, the Rust SDK and the commands always report why the server refused a large request.
+  Previously, the error could be a lost connection.

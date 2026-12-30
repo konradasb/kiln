@@ -125,6 +125,16 @@ pub(crate) fn is_cancellation(error: &io::Error) -> bool {
         .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Cancelled>)
 }
 
+/// Returns whether a write failed because the peer had closed the connection. Data that the peer
+/// has sent before can still be read.
+pub(crate) fn is_closed_by_peer(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        // macOS returns the last one if the peer closes the connection at the same time.
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::NotConnected
+    )
+}
+
 impl<S> TimedStream<S> {
     /// Adds limits to a stream.
     pub(crate) fn new(stream: S, limits: Limits) -> Self {

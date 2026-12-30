@@ -1,6 +1,5 @@
 //! A running command in a guest: its events, input and signals.
 
-use std::io::ErrorKind;
 use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
@@ -8,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError};
 
 use super::AgentError;
+use crate::timed_stream::is_closed_by_peer;
 
 /// A running command in a guest. The command is killed when this value is dropped, unless it is the
 /// program of a VM from a container image.
@@ -88,11 +88,7 @@ impl RunningCommand {
     fn send(&self, message: &FromHost) -> Result<(), AgentError> {
         match message.write(&mut &self.connection) {
             // The final event of the command can still be read.
-            Err(ProtocolError::Interrupted(error))
-                if [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset].contains(&error.kind()) =>
-            {
-                Ok(())
-            }
+            Err(ProtocolError::Interrupted(error)) if is_closed_by_peer(&error) => Ok(()),
             result => Ok(result?),
         }
     }
