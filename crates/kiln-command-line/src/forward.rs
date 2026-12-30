@@ -274,8 +274,16 @@ mod tests {
             agent: GuestAgent::new(Path::new("/absent")),
             connections: Vec::new(),
         };
+        // On macOS, a client can be connected shortly before the listener has it.
+        let wait_for_client = || {
+            let mut files = [PollFd::new(&listener, PollFlags::IN)];
+            wait(&mut files, Some(Duration::from_secs(10))).unwrap();
+        };
+        wait_for_client();
         forwarder.accept(&listener, 80);
+        assert_eq!(forwarder.connections.len(), 1);
         // The second client waits until `run` has looked for a signal.
+        wait_for_client();
         listener.accept().unwrap();
     }
 
