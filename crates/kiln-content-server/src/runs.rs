@@ -38,7 +38,7 @@ impl Runs {
 
     /// Returns the number of ranges.
     #[cfg(test)]
-    pub(crate) fn range_count(&self) -> usize {
+    fn range_count(&self) -> usize {
         self.0.len()
     }
 }

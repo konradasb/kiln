@@ -57,7 +57,7 @@ impl Limits {
     }
 
     /// Returns an error after the cancellation.
-    pub(crate) fn check_cancellation(&self) -> io::Result<()> {
+    fn check_cancellation(&self) -> io::Result<()> {
         let Some(cancellation) = &self.cancellation else {
             return Ok(());
         };

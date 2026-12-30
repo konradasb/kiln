@@ -108,7 +108,7 @@ impl Files {
 
 /// Replaces the directory `to` with a copy of `from`. On APFS, the copy shares its blocks with the
 /// original.
-pub(super) fn replace_directory(from: &Path, to: &Path) -> io::Result<()> {
+fn replace_directory(from: &Path, to: &Path) -> io::Result<()> {
     remove_directory(to)?;
     copy_directory(from, to)
 }

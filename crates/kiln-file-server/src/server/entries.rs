@@ -33,7 +33,7 @@ impl Server {
     }
 
     /// Looks up a name and replies with its node.
-    pub(super) fn reply_entry(&mut self, parent: u64, name: &CStr) -> Result<(), Errno> {
+    fn reply_entry(&mut self, parent: u64, name: &CStr) -> Result<(), Errno> {
         let entry = self.entry(parent, name)?;
         self.reply.push(&entry);
         Ok(())

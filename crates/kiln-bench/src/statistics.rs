@@ -16,7 +16,7 @@ pub(crate) struct MedianEstimate {
 }
 
 /// The minimum number of samples for a 95% confidence interval.
-pub(crate) const FEWEST_SAMPLES: usize = 6;
+const FEWEST_SAMPLES: usize = 6;
 
 /// The maximum number of samples for an interval. The probability that all samples are on one side
 /// of the median is 0.5 to the power of this number. Above about 1,000, it is too small for an

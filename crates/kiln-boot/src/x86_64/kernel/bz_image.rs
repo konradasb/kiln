@@ -19,7 +19,7 @@ use crate::kernel::{PlacedKernel, read_structure};
 const FIRST_PART_SIZE: usize = 0x290;
 
 /// The offset of the setup header, both in the file and in the zero page.
-pub(in crate::x86_64) const HEADER_START: usize = 0x1f1;
+const HEADER_START: usize = 0x1f1;
 
 /// The unit of the setup size in the header.
 const SECTOR: u64 = 512;

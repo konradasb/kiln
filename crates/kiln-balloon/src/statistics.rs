@@ -140,7 +140,7 @@ impl StatisticsRequests {
     }
 
     /// Completes all pending requests.
-    pub(crate) fn respond(&self, statistics: GuestStatistics) {
+    fn respond(&self, statistics: GuestStatistics) {
         let mut responses = self.responses();
         responses.count = responses.count.wrapping_add(1);
         responses.last = statistics;

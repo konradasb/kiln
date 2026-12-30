@@ -3,7 +3,7 @@
 use crate::file_tree::{FileTree, NodeId};
 
 /// The inode of the root directory.
-pub(super) const ROOT_INODE: u32 = 2;
+const ROOT_INODE: u32 = 2;
 
 /// The inode of the journal.
 pub(super) const JOURNAL_INODE: u32 = 8;

@@ -5,7 +5,7 @@ use std::ffi::CStr;
 use rustix::io::Errno;
 
 /// The maximum length of a file name in Linux.
-pub(super) const MAX_NAME: usize = 255;
+const MAX_NAME: usize = 255;
 
 /// Checks that a name refers to an entry of the directory itself. Such a name cannot lead out of
 /// the shared directory.

@@ -6,7 +6,7 @@ use crate::error::Corrupt;
 
 /// The minimum number of bits in the buffer of a [`BackwardBits`] after a refill, unless the stream
 /// ends earlier.
-pub(super) const REFILLED: u32 = 32;
+const REFILLED: u32 = 32;
 
 /// A stream that is written forward and read backward, from the highest bit of its last byte. The
 /// highest set bit only marks the end.

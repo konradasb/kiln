@@ -34,7 +34,7 @@ pub(super) fn change_between(before: VmState, had_debugger: bool, vm: &Vm) -> Op
 }
 
 /// Returns the API document for the stop of a VM, if it has stopped.
-pub(super) fn stop_document(vm: &Vm) -> Option<kiln_api::Stop> {
+fn stop_document(vm: &Vm) -> Option<kiln_api::Stop> {
     vm.stop_cause().map(|stop| kiln_api::Stop {
         reason: reason_document(stop.reason),
         problem: stop.error.as_ref().map(|error| {
