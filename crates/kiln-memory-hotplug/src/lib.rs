@@ -10,7 +10,7 @@
 //! Only [`GuestMemory`] stores which blocks are plugged. Snapshots, restores and forks use this
 //! state, and not the device.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod blocks;

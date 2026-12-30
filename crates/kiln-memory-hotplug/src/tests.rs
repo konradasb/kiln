@@ -208,9 +208,11 @@ fn a_guest_gets_blocks_and_gives_them_back() {
     assert_eq!(guest.ask(STATE, 2, 1), [0, 1]);
     assert_eq!(guest.ask(STATE, 1, 3), [0, 2]);
 
-    // The host has discarded the previous content.
     assert_eq!(guest.ask(PLUG, 2, 1), DONE);
-    assert_eq!(guest.memory.read::<u64>(block).unwrap(), 0);
+    // The host has discarded the previous content. macOS does so when it needs the memory.
+    if cfg!(target_os = "linux") {
+        assert_eq!(guest.memory.read::<u64>(block).unwrap(), 0);
+    }
     assert_eq!(guest.ask(UNPLUG_ALL, 0, 0), DONE);
     assert_eq!(guest.blocks(), [0; 0]);
 }

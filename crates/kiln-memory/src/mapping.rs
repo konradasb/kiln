@@ -161,7 +161,7 @@ impl Mapping {
         unsafe {
             advise(
                 self.start.as_ptr().cast(),
-                self.length,
+                self.mapped_length(),
                 PageAdvice::ExcludeFromCoreDumps,
             )
         }?;
@@ -175,7 +175,7 @@ impl Mapping {
         unsafe {
             advise(
                 self.start.as_ptr().cast(),
-                self.length,
+                self.mapped_length(),
                 PageAdvice::ExcludeFromForks,
             )
         }?;
@@ -187,7 +187,7 @@ impl Mapping {
         let start = self.start.as_ptr().cast();
         // SAFETY: this does not affect the current process, and the range is the mapping of this
         // value.
-        unsafe { advise(start, self.length, PageAdvice::IncludeInForks) }?;
+        unsafe { advise(start, self.mapped_length(), PageAdvice::IncludeInForks) }?;
         Ok(())
     }
 
@@ -219,7 +219,12 @@ impl Mapping {
     fn reserve(length: usize, kind: Kind) -> io::Result<Self> {
         let too_large = || io::Error::from(io::ErrorKind::OutOfMemory);
         let alignment = kind.page_size();
-        let reserved = length.checked_add(alignment).ok_or_else(too_large)?;
+        let length_in_pages = length
+            .checked_next_multiple_of(PAGE_SIZE)
+            .ok_or_else(too_large)?;
+        let reserved = length_in_pages
+            .checked_add(alignment)
+            .ok_or_else(too_large)?;
         // SAFETY: without a fixed address, the kernel chooses a range without other mappings.
         let first = unsafe {
             let flags = MapFlags::PRIVATE | MapFlags::NORESERVE;
@@ -228,7 +233,7 @@ impl Mapping {
         let first = NonNull::new(first.cast::<u8>()).ok_or_else(too_large)?;
         let before = first.align_offset(alignment).min(alignment);
         // SAFETY: the offset is at most `alignment`, and the mapping is longer than `length` by
-        // this size.
+        // at least this size.
         let start = unsafe { first.add(before) };
         let mapping = Self {
             start,
@@ -244,10 +249,17 @@ impl Mapping {
                 munmap(first.as_ptr().cast(), before)?;
             }
             if after > 0 {
-                munmap(start.add(length).as_ptr().cast(), after)?;
+                munmap(start.add(length_in_pages).as_ptr().cast(), after)?;
             }
         }
         Ok(mapping)
+    }
+
+    /// Returns the size of the whole pages that contain the mapping. It exceeds the size of the
+    /// mapping if the pages of the host are larger than those of the guest.
+    fn mapped_length(&self) -> usize {
+        // The host has mapped this range, so its end does not overflow.
+        self.length.next_multiple_of(PAGE_SIZE)
     }
 
     /// Returns whether the mapping consists of reserved huge pages.
@@ -359,7 +371,7 @@ impl Mapping {
         let advice = self.kind.advice_to_clear();
         // SAFETY: the range is the mapping of this value, which remains mapped. The guest may also
         // change the content at any time, so no code relies on it.
-        unsafe { advise(self.start.as_ptr().cast(), self.length, advice) }?;
+        unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) }?;
         Ok(())
     }
 
@@ -438,7 +450,7 @@ impl Drop for Mapping {
         self.watch.take();
         // SAFETY: the range is the mapping created in `new`. Every pointer to it that safe code can
         // use borrows this value.
-        let unmapped = unsafe { munmap(self.start.as_ptr().cast(), self.length) };
+        let unmapped = unsafe { munmap(self.start.as_ptr().cast(), self.mapped_length()) };
         debug_assert!(unmapped.is_ok(), "{unmapped:?}");
     }
 }

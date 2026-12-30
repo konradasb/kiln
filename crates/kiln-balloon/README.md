@@ -2,7 +2,7 @@
 
 virtio-balloon device, with free page reporting and hinting.
 
-**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory`, `kiln-event-loop` · **Linux only** ·
+**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory`, `kiln-event-loop` · **Linux and macOS** ·
 **No `unsafe`**
 
 ## The problem
@@ -95,7 +95,7 @@ sequenceDiagram
 ## Tests
 
 ```bash
-cargo test -p kiln-balloon     # on Linux
+cargo test -p kiln-balloon     # on Linux or macOS
 ```
 
 - Unit tests use a driver without a guest.

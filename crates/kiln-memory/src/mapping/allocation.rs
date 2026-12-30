@@ -112,7 +112,7 @@ impl Mapping {
         // SAFETY: the range is the mapping of this value. The memory is readable and writable
         // after this call, and also before it unless nothing uses it yet. Its content may change at
         // any time, so no code relies on it.
-        unsafe { mmap_anonymous(start, self.length, protection, flags) }?;
+        unsafe { mmap_anonymous(start, self.mapped_length(), protection, flags) }?;
         self.advise_page_size(pages);
         self.keep_from_core_dumps()
     }
@@ -126,7 +126,7 @@ impl Mapping {
         };
         // Kernels without huge pages do not know this advice.
         // SAFETY: this only changes the size of the pages in the mapping.
-        let _ = unsafe { advise(self.start.as_ptr().cast(), self.length, advice) };
+        let _ = unsafe { advise(self.start.as_ptr().cast(), self.mapped_length(), advice) };
     }
 
     /// Allocates the pages of `length` bytes from `offset`, as a write would. Returns `None` if the

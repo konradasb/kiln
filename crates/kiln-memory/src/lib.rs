@@ -12,6 +12,8 @@
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
+#[cfg(target_os = "macos")]
+mod absent;
 mod address_range;
 mod backing;
 mod device_memory;
@@ -38,6 +40,8 @@ mod withheld_memory;
 mod write_back;
 mod written_pages;
 
+#[cfg(target_os = "macos")]
+pub use absent::{JointSync, PageUse, UsedPages, WithheldMemory, begin_write_back};
 pub use backing::{Backing, ReservedPageSize};
 pub use device_memory::DeviceMemory;
 pub use error::MemoryError;

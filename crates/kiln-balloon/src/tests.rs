@@ -15,6 +15,7 @@ const PAGES: u64 = DATA + 0x10_0000;
 
 /// The queues with all features accepted.
 const INFLATE_QUEUE: usize = 0;
+#[cfg(target_os = "linux")]
 const DEFLATE_QUEUE: usize = 1;
 const STATISTICS_QUEUE: usize = 2;
 const HINTING_QUEUE: usize = 3;
@@ -73,6 +74,7 @@ fn write_statistics(guest: &DeviceUnderTest<Balloon>, entries: &[(u16, u64)]) ->
     bytes.len().try_into().unwrap()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn inflated_pages_are_discarded() {
     let mut guest = start(ALL_FEATURES);
@@ -91,6 +93,7 @@ fn inflated_pages_are_discarded() {
     assert_eq!(filled(&guest, 6), [true; 6]);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_request_can_exceed_the_page_count_of_linux() {
     const COUNT: u64 = 300;
@@ -117,6 +120,7 @@ fn a_page_list_has_a_maximum_length() {
     assert_eq!(filled(&guest, 1), [true]);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn reported_pages_are_discarded() {
     let mut guest = start(ALL_FEATURES);
@@ -129,6 +133,7 @@ fn reported_pages_are_discarded() {
     assert_eq!(filled(&guest, 8), expected);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn queue_indices_depend_on_the_accepted_features() {
     let mut guest = start(FEATURE_REPORTING);

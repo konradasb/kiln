@@ -140,6 +140,21 @@ mod tests {
     }
 
     #[test]
+    fn a_part_of_a_page_is_usable_memory() {
+        let range = RamRange {
+            start: GuestAddress::new(1 << 32),
+            size: ByteSize::from_kib(4),
+        };
+        for backing in [Backing::Private, Backing::Memfd] {
+            let memory = GuestMemory::new(&[range], backing).unwrap();
+            memory.write(range.start, &5_u64).unwrap();
+            assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
+            let end = range.start.checked_add(range.size).unwrap();
+            memory.read::<u64>(end).unwrap_err();
+        }
+    }
+
+    #[test]
     fn a_memory_file_can_be_mapped_again() {
         let (memory, range) = memory(Backing::Memfd);
         memory.write(range.start, &5_u64).unwrap();

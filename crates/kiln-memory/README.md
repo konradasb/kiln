@@ -210,7 +210,7 @@ memory copy.
 ## Tests
 
 ```bash
-cargo test -p kiln-memory     # on Linux
+cargo test -p kiln-memory     # on Linux or macOS
 cargo xtask test          # also the tests that require privileges
 cargo xtask prove
 ```
