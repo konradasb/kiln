@@ -463,3 +463,6 @@ the release page on GitHub shows this text.
 - A device with several workers continues after a snapshot that failed because the device did not
   stop in time. Previously, the device could stop working if one of its workers was blocked for
   longer than a second, for example by a memory server that did not respond.
+- A snapshot of a running VM and a migration contain all writes of a vhost-user back end that did
+  not respond in time and was replaced by a new one. Previously, writes shortly before the end of
+  the old back end could be missing.

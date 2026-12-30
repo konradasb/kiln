@@ -44,7 +44,9 @@ reclaim and migrations use the same code for all devices.
 
 All pages count as written once in these cases:
 
-- *A back end is lost while its log is active.* It may have ended between a write and the entry.
+- *A back end is lost while its log is active, or before.* It may have ended between a write and the
+  entry. If it only did not respond in time, it may have written until the next back end was
+  connected, or until the queues came to rest. The pages count as written at that time.
 - *A back end receives a new memory table while its log is active*, for an added or removed pmem
   device. Back ends with the crates of rust-vmm lose the log with each table. Kiln passes the log
   again, but the back end may have written in between.

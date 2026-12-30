@@ -162,7 +162,7 @@ impl BackEnd {
     }
 
     /// Returns whether the back end logs its writes.
-    pub(crate) fn logs_writes(&self) -> bool {
+    fn logs_writes(&self) -> bool {
         self.memory_use.is_some_and(|memory| memory.is_logged)
     }
 

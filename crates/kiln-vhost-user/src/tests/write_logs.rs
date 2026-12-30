@@ -145,6 +145,22 @@ fn all_pages_count_as_written_after_a_loss() {
 }
 
 #[test]
+fn all_pages_count_as_written_if_the_log_begins_during_a_loss() {
+    let path = socket("late-log");
+    let back_end = TestBackEnd::start(&path, Service::Entropy(1), LOGGING);
+    let mut device = start_with_log(path.clone());
+    // The back end serves the queue now.
+    fill(&mut device, DATA);
+    drop(back_end);
+    log_writes(&device, true);
+    let _ = written(&device.memory);
+    // Until here, a back end that only did not respond could write without a log.
+    let back_end = TestBackEnd::start(&path, Service::Entropy(2), LOGGING);
+    back_end.wait_for_queues(1);
+    assert_eq!(written(&device.memory).len(), page_count(&device.memory));
+}
+
+#[test]
 fn a_back_end_without_a_log_does_not_serve_while_one_is_needed() {
     let path = socket("no-log");
     let service = Service::Entropy(1);

@@ -101,8 +101,9 @@ sequenceDiagram
 ```
 
 The change has a number, like one of the memory table, and the caller waits in the same way. If the
-back end is lost while its log is active, or receives a new memory table, all pages count as
-written.
+back end receives a new memory table while its log is active, all pages count as written. The same
+applies at the end of a loss, when the next back end is connected or the queues are at rest, because
+a back end that only did not respond in time may have written until then.
 
 **The state of a back end.** For a disk, the positions of the queues are the whole state. The back
 end of a file system also knows which files the guest has open. Kiln cannot interpret this state,

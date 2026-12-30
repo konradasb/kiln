@@ -190,10 +190,13 @@ impl SessionTask {
         if self.back_end.is_none() {
             self.connect()?;
         }
+        let is_continued = self.phase == Phase::Lost;
+        if is_continued {
+            self.complete_write_log();
+        }
         let Some(back_end) = &mut self.back_end else {
             return Ok(());
         };
-        let is_continued = self.phase == Phase::Lost;
         if is_continued {
             let has_record = self.record.is_some() && back_end.has_records();
             let is_in_order = is_in_order(self.shared.settings.kind);
@@ -282,14 +285,22 @@ impl SessionTask {
             && back_end.may_have_requests
         {
             self.phase = Phase::Lost;
-            let memory = self.queues.first().map(|queue| queue.queue.memory());
-            let log = memory.and_then(GuestMemory::write_log);
-            if let Some(log) = log.filter(|_| back_end.logs_writes()) {
-                // The back end may have ended between a write and its entry in the log.
-                log.count_all_as_written();
-            }
         }
         self.shared.memory_updates.report(MemoryProgress::Unused);
+    }
+
+    /// Completes the write log at the end of a loss.
+    ///
+    /// The lost back end may have ended between a write and its entry in the log. If it only did
+    /// not respond in time, it may also have written after the loss, and without a log that began
+    /// in the meantime. The log is therefore completed once the queues are used again or come to
+    /// rest, and not at the time of the loss.
+    fn complete_write_log(&self) {
+        let memory = self.queues.first().map(|queue| queue.queue.memory());
+        let log = memory.and_then(GuestMemory::write_log);
+        if let Some(log) = log.filter(|_| self.shared.memory_updates.newest().is_logged) {
+            log.count_all_as_written();
+        }
     }
 
     /// Answers requests of the back end, passes changes in the use of the guest memory, and checks
@@ -408,6 +419,7 @@ impl SessionTask {
         }
         let is_abandoned = self.shared.is_abandoned.load(Ordering::Acquire);
         if continue_after_loss(&mut self.queues, is_abandoned).is_ok() {
+            self.complete_write_log();
             self.phase = Phase::Resting;
         }
     }
