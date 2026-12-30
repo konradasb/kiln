@@ -1427,7 +1427,8 @@ how far it gets.
 **A device does not quiesce**
 
 Before a VM can be saved, forked or rebooted, its devices must complete the guest's outstanding
-requests. One device did not do so within five seconds.
+requests. One device did not do so within five seconds. The message names its PCI slot. In the guest,
+`lspci` lists the devices by their slots in hexadecimal digits: slot 10 is `00:0a.0`.
 
 No snapshot or clone is created, and the VM continues to run. The guest was suspended for those five
 seconds. The exception is a guest that was about to reboot: it cannot continue, and its VM has
