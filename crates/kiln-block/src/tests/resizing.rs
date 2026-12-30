@@ -198,10 +198,9 @@ fn a_large_read_beyond_the_image_takes_several_turns() {
 fn a_disk_with_an_overlay_is_never_smaller_than_its_image() {
     let image = Image::new();
     let refused = open_overlaid(&image, 255).unwrap_err();
-    let expected = "a disk of 127.5KiB is too small for the file of 128KiB";
-    assert!(
-        matches!(refused, DiskError::LargerImage { .. }),
-        "{refused}, not {expected}"
+    assert_eq!(
+        refused.to_string(),
+        "a disk of 130560B is too small for the file of 128KiB"
     );
     let disk = image.open(ImageAccess::ReadOnly).unwrap();
     let refused = disk.with_min_size(ByteSize::from_bytes((1 << 20) + 1));
