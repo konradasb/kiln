@@ -426,6 +426,64 @@ fn a_pause_completes_a_reset() {
 }
 
 #[test]
+fn a_moved_bar_keeps_its_doorbells_after_a_pause() {
+    let mut guest = Guest::new();
+    let mut driver = guest.start();
+    let base = 0xd000_0000_u32.to_le_bytes();
+    guest.transport.write_configuration(0x10, &base);
+    let _ = guest.transport.pause().cancel();
+    assert_eq!(guest.doorbells.addresses(), [0xd000_3000]);
+    let state = guest.pause().state();
+    guest.restore(&state);
+    assert_eq!(guest.doorbells.addresses(), [0xd000_3000]);
+
+    // The driver has disabled the BAR at the time of the pause.
+    guest.transport.write_configuration(0x04, &[0, 0]);
+    let state = guest.pause().state();
+    guest.restore(&state);
+    assert_eq!(guest.doorbells.addresses(), [0; 0]);
+    guest.transport.write_configuration(0x04, &[6, 0]);
+    assert_eq!(guest.doorbells.addresses(), [0xd000_3000]);
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+}
+
+#[test]
+fn a_driver_can_use_another_queue_after_a_cancelled_pause() {
+    let mut guest = Guest::new();
+    let mut driver = guest.start();
+    for _ in 0..2 {
+        add_chain(&mut driver);
+    }
+    assert_eq!(guest.device.serve(0), 2);
+    let _ = guest.transport.pause().cancel();
+    assert_eq!(guest.set_status(0), READY);
+    guest.device.return_queues();
+    assert_eq!(guest.status(), 0);
+
+    let start = GuestAddress::new(0x1000);
+    guest.host.memory.write_bytes(start, &[0; 0x1000]).unwrap();
+    let mut driver = guest.start_with_queue(1);
+    let doorbell = slot().first_bar(BAR_SIZE).start + 0x3004;
+    assert_eq!(guest.doorbells.addresses(), [doorbell]);
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+
+    // The state has the queue and the position of the second driver only.
+    let state = guest.pause().state();
+    guest.restore(&state);
+    assert_eq!(guest.doorbells.addresses(), [doorbell]);
+    let session = guest.device.session.lock().unwrap();
+    let indexes = session.as_ref().unwrap().queues.iter();
+    let indexes: Vec<_> = indexes.map(|queue| queue.index).collect();
+    drop(session);
+    assert_eq!(indexes, [1]);
+    assert_eq!(guest.device.serve(0), 0);
+    add_chain(&mut driver);
+    assert_eq!(guest.device.serve(0), 1);
+}
+
+#[test]
 fn lost_queues_set_needs_reset() {
     let guest = Guest::new();
     let _driver = guest.start();

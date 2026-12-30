@@ -285,13 +285,19 @@ impl Guest {
 
     /// Initialises the first queue and sets the device status to ready.
     pub(super) fn start(&self) -> Driver {
+        self.start_with_queue(0)
+    }
+
+    /// Initialises only this queue and sets the device status to ready.
+    pub(super) fn start_with_queue(&self, queue: u16) -> Driver {
         self.enable_pci();
         let accepted = features::VERSION_1 | features::EVENT_INDEX | SPECIAL;
         assert_eq!(self.accept_features(accepted), FEATURES_OK);
         let driver = Driver::new(&self.host.memory, GuestAddress::new(0x1000), 8);
         let layout = driver.queue_state(true).layout;
         self.write_u16(16, 0);
-        self.write_u16(QUEUE_SELECT, 0);
+        self.write_u16(QUEUE_SELECT, queue);
+        self.write_u16(24, 8);
         self.write_u16(26, 1);
         self.write_u32(32, u32::try_from(layout.descriptors.as_u64()).unwrap());
         self.write_u32(36, 0);
