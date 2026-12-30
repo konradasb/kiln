@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
-use std::{fs, thread};
+use std::{fs, io, thread};
 
 use kiln_api::{CreateVm, NewChild, NewNetwork, SnapshotFormats, Version, VmOrigin};
 use kiln_error_codes::ErrorCode;
@@ -213,6 +213,37 @@ fn a_fork_without_a_response_keeps_the_overlays_of_the_parent() {
             fs::remove_file(directory.path(name)).unwrap();
         }
     }
+}
+
+#[test]
+fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
+    let served = Served::start();
+    let directory = Directory::new();
+    let vm = served.client.create(&directory.request()).unwrap();
+    let path = socket();
+    let listener = UnixListener::bind(&path).unwrap();
+    let answering = thread::spawn(move || {
+        serve_without_forks(&listener, &vm, 1);
+        // The parent accepts the request for the fork, and that for its overlays, but responds to
+        // neither before the time limits of the client.
+        let waiting = [(); 2].map(|()| {
+            let (stream, _) = listener.accept().unwrap();
+            // This closes the received files.
+            receive_with_files(&stream, &mut [0; 4096], &mut Vec::new()).unwrap();
+            stream
+        });
+        for mut stream in waiting {
+            io::copy(&mut stream, &mut io::sink()).unwrap();
+        }
+    });
+    let child = vec![directory.child("a")];
+    let client = Client::new(&path).with_timeout(Duration::from_millis(500));
+    let error = client.fork("web", child, &ForkOptions::default());
+    assert!(matches!(error, Err(Error::TimedOut)), "{error:?}");
+    answering.join().unwrap();
+    fs::remove_file(path).unwrap();
+    // The parent may continue with this overlay.
+    assert_eq!(directory.names(), ["o.1"]);
 }
 
 #[test]

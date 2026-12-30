@@ -129,8 +129,12 @@ impl Client {
             cancellation: None,
             ..self.clone()
         };
-        let now = parent.vm(name);
-        of_parent.keep_used(now.as_ref().ok().map(|vm| &vm.spec));
+        match parent.vm(name) {
+            Ok(vm) => of_parent.keep_used(Some(&vm.spec)),
+            // The parent is still busy, possibly with the fork.
+            Err(Error::TimedOut) => of_parent.keep(),
+            Err(_) => of_parent.keep_used(None),
+        }
     }
 
     /// Returns a child after the fork, or the reason why it does not exist. Its files are removed

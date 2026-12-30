@@ -439,3 +439,5 @@ the release page on GitHub shows this text.
   call".
 - `kiln attach` and the Rust SDK stop waiting at the time limit even if the guest agent sends its
   answer byte by byte.
+- A fork whose parent does not respond in time keeps the new overlays of the parent, even those that
+  are still empty. Previously, the client removed an empty one that the parent could still use.

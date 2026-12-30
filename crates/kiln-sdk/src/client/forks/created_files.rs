@@ -122,8 +122,8 @@ impl CreatedFiles {
         Ok(overlays)
     }
 
-    /// Keeps the overlays that the parent uses, and removes the others. Without a spec, it is
-    /// unknown which ones the parent uses, and all that have content are kept.
+    /// Keeps the overlays that the parent uses, and removes the others. Without a spec, the parent
+    /// has ended. It is then unknown which ones it used, and all that have content are kept.
     pub(super) fn keep_used(mut self, spec: Option<&VmSpec>) {
         self.paths.retain(|path| match spec {
             Some(spec) => {
