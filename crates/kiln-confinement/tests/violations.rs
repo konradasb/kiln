@@ -13,12 +13,12 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::{env, process, ptr, thread};
 
 use io_uring::IoUring;
-use kiln_confinement::{Confinement, ThreadKind};
+use kiln_confinement::{Confinement, Removal, ThreadKind};
 
 /// The environment variable with the kind of thread and the action for a child process.
 const ACTION: &str = "KILN_CONFINEMENT_TEST_ACTION";
@@ -60,8 +60,15 @@ fn the_action_of_another_process() {
     };
     let (kind, action) = action.split_once(' ').unwrap();
     let (_, kind) = KINDS.into_iter().find(|(name, _)| *name == kind).unwrap();
-    let new = match action {
+    let new: fn(ThreadKind) -> _ = match action {
         "use a permitted socket" => Confinement::with_host_sockets,
+        "remove a permitted file" => |kind| {
+            fs::write(permitted_file(), "").unwrap();
+            // The path of another file is relative to the working directory.
+            Confinement::new(kind)?
+                .allow_removal(Removal::Files, Path::new("api.sock"))?
+                .allow_removal(Removal::Files, &permitted_file())
+        },
         _ => Confinement::new,
     };
     let action: fn() = match action {
@@ -78,6 +85,7 @@ fn the_action_of_another_process() {
             let error = fs::remove_file(own_file(process::id())).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         },
+        "remove a permitted file" => || fs::remove_file(permitted_file()).unwrap(),
         "change a file" => || drop(File::options().write(true).open("/dev/null")),
         "open another file" => || {
             let error = File::open("/dev/null").unwrap_err();
@@ -150,6 +158,11 @@ fn own_file(process: u32) -> PathBuf {
     env::temp_dir().join(format!("kiln-violations-{process}"))
 }
 
+/// Returns the path of the file that this process may remove in one of the tests.
+fn permitted_file() -> PathBuf {
+    own_file(process::id()).with_extension("permitted")
+}
+
 #[test]
 fn a_thread_can_do_its_work() {
     for (kind, _) in KINDS {
@@ -181,8 +194,10 @@ fn a_connection_to_the_host_needs_a_permission() {
 /// The filter of the control thread allows the removal of files, and cannot see their paths.
 #[test]
 fn the_control_thread_can_remove_only_what_it_was_told() {
-    let status = try_in_thread("control", "remove a file");
-    assert!(status.success(), "{status}");
+    for action in ["remove a file", "remove a permitted file"] {
+        let status = try_in_thread("control", action);
+        assert!(status.success(), "{action}: {status}");
+    }
 }
 
 /// The filter of a download allows the files and sockets for the resolution of names. It cannot see
