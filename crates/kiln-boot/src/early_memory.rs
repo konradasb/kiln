@@ -34,12 +34,13 @@ pub(crate) fn early_memory(memory: &GuestMemory, kernel: &PlacedKernel<'_>) -> V
     let image_end = image_end.map_or(kernel.end, |end| end.min(kernel.end));
     let mut ranges: Vec<_> = range(kernel.start, image_end).into_iter().collect();
     let mut left = total / RAM_PER_EARLY_MEMORY;
-    if let Some(end) = ram
+    if let Some((last, end)) = ram
         .last()
-        .and_then(|last| last.start.checked_add(last.size))
+        .and_then(|last| Some((last, last.start.checked_add(last.size)?)))
     {
+        // On x86-64, the last range can be small. The gap for devices is below it.
         let size = AT_END.as_u64() + total / RAM_PER_PAGE_LIST;
-        let size = size.min(left);
+        let size = size.min(left).min(last.size.as_u64());
         left -= size;
         let start = GuestAddress::new(end.as_u64().saturating_sub(size)).max(kernel.end);
         ranges.extend(range(start, end));
@@ -99,6 +100,12 @@ mod tests {
         // The last part of RAM is above the gap for devices.
         let ranges_of_8_gib = [(16, 42), (9 * 1024 - 132, 132), (58, 20)];
         assert_eq!(ranges(ByteSize::from_gib(8)), ranges_of_8_gib);
+    }
+
+    #[test]
+    fn early_memory_is_never_in_the_gap_for_devices() {
+        let ram = ByteSize::from_mib(3 * 1024 + 8);
+        assert_eq!(ranges(ram), [(16, 42), (4 * 1024, 8), (58, 20)]);
     }
 
     #[test]
