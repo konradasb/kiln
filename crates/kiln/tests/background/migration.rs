@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::thread;
 
-use kiln_lab_files::lab_kernel;
+use kiln_lab_files::{end_of, lab_kernel, run_program};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
@@ -90,7 +90,7 @@ fn a_vm_moves_to_another_process() {
     let to = socket.to_str().unwrap();
     assert_eq!(user.kiln(&["migrate", &vsock, "web", to]), "web\n");
     check_arrival(&user, &socket);
-    assert!(destination.0.wait().unwrap().success());
+    assert!(end_of(&mut destination.0).unwrap().success());
 }
 
 #[test]
@@ -107,11 +107,11 @@ fn a_vm_moves_through_a_gateway() {
     let vsock = format!("--vsock={}", user.directory.join("second.vsock").display());
     let mut migrate = user.command(&["migrate", &vsock, "web", &url]);
     let migrate = migrate.env("KILN_CREDENTIALS", &user.directory);
-    let outcome = migrate.output().unwrap();
+    let outcome = run_program(migrate).unwrap();
     assert!(outcome.status.success(), "{outcome:?}");
     // The VM can be reached through the same gateway.
     let mut inspect = user.command(&["inspect", &url]);
-    let inspect = inspect.env("KILN_CREDENTIALS", &user.directory).output();
+    let inspect = run_program(inspect.env("KILN_CREDENTIALS", &user.directory));
     assert!(inspect.unwrap().status.success());
     check_arrival(&user, &socket);
 }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::channel;
 
+use kiln_lab_files::{end_of, run_program};
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, TestRequest, TestResponse, serve_image};
 
@@ -87,7 +88,7 @@ fn simultaneous_pulls_download_an_image_once() {
         .map(|_| user.command(&["pull", &name]).spawn().unwrap())
         .collect();
     for mut pull in pulls {
-        assert!(pull.wait().unwrap().success());
+        assert!(end_of(&mut pull).unwrap().success());
     }
     // Each command reads the configuration.
     assert_eq!(blobs(&registry), 3 + 2);
@@ -113,7 +114,7 @@ fn podman_provides_the_password() {
     fs::write(&file, credentials("other")).unwrap();
     user.expect_failure(&["pull", &name], 1, "KILN-E1108");
     fs::write(&file, credentials("app")).unwrap();
-    let output = user.command(&["pull", &name]).output();
+    let output = run_program(&mut user.command(&["pull", &name]));
     assert_eq!(text(&output.unwrap()), format!("{name}\n"));
 }
 
@@ -143,7 +144,7 @@ fn a_credential_helper_provides_the_password() {
     fs::write(&helper, script.replace("REGISTRY", &registry.host())).unwrap();
     fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", user.0.display(), env::var("PATH").unwrap());
-    let output = user.command(&["pull", &name]).env("PATH", path).output();
+    let output = run_program(user.command(&["pull", &name]).env("PATH", path));
     assert_eq!(text(&output.unwrap()), format!("{name}\n"));
 }
 
@@ -205,7 +206,7 @@ fn a_signal_ends_a_download_without_a_trace() {
     let mut kill = Command::new("kill");
     let kill = kill.args(["-2", &pull.id().to_string()]);
     assert!(kill.status().unwrap().success());
-    assert_eq!(pull.wait().unwrap().signal(), Some(2));
+    assert_eq!(end_of(&mut pull).unwrap().signal(), Some(2));
     assert_eq!(user.files(), [""; 0]);
 }
 
@@ -241,7 +242,7 @@ fn pull_after_interruption(signal: i32, change: impl Fn(&File)) -> (Vec<u8>, Vec
     let mut kill = Command::new("kill");
     let kill = kill.args([format!("-{signal}"), pull.id().to_string()]);
     assert!(kill.status().unwrap().success());
-    assert_eq!(pull.wait().unwrap().signal(), Some(signal));
+    assert_eq!(end_of(&mut pull).unwrap().signal(), Some(signal));
 
     let files = user.files();
     let files = files.iter().filter(|name| name.starts_with("layer-"));
@@ -318,7 +319,7 @@ fn a_missing_image_is_pulled_for_a_vm() {
         let mut command = user.command(&["spec", "--write-initramfs", &initramfs]);
         command.args(arguments).args([&name, "/program"]);
         command.env("KILN_KERNEL", "file").env("KILN_AGENT", "file");
-        command.output().unwrap()
+        run_program(&mut command).unwrap()
     };
     let refused = spec(&["--pull", "never"]);
     assert_eq!(refused.status.code(), Some(4));

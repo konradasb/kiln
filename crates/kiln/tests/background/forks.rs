@@ -9,6 +9,7 @@ use std::process::{self, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use kiln_lab_files::end_of;
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
 
@@ -426,7 +427,7 @@ fn a_child_outlives_the_terminal_and_its_parent() {
     let spec = user.inspect("web-1")["spec"].take();
     assert_eq!(spec["serial"]["keep"], "4MiB", "{spec}");
     kill(&json!(parent.id()));
-    parent.wait().unwrap();
+    end_of(&mut parent).unwrap();
     let count = || user.kiln(&["logs", "web-1"]).matches("COUNT").count();
     let before = count();
     wait("the child still counts", || count() > before + 2);

@@ -6,6 +6,7 @@ use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Stdio};
 
+use kiln_lab_files::{end_of, output_of};
 use nix::sched::{CloneFlags, unshare};
 
 use crate::kill;
@@ -36,7 +37,7 @@ fn with_input(mut command: Command, input: &[u8]) -> Vec<u8> {
     let mut to_child = child.stdin.take().unwrap();
     let input = input.to_vec();
     let writer = std::thread::spawn(move || to_child.write_all(&input).unwrap());
-    let output = child.wait_with_output().unwrap();
+    let output = output_of(child).unwrap();
     writer.join().unwrap();
     assert!(output.status.success());
     output.stdout
@@ -146,7 +147,7 @@ fn exec_supports_a_terminal() {
     let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn().unwrap();
     child.stdin.as_mut().unwrap().write_all(input).unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = output_of(child).unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(4), "{text}");
     for expected in ["/dev/pts/0\r\n", "24 80\r\n", "42\r\n"] {
@@ -168,7 +169,7 @@ fn a_command_ends_with_its_client() {
     let mut child = child.spawn().unwrap();
     wait("it sleeps", || sleeping() == "1\n");
     kill(&child.id().into());
-    child.wait().unwrap();
+    end_of(&mut child).unwrap();
     wait("the command has ended", || sleeping() == "0\n");
 }
 

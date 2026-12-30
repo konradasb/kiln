@@ -3,6 +3,8 @@
 use std::io::{Read, Write};
 use std::process::{ChildStdin, ChildStdout, Stdio};
 
+use kiln_lab_files::end_of;
+
 use crate::panics::events;
 use crate::user::{COUNT, User, wait};
 
@@ -64,7 +66,7 @@ fn a_debugger_attaches_through_the_command() {
 
     // The guest continues without its debugger.
     drop(input);
-    assert!(debugger.wait().unwrap().success());
+    assert!(end_of(&mut debugger).unwrap().success());
     let before = count(&user);
     wait("the guest continues", || count(&user) > before);
     // The list of events is complete when the VM has stopped.

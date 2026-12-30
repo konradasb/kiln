@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::{lab_directory, lab_image_layer, lab_kernel};
+use kiln_lab_files::{end_of, lab_directory, lab_image_layer, lab_kernel, output_of};
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, serve_image};
 use kiln_unified_kernel::files::efi_program;
@@ -256,7 +256,7 @@ fn a_guest_with_a_fork_bomb_powers_off() {
         bomb() { bomb & bomb & }; bomb </dev/null >/dev/null 2>&1; wait $delay; echo READY; exit 3";
     let (mut kiln, _output) = start(&user, &[], script);
     let started = Instant::now();
-    assert_eq!(kiln.wait().unwrap().code(), Some(3));
+    assert_eq!(end_of(&mut kiln).unwrap().code(), Some(3));
     // The agent waits for the processes for five seconds at most.
     assert!(started.elapsed() < Duration::from_secs(4));
     user.expect_no_vms();
@@ -279,7 +279,7 @@ fn a_signal_reaches_the_program() {
     let mut rest = String::new();
     output.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "GOT\n");
-    assert_eq!(kiln.wait().unwrap().code(), Some(9));
+    assert_eq!(end_of(&mut kiln).unwrap().code(), Some(9));
     user.expect_no_vms();
 
     // The second signal kills the VM of a program that ignores the first one.
@@ -290,7 +290,7 @@ fn a_signal_reaches_the_program() {
     output.read_line(&mut line).unwrap();
     assert_eq!(line, "IGNORED\n");
     send(&kiln, Signal::SIGTERM);
-    assert_eq!(kiln.wait().unwrap().code(), Some(137));
+    assert_eq!(end_of(&mut kiln).unwrap().code(), Some(137));
     user.expect_no_vms();
 }
 
@@ -303,7 +303,7 @@ fn the_vm_ends_with_a_killed_command() {
     let (mut kiln, _output) = start(&user, &["--name=web"], script);
     let process = user.inspect("web")["process"]["id"].clone();
     send(&kiln, Signal::SIGKILL);
-    kiln.wait().unwrap();
+    end_of(&mut kiln).unwrap();
     let process = format!("/proc/{process}");
     wait("the end of the VM", || {
         !std::path::Path::new(&process).exists()
@@ -325,7 +325,7 @@ fn a_program_receives_the_input() {
     let mut input = kiln.stdin.take().unwrap();
     let content = sent.clone();
     let writer = std::thread::spawn(move || input.write_all(&content).unwrap());
-    let output = kiln.wait_with_output().unwrap();
+    let output = output_of(kiln).unwrap();
     writer.join().unwrap();
     assert!(output.status.success());
     assert!(output.stdout == sent, "{} bytes", output.stdout.len());
@@ -335,7 +335,7 @@ fn a_program_receives_the_input() {
     let mut kiln = command.stdin(Stdio::piped()).spawn().unwrap();
     let input = kiln.stdin.take();
     let started = Instant::now();
-    assert!(kiln.wait().unwrap().success());
+    assert!(end_of(&mut kiln).unwrap().success());
     assert!(started.elapsed() < Duration::from_secs(8));
     drop(input);
 }

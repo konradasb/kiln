@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of};
 
 use serde_json::Value;
 
@@ -167,7 +167,7 @@ fn events_report_the_vm_lifecycle() {
     user.kiln(&["pause", "web"]);
     user.kiln(&["resume", "web"]);
     // The event stream ends with the VM.
-    let output = follower.wait_with_output().unwrap();
+    let output = output_of(follower).unwrap();
     assert!(output.status.success());
     let output = String::from_utf8(output.stdout).unwrap();
     let events = output.lines().map(serde_json::from_str::<Value>);
@@ -251,7 +251,7 @@ fn followed_logs_end_with_a_killed_process() {
     kill(&user.inspect("web")["process"]["id"]);
     let mut rest = Vec::new();
     output.read_to_end(&mut rest).unwrap();
-    assert!(followed.wait().unwrap().success());
+    assert!(end_of(&mut followed).unwrap().success());
     // The complete output is printed.
     let printed = [line, rest].concat();
     assert!(user.kiln(&["logs", "web"]).as_bytes().ends_with(&printed));
@@ -371,7 +371,7 @@ fn a_foreground_vm_accepts_other_commands() {
         user.kiln(&["resume", "web"]);
         user.expect_failure(&["logs", "web"], 1, "on the terminal of that command");
         user.kiln(end);
-        let output = kiln.wait_with_output().unwrap();
+        let output = output_of(kiln).unwrap();
         assert!(output.status.success());
         assert_eq!(output.stderr, b"the VM was killed\n");
         user.expect_no_vms();
@@ -391,7 +391,7 @@ fn kiln_stop_shuts_down_a_foreground_vm() {
     }
     // The runtime files of the VM are removed before the command exits.
     user.kiln(&["stop", "web"]);
-    let ended = kiln.wait_with_output().unwrap();
+    let ended = output_of(kiln).unwrap();
     assert!(ended.status.success());
     assert_eq!(String::from_utf8(ended.stderr).unwrap(), "");
     user.expect_no_vms();
@@ -417,7 +417,7 @@ fn a_program_can_use_the_console() {
     user.wait_for_output("web", "\nGOT-two");
     // The guest exits after the empty line, and the console closes.
     input.write_all(b"\n").unwrap();
-    let output = console.wait_with_output().unwrap();
+    let output = output_of(console).unwrap();
     assert!(output.status.success());
     let printed = String::from_utf8(output.stdout).unwrap();
     assert!(printed.contains("GOT-one\r\nGOT-two\r\n"), "{printed}");

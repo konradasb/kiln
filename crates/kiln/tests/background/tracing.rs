@@ -4,6 +4,7 @@ use std::fs;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use kiln_lab_files::output_of;
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
@@ -233,7 +234,7 @@ fn a_log_in_json_contains_the_name_of_the_vm() {
         user.list() == [("web".into(), "running".into())]
     });
     user.kiln(&["rm", "--force", "web"]);
-    let output = kiln.wait_with_output().unwrap();
+    let output = output_of(kiln).unwrap();
     let line: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(line["message"], "the VM was killed", "{line}");
     assert_eq!(line["vm"], "web", "{line}");

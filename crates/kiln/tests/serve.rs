@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, io, process, thread};
 
 use kiln_api::Feature;
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, output_of, run_program};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
@@ -140,7 +140,7 @@ impl Served {
 
     /// Waits until the process exits by itself, and checks that it has removed its socket.
     fn wait_for_end(mut self) -> ExitStatus {
-        let status = self.kiln.wait().unwrap();
+        let status = end_of(&mut self.kiln).unwrap();
         assert_eq!(fs::read_dir(&self.directory).unwrap().count(), 0);
         status
     }
@@ -270,7 +270,7 @@ fn a_process_that_does_not_react_is_killed_after_the_deadline() {
     assert_eq!(status, 200);
     // A stopped thread can no more react than one that waits for storage.
     kill_process(Pid::from_child(&served.kiln), Signal::STOP).unwrap();
-    let status = served.kiln.wait().unwrap();
+    let status = end_of(&mut served.kiln).unwrap();
     assert_eq!(status.signal(), Some(Signal::KILL.as_raw()), "{status}");
 }
 
@@ -289,7 +289,11 @@ fn curl_command(text: &str) -> &str {
 #[ignore = "needs a lab host"]
 fn the_documented_curl_commands_create_a_vm() {
     let program = kiln_program();
-    let help = Command::new(program).args(["serve", "--help"]).output();
+    let help = run_program(
+        Command::new(program)
+            .args(["serve", "--help"])
+            .stdin(Stdio::null()),
+    );
     let help = String::from_utf8(help.unwrap().stdout).unwrap();
     for text in [help.as_str(), API_GUIDE] {
         let served = Served::start();
@@ -297,11 +301,9 @@ fn the_documented_curl_commands_create_a_vm() {
             .replace("vm.sock", "api")
             .replace("/images/vmlinux", lab_kernel().to_str().unwrap())
             .replace("/images/web.ext4", lab_root_disk().to_str().unwrap());
-        let output = Command::new("sh")
-            .args(["-c", &command])
-            .current_dir(&served.directory)
-            .output()
-            .unwrap();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &command]).stdin(Stdio::null());
+        let output = run_program(shell.current_dir(&served.directory)).unwrap();
         let vm: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
         assert_eq!(vm["state"], "running", "{command}: {output:?}");
     }
@@ -424,7 +426,8 @@ fn the_api_reports_the_reason_of_a_crash() {
 fn version_as(user: u32) -> Value {
     let mut command = Command::new(kiln_program());
     command.args(["version", "--output=json"]).uid(user);
-    let output = command.output().unwrap();
+    command.stdin(Stdio::null());
+    let output = run_program(&mut command).unwrap();
     assert!(output.status.success(), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -511,7 +514,7 @@ fn a_relay_passes_file_descriptors() {
         );
         // The process can exit before it reads the request.
         let _ = relay.stdin.take().unwrap().write_all(request.as_bytes());
-        let output = relay.wait_with_output().unwrap();
+        let output = output_of(relay).unwrap();
         let response = String::from_utf8(output.stdout).unwrap();
         (output.status.code(), response)
     };

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{host_device, kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{host_device, kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use kiln_sdk::spec::SpecOverrides;
 use kiln_sdk::{Client, CreateVm, SnapshotOptions};
@@ -71,7 +71,8 @@ impl Root {
 
 impl Drop for Root {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        let removed = fs::remove_dir_all(&self.0);
+        assert!(removed.is_ok() || thread::panicking(), "{removed:?}");
     }
 }
 
@@ -498,7 +499,7 @@ fn links_in_the_root_directory_do_not_leave_the_jail() {
     let outside = Emptied(outside);
     let owner = fs::metadata(&outside.0).unwrap().uid();
     symlink(&outside.0, root.0.join("run")).unwrap();
-    let Output { status, stderr, .. } = root.jail().output().unwrap();
+    let Output { status, stderr, .. } = run_program(&mut root.jail()).unwrap();
     let error = String::from_utf8(stderr).unwrap();
     assert_eq!(status.code(), Some(3), "{error}");
     // The link still exists, but its target does not exist in the jail.
@@ -534,7 +535,7 @@ fn existing_files_in_the_root_directory_remain() {
 fn a_failed_jail_setup_has_a_distinct_exit_code() {
     let root = Root::new();
     let refusal = |arguments: &[&str]| {
-        let output = root.jail().args(arguments).output().unwrap();
+        let output = run_program(root.jail().args(arguments)).unwrap();
         assert_eq!(output.status.code(), Some(3), "{output:?}");
         String::from_utf8(output.stderr).unwrap()
     };
@@ -548,9 +549,14 @@ fn a_failed_jail_setup_has_a_distinct_exit_code() {
     }
     let mut nowhere = Command::new(kiln_program());
     nowhere.args(["jail", "--root", "/nowhere", "--user", "1000"]);
-    let error = String::from_utf8(nowhere.output().unwrap().stderr).unwrap();
+    nowhere.stdin(Stdio::null());
+    let error = String::from_utf8(run_program(&mut nowhere).unwrap().stderr).unwrap();
     assert!(error.contains("KILN-E0802"), "{error}");
     let mut root_itself = Command::new(kiln_program());
     root_itself.args(["jail", "--root", "/", "--user", "0"]);
-    assert_eq!(root_itself.output().unwrap().status.code(), Some(2));
+    root_itself.stdin(Stdio::null());
+    assert_eq!(
+        run_program(&mut root_itself).unwrap().status.code(),
+        Some(2)
+    );
 }

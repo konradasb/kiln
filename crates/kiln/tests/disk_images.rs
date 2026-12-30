@@ -4,11 +4,11 @@
 
 use std::fs::{self, File};
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::{env, process};
 
 use kiln_image_formats::writer::{Cluster, Qcow2Settings, Qcow2Writer, vmdk_descriptor};
-use kiln_lab_files::kiln_program;
+use kiln_lab_files::{kiln_program, run_program};
 use serde_json::{Value, json};
 
 /// The size of a cluster.
@@ -42,7 +42,8 @@ impl Images {
     fn kiln_disk(&self, arguments: &[&str]) -> Output {
         let mut command = Command::new(kiln_program());
         command.arg("disk").args(arguments).current_dir(&self.0);
-        command.output().unwrap()
+        command.stdin(Stdio::null());
+        run_program(&mut command).unwrap()
     }
 }
 

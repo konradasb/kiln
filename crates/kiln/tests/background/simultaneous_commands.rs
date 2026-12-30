@@ -7,6 +7,7 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use kiln_lab_files::end_of;
 use serde_json::Value;
 
 use crate::interruptions::send;
@@ -36,7 +37,7 @@ fn start(user: &User, arguments: &[&str]) -> Child {
 fn interrupt(mut command: Child, attempt: u32) -> bool {
     thread::sleep(STEP * attempt);
     send("-TERM", &command);
-    let status = command.wait().unwrap();
+    let status = end_of(&mut command).unwrap();
     assert!(
         status.success() || status.signal() == Some(SIGTERM),
         "{status}"
@@ -127,12 +128,12 @@ fn a_vm_whose_start_was_killed_can_be_started_and_removed() {
     let mut unused = replace_process(&user);
     assert_eq!(user.inspect("web")["state"], "stopped");
     user.kiln(&["start", "web"]);
-    unused.wait().unwrap();
+    end_of(&mut unused).unwrap();
     assert_eq!(user.inspect("web")["state"], "running");
 
     let mut unused = replace_process(&user);
     user.kiln(&["rm", "web"]);
-    unused.wait().unwrap();
+    end_of(&mut unused).unwrap();
     user.expect_no_vms();
 }
 

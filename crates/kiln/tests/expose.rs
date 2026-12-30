@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
 use kiln_tls::{TestAuthority, TestIdentity};
@@ -32,14 +32,7 @@ struct Process(Child);
 
 impl Process {
     fn wait(&mut self) -> ExitStatus {
-        let deadline = Instant::now() + DEADLINE;
-        loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
-                return status;
-            }
-            assert!(Instant::now() < deadline, "the process does not exit");
-            thread::sleep(Duration::from_millis(5));
-        }
+        end_of(&mut self.0).unwrap()
     }
 }
 
@@ -219,9 +212,9 @@ fn a_remote_client_receives_a_snapshot() {
     let mut receive = kiln();
     receive.args(["snapshot", "receive"]).arg(&received);
     receive.stdin(fs::File::open(&file).unwrap());
-    let outcome = receive.output().unwrap();
+    let outcome = run_program(&mut receive).unwrap();
     assert!(outcome.status.success(), "{outcome:?}");
-    let inspected = kiln().args(["snapshot", "inspect"]).arg(&received).output();
+    let inspected = run_program(kiln().args(["snapshot", "inspect"]).arg(&received));
     let inspected = String::from_utf8(inspected.unwrap().stdout).unwrap();
     let id = String::from_utf8(outcome.stdout).unwrap();
     assert!(inspected.contains(id.trim()), "{inspected}");
@@ -274,14 +267,14 @@ fn the_sdk_controls_a_remote_vm() {
         ["stored", "stream", "received"].map(|name| exposed.directory.join(name));
     let snapshot = client.create_snapshot("web", &stored, &options).unwrap();
     assert_eq!(snapshot.memory_size, ByteSize::from_mib(128));
-    let inspected = kiln().args(["snapshot", "inspect"]).arg(&stored).output();
+    let inspected = run_program(kiln().args(["snapshot", "inspect"]).arg(&stored));
     let inspected = String::from_utf8(inspected.unwrap().stdout).unwrap();
     assert!(inspected.contains(&snapshot.id), "{inspected}");
     let output = fs::File::create(&stream).unwrap();
     let snapshot = client.stream_snapshot("web", &output, &options).unwrap();
     let mut receive = kiln();
     receive.args(["snapshot", "receive"]).arg(&received);
-    let received = receive.stdin(fs::File::open(&stream).unwrap()).output();
+    let received = run_program(receive.stdin(fs::File::open(&stream).unwrap()));
     assert_eq!(
         String::from_utf8(received.unwrap().stdout).unwrap().trim(),
         snapshot.id
@@ -321,7 +314,7 @@ impl RemoteUser {
         command
             .args(words)
             .env("KILN_CREDENTIALS", &self.credentials);
-        command.output().unwrap()
+        run_program(&mut command).unwrap()
     }
 
     /// Runs a command that succeeds, and returns its output.

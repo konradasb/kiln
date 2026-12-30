@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::kiln_program;
+use kiln_lab_files::{kiln_program, run_program};
 use serde_json::Value;
 
 /// Maximum time to wait for any condition.
@@ -240,11 +240,11 @@ fn an_invalid_endpoint_does_not_prevent_the_start() {
 fn a_failure_of_a_command_is_one_line_in_json() {
     let directory = new_directory();
     let mut command = Command::new(kiln_program());
-    command.args(["pause", "web"]);
+    command.args(["pause", "web"]).stdin(Stdio::null());
     command.env("KILN_LOG_FORMAT", "json");
     command.env("XDG_RUNTIME_DIR", &directory);
     command.env("TRACEPARENT", format!("00-{TRACE}-{PARENT}-01"));
-    let output = command.output().unwrap();
+    let output = run_program(&mut command).unwrap();
     fs::remove_dir_all(&directory).unwrap();
     assert_eq!(output.status.code(), Some(4), "{output:?}");
     let line: Value = serde_json::from_slice(&output.stderr).unwrap();

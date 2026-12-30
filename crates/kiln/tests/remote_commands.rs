@@ -15,6 +15,7 @@ use std::time::Duration;
 use std::{env, fs, process};
 
 use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
+use kiln_lab_files::run_program;
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
 use kiln_tls::TestAuthority;
@@ -98,13 +99,10 @@ impl RemoteVm {
             "VM" => &self.url,
             other => other,
         });
-        Command::new(env!("CARGO_BIN_EXE_kiln"))
-            .args(arguments)
-            .env("KILN_CREDENTIALS", &self.directory)
-            .current_dir(&self.directory)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
+        command.args(arguments).stdin(Stdio::null());
+        command.env("KILN_CREDENTIALS", &self.directory);
+        run_program(command.current_dir(&self.directory)).unwrap()
     }
 
     /// Runs a successful command, and returns its output.

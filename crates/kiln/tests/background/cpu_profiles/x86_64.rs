@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use kiln_lab_files::run_program;
 use serde_json::{Value, json};
 
 use super::{expect_the_same_flags_later, flags, flags_and_count, profile_of_host};
@@ -39,12 +40,12 @@ fn a_profile_with_missing_features_is_refused() {
     user.expect_failure(&["cpu", "check", &file], 1, "KILN-E0417");
     let own = format!("--cpu-profile={file}");
     let command = user.script_command(&["run", "--detach", &own], "web", COUNT, &[]);
-    let output = { command }.output().unwrap();
+    let output = run_program(&mut { command }).unwrap();
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.contains("KILN-E0417"), "{error}");
     assert!(error.contains("hle") || error.contains("sse4a"), "{error}");
     let other = user.script_command(&["run", "--cpu-profile=v3"], "web", COUNT, &[]);
-    let error = String::from_utf8({ other }.output().unwrap().stderr).unwrap();
+    let error = String::from_utf8(run_program(&mut { other }).unwrap().stderr).unwrap();
     assert!(
         error.contains("KILN-E0207") && error.contains("x86-64-v3"),
         "{error}"

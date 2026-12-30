@@ -3,7 +3,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use kiln_lab_files::{lab_kernel, lab_root_disk};
+use kiln_lab_files::{lab_kernel, lab_root_disk, run_program};
 use serde_json::Value;
 
 use crate::user::{COUNT, User, wait};
@@ -127,7 +127,7 @@ fn a_running_vm_can_be_dumped() {
     // An existing file is not replaced.
     user.expect_failure(&["dump", "web", file], 1, "KILN-E0503");
     assert!(fs::read(&path).unwrap().starts_with(ELF));
-    let output = user.command(&["dump", "web", "-"]).output().unwrap();
+    let output = run_program(&mut user.command(&["dump", "web", "-"])).unwrap();
     assert!(output.status.success());
     assert!(output.stdout.starts_with(ELF));
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");

@@ -1,12 +1,16 @@
-//! Paths of the guest images and programs on a lab host, for tests.
+//! Paths of the guest images and programs on a lab host, and time limits for programs, for tests.
 //!
 //! The kernel and the root file system have different names on each architecture. The tests use the
 //! functions of this crate, and are the same on all architectures.
 #![forbid(unsafe_code)]
 
+mod programs;
+
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
+
+pub use programs::{end_of, output_of, run_program};
 
 /// Returns the directory of all files for the tests.
 ///

@@ -33,6 +33,7 @@ serde_json.workspace = true
 
 [target.'cfg(not(target_os = "linux"))'.dev-dependencies]
 kiln-api = { workspace = true, features = ["simulated-service"] }
+kiln-lab-files.workspace = true
 kiln-sdk = { workspace = true, features = ["tls"] }
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-tls-gateway = { workspace = true, features = ["test-router"] }

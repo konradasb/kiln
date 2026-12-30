@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::process::Command;
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use crate::user::{COUNT, User, wait};
 
@@ -31,7 +31,7 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     fs::set_permissions(&disk, fs::Permissions::from_mode(0o600)).unwrap();
     let root = lab_root_disk();
     let files = format!("5<>{} 7<{}", disk.display(), root.display());
-    let run = format!(
+    let arguments = format!(
         "run --detach --name=web --memory=128MiB --kernel={} \
          --disk=read_only=true,path=/dev/fd/7 --disk=path=/dev/fd/5 \
          --extra-arguments='init=/bin/sh -- -c \"echo written | busybox dd of=/dev/vdb \
@@ -39,12 +39,12 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
         lab_kernel().display()
     );
     // Without the files, the start fails and leaves no runtime files.
-    let output = command_with(&user, "7</dev/null", &run).output().unwrap();
+    let output = run_program(&mut command_with(&user, "7</dev/null", &arguments)).unwrap();
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.contains("KILN-E0416"), "{error}");
     assert_eq!(user.list(), []);
 
-    let status = command_with(&user, &files, &run).status().unwrap();
+    let status = command_with(&user, &files, &arguments).status().unwrap();
     assert!(status.success());
     user.wait_for_output("web", "DONE");
     wait("the disk is written", || {
@@ -60,15 +60,18 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     user.kiln(&["rm", "--force", "web"]);
 
     // A foreground VM uses the inherited descriptors directly, without a client that passes them.
-    let run = format!(
+    let arguments = format!(
         "run --memory=128MiB --kernel={} --disk=read_only=true,path=/dev/fd/7 \
          --disk=path=/dev/fd/5 --extra-arguments='init=/bin/sh -- -c \"busybox head -c 7 /dev/vdb; \
          busybox stty sane\"'",
         lab_kernel().display()
     );
-    let output = command_with(&user, &format!("{files} </dev/null"), &run)
-        .output()
-        .unwrap();
+    let output = run_program(&mut command_with(
+        &user,
+        &format!("{files} </dev/null"),
+        &arguments,
+    ))
+    .unwrap();
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.contains("written"), "{output:?}");
 }
@@ -134,7 +137,7 @@ fn an_unprivileged_user_restores_a_snapshot_of_root() {
     let restore = format!(
         "snapshot restore --file={path}/state=/dev/fd/5 --file={path}/memory=/dev/fd/6 {path}"
     );
-    let output = command_with(&user, "5</dev/null", &restore).output();
+    let output = run_program(&mut command_with(&user, "5</dev/null", &restore));
     let error = String::from_utf8(output.unwrap().stderr).unwrap();
     assert!(error.contains("KILN-E0416"), "{error}");
     assert_eq!(user.list(), []);

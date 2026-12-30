@@ -10,6 +10,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
+use kiln_lab_files::{end_of, run_program};
 use serde_json::json;
 
 use crate::migration::Process;
@@ -58,7 +59,7 @@ fn leaves_nothing(user: &User, arguments: &[&str], snapshot: &str) -> bool {
         fs::exists(format!("{snapshot}/memory")).unwrap()
     });
     send("-TERM", &running);
-    let status = running.wait().unwrap();
+    let status = end_of(&mut running).unwrap();
     assert!(status.success() || status.signal() == Some(SIGTERM));
     let is_gone = !fs::exists(snapshot).unwrap();
     if !is_gone {
@@ -126,7 +127,7 @@ fn an_ignored_signal_does_not_interrupt_a_snapshot() {
         fs::exists(format!("{snapshot}/memory")).unwrap()
     });
     send("-INT", &creation);
-    assert!(creation.wait().unwrap().success());
+    assert!(end_of(&mut creation).unwrap().success());
     user.kiln(&["snapshot", "inspect", &snapshot]);
     user.kiln(&["rm", "--force", "web"]);
 }
@@ -148,7 +149,7 @@ fn a_guest_survives_an_ignored_signal() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert_eq!(server.try_wait().unwrap(), None);
     send("-TERM", &server);
-    assert!(server.wait().unwrap().success());
+    assert!(end_of(&mut server).unwrap().success());
 }
 
 #[test]
@@ -171,7 +172,7 @@ fn an_interrupted_reception_leaves_no_files() {
     input.write_all(&sent[..sent.len() / 2]).unwrap();
     wait("the reception has begun", || fs::exists(&received).unwrap());
     send("-TERM", &reception);
-    assert_eq!(reception.wait().unwrap().signal(), Some(SIGTERM));
+    assert_eq!(end_of(&mut reception).unwrap().signal(), Some(SIGTERM));
     assert!(!fs::exists(&received).unwrap());
     drop(input);
     user.kiln(&["rm", "--force", "web"]);
@@ -182,7 +183,7 @@ fn half_of_stream(user: &User) -> Vec<u8> {
     user.run_script(&["run", "--detach"], "web", COUNT);
     user.wait_for_output("web", "COUNT 3\r\n");
     let mut creation = user.command(&["snapshot", "create", "web", "-"]);
-    let mut stream = creation.output().unwrap().stdout;
+    let mut stream = run_program(&mut creation).unwrap().stdout;
     user.kiln(&["rm", "--force", "web"]);
     stream.truncate(stream.len() / 2);
     stream
@@ -211,7 +212,7 @@ fn a_killed_restore_leaves_no_process() {
     let socket = user.directory.join("kiln/web/api.sock");
     wait("the process of the VM", || socket.exists());
     restore.kill().unwrap();
-    restore.wait().unwrap();
+    end_of(&mut restore).unwrap();
     // The process would otherwise hold the name of the VM.
     let create = || user.script_command(&["create"], "web", COUNT, &[]);
     wait("the name is free", || create().status().unwrap().success());
@@ -285,7 +286,7 @@ fn an_interrupted_removal_leaves_no_failed_vm() {
             !fs::exists(user.directory.join("kiln/a")).unwrap()
         });
         send("-TERM", &removal);
-        if removal.wait().unwrap().signal() == Some(SIGTERM) {
+        if end_of(&mut removal).unwrap().signal() == Some(SIGTERM) {
             interruptions += 1;
         }
         for (name, state) in user.list() {

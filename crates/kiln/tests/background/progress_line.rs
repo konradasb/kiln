@@ -6,6 +6,7 @@ use std::os::fd::OwnedFd;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_lab_files::end_of;
 use rustix::fs::{Mode, OFlags};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 
@@ -56,7 +57,7 @@ fn a_slow_snapshot_shows_its_progress() {
         }
         size += u64::try_from(count).unwrap();
     }
-    assert!(running.wait().unwrap().success());
+    assert!(end_of(&mut running).unwrap().success());
     assert!(size > 70 << 20, "{size}");
 
     // The other side of the terminal is closed, so the read ends with an error.

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
-use kiln_lab_files::kiln_program;
+use kiln_lab_files::{end_of, kiln_program, output_of, run_program};
 use kiln_oci_image::Digest;
 use kiln_oci_image::verification::{ArchiveWriter, Header, docker_archive};
 use nix::sys::signal::{SigHandler, Signal as NixSignal, signal};
@@ -44,17 +44,18 @@ impl User {
         command.env("KILN_IMAGES", "images");
         command.env("XDG_RUNTIME_DIR", &self.0);
         command.env("DOCKER_CONFIG", &self.0);
+        command.stdin(Stdio::null());
         command
     }
 
     /// Runs a command that must succeed, and returns its output.
     fn image(&self, arguments: &[&str]) -> String {
-        text(&self.command(arguments).output().unwrap())
+        text(&run_program(&mut self.command(arguments)).unwrap())
     }
 
     /// Runs a command that must fail with this exit code and this text.
     fn expect_failure(&self, arguments: &[&str], code: i32, text: &str) {
-        let output = self.command(arguments).output().unwrap();
+        let output = run_program(&mut self.command(arguments)).unwrap();
         let error = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(code), "{error}");
         assert!(error.contains(text), "{error}");
@@ -166,7 +167,7 @@ fn a_compressed_archive_is_read_from_a_pipe_or_a_file() {
         .unwrap();
     let content = fs::read(user.0.join("one.tar.gz")).unwrap();
     import.stdin.take().unwrap().write_all(&content).unwrap();
-    assert_eq!(text(&import.wait_with_output().unwrap()), "app:1\n");
+    assert_eq!(text(&output_of(import).unwrap()), "app:1\n");
 }
 
 #[test]
@@ -213,7 +214,7 @@ fn a_signal_ends_an_import_without_a_trace() {
         let mut kill = Command::new("kill");
         let kill = kill.args([format!("-{}", signal.as_raw()), import.id().to_string()]);
         assert!(kill.status().unwrap().success());
-        assert_eq!(import.wait().unwrap().signal(), Some(signal.as_raw()));
+        assert_eq!(end_of(&mut import).unwrap().signal(), Some(signal.as_raw()));
         assert_eq!(user.files(), [""; 0]);
         // Without readers, a write fails.
         while (&input).write_all(b"content").is_ok() {
@@ -238,5 +239,5 @@ fn a_parent_that_ignores_its_children_can_import_an_image() {
     };
     // SAFETY: the function only makes a system call, which is allowed after a fork.
     unsafe { command.pre_exec(ignore_children) };
-    assert_eq!(text(&command.output().unwrap()), "app:1\n");
+    assert_eq!(text(&run_program(&mut command).unwrap()), "app:1\n");
 }

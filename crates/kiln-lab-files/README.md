@@ -1,6 +1,6 @@
 # kiln-lab-files
 
-Paths of the guest images and programs on a lab host, for tests.
+Paths of the guest images and programs on a lab host, and time limits for programs, for tests.
 
 **Used by** the tests of `kiln`, `kiln-sdk`, `kiln-boot` and `kiln-vmm` · **Any host** · **No
 `unsafe`**
@@ -24,6 +24,10 @@ Such tests have the attribute `#[ignore = "needs a lab host"]`, so `cargo test` 
 
 `host_device` returns the first PCI device of the host that is bound to `vfio-pci`, once no other
 test uses it.
+
+`run_program`, `end_of` and `output_of` wait for a program, and kill it after 180 s. With `wait`
+and `output` of the standard library, a test of a program that never exits would hang, and prevent
+the other tests of its binary.
 
 [`crates/xtask/src/architecture.rs`](../xtask/src/architecture.rs) has the same file names for the
 build of the images.

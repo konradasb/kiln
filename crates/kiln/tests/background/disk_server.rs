@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
 use kiln_disk_protocol::{DiskServer, Pieces};
-use kiln_lab_files::lab_root_disk;
+use kiln_lab_files::{end_of, lab_root_disk, run_program};
 use serde_json::Value;
 
 use crate::user::{AGENT, User};
@@ -55,7 +55,7 @@ fn forked_vms_share_a_disk_server() {
         "--vsock=cid=5",
         "--set=lifecycle.forkable=true",
     ];
-    let outcome = user.script_command(&how, "web", AGENT, &[&disk]).output();
+    let outcome = run_program(&mut user.script_command(&how, "web", AGENT, &[&disk]));
     let outcome = String::from_utf8(outcome.unwrap().stderr).unwrap();
     assert!(outcome.contains("KILN-E0423"), "{outcome}");
     assert!(outcome.contains("start the disk server"), "{outcome}");
@@ -117,7 +117,7 @@ fn a_disk_server_is_added_to_a_running_vm() {
     user.kiln(&["resume", "web"]);
     assert_eq!(adding.try_wait().unwrap(), None);
     adding.kill().unwrap();
-    adding.wait().unwrap();
+    end_of(&mut adding).unwrap();
     let late = ["device", "add", "web", &disk(100)];
     user.expect_failure(&late, 1, "did not answer within 100ms");
     let disks = user.inspect("web")["spec"]["disks"].take();

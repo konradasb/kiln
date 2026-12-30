@@ -7,7 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
 
-use kiln_lab_files::{lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of};
 use rustix::process::{Pid, Signal, kill_process};
 
 use crate::user::{Storage, User, wait};
@@ -78,11 +78,11 @@ fn a_guest_shutdown_during_the_copy_does_not_fail_the_snapshot() {
     });
     let command = "(busybox usleep 10000; busybox poweroff -f) >/dev/null 2>&1 &";
     ask(socket, command);
-    let created = creation.wait_with_output().unwrap();
+    let created = output_of(creation).unwrap();
     let error = String::from_utf8(created.stderr).unwrap();
     assert!(created.status.success(), "{error}");
     let created = String::from_utf8(created.stdout).unwrap();
-    assert!(run.wait().unwrap().success());
+    assert!(end_of(&mut run).unwrap().success());
 
     let inspected = user.kiln(&["snapshot", "inspect", &snapshot]);
     assert!(inspected.contains(created.trim()), "{inspected}");
@@ -119,7 +119,7 @@ fn a_guest_that_ignores_the_first_request_shuts_down() {
     });
     let process = Pid::from_child(&run);
     kill_process(process, Signal::TERM).unwrap();
-    let output = run.wait_with_output().unwrap();
+    let output = output_of(run).unwrap();
     let error = String::from_utf8(output.stderr).unwrap();
     assert!(error.contains("shutting down the guest"), "{error}");
     assert!(!error.contains("was killed"), "{error}");

@@ -4,6 +4,7 @@
 use std::fs;
 use std::process::Stdio;
 
+use kiln_lab_files::end_of;
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
@@ -54,7 +55,7 @@ fn a_vm_in_the_foreground_does_not_return() {
     let mut process = command.stdout(Stdio::null()).spawn().unwrap();
     wait("the VM", || user.list().len() == 1);
     process.kill().unwrap();
-    process.wait().unwrap();
+    end_of(&mut process).unwrap();
     user.empty_runtime_directory();
     assert_eq!(user.list(), []);
 }

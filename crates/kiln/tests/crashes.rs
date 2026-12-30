@@ -11,14 +11,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use rustix::process::{Pid, Signal, kill_process};
-
-/// Maximum time until a process exits. A deadlocked process never exits.
-/// The guest prints up to 75 kB, which takes 17 seconds with nested virtualization, and several
-/// times as long during other tests.
-const DEADLINE: Duration = Duration::from_secs(180);
 
 /// A private runtime directory. A killed process leaves its files there. It is removed on drop.
 struct RuntimeDirectory(PathBuf);
@@ -60,17 +55,6 @@ fn exit_within(limit: Duration, process: &mut Child) -> Option<ExitStatus> {
     }
 }
 
-/// Waits until a process exits.
-#[track_caller]
-fn end_of(process: &mut Child) -> ExitStatus {
-    let status = exit_within(DEADLINE, process);
-    if status.is_none() {
-        process.kill().unwrap();
-    }
-    assert!(status.is_some(), "the process did not exit");
-    status.unwrap()
-}
-
 /// After about 100 ms, a VM has all devices and threads, and its guest prints output.
 #[test]
 #[ignore = "needs a lab host"]
@@ -96,7 +80,7 @@ fn a_fatal_signal_ends_kiln_during_startup_and_later() {
         if is_early && exit_within(Duration::from_secs(1), &mut kiln).is_none() {
             kill_process(Pid::from_child(&kiln), Signal::SEGV).unwrap();
         }
-        let status = end_of(&mut kiln);
+        let status = end_of(&mut kiln).unwrap();
         let mut error = String::new();
         let mut stream = kiln.stderr.take().unwrap();
         stream.read_to_string(&mut error).unwrap();
@@ -123,8 +107,10 @@ fn a_failed_allocation_ends_kiln_with_a_report() {
     for limit_kib in (300..=100_000).step_by(100) {
         let mut shell = Command::new("sh");
         shell.args(["-c", "ulimit -d $1; exec \"$2\" config schema", "sh"]);
-        shell.args([&limit_kib.to_string(), &kiln]);
-        let output = shell.output().unwrap();
+        shell
+            .args([&limit_kib.to_string(), &kiln])
+            .stdin(Stdio::null());
+        let output = run_program(&mut shell).unwrap();
         let error = String::from_utf8(output.stderr).unwrap();
         if output.status.success() {
             is_sufficient = true;
@@ -163,7 +149,7 @@ fn a_vm_continues_when_its_output_file_reaches_the_size_limit() {
         kiln.args(["-c", "ulimit -f 64; exec \"$@\"", "sh"]);
         kiln.args(&guest).args(serial).stdin(Stdio::null());
         let mut kiln = kiln.stdout(output).stderr(Stdio::piped()).spawn().unwrap();
-        let status = end_of(&mut kiln);
+        let status = end_of(&mut kiln).unwrap();
         let mut error = String::new();
         let mut stream = kiln.stderr.take().unwrap();
         stream.read_to_string(&mut error).unwrap();

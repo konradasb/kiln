@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use std::{env, mem, process, thread};
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use rustix::fs::{Mode, OFlags};
 use rustix::io::ioctl_fionread;
@@ -68,7 +68,7 @@ fn guest_shutdown_exits_successfully() {
         "--extra-arguments",
         "init=/bin/sh -- -c \"echo HELLO; busybox stty sane; busybox reboot -f\"",
     ]);
-    let (output, error) = printed(&command.stdin(Stdio::null()).output().unwrap(), 0);
+    let (output, error) = printed(&run_program(command.stdin(Stdio::null())).unwrap(), 0);
     assert!(output.contains("\nHELLO\r\n"));
     assert_eq!(error, "");
 }
@@ -83,7 +83,7 @@ fn a_spec_file_is_combined_with_options() {
     fs::write(&file, text).unwrap();
     let mut command = kiln_run();
     command.arg("-f").arg(&file).stdin(Stdio::null());
-    let result = command.output();
+    let result = run_program(&mut command);
     // A relative path in the spec file is relative to the directory of the file.
     let console = fs::read_to_string(directory.join("console.log"));
     fs::remove_dir_all(&directory).unwrap();
@@ -112,7 +112,7 @@ fn a_created_fifo_receives_the_console_output() {
     let _ = fs::remove_file(&path);
     let mut output = String::new();
     fifo.unwrap().read_to_string(&mut output).unwrap();
-    assert!(kiln.wait().unwrap().success());
+    assert!(end_of(&mut kiln).unwrap().success());
     assert!(output.starts_with("[    0.000000] "), "{output}");
     assert!(output.contains("\nHELLO\r\n"), "{output}");
 }
@@ -139,7 +139,7 @@ fn a_managed_network_is_removed_with_a_killed_vm() {
     // After Kiln is killed, its runtime files remain until the VM is removed.
     let directory = env::temp_dir().join(format!("kiln-killed-{}", process::id()));
     fs::create_dir(&directory).unwrap();
-    let result = command.env("XDG_RUNTIME_DIR", &directory).output();
+    let result = run_program(command.env("XDG_RUNTIME_DIR", &directory));
     fs::remove_dir_all(&directory).unwrap();
     printed(&result.unwrap(), 0);
 }
@@ -151,7 +151,7 @@ fn missing_network_privileges_are_reported() {
     let mut command = Command::new("setpriv");
     command.args(["--bounding-set=-all", "--inh-caps=-all"]);
     command.arg(kiln.get_program()).args(kiln.get_args());
-    let result = command.arg("--net").stdin(Stdio::null()).output();
+    let result = run_program(command.arg("--net").stdin(Stdio::null()));
     let (_, error) = printed(&result.unwrap(), 1);
     assert!(error.contains("KILN-E0411"));
     assert!(error.contains("CAP_NET_ADMIN and CAP_SYS_ADMIN"));
@@ -169,7 +169,7 @@ fn a_guest_crash_has_a_distinct_exit_code() {
         "--extra-arguments",
         "init=/bin/sh -- -c \"busybox reboot -f\"",
     ]);
-    let (_, error) = printed(&command.stdin(Stdio::null()).output().unwrap(), 10);
+    let (_, error) = printed(&run_program(command.stdin(Stdio::null())).unwrap(), 10);
     assert!(error.contains("KILN-E0902"));
 }
 
@@ -193,7 +193,7 @@ fn a_vm_with_all_devices_removes_its_files() {
          echo KILN | dd of=/dev/vdb conv=fsync; busybox ls /dev; busybox stty sane; busybox reboot -f\"",
     );
     command.current_dir(&directory).stdin(Stdio::null());
-    let result = command.output();
+    let result = run_program(&mut command);
     let left: Vec<_> = fs::read_dir(&directory)
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
@@ -210,13 +210,17 @@ fn a_vm_with_all_devices_removes_its_files() {
 #[test]
 #[ignore = "needs a lab host"]
 fn invalid_options_are_reported_before_the_start() {
-    let run = |arguments: &[&str]| kiln_run().args(arguments).output().unwrap();
-    let (_, error) = printed(&run(&["--memory=5000B"]), 2);
+    let output_with =
+        |arguments: &[&str]| run_program(kiln_run().args(arguments).stdin(Stdio::null())).unwrap();
+    let (_, error) = printed(&output_with(&["--memory=5000B"]), 2);
     assert!(error.contains("KILN-E0205"));
-    let (_, error) = printed(&run(&["--disk=/nowhere"]), 1);
+    let (_, error) = printed(&output_with(&["--disk=/nowhere"]), 1);
     assert!(error.contains("KILN-E0401"));
     // A detached VM with `on_stop=exit` could not report its exit status.
-    let (_, error) = printed(&run(&["--detach", "--set=lifecycle.on_stop=exit"]), 2);
+    let (_, error) = printed(
+        &output_with(&["--detach", "--set=lifecycle.on_stop=exit"]),
+        2,
+    );
     assert!(error.contains("KILN-E0205"), "{error}");
 }
 
@@ -304,7 +308,7 @@ impl Session {
 
     /// Waits for the end of Kiln, and returns its exit status and the terminal output.
     fn end(mut self) -> (ExitStatus, String) {
-        let status = self.kiln.wait().unwrap();
+        let status = end_of(&mut self.kiln).unwrap();
         while let Ok(more) = self.output.recv_timeout(Duration::from_millis(100)) {
             self.seen.push_str(&more);
         }
@@ -314,7 +318,7 @@ impl Session {
     /// Checks that Kiln exits successfully and restores the terminal mode.
     fn expect_end(mut self, notice: &str) {
         self.wait_for(notice);
-        assert!(self.kiln.wait().unwrap().success());
+        assert!(end_of(&mut self.kiln).unwrap().success());
         assert!(self.is_in_normal_mode());
     }
 }
@@ -425,7 +429,7 @@ fn a_closed_terminal_shuts_down_the_guest() {
     // From this point, Kiln cannot write to the terminal.
     drop(person);
     kill_process_group(Pid::from_child(&kiln), Signal::HUP).unwrap();
-    let status = kiln.wait().unwrap();
+    let status = end_of(&mut kiln).unwrap();
     let has_saved = directory.join("saved").exists();
     fs::remove_dir_all(&directory).unwrap();
     assert!(status.success() && has_saved, "{status}");
@@ -443,7 +447,7 @@ fn a_stopped_vm_can_keep_its_process() {
     // In its normal mode, the terminal generates this signal for Ctrl-C.
     assert!(session.is_in_normal_mode());
     session.send(Signal::INT);
-    assert!(session.kiln.wait().unwrap().success());
+    assert!(end_of(&mut session.kiln).unwrap().success());
 }
 
 /// Returns whether a process ends within a time limit.
@@ -485,7 +489,7 @@ fn a_slow_reader_receives_all_output_of_a_stopped_guest() {
     let (mut kiln, mut output) = stopped_guest_with_unread_output();
     let mut seen = String::new();
     output.read_to_string(&mut seen).unwrap();
-    assert!(kiln.wait().unwrap().success());
+    assert!(end_of(&mut kiln).unwrap().success());
     assert!(seen.contains("\n99999\r\n100000\r\n"), "{seen}");
 }
 
@@ -496,7 +500,7 @@ fn a_signal_ends_the_wait_for_a_slow_reader() {
     kill_process(Pid::from_child(&kiln), Signal::TERM).unwrap();
     let has_ended = ends_within(&mut kiln, Duration::from_secs(5));
     let _ = kiln.kill();
-    assert!(has_ended && kiln.wait().unwrap().success());
+    assert!(has_ended && end_of(&mut kiln).unwrap().success());
 }
 
 #[test]
@@ -527,7 +531,7 @@ fn a_signal_ends_a_vm_whose_output_and_messages_are_not_read() {
     kill_process(Pid::from_child(&kiln), Signal::TERM).unwrap();
     let has_ended = ends_within(&mut kiln, Duration::from_secs(10));
     let _ = kiln.kill();
-    assert!(has_ended && kiln.wait().unwrap().success());
+    assert!(has_ended && end_of(&mut kiln).unwrap().success());
 }
 
 /// A background VM with the name `web`. It is removed on drop.
@@ -543,7 +547,7 @@ impl Background {
         command.args(["--detach", "--name=web", "--extra-arguments", SHELL]);
         command.env("XDG_RUNTIME_DIR", &vm.0);
         command.env("KILN_IMAGES", vm.0.join("images"));
-        printed(&command.stdin(Stdio::null()).output().unwrap(), 0);
+        printed(&run_program(command.stdin(Stdio::null())).unwrap(), 0);
         vm
     }
 
@@ -570,7 +574,7 @@ fn a_console_can_be_detached_and_attached() {
     // Linux discards input that arrives before the shell opens the console.
     let started = Instant::now();
     loop {
-        let (printed, _) = printed(&vm.kiln(&["logs", "web"]).output().unwrap(), 0);
+        let (printed, _) = printed(&run_program(&mut vm.kiln(&["logs", "web"])).unwrap(), 0);
         if printed.contains("# ") {
             break;
         }

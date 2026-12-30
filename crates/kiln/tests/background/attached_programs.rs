@@ -5,7 +5,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::earlier_releases;
+use kiln_lab_files::{earlier_releases, end_of, output_of};
 use serde_json::json;
 
 use crate::images::{IMAGE, import};
@@ -67,7 +67,7 @@ impl Client {
         let mut error = String::new();
         let mut errors = self.kiln.stderr.take().unwrap();
         errors.read_to_string(&mut error).unwrap();
-        assert_eq!(self.kiln.wait().unwrap().code(), Some(0), "{error}");
+        assert_eq!(end_of(&mut self.kiln).unwrap().code(), Some(0), "{error}");
         assert!(error.starts_with("detached from the program"), "{error}");
     }
 }
@@ -88,7 +88,7 @@ fn a_client_receives_the_output_and_the_exit_code() {
     let mut rest = String::new();
     client.output.read_to_string(&mut rest).unwrap();
     assert!(!rest.contains("error"), "{rest}");
-    let ended = client.kiln.wait_with_output().unwrap();
+    let ended = output_of(client.kiln).unwrap();
     assert_eq!(ended.status.code(), Some(7));
     assert_eq!(ended.stderr, b"error\n");
     // The log contains the output for the clients too.
@@ -115,7 +115,7 @@ fn the_input_stays_open_between_clients() {
     thread::sleep(Duration::from_millis(500));
     assert_eq!(kiln.try_wait().unwrap(), None);
     send("-TERM", &kiln);
-    kiln.wait().unwrap();
+    end_of(&mut kiln).unwrap();
     assert_eq!(user.kiln(&["logs", "web"]), "got one\ngot two\n");
     assert_eq!(user.inspect("web")["state"], "running");
 }
@@ -135,7 +135,7 @@ fn on_terminal(mut command: Command, use_it: impl FnOnce(&mut fs::File)) -> i32 
     command.stdin(end()).stdout(end()).stderr(end());
     let mut kiln = command.spawn().unwrap();
     use_it(&mut person);
-    kiln.wait().unwrap().code().unwrap()
+    end_of(&mut kiln).unwrap().code().unwrap()
 }
 
 /// Reads from a terminal until its output contains a text.
@@ -213,7 +213,7 @@ fn a_client_that_reads_nothing_does_not_stop_the_program() {
         let mut client = Client::new(&user, "web");
         // A refused client receives no output.
         if client.line().is_empty() {
-            client.kiln.wait().unwrap();
+            end_of(&mut client.kiln).unwrap();
             return false;
         }
         next = Some(client);
@@ -229,11 +229,11 @@ fn a_client_that_reads_nothing_does_not_stop_the_program() {
     user.wait_for_output("web", "DONE\n");
     assert_eq!(next.try_wait().unwrap(), None);
     send("-TERM", &next);
-    next.wait().unwrap();
+    end_of(&mut next).unwrap();
     reader.join().unwrap();
     // The command learns of the closed connection after it has printed the output so far.
     std::io::copy(&mut client.output, &mut std::io::sink()).unwrap();
-    let ended = client.kiln.wait_with_output().unwrap();
+    let ended = output_of(client.kiln).unwrap();
     assert_eq!(ended.status.code(), Some(125));
     let error = String::from_utf8(ended.stderr).unwrap();
     assert!(error.contains("the program continues"), "{error}");

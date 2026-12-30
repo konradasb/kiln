@@ -5,6 +5,7 @@ use std::process::Child;
 use std::thread;
 use std::time::Duration;
 
+use kiln_lab_files::end_of;
 use rustix::io::ioctl_fionread;
 
 use crate::interruptions::send;
@@ -26,7 +27,7 @@ fn terminate_blocked(user: &User, arguments: &[&str]) -> Option<i32> {
     assert!(is_running(&mut running));
     send("-TERM", &running);
     wait("the end of the command", || !is_running(&mut running));
-    running.wait().unwrap().code()
+    end_of(&mut running).unwrap().code()
 }
 
 /// Returns whether a command is still running.

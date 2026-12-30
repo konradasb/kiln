@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use serde_json::Value;
 
@@ -46,7 +46,7 @@ pub(crate) struct Outcome {
 impl Outcome {
     /// Runs a command, and waits until it exits.
     pub(crate) fn of(mut command: Command) -> Self {
-        let output = command.output().unwrap();
+        let output = run_program(&mut command).unwrap();
         let text = |bytes| String::from_utf8(bytes).unwrap();
         Self {
             code: output.status.code(),
