@@ -771,3 +771,5 @@ the release page on GitHub shows this text.
   waited only 100 ms.
 - `kiln forward` also ends after the end of the VM if clients connect again and again, such as a health
   check. Previously, it noticed the end only after 2 s without a new client.
+- Ctrl-C ends `kiln migrate` if the destination accepts the connection but does not answer.
+  Previously, the command ignored the signal until the destination answered.

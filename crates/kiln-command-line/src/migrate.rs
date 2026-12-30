@@ -22,6 +22,9 @@ use crate::removable::Removable;
 use crate::snapshot::ProgressLine;
 use crate::terminal_text::escape_line;
 
+/// The time limit for the question for the name of the VM at the destination.
+const NAME_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The arguments of `kiln migrate`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
@@ -85,6 +88,8 @@ impl Migrate {
         };
         let signals = DeferredSignals::block()?;
         let source = vm.client().cancelled_by(signals.file()?);
+        // The source receives its request only after the response of the destination.
+        let destination = destination.with_cancellation(signals.file()?);
         let progress = ProgressLine::show(&source);
         let migrated = source.migrate(&destination, &options)?;
         drop(progress);
@@ -92,7 +97,8 @@ impl Migrate {
         let removed = vm.remove(Removable::Any);
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.
-        let arrived = destination.vms().ok().and_then(only_one);
+        let arrived = destination.with_timeout(NAME_TIMEOUT).vms();
+        let arrived = arrived.ok().and_then(only_one);
         let arrived = arrived.unwrap_or(migrated);
         let printed = write_name(output, &arrived.name);
         // The user must learn this even if nobody reads the name.

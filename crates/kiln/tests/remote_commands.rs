@@ -6,7 +6,11 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::fs;
+use std::io::Read;
 use std::net::Ipv4Addr;
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
-use kiln_lab_files::{result_of, run_program};
+use kiln_lab_files::{end_of, result_of, run_program};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
 use kiln_test_files::TestDirectory;
@@ -186,6 +190,31 @@ fn an_incomplete_snapshot_of_a_remote_vm_is_detected() {
     let output = vm.run(&["snapshot", "create", "VM", "saved"]);
     assert!(!output.status.success());
     assert!(!vm.directory.join("saved").exists());
+}
+
+#[test]
+fn a_signal_ends_a_migration_to_a_silent_destination() {
+    let vm = RemoteVm::start();
+    // For the command, the simulated VM is a background VM of this user.
+    let vm_directory = vm.directory.join("kiln/web");
+    fs::create_dir_all(&vm_directory).unwrap();
+    fs::write(vm_directory.join("vm.json"), "{}").unwrap();
+    symlink(vm.directory.join("api"), vm_directory.join("api.sock")).unwrap();
+    let silent = UnixListener::bind(vm.directory.join("silent")).unwrap();
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
+    command.args(["migrate", "web", "./silent"]);
+    command.current_dir(&vm.directory).stdin(Stdio::null());
+    command.env("XDG_RUNTIME_DIR", &*vm.directory);
+    command.env("KILN_IMAGES", vm.directory.join("images"));
+    let mut running = command.spawn().unwrap();
+    // The destination receives the request, and never answers.
+    let (mut connection, _) = silent.accept().unwrap();
+    connection.read_exact(&mut [0]).unwrap();
+    let mut kill = Command::new("kill");
+    kill.args(["-TERM", &running.id().to_string()]);
+    assert!(kill.status().unwrap().success());
+    assert_eq!(end_of(&mut running).unwrap().signal(), Some(15));
 }
 
 #[test]
