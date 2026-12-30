@@ -160,6 +160,10 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 		return nil, err
 	case err != nil:
 		return nil, fmt.Errorf("%w: %w", ErrInterrupted, err)
+	case response.StatusCode == http.StatusSwitchingProtocols && r.header.Get("Upgrade") == "":
+		// Reads of such a connection would not end with the context.
+		response.Body.Close()
+		return nil, fmt.Errorf("%w: an unexpected change of the protocol", ErrInvalidResponse)
 	case response.StatusCode < 300:
 		return response, nil
 	}
