@@ -93,6 +93,8 @@ host.
   `--wait` changes this limit.
 - **Each direction ends separately.** A client can end its request and still receive the response. A
   connection that breaks is reset, so a client can tell it from a complete one.
+- **At most 256 connections** are possible at once, together with the commands and copies in
+  progress. Kiln closes further ones.
 - **The agent must support connections.** An older agent causes the error
   [`KILN-E0909`](errors.md#kiln-e0909).
 - **A restored VM or a clone has no connections.** Run `kiln forward` with its name to open new

@@ -34,7 +34,7 @@ The reference lists the [fields of the serial port](vm.schema.json#serial).
   reopen it.
 - **The guest cannot fill the host with output.** The `console.log` of a background VM keeps the
   newest 4 MiB, or `serial.keep`. A file named in the spec keeps all output, unless `keep` is set.
-  `kiln logs` reports how much output was discarded.
+  The minimum of `keep` is 64 KiB. `kiln logs` reports how much output was discarded.
 - **`serial.rate_limit`** limits the output per second. Data over the limit is lost.
 
 ## Security
