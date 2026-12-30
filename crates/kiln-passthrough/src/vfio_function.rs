@@ -224,8 +224,8 @@ fn sparse_ranges(bytes: &[u8], capability: usize, end: u64) -> Vec<Range<u64>> {
             let start = u64::from_le_bytes(bytes_at(bytes, area)?);
             let size = u64::from_le_bytes(bytes_at(bytes, area.checked_add(8)?)?);
             // Only whole pages can be mapped.
-            let start = start.checked_next_multiple_of(PAGE_SIZE)?;
             let end = start.checked_add(size)?.min(end) & !(PAGE_SIZE - 1);
+            let start = start.checked_next_multiple_of(PAGE_SIZE)?;
             (start < end).then_some(start..end)
         })
         .collect();
@@ -269,6 +269,12 @@ mod tests {
             capabilities.extend(value.to_le_bytes());
         }
         assert_eq!(ranges(&capabilities), [(0, 0x1000), (0x8000, 0xa000)]);
+        // An area of 8 KiB that starts in the middle of a page contains only one whole page.
+        let mut unaligned = vec![1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+        for value in [0x800_u64, 0x2000] {
+            unaligned.extend(value.to_le_bytes());
+        }
+        assert_eq!(ranges(&unaligned), [(0x1000, 0x2000)]);
         // A loop in the list ends.
         assert_eq!(ranges(&[3, 0, 1, 0, 32, 0, 0, 0]), [(0, 0x1_0000)]);
     }
