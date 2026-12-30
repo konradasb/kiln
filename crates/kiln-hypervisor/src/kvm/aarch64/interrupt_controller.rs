@@ -61,7 +61,7 @@ impl Gic {
             (
                 &self.translation_service,
                 KVM_VGIC_ITS_ADDR_TYPE,
-                addresses.translation_service,
+                addresses.message_controller,
             ),
         ];
         for (device, part, address) in places {

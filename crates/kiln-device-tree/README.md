@@ -68,7 +68,7 @@ flowchart LR
 | `memory` | the RAM at boot |
 | `cpus`, `psci`, `timer` | the vCPUs with their caches, the interface that starts them, and their timer |
 | `hypervisor` | no device: systemd recognises a VM by this node |
-| `interrupt-controller` | the GICv3, with its translation service (ITS) |
+| `interrupt-controller` | the GICv3, with its translation service (ITS) or its GICv2m frame |
 | `pcie` | the PCI host bridge |
 | `serial`, `rtc` | the serial port and the real-time clock |
 | `gpio`, `gpio-keys` | the power button, which is a line of a GPIO controller |

@@ -41,9 +41,9 @@ pub(super) fn host_bridge(addresses: &PciAddresses) -> Node {
         .flag("dma-coherent")
         // Linux keeps the BAR addresses that Kiln has assigned.
         .cells("linux,pci-probe-only", &[1])
-        // The device ID for the translation service is the requester ID.
+        // The device ID in a message is the requester ID.
         .cells(
             "msi-map",
-            &[0, phandle::TRANSLATION_SERVICE, 0, REQUESTER_IDS],
+            &[0, phandle::MESSAGE_CONTROLLER, 0, REQUESTER_IDS],
         )
 }

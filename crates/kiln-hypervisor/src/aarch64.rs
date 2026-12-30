@@ -15,7 +15,7 @@ mod writable_features;
 
 pub(crate) use clocks::host_counter;
 pub use clocks::{ClockReading, VcpuClock, counter_frequency};
-pub use interrupt_controller::GicAddresses;
+pub use interrupt_controller::{GicAddresses, MessageController};
 pub use register_id::{FeatureRegister, RegisterId};
 pub use vcpu_affinity::vcpu_affinity;
 pub use writable_features::WritableFeatures;
@@ -34,6 +34,9 @@ pub const INTERRUPT_PINS: u32 = 32;
 pub trait HostFeatures {
     /// Returns the size of guest addresses in bits.
     fn guest_address_bits(&self) -> u32;
+
+    /// Returns the part of the interrupt controller that receives message-signalled interrupts.
+    fn message_controller(&self) -> MessageController;
 }
 
 /// Saves and restores the interrupt controller. This is an optional part of a [`Vm`](crate::Vm).
@@ -69,7 +72,7 @@ pub trait VmArchitecture {
     fn clock(&self) -> Result<ClockReading, HypervisorError>;
 
     /// Places the interrupt controller in the guest address space, and starts it. It is a `GICv3`
-    /// with an interrupt translation service (ITS). The caller must have created all vCPUs, and
+    /// with the message controller of [`HostFeatures::message_controller`]. The caller must have created all vCPUs, and
     /// must call this method before the first vCPU runs and before the first interrupt is
     /// connected.
     ///

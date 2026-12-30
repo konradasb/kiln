@@ -16,7 +16,7 @@ use kiln_units::{ByteSize, GuestAddress};
 const GIC: GicAddresses = GicAddresses {
     distributor: GuestAddress::new(0x800_0000),
     redistributors: GuestAddress::new(0x80a_0000),
-    translation_service: GuestAddress::new(0x808_0000),
+    message_controller: GuestAddress::new(0x808_0000),
 };
 
 /// Guest code that calls the PSCI function `SYSTEM_OFF`.

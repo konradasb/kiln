@@ -69,9 +69,10 @@ The namespace describes the devices that the guest cannot discover:
   2 MiB of RAM, and the guest finds them through EFI ([`kiln-efi`](../kiln-efi/README.md)).
 - **On aarch64, other tables describe the processors.** The MADT contains the GIC, the GTDT the
   timer of the vCPUs, and the IORT the assignment of PCI interrupts to the interrupt translation
-  service. The PPTT contains the topology of the vCPUs and the caches of the host's CPU
-  ([`kiln-cpu-caches`](../kiln-cpu-caches/README.md)), if the host kernel knows them. There are no
-  registers for reset and power-off, because Linux uses the firmware interface PSCI.
+  service. A hypervisor can have a GICv2m frame instead of this service. The frame is an entry of
+  the MADT, and needs no IORT. The PPTT contains the topology of the vCPUs and the caches of the
+  host's CPU ([`kiln-cpu-caches`](../kiln-cpu-caches/README.md)), if the host kernel knows them.
+  There are no registers for reset and power-off, because Linux uses the firmware interface PSCI.
 - **The encoder is minimal.** The namespace needs only about twenty AML operations, so `aml.rs`
   implements these instead of the whole language.
 

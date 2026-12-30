@@ -5,8 +5,8 @@ use std::fs::File;
 use kiln_boot::{BootSources, plan};
 use kiln_bus::BusRange;
 use kiln_device_tree::{
-    Hardware, IdentityAddresses, InterruptControllerAddresses, InterruptingDevice, PciAddresses,
-    Platform, PowerButton,
+    Hardware, IdentityAddresses, InterruptControllerAddresses, InterruptingDevice,
+    MessageController, PciAddresses, Platform, PowerButton,
 };
 use kiln_hypervisor::{GicAddresses, Hypervisor, Kvm, RegisterId, Vcpu, VcpuStart, Vm};
 use kiln_lab_files::lab_kernel;
@@ -19,7 +19,7 @@ use crate::{check_output, initramfs, run_until_reset};
 const GIC: GicAddresses = GicAddresses {
     distributor: GuestAddress::new(0x800_0000),
     redistributors: GuestAddress::new(0x80a_0000),
-    translation_service: GuestAddress::new(0x808_0000),
+    message_controller: GuestAddress::new(0x808_0000),
 };
 
 /// The registers of the serial port.
@@ -51,10 +51,10 @@ fn platform(vcpus: &[Box<dyn Vcpu>]) -> Platform {
         interrupt_controller: InterruptControllerAddresses {
             distributor: sized(GIC.distributor, GicAddresses::DISTRIBUTOR_SIZE),
             redistributors: range(GIC.redistributors.as_u64(), redistributor * vcpu_count),
-            translation_service: sized(
-                GIC.translation_service,
-                GicAddresses::TRANSLATION_SERVICE_SIZE,
-            ),
+            message_controller: MessageController::TranslationService(sized(
+                GIC.message_controller,
+                kiln_hypervisor::MessageController::TranslationService.size(),
+            )),
         },
         pci: PciAddresses {
             configuration: range(0xe000_0000, 1 << 20),

@@ -9,7 +9,7 @@
 //! | Address | Device |
 //! |---|---|
 //! | 0x0800_0000 | GIC distributor |
-//! | 0x0808_0000 | interrupt translation service (ITS) |
+//! | 0x0808_0000 | GIC message controller, such as an ITS |
 //! | 0x0900_0000 | serial port |
 //! | 0x0901_0000 | real-time clock |
 //! | 0x0902_0000 | power button |
@@ -27,7 +27,7 @@ use kiln_units::GuestAddress;
 /// The interrupt controller.
 pub(super) const INTERRUPT_CONTROLLER: GicAddresses = GicAddresses {
     distributor: GuestAddress::new(0x0800_0000),
-    translation_service: GuestAddress::new(0x0808_0000),
+    message_controller: GuestAddress::new(0x0808_0000),
     redistributors: GuestAddress::new(0x1000_0000),
 };
 

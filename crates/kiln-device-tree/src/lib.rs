@@ -69,8 +69,24 @@ pub struct InterruptControllerAddresses {
     pub distributor: BusRange,
     /// The redistributors of all vCPUs.
     pub redistributors: BusRange,
-    /// The interrupt translation service, which receives message-signalled interrupts.
-    pub translation_service: BusRange,
+    /// The part that receives message-signalled interrupts.
+    pub message_controller: MessageController,
+}
+
+/// The part of the interrupt controller that receives message-signalled interrupts.
+#[derive(Clone, Copy, Debug)]
+pub enum MessageController {
+    /// An interrupt translation service (ITS) with these registers.
+    TranslationService(BusRange),
+    /// A `GICv2m` frame.
+    Frame {
+        /// The registers.
+        registers: BusRange,
+        /// The interrupt ID of the first interrupt for messages.
+        first_interrupt: u16,
+        /// The number of these interrupts.
+        interrupt_count: u16,
+    },
 }
 
 /// The addresses of the PCI bus.

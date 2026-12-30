@@ -10,6 +10,7 @@ use kiln_devices::{
     Clock, KeyboardController, PanicDevice, PowerControl, ProcessorController, Serial,
     SlotController,
 };
+use kiln_hypervisor::Hypervisor;
 use kiln_identity::Identity;
 use kiln_interrupts::IoApic;
 use kiln_memory::GuestMemory;
@@ -45,8 +46,13 @@ pub(in crate::machine) struct Firmware {
 }
 
 impl Firmware {
-    /// Returns the tables for a machine with this spec and these addresses for large BARs.
-    pub(in crate::machine) fn new(spec: &VmSpec, large_bars: Option<BusRange>) -> Self {
+    /// Returns the tables for a machine with this spec and these addresses for large BARs. They are
+    /// the same for all hypervisors.
+    pub(in crate::machine) fn new(
+        spec: &VmSpec,
+        large_bars: Option<BusRange>,
+        _hypervisor: &dyn Hypervisor,
+    ) -> Self {
         let machine = platform(spec.cpu.possible());
         let slots = SlotRegisters {
             registers: Registers::Ports(SlotController::PORTS),

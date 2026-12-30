@@ -108,7 +108,7 @@ impl PlannedMachine {
             None
         };
         let loader = Loader::start(
-            BootFiles::open(spec, &passed, large_bars)?,
+            BootFiles::open(spec, &passed, large_bars, &*groundwork.hypervisor)?,
             memory.clone(),
             Arc::clone(&empty.vm),
             sender.clone(),

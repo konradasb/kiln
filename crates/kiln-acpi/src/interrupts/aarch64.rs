@@ -1,6 +1,6 @@
 //! The entries of the GIC and its CPU interfaces.
 
-use crate::{AcpiError, ArmHardware, ProcessorHotplug};
+use crate::{AcpiError, ArmHardware, MessageController, ProcessorHotplug};
 
 /// The version of the GIC.
 const GIC_VERSION: u8 = 3;
@@ -35,11 +35,38 @@ pub(super) fn content(
     content.extend(redistributors.start.to_le_bytes());
     let size = u32::try_from(redistributors.size).map_err(too_large)?;
     content.extend(size.to_le_bytes());
-    content.extend([15, 20, 0, 0]);
-    content.extend(TRANSLATION_SERVICE.to_le_bytes());
-    content.extend(gic.translation_service.start.to_le_bytes());
-    content.extend([0; 4]);
+    content.extend(receiver_of_messages(gic.message_controller));
     Ok(content)
+}
+
+/// Returns the entry of the part that receives message-signalled interrupts.
+fn receiver_of_messages(controller: MessageController) -> Vec<u8> {
+    /// Flag: the entry contains the interrupts, which the frame does not have to report itself.
+    const HAS_INTERRUPTS: u32 = 1 << 0;
+    /// The ID of the only frame.
+    const FRAME: u32 = 0;
+    let mut entry = Vec::with_capacity(24);
+    match controller {
+        MessageController::TranslationService { start } => {
+            entry.extend([15, 20, 0, 0]);
+            entry.extend(TRANSLATION_SERVICE.to_le_bytes());
+            entry.extend(start.to_le_bytes());
+            entry.extend([0; 4]);
+        }
+        MessageController::Frame {
+            start,
+            first_interrupt,
+            interrupt_count,
+        } => {
+            entry.extend([13, 24, 0, 0]);
+            entry.extend(FRAME.to_le_bytes());
+            entry.extend(start.to_le_bytes());
+            entry.extend(HAS_INTERRUPTS.to_le_bytes());
+            entry.extend(interrupt_count.to_le_bytes());
+            entry.extend(first_interrupt.to_le_bytes());
+        }
+    }
+    entry
 }
 
 /// Returns the entry of a vCPU, which the guest can use now or only later. The absent fields are

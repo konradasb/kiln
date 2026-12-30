@@ -11,7 +11,7 @@ use kiln_device_tree::{
 };
 use kiln_devices::{PanicDevice, PowerButton, ProcessorController};
 use kiln_efi::Description;
-use kiln_hypervisor::{GicAddresses, vcpu_affinity};
+use kiln_hypervisor::{GicAddresses, Hypervisor, MessageController, vcpu_affinity};
 use kiln_identity::Identity;
 use kiln_memory::GuestMemory;
 use kiln_pci::{ConfigurationMemory, PciBus};
@@ -36,15 +36,20 @@ pub(in crate::machine) enum Firmware {
 }
 
 impl Firmware {
-    /// Returns the description of a machine with this spec and these addresses for large BARs.
-    pub(in crate::machine) fn new(spec: &VmSpec, large_bars: Option<BusRange>) -> Self {
+    /// Returns the description of a machine with this spec and these addresses for large BARs, on
+    /// this hypervisor.
+    pub(in crate::machine) fn new(
+        spec: &VmSpec,
+        large_bars: Option<BusRange>,
+        hypervisor: &dyn Hypervisor,
+    ) -> Self {
         let needs_acpi = spec.lifecycle.hotplug || spec.cpu.max.is_some();
         let vcpu_count = if needs_acpi {
             spec.cpu.possible()
         } else {
             spec.cpu.count
         };
-        let mut platform = platform(vcpu_count);
+        let mut platform = platform(vcpu_count, hypervisor.message_controller());
         platform.pci.large_bars = large_bars;
         if needs_acpi {
             Self::Acpi(acpi_platform(spec, platform))
@@ -117,7 +122,7 @@ fn acpi_platform(spec: &VmSpec, platform: Platform) -> kiln_acpi::Platform {
             interrupt_controller: kiln_acpi::GicAddresses {
                 distributor: gic.distributor,
                 redistributors: gic.redistributors,
-                translation_service: gic.translation_service,
+                message_controller: for_acpi(gic.message_controller),
             },
         }),
         pci: kiln_acpi::PciAddresses {
@@ -152,13 +157,34 @@ fn acpi_platform(spec: &VmSpec, platform: Platform) -> kiln_acpi::Platform {
     }
 }
 
-/// Returns the description of a machine with this number of vCPUs.
+/// Returns the ACPI description of the part that receives message-signalled interrupts.
+fn for_acpi(controller: kiln_device_tree::MessageController) -> kiln_acpi::MessageController {
+    match controller {
+        kiln_device_tree::MessageController::TranslationService(registers) => {
+            kiln_acpi::MessageController::TranslationService {
+                start: registers.start,
+            }
+        }
+        kiln_device_tree::MessageController::Frame {
+            registers,
+            first_interrupt,
+            interrupt_count,
+        } => kiln_acpi::MessageController::Frame {
+            start: registers.start,
+            first_interrupt,
+            interrupt_count,
+        },
+    }
+}
+
+/// Returns the description of a machine with this number of vCPUs and this kind of message
+/// controller.
 #[must_use]
-pub fn platform(vcpu_count: u32) -> Platform {
+pub fn platform(vcpu_count: u32, message_controller: MessageController) -> Platform {
     let GicAddresses {
         distributor,
         redistributors,
-        translation_service,
+        message_controller: messages,
     } = INTERRUPT_CONTROLLER;
     let range = |start: GuestAddress, size: ByteSize| BusRange {
         start: start.as_u64(),
@@ -170,6 +196,20 @@ pub fn platform(vcpu_count: u32) -> Platform {
             .as_u64()
             .saturating_mul(vcpu_count.into()),
     };
+    let registers = range(messages, message_controller.size());
+    let message_controller = match message_controller {
+        MessageController::TranslationService => {
+            kiln_device_tree::MessageController::TranslationService(registers)
+        }
+        MessageController::Frame {
+            first_interrupt,
+            interrupt_count,
+        } => kiln_device_tree::MessageController::Frame {
+            registers,
+            first_interrupt,
+            interrupt_count,
+        },
+    };
     Platform {
         vcpus: (0..vcpu_count)
             .map(|index| vcpu_affinity(index).into())
@@ -178,7 +218,7 @@ pub fn platform(vcpu_count: u32) -> Platform {
         interrupt_controller: InterruptControllerAddresses {
             distributor: range(distributor, GicAddresses::DISTRIBUTOR_SIZE),
             redistributors,
-            translation_service: range(translation_service, GicAddresses::TRANSLATION_SERVICE_SIZE),
+            message_controller,
         },
         pci: PciAddresses {
             configuration: ConfigurationMemory::ADDRESSES,

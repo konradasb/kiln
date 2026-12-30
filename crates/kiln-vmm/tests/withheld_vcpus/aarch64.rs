@@ -94,7 +94,7 @@ impl Guest {
         let addresses = GicAddresses {
             distributor: GuestAddress::new(0x0800_0000),
             redistributors: GuestAddress::new(0x080a_0000),
-            translation_service: GuestAddress::new(0x0810_0000),
+            message_controller: GuestAddress::new(0x0810_0000),
         };
         vm.start_interrupt_controller(&addresses).unwrap();
         let devices = Arc::new(Devices::default());

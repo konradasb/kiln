@@ -1,4 +1,4 @@
-//! The place of the interrupt controller in the guest address space.
+//! The kind of the interrupt controller, and its place in the guest address space.
 
 use kiln_units::{ByteSize, GuestAddress};
 
@@ -9,8 +9,8 @@ pub struct GicAddresses {
     pub distributor: GuestAddress,
     /// The redistributors. Each vCPU has one, and they are adjacent.
     pub redistributors: GuestAddress,
-    /// The interrupt translation service (ITS), which receives message-signalled interrupts.
-    pub translation_service: GuestAddress,
+    /// The part that receives message-signalled interrupts, as [`MessageController`] describes.
+    pub message_controller: GuestAddress,
 }
 
 impl GicAddresses {
@@ -19,7 +19,31 @@ impl GicAddresses {
 
     /// The size of the redistributor of one vCPU.
     pub const REDISTRIBUTOR_SIZE: ByteSize = ByteSize::from_kib(128);
+}
 
-    /// The size of the ITS.
-    pub const TRANSLATION_SERVICE_SIZE: ByteSize = ByteSize::from_kib(128);
+/// The part of the interrupt controller that receives message-signalled interrupts. The hypervisor
+/// determines its kind, and the firmware tables describe it to the guest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageController {
+    /// An interrupt translation service (ITS). The guest maps each message of each device to an
+    /// interrupt.
+    TranslationService,
+    /// A `GICv2m` frame. The content of a message is the ID of a shared interrupt.
+    Frame {
+        /// The ID of the first interrupt that the guest can use for messages, at least 32.
+        first_interrupt: u16,
+        /// The number of these interrupts.
+        interrupt_count: u16,
+    },
+}
+
+impl MessageController {
+    /// Returns the size of the registers.
+    #[must_use]
+    pub const fn size(self) -> ByteSize {
+        match self {
+            Self::TranslationService => ByteSize::from_kib(128),
+            Self::Frame { .. } => ByteSize::from_kib(64),
+        }
+    }
 }

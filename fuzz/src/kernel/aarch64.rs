@@ -3,6 +3,7 @@
 use arbitrary::Arbitrary;
 use kiln_boot::{BootError, BootPlan, PreparedGuest};
 use kiln_device_tree::Hardware;
+use kiln_hypervisor::MessageController;
 use kiln_memory::{GuestMemory, RamRange, aarch64_layout};
 use kiln_units::ByteSize;
 
@@ -28,7 +29,10 @@ impl Parameters {
         plan: BootPlan<'file>,
         memory: &GuestMemory,
     ) -> Result<PreparedGuest<'file>, BootError> {
-        let platform = kiln_vmm::platform(self.vcpu_count.into());
+        let platform = kiln_vmm::platform(
+            self.vcpu_count.into(),
+            MessageController::TranslationService,
+        );
         let ram: Vec<_> = memory.boot_ranges().collect();
         let hardware = Hardware::DeviceTree {
             platform: &platform,

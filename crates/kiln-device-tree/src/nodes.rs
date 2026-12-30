@@ -18,8 +18,8 @@ use crate::{BootParameters, Hardware, Platform};
 mod phandle {
     /// The interrupt controller.
     pub(super) const INTERRUPT_CONTROLLER: u32 = 1;
-    /// The interrupt translation service.
-    pub(super) const TRANSLATION_SERVICE: u32 = 2;
+    /// The part of the interrupt controller that receives messages.
+    pub(super) const MESSAGE_CONTROLLER: u32 = 2;
     /// The clock signal of the platform devices.
     pub(super) const CLOCK_SIGNAL: u32 = 3;
     /// The GPIO controller.

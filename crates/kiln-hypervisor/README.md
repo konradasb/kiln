@@ -115,9 +115,11 @@ permission to send signals to other processes.
 critical for performance. The I/O APIC for legacy interrupt lines is in Kiln
 ([`kiln-interrupts`](../kiln-interrupts)).
 
-**Interrupt controller (aarch64).** KVM emulates a GICv3 with an ITS. Two rules of KVM determine the
-order of the start: no vCPU can be created after the start of the GIC, and no `irqfd` can be
-connected before it.
+**Interrupt controller (aarch64).** The part of the GICv3 that receives message-signalled interrupts
+depends on the hypervisor: an ITS or a GICv2m frame. `HostFeatures::message_controller` returns the
+kind, which the firmware tables pass on to the guest. KVM emulates a GICv3 with an ITS. Two rules of
+KVM determine the order of the start: no vCPU can be created after the start of the GIC, and no
+`irqfd` can be connected before it.
 
 ```text
 create all vCPUs ──► start the GIC and the ITS ──► connect the interrupts ──► run

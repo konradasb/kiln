@@ -5,6 +5,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 
 use kiln_boot::{BootPlan, BootSources, EmbeddedParts, GuestImages, PreparedGuest, WithheldImages};
+use kiln_hypervisor::Hypervisor;
 use kiln_memory::GuestMemory;
 use kiln_spec::{BootSpec, EmbeddedBoot, VmSpec};
 
@@ -110,11 +111,13 @@ impl BootFiles {
             .map(AsFd::as_fd)
     }
 
-    /// Opens the boot files of a spec. `large_bars` are the addresses for large BARs.
+    /// Opens the boot files of a spec. `large_bars` are the addresses for large BARs. The firmware
+    /// tables describe the interrupt controller of the hypervisor.
     pub(in crate::machine) fn open(
         spec: &VmSpec,
         passed: &PassedFiles,
         large_bars: Option<LargeBarWindow>,
+        hypervisor: &dyn Hypervisor,
     ) -> Result<Self, MachineError> {
         let first_program = FirstProgram::open(&spec.boot, passed)?;
         Ok(Self {
@@ -126,7 +129,7 @@ impl BootFiles {
                 .transpose()?,
             arguments: first_program.arguments(spec)?,
             first_program,
-            firmware: Firmware::new(spec, large_bars.map(LargeBarWindow::addresses)),
+            firmware: Firmware::new(spec, large_bars.map(LargeBarWindow::addresses), hypervisor),
             vcpu_count: spec.cpu.count,
             allocation: Allocation::of(spec),
         })

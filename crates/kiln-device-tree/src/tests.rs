@@ -146,7 +146,7 @@ fn platform() -> Platform {
         interrupt_controller: InterruptControllerAddresses {
             distributor: range(0x800_0000, 0x1_0000),
             redistributors: range(0x80a_0000, 0x6_0000),
-            translation_service: range(0x808_0000, 0x2_0000),
+            message_controller: MessageController::TranslationService(range(0x808_0000, 0x2_0000)),
         },
         pci: PciAddresses {
             configuration: range(0xe000_0000, 0x10_0000),
@@ -232,6 +232,47 @@ fn the_tree_contains_the_boot_parameters() {
             .iter()
             .all(|property| !property.name.contains("initrd"))
     );
+}
+
+#[test]
+fn the_message_controller_can_be_a_frame() {
+    let mut platform = platform();
+    platform.interrupt_controller.message_controller = MessageController::Frame {
+        registers: BusRange {
+            start: 0x808_0000,
+            size: 0x1_0000,
+        },
+        first_interrupt: 64,
+        interrupt_count: 256,
+    };
+    let hardware = Hardware::DeviceTree {
+        platform: &platform,
+        memory: &[ram(4096, 512)],
+    };
+    let parameters = BootParameters {
+        arguments: "",
+        initramfs: None,
+        random_seed: [7; 32],
+    };
+    let root = decode(&encode(hardware, &parameters).unwrap());
+    let property = |name| {
+        let path = format!("interrupt-controller@8000000/msi-controller@8080000/{name}");
+        value(&root, &path).to_vec()
+    };
+    assert_eq!(property("compatible"), b"arm,gic-v2m-frame\0");
+    assert_eq!(property("arm,msi-base-spi"), [0, 0, 0, 64]);
+    assert_eq!(property("arm,msi-num-spis"), [0, 0, 1, 0]);
+    assert_eq!(property("msi-controller"), []);
+    // The PCI bus refers to the frame.
+    let routes = &root
+        .children
+        .iter()
+        .find(|node| node.name.starts_with("pci"));
+    let routes = routes.unwrap().properties.iter();
+    let route = routes
+        .into_iter()
+        .find(|property| property.name == "msi-map");
+    assert_eq!(route.unwrap().value[4..8], property("phandle"));
 }
 
 #[test]

@@ -132,9 +132,14 @@ impl RestingMachine {
         let servers = start_servers(&state.spec, &passed, &memory.memory)?;
         groundwork.drop_boot_threads();
         let start = Start::begin();
-        let boot_files = BootFiles::open(&state.spec, &passed, state.board.large_bar_window())
-            .inspect_err(|error| log::warn!("the guest cannot reboot: {error}"))
-            .ok();
+        let boot_files = BootFiles::open(
+            &state.spec,
+            &passed,
+            state.board.large_bar_window(),
+            &*groundwork.hypervisor,
+        )
+        .inspect_err(|error| log::warn!("the guest cannot reboot: {error}"))
+        .ok();
         let disks = DiskOrigin::Saved(disks);
         let mut files = HostFiles::open(
             &state.spec,

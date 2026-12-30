@@ -113,8 +113,27 @@ pub struct GicAddresses {
     pub distributor: BusRange,
     /// The redistributors of all vCPUs.
     pub redistributors: BusRange,
-    /// The interrupt translation service, which receives message-signalled interrupts.
-    pub translation_service: BusRange,
+    /// The part that receives message-signalled interrupts.
+    pub message_controller: MessageController,
+}
+
+/// The part of the interrupt controller that receives message-signalled interrupts.
+#[derive(Clone, Copy, Debug)]
+pub enum MessageController {
+    /// An interrupt translation service (ITS), whose registers start at this address.
+    TranslationService {
+        /// The address.
+        start: u64,
+    },
+    /// A `GICv2m` frame.
+    Frame {
+        /// The address of its registers.
+        start: u64,
+        /// The interrupt ID of the first interrupt for messages.
+        first_interrupt: u16,
+        /// The number of these interrupts.
+        interrupt_count: u16,
+    },
 }
 
 /// The addresses and the interrupt of the VM identity.
@@ -218,7 +237,12 @@ pub fn write(
         pci::table(platform.pci.configuration)?,
     ];
     if let Architecture::Aarch64(hardware) = &platform.architecture {
-        tables.extend([timer::table()?, message_routing::table()?]);
+        tables.push(timer::table()?);
+        // Linux finds a `GICv2m` frame without the table.
+        let controller = hardware.interrupt_controller.message_controller;
+        if matches!(controller, MessageController::TranslationService { .. }) {
+            tables.push(message_routing::table()?);
+        }
         tables.extend(cache_topology::table(hardware)?);
     }
     let addresses = tables

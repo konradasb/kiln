@@ -1,20 +1,16 @@
 //! The interrupt controller, and the references to its interrupts.
 
 use super::{device, phandle};
-use crate::InterruptControllerAddresses;
 use crate::tree::Node;
+use crate::{InterruptControllerAddresses, MessageController};
 
-/// Returns the node of the `GICv3`, which contains the node of its translation service (ITS).
+/// Returns the node of the `GICv3`, which contains the node of its message controller.
 pub(super) fn controller(addresses: &InterruptControllerAddresses) -> Node {
     let InterruptControllerAddresses {
         distributor,
         redistributors,
-        translation_service,
+        message_controller,
     } = addresses;
-    let translation = device("msi-controller", &["arm,gic-v3-its"], *translation_service)
-        .flag("msi-controller")
-        .cells("#msi-cells", &[1])
-        .cells("phandle", &[phandle::TRANSLATION_SERVICE]);
     Node::at("interrupt-controller", distributor.start)
         .text("compatible", "arm,gic-v3")
         .numbers(
@@ -32,7 +28,25 @@ pub(super) fn controller(addresses: &InterruptControllerAddresses) -> Node {
         .cells("#size-cells", &[2])
         .flag("ranges")
         .cells("phandle", &[phandle::INTERRUPT_CONTROLLER])
-        .child(translation)
+        .child(receiver_of_messages(*message_controller))
+}
+
+/// Returns the node of the part that receives message-signalled interrupts.
+fn receiver_of_messages(controller: MessageController) -> Node {
+    let node = match controller {
+        MessageController::TranslationService(registers) => {
+            device("msi-controller", &["arm,gic-v3-its"], registers).cells("#msi-cells", &[1])
+        }
+        MessageController::Frame {
+            registers,
+            first_interrupt,
+            interrupt_count,
+        } => device("msi-controller", &["arm,gic-v2m-frame"], registers)
+            .cells("arm,msi-base-spi", &[first_interrupt.into()])
+            .cells("arm,msi-num-spis", &[interrupt_count.into()]),
+    };
+    node.flag("msi-controller")
+        .cells("phandle", &[phandle::MESSAGE_CONTROLLER])
 }
 
 /// Returns the reference to an edge-triggered shared interrupt.

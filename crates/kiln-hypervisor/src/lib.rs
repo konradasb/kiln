@@ -31,10 +31,10 @@ mod x86_64;
 #[cfg(target_arch = "aarch64")]
 pub use aarch64::{
     ClockReading, FeatureRegister, FloatingPointRegister, GicAddresses, HostFeatures,
-    INTERRUPT_PINS, RegisterId, SavableInterruptController, VcpuClock, VcpuRegisters, VcpuStart,
-    VmArchitecture, WritableFeatures, counter_frequency, interrupt_controller_state,
-    interrupt_controller_state::InterruptControllerState, vcpu_affinity, vcpu_state,
-    vcpu_state::VcpuState,
+    INTERRUPT_PINS, MessageController, RegisterId, SavableInterruptController, VcpuClock,
+    VcpuRegisters, VcpuStart, VmArchitecture, WritableFeatures, counter_frequency,
+    interrupt_controller_state, interrupt_controller_state::InterruptControllerState,
+    vcpu_affinity, vcpu_state, vcpu_state::VcpuState,
 };
 pub use debugging::Debugging;
 pub use device_memory_controller::DeviceMemoryController;

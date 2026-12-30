@@ -333,7 +333,7 @@ fn arm_platform() -> Platform {
             interrupt_controller: GicAddresses {
                 distributor: range(0x800_0000, 0x1_0000),
                 redistributors: range(0x1000_0000, 0x4_0000),
-                translation_service: range(0x808_0000, 0x2_0000),
+                message_controller: MessageController::TranslationService { start: 0x808_0000 },
             },
         }),
         devices: vec![PlatformDevice {
@@ -385,6 +385,27 @@ fn an_arm_guest_has_a_gic_and_psci() {
         (15, 0, 0x808_0000),
     ];
     assert_eq!(found, expected);
+}
+
+#[test]
+fn an_arm_guest_can_receive_messages_through_a_frame() {
+    let mut platform = arm_platform();
+    let Architecture::Aarch64(hardware) = &mut platform.architecture else {
+        unreachable!("the platform is one of aarch64");
+    };
+    hardware.interrupt_controller.message_controller = MessageController::Frame {
+        start: 0x808_0000,
+        first_interrupt: 64,
+        interrupt_count: 0x103,
+    };
+    let tables = tables(&platform);
+    assert!(tables.iter().all(|table| &table[..4] != b"IORT"));
+    let frame = [
+        [13, 24, 0, 0, 0, 0, 0, 0],
+        [0, 0, 8, 8, 0, 0, 0, 0],
+        [1, 0, 0, 0, 3, 1, 64, 0],
+    ];
+    assert_eq!(tables[1][tables[1].len() - 24..], frame.concat());
 }
 
 /// Returns three levels of caches. The last one is shared.

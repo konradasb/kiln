@@ -25,7 +25,7 @@ pub(crate) const TRANSLATION_SERVICE: u64 = 0x0810_0000;
 pub(crate) const ADDRESSES: GicAddresses = GicAddresses {
     distributor: GuestAddress::new(DISTRIBUTOR),
     redistributors: GuestAddress::new(REDISTRIBUTOR),
-    translation_service: GuestAddress::new(TRANSLATION_SERVICE),
+    message_controller: GuestAddress::new(TRANSLATION_SERVICE),
 };
 
 /// Ends the guest with the PSCI call `SYSTEM_OFF`.

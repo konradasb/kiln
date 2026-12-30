@@ -26,7 +26,8 @@ use super::{Kvm, refused};
 use crate::aarch64::host_counter;
 use crate::{
     ClockReading, GicAddresses, HostFeatures, HypervisorError, INTERRUPT_PINS,
-    InterruptControllerState, SavableInterruptController, VmArchitecture, WritableFeatures,
+    InterruptControllerState, MessageController, SavableInterruptController, VmArchitecture,
+    WritableFeatures,
 };
 pub(super) use debugging::{set_debugging, trap};
 use interrupt_controller::Gic;
@@ -124,6 +125,10 @@ fn address_bits(kvm: &kvm_ioctls::Kvm) -> u32 {
 impl HostFeatures for Kvm {
     fn guest_address_bits(&self) -> u32 {
         address_bits(&self.device)
+    }
+
+    fn message_controller(&self) -> MessageController {
+        MessageController::TranslationService
     }
 }
 
