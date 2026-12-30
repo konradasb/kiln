@@ -145,11 +145,10 @@ class Command:
             if isinstance(content, str):
                 raise TypeError("the input is a text file instead of a binary file")
             return content
-        except ValueError:
-            # The file was closed.
-            return b""
         except Exception as error:
-            self._input_error = error
+            # The caller may close the file to end the input.
+            if not (isinstance(error, ValueError) and getattr(stdin, "closed", False)):
+                self._input_error = error
             return b""
 
     def _receive(self) -> None:

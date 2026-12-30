@@ -308,7 +308,11 @@ class CommandTest(FakeTest):
             guest.say(Kind.ENDED, {"exited": code})
 
         agent = self.agent(converse)
-        for stdin, error in ((BrokenFile(), OSError), (io.StringIO("text"), TypeError)):
+        for stdin, error in (
+            (BrokenFile(), OSError),
+            (io.StringIO("text"), TypeError),
+            (io.TextIOWrapper(io.BytesIO(b"\xff"), "utf-8"), UnicodeDecodeError),
+        ):
             command = agent.start(["cat"], stdin=stdin)  # type: ignore[arg-type]
             with self.subTest(error), command, self.assertRaises(error):
                 command.wait(2)
