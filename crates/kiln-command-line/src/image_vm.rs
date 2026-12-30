@@ -338,11 +338,12 @@ impl ImageVm {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::{env, fs, process};
+
+    use std::fs;
 
     use kiln_image_store::ImageStore;
     use kiln_spec::EmbeddedBoot;
+    use kiln_test_files::unused_path;
     use kiln_unified_kernel::files::efi_program;
 
     use super::*;
@@ -352,10 +353,7 @@ mod tests {
 
     /// Returns a spec of a VM from an image with this kernel file.
     fn spec_with_kernel(content: &[u8], arguments: Option<&str>, extra: Option<&str>) -> VmSpec {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-image-kernel-{}-{number}", process::id());
-        let kernel = env::temp_dir().join(name);
+        let kernel = unused_path("image-kernel");
         fs::write(&kernel, content).unwrap();
         let mut spec = VmSpec::default();
         spec.boot.kernel = Some(kernel.clone());

@@ -1,13 +1,13 @@
 //! Tests with a simulated agent.
 
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
-use std::{env, fs, process};
 
 use kiln_agent_protocol::Refusal;
+use kiln_test_files::unused_path;
 
 use super::*;
 
@@ -15,9 +15,7 @@ use super::*;
 fn agent_with<T: Send + 'static>(
     conversations: Vec<Box<dyn FnOnce(UnixStream) -> T + Send>>,
 ) -> (GuestAgent, JoinHandle<Vec<T>>, PathBuf) {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let socket = env::temp_dir().join(format!("kiln-sdk-tcp-{}-{number}", process::id()));
+    let socket = unused_path("sdk-tcp");
     let listener = UnixListener::bind(&socket).unwrap();
     let guest = thread::spawn(move || {
         let handle = |conversation: Box<dyn FnOnce(UnixStream) -> T + Send>| {

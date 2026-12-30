@@ -2,8 +2,9 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, iter, process};
+use std::{fs, iter};
+
+use kiln_test_files::unused_path;
 
 use super::*;
 
@@ -16,9 +17,7 @@ fn connect<T>(
     answers: impl IntoIterator<Item = &'static str> + Send + 'static,
     client: impl FnOnce(&Path) -> T,
 ) -> T {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let socket = env::temp_dir().join(format!("kiln-sdk-vsock-{}-{number}", process::id()));
+    let socket = unused_path("sdk-vsock");
     let listener = UnixListener::bind(&socket).unwrap();
     // The thread is not joined, because it may wait for a connection that never comes.
     thread::spawn(move || {

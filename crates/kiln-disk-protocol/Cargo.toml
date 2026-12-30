@@ -22,6 +22,7 @@ thiserror.workspace = true
 kiln-message-socket = { workspace = true, optional = true }
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 

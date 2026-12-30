@@ -1,10 +1,11 @@
 //! Tests of images.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, process};
+
+use kiln_test_files::unused_path;
 
 use super::*;
 
@@ -13,10 +14,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-image-test-{}-{number}", process::id());
-        let path = env::temp_dir().join(name);
+        let path = unused_path("image-test");
         fs::write(&path, [7; 4096]).unwrap();
         Self(path)
     }

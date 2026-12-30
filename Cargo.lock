@@ -903,6 +903,7 @@ name = "kiln-disk-protocol"
 version = "1.0.1"
 dependencies = [
  "kiln-message-socket",
+ "kiln-test-files",
  "proptest",
  "serde",
  "serde_json",
@@ -1122,6 +1123,7 @@ name = "kiln-image"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-test-files",
  "kiln-units",
  "libc",
  "rustix",
@@ -1483,6 +1485,7 @@ dependencies = [
  "kiln-event-loop",
  "kiln-image",
  "kiln-message-socket",
+ "kiln-test-files",
  "kiln-units",
  "log",
  "proptest",

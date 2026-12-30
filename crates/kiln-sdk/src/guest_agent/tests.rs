@@ -2,10 +2,10 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process, thread};
 
 use kiln_test_files::TestDirectory;
+use kiln_test_files::unused_path;
 
 use super::*;
 
@@ -15,9 +15,7 @@ fn run_client<T>(
     answers: Vec<FromGuest>,
     client: impl FnOnce(&GuestAgent) -> T,
 ) -> (T, Vec<FromHost>) {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let socket = env::temp_dir().join(format!("kiln-sdk-agent-{}-{number}", process::id()));
+    let socket = unused_path("sdk-agent");
     let listener = UnixListener::bind(&socket).unwrap();
     let guest = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();

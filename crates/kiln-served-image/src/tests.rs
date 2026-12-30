@@ -5,14 +5,14 @@ mod early_reads;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_disk_protocol::{Client, DiskServer, KilnMessage, Part, ServerMessage, greet};
 use kiln_event_loop::Step;
 use kiln_message_socket::connect_now;
+use kiln_test_files::unused_path;
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::ioctl_fionbio;
 use vmm_sys_util::eventfd::EFD_NONBLOCK;
@@ -51,9 +51,7 @@ fn cache_file(size: u64) -> File {
 }
 
 fn socket_path() -> PathBuf {
-    static LAST: AtomicU32 = AtomicU32::new(0);
-    let number = LAST.fetch_add(1, Ordering::Relaxed);
-    env::temp_dir().join(format!("kiln-served-image-{}-{number}", process::id()))
+    unused_path("served-image")
 }
 
 fn part(numbers: Range<u64>) -> Part {

@@ -3,11 +3,11 @@
 use std::fs::File;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_message_socket::MessageSocket;
+use kiln_test_files::unused_path;
 
 use super::*;
 
@@ -15,9 +15,7 @@ const PIECES: (u64, u64) = (8192, 4096);
 
 /// Calls a function with a server, and removes the socket afterwards.
 fn with_server(test: impl FnOnce(&Path, DiskServer)) {
-    static LAST: AtomicU32 = AtomicU32::new(0);
-    let number = LAST.fetch_add(1, Ordering::Relaxed);
-    let path = env::temp_dir().join(format!("kiln-greeting-{}-{number}", process::id()));
+    let path = unused_path("greeting");
     test(&path, DiskServer::listen(&path).unwrap());
     fs::remove_file(path).unwrap();
 }

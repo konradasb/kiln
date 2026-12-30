@@ -29,5 +29,8 @@ kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-event-loop = { workspace = true, features = ["stepped"] }
 proptest.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

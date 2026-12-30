@@ -14,7 +14,7 @@ use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 use std::{env, fs, iter, process};
@@ -28,6 +28,7 @@ use kiln_spec::{
     BalloonOverrides, BalloonSpec, BootSpec, DiskServerSpec, DiskSpec, HostDeviceSpec,
     NetworkBackend, NetworkSpec, PmemSpec, ShareSpec, VmSpec,
 };
+use kiln_test_files::unused_path;
 use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
@@ -43,9 +44,7 @@ const LONG: Duration = Duration::from_secs(5);
 
 /// Returns a unique socket path.
 pub(super) fn socket() -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    env::temp_dir().join(format!("kiln-sdk-{}-{number}", process::id()))
+    unused_path("sdk")
 }
 
 /// Returns the version document of the test servers.

@@ -31,7 +31,7 @@ impl TestDirectory {
     /// Creates an empty directory in `parent`, for a test that needs a certain file system.
     #[must_use]
     pub fn new_in(parent: &Path, name: &str) -> Self {
-        let path = parent.join(unused_name(name));
+        let path = unused_path_in(parent, name);
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -63,7 +63,7 @@ impl Drop for TestDirectory {
 /// content.
 #[must_use]
 pub fn unlinked_file(content: &[u8]) -> File {
-    let path = env::temp_dir().join(unused_name("file"));
+    let path = unused_path("file");
     let mut options = File::options();
     let options = options.read(true).write(true).create_new(true);
     let mut file = options.open(&path).unwrap();
@@ -72,11 +72,24 @@ pub fn unlinked_file(content: &[u8]) -> File {
     file
 }
 
-/// Returns a name that no other test uses.
-fn unused_name(name: &str) -> String {
+/// Returns a path in the temporary directory that no other test uses, for example for a socket. It
+/// contains `name`. The test removes the file that it creates there.
+#[must_use]
+pub fn unused_path(name: &str) -> PathBuf {
+    unused_path_in(&env::temp_dir(), name)
+}
+
+/// Returns a path in `parent` that no other test uses.
+fn unused_path_in(parent: &Path, name: &str) -> PathBuf {
     static NUMBER: AtomicU32 = AtomicU32::new(0);
-    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    format!("kiln-{name}-{}-{number}", process::id())
+    loop {
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("kiln-{name}-{}-{number}", process::id()));
+        // A killed process with the same ID may have left its files.
+        if path.symlink_metadata().is_err() {
+            return path;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -100,6 +113,27 @@ mod tests {
         failure.unwrap_err();
         assert!(!path.exists());
         assert!(first.is_dir());
+    }
+
+    #[test]
+    fn the_file_of_an_earlier_process_is_not_used() {
+        let directory = TestDirectory::new("left");
+        let next = |path: &Path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let (start, number) = name.rsplit_once('-').unwrap();
+            let number: u32 = number.parse().unwrap();
+            // The tests of this crate run in parallel, and take fewer numbers than this.
+            (1..100)
+                .map(move |step| format!("{start}-{}", number + step))
+                .collect::<Vec<_>>()
+        };
+        let left = next(&unused_path_in(&directory, "same"));
+        for name in &left {
+            fs::write(directory.join(name), "").unwrap();
+        }
+        let path = unused_path_in(&directory, "same");
+        assert!(!path.exists());
+        assert!(!left.iter().any(|name| path.ends_with(name)));
     }
 
     #[test]
