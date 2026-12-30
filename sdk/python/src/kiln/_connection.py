@@ -7,6 +7,7 @@ import http.client
 import io
 import socket
 import ssl
+import sys
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TypeVar
@@ -197,7 +198,7 @@ class Connection:
         try:
             self.send_request("\r\n".join([*lines, "", ""]).encode() + body, files)
             # HTTPResponse uses only the method makefile of a socket.
-            response = http.client.HTTPResponse(self, method=method)  # type: ignore[arg-type]
+            response = _Response(self, method=method)  # type: ignore[arg-type]
             response.begin()
         except TimeoutError:
             raise
@@ -210,6 +211,17 @@ class Connection:
         if response.status >= 300:
             raise _error_in(response)
         return response
+
+
+class _Response(http.client.HTTPResponse):
+    """A response of a peer that is not trusted."""
+
+    def _read_next_chunk_size(self) -> int:
+        # The superclass accepts negative sizes, and reads without a limit if the size is -1.
+        size: int = super()._read_next_chunk_size()  # type: ignore[misc]
+        if not 0 <= size <= sys.maxsize:
+            raise InvalidResponseError("a chunk of the response has an invalid size")
+        return size
 
 
 def _error_in(response: http.client.HTTPResponse) -> KilnError:

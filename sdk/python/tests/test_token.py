@@ -65,6 +65,17 @@ class TokenTest(EncryptedTest):
                 client.vms()
         self.assertEqual(answers, [])
 
+    def test_an_invalid_size_of_a_chunk_is_an_error(self) -> None:
+        head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
+        sizes = [b"-1", b"-5", b"F" * 17]
+        answers: list[Answer] = [head + size + b"\r\n{}" for size in sizes for _ in range(3)]
+        client = self.gateway_client(lambda _: answers.pop(0))
+        for size in sizes:
+            for request in (client.vms, client.metrics, lambda: list(client.events("web"))):
+                with self.subTest(size=size), self.assertRaises(kiln.InvalidResponseError):
+                    request()
+        self.assertEqual(answers, [])
+
     def test_upgraded_connections_carry_the_token(self) -> None:
         def handle(connection: socket.socket) -> None:
             head = b""

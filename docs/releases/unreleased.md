@@ -697,3 +697,4 @@ the release page on GitHub shows this text.
   until the reader continued.
 - `Agent.CopyOut` of the Go SDK closes the destination directory if the agent does not answer.
   Previously, the directory stayed open until the next garbage collection.
+- The Python SDK refuses a response with a negative or oversized chunk.
