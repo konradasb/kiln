@@ -176,7 +176,6 @@ fn the_commands_in_the_documentation_are_valid() {
         include_str!("../../../docs/networks.md"),
         include_str!("../../../docs/operations.md"),
         include_str!("../../../docs/remote-access.md"),
-        include_str!("../../../docs/ssh-hosts.md"),
         include_str!("../../../docs/shared-directories.md"),
         include_str!("../../../docs/snapshots.md"),
     ];

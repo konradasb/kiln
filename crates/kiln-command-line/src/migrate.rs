@@ -17,25 +17,23 @@ use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::override_flags::OverrideFlags;
+use crate::remote_vm;
 use crate::snapshot::ProgressLine;
-use crate::{host_vm, remote_vm};
 
 /// The arguments of `kiln migrate`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
 Examples:
   kiln migrate web https://10.0.0.3:7443
-  kiln migrate web fra2/web
   kiln migrate web web2
   kiln migrate --max-pause 50 --net net0=tap7 web https://10.0.0.3:7443
   kiln migrate --vsock /run/web2.vsock web /run/web2.sock
   kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
 
 The destination is a process without a VM, which `kiln serve --detach --name web2` starts. On this
-host, its name is the destination. On a host of `kiln host ls`, the destination is HOST/NAME, and the
-connection uses SSH. Otherwise, run `kiln expose` on the other host, and use its URL. For a process
-of `kiln serve --socket` or `kiln jail` on this host, use the path of its socket. A path must contain
-a slash, such as `./web2.sock`.
+host, its name is the destination. For a process on another host, run `kiln expose` there, and use
+its URL. The connection is then encrypted. For a process of `kiln serve --socket` or `kiln jail`,
+use the path of its socket. A path must contain a slash, such as `./web2.sock`.
 
 The guest runs while its memory is copied, except for a short pause at the end. It then continues at
 the destination, and the command removes the VM here and prints its name at the destination. If the
@@ -63,7 +61,7 @@ pub(crate) struct Migrate {
     /// Name of the VM, or a unique prefix of it.
     #[arg(value_name = "VM")]
     vm: String,
-    /// Name of the process at the destination, HOST/NAME, its URL, or the path of its API socket.
+    /// Name of the process at the destination, its URL, or the path of its API socket.
     #[arg(value_name = "DESTINATION")]
     destination: String,
 }
@@ -71,9 +69,6 @@ pub(crate) struct Migrate {
 impl Migrate {
     /// Migrates the VM, removes it here and prints its name.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        if let Some((host, name)) = host_vm::split(&self.vm) {
-            return Err(source_on_host(host, name, &self.destination).into());
-        }
         let vm = NamedVm::find(&self.vm)?;
         if let NamedVm::Remote(_) = vm {
             return Err(remote_vm::not_possible(&self.vm).into());
@@ -107,10 +102,6 @@ impl Migrate {
         if remote_vm::is_url(destination) {
             return remote_vm::client_at(destination);
         }
-        if let Some((host, name)) = host_vm::split_known(destination)? {
-            let client = host_vm::host(host)?.client(name);
-            return Ok(command_trace::continued_by(client));
-        }
         // The name of a VM cannot contain a slash.
         if destination.contains('/') {
             let client = Client::new(PathBuf::from(destination));
@@ -129,19 +120,6 @@ impl Migrate {
                 ),
             })
         }
-    }
-}
-
-/// Returns the failure for a VM on another host. The memory of the guest would pass through this
-/// computer, whose connection to the hosts is often much slower than that between them.
-fn source_on_host(host: &str, name: &str, destination: &str) -> Failure {
-    Failure {
-        code: ErrorCode::NotPossibleRemotely,
-        detail: format!("the command must run on the host of `{host}/{name}`"),
-        fix: Some(format!(
-            "run `kiln --host {host} migrate {name} {destination}`. The host `{host}` then connects \
-             to the destination itself, so it needs its own access"
-        )),
     }
 }
 

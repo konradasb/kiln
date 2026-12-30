@@ -15,7 +15,7 @@ names, signals and exit codes.
 | [`kiln pause`](#kiln-pause) | Pause running VMs. |
 | [`kiln resume`](#kiln-resume) | Resume paused VMs. |
 | [`kiln rm`](#kiln-rm) | Remove VMs, with their logs and runtime files. |
-| [`kiln ps`](#kiln-ps) | List the VMs of the current user, on this host or on all hosts. |
+| [`kiln ps`](#kiln-ps) | List the VMs of the current user. |
 | [`kiln inspect`](#kiln-inspect) | Print the state and the spec of a VM as JSON. |
 | [`kiln balloon`](#kiln-balloon) | Show or set the size of the memory balloon. |
 | [`kiln reclaim`](#kiln-reclaim) | Reclaim the free memory of a guest immediately. |
@@ -44,7 +44,6 @@ names, signals and exit codes.
 | [`kiln expose`](#kiln-expose) | Expose the API of a VM over the network, with mutual TLS. |
 | [`kiln network`](#kiln-network) | Create networks for programs that use the SDKs. |
 | [`kiln relay`](#kiln-relay) | Connect standard input and output to the API of a VM, and pass file descriptors. |
-| [`kiln host`](#kiln-host) | Add, list and remove hosts whose VMs these commands manage over SSH. |
 | [`kiln explain`](#kiln-explain) | Explain the cause and the fix of an error code. |
 | [`kiln config`](#kiln-config) | Validate a VM spec, or print the schemas of the spec and the API. |
 | [`kiln version`](#kiln-version) | Print the version, and the features available on this host. |
@@ -57,7 +56,6 @@ names, signals and exit codes.
 |---|---|
 | `--log <LEVEL>` | Log level on standard error: off, error, warn, info, debug or trace. Default: `warn`. Environment variable: `KILN_LOG`. |
 | `--log-format <FORMAT>` | Format of the log on standard error: lines for people, or one JSON object per line. Default: `text`. Environment variable: `KILN_LOG_FORMAT`. |
-| `--host <HOST>` | Run the command on this host of `kiln host ls`, over SSH. All names and paths are those of the host. The option precedes the command. |
 
 ## kiln run
 
@@ -195,7 +193,7 @@ kiln start [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
 
 ```sh
 kiln start web
@@ -211,7 +209,7 @@ kiln stop [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
 
 | Option | Description |
 |---|---|
@@ -237,7 +235,7 @@ kiln pause [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
 
 ```sh
 kiln pause web && kiln resume web
@@ -253,7 +251,7 @@ kiln resume [OPTIONS] <VM>...
 
 | Argument | Description |
 |---|---|
-| `<VM>...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `<VM>...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
 
 ```sh
 kiln pause web && kiln resume web
@@ -269,7 +267,7 @@ kiln rm [OPTIONS] [VM]...
 
 | Argument | Description |
 |---|---|
-| `[VM]...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one VM does not affect the others. |
+| `[VM]...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does not affect the others. |
 
 | Option | Description |
 |---|---|
@@ -279,7 +277,6 @@ kiln rm [OPTIONS] [VM]...
 ```sh
 kiln rm web
 kiln rm --force web database
-kiln rm fra1/web                    # a VM of a host in `kiln host ls`
 kiln rm --stopped
 ```
 
@@ -288,7 +285,7 @@ of a VM from a container image, with all data in it. Other disks and overlays ar
 
 ## kiln ps
 
-List the VMs of the current user, on this host or on all hosts.
+List the VMs of the current user.
 
 ```text
 kiln ps [OPTIONS]
@@ -297,22 +294,14 @@ kiln ps [OPTIONS]
 | Option | Description |
 |---|---|
 | `-o`, `--output <OUTPUT>` | Output format. Default: `table`. |
-| `--all-hosts` | List the VMs of all hosts in `kiln host ls`. |
 
 ```sh
 kiln ps
 kiln ps --output json | jq -r '.vms[] | select(.state == "running") | .name'
-kiln ps --all-hosts
-kiln --host fra1 ps
 ```
 
 The state `waiting` is that of a process of `kiln serve --detach` without a VM. The JSON output
 contains only VMs.
-
-With --all-hosts, the command queries all hosts of `kiln host ls` at the same time, and waits at most
-20 s. It does not list the VMs of this host, or processes in the state `waiting`. If a host does not
-answer, its failure is on standard error and in the field `failures` of the JSON output, the VMs of
-the other hosts are still listed, and the exit code is that of the first failure.
 
 ## kiln inspect
 
@@ -324,7 +313,7 @@ kiln inspect [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 ```sh
 kiln inspect web | jq .spec.memory.size
@@ -340,7 +329,7 @@ kiln balloon [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The spec must have a `balloon`. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. The spec must have a `balloon`. |
 
 | Option | Description |
 |---|---|
@@ -363,7 +352,7 @@ kiln reclaim [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. The VM must be running, and its spec must have a `balloon`. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. The VM must be running, and its spec must have a `balloon`. |
 
 ```sh
 kiln reclaim web
@@ -386,7 +375,7 @@ kiln resize [OPTIONS] <--cpus <COUNT>|--memory <SIZE>|--disk <ID=SIZE>> <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 | Option | Description |
 |---|---|
@@ -414,7 +403,7 @@ kiln update [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 | Option | Description |
 |---|---|
@@ -507,7 +496,7 @@ kiln device rm [OPTIONS] <VM> <ID>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 | `<ID>...` | IDs of the devices, and tags of the shared directories. `kiln inspect` prints them. |
 
 | Option | Description |
@@ -533,7 +522,7 @@ kiln console [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 ```sh
 kiln console web
@@ -552,7 +541,7 @@ kiln attach [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 | Option | Description |
 |---|---|
@@ -585,7 +574,7 @@ kiln exec [OPTIONS] <VM> -- <COMMAND>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 | `<COMMAND>...` | Program and its arguments. They are not interpreted by a shell. |
 
 | Option | Description |
@@ -636,11 +625,8 @@ kiln cp site web:/srv                        # creates /srv/site if /srv exists
 kiln cp web:/var/log/messages .
 kiln cp --max-size=100MiB web:/srv/out .     # an error if the guest sends more
 kiln cp ./a:b web:/tmp                       # a file name with a colon
-kiln cp site fra1/web:/srv                   # to a VM of a host in `kiln host ls`
 kiln cp site https://10.0.0.2:7443:/srv      # to a remote VM, exposed by `kiln expose`
 ```
-
-The path without a VM is on this computer, also if the VM is on another host.
 
 Directories are copied recursively, and symbolic links as links. Existing files are replaced. The
 copies belong to the current user on the host, and to root in the guest.
@@ -658,7 +644,7 @@ kiln forward [OPTIONS] <VM> <[HOST_PORT:]GUEST_PORT>...
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 | `<[HOST_PORT:]GUEST_PORT>...` | Port of this host and port of the guest. The default for the host is the same port. |
 
 | Option | Description |
@@ -688,7 +674,7 @@ kiln events [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 | Option | Description |
 |---|---|
@@ -711,7 +697,7 @@ kiln logs [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, or HOST/VM. |
+| `<VM>` | Name of the VM, or a unique prefix of it. |
 
 | Option | Description |
 |---|---|
@@ -722,7 +708,6 @@ kiln logs [OPTIONS] <VM>
 kiln logs web
 kiln logs --follow web
 kiln logs --kiln web      # Kiln's own messages, such as the cause of a failure
-kiln logs fra1/web        # a VM of a host in `kiln host ls`
 ```
 
 The guest's output is printed unfiltered, including terminal escape sequences.
@@ -737,7 +722,7 @@ kiln metrics [OPTIONS] [VM]...
 
 | Argument | Description |
 |---|---|
-| `[VM]...` | Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs [default: all VMs of the current user on this host]. |
+| `[VM]...` | Names of the VMs, unique prefixes of them, or URLs of remote VMs [default: all VMs of the current user]. |
 
 ```sh
 kiln metrics
@@ -757,7 +742,7 @@ kiln dump [OPTIONS] <VM> <FILE>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 | `<FILE>` | New file for the dump, or - for standard output. |
 
 ```sh
@@ -791,7 +776,7 @@ kiln debug [OPTIONS] <VM>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 
 ```sh
 kiln debug web
@@ -839,7 +824,7 @@ kiln snapshot create [OPTIONS] <VM> <DIRECTORY>
 
 | Argument | Description |
 |---|---|
-| `<VM>` | Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM. |
+| `<VM>` | Name of the VM, a unique prefix of it, or the URL of a remote VM. |
 | `<DIRECTORY>` | New directory for the snapshot, or - for a stream on standard output. |
 
 | Option | Description |
@@ -1108,7 +1093,7 @@ kiln migrate [OPTIONS] <VM> <DESTINATION>
 | Argument | Description |
 |---|---|
 | `<VM>` | Name of the VM, or a unique prefix of it. |
-| `<DESTINATION>` | Name of the process at the destination, HOST/NAME, its URL, or the path of its API socket. |
+| `<DESTINATION>` | Name of the process at the destination, its URL, or the path of its API socket. |
 
 | Option | Description |
 |---|---|
@@ -1126,7 +1111,6 @@ kiln migrate [OPTIONS] <VM> <DESTINATION>
 
 ```sh
 kiln migrate web https://10.0.0.3:7443
-kiln migrate web fra2/web
 kiln migrate web web2
 kiln migrate --max-pause 50 --net net0=tap7 web https://10.0.0.3:7443
 kiln migrate --vsock /run/web2.vsock web /run/web2.sock
@@ -1134,10 +1118,9 @@ kiln migrate --copy-overlay disk0 web https://10.0.0.3:7443
 ```
 
 The destination is a process without a VM, which `kiln serve --detach --name web2` starts. On this
-host, its name is the destination. On a host of `kiln host ls`, the destination is HOST/NAME, and the
-connection uses SSH. Otherwise, run `kiln expose` on the other host, and use its URL. For a process
-of `kiln serve --socket` or `kiln jail` on this host, use the path of its socket. A path must contain
-a slash, such as `./web2.sock`.
+host, its name is the destination. For a process on another host, run `kiln expose` there, and use
+its URL. The connection is then encrypted. For a process of `kiln serve --socket` or `kiln jail`,
+use the path of its socket. A path must contain a slash, such as `./web2.sock`.
 
 The guest runs while its memory is copied, except for a short pause at the end. It then continues at
 the destination, and the command removes the VM here and prints its name at the destination. If the
@@ -1737,22 +1720,16 @@ A network has no name. It exists until all of its files are closed.
 Connect standard input and output to the API of a VM, and pass file descriptors.
 
 ```text
-kiln relay [OPTIONS] [VM]
+kiln relay [OPTIONS] --socket <PATH>
 ```
-
-| Argument | Description |
-|---|---|
-| `[VM]` | Name of the VM, a unique prefix of it, or the name of a process of `kiln serve --detach`. |
 
 | Option | Description |
 |---|---|
-| `--socket <PATH>` | Path of the API socket, instead of a VM name. |
-| `--announce` | Write a line to standard output once the connection exists. |
+| `--socket <PATH>` | Path of the API socket. |
 | `--pass <FILE>` | File descriptor to pass. Can be repeated. |
 
 ```sh
 kiln relay --socket vm.sock --pass /dev/fd/3 < request.http 3> vm.snapshot
-ssh root@10.0.0.2 kiln relay --announce web
 ```
 
 This command is for programs in languages that cannot pass file descriptors over a Unix socket. The
@@ -1782,118 +1759,8 @@ descriptors for a request to add the disk: `image` and `server_directory`.
 With `vhost-user=DEVICE`, the flag connects to the back end, and passes two descriptors for a request
 to add the device: `connection` and `directory`.
 
-With --announce, the command first writes the line `kiln-relay ready` to standard output, once it is
-connected to the VM. It passes the end of its input on to the VM. `kiln` on another host uses this
-for the VMs of the hosts in `kiln host ls`.
-
-The command exits when the VM closes the connection, or when nobody can read its output. If the descriptors were not sent, it removes
+The command exits when the VM closes the connection. If the descriptors were not sent, it removes
 the sockets that it created.
-
-## kiln host
-
-Add, list and remove hosts whose VMs these commands manage over SSH.
-
-```text
-kiln host [OPTIONS] <COMMAND>
-```
-
-| Command | Description |
-|---|---|
-| [`kiln host add`](#kiln-host-add) | Add a host. |
-| [`kiln host ls`](#kiln-host-ls) | List the hosts, with their free resources. |
-| [`kiln host rm`](#kiln-host-rm) | Remove hosts from the list. Their VMs keep running. |
-| [`kiln host status`](#kiln-host-status) | Print the version of Kiln and the free resources of this host as JSON. |
-
-```sh
-kiln host add fra1 root@10.0.0.2
-kiln host ls
-kiln ps --all-hosts
-kiln exec fra1/web -- uptime             # a VM of the host
-kiln --host fra1 run --detach alpine     # any command, executed on the host
-kiln host rm fra1
-```
-
-A host is a server on which `kiln` is installed, and which `ssh` can reach. Kiln starts the `ssh`
-program, so your SSH configuration, keys and known hosts apply. Nothing else has to run on the host.
-docs/ssh-hosts.md describes the details.
-
-### kiln host add
-
-Add a host.
-
-```text
-kiln host add [OPTIONS] <NAME> <DESTINATION>
-```
-
-| Argument | Description |
-|---|---|
-| `<NAME>` | Name for the host in other commands. |
-| `<DESTINATION>` | Destination as for `ssh`: [USER@]ADDRESS, ssh://[USER@]ADDRESS[:PORT], or a host in the configuration of `ssh`. |
-
-```sh
-kiln host add fra1 root@10.0.0.2
-kiln host add fra2 ssh://admin@fra2.example:2222
-kiln host add lab lab                    # a host in ~/.ssh/config
-```
-
-The command does not connect to the host. `kiln host ls` shows whether the host is reachable.
-VMs belong to a user, so the user in DESTINATION determines which VMs the commands manage.
-
-### kiln host ls
-
-List the hosts, with their free resources.
-
-```text
-kiln host ls [OPTIONS]
-```
-
-| Option | Description |
-|---|---|
-| `-o`, `--output <OUTPUT>` | Output format. Default: `table`. |
-
-```sh
-kiln host ls
-kiln host ls --output json | jq -r '.hosts[] | select(.state == "ready") | .name'
-```
-
-The command queries all hosts at the same time, and waits at most 20 s. FREE CPUS is the number of
-CPUs without the load average of the last minute. The number of VMs is that of the user in the
-destination of the host.
-
-The state is `ready`, `unreachable` if there is no SSH connection, or `unusable`, for example without
-an installation of Kiln. The reason is on standard error, and the exit code is then 1.
-
-### kiln host rm
-
-Remove hosts from the list. Their VMs keep running.
-
-```text
-kiln host rm [OPTIONS] <HOST>...
-```
-
-| Argument | Description |
-|---|---|
-| `<HOST>...` | Names of the hosts. |
-
-```sh
-kiln host rm fra1 fra2
-```
-
-### kiln host status
-
-Print the version of Kiln and the free resources of this host as JSON.
-
-```text
-kiln host status [OPTIONS]
-```
-
-```sh
-kiln host status | jq .memory.free
-```
-
-`kiln host ls` runs this command on each host. `cpu.free` is the number of CPUs without the load
-average of the last minute, and `memory.free` includes the page cache. The VMs are those of the
-current user.
 
 ## kiln explain
 

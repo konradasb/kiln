@@ -36,7 +36,7 @@ use crate::launch::launch;
 use crate::timed_stream::{Limits, deadline_after};
 #[cfg(feature = "tls")]
 use crate::{ClientCredentials, RemoteError, TokenCredentials};
-use crate::{Connector, Error, Events, LaunchError};
+use crate::{Error, Events, LaunchError};
 
 /// A client for one `kiln` process, on this host or on another host.
 ///
@@ -137,14 +137,6 @@ impl Client {
     ) -> Result<Self, RemoteError> {
         let host = RemoteHost::with_token(&address.into(), credentials)?;
         Ok(Self::at(Endpoint::Remote(Arc::new(host))))
-    }
-
-    /// Returns a client for a VM on another host, whose connections `connector` opens. Each request
-    /// has a connection of its own. The same requests are possible as with
-    /// [`remote`](Self::remote): all except those that pass open files.
-    #[must_use]
-    pub fn with_connector(connector: impl Connector + 'static) -> Self {
-        Self::at(Endpoint::Custom(Arc::new(connector)))
     }
 
     /// Returns a client for an endpoint, without limits.

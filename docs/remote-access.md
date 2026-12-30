@@ -23,9 +23,6 @@ purpose and signs for nobody else.
 gateway in front of many VMs, the clients can use [access tokens](#access-tokens) and one address
 instead.
 
-If the client can log in to the host with `ssh`, neither `kiln expose` nor certificates are necessary:
-see [VMs on several hosts](ssh-hosts.md).
-
 ## Certificates
 
 A private CA consists of a key and a certificate. The following commands create a CA, a host
@@ -83,7 +80,7 @@ signed the host's certificate. `KILN_CREDENTIALS` selects another directory.
   host of the VM. The destination of [`migrate`](migration.md) can be a URL.
 
 The same commands work on a Mac with Apple Silicon. Each release contains the client for
-macOS, which has no commands for local VMs, such as `run`:
+macOS, which has no commands for local VMs, such as `run` and `ps`:
 
 ```console
 $ releases=https://github.com/konradasb/kiln/releases/latest/download

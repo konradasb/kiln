@@ -9,7 +9,7 @@ use kiln_units::ByteSize;
 
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
-use crate::{host_vm, remote_vm};
+use crate::remote_vm;
 
 /// The arguments of `kiln cp`.
 #[derive(Debug, Args)]
@@ -19,10 +19,7 @@ Examples:
   kiln cp web:/var/log/messages .
   kiln cp --max-size=100MiB web:/srv/out .     # an error if the guest sends more
   kiln cp ./a:b web:/tmp                       # a file name with a colon
-  kiln cp site fra1/web:/srv                   # to a VM of a host in `kiln host ls`
   kiln cp site https://10.0.0.2:7443:/srv      # to a remote VM, exposed by `kiln expose`
-
-The path without a VM is on this computer, also if the VM is on another host.
 
 Directories are copied recursively, and symbolic links as links. Existing files are replaced. The
 copies belong to the current user on the host, and to root in the guest.
@@ -59,8 +56,7 @@ enum Place {
 }
 
 /// Parses a location: `web:/srv` is in a guest, and an argument without a colon before the first
-/// `/` is on the host. The URL of a remote VM can also precede the path in the guest. For a VM on a
-/// host, see [`Place::resolved`].
+/// `/` is on the host. The URL of a remote VM can also precede the path in the guest.
 fn parse_place(text: &str) -> Result<Place, String> {
     if remote_vm::is_url(text) {
         let place = remote_vm::split_path(text);
@@ -83,27 +79,6 @@ fn parse_place(text: &str) -> Result<Place, String> {
     Ok(Place::Guest { name, path })
 }
 
-impl Place {
-    /// Returns the location in a guest for a path such as `fra1/web:/srv`, if the user has added
-    /// the host `fra1`. Otherwise, the text remains a path, because file names can contain colons.
-    fn resolved(&self) -> Result<Self, Failure> {
-        let Self::Host(path) = self else {
-            return Ok(self.clone());
-        };
-        let parts = path.to_str().and_then(|text| text.split_once(":/"));
-        let Some((name, path)) = parts else {
-            return Ok(self.clone());
-        };
-        Ok(match host_vm::split_known(name)? {
-            Some(_) => Self::Guest {
-                name: name.to_owned(),
-                path: format!("/{path}"),
-            },
-            None => self.clone(),
-        })
-    }
-}
-
 impl CopyFiles {
     /// Copies the files.
     pub(crate) fn run(&self) -> Result<(), Failure> {
@@ -111,7 +86,7 @@ impl CopyFiles {
             let wait = Duration::from_secs(self.wait.into());
             NamedVm::find(name)?.agent(wait)
         };
-        match (&self.from.resolved()?, &self.to.resolved()?) {
+        match (&self.from, &self.to) {
             (Place::Host(from), Place::Guest { name, path }) => {
                 if self.max_size.is_some() {
                     return Err(Failure {
@@ -132,11 +107,7 @@ impl CopyFiles {
             _ => Err(Failure {
                 code: ErrorCode::InvalidValue,
                 detail: "exactly one of the two locations must be in a guest".to_owned(),
-                fix: Some(
-                    "write the location in the guest as `web:/path`, or as `fra1/web:/path` for a \
-                     host of `kiln host ls`"
-                        .to_owned(),
-                ),
+                fix: Some("write the location in the guest as `web:/path`".to_owned()),
             }),
         }
     }

@@ -11,7 +11,6 @@ use clap::{Arg, Args, Command, CommandFactory, ValueHint};
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate};
 use clap_complete::env::Shells;
 use clap_complete::{CompleteEnv, Shell};
-use kiln_ssh_hosts::HostList;
 
 use crate::Arguments;
 
@@ -66,52 +65,32 @@ fn with_completed_values(command: Command) -> Command {
         .mut_subcommands(with_completed_values)
 }
 
-/// Adds the completion of VM names, hosts or paths to an argument, depending on its value name.
+/// Adds the completion of VM names or paths to an argument, depending on the name of its value.
 fn with_completed_value(argument: Arg) -> Arg {
     let names = argument.get_value_names().unwrap_or_default();
     // `PATH|FIELDS` is a path or a list of fields.
     let mut names = names.iter().flat_map(|name| name.split('|'));
     let hint = names.find_map(|name| match name {
         "VM" => Some(ValueHint::Other),
-        "HOST" => Some(ValueHint::Hostname),
         "DIRECTORY" | "SNAPSHOT" => Some(ValueHint::DirPath),
         "FILE" | "LAYER" | "PATH" | "SOCKET" => Some(ValueHint::FilePath),
         _ => None,
     });
     match hint {
         Some(ValueHint::Other) => argument.add(ArgValueCompleter::new(vms_with_prefix)),
-        Some(ValueHint::Hostname) => argument.add(ArgValueCompleter::new(hosts_with_prefix)),
         Some(hint) => argument.value_hint(hint),
         None => argument,
     }
 }
 
-/// Returns the VMs whose names start with this text, and the beginning of `HOST/VM` for each host.
-/// A completion must be quick, so it does not ask the hosts for their VMs.
+/// Returns the VMs whose names start with this text.
 fn vms_with_prefix(start: &OsStr) -> Vec<CompletionCandidate> {
-    let hosts = host_names().into_iter().map(|name| name + "/");
-    candidates(vm_names().into_iter().chain(hosts), start)
-}
-
-/// Returns the hosts whose names start with this text.
-fn hosts_with_prefix(start: &OsStr) -> Vec<CompletionCandidate> {
-    candidates(host_names(), start)
-}
-
-/// Returns the names that start with this text.
-fn candidates(names: impl IntoIterator<Item = String>, start: &OsStr) -> Vec<CompletionCandidate> {
     let Some(start) = start.to_str() else {
         return Vec::new();
     };
-    let names = names.into_iter().filter(|name| name.starts_with(start));
-    names.map(CompletionCandidate::new).collect()
-}
-
-/// Returns the names of the hosts that the user has added.
-fn host_names() -> Vec<String> {
-    let hosts = HostList::of_user().map(|list| list.hosts());
-    let hosts = hosts.unwrap_or_default();
-    hosts.iter().map(|host| host.name().to_owned()).collect()
+    let mut names = vm_names();
+    names.retain(|name| name.starts_with(start));
+    names.into_iter().map(CompletionCandidate::new).collect()
 }
 
 /// Returns the names of all VMs of the user. A completion cannot report an error, so there are no

@@ -13,7 +13,6 @@ use std::{env, fs, io};
 use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_sdk::{Client, ClientCredentials, RemoteError, TokenCredentials};
-use kiln_ssh_hosts::configuration_directory;
 
 use crate::command_trace;
 use crate::failure::Failure;
@@ -194,17 +193,20 @@ pub(crate) fn not_possible(url: &str) -> Failure {
 
 /// Returns the directory with the credentials of the current user.
 fn credentials_directory() -> Result<PathBuf, Failure> {
-    let directory = env::var_os(CREDENTIALS_VARIABLE).filter(|value| !value.is_empty());
-    if let Some(directory) = directory {
+    let variable = |name| env::var_os(name).filter(|value| !value.is_empty());
+    if let Some(directory) = variable(CREDENTIALS_VARIABLE) {
         return Ok(directory.into());
     }
-    let configuration = configuration_directory().ok_or_else(|| Failure {
-        code: ErrorCode::CertificateNotUsable,
-        detail: "cannot determine the directory of the credentials, because `HOME` is not set"
-            .to_owned(),
-        fix: Some(format!("set `{CREDENTIALS_VARIABLE}` to a directory")),
-    })?;
-    Ok(configuration.join("credentials"))
+    let configuration = variable("XDG_CONFIG_HOME").map(PathBuf::from);
+    let configuration = configuration
+        .or_else(|| variable("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| Failure {
+            code: ErrorCode::CertificateNotUsable,
+            detail: "cannot determine the directory of the credentials, because `HOME` is not set"
+                .to_owned(),
+            fix: Some(format!("set `{CREDENTIALS_VARIABLE}` to a directory")),
+        })?;
+    Ok(configuration.join("kiln/credentials"))
 }
 
 #[cfg(test)]

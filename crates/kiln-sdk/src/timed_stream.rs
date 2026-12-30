@@ -115,11 +115,7 @@ impl<S> TimedStream<S> {
 impl TimedStream<UnixStream> {
     /// Connects to a Unix socket.
     pub(crate) fn connect(socket: &Path, limits: Limits) -> io::Result<Self> {
-        Self::over(UnixStream::connect(socket)?, limits)
-    }
-
-    /// Adds limits to a connected socket.
-    pub(crate) fn over(stream: UnixStream, limits: Limits) -> io::Result<Self> {
+        let stream = UnixStream::connect(socket)?;
         stream.set_nonblocking(true)?;
         Ok(Self::new(stream, limits))
     }

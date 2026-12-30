@@ -20,7 +20,7 @@ Examples:
   kiln run --detach --name ci --set cpu.max=8 -f vm.toml
   kiln resize ci --cpus 8")]
 pub(crate) struct Resize {
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// New number of vCPUs, up to `cpu.max` in the spec. The guest releases vCPUs asynchronously.

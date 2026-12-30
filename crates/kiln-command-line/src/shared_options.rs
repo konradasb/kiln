@@ -60,17 +60,20 @@ mod tests {
     fn the_options_have_any_position() {
         let expected = (LevelFilter::Debug, LogFormat::Json);
         for arguments in [
-            "--log debug --log-format json ps",
-            "--log debug ps --log-format json",
-            "ps --log debug --log-format=json",
-            "host --log debug ls --log-format json",
-            "--log-format json host ls --log=debug",
+            "--log debug --log-format json version",
+            "--log debug version --log-format json",
+            "version --log debug --log-format=json",
+            "snapshot --log debug inspect web --log-format json",
+            "--log-format json snapshot inspect web --log=debug",
         ] {
             assert_eq!(parse(arguments), expected, "{arguments}");
         }
-        assert_eq!(parse("ps"), (LevelFilter::Warn, LogFormat::Text));
+        assert_eq!(parse("version"), (LevelFilter::Warn, LogFormat::Text));
         // The last one counts, as before.
-        assert_eq!(parse("--log info ps --log debug").0, LevelFilter::Debug);
+        assert_eq!(
+            parse("--log info version --log debug").0,
+            LevelFilter::Debug
+        );
     }
 
     #[test]

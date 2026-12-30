@@ -265,16 +265,12 @@ error_codes! {
     AddressNotUsable = 1001,
     /// A certificate or key cannot be used.
     CertificateNotUsable = 1002,
-    /// The host of a remote VM cannot be reached, or cannot run `kiln` over SSH.
+    /// The host of a remote VM cannot be reached, or the TLS handshake failed.
     HostNotReached = 1003,
     /// The operation works only on the host of the VM.
     NotPossibleRemotely = 1004,
     /// The server of a remote VM refused the access token or the certificate of the client.
     AccessDenied = 1005,
-    /// The user has not added a host with this name.
-    HostNotFound = 1006,
-    /// The list of hosts cannot be read or written.
-    HostListNotUsable = 1007,
     /// The store has no such container image.
     ContainerImageNotFound = 1101,
     /// A container image is invalid, or Kiln does not support it.

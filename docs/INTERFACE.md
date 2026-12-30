@@ -267,8 +267,6 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 
 | Command | What it does |
 |---|---|
-| `host add`, `host ls`, `host rm` | Manage the list of [hosts](ssh-hosts.md) whose VMs the commands reach over SSH |
-| `host status` | Prints the version and the free resources of this host as JSON |
 | `doctor` | Checks whether the host can run VMs, and suggests fixes |
 | `explain` | Explains the cause and the fix of an [error code](errors.md) |
 | `completion` | Prints a completion script for a shell |
@@ -298,9 +296,6 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
   commands take the URL of its `kiln expose` instead, such as `https://10.0.0.2:7443`
   ([remote access](remote-access.md#commands)). Behind a gateway, the URL also has a path, and an
   [access token](remote-access.md#access-tokens) can replace the client certificate.
-- **`HOST/VM` is a VM on another host over SSH**, after `kiln host add HOST`. The paths of the command
-  are still those of the client. `kiln --host HOST COMMAND` runs any command on the host, with names
-  and paths of the host ([VMs on several hosts](ssh-hosts.md)).
 - **A VM exists until `rm`**, even after it has stopped, so that `inspect` and `logs` can show why.
   `start` starts it again, also after a [restart of the host](operations.md#restart-of-the-host).
   `rm` refuses to remove a running VM unless `--force` is given. `rm --stopped` removes all stopped
@@ -350,12 +345,10 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | 125 | For `exec`, `attach` and `run IMAGE`: Kiln failed. Any other code is that of the command in the guest, or 0 after `attach` was detached |
 | 126, 127 | For `run IMAGE`: the program cannot be executed, or does not exist |
 | 134 | Kiln itself crashed, and standard error shows where |
-| 255 | With `--host`: `ssh` failed. Any other code is that of the command on the host |
 | 128 + n | Signal n terminated Kiln, following shell convention |
 
 `start`, `stop`, `pause`, `resume` and `rm` accept multiple VMs. If one fails, they continue with
-the others, report the error for each, and exit with the code of the first failure. `ps --all-hosts`
-and `host ls` do the same with hosts.
+the others, report the error for each, and exit with the code of the first failure.
 
 ### Container images
 
@@ -474,9 +467,6 @@ names each file by a number:
   response. With `--pass served=DISK`, it connects to the [disk server](disks.md#disk-servers) of a
   new disk, and with `--pass vhost-user=DEVICE` to the back end of a new [vhost-user
   device](vhost-user.md).
-- **A client on another host** starts `kiln relay --announce VM` there. The relay finds the VM by its
-  name, and prints the line `kiln-relay ready` before the first response. It ends with the connection,
-  when nobody reads its output, or after 10 minutes without a response if its input has ended.
 - **The numbers are names within one spec.** They do not have to be valid descriptors in either
   process.
 - **A snapshot does not contain the files.** A restore has to replace every field that names a

@@ -225,16 +225,12 @@ export const ErrorCode = {
   AddressNotUsable: "KILN-E1001",
   /** A certificate or key cannot be used. */
   CertificateNotUsable: "KILN-E1002",
-  /** The host of a remote VM cannot be reached, or cannot run `kiln` over SSH. */
+  /** The host of a remote VM cannot be reached, or the TLS handshake failed. */
   HostNotReached: "KILN-E1003",
   /** The operation works only on the host of the VM. */
   NotPossibleRemotely: "KILN-E1004",
   /** The server of a remote VM refused the access token or the certificate of the client. */
   AccessDenied: "KILN-E1005",
-  /** The user has not added a host with this name. */
-  HostNotFound: "KILN-E1006",
-  /** The list of hosts cannot be read or written. */
-  HostListNotUsable: "KILN-E1007",
   /** The store has no such container image. */
   ContainerImageNotFound: "KILN-E1101",
   /** A container image is invalid, or Kiln does not support it. */

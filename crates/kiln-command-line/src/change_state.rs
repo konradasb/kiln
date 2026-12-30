@@ -5,111 +5,25 @@ use std::io::Write;
 use clap::Args;
 use kiln_api::VmState;
 use kiln_error_codes::ErrorCode;
-use kiln_ssh_hosts::{Attendance, HostOutput};
 
+use crate::Error;
 use crate::background::BackgroundVm;
 use crate::concurrent_operations::for_all;
 use crate::deferred_signals::DeferredSignals;
-use crate::diagnostics::tell;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
-use crate::terminal_text::{escape, escape_line};
-use crate::{Error, host_vm};
+use crate::terminal_text::escape;
 
 /// The VMs to change.
-#[derive(Clone, Debug, Args)]
+#[derive(Debug, Args)]
 pub(crate) struct Names {
-    /// Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one
-    /// VM does not affect the others.
+    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does
+    /// not affect the others.
     #[arg(required = true, value_name = "VM")]
     names: Vec<String>,
 }
 
-/// The VMs of a command in one place.
-#[derive(Debug, Eq, PartialEq)]
-enum Group {
-    /// VMs that this process changes itself: those of this host, and those with a URL.
-    Here(Vec<String>),
-    /// VMs on a host.
-    OnHost {
-        /// The name of the host.
-        host: String,
-        /// The names of the VMs there.
-        names: Vec<String>,
-    },
-}
-
-/// Returns the names of VMs in groups, in the order of the first name of each group.
-fn groups_of(names: &[String]) -> Vec<Group> {
-    let mut groups = Vec::new();
-    for vm in names {
-        let (new_host, name) = match host_vm::split(vm) {
-            Some((host, name)) => (Some(host), name),
-            None => (None, &**vm),
-        };
-        let existing = groups.iter_mut().find_map(|group| match (group, new_host) {
-            (Group::Here(names), None) => Some(names),
-            (Group::OnHost { host, names }, Some(new)) if host == new => Some(names),
-            _ => None,
-        });
-        match (existing, new_host) {
-            (Some(names), _) => names.push(name.to_owned()),
-            (None, None) => groups.push(Group::Here(vec![name.to_owned()])),
-            (None, Some(host)) => groups.push(Group::OnHost {
-                host: host.to_owned(),
-                names: vec![name.to_owned()],
-            }),
-        }
-    }
-    groups
-}
-
 impl Names {
-    /// Changes all VMs at the same time: those on other hosts with `command`, which `kiln` executes
-    /// there for all VMs of the host together, and the others with `change`.
-    pub(crate) fn change_on_all_hosts(
-        &self,
-        command: &[&str],
-        change: impl Fn(&Self) -> Result<(), Error> + Sync,
-    ) -> Result<(), Error> {
-        let groups = groups_of(&self.names);
-        if let [] | [Group::Here(_)] = &*groups {
-            return change(self);
-        }
-        // Several `ssh` processes cannot share the terminal for their questions.
-        let attendance = match &*groups {
-            [_] => Attendance::Attended,
-            _ => Attendance::Unattended,
-        };
-        let results = for_all(&groups, |group| match group {
-            Group::Here(names) => {
-                let names = names.clone();
-                change(&Self { names })
-            }
-            Group::OnHost { host, names } => {
-                Error::unless_empty(change_on(host, attendance, command, names))
-            }
-        });
-        let mut failures = Vec::new();
-        for result in results {
-            match result {
-                Err(Error::Failure(failure)) => failures.push(failure),
-                Err(Error::Failures(more)) => failures.extend(more),
-                other => other?,
-            }
-        }
-        Error::unless_empty(failures)
-    }
-
-    /// Runs the command `name` for all VMs, which applies `action` to each of them.
-    pub(crate) fn change(
-        &self,
-        name: &str,
-        action: impl Fn(&NamedVm) -> Result<(), Failure> + Sync,
-    ) -> Result<(), Error> {
-        self.change_on_all_hosts(&[name], |names| names.for_each(&action))
-    }
-
     /// Applies `action` to each VM. A failure does not affect the other VMs.
     pub(crate) fn for_each(
         &self,
@@ -148,45 +62,19 @@ impl Names {
     }
 }
 
-/// Runs `command` for these VMs of a host, prints its messages, and returns its failures.
-fn change_on(
-    host_name: &str,
-    attendance: Attendance,
-    command: &[&str],
-    names: &[String],
-) -> Vec<Failure> {
-    let host = match host_vm::host(host_name) {
-        Ok(host) => host.with_attendance(attendance),
-        Err(failure) => return vec![failure],
-    };
-    let mut arguments = [command, &["--"]].concat();
-    arguments.extend(names.iter().map(String::as_str));
-    // The time depends on the guests. A lost connection ends the command.
-    match host.run(&arguments, None) {
-        Ok(HostOutput { messages, .. }) => {
-            for message in messages {
-                tell(format_args!("{host_name}: {}", escape_line(&message)));
-            }
-            Vec::new()
-        }
-        Err(error) => host_vm::failures_of(error),
-    }
-}
-
 /// The arguments of `kiln rm`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
 Examples:
   kiln rm web
   kiln rm --force web database
-  kiln rm fra1/web                    # a VM of a host in `kiln host ls`
   kiln rm --stopped
 
 With --stopped, the command prints the names of the removed VMs. The command also deletes the root disk
 of a VM from a container image, with all data in it. Other disks and overlays are never removed.")]
 pub(crate) struct Remove {
-    /// Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs. A failure for one
-    /// VM does not affect the others.
+    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs. A failure for one VM does
+    /// not affect the others.
     #[arg(value_name = "VM", required_unless_present = "stopped")]
     names: Vec<String>,
     /// Remove all stopped VMs of the current user, including VMs whose process was killed.
@@ -205,30 +93,19 @@ impl Remove {
         if self.stopped {
             return remove_stopped(output);
         }
-        let command: &[&str] = if self.force {
-            &["rm", "--force"]
-        } else {
-            &["rm"]
-        };
-        let names = Names { names: self.names };
-        names.change_on_all_hosts(command, |names| remove(names, self.force))
-    }
-}
-
-/// Removes these VMs, unless `is_forced` is not set and they are running.
-fn remove(names: &Names, is_forced: bool) -> Result<(), Error> {
-    let mut existing = Vec::new();
-    for name in &names.names {
-        if !BackgroundVm::remove_data_left_behind(name)? {
-            existing.push(name.clone());
+        let mut names = Vec::new();
+        for name in self.names {
+            if !BackgroundVm::remove_data_left_behind(&name)? {
+                names.push(name);
+            }
         }
+        Names { names }.for_each(|vm| {
+            if !self.force {
+                check_that_it_rests(vm)?;
+            }
+            vm.remove()
+        })
     }
-    Names { names: existing }.for_each(|vm| {
-        if !is_forced {
-            check_that_it_rests(vm)?;
-        }
-        vm.remove()
-    })
 }
 
 /// Removes all stopped VMs of the current user, and prints their names. Also removes directories
@@ -266,26 +143,4 @@ fn check_that_it_rests(vm: &NamedVm) -> Result<(), Failure> {
             "stop it first with `kiln stop {name}`, or use `--force`"
         )),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_vms_of_a_host_are_changed_together() {
-        let names = ["fra1/a", "b", "fra2/a", "https://10.0.0.2:7443", "fra1/c"];
-        let names = names.map(str::to_owned);
-        let owned = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
-        let on_host = |host: &str, names| Group::OnHost {
-            host: host.to_owned(),
-            names: owned(names),
-        };
-        let expected = [
-            on_host("fra1", &["a", "c"]),
-            Group::Here(owned(&["b", "https://10.0.0.2:7443"])),
-            on_host("fra2", &["a"]),
-        ];
-        assert_eq!(groups_of(&names), expected);
-    }
 }

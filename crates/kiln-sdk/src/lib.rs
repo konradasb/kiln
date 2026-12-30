@@ -28,8 +28,7 @@
 //! ```
 //!
 //! With the feature `tls`, [`Client::remote`] connects to a VM on another host through `kiln
-//! expose`, and [`Client::remote_with_token`] to VMs behind a gateway. [`Client::with_connector`]
-//! uses any other transport.
+//! expose`, and [`Client::remote_with_token`] to VMs behind a gateway.
 //!
 //! All functions block until the response arrives, and no async runtime is required. Several
 //! threads can share a [`Client`]. Each error reported by Kiln has a [code](Error::code), so
@@ -46,7 +45,6 @@
 mod back_end;
 mod children;
 mod client;
-mod connector;
 pub mod device_files;
 mod disk_file;
 mod disk_server;
@@ -66,7 +64,6 @@ pub use children::{
     Child, ChildNetwork, ChildState, ChildVm, ForkOptions, ForkedVms, OverlayLocation,
 };
 pub use client::{Client, MigrationOptions};
-pub use connector::Connector;
 #[cfg(feature = "tls")]
 pub use endpoint::{RemoteError, TokenCredentials};
 pub use error::Error;

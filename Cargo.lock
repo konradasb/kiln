@@ -545,7 +545,6 @@ dependencies = [
  "kiln-oci-image",
  "kiln-registry",
  "kiln-sdk",
- "kiln-ssh-hosts",
  "kiln-tls",
  "kiln-tls-gateway",
  "kiln-unified-kernel",
@@ -720,7 +719,6 @@ dependencies = [
  "kiln-sdk",
  "kiln-snapshot",
  "kiln-spec",
- "kiln-ssh-hosts",
  "kiln-thread",
  "kiln-tls-gateway",
  "kiln-trace",
@@ -1495,23 +1493,6 @@ dependencies = [
  "serde_json",
  "strsim",
  "toml",
-]
-
-[[package]]
-name = "kiln-ssh-hosts"
-version = "1.0.1"
-dependencies = [
- "kiln-api",
- "kiln-error-codes",
- "kiln-sdk",
- "kiln-spec",
- "kiln-units",
- "log",
- "proptest",
- "rustix",
- "serde",
- "serde_json",
- "thiserror",
 ]
 
 [[package]]

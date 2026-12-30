@@ -365,8 +365,8 @@ const (
 	// ErrCertificateNotUsable: a certificate or key cannot be used.
 	ErrCertificateNotUsable ErrorCode = "KILN-E1002"
 
-	// ErrHostNotReached: the host of a remote VM cannot be reached, or cannot run
-	// kiln over SSH.
+	// ErrHostNotReached: the host of a remote VM cannot be reached, or the TLS
+	// handshake failed.
 	ErrHostNotReached ErrorCode = "KILN-E1003"
 
 	// ErrNotPossibleRemotely: the operation works only on the host of the VM.
@@ -375,12 +375,6 @@ const (
 	// ErrAccessDenied: the server of a remote VM refused the access token or the
 	// certificate of the client.
 	ErrAccessDenied ErrorCode = "KILN-E1005"
-
-	// ErrHostNotFound: the user has not added a host with this name.
-	ErrHostNotFound ErrorCode = "KILN-E1006"
-
-	// ErrHostListNotUsable: the list of hosts cannot be read or written.
-	ErrHostListNotUsable ErrorCode = "KILN-E1007"
 
 	// ErrContainerImageNotFound: the store has no such container image.
 	ErrContainerImageNotFound ErrorCode = "KILN-E1101"

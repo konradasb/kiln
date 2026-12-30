@@ -30,7 +30,7 @@ runs as before.
 docs/debugging.md describes the preparation of the kernel, and how to debug a boot from its first
 instruction.")]
 pub(crate) struct Debug {
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
 }

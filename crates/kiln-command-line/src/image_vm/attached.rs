@@ -180,7 +180,7 @@ fn connection_lost(vm: &NamedVm, error: AgentError) -> Failure {
 fn guest_failed(vm: &NamedVm, problem: &str) -> Failure {
     let console = match vm {
         NamedVm::Background(vm) => last_words(vm),
-        NamedVm::Remote(_) | NamedVm::OnHost(_) => String::new(),
+        NamedVm::Remote(_) => String::new(),
     };
     Failure {
         code: ErrorCode::ProgramNotStarted,

@@ -21,7 +21,7 @@ Examples:
 
 The command first prints all past events of the VM, then follows new ones until the VM stops.")]
 pub(crate) struct Events {
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// Output format. `json` prints one document per line.

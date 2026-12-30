@@ -60,7 +60,7 @@ pub(super) struct Create {
     /// Include the guest's writes to all disks with an overlay.
     #[arg(long)]
     with_disks: bool,
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// New directory for the snapshot, or - for a stream on standard output.
@@ -128,7 +128,7 @@ impl Create {
 fn store_of(vm: &NamedVm) -> Result<Option<ImageStore>, Failure> {
     match vm {
         NamedVm::Background(vm) => vm.directory().store(),
-        NamedVm::Remote(_) | NamedVm::OnHost(_) => Ok(ImageStore::of_user().ok()),
+        NamedVm::Remote(_) => Ok(ImageStore::of_user().ok()),
     }
 }
 

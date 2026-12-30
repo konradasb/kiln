@@ -21,8 +21,8 @@ Examples:
 Prometheus cannot scrape Unix sockets. Write the output to a file for the textfile collector of the
 node exporter, or use `kiln expose`. docs/metrics.md describes both.")]
 pub(crate) struct ShowMetrics {
-    /// Names of the VMs, unique prefixes of them, HOST/VM, or URLs of remote VMs [default: all VMs
-    /// of the current user on this host].
+    /// Names of the VMs, unique prefixes of them, or URLs of remote VMs [default: all VMs of the
+    /// current user].
     #[arg(value_name = "VM")]
     names: Vec<String>,
 }

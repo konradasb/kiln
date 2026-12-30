@@ -44,7 +44,6 @@ mod progress_line;
 mod resize;
 mod shares;
 mod snapshots;
-mod ssh_hosts;
 mod tracing;
 mod upgrades;
 mod user;

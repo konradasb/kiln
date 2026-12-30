@@ -18,6 +18,9 @@ use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
 use crate::signals::{EndSignals, wait};
 
+/// The interval between two checks whether the VM has stopped.
+const CHECK_INTERVAL: Duration = Duration::from_secs(2);
+
 /// The maximum number of simultaneous connections. The guest agent has the same limit.
 const MAX_CONNECTIONS: usize = 256;
 
@@ -39,7 +42,7 @@ pub(crate) struct Forward {
     /// Time to wait for the guest agent, and in each connection for the server, in seconds.
     #[arg(long, value_name = "SECONDS", default_value_t = 10)]
     wait: u32,
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// Port of this host and port of the guest. The default for the host is the same port.
@@ -97,7 +100,7 @@ impl Forward {
                 .map(|file| PollFd::new(file, PollFlags::IN))
                 .collect();
             files.push(PollFd::new(&signals, PollFlags::IN));
-            if !wait(&mut files, Some(vm.check_interval()))? && vm.has_stopped() {
+            if !wait(&mut files, Some(CHECK_INTERVAL))? && vm.has_stopped() {
                 tell(format_args!("`{}` has stopped", vm.label()));
                 break;
             }

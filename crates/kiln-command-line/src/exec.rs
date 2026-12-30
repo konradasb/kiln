@@ -58,7 +58,7 @@ pub(crate) struct Exec {
     /// Time to wait for the guest agent, in seconds.
     #[arg(long, value_name = "SECONDS", default_value_t = 10)]
     wait: u32,
-    /// Name of the VM, a unique prefix of it, HOST/VM, or the URL of a remote VM.
+    /// Name of the VM, a unique prefix of it, or the URL of a remote VM.
     #[arg(value_name = "VM")]
     name: String,
     /// Program and its arguments. They are not interpreted by a shell.

@@ -46,10 +46,8 @@ mod field_flags;
 #[cfg(target_os = "linux")]
 mod fork;
 mod forward;
-mod host;
 #[cfg(target_os = "linux")]
 mod host_features;
-mod host_vm;
 #[cfg(target_os = "linux")]
 mod image;
 #[cfg(target_os = "linux")]
@@ -60,9 +58,11 @@ mod inspect;
 #[cfg(target_os = "linux")]
 mod jail;
 mod kernel;
+#[cfg(target_os = "linux")]
 mod list;
 #[cfg(target_os = "linux")]
 mod log_file;
+#[cfg(target_os = "linux")]
 mod logs;
 mod man_pages;
 mod metrics;
@@ -72,7 +72,6 @@ mod named_vm;
 #[cfg(target_os = "linux")]
 mod network;
 mod network_flag;
-mod on_host;
 #[cfg(target_os = "linux")]
 mod one_vm;
 #[cfg(target_os = "linux")]
@@ -135,15 +134,11 @@ use crate::{
     explain::Explain,
     failure::Failure,
     forward::Forward,
-    host::Hosts,
     inspect::Inspect,
     kernel::Kernels,
-    list::List,
-    logs::Logs,
     man_pages::ManPages,
     metrics::ShowMetrics,
     named_vm::NamedVm,
-    on_host::OnHost,
     reclaim::Reclaim,
     resize::Resize,
     shared_options::SharedOptions,
@@ -155,7 +150,8 @@ use crate::{
 #[cfg(target_os = "linux")]
 use crate::{
     create::Create, disk::Disks, doctor::Doctor, expose::Expose, fork::Fork, image::Images,
-    jail::Jail, migrate::Migrate, network::Networks, relay::Relay, run::Run, serve::Serve,
+    jail::Jail, list::List, logs::Logs, migrate::Migrate, network::Networks, relay::Relay,
+    run::Run, serve::Serve,
 };
 
 /// The end of the help text.
@@ -167,7 +163,6 @@ Examples:
   kiln run --detach --name web -f vm.toml
   kiln ps
   kiln console web
-  kiln --host fra1 run alpine                       # on a host of `kiln host ls`
 
 `kiln <COMMAND> --help` shows examples of each command. `kiln explain` describes an error code.";
 
@@ -175,14 +170,13 @@ Examples:
 #[cfg(not(target_os = "linux"))]
 const HELP: &str = "\
 Examples:
-  kiln host add fra1 root@10.0.0.2                  # a Linux server with Kiln
-  kiln --host fra1 run --detach --name web alpine   # any command, executed on the host
-  kiln ps --all-hosts
-  kiln exec fra1/web -- uname -a
-  kiln stop https://10.0.0.2:7443                   # a VM that `kiln expose` makes available
+  kiln inspect https://10.0.0.2:7443
+  kiln exec https://10.0.0.2:7443 -- uname -a
+  kiln console https://10.0.0.2:7443
+  kiln stop https://10.0.0.2:7443
 
-VMs run only on Linux. On this system, the commands manage VMs on other hosts, and need HOST/VM or
-the URL of a VM in place of its name.
+VMs run only on Linux. On this system, the commands manage VMs that `kiln expose` makes available on
+other hosts, and need the URL of a VM in place of its name.
 
 `kiln <COMMAND> --help` shows examples of each command. `kiln explain` describes an error code.";
 
@@ -194,14 +188,6 @@ struct Arguments {
     /// The options that can also follow the command.
     #[command(flatten)]
     shared: SharedOptions,
-    /// Run the command on this host of `kiln host ls`, over SSH. All names and paths are those of
-    /// the host. The option precedes the command.
-    #[arg(long, value_name = "HOST")]
-    #[expect(
-        dead_code,
-        reason = "`OnHost` parses the arguments if the option exists"
-    )]
-    host: Option<String>,
     /// The command.
     #[command(subcommand)]
     command: Command,
@@ -230,7 +216,8 @@ enum Command {
     /// Remove VMs, with their logs and runtime files.
     #[command(name = "rm")]
     Remove(Deferred<Remove>),
-    /// List the VMs of the current user, on this host or on all hosts.
+    /// List the VMs of the current user.
+    #[cfg(target_os = "linux")]
     #[command(name = "ps")]
     List(Deferred<List>),
     /// Print the state and the spec of a VM as JSON.
@@ -259,6 +246,7 @@ enum Command {
     /// Print the events of a VM until it stops.
     Events(Deferred<Events>),
     /// Print the console log of a background VM.
+    #[cfg(target_os = "linux")]
     Logs(Deferred<Logs>),
     /// Print metrics of VMs in the Prometheus text format.
     Metrics(Deferred<ShowMetrics>),
@@ -299,8 +287,6 @@ enum Command {
     /// Connect standard input and output to the API of a VM, and pass file descriptors.
     #[cfg(target_os = "linux")]
     Relay(Deferred<Relay>),
-    /// Add, list and remove hosts whose VMs these commands manage over SSH.
-    Host(Deferred<Hosts>),
     /// Explain the cause and the fix of an error code.
     Explain(Deferred<Explain>),
     /// Validate a VM spec, or print the schemas of the spec and the API.
@@ -379,15 +365,8 @@ pub unsafe fn run() -> ExitCode {
     completion::answer_shell();
     #[cfg(target_os = "linux")]
     let crash_report = kiln_crash_report::report_crashes();
-    if let Some(command) = OnHost::of_process() {
-        let (log_level, log_format) = command.log();
-        diagnostics::start(log_level, log_format);
-        let failure = command.run();
-        report(&failure);
-        return failure.exit_code();
-    }
     let output = &mut io::stdout().lock();
-    let arguments = on_host::parse_local();
+    let arguments = Arguments::parse();
     diagnostics::start(arguments.shared.log_level, arguments.shared.log_format);
     #[cfg(target_os = "linux")]
     if let Err(error) = crash_report {
@@ -407,8 +386,6 @@ pub unsafe fn run() -> ExitCode {
         trace.fail();
     }
     trace.end();
-    // The connections of the command are not used any more, and would outlive this process.
-    kiln_ssh_hosts::end_connections();
     log::logger().flush();
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -454,11 +431,12 @@ impl Command {
             Self::Run(run) => run.run(output, trace)?,
             #[cfg(target_os = "linux")]
             Self::Create(create) => create.run(output)?,
-            Self::Start(names) => names.change("start", NamedVm::start)?,
+            Self::Start(names) => names.for_each(NamedVm::start)?,
             Self::Stop(stop) => stop.run()?,
-            Self::Pause(names) => names.change("pause", |vm| vm.client().pause())?,
-            Self::Resume(names) => names.change("resume", |vm| vm.client().resume())?,
+            Self::Pause(names) => names.for_each(|vm| vm.client().pause())?,
+            Self::Resume(names) => names.for_each(|vm| vm.client().resume())?,
             Self::Remove(remove) => remove.into_inner().run(output)?,
+            #[cfg(target_os = "linux")]
             Self::List(list) => list.run(output)?,
             Self::Inspect(inspect) => inspect.run(output)?,
             Self::Balloon(balloon) => balloon.run(output)?,
@@ -473,6 +451,7 @@ impl Command {
             Self::Exec(exec) => exec.run()?,
             Self::CopyFiles(copy) => copy.run()?,
             Self::Forward(forward) => forward.run(output)?,
+            #[cfg(target_os = "linux")]
             Self::Logs(logs) => logs.run(output)?,
             Self::Metrics(metrics) => metrics.run(output)?,
             Self::Events(events) => events.run(output)?,
@@ -497,7 +476,6 @@ impl Command {
             Self::Network(networks) => networks.run(output)?,
             #[cfg(target_os = "linux")]
             Self::Relay(relay) => relay.run(output)?,
-            Self::Host(hosts) => hosts.run(output)?,
             Self::Explain(explain) => explain.run(output)?,
             Self::Config(config) => config.run(output)?,
             Self::Version(version) => version.run(output)?,

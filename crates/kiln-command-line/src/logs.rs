@@ -1,16 +1,30 @@
 //! `kiln logs`: the output of a VM.
 
-#[cfg(target_os = "linux")]
-mod local;
-
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::thread;
+use std::time::Duration;
 
 use clap::Args;
+use kiln_api::Change;
+use kiln_error_codes::ErrorCode;
+use kiln_spec::{SerialOutput, descriptor_in};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::Error;
 use crate::background::BackgroundVm;
-use crate::host_vm;
-use crate::on_host::replace_process;
+use crate::diagnostics::tell;
+use crate::failure::Failure;
+use crate::log_file::LogFile;
+use crate::session_threads::start_thread;
+
+/// The interval between checks for new output. A check is one system call on the log file, and
+/// sends no request to the process of the VM.
+const INTERVAL: Duration = Duration::from_millis(100);
+
+/// The wait before the next attempt to follow the events of a VM that still runs.
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The arguments of `kiln logs`.
 #[derive(Debug, Args)]
@@ -19,11 +33,10 @@ Examples:
   kiln logs web
   kiln logs --follow web
   kiln logs --kiln web      # Kiln's own messages, such as the cause of a failure
-  kiln logs fra1/web        # a VM of a host in `kiln host ls`
 
 The guest's output is printed unfiltered, including terminal escape sequences.")]
 pub(crate) struct Logs {
-    /// Name of the VM, a unique prefix of it, or HOST/VM.
+    /// Name of the VM, or a unique prefix of it.
     #[arg(value_name = "VM")]
     name: String,
     /// Follow the log until the VM stops.
@@ -36,29 +49,124 @@ pub(crate) struct Logs {
 
 impl Logs {
     /// Prints the log.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(unused_variables, reason = "no VM on this system has a log")
-    )]
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        if let Some((host_name, name)) = host_vm::split(&self.name) {
-            // The log is a file of the host, which the API does not transfer.
-            let host = host_vm::host(host_name)?;
-            return Err(replace_process(&host, self.arguments_for(name)).into());
-        }
         let vm = BackgroundVm::named(&self.name)?;
-        #[cfg(target_os = "linux")]
-        return self.print(vm, output);
-        #[cfg(not(target_os = "linux"))]
-        vm.into_never()
+        let Some(path) = self.path(&vm)? else {
+            let name = vm.directory().name();
+            tell(format_args!("the console of `{name}` has no log file"));
+            return Ok(());
+        };
+        let mut file = match LogFile::open(&path) {
+            Ok(file) => file,
+            Err(error) => {
+                let detail = format!("cannot read {}: {error}", path.display());
+                return Err(not_readable(&vm, &error, detail).into());
+            }
+        };
+        let stop = self.follow.then(|| notice_stop(vm)).transpose()?;
+        let mut is_last = stop.is_none();
+        loop {
+            let gone = file.print_more(output)?;
+            output.flush()?;
+            if gone > 0 {
+                tell(format_args!(
+                    "{gone} bytes of old output were discarded, see `serial.keep` in the spec"
+                ));
+            }
+            if is_last {
+                return Ok(());
+            }
+            if has_no_reader() {
+                return Ok(());
+            }
+            // The next read follows the stop, so it includes the last output.
+            is_last = stop.as_ref().is_none_or(has_stopped_after_wait);
+        }
     }
 
-    /// Returns the arguments of `kiln` for the same log of a VM with this name.
-    fn arguments_for<'name>(&self, name: &'name str) -> Vec<&'name str> {
-        let mut arguments = vec!["logs"];
-        arguments.extend(self.follow.then_some("--follow"));
-        arguments.extend(self.kiln.then_some("--kiln"));
-        arguments.extend(["--", name]);
-        arguments
+    /// Returns the path of the requested log, if it exists.
+    fn path(&self, vm: &BackgroundVm) -> Result<Option<PathBuf>, Failure> {
+        let directory = vm.directory();
+        if self.kiln {
+            return Ok(Some(directory.kiln_log()));
+        }
+        let serial = directory.read_vm()?.spec.serial;
+        Ok(match serial.output {
+            SerialOutput::Terminal => Some(directory.console_log()),
+            SerialOutput::File => {
+                let path = serial.path.as_deref();
+                if path.and_then(descriptor_in).is_some() {
+                    return Err(no_path(directory.name()));
+                }
+                serial.path
+            }
+            SerialOutput::Fifo | SerialOutput::None => None,
+        })
+    }
+}
+
+/// Returns a channel that is closed as soon as the VM has stopped.
+fn notice_stop(vm: BackgroundVm) -> Result<Receiver<()>, Failure> {
+    let (running, stop) = channel();
+    start_thread("events", move || {
+        wait_for_stop(&vm);
+        drop(running);
+    })?;
+    Ok(stop)
+}
+
+/// Waits until the VM has stopped, or no longer exists.
+///
+/// The events end without a stop if the process of the VM was killed. The state of the VM is then
+/// `stopped`. If the VM still runs, only the connection was lost.
+fn wait_for_stop(vm: &BackgroundVm) {
+    while !vm.has_stopped() {
+        if let Ok(events) = vm.client().events() {
+            let mut changes = events.map_while(Result::ok).map(|event| event.change);
+            if changes.any(|change| matches!(change, Change::Stopped { .. })) {
+                return;
+            }
+        }
+        thread::sleep(RECONNECT_INTERVAL);
+    }
+}
+
+/// Waits for the next check of the log. Returns early if the VM stops, and then returns true.
+fn has_stopped_after_wait(stop: &Receiver<()>) -> bool {
+    stop.recv_timeout(INTERVAL) == Err(RecvTimeoutError::Disconnected)
+}
+
+/// Returns whether nobody can read the standard output any more. Without this check, the command
+/// would continue until the next output of the guest, for example after the end of an SSH session.
+fn has_no_reader() -> bool {
+    let output = io::stdout();
+    let mut files = [PollFd::new(&output, PollFlags::empty())];
+    // The errors are reported without being requested. A file has none.
+    poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
+}
+
+/// Returns the error for a console log that was passed as a file descriptor.
+fn no_path(name: &str) -> Failure {
+    Failure {
+        code: ErrorCode::ConsoleNotOpened,
+        detail: format!("the console log of `{name}` was passed as a file descriptor"),
+        fix: Some("read the file by its path".to_owned()),
+    }
+}
+
+/// Returns the error for an unreadable log.
+fn not_readable(vm: &BackgroundVm, error: &io::Error, detail: String) -> Failure {
+    let name = vm.directory().name();
+    if error.kind() == ErrorKind::NotFound {
+        return Failure {
+            code: ErrorCode::ConsoleNotOpened,
+            detail: format!("`{name}` has no log"),
+            fix: Some("the output of `kiln run` is on the terminal of that command".to_owned()),
+        };
+    }
+    Failure {
+        code: ErrorCode::ConsoleNotOpened,
+        detail,
+        fix: None,
     }
 }
