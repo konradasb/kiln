@@ -30,8 +30,8 @@ _MULTI_QUEUE = 0x0100
 """``IFF_MULTI_QUEUE``."""
 
 
-_PATIENCE = 0.1
-"""The time limit in seconds for a device in use to become free."""
+_PATIENCE = 0.5
+"""The time limit in seconds for a device in use to become free. It is the same in Kiln."""
 
 _INTERVAL = 0.001
 """The time in seconds between two attempts to open a device in use."""
@@ -40,9 +40,10 @@ _INTERVAL = 0.001
 def open_tap(name: str, queues: int) -> tuple[list[int], int]:
     """Opens a tap device, and returns a file for each of its queues, and its MTU.
 
-    If the device is in use, this waits for up to 100 ms. A device stays in use after its VM has
-    closed it if the VM process was forking or starting a program at that moment: the new process
-    has a copy of the open file until it closes the copy or calls ``exec``.
+    If the device is in use, this waits for up to 500 ms, for two reasons. The kernel closes the
+    files of a killed VM process only at the end of its exit. If a VM process forks or starts a
+    program while it closes the device, the new process has a copy of the open file until it closes
+    the copy or calls ``exec``.
     """
     end = time.monotonic() + _PATIENCE
     while True:

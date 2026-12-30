@@ -24,7 +24,7 @@ class TapTest(unittest.TestCase):
         ):
             _tap.open_tap("tap0", 1)
         self.assertEqual(caught.exception.errno, errno.EBUSY)
-        self.assertGreaterEqual(time.monotonic() - started, 0.1)
+        self.assertGreaterEqual(time.monotonic() - started, 0.5)
 
     def test_other_errors_are_reported_at_once(self) -> None:
         missing = OSError(errno.ENODEV, "missing")

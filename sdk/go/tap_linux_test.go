@@ -57,7 +57,7 @@ func TestATapDeviceInUseIsAwaited(t *testing.T) {
 	if _, _, err := openTap("kiln-busy", 1); !errors.Is(err, syscall.EBUSY) {
 		t.Errorf("got %v", err)
 	}
-	time.AfterFunc(20*time.Millisecond, func() { closeAll(held) })
+	time.AfterFunc(200*time.Millisecond, func() { closeAll(held) })
 	files, mtu, err := openTap("kiln-busy", 1)
 	if err != nil || mtu != 1500 {
 		t.Errorf("got %d, %v", mtu, err)

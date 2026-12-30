@@ -763,3 +763,5 @@ the release page on GitHub shows this text.
   Previously, the hints to the server could need so much memory that the process ended.
 - A signal such as `SIGTERM` also ends a process that receives a migration while the source sends data
   without a pause. Previously, the process reacted only when it had to wait for the source.
+- The Go and Python SDKs wait for up to 500 ms for a tap device in use, like Kiln. Previously, they
+  waited only 100 ms.

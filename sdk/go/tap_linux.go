@@ -24,9 +24,10 @@ const (
 	ethtoolGetLink     = 0xa
 	ethtoolGetChannels = 0x3c
 
-	// tapPatience is the time limit for a device in use to become free, and
-	// tapInterval the time between two attempts to open the device.
-	tapPatience = 100 * time.Millisecond
+	// tapPatience is the time limit for a device in use to become free, which is
+	// the same in Kiln, and tapInterval the time between two attempts to open the
+	// device.
+	tapPatience = 500 * time.Millisecond
 	tapInterval = time.Millisecond
 
 	// The flags for TUNSETIFF.
@@ -39,10 +40,10 @@ const (
 // openTap opens a tap device with this number of queues, and returns a file for
 // each of them and the MTU.
 //
-// If the device is in use, openTap waits for up to tapPatience. A device stays in
-// use after its VM has closed it if the VM process was forking or starting a
-// program at that moment: the new process has a copy of the open file until it
-// closes the copy or calls exec.
+// If the device is in use, openTap waits for up to tapPatience, for two reasons.
+// The kernel closes the files of a killed VM process only at the end of its exit.
+// If a VM process forks or starts a program while it closes the device, the new
+// process has a copy of the open file until it closes the copy or calls exec.
 func openTap(name string, queues int) ([]*os.File, int, error) {
 	started := time.Now()
 	for {
