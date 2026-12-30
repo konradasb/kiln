@@ -57,10 +57,7 @@ impl LargeBarWindow {
     /// Returns the largest window for a guest with this spec and this memory, whose physical
     /// addresses have this size. Returns `None` if there is no room.
     pub(super) fn of_guest(spec: &VmSpec, memory: &GuestMemory, address_bits: u32) -> Option<Self> {
-        let pluggable = memory.pluggable().map(|pluggable| pluggable.range);
-        let ranges = memory.boot_ranges().chain(pluggable);
-        let ends = ranges.map(|range| range.start.as_u64().checked_add(range.size.as_u64()));
-        let end = ends.collect::<Option<Vec<_>>>()?.into_iter().max()?;
+        let end = end_of_ram(memory)?;
         if spec.boot.firmware.is_some() {
             Self::directly_behind(end, address_bits)
         } else {
@@ -89,6 +86,22 @@ impl LargeBarWindow {
         (size >= 1 << SMALLEST_SIZE_BITS).then_some(Self { start, size })
     }
 
+    /// Checks the window in an untrusted state. No released version writes a window that is not
+    /// behind all of the memory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the window overlaps the addresses of the RAM, the hotplug memory, the images of the
+    /// pmem devices, or the devices below 4 GiB.
+    pub(super) fn check_saved(&self, memory: &GuestMemory) -> Result<(), MachineError> {
+        if end_of_ram(memory).is_none_or(|end| self.start < end.max(DEVICES_END)) {
+            return Err(MachineError::WrongState {
+                problem: "the addresses for large BARs are not behind the guest memory",
+            });
+        }
+        self.check_attached_files(memory)
+    }
+
     /// Checks that the images of the pmem devices, which follow the other memory, end before the
     /// window. A later device of the host would otherwise get the same addresses.
     ///
@@ -109,6 +122,14 @@ impl LargeBarWindow {
         let Self { start, size } = self;
         BusRange { start, size }
     }
+}
+
+/// Returns the end of the RAM, with the whole range for hotplug memory.
+fn end_of_ram(memory: &GuestMemory) -> Option<u64> {
+    let pluggable = memory.pluggable().map(|pluggable| pluggable.range);
+    let ranges = memory.boot_ranges().chain(pluggable);
+    let ends = ranges.map(|range| range.start.as_u64().checked_add(range.size.as_u64()));
+    ends.collect::<Option<Vec<_>>>()?.into_iter().max()
 }
 
 /// Returns the end of the physical addresses of a guest.

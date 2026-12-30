@@ -161,9 +161,6 @@ impl RestingMachine {
             &state.pmem,
             &memory.memory,
         )?;
-        if let Some(window) = state.board.large_bar_window() {
-            window.check_attached_files(&memory.memory)?;
-        }
         Self::from_origin(Origin {
             files,
             boot_files: boot_files.map(Arc::new),
@@ -446,7 +443,8 @@ fn track_changes(
     Ok(MemoryChanges::since(snapshot, &*board.vm, board.memory())?)
 }
 
-/// Checks that the parts of a saved state match its spec, and that the memory does.
+/// Checks that the parts of a saved state match its spec, and that the memory does. The images of
+/// the pmem devices must be attached.
 fn check_state(state: &MachineState, memory: &GuestMemory) -> Result<(), MachineError> {
     let processors = &state.spec.cpu;
     if !MemoryLayout::of_state(state)?.is_of(memory) {
@@ -466,6 +464,9 @@ fn check_state(state: &MachineState, memory: &GuestMemory) -> Result<(), Machine
             problem: "the hotplug state of the vCPUs differs from the spec",
         });
     }
+    if let Some(window) = state.board.large_bar_window() {
+        window.check_saved(memory)?;
+    }
     Ok(())
 }
 
@@ -478,3 +479,6 @@ fn check_vcpu_count(spec: &VmSpec, vcpu_count: usize) -> Result<(), MachineError
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

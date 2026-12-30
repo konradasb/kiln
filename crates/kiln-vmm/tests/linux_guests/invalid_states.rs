@@ -104,7 +104,7 @@ fn an_invalid_state_is_refused() {
             None,
         )
     };
-    let changes: [(&str, Change); 8] = [
+    let changes: [(&str, Change); 9] = [
         ("a vCPU less", |state| {
             state["vcpus"].as_array_mut().unwrap().pop();
         }),
@@ -133,6 +133,10 @@ fn an_invalid_state_is_refused() {
             let first = devices[0]["transport"].take();
             devices[0]["transport"] = devices[1]["transport"].take();
             devices[1]["transport"] = first;
+        }),
+        ("addresses for large BARs in the RAM", |state| {
+            let window = serde_json::json!({ "start": 1 << 20, "size": 1 << 20 });
+            state["board"]["large_bar_window"] = window;
         }),
     ];
     let check = |state: &Value| {

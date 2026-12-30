@@ -780,3 +780,5 @@ the release page on GitHub shows this text.
   values that the saved spec lacks.
 - A restore of a snapshot from a host with another architecture names the required architecture.
   Previously, it reported an invalid state.
+- A restore refuses a state whose addresses for large BARs of PCI devices are not behind the guest
+  memory.
