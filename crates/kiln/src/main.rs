@@ -1,4 +1,4 @@
-//! Kiln virtual machine monitor for KVM.
+//! Kiln virtual machine monitor for KVM and Hypervisor.framework.
 //!
 //! The program is both the VMM and the client: a `kiln` process runs one VM, or manages the VMs of
 //! other processes.

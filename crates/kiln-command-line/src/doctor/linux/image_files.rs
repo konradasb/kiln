@@ -1,6 +1,6 @@
 //! The check for the kernel and the guest agent for VMs from container images.
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 use crate::failure::Failure;
 use crate::image_vm::BootFiles;
 
@@ -32,8 +32,8 @@ fn finding(result: Result<(), Failure>) -> Finding {
 mod tests {
     use kiln_error_codes::ErrorCode;
 
-    use super::super::finding::Verdict;
     use super::*;
+    use crate::doctor::finding::Verdict;
 
     #[test]
     fn a_host_without_the_files_can_run_other_vms() {

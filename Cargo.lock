@@ -738,6 +738,7 @@ dependencies = [
  "kiln-user-network",
  "kiln-vfio-files",
  "kiln-vmm",
+ "libc",
  "log",
  "nix",
  "proptest",

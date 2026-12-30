@@ -73,7 +73,9 @@ impl Serve {
 /// signal arrives.
 fn serve(socket: &Path) -> Result<(), Failure> {
     // A jail executes this program through a file descriptor, whose number would otherwise be the
-    // name of the process. The name is only for tools such as `ps`.
+    // name of the process. The name is only for tools such as `ps`. On macOS, it is always that of
+    // the program.
+    #[cfg(target_os = "linux")]
     let _ = rustix::thread::set_name(c"kiln");
     let dependence = observe_parent()?;
     raise_open_file_limit();

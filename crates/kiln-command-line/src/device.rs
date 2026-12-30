@@ -1,6 +1,5 @@
 //! `kiln device`: adds devices to a running VM, and removes them.
 
-#[cfg(target_os = "linux")]
 mod add;
 
 use std::io::Write;
@@ -13,7 +12,6 @@ use kiln_sdk::Error as ClientError;
 use crate::Error;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
-#[cfg(target_os = "linux")]
 use add::Add;
 
 /// The arguments of `kiln device`.
@@ -41,7 +39,6 @@ pub(crate) struct Devices {
 enum Command {
     /// Add disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
     /// devices of the host to a running VM.
-    #[cfg(target_os = "linux")]
     Add(Add),
     /// Remove disks, network cards, shared directories, vhost-user devices, pmem devices and PCI
     /// devices of the host from a running VM.
@@ -51,13 +48,8 @@ enum Command {
 
 impl Devices {
     /// Runs the subcommand.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(unused_variables, reason = "only `add` has an output")
-    )]
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         match &self.command {
-            #[cfg(target_os = "linux")]
             Command::Add(add) => add.run(output),
             Command::Remove(remove) => remove.run(),
         }

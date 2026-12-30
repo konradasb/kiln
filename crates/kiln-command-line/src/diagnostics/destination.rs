@@ -27,10 +27,6 @@ pub(super) enum Destination {
     ///
     /// The file stays in blocking mode, which also applies to other processes. It is not opened
     /// again in another mode, because forked processes close all files that they do not know.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only Linux has processes with a VM")
-    )]
     Limited {
         /// Whether the reader has not accepted the last message in time. The next messages do not
         /// wait then, so that they do not add up to a long delay.
@@ -40,7 +36,6 @@ pub(super) enum Destination {
 
 impl Destination {
     /// Returns standard error with a time limit, unless it is a file that accepts all messages.
-    #[cfg(target_os = "linux")]
     pub(super) fn limited(standard: &io::StderrLock<'_>) -> Self {
         use rustix::fs::{FileType, fstat};
 

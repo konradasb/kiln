@@ -80,9 +80,7 @@ impl Role {
     /// span, and only those that end by themselves.
     fn of(command: &Command) -> Self {
         Self::Span(match command {
-            #[cfg(target_os = "linux")]
             Command::Run(_) => "kiln run",
-            #[cfg(target_os = "linux")]
             Command::Create(_) => "kiln create",
             Command::Start(_) => "kiln start",
             Command::Stop(_) => "kiln stop",
@@ -97,13 +95,9 @@ impl Role {
             Command::CopyFiles(_) => "kiln cp",
             Command::Dump(_) => "kiln dump",
             Command::Snapshot(_) => "kiln snapshot",
-            #[cfg(target_os = "linux")]
             Command::Fork(_) => "kiln fork",
-            #[cfg(target_os = "linux")]
             Command::Migrate(_) => "kiln migrate",
-            #[cfg(target_os = "linux")]
             Command::Disk(_) => "kiln disk",
-            #[cfg(target_os = "linux")]
             Command::Serve(serve) if serve.is_server() => return Self::Server,
             _ => return Self::Bystander,
         })
@@ -116,7 +110,6 @@ impl Role {
 /// # Safety
 ///
 /// This process must not have other threads.
-#[cfg(target_os = "linux")]
 unsafe fn start_export(command: &Command, role: Role) {
     use kiln_trace_exporter::{ExporterSettings, LogOutput, start};
 
@@ -142,14 +135,6 @@ unsafe fn start_export(command: &Command, role: Role) {
     }
 }
 
-/// Does nothing. Elsewhere, commands only pass the context on to VMs on other hosts.
-///
-/// # Safety
-///
-/// The function has no requirements.
-#[cfg(not(target_os = "linux"))]
-unsafe fn start_export(_: &Command, _: Role) {}
-
 #[cfg(test)]
 mod tests {
     use clap::Parser;
@@ -172,7 +157,6 @@ mod tests {
         );
         assert_eq!(role(&["inspect", "web"]), Role::Bystander);
         assert_eq!(role(&["events", "web"]), Role::Bystander);
-        #[cfg(target_os = "linux")]
         assert_eq!(role(&["serve", "--socket", "api"]), Role::Server);
     }
 }

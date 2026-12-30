@@ -92,14 +92,14 @@ reads an event before it runs the task. A signal takes 0.19 µs and the read 0.1
   of what a general crate contains.
 
 **First version on macOS.** aarch64 Linux guests with direct kernel boot, several vCPUs, the serial
-console, disks, vsock, entropy, balloon, pause, reboot and power-off, with `kiln run` and the API of
-this VM. The following fail with an error:
+console, disks, vsock, entropy, balloon, pause, reboot and power-off, with `kiln run`, background VMs and
+the API of each VM. The following fail with an error:
 
 - snapshots, forks and migration, because the state of the interrupt controller is opaque and needs
   an addition to the snapshot format;
 - network cards, because taps, `passt` and vhost exist only on Linux;
-- shared directories, PCI devices of the host, `userfaultfd`, huge pages, CPU pinning, the jail,
-  background VMs and container images;
+- shared directories, PCI devices of the host, `userfaultfd`, huge pages, CPU pinning, the jail and
+  container images;
 - SVE and nested virtualization.
 
 **The first version is not for untrusted code.** A guest is isolated by the hypervisor, but a

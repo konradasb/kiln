@@ -5,7 +5,7 @@ use std::path::Path;
 
 use kiln_memory::{PageUse, WithheldMemory};
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 
 /// The device that permits its users to handle the page faults of a guest. Kernels before Linux 6.1
 /// lack it, and most containers do too.

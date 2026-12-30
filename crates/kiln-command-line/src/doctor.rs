@@ -1,17 +1,14 @@
 //! `kiln doctor`: checks whether this host can run VMs, and suggests fixes.
 //!
-//! KVM and `io_uring` are tested, not derived from permissions, because a container or a
-//! security module can forbid operations that the file permissions allow.
+//! The hypervisor is tested, not derived from permissions, because a container or a security module
+//! can forbid operations that the file permissions allow. The modules `linux` and `macos` have the
+//! checks of each system.
 
-mod disk_requests;
 mod finding;
-mod guest_memory;
-mod host_files;
-mod image_files;
-mod isolation;
-mod kvm;
-mod path_rules;
-mod userspace_network;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::io::{self, Write};
 
@@ -21,7 +18,10 @@ use kiln_error_codes::ErrorCode;
 use crate::Error;
 use crate::failure::Failure;
 use finding::{Finding, Verdict};
-use host_files::HostFiles;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 /// The arguments of `kiln doctor`.
 #[derive(Debug, Args)]
@@ -48,15 +48,7 @@ enum OutputFormat {
 impl Doctor {
     /// Checks the host, and prints the findings.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
-        let mut findings = vec![
-            kvm::check(),
-            disk_requests::check(),
-            path_rules::check(),
-            userspace_network::check(),
-            image_files::check(),
-        ];
-        findings.extend(guest_memory::check());
-        findings.extend(HostFiles::of_this_host().check());
+        let findings = system::findings();
         let printed = match self.output {
             OutputFormat::Table => print_table(&findings, output),
             OutputFormat::Json => print_json(&findings, output),
@@ -105,6 +97,3 @@ fn failure(findings: &[Finding]) -> Option<Failure> {
         fix: None,
     })
 }
-
-#[cfg(test)]
-mod tests;

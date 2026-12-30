@@ -2,8 +2,8 @@
 
 Implementation of the kiln commands.
 
-**Used by** the program [`kiln`](../kiln/README.md) · **Linux on x86-64 and aarch64**, and macOS as
-a client of remote VMs · **`unsafe`** only for forks of the process
+**Used by** the program [`kiln`](../kiln/README.md) · **Linux on x86-64 and aarch64**, and macOS on
+Apple silicon with fewer features · **`unsafe`** only for forks of the process
 
 ## The problem
 
@@ -205,7 +205,7 @@ $ echo $?
 | `deferred_signals.rs` | The end of a command after Ctrl-C, once it has removed its incomplete files or processes |
 | `snapshot.rs`, `snapshot/` | The snapshot commands, and the progress line on the terminal |
 | `migrate.rs`, `override_flags.rs` | Live migration, and the flags that replace host resources |
-| `background.rs`, `background/` | Background VMs, their forks and their devices. `absent.rs` replaces them on macOS |
+| `background.rs`, `background/` | Background VMs, their forks and their devices |
 | `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, their locks, and their records on the disk |
 | `named_vm.rs`, `vm_client.rs`, `remote_vm.rs` | The VM that a command refers to, locally or by URL |
 | `change_state.rs`, `removable.rs` | `start`, `pause`, `resume` and `rm`, and the states in which `rm` removes a VM |
@@ -217,7 +217,8 @@ $ echo $?
 | `failure.rs` | Errors and exit codes |
 | `diagnostics.rs`, `diagnostics/` | The log as text or JSON, and its rate limit |
 | `command_trace.rs` | The span of a command, and the start of the trace exporter |
-| `doctor.rs`, `doctor/` | Checks of the host |
+| `doctor.rs`, `doctor/` | Checks of the host, separately for Linux and macOS |
+| `host_features.rs`, `host_features/` | The features of this host for `kiln version` and the API |
 | `inherited_files.rs`, `relay.rs`, `network.rs` | File descriptors of the caller, and those of new networks, for a spec and for the SDKs |
 | Other files | One command each |
 

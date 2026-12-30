@@ -3,13 +3,13 @@
 # runner.
 #
 # macOS allows only programs with an entitlement to create a VM, and an entitlement requires a
-# signature. Only the tests of this backend create VMs, so all other programs run unchanged. The
+# signature. Only `kiln` and some tests create VMs, so all other programs run unchanged. The
 # signature is local, and needs no certificate.
 set -eu
 
 program=$1
 case ${program##*/} in
-guests-* | linux_guests-* | kiln_hypervisor_framework-*)
+kiln | guests-* | linux_guests-* | kiln_hypervisor_framework-*)
 	directory=$(dirname "$0")
 	codesign --sign - --force --entitlements "$directory/entitlements.plist" "$program" 2>/dev/null
 	;;

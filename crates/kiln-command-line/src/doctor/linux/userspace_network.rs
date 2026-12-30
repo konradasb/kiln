@@ -2,7 +2,7 @@
 
 use kiln_user_network::Installation;
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 
 /// Searches for the program, and checks its version.
 pub(super) fn check() -> Finding {
@@ -32,8 +32,8 @@ fn finding(installation: Installation) -> Finding {
 
 #[cfg(test)]
 mod tests {
-    use super::super::finding::Verdict;
     use super::*;
+    use crate::doctor::finding::Verdict;
 
     #[test]
     fn a_host_without_a_recent_passt_can_run_vms() {

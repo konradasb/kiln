@@ -1,22 +1,18 @@
 //! `kiln cpu`: CPU profiles, which allow guests to move between hosts with different processors.
 
-#[cfg(target_os = "linux")]
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-#[cfg(target_os = "linux")]
 use kiln_cpu_profile::CpuLevel;
 use kiln_cpu_profile::CpuProfile;
 use kiln_error_codes::ErrorCode;
-#[cfg(target_os = "linux")]
 use kiln_snapshot::is_snapshot_stream;
 use kiln_spec::UnknownFields;
 
 use crate::Error;
 use crate::failure::Failure;
-#[cfg(target_os = "linux")]
 use crate::snapshot::{STANDARD_STREAM, SnapshotSource};
 use crate::spec_file;
 
@@ -42,13 +38,11 @@ pub(crate) struct Cpu {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Print the profile of this host: all features that its guests can have.
-    #[cfg(target_os = "linux")]
     #[command(after_help = "Example:\n  kiln cpu profile >host.json")]
     Profile,
     /// Print the common profile of several hosts.
     Common(Common),
     /// Check whether this host supports a profile, or can continue the VM in a snapshot.
-    #[cfg(target_os = "linux")]
     #[command(after_help = "\
 Examples:
   kiln cpu check fleet.json
@@ -91,7 +85,6 @@ impl Cpu {
     /// Runs the subcommand, and prints its result.
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         match &self.command {
-            #[cfg(target_os = "linux")]
             Command::Profile => {
                 let (profile, unnamed) = host_processor()?.profile();
                 if !unnamed.is_empty() {
@@ -103,7 +96,6 @@ impl Cpu {
                 print(output, &profile)?;
             }
             Command::Common(common) => print(output, &common.profile()?)?,
-            #[cfg(target_os = "linux")]
             Command::Check { subject } => check(subject, output)?,
         }
         Ok(())
@@ -123,7 +115,6 @@ impl Common {
 }
 
 /// Checks whether this host supports a profile, or can continue the VM in a snapshot.
-#[cfg(target_os = "linux")]
 fn check(subject: &str, output: &mut dyn Write) -> Result<(), Error> {
     if CpuLevel::of_name(subject).is_none() && is_snapshot(Path::new(subject)) {
         SnapshotSource::open(Path::new(subject))?.check_processor()?;
@@ -148,14 +139,12 @@ fn check(subject: &str, output: &mut dyn Write) -> Result<(), Error> {
 
 /// Returns whether an argument refers to a snapshot, and not to a profile. The content of a pipe is
 /// unknown until it is read, so a named pipe always counts as a profile.
-#[cfg(target_os = "linux")]
 fn is_snapshot(path: &Path) -> bool {
     let is_stream = || path.is_file() && File::open(path).is_ok_and(is_snapshot_stream);
     path == Path::new(STANDARD_STREAM) || path.is_dir() || is_stream()
 }
 
 /// Returns the profile for an argument: a level or a file.
-#[cfg(target_os = "linux")]
 pub(crate) fn named(name: &str) -> Result<CpuProfile, Failure> {
     let level = CpuLevel::of_name(name);
     if level.is_some() {
@@ -188,7 +177,6 @@ fn read(file: &Path) -> Result<CpuProfile, Failure> {
 }
 
 /// Returns the features that this host supports for guests.
-#[cfg(target_os = "linux")]
 fn host_processor() -> Result<kiln_cpu::HostProcessor, Failure> {
     let processor = kiln_vmm::open_hypervisor()
         .and_then(|hypervisor| kiln_cpu::HostProcessor::read(&*hypervisor));

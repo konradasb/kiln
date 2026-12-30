@@ -1,15 +1,18 @@
 //! Tests with directories that simulate hosts.
 
-use std::fs;
 use std::path::Path;
+use std::{fs, io};
 
 use kiln_confinement::PathRulesSupport;
+use kiln_error_codes::ErrorCode;
 use kiln_hypervisor::HypervisorError;
 use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 use rustix::io::Errno;
 
 use super::*;
+use crate::doctor::failure;
+use crate::doctor::finding::Verdict;
 
 /// A directory that is deleted at the end of the test.
 struct Directory(TestDirectory);

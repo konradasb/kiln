@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kiln_error_codes::ErrorCode;
-#[cfg(target_os = "linux")]
 use kiln_image_store::ImageStore;
 use kiln_sdk::{SnapshotDisks, SnapshotOptions};
 use kiln_snapshot::SnapshotId;
@@ -13,12 +12,10 @@ use kiln_snapshot::SnapshotId;
 use super::inspect::read;
 use super::progress_line::ProgressLine;
 use super::stream_file::STANDARD_STREAM;
-#[cfg(target_os = "linux")]
 use super::stream_file::enlarge_pipe;
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
-#[cfg(target_os = "linux")]
 use crate::image_vm::{InitramfsCopy, VmFiles};
 use crate::named_vm::NamedVm;
 
@@ -72,17 +69,12 @@ impl Create {
     /// Saves the VM, and prints the ID of the snapshot.
     pub(super) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = NamedVm::find(&self.name)?;
-        #[cfg(target_os = "linux")]
         let spec = vm.vm()?.spec;
-        #[cfg(target_os = "linux")]
         let store = store_of(&vm)?;
-        #[cfg(target_os = "linux")]
         let default = SnapshotDisks::Named(match &store {
             Some(store) => VmFiles::disks_in(&spec, store),
             None => Vec::new(),
         });
-        #[cfg(not(target_os = "linux"))]
-        let default = SnapshotDisks::Temporary;
         let options = SnapshotOptions {
             parent: self.parent.as_deref().map(id_of).transpose()?,
             disks: if self.with_disks {
@@ -93,7 +85,6 @@ impl Create {
         };
         if self.directory != Path::new(STANDARD_STREAM) {
             // A failure after the snapshot would be too late: it is already the last one of the VM.
-            #[cfg(target_os = "linux")]
             let initramfs = match (&vm, &store) {
                 (NamedVm::Background(_), Some(store)) => InitramfsCopy::read(&spec, store)?,
                 _ => None,
@@ -105,7 +96,6 @@ impl Create {
             drop(progress);
             // The snapshot must be complete even if nobody reads its ID.
             let printed = writeln!(output, "{}", snapshot.id);
-            #[cfg(target_os = "linux")]
             if let Some(initramfs) = initramfs {
                 initramfs.write_to(&self.directory)?;
             }
@@ -119,7 +109,6 @@ impl Create {
                 fix: Some("redirect standard output to a file or a pipe".to_owned()),
             }));
         }
-        #[cfg(target_os = "linux")]
         enlarge_pipe(&stream);
         let progress = ProgressLine::show(vm.client());
         let snapshot = vm.client().save_to_stream(&stream, &options)?;
@@ -131,7 +120,6 @@ impl Create {
 
 /// Returns the image store with the files of a VM. The store of a remote VM is unknown, and is
 /// often at the same path as that of this user.
-#[cfg(target_os = "linux")]
 fn store_of(vm: &NamedVm) -> Result<Option<ImageStore>, Failure> {
     match vm {
         NamedVm::Background(vm) => vm.directory().store(),

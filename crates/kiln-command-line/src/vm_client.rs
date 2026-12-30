@@ -9,13 +9,11 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
 use kiln_api::{
     AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, LayerCounts, WorkingSet,
 };
 use kiln_api::{BalloonStatus, Dump, Snapshot, UpdateVm, Vm};
 use kiln_error_codes::ErrorCode;
-#[cfg(target_os = "linux")]
 use kiln_sdk::MigrationOptions;
 use kiln_sdk::{Client, Error as ClientError, Events, GuestAgent, SnapshotOptions};
 use kiln_spec::VmSpec;
@@ -260,7 +258,6 @@ fn is_share(id: &str, spec: &VmSpec) -> bool {
 }
 
 /// Requests with files of this host, for its own VMs.
-#[cfg(target_os = "linux")]
 impl VmClient {
     /// Returns the client without a time limit, for requests whose duration depends on the size of
     /// the guest memory.
@@ -380,7 +377,6 @@ pub(crate) fn is_gone(error: &ClientError) -> bool {
 
 /// Returns whether the VM certainly has no use for the new files in a failed request: it has
 /// refused the request, or it has no process. After any other error, the VM may use the files.
-#[cfg(target_os = "linux")]
 pub(crate) fn leaves_files_unused(error: &ClientError) -> bool {
     matches!(error, ClientError::Problem(_)) || is_gone(error)
 }

@@ -32,6 +32,7 @@ use crate::control_thread::OwnPaths;
 use crate::failure::Failure;
 pub(crate) use change_lock::ChangeLock;
 pub(crate) use claim::Claim;
+use process_identity::has_as_input;
 pub(crate) use vm_record::RECORD;
 
 /// The time limit for the end of the VM process after the stop of the VM.
@@ -381,10 +382,7 @@ impl VmDirectory {
     /// Returns whether the process with this ID holds the lock, as its standard input. Returns
     /// false if the user may not examine the process.
     pub(crate) fn is_locked_by(&self, process: Pid) -> bool {
-        let input = format!("/proc/{}/fd/0", process.as_raw_nonzero());
-        let [input, lock] = [Path::new(&input), &self.path.join(LOCK)].map(fs::metadata);
-        let identity = |file: &fs::Metadata| (file.dev(), file.ino());
-        input.is_ok_and(|input| lock.is_ok_and(|lock| identity(&input) == identity(&lock)))
+        has_as_input(process, &self.path.join(LOCK))
     }
 
     /// Removes Kiln's files and the directory. This method uses only operations that a confined

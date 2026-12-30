@@ -98,27 +98,9 @@ fn the_help_of_every_command_has_valid_examples() {
         let is_shown = |call: &Vec<String>| call.join(" ").starts_with(&name);
         assert!(calls.iter().any(is_shown), "{name} is not in its examples");
         for call in calls {
-            // Some commands exist only on Linux.
-            if cfg!(target_os = "linux") || is_available(&call) {
-                assert_is_valid(&call);
-            }
+            assert_is_valid(&call);
         }
     }
-}
-
-/// Returns whether the command of a call exists on this system.
-fn is_available(call: &[String]) -> bool {
-    let mut command = definition();
-    for word in &call[1..] {
-        if !command.has_subcommands() {
-            break;
-        }
-        match command.find_subcommand(word) {
-            Some(subcommand) => command = subcommand.clone(),
-            None => return false,
-        }
-    }
-    true
 }
 
 /// Checks that the arguments of a call are valid.
@@ -156,8 +138,6 @@ fn commands(document: &str) -> String {
 
 #[test]
 fn the_commands_in_the_documentation_are_valid() {
-    // Some commands and options exist only on Linux on x86-64.
-    let is_complete = cfg!(all(target_os = "linux", target_arch = "x86_64"));
     let documents = [
         include_str!("../../../README.md"),
         include_str!("../../../docs/api.md"),
@@ -207,9 +187,7 @@ fn the_commands_in_the_documentation_are_valid() {
     ];
     for document in documents {
         for call in calls(&commands(document)) {
-            if is_complete || is_available(&call) {
-                assert_is_valid(&call);
-            }
+            assert_is_valid(&call);
         }
     }
 }

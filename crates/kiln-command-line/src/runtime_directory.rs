@@ -43,7 +43,7 @@ impl RuntimeDirectory {
         // The XDG specification requires that a relative path is ignored.
         let user = user.filter(|path| path.is_absolute());
         Self {
-            path: user.unwrap_or_else(|| "/run".into()).join("kiln"),
+            path: user.unwrap_or_else(default_directory).join("kiln"),
             store: store_of_user(),
         }
     }
@@ -161,6 +161,21 @@ impl RuntimeDirectory {
 /// new VMs, and the files of those from container images.
 fn store_of_user() -> Option<ImageStore> {
     ImageStore::of_user().ok()
+}
+
+/// Returns the directory for the files of running programs if the environment has none.
+#[cfg(target_os = "linux")]
+fn default_directory() -> PathBuf {
+    "/run".into()
+}
+
+/// Returns the directory for the files of running programs if the environment has none. macOS has
+/// no such directory. It deletes files in the directory for temporary files after three days, which
+/// a VM can outlive.
+#[cfg(target_os = "macos")]
+fn default_directory() -> PathBuf {
+    let home = env::home_dir().unwrap_or_else(env::temp_dir);
+    home.join(".local/state")
 }
 
 /// Returns the names of the subdirectories of a directory, or none if it does not exist.

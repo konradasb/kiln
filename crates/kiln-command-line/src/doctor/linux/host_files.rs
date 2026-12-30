@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::io::Errno;
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 
 /// The file system of a host.
 #[derive(Debug)]

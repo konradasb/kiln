@@ -1,6 +1,5 @@
 //! Failures of commands and their presentation.
 
-#[cfg(target_os = "linux")]
 mod of_vm_process;
 
 use std::fmt::{self, Display, Formatter};

@@ -54,10 +54,6 @@ pub(crate) enum OnSignal {
     End,
     /// The command receives the first signal, and can end in an orderly way. The second one ends
     /// the session.
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only VMs on this host use it")
-    )]
     Forward,
 }
 

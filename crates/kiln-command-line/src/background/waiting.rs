@@ -4,11 +4,11 @@
 //! use the name of the VM as soon as the VM exists.
 
 use std::io::ErrorKind;
+use std::os::unix::net::UnixStream;
 
 use kiln_error_codes::ErrorCode;
-use kiln_unix_socket::connect_now;
+use kiln_unix_socket::{connect_now, process_of_peer};
 use rustix::io::Errno;
-use rustix::net::sockopt::socket_peercred;
 use rustix::process::{Pid, Signal, kill_process};
 
 use super::BackgroundVm;
@@ -103,10 +103,10 @@ impl BackgroundVm {
     /// in a file, this one cannot belong to another program.
     ///
     /// Fails if the process has not accepted its previous connections. A blocking connection would
-    /// wait for it without a limit.
+    /// wait for it without a limit. macOS does not distinguish such a process from none.
     pub(crate) fn process(&self) -> Result<Option<Pid>, Failure> {
         let connection = match connect_now(&self.directory.api_socket()) {
-            Ok(connection) => connection,
+            Ok(connection) => UnixStream::from(connection),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 return Err(Failure {
                     code: ErrorCode::ProcessNotAnswering,
@@ -119,6 +119,6 @@ impl BackgroundVm {
             }
             Err(_) => return Ok(None),
         };
-        Ok(socket_peercred(connection).ok().map(|process| process.pid))
+        Ok(process_of_peer(&connection))
     }
 }

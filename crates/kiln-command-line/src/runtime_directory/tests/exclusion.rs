@@ -1,9 +1,6 @@
 //! Tests of the locks that keep commands from changing the same VM at the same time.
 
-use std::process::{Command, Stdio};
 use std::thread;
-
-use rustix::process::{Pid, getpid};
 
 use super::*;
 
@@ -93,7 +90,12 @@ fn a_name_stays_reserved_while_the_files_of_its_vm_are_removed() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn the_process_with_the_lock_is_recognised() {
+    use std::process::{Command, Stdio};
+
+    use rustix::process::{Pid, getpid};
+
     let scratch = Scratch::new();
     let claim = scratch.0.vm("web").claim().unwrap();
     let start = |input| {

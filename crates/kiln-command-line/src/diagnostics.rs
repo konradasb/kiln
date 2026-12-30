@@ -23,7 +23,6 @@ use crate::terminal;
 use call_sites::{CallSite, CallSites, Suppressed};
 use destination::Destination;
 use entry::Entry;
-#[cfg(target_os = "linux")]
 pub(crate) use entry::message_of_line;
 
 /// The maximum length of a message, in bytes. A message can contain text of the guest.
@@ -44,7 +43,6 @@ pub(crate) enum LogFormat {
     Json,
 }
 
-#[cfg(target_os = "linux")]
 impl LogFormat {
     /// Returns the value of the option.
     pub(crate) fn as_str(self) -> &'static str {
@@ -161,20 +159,17 @@ pub(crate) fn start(level: LevelFilter, format: LogFormat) {
 
 /// Limits the time for the reader of standard error to accept a message from now on. The process of
 /// a VM calls this at its start, and again after a change of standard error.
-#[cfg(target_os = "linux")]
 pub(crate) fn limit_waits() {
     let output = io::stderr().lock();
     LOGGER.state(&output).destination = Destination::limited(&output);
 }
 
 /// Returns the format of the log.
-#[cfg(target_os = "linux")]
 pub(crate) fn format() -> LogFormat {
     LOGGER.state(&io::stderr().lock()).format
 }
 
 /// Sets the name of the VM that all further messages in JSON contain.
-#[cfg(target_os = "linux")]
 pub(crate) fn set_vm(name: &str) {
     LOGGER.state(&io::stderr().lock()).vm = Some(name.to_owned());
 }

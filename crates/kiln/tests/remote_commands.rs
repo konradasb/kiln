@@ -1,4 +1,4 @@
-//! Tests of the commands on a host without KVM, with a simulated VM behind `kiln expose` or behind
+//! Tests of the commands for remote VMs, with a simulated VM behind `kiln expose` or behind
 //! a simulated gateway with access tokens.
 //!
 //! On Linux, `expose.rs` tests the same commands with real guests.
@@ -240,16 +240,4 @@ fn a_token_is_only_for_its_host() {
         "{message}"
     );
     assert_eq!(second.requests(), Vec::<String>::new());
-}
-
-#[test]
-fn a_name_is_refused_with_a_reason() {
-    let vm = RemoteVm::start();
-    for arguments in [&["stop", "web"][..], &["metrics"], &["rm", "--stopped"]] {
-        let output = vm.run(arguments);
-        assert_eq!(output.status.code(), Some(4), "{output:?}");
-        let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains("VMs run only on Linux"), "{message}");
-        assert!(message.contains("https://"), "{message}");
-    }
 }

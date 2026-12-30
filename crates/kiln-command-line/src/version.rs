@@ -57,11 +57,7 @@ impl ShowVersion {
 /// Returns the version document with the available features. The checks open files, so this must be
 /// called before the thread is confined.
 pub(crate) fn of_this_process() -> Version {
-    #[cfg(target_os = "linux")]
     let features = crate::host_features::of_this_process();
-    // VMs require Linux.
-    #[cfg(not(target_os = "linux"))]
-    let features = Vec::new();
     let snapshot_format = SnapshotFormats {
         writes: format::NEWEST,
         reads: (format::OLDEST..=format::NEWEST).collect(),

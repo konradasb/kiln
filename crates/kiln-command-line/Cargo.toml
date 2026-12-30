@@ -20,48 +20,48 @@ required-features = ["reference"]
 clap.workspace = true
 clap_complete.workspace = true
 clap_mangen.workspace = true
+kiln-agent-protocol.workspace = true
 kiln-api.workspace = true
 kiln-compressed-kernel.workspace = true
-kiln-cpu-profile.workspace = true
-kiln-error-codes.workspace = true
-kiln-metrics.workspace = true
-kiln-sdk = { workspace = true, features = ["tls"] }
-kiln-snapshot.workspace = true
-kiln-spec.workspace = true
-kiln-thread.workspace = true
-kiln-trace.workspace = true
-kiln-units.workspace = true
-kiln-unix-socket.workspace = true
-log = { workspace = true, features = ["std"] }
-nix = { workspace = true, features = ["signal"] }
-rustix = { workspace = true, features = ["event", "net", "stdio", "termios"] }
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-
-# VMs run only on Linux. Elsewhere, Kiln checks files and is a client of remote VMs.
-[target.'cfg(target_os = "linux")'.dependencies]
-io-uring.workspace = true
-kiln-agent-protocol.workspace = true
 kiln-confinement.workspace = true
+kiln-cpu-profile.workspace = true
 kiln-cpu.workspace = true
 kiln-crash-report.workspace = true
+kiln-error-codes.workspace = true
 kiln-event.workspace = true
 kiln-hypervisor.workspace = true
 kiln-image-store.workspace = true
 kiln-jailer.workspace = true
 kiln-memory.workspace = true
+kiln-metrics.workspace = true
 kiln-oci-image.workspace = true
 kiln-registry.workspace = true
+kiln-sdk = { workspace = true, features = ["tls"] }
+kiln-snapshot.workspace = true
+kiln-spec.workspace = true
+kiln-thread.workspace = true
 kiln-tls-gateway.workspace = true
 kiln-trace-exporter.workspace = true
+kiln-trace.workspace = true
 kiln-unified-kernel.workspace = true
-kiln-vfio-files.workspace = true
+kiln-units.workspace = true
+kiln-unix-socket.workspace = true
 kiln-user-network.workspace = true
+kiln-vfio-files.workspace = true
 kiln-vmm.workspace = true
-rustix = { workspace = true, features = ["fs", "pipe", "process", "thread"] }
+log = { workspace = true, features = ["std"] }
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "pipe", "process", "stdio", "termios"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring.workspace = true
+rustix = { workspace = true, features = ["thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
 nix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]

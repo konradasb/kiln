@@ -4,7 +4,7 @@ use std::io;
 
 use io_uring::IoUring;
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 
 /// Tests the creation of a ring.
 pub(super) fn check() -> Finding {

@@ -6,8 +6,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::finding::Finding;
 use super::host_files::HostFiles;
+use crate::doctor::finding::Finding;
 
 /// The directory of the kernel with one file for each known CPU vulnerability.
 const VULNERABILITIES: &str = "sys/devices/system/cpu/vulnerabilities";

@@ -18,6 +18,11 @@ the release page on GitHub shows this text.
   a text output with `--output table`. `kiln cpu check` also accepts a snapshot, and names the
   features that this host lacks. See [requirements of a
   snapshot](https://github.com/konradasb/kiln/blob/main/docs/cpu-profiles.md#requirements-of-a-snapshot).
+- `kiln run` boots aarch64 Linux guests on a Mac with Apple silicon and macOS 26, through
+  Hypervisor.framework, if the program is built from source. Only trusted guests are safe, because
+  macOS does not confine the process of the VM yet. Networks, shared directories, snapshots, forks
+  and container images require Linux. See [the
+  backend](https://github.com/konradasb/kiln/blob/main/crates/kiln-hypervisor-framework/README.md).
 - `kiln kernel decompress` writes the uncompressed kernel of an aarch64 distribution to a new file,
   on any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at
   each boot. See [decompression of a

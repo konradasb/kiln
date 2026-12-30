@@ -1,15 +1,25 @@
 //! The dependence of a VM process on the command that has started it.
 //!
-//! A killed command cannot clean up. Without a signal from the kernel, its process would keep the
-//! name of a VM that does not exist, and no command could find this process.
+//! A killed command cannot clean up. Without a signal, its process would keep the name of a VM that
+//! does not exist, and no command could find this process. Linux sends the signal, and on macOS a
+//! thread of the process does.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::env;
 use std::io::ErrorKind;
 use std::process::{self, Command};
 
-use rustix::process::{Signal, getppid, set_parent_process_death_signal};
+use rustix::process::{Signal, getppid};
 
 use crate::failure::{Failure, host_failure};
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 /// The time for which a VM process depends on its parent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,7 +39,7 @@ impl Dependence {
         }
     }
 
-    /// Selects this dependence for a new process. The kernel observes the thread that starts the
+    /// Selects this dependence for a new process. Linux observes the thread that starts the
     /// process, so this thread must not end before the VM exists.
     pub(crate) fn select_for(self, command: &mut Command) {
         command.env(self.variable(), process::id().to_string());
@@ -46,7 +56,7 @@ impl Dependence {
             Self::Permanent => Signal::TERM,
         };
         let failed = |error| host_failure("to observe the parent process", &error);
-        set_parent_process_death_signal(Some(signal)).map_err(|error| failed(error.into()))?;
+        system::request_signal(signal).map_err(failed)?;
         // The parent may have ended before the request.
         let current = getppid().map(|parent| parent.as_raw_nonzero().to_string());
         if current != Some(parent) {
@@ -70,6 +80,5 @@ pub(crate) fn observe_parent() -> Result<Option<Dependence>, Failure> {
 /// Ends the dependence of this process on its parent. The main thread must call this function, and
 /// cannot do so after its confinement.
 pub(crate) fn outlive_parent() -> Result<(), Failure> {
-    let requested = set_parent_process_death_signal(None);
-    requested.map_err(|error| host_failure("to outlive the parent process", &error.into()))
+    system::withdraw_request().map_err(|error| host_failure("to outlive the parent process", &error))
 }

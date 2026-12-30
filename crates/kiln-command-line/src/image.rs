@@ -313,7 +313,7 @@ pub(crate) fn store_of_user() -> Result<ImageStore, Failure> {
 }
 
 /// Returns the failure for an error.
-fn failure(error: &StoreError) -> Failure {
+pub(crate) fn failure(error: &StoreError) -> Failure {
     Failure {
         code: error.code(),
         // The text can be from an image.

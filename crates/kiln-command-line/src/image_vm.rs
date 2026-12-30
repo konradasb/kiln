@@ -175,6 +175,8 @@ impl ImageArguments {
                 fix: Some("remove `--initramfs` or `boot.initramfs`".to_owned()),
             });
         }
+        // Without the support, the missing files of the release would only mislead.
+        kiln_image_store::require_support().map_err(|error| image::failure(&error))?;
         let files = BootFiles::find(spec.boot.kernel.take())?;
         let image = self.stored_image()?;
         let name = spec.name.clone().unwrap_or_default();

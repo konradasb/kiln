@@ -82,7 +82,6 @@ fn the_only(mut vms: Vec<Vm>, api: &str) -> Result<Vm, Failure> {
 }
 
 /// Returns a client of the process at a URL, which may have no VM yet.
-#[cfg(target_os = "linux")]
 pub(crate) fn client_at(url: &str) -> Result<Client, Failure> {
     match split_name(url) {
         (api, None) => client_of(api),
@@ -182,7 +181,6 @@ fn not_usable(error: &RemoteError, directory: &Path, url: &str) -> Failure {
 }
 
 /// Returns the failure of a command that works only on the host of the VM.
-#[cfg(target_os = "linux")]
 pub(crate) fn not_possible(url: &str) -> Failure {
     Failure {
         code: ErrorCode::NotPossibleRemotely,

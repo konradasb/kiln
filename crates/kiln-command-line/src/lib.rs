@@ -7,7 +7,6 @@
 #![deny(clippy::print_stderr)]
 
 mod attach;
-#[cfg_attr(not(target_os = "linux"), path = "background/absent.rs")]
 mod background;
 mod balloon;
 mod change_state;
@@ -18,88 +17,63 @@ mod completion;
 mod concurrent_operations;
 mod config;
 mod console;
-#[cfg(target_os = "linux")]
 mod control_thread;
 mod copy_files;
 mod cpu;
-#[cfg(target_os = "linux")]
 mod create;
 mod debug;
 mod deferred_options;
 mod deferred_signals;
 mod device;
 mod diagnostics;
-#[cfg(target_os = "linux")]
 mod disk;
-#[cfg(target_os = "linux")]
 mod disk_flag;
-#[cfg(target_os = "linux")]
 mod doctor;
 mod dump;
 mod events;
 mod exec;
 mod explain;
-#[cfg(target_os = "linux")]
 mod expose;
 mod failure;
 mod field_flags;
-#[cfg(target_os = "linux")]
 mod fork;
 mod forward;
-#[cfg(target_os = "linux")]
 mod host_features;
-#[cfg(target_os = "linux")]
 mod image;
-#[cfg(target_os = "linux")]
 mod image_vm;
-#[cfg(target_os = "linux")]
+#[cfg_attr(not(target_os = "linux"), path = "inherited_files/absent.rs")]
 mod inherited_files;
 mod inspect;
-#[cfg(target_os = "linux")]
 mod jail;
 mod kernel;
-#[cfg(target_os = "linux")]
 mod list;
-#[cfg(target_os = "linux")]
 mod log_file;
-#[cfg(target_os = "linux")]
 mod logs;
 mod man_pages;
 mod metrics;
-#[cfg(target_os = "linux")]
 mod migrate;
 mod named_vm;
-#[cfg(target_os = "linux")]
 mod network;
 mod network_flag;
-#[cfg(target_os = "linux")]
 mod one_vm;
-#[cfg(target_os = "linux")]
 mod open_file_limit;
 mod output_format;
-#[cfg(target_os = "linux")]
 mod override_flags;
-#[cfg(target_os = "linux")]
 mod parent_process;
 mod printed_names;
 mod reclaim;
-#[cfg(target_os = "linux")]
 mod relay;
 mod remote_vm;
 mod removable;
 mod resize;
-#[cfg(target_os = "linux")]
 mod run;
-#[cfg(target_os = "linux")]
 mod runtime_directory;
-#[cfg(target_os = "linux")]
 mod serve;
 mod session_threads;
 mod shared_options;
 mod signals;
 mod snapshot;
 mod spec_file;
-#[cfg(target_os = "linux")]
 mod state_metrics;
 mod stop;
 mod terminal;
@@ -107,7 +81,6 @@ mod terminal_text;
 mod update;
 mod version;
 mod vm_client;
-#[cfg(target_os = "linux")]
 mod vm_description;
 
 #[cfg(test)]
@@ -150,7 +123,6 @@ use crate::{
     update::Update,
     version::ShowVersion,
 };
-#[cfg(target_os = "linux")]
 use crate::{
     create::Create, disk::Disks, doctor::Doctor, expose::Expose, fork::Fork, image::Images,
     jail::Jail, list::List, logs::Logs, migrate::Migrate, network::Networks, relay::Relay,
@@ -158,7 +130,6 @@ use crate::{
 };
 
 /// The end of the help text.
-#[cfg(target_os = "linux")]
 const HELP: &str = "\
 Examples:
   kiln doctor                                       # check the host
@@ -169,21 +140,7 @@ Examples:
 
 `kiln <COMMAND> --help` shows examples of each command. `kiln explain` describes an error code.";
 
-/// The end of the help text.
-#[cfg(not(target_os = "linux"))]
-const HELP: &str = "\
-Examples:
-  kiln inspect https://10.0.0.2:7443
-  kiln exec https://10.0.0.2:7443 -- uname -a
-  kiln console https://10.0.0.2:7443
-  kiln stop https://10.0.0.2:7443
-
-VMs run only on Linux. On this system, the commands manage VMs that `kiln expose` makes available on
-other hosts, and need the URL of a VM in place of its name.
-
-`kiln <COMMAND> --help` shows examples of each command. `kiln explain` describes an error code.";
-
-/// Virtual machine monitor for Linux KVM.
+/// Virtual machine monitor for KVM and Hypervisor.framework.
 #[derive(Debug, Parser)]
 #[command(name = "kiln", version, arg_required_else_help = true)]
 #[command(after_help = HELP)]
@@ -200,10 +157,8 @@ struct Arguments {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Create and start a VM, with its console on this terminal.
-    #[cfg(target_os = "linux")]
     Run(Deferred<Run>),
     /// Create a background VM without starting it.
-    #[cfg(target_os = "linux")]
     Create(Deferred<Create>),
     /// Start created or stopped VMs.
     #[command(after_help = "Example:\n  kiln start web")]
@@ -220,7 +175,6 @@ enum Command {
     #[command(name = "rm")]
     Remove(Deferred<Remove>),
     /// List the VMs of the current user.
-    #[cfg(target_os = "linux")]
     #[command(name = "ps")]
     List(Deferred<List>),
     /// Print the state and the spec of a VM as JSON.
@@ -249,7 +203,6 @@ enum Command {
     /// Print the events of a VM until it stops.
     Events(Deferred<Events>),
     /// Print the console log of a background VM.
-    #[cfg(target_os = "linux")]
     Logs(Deferred<Logs>),
     /// Print metrics of VMs in the Prometheus text format.
     Metrics(Deferred<ShowMetrics>),
@@ -260,35 +213,26 @@ enum Command {
     /// Create, restore and manage snapshots.
     Snapshot(Deferred<Snapshots>),
     /// Clone a running VM.
-    #[cfg(target_os = "linux")]
     Fork(Deferred<Fork>),
     /// Migrate a running VM to another host.
-    #[cfg(target_os = "linux")]
     Migrate(Deferred<Migrate>),
     /// Merge the overlay layers of disks, and convert images.
-    #[cfg(target_os = "linux")]
     Disk(Deferred<Disks>),
     /// Pull, import, list and remove container images.
-    #[cfg(target_os = "linux")]
     Image(Deferred<Images>),
     /// Decompress aarch64 kernels, for a faster boot.
     Kernel(Deferred<Kernels>),
     /// Create and check CPU profiles, for guests that move between hosts.
     Cpu(Deferred<Cpu>),
     /// Serve the API for one VM, which a client creates.
-    #[cfg(target_os = "linux")]
     Serve(Deferred<Serve>),
     /// Serve the API for one VM in a jail. Requires root.
-    #[cfg(target_os = "linux")]
     Jail(Deferred<Jail>),
     /// Expose the API of a VM over the network, with mutual TLS.
-    #[cfg(target_os = "linux")]
     Expose(Deferred<Expose>),
     /// Create networks for programs that use the SDKs.
-    #[cfg(target_os = "linux")]
     Network(Deferred<Networks>),
     /// Connect standard input and output to the API of a VM, and pass file descriptors.
-    #[cfg(target_os = "linux")]
     Relay(Deferred<Relay>),
     /// Explain the cause and the fix of an error code.
     Explain(Deferred<Explain>),
@@ -297,7 +241,6 @@ enum Command {
     /// Print the version, and the features available on this host.
     Version(Deferred<ShowVersion>),
     /// Check whether this host can run VMs, and suggest fixes.
-    #[cfg(target_os = "linux")]
     Doctor(Deferred<Doctor>),
     /// Print a shell completion script.
     Completion(Deferred<Completion>),
@@ -366,24 +309,20 @@ pub fn command_reference() -> String {
 #[expect(unsafe_code, reason = "the process forks itself")]
 pub unsafe fn run() -> ExitCode {
     completion::answer_shell();
-    #[cfg(target_os = "linux")]
     let crash_report = kiln_crash_report::report_crashes();
     let output = &mut io::stdout().lock();
     let arguments = Arguments::parse();
     diagnostics::start(arguments.shared.log_level, arguments.shared.log_format);
-    #[cfg(target_os = "linux")]
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");
     }
     // The parent of this process can have ignored the end of its own children, which is inherited.
     // The commands need the exit codes of passt, of the image converters and of other programs.
-    #[cfg(target_os = "linux")]
     if let Err(error) = kiln_vmm::remember_children() {
         log::warn!("cannot wait for child processes: {error}");
     }
     // SAFETY: the caller guarantees that the allocator supports forks. The logger does, because it
     // locks standard error before its state.
-    #[cfg(target_os = "linux")]
     unsafe {
         kiln_vmm::allow_forks_with_threads();
     };
@@ -426,26 +365,15 @@ pub unsafe fn run() -> ExitCode {
 
 impl Command {
     /// Runs the command, and prints the result.
-    fn run(
-        self,
-        output: &mut dyn Write,
-        #[cfg_attr(
-            not(target_os = "linux"),
-            expect(unused_variables, reason = "only `kiln run` ends its trace early")
-        )]
-        trace: &mut CommandTrace,
-    ) -> Result<(), Error> {
+    fn run(self, output: &mut dyn Write, trace: &mut CommandTrace) -> Result<(), Error> {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Run(run) => run.run(output, trace)?,
-            #[cfg(target_os = "linux")]
             Self::Create(create) => create.run(output)?,
             Self::Start(names) => names.start()?,
             Self::Stop(stop) => stop.run()?,
             Self::Pause(names) => names.for_each(|vm| vm.client().pause())?,
             Self::Resume(names) => names.for_each(|vm| vm.client().resume())?,
             Self::Remove(remove) => remove.into_inner().run(output)?,
-            #[cfg(target_os = "linux")]
             Self::List(list) => list.run(output)?,
             Self::Inspect(inspect) => inspect.run(output)?,
             Self::Balloon(balloon) => balloon.run(output)?,
@@ -460,35 +388,24 @@ impl Command {
             Self::Exec(exec) => exec.run()?,
             Self::CopyFiles(copy) => copy.run()?,
             Self::Forward(forward) => forward.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Logs(logs) => logs.run(output)?,
             Self::Metrics(metrics) => metrics.run(output)?,
             Self::Events(events) => events.run(output)?,
             Self::Snapshot(snapshots) => snapshots.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Fork(fork) => fork.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Migrate(migrate) => migrate.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Disk(disks) => disks.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Image(images) => images.run(output)?,
             Self::Kernel(kernels) => kernels.run()?,
             Self::Cpu(cpu) => cpu.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Serve(serve) => serve.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Jail(jail) => match jail.into_inner().run()? {},
-            #[cfg(target_os = "linux")]
             Self::Expose(expose) => expose.into_inner().run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Network(networks) => networks.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Relay(relay) => relay.run(output)?,
             Self::Explain(explain) => explain.run(output)?,
             Self::Config(config) => config.run(output)?,
             Self::Version(version) => version.run(output)?,
-            #[cfg(target_os = "linux")]
             Self::Doctor(doctor) => doctor.run(output)?,
             Self::Completion(completion) => completion.run(output)?,
             Self::ManPages(man_pages) => man_pages.run()?,

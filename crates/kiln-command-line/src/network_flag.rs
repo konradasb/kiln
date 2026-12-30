@@ -1,11 +1,8 @@
 //! Parsing of `--net`, whose fields include lists.
 
-#[cfg(target_os = "linux")]
 use serde_json::Value;
 
-#[cfg(target_os = "linux")]
 use crate::field_flags::Fields;
-#[cfg(target_os = "linux")]
 use crate::field_flags::split_lists;
 
 /// The fields with a list as their value.
@@ -13,7 +10,6 @@ pub(crate) const NETWORK_LISTS: &[&str] = &["ports", "reach"];
 
 /// The fields that not every backend supports, each with the backend that a new network card
 /// requires for them. The first field of a flag in this order decides.
-#[cfg(target_os = "linux")]
 const BACKENDS: [(&str, &str); 3] = [
     ("ports", "user"),
     ("socket", "user"),
@@ -24,7 +20,6 @@ const BACKENDS: [(&str, &str); 3] = [
 ///
 /// Only a `user` network publishes ports or has a socket, and Kiln restricts the guest only on
 /// networks other than a tap device. A flag with one of these fields therefore needs no `backend`.
-#[cfg(target_os = "linux")]
 pub(crate) fn network_table(fields: &Fields) -> Value {
     let mut table = fields.to_table("tap");
     split_lists(&mut table, NETWORK_LISTS);
@@ -41,7 +36,7 @@ pub(crate) fn network_table(fields: &Fields) -> Value {
     table
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use serde_json::json;
 

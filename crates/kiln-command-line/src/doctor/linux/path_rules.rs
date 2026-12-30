@@ -2,7 +2,7 @@
 
 use kiln_confinement::{PathRulesSupport, path_rules_support};
 
-use super::finding::Finding;
+use crate::doctor::finding::Finding;
 
 /// Tests the support.
 pub(super) fn check() -> Finding {

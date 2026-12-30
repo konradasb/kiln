@@ -8,8 +8,8 @@ use std::io;
 use kiln_error_codes::ErrorCode;
 use kiln_hypervisor::HypervisorError;
 
-use super::finding::Finding;
 use super::host_files::is_refused_to_container;
+use crate::doctor::finding::Finding;
 
 /// The fix for a host without KVM.
 const TURN_ON: &str = if cfg!(target_arch = "aarch64") {

@@ -153,7 +153,6 @@ impl<'message> Entry<'message> {
 }
 
 /// Returns the message in a line of a log in either format.
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn message_of_line(line: &str) -> String {
     #[derive(serde::Deserialize)]
     struct Message {

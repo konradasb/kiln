@@ -5,7 +5,16 @@ Backend of `kiln-hypervisor` for Hypervisor.framework of macOS.
 **Runs in** the VM process, mainly on the vCPU threads · **Works on** macOS 26, Apple silicon ·
 **Uses `unsafe`** for the calls of the framework, and for the memory of the guest
 
-This crate is not connected to `kiln-vmm` yet. `kiln run` on a Mac still needs another host.
+`kiln run` uses this backend on a Mac:
+
+```bash
+cargo run -p kiln -- run --kernel .lab/guest/Image-aarch64 \
+  --disk path=.lab/guest/rootfs-aarch64.ext4,read_only=true --extra-arguments=init=/bin/sh
+```
+
+Cargo signs the program for this, see [Tests](#tests). The process of the VM is not confined yet, so
+the guest must be trusted. Decision [0261](../../docs/decisions/0261-hypervisor-independent-core.md)
+lists the features that require Linux.
 
 ## The problem
 
@@ -125,7 +134,7 @@ cargo test -p kiln-hypervisor-framework -- --ignored   # with VMs, on a Mac with
 
 macOS allows only signed programs to create a VM. `.cargo/config.toml` names
 [`run-signed`](../../lab/mac-hypervisor/run-signed) as the runner of Cargo, which signs these tests
-locally.
+and `kiln` locally.
 
 ## Decisions
 

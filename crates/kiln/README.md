@@ -1,9 +1,9 @@
 # kiln
 
-Kiln virtual machine monitor for KVM: the program that users install.
+Kiln virtual machine monitor for KVM and Hypervisor.framework: the program that users install.
 
 **Runs in** every Kiln process · **`unsafe`** only for the allocator and the entry point · **Linux
-on x86-64 and aarch64**, with a reduced set of commands on other systems
+on x86-64 and aarch64**, and macOS on Apple silicon with fewer features
 
 ## The problem
 
@@ -94,6 +94,7 @@ forks before the process has a second thread.
 | [`src/allocator.rs`](src/allocator.rs) | the global allocator |
 | `tests/run.rs` | foreground VMs and the terminal |
 | `tests/background/` | background VMs: lifecycle, snapshots, forks, networks, guest agent, upgrades from earlier releases |
+| `tests/run_on_macos.rs` | VMs on a Mac, and the errors for features that require Linux |
 | `tests/serve.rs`, `tests/expose.rs` | the API, locally and over TLS |
 | `tests/jail` | the restrictions of a jailed process |
 | `tests/crashes.rs` | fatal signals and failed allocations |
@@ -104,6 +105,13 @@ The integration tests run this program with real Linux guests, so they require a
 
 ```bash
 cargo xtask test
+```
+
+`tests/run_on_macos.rs` runs on a Mac with macOS 26, and needs the kernel and the root file system
+for aarch64 of `cargo xtask guest`:
+
+```bash
+KILN_LAB_DIRECTORY=$PWD/.lab cargo test -p kiln --test run_on_macos -- --ignored
 ```
 
 ## Decisions

@@ -95,17 +95,10 @@ fn vms_with_prefix(start: &OsStr) -> Vec<CompletionCandidate> {
 
 /// Returns the names of all VMs of the user. A completion cannot report an error, so there are no
 /// names if the runtime directory is not readable.
-#[cfg(target_os = "linux")]
 fn vm_names() -> Vec<String> {
     let vms = crate::runtime_directory::RuntimeDirectory::of_user().existing_and_expected();
     let vms = vms.unwrap_or_default();
     vms.iter().map(|vm| vm.name().to_owned()).collect()
-}
-
-/// Returns no names, because VMs only exist on Linux.
-#[cfg(not(target_os = "linux"))]
-fn vm_names() -> Vec<String> {
-    Vec::new()
 }
 
 #[cfg(test)]

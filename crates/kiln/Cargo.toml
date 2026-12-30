@@ -1,6 +1,6 @@
 [package]
 name = "kiln"
-description = "Kiln virtual machine monitor for KVM"
+description = "Kiln virtual machine monitor for KVM and Hypervisor.framework"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
