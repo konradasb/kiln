@@ -13,7 +13,7 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use kiln_test_files::TestDirectory;
-use rustix::fs::OFlags;
+use rustix::fs::{OFlags, RawDir, tell};
 use rustix::process::{getegid, geteuid};
 use zerocopy::{FromBytes, IntoBytes};
 
@@ -523,6 +523,27 @@ fn a_directory_is_not_passed() {
     for _ in 0..2 {
         assert_eq!(guest.grant_for_read(handle), None);
     }
+}
+
+/// Both processes continue their listings of the same directory.
+#[test]
+fn a_forked_server_has_its_own_position_in_a_directory() {
+    let mut share = Share::new(Access::ReadWrite);
+    let opened = share.send(Operation::OpenDirectory, fuse::ROOT, &[&[0; 8]]);
+    let handle = fuse::Opened::read_from_bytes(&opened.unwrap())
+        .unwrap()
+        .handle;
+    let Server { handles, nodes, .. } = &mut share.server;
+    // A forked process inherits this descriptor, whose position it shares.
+    let of_parent = handles.file(handle, nodes).unwrap();
+    share.server.separate();
+    let Server { handles, nodes, .. } = &mut share.server;
+    let of_child = handles.file(handle, nodes).unwrap();
+    let mut buffer = Vec::with_capacity(1 << 10);
+    let mut entries = RawDir::new(&of_parent, buffer.spare_capacity_mut());
+    entries.next().unwrap().unwrap();
+    assert_ne!(tell(&of_parent), Ok(0));
+    assert_eq!(tell(&of_child), Ok(0));
 }
 
 #[test]

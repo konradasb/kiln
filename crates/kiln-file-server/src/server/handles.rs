@@ -252,5 +252,15 @@ mod tests {
         handles.close(0);
         assert_eq!(open(&mut handles), Ok(next));
         assert_eq!(handles.save().0.len(), MAX_NODES);
+        // A larger state must not take more memory.
+        let too_many = SavedHandle {
+            id: next,
+            node: 2,
+            flags: 0,
+        };
+        let saved = [saved, vec![too_many]].concat();
+        let restored = handles.restore(&saved, next + 1, Access::ReadOnly);
+        assert_eq!(restored, Err(Errno::INVAL));
+        assert_eq!(handles.save().0.len(), 0);
     }
 }

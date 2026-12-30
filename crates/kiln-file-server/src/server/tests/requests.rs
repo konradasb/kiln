@@ -2,6 +2,8 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rustix::fs::fstatvfs;
+
 use super::*;
 use crate::fuse::{DATA_ONLY, set};
 
@@ -290,6 +292,96 @@ fn a_transfer_without_content_succeeds() {
     let parts = [data.as_bytes()];
     share.send(Operation::Synchronize, 0, &parts).unwrap();
     assert_eq!(share.read(handle).unwrap(), b"content");
+}
+
+#[test]
+fn a_closed_file_has_no_handle() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, closed) = share.create("a", OFlags::RDWR, 0o644).unwrap();
+    let other = share.open(node, OFlags::RDONLY).unwrap();
+    let request = fuse::OpenFile {
+        handle: closed,
+        ..Default::default()
+    };
+    share
+        .send(Operation::Release, node, &[request.as_bytes()])
+        .unwrap();
+    assert_eq!(share.read(closed), Err(Errno::BADF));
+    assert_eq!(share.read(other).unwrap(), b"");
+}
+
+#[test]
+fn a_guest_finds_data_and_holes() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (_, handle) = share.create("a", OFlags::RDWR, 0o644).unwrap();
+    fs::write(share.path("a"), [1; 5000]).unwrap();
+    let mut seek = |origin, offset| {
+        let request = fuse::Seek {
+            handle,
+            offset,
+            origin,
+            ..Default::default()
+        };
+        let reply = share.send(Operation::Seek, 0, &[request.as_bytes()])?;
+        Ok(fuse::Position::read_from_bytes(&reply).unwrap().offset)
+    };
+    let [data, hole] = [3, 4];
+    assert_eq!(seek(data, 7), Ok(7));
+    // Every file ends with a hole.
+    assert_eq!(seek(hole, 7), Ok(5000));
+    assert_eq!(seek(data, 5000), Err(Errno::NXIO));
+}
+
+#[test]
+fn a_guest_sees_the_size_of_the_file_system_of_the_host() {
+    let mut share = Share::new(Access::ReadOnly);
+    let reply = share.send(Operation::FileSystemStatus, fuse::ROOT, &[]);
+    let reply = fuse::FileSystemStatus::read_from_bytes(&reply.unwrap()).unwrap();
+    let host = fstatvfs(open(&share.directory)).unwrap();
+    // The free space can change at any time.
+    let sizes = [reply.blocks, reply.fragment_size.into()];
+    assert_eq!(sizes, [host.f_blocks, host.f_frsize]);
+    assert_eq!(u64::from(reply.name_length), host.f_namemax);
+}
+
+#[test]
+fn a_guest_creates_a_symbolic_link() {
+    let mut share = Share::new(Access::ReadWrite);
+    let parts = [text("link"), text("../any where")];
+    let parts = [&parts[0][..], &parts[1]];
+    let entry = share.send(Operation::SymbolicLink, fuse::ROOT, &parts);
+    let entry = fuse::Entry::read_from_bytes(&entry.unwrap()).unwrap();
+    let target = share.send(Operation::ReadLink, entry.node, &[]);
+    assert_eq!(target.unwrap(), b"../any where");
+    let of_host = fs::read_link(share.path("link")).unwrap();
+    assert_eq!(of_host, Path::new("../any where"));
+    let again = share.send(Operation::SymbolicLink, fuse::ROOT, &parts);
+    assert_eq!(again, Err(Errno::EXIST));
+}
+
+#[test]
+fn a_guest_with_an_unknown_protocol_is_refused() {
+    let mut share = Share::new(Access::ReadWrite);
+    let mut initialize = |major, minor| {
+        let request = fuse::Initialize {
+            major,
+            minor,
+            ..Default::default()
+        };
+        let reply = share.send(Operation::Initialize, 0, &[request.as_bytes()]);
+        reply.map(drop)
+    };
+    let (major, oldest) = (fuse::MAJOR, fuse::OLDEST_MINOR);
+    assert_eq!(initialize(major, oldest), Ok(()));
+    // The guest uses the older of the two minor versions.
+    assert_eq!(initialize(major, u32::MAX), Ok(()));
+    for (major, minor) in [
+        (major, oldest - 1),
+        (major - 1, oldest),
+        (major + 1, oldest),
+    ] {
+        assert_eq!(initialize(major, minor), Err(Errno::PROTO));
+    }
 }
 
 #[test]
