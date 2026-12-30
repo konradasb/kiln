@@ -61,8 +61,9 @@ pub(super) struct Geometry {
 
 impl Geometry {
     /// Chooses the smallest disk with at least `min_groups` groups that has space for its content
-    /// and for the free space in the settings. The gaps that removed files have left count as free space only if the disk would
-    /// otherwise be too large, because the journal and the tables need contiguous blocks.
+    /// and for the free space in the settings. The gaps that removed files have left count as free
+    /// space only if the disk would otherwise be too large, because the journal and the tables need
+    /// contiguous blocks.
     ///
     /// # Errors
     ///

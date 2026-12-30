@@ -178,8 +178,8 @@ impl PacketFilter {
         access(&self.lookups).take_denial()
     }
 
-    /// Returns the addresses that the guest can reach because of the names that it has looked up. The
-    /// VM must be paused.
+    /// Returns the addresses that the guest can reach because of the names that it has looked up.
+    /// The VM must be paused.
     #[must_use]
     pub fn resolved(&self) -> Vec<ResolvedAddress> {
         access(&self.lookups).resolved()

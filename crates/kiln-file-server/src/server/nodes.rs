@@ -73,8 +73,8 @@ struct Node {
     /// The previous name and its directory, if the guest has found the file under several names. If
     /// these are hard links, the file keeps this name after the removal of the current one.
     other_name: Option<(u64, CString)>,
-    /// Whether the current name no longer refers to the file. After that, only the descriptor does. A
-    /// restored node without a descriptor has lost its file.
+    /// Whether the current name no longer refers to the file. After that, only the descriptor does.
+    /// A restored node without a descriptor has lost its file.
     is_unlinked: bool,
     /// The file type.
     kind: FileType,

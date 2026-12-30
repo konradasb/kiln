@@ -170,8 +170,8 @@ impl<'download> Download<'download> {
         let mut attempts = Attempts::new(Phase::Transfer);
         // An attempt can discard the earlier part. The same bytes again are no progress.
         let mut furthest = self.position;
-        // The last byte completes a layer, even if the connection then fails. A layer without a size
-        // in the manifest needs a request too, which then fails.
+        // The last byte completes a layer, even if the connection then fails. A layer without a
+        // size in the manifest needs a request too, which then fails.
         while self.position == 0 || self.position != self.layer.size.as_u64() {
             let Err(failure) = self.attempt(client) else {
                 break;
