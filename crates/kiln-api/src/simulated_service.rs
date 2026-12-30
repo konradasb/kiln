@@ -1,5 +1,7 @@
 //! Simulated VM service for tests of the server and its clients.
 
+mod devices;
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
@@ -7,7 +9,9 @@ use std::os::fd::OwnedFd;
 use std::thread;
 
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DeadlineSpec, VmSpec};
+use kiln_spec::{
+    DeadlineSpec, DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec, VmSpec,
+};
 use kiln_units::ByteSize;
 
 use crate::{
@@ -156,20 +160,13 @@ impl VmService for SimulatedService {
             server_directory: _,
             overlay,
         } = new;
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.disks.contains(&disk) {
-            return Ok(Creation::Existing(vm.clone()));
-        }
-        if vm.spec.disks.iter().any(|other| other.id == disk.id) {
-            return Err(another_device());
-        }
         let id = disk.id.clone().unwrap_or_default();
-        let written = overlay.map_or(image, |overlay| overlay.writable);
-        let _ = File::from(written).write_all(id.as_bytes());
-        vm.spec.disks.push(disk);
-        self.events.record(Change::DiskAdded { disk: id });
-        Ok(Creation::New(vm.clone()))
+        let creation = self.add(name, disk, Change::DiskAdded { disk: id.clone() })?;
+        if matches!(creation, Creation::New(_)) {
+            let written = overlay.map_or(image, |overlay| overlay.writable);
+            let _ = File::from(written).write_all(id.as_bytes());
+        }
+        Ok(creation)
     }
 
     /// Writes the ID of the disk into the file, as if it were a layer above those in the spec.
@@ -216,37 +213,21 @@ impl VmService for SimulatedService {
         name: &str,
         new: AddNetwork<OwnedFd>,
     ) -> Result<Creation, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.networks.contains(&new.network) {
-            return Ok(Creation::Existing(vm.clone()));
-        }
-        let mut cards = vm.spec.networks.iter();
-        if cards.any(|other| other.id == new.network.id) {
-            return Err(another_device());
-        }
         let id = new.network.id.clone().unwrap_or_default();
-        let _ = File::from(new.device).write_all(id.as_bytes());
-        vm.spec.networks.push(new.network);
-        self.events.record(Change::NetworkAdded { network: id });
-        Ok(Creation::New(vm.clone()))
+        let added = Change::NetworkAdded {
+            network: id.clone(),
+        };
+        let creation = self.add(name, new.network, added)?;
+        if matches!(creation, Creation::New(_)) {
+            let _ = File::from(new.device).write_all(id.as_bytes());
+        }
+        Ok(creation)
     }
 
     /// Ignores the directory.
     fn add_share(&mut self, name: &str, new: AddShare<OwnedFd>) -> Result<Creation, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.shares.contains(&new.share) {
-            return Ok(Creation::Existing(vm.clone()));
-        }
-        let mut shares = vm.spec.shares.iter();
-        if shares.any(|other| other.tag == new.share.tag) {
-            return Err(another_device());
-        }
         let share = new.share.tag.clone().unwrap_or_default();
-        vm.spec.shares.push(new.share);
-        self.events.record(Change::ShareAdded { share });
-        Ok(Creation::New(vm.clone()))
+        self.add(name, new.share, Change::ShareAdded { share })
     }
 
     /// Ignores the files.
@@ -255,36 +236,14 @@ impl VmService for SimulatedService {
         name: &str,
         new: AddVhostUser<OwnedFd>,
     ) -> Result<Creation, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.vhost_user.contains(&new.vhost_user) {
-            return Ok(Creation::Existing(vm.clone()));
-        }
-        let mut devices = vm.spec.vhost_user.iter();
-        if devices.any(|other| other.id == new.vhost_user.id) {
-            return Err(another_device());
-        }
         let vhost_user = new.vhost_user.id.clone().unwrap_or_default();
-        vm.spec.vhost_user.push(new.vhost_user);
-        self.events.record(Change::VhostUserAdded { vhost_user });
-        Ok(Creation::New(vm.clone()))
+        self.add(name, new.vhost_user, Change::VhostUserAdded { vhost_user })
     }
 
     /// Ignores the image.
     fn add_pmem(&mut self, name: &str, new: AddPmem<OwnedFd>) -> Result<Creation, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.pmem.contains(&new.pmem) {
-            return Ok(Creation::Existing(vm.clone()));
-        }
-        let mut devices = vm.spec.pmem.iter();
-        if devices.any(|other| other.id == new.pmem.id) {
-            return Err(another_device());
-        }
         let pmem = new.pmem.id.clone().unwrap_or_default();
-        vm.spec.pmem.push(new.pmem);
-        self.events.record(Change::PmemAdded { pmem });
-        Ok(Creation::New(vm.clone()))
+        self.add(name, new.pmem, Change::PmemAdded { pmem })
     }
 
     /// Writes the ID of the device into its file.
@@ -293,111 +252,45 @@ impl VmService for SimulatedService {
         name: &str,
         new: AddHostDevice<OwnedFd>,
     ) -> Result<Creation, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        if vm.spec.host_devices.contains(&new.host_device) {
-            return Ok(Creation::Existing(vm.clone()));
+        let id = new.host_device.id.clone().unwrap_or_default();
+        let added = Change::HostDeviceAdded {
+            host_device: id.clone(),
+        };
+        let creation = self.add(name, new.host_device, added)?;
+        if matches!(creation, Creation::New(_)) {
+            let _ = File::from(new.device).write_all(id.as_bytes());
         }
-        let mut devices = vm.spec.host_devices.iter();
-        if devices.any(|other| other.id == new.host_device.id) {
-            return Err(another_device());
-        }
-        let host_device = new.host_device.id.clone().unwrap_or_default();
-        let _ = File::from(new.device).write_all(host_device.as_bytes());
-        vm.spec.host_devices.push(new.host_device);
-        self.events.record(Change::HostDeviceAdded { host_device });
-        Ok(Creation::New(vm.clone()))
+        Ok(creation)
     }
 
-    /// The simulated guest releases the disk at once.
     fn remove_disk(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        vm.spec.disks.retain(|disk| disk.id.as_deref() != Some(id));
-        if vm.spec.disks.len() == before.spec.disks.len() {
-            return Err(no_device());
-        }
         let disk = id.to_owned();
-        self.events.record(Change::DiskRemoved { disk });
-        Ok(before)
+        self.remove::<DiskSpec>(name, id, Change::DiskRemoved { disk })
     }
 
-    /// The simulated guest releases the card at once.
     fn remove_network(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        vm.spec
-            .networks
-            .retain(|card| card.id.as_deref() != Some(id));
-        if vm.spec.networks.len() == before.spec.networks.len() {
-            return Err(no_device());
-        }
         let network = id.to_owned();
-        self.events.record(Change::NetworkRemoved { network });
-        Ok(before)
+        self.remove::<NetworkSpec>(name, id, Change::NetworkRemoved { network })
     }
 
-    /// The simulated guest releases the directory at once.
     fn remove_share(&mut self, name: &str, tag: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        let shares = &mut vm.spec.shares;
-        shares.retain(|share| share.tag.as_deref() != Some(tag));
-        if shares.len() == before.spec.shares.len() {
-            return Err(no_device());
-        }
         let share = tag.to_owned();
-        self.events.record(Change::ShareRemoved { share });
-        Ok(before)
+        self.remove::<ShareSpec>(name, tag, Change::ShareRemoved { share })
     }
 
-    /// The simulated guest releases the device at once.
     fn remove_vhost_user(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        let devices = &mut vm.spec.vhost_user;
-        devices.retain(|device| device.id.as_deref() != Some(id));
-        if devices.len() == before.spec.vhost_user.len() {
-            return Err(no_device());
-        }
         let vhost_user = id.to_owned();
-        self.events.record(Change::VhostUserRemoved { vhost_user });
-        Ok(before)
+        self.remove::<VhostUserSpec>(name, id, Change::VhostUserRemoved { vhost_user })
     }
 
-    /// The simulated guest releases the device at once.
     fn remove_pmem(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        let devices = &mut vm.spec.pmem;
-        devices.retain(|device| device.id.as_deref() != Some(id));
-        if devices.len() == before.spec.pmem.len() {
-            return Err(no_device());
-        }
         let pmem = id.to_owned();
-        self.events.record(Change::PmemRemoved { pmem });
-        Ok(before)
+        self.remove::<PmemSpec>(name, id, Change::PmemRemoved { pmem })
     }
 
-    /// The simulated guest releases the device at once.
     fn remove_host_device(&mut self, name: &str, id: &str) -> Result<Vm, Box<Problem>> {
-        let vm = self.vm.as_mut().filter(|vm| vm.name == name);
-        let vm = vm.ok_or_else(|| Problem::no_vm(name))?;
-        let before = vm.clone();
-        let devices = &mut vm.spec.host_devices;
-        devices.retain(|device| device.id.as_deref() != Some(id));
-        if devices.len() == before.spec.host_devices.len() {
-            return Err(no_device());
-        }
         let host_device = id.to_owned();
-        self.events
-            .record(Change::HostDeviceRemoved { host_device });
-        Ok(before)
+        self.remove::<HostDeviceSpec>(name, id, Change::HostDeviceRemoved { host_device })
     }
 
     fn metrics(&self) -> String {
@@ -632,12 +525,6 @@ impl VmService for SimulatedService {
         }
         Ok(&self.events)
     }
-}
-
-/// Returns the error for a device whose ID is in use.
-fn another_device() -> Box<Problem> {
-    let detail = "the VM has another device with this ID";
-    Box::new(Problem::new(ErrorCode::DeviceExists, detail))
 }
 
 /// Returns the error for a device that does not exist.

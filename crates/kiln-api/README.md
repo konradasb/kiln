@@ -135,7 +135,7 @@ lengths. The parser for the request line and the headers is the crate `httparse`
 | `server.rs` | the listening socket and the set of connections |
 | `connection.rs` | the state of a connection |
 | `http.rs` | the request parser and the response encoder |
-| `routes.rs`, `routes/table.rs` | the operations and their descriptions |
+| `routes.rs`, `routes/table.rs`, `routes/operations.rs` | the operations, their descriptions and their execution |
 | `request_span.rs` | the [trace](../../docs/tracing.md) span of a request |
 | `openapi.rs` | the generator of the OpenAPI document |
 | `vm_service.rs` | the trait for the program with the VM |

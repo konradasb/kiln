@@ -416,10 +416,10 @@ pub(crate) const ROUTES: &[Route] = &[
         description: "Saves the VM. The guest runs while its memory and disks are copied, except \
                       for a short pause. The snapshot is of the moment of that pause. The response \
                       follows when the snapshot is on disk. For a stream, the VM is paused until \
-                      all of it is written. The client opens the files, or one file for a stream, and sends \
-                      them with the request. A client on a network cannot send files, but a \
-                      `stream` without `fd` makes the response the stream. If the client \
-                      disconnects early, the VM resumes at once, and the written data is \
+                      all of it is written. The client opens the files, or one file for a \
+                      stream, and sends them with the request. A client on a network cannot send \
+                      files, but a `stream` without `fd` makes the response the stream. If the \
+                      client disconnects early, the VM resumes at once, and the written data is \
                       unusable.",
         body: Some(schema_of::<CreateSnapshot>),
         answers: &[
