@@ -656,7 +656,8 @@ the release page on GitHub shows this text.
 - The `pointer` of an error for an unknown ID in `networks` is a valid JSON Pointer, also if the ID
   contains `/` or `~`.
 - The time limit and the cancellation of a request of the Rust SDK to a remote host include the
-  lookup of its name. Previously, a name server without an answer could block the request for longer.
+  lookup of its name. Previously, a name server without an answer could block the request for
+  longer.
 - A VM whose kernel, firmware or initramfs is a FIFO is refused, and so is one whose console output
   or `lifecycle.panic_dump` is a FIFO without a reader. Previously, `kiln serve` and `kiln run`
   waited for the other end of the FIFO, and did not react to SIGTERM. Console output for a reader
