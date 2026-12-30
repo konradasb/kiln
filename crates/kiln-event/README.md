@@ -1,6 +1,6 @@
 # kiln-event
 
-Event that one thread signals, and for which an event loop waits.
+Event that one thread signals and an event loop waits for.
 
 **Used by** the macOS parts of `kiln-event-loop` and `kiln-hypervisor` · **Works on** Linux and
 macOS · **Uses `unsafe`** for system calls on macOS
