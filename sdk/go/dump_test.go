@@ -87,6 +87,40 @@ func TestADumpOfARemoteVMIsStoredOnThisHost(t *testing.T) {
 	}
 }
 
+// countingReader counts the bytes that are read from a file.
+type countingReader struct {
+	*bytes.Reader
+	count int64
+}
+
+func (r *countingReader) ReadAt(data []byte, position int64) (int, error) {
+	count, err := r.Reader.ReadAt(data, position)
+	r.count += int64(count)
+	return count, err
+}
+
+func TestTheNotesOfADumpAreReadOnce(t *testing.T) {
+	const segments, size = 1000, 1 << 20
+	header := elf.Header64{
+		Type: uint16(elf.ET_CORE), Machine: uint16(elf.EM_X86_64), Version: 1,
+		Phoff: 64, Ehsize: 64, Phentsize: 56, Phnum: segments,
+	}
+	copy(header.Ident[:], "\x7fELF\x02\x01\x01")
+	var content bytes.Buffer
+	_ = binary.Write(&content, binary.LittleEndian, header)
+	for range segments {
+		_ = binary.Write(&content, binary.LittleEndian, elf.Prog64{Type: uint32(elf.PT_NOTE), Filesz: size})
+	}
+	content.Write(make([]byte, size-content.Len()))
+	file := &countingReader{Reader: bytes.NewReader(content.Bytes())}
+	if _, err := readDump(file, size); err != nil {
+		t.Fatal(err)
+	}
+	if file.count > 20*size {
+		t.Errorf("%d bytes were read from a file of %d bytes", file.count, size)
+	}
+}
+
 func TestADumpEndsWithTheConnection(t *testing.T) {
 	client := remoteClient(t, func(w http.ResponseWriter, r *http.Request) {
 		// The server closes the connection, because the content is shorter.

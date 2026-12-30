@@ -106,10 +106,14 @@ func (b responseBody) Read(data []byte) (int, error) {
 	return size, err
 }
 
+// maxNotesSize is the maximum size of all notes that are read from a dump.
+const maxNotesSize = 16 << 20
+
 // readDump verifies that a stored dump has this size. An interrupted connection
 // looks like the end of the dump, but the start of the dump contains its size.
 func readDump(file io.ReaderAt, size int64) (*Dump, error) {
-	const maxNotesSize = 16 << 20
+	// A hostile sender could otherwise have the same notes read thousands of times.
+	unread := uint64(maxNotesSize)
 	core, err := elf.NewFile(file)
 	if err != nil {
 		return nil, err
@@ -118,7 +122,8 @@ func readDump(file io.ReaderAt, size int64) (*Dump, error) {
 	dump := &Dump{}
 	for _, segment := range core.Progs {
 		end = max(end, segment.Off+segment.Filesz)
-		if segment.Type == elf.PT_NOTE && segment.Filesz <= maxNotesSize {
+		if segment.Type == elf.PT_NOTE && segment.Filesz <= unread {
+			unread -= segment.Filesz
 			notes, err := io.ReadAll(segment.Open())
 			if err != nil {
 				return nil, err

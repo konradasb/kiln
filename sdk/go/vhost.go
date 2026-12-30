@@ -2,6 +2,7 @@ package kiln
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
@@ -17,13 +18,27 @@ func (r *resources) vhost(card Network) ([]*os.File, error) {
 	if !card.Vhost {
 		return nil, nil
 	}
-	var files []*os.File
-	for range max(card.Queues, 1) {
-		file, err := os.OpenFile(vhostNet, os.O_RDWR, 0)
+	files, err := openRepeatedly(vhostNet, max(card.Queues, 1))
+	r.opened = append(r.opened, files...)
+	return files, err
+}
+
+// openRepeatedly opens a file for reading and writing this many times. No file
+// stays open after an error. The number can come from the process of a VM, and
+// must not use up the files of this program.
+func openRepeatedly(path string, count int) ([]*os.File, error) {
+	if count > maxPassedFiles {
+		return nil, fmt.Errorf("%d queue pairs have more files than a request", count)
+	}
+	files := make([]*os.File, 0, count)
+	for range count {
+		file, err := os.OpenFile(path, os.O_RDWR, 0)
 		if err != nil {
+			for _, opened := range files {
+				opened.Close()
+			}
 			return nil, err
 		}
-		r.opened = append(r.opened, file)
 		files = append(files, file)
 	}
 	return files, nil

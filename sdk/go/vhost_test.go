@@ -64,3 +64,19 @@ func TestAForkAsksForTheVersionIfACardHasVhost(t *testing.T) {
 		}
 	}
 }
+
+func TestTheNumberOfQueuesIsLimited(t *testing.T) {
+	path := filepath.Join(scratch(t), "vhost-net")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for count, isValid := range map[int]bool{1: true, 2: true, maxPassedFiles + 1: false} {
+		files, err := openRepeatedly(path, count)
+		for _, file := range files {
+			file.Close()
+		}
+		if (err == nil) != isValid || isValid && len(files) != count {
+			t.Errorf("%d queues: got %d files, %v", count, len(files), err)
+		}
+	}
+}
