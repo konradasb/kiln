@@ -383,3 +383,5 @@ the release page on GitHub shows this text.
 - An incremental snapshot and a migration include the sectors of writes that were in flight when the
   driver of the guest violated the virtio protocol. Previously, the copy could contain older data
   than the disk.
+- The process that creates the `io_uring` instances of a VM and its forks never waits for a message
+  of a single VM.

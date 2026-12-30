@@ -72,7 +72,32 @@ pub fn receive_with_files(
     bytes: &mut [u8],
     files: &mut Vec<OwnedFd>,
 ) -> io::Result<usize> {
-    let (size, passed, flags) = receive(stream, bytes)?;
+    receive_all_files(stream, bytes, files, RecvFlags::empty())
+}
+
+/// Like [`receive_with_files`], but never waits, also on a blocking socket. The other program can
+/// share the open socket, so it could make the socket blocking, or receive a message itself after
+/// this process has noticed it.
+///
+/// # Errors
+///
+/// Fails like [`receive_with_files`], or with [`ErrorKind::WouldBlock`] if there is no message.
+pub fn receive_with_files_now(
+    stream: impl AsFd,
+    bytes: &mut [u8],
+    files: &mut Vec<OwnedFd>,
+) -> io::Result<usize> {
+    receive_all_files(stream, bytes, files, RecvFlags::DONTWAIT)
+}
+
+/// Reads into `bytes` with these additional flags, and appends the attached files to `files`.
+fn receive_all_files(
+    stream: impl AsFd,
+    bytes: &mut [u8],
+    files: &mut Vec<OwnedFd>,
+    flags: RecvFlags,
+) -> io::Result<usize> {
+    let (size, passed, flags) = receive(stream, bytes, flags)?;
     if flags.contains(ReturnFlags::CTRUNC) || passed.len() > MAX_PASSED_FILES {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
@@ -100,18 +125,22 @@ pub fn receive_with_available_files(
     bytes: &mut [u8],
     files: &mut Vec<OwnedFd>,
 ) -> io::Result<usize> {
-    let (size, passed, _) = receive(stream, bytes)?;
+    let (size, passed, _) = receive(stream, bytes, RecvFlags::empty())?;
     files.extend(passed);
     Ok(size)
 }
 
-/// Reads into `bytes`. Returns the number of bytes read, the attached files and the flags of the
-/// message.
-fn receive(stream: impl AsFd, bytes: &mut [u8]) -> io::Result<(usize, Vec<OwnedFd>, ReturnFlags)> {
+/// Reads into `bytes` with these additional flags. Returns the number of bytes read, the attached
+/// files and the flags of the message.
+fn receive(
+    stream: impl AsFd,
+    bytes: &mut [u8],
+    flags: RecvFlags,
+) -> io::Result<(usize, Vec<OwnedFd>, ReturnFlags)> {
     let mut room = [MaybeUninit::uninit(); ROOM];
     let mut messages = RecvAncillaryBuffer::new(&mut room);
     let mut bytes = [IoSliceMut::new(bytes)];
-    let received = recvmsg(stream, &mut bytes, &mut messages, RECEIVE_FLAGS)?;
+    let received = recvmsg(stream, &mut bytes, &mut messages, RECEIVE_FLAGS | flags)?;
     let passed = messages.drain().filter_map(|message| match message {
         RecvAncillaryMessage::ScmRights(files) => Some(files),
         _ => None,
@@ -175,6 +204,18 @@ mod tests {
         let mut receive = || receive_with_files(&receiver, &mut bytes, &mut Vec::new());
         assert_eq!(receive().unwrap_err().kind(), ErrorKind::InvalidData);
         assert_eq!(receive().unwrap(), 4);
+    }
+
+    #[test]
+    fn a_missing_message_is_not_awaited() {
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        let mut bytes = [0; 4];
+        let mut receive = || receive_with_files_now(&receiver, &mut bytes, &mut Vec::new());
+        assert_eq!(receive().unwrap_err().kind(), ErrorKind::WouldBlock);
+        assert_eq!(send_with_files(&sender, b"one", &[]).unwrap(), 3);
+        assert_eq!(receive().unwrap(), 3);
+        drop(sender);
+        assert_eq!(receive().unwrap(), 0);
     }
 
     #[test]

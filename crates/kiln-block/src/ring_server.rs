@@ -35,7 +35,7 @@ use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
-use kiln_unix_socket::receive_with_files;
+use kiln_unix_socket::receive_with_files_now;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
@@ -46,6 +46,7 @@ use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
+use crate::system_calls::is_temporary;
 use socket_connection::{SocketName, SocketTypes};
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
@@ -156,6 +157,9 @@ enum Received {
     /// A message whose files the server could not open. The VM notices that the server has closed
     /// them, or repeats its request.
     WithoutFiles,
+    /// No message. A VM can keep a copy of the server's socket, and thus receive a message itself
+    /// after the server has noticed it.
+    Nothing,
     /// The connection must end.
     End,
 }
@@ -180,12 +184,12 @@ impl Client {
         }
     }
 
-    /// Receives a message with its files.
+    /// Receives a message with its files, without waiting: the other VMs need the server too.
     fn receive(&self) -> Received {
         let mut bytes = [0; MESSAGE_SIZE];
         let mut files = Vec::new();
         // The sender writes each message at once, so a partial message is invalid.
-        match receive_with_files(&self.socket, &mut bytes, &mut files) {
+        match receive_with_files_now(&self.socket, &mut bytes, &mut files) {
             Ok(MESSAGE_SIZE) => Message::from_bytes(&bytes)
                 .map_or(Received::End, |message| Received::Message(message, files)),
             Ok(0) => Received::End,
@@ -197,6 +201,7 @@ impl Client {
                 log::debug!("the ring server ignores a message: {error}");
                 Received::WithoutFiles
             }
+            Err(error) if is_temporary(&error) => Received::Nothing,
             Err(error) => {
                 log::debug!("the ring server cannot receive a message: {error}");
                 Received::End
@@ -368,7 +373,7 @@ impl Server {
         match self.clients.get(index).map(Client::receive) {
             Some(Received::Message(message, files)) => self.handle(message, files, index),
             Some(Received::End) => drop(self.clients.swap_remove(index)),
-            Some(Received::WithoutFiles) | None => {}
+            Some(Received::WithoutFiles | Received::Nothing) | None => {}
         }
     }
 

@@ -27,7 +27,8 @@ use thiserror::Error;
 
 pub use own_descriptors::duplicate_descriptor;
 pub use passed_files::{
-    MAX_PASSED_FILES, receive_with_available_files, receive_with_files, send_with_files,
+    MAX_PASSED_FILES, receive_with_available_files, receive_with_files, receive_with_files_now,
+    send_with_files,
 };
 
 /// Only the user of the Kiln process may connect. A client of the API can make Kiln open any file

@@ -123,6 +123,16 @@ fn a_vm_cannot_affect_the_requests_of_others() {
 }
 
 #[test]
+fn the_server_does_not_wait_for_a_message_that_has_disappeared() {
+    let (mut server, client) = server();
+    // The VM has received its message itself, after the server has noticed the message.
+    server.receive_from(0);
+    assert_eq!(server.clients.len(), 1);
+    request(&client, 1, 8);
+    assert!(server.request_of(1).unwrap().is_some());
+}
+
+#[test]
 fn the_first_vm_can_use_almost_all_open_files() {
     let (mut server, client) = server_with_limit(100);
     let children: Vec<_> = (0..40).map(|_| connect(&client)).collect();
