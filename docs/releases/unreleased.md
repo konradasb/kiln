@@ -394,3 +394,6 @@ the release page on GitHub shows this text.
 - A crash dump or a snapshot that fails after the copy of the memory leaves empty files. Previously,
   the files kept the copy, which could fill the disk.
 - The repair of huge pages after a fork no longer continues during the next fork.
+- If the destination refuses a migration with an error message of more than about 3,500 characters,
+  the source reports the start of the message, and the VM continues there. Previously, the source
+  reported an interrupted migration, and could leave the VM paused.

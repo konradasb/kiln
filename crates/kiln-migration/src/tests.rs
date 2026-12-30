@@ -275,6 +275,25 @@ fn a_destination_can_refuse_a_vm_before_its_memory() {
 }
 
 #[test]
+fn a_long_reason_arrives_shortened() {
+    // Each of these characters needs a different number of bytes in the reply.
+    for character in ['a', '"', '\u{1}', 'ž'] {
+        let detail = character.to_string().repeat(10_000);
+        let sent = Refusal {
+            detail: detail.clone(),
+            ..refusal()
+        };
+        let (error, ()) = migrate(Result::unwrap_err, |vm, _| vm.refuse(sent));
+        let MigrationError::Refused(reason) = error else {
+            panic!("{error}");
+        };
+        assert_eq!(reason.code, refusal().code);
+        let start = reason.detail.strip_suffix('…').unwrap();
+        assert!(start.len() > 500 && detail.starts_with(start), "{start}");
+    }
+}
+
+#[test]
 fn a_source_learns_why_the_destination_gave_up() {
     let (error, ()) = migrate(
         |vm| {

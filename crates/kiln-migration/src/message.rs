@@ -166,6 +166,31 @@ pub struct Refusal {
     pub detail: String,
 }
 
+/// The maximum length of the description in a refusal, as text in JSON. The line of a reply has a
+/// limited length.
+const MAX_DETAIL_BYTES: usize = 3500;
+
+impl Refusal {
+    /// Returns the refusal with a description that fits into a reply. The end of a longer one is
+    /// replaced with an ellipsis.
+    pub(crate) fn shortened(mut self) -> Self {
+        let mut length = 0_usize;
+        let excess = self.detail.char_indices().find(|(_, character)| {
+            let in_json = match character {
+                '\0'..='\u{1f}' | '"' | '\\' => r"\u0000".len(),
+                character => character.len_utf8(),
+            };
+            length = length.saturating_add(in_json);
+            length > MAX_DETAIL_BYTES
+        });
+        if let Some((end, _)) = excess {
+            self.detail.truncate(end);
+            self.detail.push('…');
+        }
+        self
+    }
+}
+
 impl Display for Refusal {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(formatter, "{} ({})", self.detail, self.code)

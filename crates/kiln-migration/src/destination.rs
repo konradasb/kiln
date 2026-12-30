@@ -155,7 +155,7 @@ impl<R: Read, W: Write> ArrivingVm<R, W> {
     /// Reports the reason why this host cannot run the VM. The connection is closed on return.
     pub fn refuse(mut self, refusal: Refusal) {
         // Without a connection, the source learns of the failure as well.
-        let _ = self.reply(&Reply::Failed(refusal));
+        let _ = self.reply(&Reply::Failed(refusal.shortened()));
     }
 
     /// Passes the memory and the disks to `sink`, and returns after all contents have arrived. The
