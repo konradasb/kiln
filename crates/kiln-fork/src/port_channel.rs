@@ -20,7 +20,7 @@ use messages::{receive, send};
 /// The maximum number of rights in a message.
 pub const MAX_RIGHTS: usize = messages::MAX_RIGHTS;
 
-/// The time limit for the first message of a new child.
+/// The time limit for a message to the peer, and for the first message of a new child.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// `MACH_PORT_RIGHT_SEND`
@@ -268,7 +268,7 @@ impl RightSender {
             let peer = arrived.next().ok_or(io::ErrorKind::InvalidData)?;
             self.peer.insert(peer)
         };
-        send(peer.name(), rights)
+        send(peer.name(), rights, PATIENCE)
     }
 }
 
@@ -287,7 +287,7 @@ impl RightReceiver {
         // The children of this process must not find the port of its parent.
         register(0)?;
         let port = ReceiveRight::new()?;
-        send(parent.name(), vec![port.sender()?])?;
+        send(parent.name(), vec![port.sender()?], PATIENCE)?;
         Ok(Self(port))
     }
 

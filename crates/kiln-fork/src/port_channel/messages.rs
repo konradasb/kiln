@@ -34,8 +34,8 @@ const RECEIVE_TIMEOUT: i32 = 0x100;
 /// `MACH_RCV_TIMED_OUT`
 const TIMED_OUT: kern_return_t = 0x1000_4003;
 
-/// The time limit for a message in milliseconds, for a receiver whose queue is full.
-const SEND_TIMEOUT_MS: u32 = 10_000;
+/// `MACH_SEND_TIMED_OUT`
+const SEND_TIMED_OUT: kern_return_t = 0x1000_0004;
 
 /// The size of the information that the kernel can add to a received message.
 const TRAILER_SIZE: usize = 128;
@@ -139,8 +139,8 @@ fn as_message_size(size: usize) -> io::Result<u32> {
     u32::try_from(size).map_err(io::Error::other)
 }
 
-/// Sends these rights to a port.
-pub(super) fn send(port: mach_port_t, rights: Vec<SendRight>) -> io::Result<()> {
+/// Sends these rights to a port. Waits at most for `timeout` if the queue of the receiver is full.
+pub(super) fn send(port: mach_port_t, rights: Vec<SendRight>, timeout: Duration) -> io::Result<()> {
     if rights.len() > MAX_RIGHTS {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -156,15 +156,24 @@ pub(super) fn send(port: mach_port_t, rights: Vec<SendRight>) -> io::Result<()> 
     for (place, right) in message.rights.iter_mut().zip(&rights) {
         (place.name, place.disposition) = (right.name(), MOVE_SEND);
     }
+    let timeout_ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: the message has `size` initialised bytes. This process owns the rights in it, and the
     // right to send to the port.
     let result = unsafe {
         let options = SEND_MESSAGE | SEND_TIMEOUT;
-        mach_msg(&raw mut message, options, size, 0, 0, SEND_TIMEOUT_MS, 0)
+        mach_msg(&raw mut message, options, size, 0, 0, timeout_ms, 0)
     };
-    check("send a message", result)?;
-    // The rights belong to the receiver now. After an error, they remain with this process.
+    let is_too_late = result == SEND_TIMED_OUT;
+    if !is_too_late {
+        check("send a message", result)?;
+    }
+    // The rights belong to the message now. After other errors, they remain with this process.
     rights.into_iter().for_each(std::mem::forget);
+    if is_too_late {
+        // SAFETY: the kernel has returned the message with its rights, possibly under other names.
+        unsafe { mach_msg_destroy(&raw mut message) };
+        return Err(ErrorKind::TimedOut.into());
+    }
     Ok(())
 }
 

@@ -12,7 +12,7 @@
 //!
 //! On macOS, the hypervisor refuses a VM to a process that was forked from that of a VM. A process
 //! therefore forks a helper before it uses the hypervisor, and the helper forks the children later.
-//! The memory of the guest reaches the helper through a [`port_channel`].
+//! The memory of the guest reaches the helper through a channel for Mach rights.
 //!
 //! A server process that is forked from a VM also serves the forks of the VM. [`SharedOpenFiles`]
 //! divides its open files among them.
