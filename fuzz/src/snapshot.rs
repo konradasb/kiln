@@ -133,8 +133,8 @@ pub fn snapshot(data: &[u8]) {
         Some(Input::ChangedPages(page_count, map)) => check_map(map, page_count.into()),
         Some(Input::Chain(chain)) => chain.check(),
         Some(Input::WorkingSet(file)) => check_working_set(file),
-        Some(Input::Stream(stream)) => check_stream(stream),
-        Some(Input::Records(records)) => check_stream(&records.to_stream()),
+        Some(Input::Stream(stream)) => _ = check_stream(stream),
+        Some(Input::Records(records)) => _ = check_stream(&records.to_stream()),
         None => {}
     }
 }

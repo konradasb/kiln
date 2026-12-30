@@ -1,8 +1,8 @@
 //! The restore of a machine from an untrusted state.
 //!
-//! This is the only target that requires KVM and has threads. Only a complete machine executes the
-//! code behind the checks of the state: the vCPUs, the interrupts, and devices that resume requests
-//! in flight. On a host without KVM, the target prints a message and does nothing.
+//! This is the only target that requires KVM. Only a complete machine executes the code behind the
+//! checks of the state: the vCPUs, the interrupts, and devices that resume requests in flight. On a
+//! host without KVM, the target prints a message and does nothing.
 
 use std::collections::VecDeque;
 use std::fs;
