@@ -124,8 +124,16 @@ pub fn add_file<T, E: From<FileError>>(
 ) -> Result<T, E> {
     let path = directory.join(name);
     let unfinished = directory.join(format!("{name}.unfinished"));
+    // An interrupted attempt leaves its file behind. The name can also be a link in a directory from
+    // elsewhere, whose target must not change, so the file is always a new one.
+    match fs::remove_file(&unfinished) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            return Err(of_file(&unfinished)(error).into());
+        }
+        _ => {}
+    }
     let mut options = OpenOptions::new();
-    let options = options.write(true).create(true).truncate(true).mode(0o600);
+    let options = options.write(true).create_new(true).mode(0o600);
     let file = options.open(&unfinished).map_err(of_file(&unfinished))?;
     let written = write(&file).and_then(|written| {
         let synced = file.sync_all();
@@ -134,7 +142,7 @@ pub fn add_file<T, E: From<FileError>>(
         Ok(written)
     });
     written.inspect_err(|_| {
-        // A failure is harmless, because the next attempt overwrites the file.
+        // A failure is harmless, because the next attempt removes the file.
         let _ = fs::remove_file(&unfinished);
     })
 }
@@ -162,7 +170,7 @@ fn of_file(path: &Path) -> impl FnOnce(io::Error) -> FileError + use<> {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::{env, process};
 
     use super::*;
@@ -188,6 +196,31 @@ mod tests {
         let error = SnapshotDirectory::create(&path, &names).unwrap_err();
         assert_eq!(error.source.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(path.join(STATE_FILE)).unwrap(), b"x");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn an_added_file_does_not_replace_the_target_of_a_link() {
+        let path = env::temp_dir().join(format!("kiln-added-file-{}", process::id()));
+        fs::create_dir(&path).unwrap();
+        let other = path.join("other");
+        fs::write(&other, "unrelated").unwrap();
+        let unfinished = path.join("working-set.unfinished");
+        symlink("other", &unfinished).unwrap();
+        let add = |content: &[u8]| {
+            add_file(&path, "working-set", |mut file| {
+                file.write_all(content).map_err(of_file(&path))
+            })
+        };
+        add(b"first").unwrap();
+        assert_eq!(fs::read(&other).unwrap(), b"unrelated");
+        assert_eq!(fs::read(path.join("working-set")).unwrap(), b"first");
+
+        // The process was killed during an earlier attempt.
+        fs::write(&unfinished, "incomplete").unwrap();
+        add(b"next").unwrap();
+        assert_eq!(fs::read(path.join("working-set")).unwrap(), b"next");
+        assert!(!unfinished.exists());
         fs::remove_dir_all(path).unwrap();
     }
 }

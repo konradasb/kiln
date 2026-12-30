@@ -523,3 +523,5 @@ the release page on GitHub shows this text.
   argument by a rejected promise. Previously, they threw the error directly.
 - The reclaim of free memory takes no longer if a large guest reports its free memory in many small
   ranges. Previously, the VM could answer no other request for several seconds.
+- `kiln snapshot record` writes the working set into a new file, also if an earlier attempt was
+  interrupted or the directory contains a link with the name of the temporary file.
