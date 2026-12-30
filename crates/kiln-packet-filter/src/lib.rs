@@ -178,16 +178,22 @@ impl PacketFilter {
         access(&self.lookups).take_denial()
     }
 
-    /// Returns the addresses that the guest can reach because of the names that it has looked up.
+    /// Returns the addresses that the guest can reach because of the names that it has looked up. The
+    /// VM must be paused.
     #[must_use]
     pub fn resolved(&self) -> Vec<ResolvedAddress> {
         access(&self.lookups).resolved()
     }
 
     /// Restores the addresses of [`Self::resolved`]. The guest can still have them in a cache, or
-    /// use them for a connection.
+    /// use them for a connection. The VM is paused until [`Self::end_pause`].
     pub fn restore(&self, addresses: Vec<ResolvedAddress>, now: Instant) {
         access(&self.lookups).restore(addresses, now);
+    }
+
+    /// Records the start of a pause of the VM, during which no permitted address expires.
+    pub fn begin_pause(&self, now: Instant) {
+        access(&self.lookups).begin_pause(now);
     }
 
     /// Discounts a pause of the VM, during which the guest could not use any address.

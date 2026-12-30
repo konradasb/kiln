@@ -287,9 +287,8 @@ impl PausedMachine {
                 self.parts.board.memory(),
             )?,
         };
-        if self.parts.paused_at.take().is_some() {
-            self.parts.io_devices.end_pause();
-        }
+        self.parts.paused_at = None;
+        self.parts.io_devices.end_pause();
         if let Some(read_ahead) = self.parts.read_ahead.take() {
             // Otherwise this thread, the loader and the first vCPU would compete for CPUs, which
             // delays a restored guest by about 1 ms.
@@ -385,7 +384,9 @@ impl RunningMachine {
             }
         };
         self.parts.report_halt();
-        self.parts.paused_at = Some(Instant::now());
+        let now = Instant::now();
+        self.parts.paused_at = Some(now);
+        self.parts.io_devices.begin_pause(now);
         Ok(PausedMachine {
             vcpus,
             parts: self.parts,

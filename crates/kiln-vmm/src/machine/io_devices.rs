@@ -194,6 +194,13 @@ impl IoDevices {
         self.networks.iter().for_each(|card| card.announce());
     }
 
+    /// Records the start of a pause of the VM for the addresses that the guest may reach.
+    pub(super) fn begin_pause(&self, now: Instant) {
+        for filter in self.networks.iter().filter_map(|network| network.filter()) {
+            filter.begin_pause(now);
+        }
+    }
+
     /// Discounts a pause of the VM for the addresses that the guest may reach.
     pub(super) fn end_pause(&self) {
         for filter in self.networks.iter().filter_map(|network| network.filter()) {

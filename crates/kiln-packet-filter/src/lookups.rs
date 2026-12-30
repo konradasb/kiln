@@ -53,9 +53,9 @@ pub(crate) struct Lookups {
     addresses: BTreeMap<(Ipv4Addr, DomainName), Instant>,
     /// The frames that deny a name, from the oldest to the newest.
     denials: VecDeque<Vec<u8>>,
-    /// The time of the last packet of the guest. Addresses that were permitted at this time stay
-    /// permitted while the VM is paused.
-    last_packet: Option<Instant>,
+    /// The start of the current pause of the VM. Addresses that were permitted at this time stay
+    /// permitted during the pause.
+    paused_at: Option<Instant>,
 }
 
 /// A question that was sent to the name server.
@@ -148,7 +148,6 @@ impl Lookups {
         now: Instant,
         is_permitted: impl Fn(&DomainName) -> bool,
     ) -> bool {
-        self.last_packet = Some(now);
         let first = (address, DomainName::default());
         let names = self.addresses.range_mut(first..);
         let names = names.take_while(|((known, _), _)| *known == address);
@@ -181,9 +180,9 @@ impl Lookups {
         self.denials.pop_front()
     }
 
-    /// Returns the addresses that were permitted when the guest sent its last packet.
+    /// Returns the addresses that are permitted during the current pause of the VM.
     pub(crate) fn resolved(&self) -> Vec<ResolvedAddress> {
-        let is_permitted = |end: &Instant| self.last_packet.is_none_or(|last| *end >= last);
+        let is_permitted = |end: &Instant| self.paused_at.is_none_or(|start| *end >= start);
         let addresses = self.addresses.iter().filter(|(_, end)| is_permitted(end));
         let addresses = addresses.map(|((address, name), _)| ResolvedAddress {
             address: *address,
@@ -192,19 +191,33 @@ impl Lookups {
         addresses.collect()
     }
 
-    /// Permits these addresses as if they had just been used.
+    /// Permits these addresses as if they had just been used by a VM that is paused since then.
     pub(crate) fn restore(&mut self, addresses: Vec<ResolvedAddress>, now: Instant) {
+        self.begin_pause(now);
+        self.permit_all(addresses, now);
+    }
+
+    /// Permits these addresses as if they had just been used.
+    fn permit_all(&mut self, addresses: Vec<ResolvedAddress>, now: Instant) {
         for ResolvedAddress { address, name } in addresses {
             let name = DomainName::from_state(&name);
             self.permit(address, name, later(now, ADDRESS_LIFE), now);
         }
     }
 
-    /// Permits the addresses that were permitted before a pause of the VM for at least as long as
-    /// after a use.
+    /// Records that the VM is paused.
+    pub(crate) fn begin_pause(&mut self, now: Instant) {
+        self.paused_at = Some(now);
+    }
+
+    /// Permits the addresses that were permitted at the start of a pause for at least as long as
+    /// after a use. Has no effect if the VM was not paused.
     pub(crate) fn end_pause(&mut self, now: Instant) {
-        let addresses = self.resolved();
-        self.restore(addresses, now);
+        if self.paused_at.is_some() {
+            let addresses = self.resolved();
+            self.paused_at = None;
+            self.permit_all(addresses, now);
+        }
     }
 }
 

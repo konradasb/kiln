@@ -226,8 +226,8 @@ fn a_pause_does_not_end_the_validity_of_an_address() {
     let other = Ipv4Addr::new(1, 1, 1, 2);
     assert!(filter.look_up("a.example.org", PUBLIC, now));
     assert!(filter.look_up("b.example.org", other, now + HOUR * 2));
-    // At the time of the last packet, only one address is valid.
-    assert!(filter.sends(&tcp(other, 443, ACK), now + HOUR * 2));
+    // At the start of the pause, only one address is valid.
+    filter.begin_pause(now + HOUR * 2);
     let resolved = filter.resolved();
     let expected = ResolvedAddress {
         address: other,
@@ -238,9 +238,24 @@ fn a_pause_does_not_end_the_validity_of_an_address() {
     assert!(filter.sends(&tcp(other, 443, ACK), now + HOUR * 100));
     assert!(!filter.sends(&tcp(PUBLIC, 443, ACK), now + HOUR * 100));
 
+    // A restored VM can stay paused too.
     let restored = super::filter(&["b.example.org"]);
     restored.restore(resolved, now);
-    assert!(restored.sends(&tcp(other, 443, ACK), now));
+    restored.end_pause(now + HOUR * 100);
+    assert!(restored.sends(&tcp(other, 443, ACK), now + HOUR * 100));
+}
+
+#[test]
+fn a_pause_does_not_permit_an_expired_address() {
+    let now = Instant::now();
+    let filter = filter(&["*.example.org"]);
+    assert!(filter.look_up("a.example.org", PUBLIC, now));
+    assert!(filter.sends(&tcp(PUBLIC, 443, ACK), now));
+    // The guest sends nothing else before the pause.
+    filter.begin_pause(now + HOUR * 2);
+    assert_eq!(filter.resolved(), []);
+    filter.end_pause(now + HOUR * 2);
+    assert!(!filter.sends(&tcp(PUBLIC, 443, ACK), now + HOUR * 2));
 }
 
 #[test]

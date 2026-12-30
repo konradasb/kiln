@@ -103,7 +103,8 @@ that Kiln provides:
 - **Private addresses in a response are ignored.** The owner of a domain chooses its addresses, and
   could choose an internal service of the operator.
 - **An address remains permitted for one hour after the last packet to it,** or for its TTL if that
-  is longer, up to 24 hours.
+  is longer, up to 24 hours. An address that is permitted at the start of a pause of the VM remains
+  permitted for at least one hour after the pause.
 - **Several threads can use the filter**, one for each queue pair of a card. A thread that receives
   frames holds a shared lock, and the sender of a question takes it exclusively. A response can thus
   never arrive in a pass that began without an open question.
