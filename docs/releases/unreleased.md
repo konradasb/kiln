@@ -756,3 +756,6 @@ the release page on GitHub shows this text.
 - A VM starts directly after a kill of its previous process if the host has not closed its tap device
   or its Unix sockets yet. Kiln waits for up to 500 ms, as for disks. Previously, it waited only
   100 ms for a tap device, and not at all for a socket.
+- With `memory.track_changes`, the guest is no longer slower after its first snapshot has failed or
+  was cancelled during the copy of the disks. Previously, Kiln logged its writes until the next
+  snapshot.

@@ -117,6 +117,38 @@ fn the_log_of_writes_ends_after_a_failure_to_read_it() {
     assert!(!vm.parts().unwrap().has_write_log());
 }
 
+/// The changes since the cancelled snapshot are useless, and there is no earlier snapshot.
+#[test]
+#[ignore = "needs a lab host"]
+fn the_log_of_writes_ends_with_the_cancellation_of_the_first_snapshot() {
+    let mut spec = VmSpec::default();
+    spec.boot.kernel = Some(lab_kernel());
+    spec.serial.output = SerialOutput::None;
+    spec.memory.track_changes = true;
+    let mut vm = Vm::new(spec, None).unwrap();
+    vm.act(Action::Start).unwrap();
+    vm.save(SnapshotFiles {
+        state: empty_file(),
+        memory: empty_file(),
+        incremental: None,
+        disks: BTreeMap::new(),
+    })
+    .unwrap();
+    // The guest continues before the snapshot is complete.
+    while !matches!(
+        vm.unfinished_snapshot,
+        Some(UnfinishedSnapshot::Disks { .. })
+    ) {
+        let event = vm.events().unwrap().wait(Duration::from_secs(60)).unwrap();
+        vm.take_event(event);
+    }
+    assert!(vm.parts().unwrap().has_write_log());
+
+    vm.cancel_snapshot();
+    assert_eq!(vm.state(), VmState::Running);
+    assert!(!vm.parts().unwrap().has_write_log());
+}
+
 /// The event arrives after the last copy pass, and before the pause for the rest of the memory.
 #[test]
 #[ignore = "needs a lab host"]

@@ -384,6 +384,8 @@ impl Parts {
         };
         // The devices may be running, so the changes of the disks are restored later.
         self.earlier_disk_changes = earlier.disks;
+        // Without known changes, no snapshot needs the log.
+        self.end_write_log();
     }
 
     /// Completes [`Self::forget_snapshot`] for the disks. The devices must be at rest.
