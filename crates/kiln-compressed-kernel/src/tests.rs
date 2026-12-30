@@ -8,7 +8,7 @@ use kiln_units::ByteSize;
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::files::{gzip, unified_kernel_image, zboot, zstandard};
+use crate::files::{gzip, image, unified_kernel_image, zboot, zstandard};
 use crate::{DecodeError, Destination, HEADER_SIZE, Kernel, find};
 
 /// Files in the format Zstandard.
@@ -72,14 +72,6 @@ fn decode_with_ruzstd(frame: &[u8]) -> Vec<u8> {
     let mut decoder = ruzstd::decoding::StreamingDecoder::new(frame).unwrap();
     decoder.read_to_end(&mut content).unwrap();
     content
-}
-
-/// Returns an uncompressed kernel of 300 KiB.
-fn image() -> Vec<u8> {
-    let mut image: Vec<u8> = (0..=250).cycle().take(300 << 10).collect();
-    image[..2].copy_from_slice(b"MZ");
-    image[56..60].copy_from_slice(b"ARM\x64");
-    image
 }
 
 /// Bytes with repetitions, like most files.

@@ -125,8 +125,7 @@ fn write_new(path: &Path, content: &[u8], is_wanted: impl Fn() -> bool) -> io::R
 
 #[cfg(test)]
 mod tests {
-
-    use kiln_compressed_kernel::files::{gzip, unified_kernel_image, zboot, zstandard};
+    use kiln_compressed_kernel::files::{gzip, image, unified_kernel_image, zboot, zstandard};
     use kiln_test_files::TestDirectory;
 
     use super::*;
@@ -150,14 +149,6 @@ mod tests {
         fn image(&self) -> PathBuf {
             self.0.join("Image")
         }
-    }
-
-    /// Returns an uncompressed kernel.
-    fn image() -> Vec<u8> {
-        let mut image: Vec<u8> = (0..=250).cycle().take(300 << 10).collect();
-        image[..2].copy_from_slice(b"MZ");
-        image[56..60].copy_from_slice(b"ARM\x64");
-        image
     }
 
     #[test]

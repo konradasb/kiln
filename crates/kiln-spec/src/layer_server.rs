@@ -144,14 +144,11 @@ impl DiskSpec {
 mod tests {
     use super::*;
     use crate::VmSpec;
+    use crate::tests;
 
-    /// Returns the disk with these fields, or the error.
+    /// Returns the disk with a path and these fields, or the error.
     fn disk(fields: &str) -> Result<DiskSpec, SpecError> {
-        let toml = format!("boot.kernel = 'vmlinux'\ndisks = [{{ path = 'base', {fields} }}]");
-        let mut spec = VmSpec::from_toml(&toml)?;
-        spec.name_devices();
-        spec.validate()?;
-        Ok(spec.disks.remove(0))
+        tests::disk(&format!("path = 'base', {fields}"))
     }
 
     /// Returns the images of the layers, or `None` for each file.

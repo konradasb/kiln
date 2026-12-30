@@ -107,20 +107,10 @@ impl VmSpec {
 #[cfg(test)]
 mod tests {
     use kiln_error_codes::ErrorCode;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
-
-    /// Returns the validated spec of a VM with these additional fields.
-    fn check(fields: &Value) -> Result<VmSpec, SpecError> {
-        let mut document = json!({ "boot": { "kernel": "/vmlinux" } });
-        let fields = fields.as_object().unwrap().clone();
-        document.as_object_mut().unwrap().extend(fields);
-        let mut spec = VmSpec::from_value(document)?;
-        spec.name_devices();
-        spec.validate()?;
-        Ok(spec)
-    }
+    use crate::tests::vm;
 
     #[test]
     fn the_first_device_contains_the_root_filesystem_of_a_vm_without_disks() {
@@ -130,12 +120,12 @@ mod tests {
             ([&writable, &read_only], "root=/dev/pmem0 rw"),
             ([&read_only, &writable], "root=/dev/pmem0 ro"),
         ] {
-            let spec = check(&json!({ "pmem": devices })).unwrap();
+            let spec = vm(&json!({ "pmem": devices })).unwrap();
             assert_eq!(spec.pmem[1].id.as_deref(), Some("pmem1"));
             let arguments = spec.kernel_arguments();
             assert!(arguments.ends_with(root), "{arguments}");
             let disks = json!([{ "path": "/c" }]);
-            let spec = check(&json!({ "pmem": devices, "disks": disks })).unwrap();
+            let spec = vm(&json!({ "pmem": devices, "disks": disks })).unwrap();
             assert!(spec.kernel_arguments().ends_with("root=/dev/vda rw"));
         }
     }
@@ -156,19 +146,19 @@ mod tests {
             let mut document = json!({ "path": "/a" });
             let fields = fields.as_object().unwrap().clone();
             document.as_object_mut().unwrap().extend(fields);
-            let error = check(&json!({ "pmem": [document] })).unwrap_err();
+            let error = vm(&json!({ "pmem": [document] })).unwrap_err();
             assert_eq!(error.pointer(), format!("/pmem/0/{pointer}"));
             assert_eq!(error.code(), ErrorCode::InvalidValue);
         }
         let devices = |count| json!({ "pmem": vec![json!({ "path": "/a" }); count] });
-        check(&devices(MAX_DEVICES)).unwrap();
-        let error = check(&devices(MAX_DEVICES + 1)).unwrap_err();
+        vm(&devices(MAX_DEVICES)).unwrap();
+        let error = vm(&devices(MAX_DEVICES + 1)).unwrap_err();
         assert_eq!(error.pointer(), "/pmem");
     }
 
     #[test]
     fn an_id_is_unique_among_all_devices() {
-        let error = check(&json!({
+        let error = vm(&json!({
             "disks": [{ "id": "data", "path": "/a" }],
             "pmem": [{ "id": "data", "path": "/b" }],
         }));
@@ -181,16 +171,16 @@ mod tests {
             "lifecycle": { "forkable": true },
             "pmem": [{ "path": "/a", "read_only": true }],
         });
-        check(&document).unwrap();
+        vm(&document).unwrap();
         document["pmem"][0]["read_only"] = json!(false);
-        let error = check(&document).unwrap_err();
+        let error = vm(&document).unwrap_err();
         assert_eq!(error.pointer(), "/pmem/0/read_only");
     }
 
     #[test]
     fn the_host_side_can_be_changed() {
         let document = json!({ "pmem": [{ "path": "/a", "rate_limit": { "operations": 5 } }] });
-        let mut spec = check(&document).unwrap();
+        let mut spec = vm(&document).unwrap();
         let changes = json!({ "pmem": { "pmem0": { "path": "/b", "rate_limit": {} } } });
         let overrides = crate::SpecOverrides::from_value(changes.clone()).unwrap();
         assert_eq!(serde_json::to_value(&overrides).unwrap(), changes);

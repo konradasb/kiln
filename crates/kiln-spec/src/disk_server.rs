@@ -93,18 +93,8 @@ impl DiskSpec {
 
 #[cfg(test)]
 mod tests {
-    use crate::VmSpec;
-
     use super::*;
-
-    /// Returns the disk with these fields, or the error.
-    fn disk(fields: &str) -> Result<DiskSpec, SpecError> {
-        let toml = format!("boot.kernel = 'vmlinux'\ndisks = [{{ {fields} }}]");
-        let mut spec = VmSpec::from_toml(&toml)?;
-        spec.name_devices();
-        spec.validate()?;
-        Ok(spec.disks.remove(0))
-    }
+    use crate::tests::disk;
 
     #[test]
     fn a_disk_server_has_defaults() {

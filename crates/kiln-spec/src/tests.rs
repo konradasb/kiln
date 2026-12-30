@@ -112,6 +112,26 @@ pub(crate) const EVERYTHING: &str = r#"
     latest.meta-data.tags = ["a", 1, 1.5, true]
 "#;
 
+/// Returns the validated spec of a VM with these additional fields.
+pub(crate) fn vm(fields: &Value) -> Result<VmSpec, SpecError> {
+    let mut document = json!({ "boot": { "kernel": "/vmlinux" } });
+    let fields = fields.as_object().unwrap().clone();
+    document.as_object_mut().unwrap().extend(fields);
+    let mut spec = VmSpec::from_value(document)?;
+    spec.name_devices();
+    spec.validate()?;
+    Ok(spec)
+}
+
+/// Returns the validated spec of a disk with these fields.
+pub(crate) fn disk(fields: &str) -> Result<DiskSpec, SpecError> {
+    let toml = format!("boot.kernel = 'vmlinux'\ndisks = [{{ {fields} }}]");
+    let mut spec = VmSpec::from_toml(&toml)?;
+    spec.name_devices();
+    spec.validate()?;
+    Ok(spec.disks.remove(0))
+}
+
 /// The remaining fields, which cannot be combined with some of the others.
 pub(crate) const REMAINING: &str = r#"
     [[vhost_user]]

@@ -224,20 +224,9 @@ impl VmSpec {
 #[cfg(test)]
 mod tests {
     use kiln_error_codes::ErrorCode;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
-    use super::*;
-
-    /// Returns the validated spec of a VM with these additional fields.
-    fn check(fields: &Value) -> Result<VmSpec, SpecError> {
-        let mut document = json!({ "boot": { "kernel": "/vmlinux" } });
-        let fields = fields.as_object().unwrap().clone();
-        document.as_object_mut().unwrap().extend(fields);
-        let mut spec = VmSpec::from_value(document)?;
-        spec.name_devices();
-        spec.validate()?;
-        Ok(spec)
-    }
+    use crate::tests::vm;
 
     #[test]
     fn each_type_has_a_default_number_of_queues() {
@@ -253,7 +242,7 @@ mod tests {
             ("gpio", 2),
         ] {
             let device = json!({ "type": name, "socket": "/s" });
-            let spec = check(&json!({ "vhost_user": [device] })).unwrap();
+            let spec = vm(&json!({ "vhost_user": [device] })).unwrap();
             assert_eq!(spec.vhost_user[0].queue_count(), count, "{name}");
             assert_eq!(spec.vhost_user[0].id.as_deref(), Some("vhost0"));
         }
@@ -268,7 +257,7 @@ mod tests {
             ("scsi", 4),
         ] {
             let device = json!({ "type": name, "socket": "/s", "queues": count });
-            let spec = check(&json!({ "vhost_user": [device] })).unwrap();
+            let spec = vm(&json!({ "vhost_user": [device] })).unwrap();
             assert_eq!(spec.vhost_user[0].queue_count(), count, "{name}");
         }
     }
@@ -292,7 +281,7 @@ mod tests {
             let mut document = json!({ "type": "block", "socket": "/s" });
             let fields = device.as_object().unwrap().clone();
             document.as_object_mut().unwrap().extend(fields);
-            let error = check(&json!({ "vhost_user": [document] })).unwrap_err();
+            let error = vm(&json!({ "vhost_user": [document] })).unwrap_err();
             assert_eq!(error.pointer(), format!("/vhost_user/0/{pointer}"));
             assert_eq!(error.code(), ErrorCode::InvalidValue);
         }
@@ -300,7 +289,7 @@ mod tests {
 
     #[test]
     fn an_id_is_unique_among_all_devices() {
-        let error = check(&json!({
+        let error = vm(&json!({
             "disks": [{ "id": "data", "path": "/a" }],
             "vhost_user": [{ "id": "data", "type": "block", "socket": "/s" }],
         }));
@@ -314,10 +303,10 @@ mod tests {
             (json!({ "lifecycle": { "forkable": true } }), false),
             (json!({ "memory": { "track_changes": true } }), true),
         ] {
-            check(&other).unwrap();
+            vm(&other).unwrap();
             let mut document = other.clone();
             document["vhost_user"] = devices.clone();
-            let error = check(&document).err().map(|error| error.pointer());
+            let error = vm(&document).err().map(|error| error.pointer());
             assert_eq!(error.is_none(), is_valid, "{other}");
             assert!(error.is_none_or(|pointer| pointer == "/vhost_user"));
         }

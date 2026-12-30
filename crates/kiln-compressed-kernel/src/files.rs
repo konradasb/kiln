@@ -9,6 +9,13 @@ pub use kiln_unified_kernel::files::unified_kernel_image;
 /// The position of the first section in an EFI program of [`efi_program`].
 const DATA_POSITION: u32 = 256;
 
+/// Returns an uncompressed kernel of 300 KiB, in the format of Linux for aarch64.
+#[must_use]
+pub fn image() -> Vec<u8> {
+    let start = b"MZ".iter().chain(&[0; 54]).chain(b"ARM\x64").copied();
+    start.chain((0..=250).cycle()).take(300 << 10).collect()
+}
+
 /// Returns a file in the format gzip.
 #[must_use]
 pub fn gzip(content: &[u8]) -> Vec<u8> {
