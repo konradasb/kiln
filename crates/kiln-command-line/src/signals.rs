@@ -21,11 +21,13 @@ pub(crate) use kernel_queue::SignalFile;
 #[cfg(target_os = "linux")]
 pub(crate) use signal_descriptor::SignalFile;
 
-/// Waits until a file is ready, at most for `timeout`. Returns false after the timeout. A signal
-/// can end the wait early.
+/// The maximum timeout of one wait. macOS refuses timeouts of more than 24 days.
+const MAX_TIMEOUT: Duration = Duration::from_hours(24);
+
+/// Waits until a file is ready, at most for `timeout`. Returns false after the timeout, or after
+/// [`MAX_TIMEOUT`] if that is shorter. A signal can end the wait early.
 pub(crate) fn wait(files: &mut [PollFd<'_>], timeout: Option<Duration>) -> Result<bool, Failure> {
-    // A timeout beyond the range of the system call is equivalent to none.
-    let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout).ok());
+    let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout.min(MAX_TIMEOUT)).ok());
     match poll(files, timeout.as_ref()) {
         Ok(count) => Ok(count > 0),
         Err(Errno::INTR) => Ok(true),
@@ -136,6 +138,16 @@ mod tests {
     fn is_ready(file: &SignalFile) -> bool {
         let mut files = [PollFd::new(file, PollFlags::IN)];
         wait(&mut files, Some(Duration::ZERO)).unwrap()
+    }
+
+    #[test]
+    fn a_timeout_can_be_longer_than_the_system_permits() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(writer);
+        let mut files = [PollFd::new(&reader, PollFlags::IN)];
+        for timeout in [Duration::from_hours(24 * 365), Duration::MAX] {
+            assert!(wait(&mut files, Some(timeout)).unwrap());
+        }
     }
 
     /// Sends a signal that other threads ignore.

@@ -23,6 +23,9 @@ use thiserror::Error;
 /// cannot report free space in the queue.
 const INTERVAL: Duration = Duration::from_millis(1);
 
+/// The maximum timeout of one system call. macOS refuses timeouts of more than 24 days.
+const MAX_TIMEOUT: Duration = Duration::from_hours(24);
+
 /// The conditions that end the use of a stream early.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Limits {
@@ -100,8 +103,7 @@ impl Limits {
                     if remaining.is_zero() {
                         return Err(ErrorKind::TimedOut.into());
                     }
-                    // A timeout that is too long for the system is equivalent to none.
-                    Timespec::try_from(remaining).ok()
+                    Timespec::try_from(remaining.min(MAX_TIMEOUT)).ok()
                 }
                 None => None,
             };
@@ -246,5 +248,13 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         stream.remove_deadline();
         assert_eq!(stream.read(&mut [0; 8]).unwrap(), 4);
+    }
+
+    #[test]
+    fn a_deadline_can_be_in_the_distant_future() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        peer.write_all(b"data").unwrap();
+        let limits = Limits::until(Some(Instant::now() + Duration::from_hours(24 * 365)));
+        limits.wait(&stream, PollFlags::IN).unwrap();
     }
 }

@@ -29,6 +29,10 @@ use crate::sources::Interest;
 /// The maximum number of reports for each call of [`Poller::wait`].
 const REPORTS_AT_ONCE: usize = 32;
 
+/// The maximum timeout of one call of the kernel, which refuses timeouts of more than 68 years. A
+/// worker that wakes up earlier than necessary waits again.
+const MAX_TIMEOUT: Duration = Duration::from_hours(24);
+
 /// Makes the timeouts of the calling thread precise. macOS has no such setting for a thread, and no
 /// timeout of a worker depends on it.
 ///
@@ -173,7 +177,8 @@ impl Poller {
         self.forget(file, EVFILT_WRITE)
     }
 
-    /// Waits for arrivals for at most this timeout, or without a limit if there is none.
+    /// Waits for arrivals for at most this timeout, or without a limit if there is none. The wait
+    /// can end after [`MAX_TIMEOUT`] without an arrival.
     ///
     /// # Errors
     ///
@@ -187,7 +192,7 @@ impl Poller {
         } else {
             0
         };
-        let timeout = timeout.filter(|_| !is_immediate).and_then(timespec_of);
+        let timeout = timeout.filter(|_| !is_immediate).map(timespec_of);
         // SAFETY: the kernel writes at most `REPORTS_AT_ONCE` elements to the buffer, which is
         // borrowed mutably. `timeout` lives until the end of the call, and a null pointer denotes
         // the absence of a limit.
@@ -271,12 +276,13 @@ fn change(file: u64, filter: i16, flags: u16, data: u64) -> kevent64_s {
     }
 }
 
-/// Converts a timeout, or returns `None` for one of more than 292 billion years.
-fn timespec_of(time: Duration) -> Option<timespec> {
-    Some(timespec {
-        tv_sec: time.as_secs().try_into().ok()?,
-        tv_nsec: time.subsec_nanos().into(),
-    })
+/// Converts a timeout, limited to [`MAX_TIMEOUT`].
+fn timespec_of(timeout: Duration) -> timespec {
+    let timeout = timeout.min(MAX_TIMEOUT);
+    timespec {
+        tv_sec: timeout.as_secs().cast_signed(),
+        tv_nsec: timeout.subsec_nanos().into(),
+    }
 }
 
 #[cfg(test)]
@@ -412,6 +418,17 @@ mod tests {
             queue.change(file, Interest::DataAndRoom, 8).unwrap();
             assert_eq!(reported_now(&queue), [8]);
             queue.change(file, Interest::Data, 8).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_timeout_can_be_longer_than_the_kernel_permits() {
+        let queue = Poller::new().unwrap();
+        let event = Event::new().unwrap();
+        queue.add_event(&event, 1).unwrap();
+        for seconds in [1 << 32, u64::MAX] {
+            event.signal();
+            assert_eq!(reported(&queue, Duration::from_secs(seconds)), [1]);
         }
     }
 

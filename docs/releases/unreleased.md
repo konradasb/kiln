@@ -730,3 +730,5 @@ the release page on GitHub shows this text.
   raises an `InvalidResponseError`. Previously, the process kept running.
 - On macOS, `kiln run` starts if its standard input is a device such as `/dev/null`. Previously, it
   failed with the error `Invalid argument`.
+- On macOS, a time limit of more than 24 days no longer causes the error `Invalid argument` in the
+  Rust SDK and the commands, and a very low rate limit no longer ends the worker of its device.
