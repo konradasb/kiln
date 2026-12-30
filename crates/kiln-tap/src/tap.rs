@@ -253,7 +253,8 @@ impl Tap {
     ///
     /// # Errors
     ///
-    /// Fails if the file does not belong to such a device.
+    /// Fails if the file does not belong to such a device. A missing `IFF_NO_PI` is not detected
+    /// for a tap device: the kernel reports the same bit (`IFF_NOFILTER`) if it has no filter.
     pub fn from_passed(file: OwnedFd) -> Result<Self, TapError> {
         let file = File::from(file);
         let (name, has_headers) = requests::read_device(&file).map_err(TapError::NotATap)?;

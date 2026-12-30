@@ -484,8 +484,10 @@ names each file by a number:
   of the VM process therefore needs read and write access to the file or directory itself, but not
   to its path. All other files need no permissions.
 - **`referenced_files` and the socket of a disk server** accept only paths.
-- **A tap device** must have the flags `IFF_TAP`, `IFF_NO_PI` and `IFF_VNET_HDR`. **A vsock socket**
-  must be a listening Unix stream socket, and Kiln does not remove its path.
+- **A tap device** must have the flags `IFF_TAP`, `IFF_NO_PI` and `IFF_VNET_HDR`. Kiln cannot detect
+  that `IFF_NO_PI` is missing, because Linux does not report it reliably. The guest then has no
+  working network.
+- **A vsock socket** must be a listening Unix stream socket, and Kiln does not remove its path.
 - **A snapshot directory** and those of its parents can be open directories. Their files must be
   readable by the user of the VM process, and links cannot lead out of the directory. If a disk in
   the snapshot gets a persistent `overlay`, its files become `layers`, such as
