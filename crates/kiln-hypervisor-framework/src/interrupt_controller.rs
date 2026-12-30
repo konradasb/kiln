@@ -12,8 +12,9 @@ const FIRST_SHARED_INTERRUPT: u32 = 32;
 /// The first interrupt for messages, after those of the pins.
 const FIRST_MESSAGE: u16 = 64;
 
-/// The number of interrupts for messages: all others that the framework has.
-const MESSAGE_COUNT: u16 = 1020 - FIRST_MESSAGE;
+/// The number of interrupts for messages. The last shared interrupt, 1019, is not among them:
+/// Linux refuses a frame with it.
+const MESSAGE_COUNT: u16 = 1019 - FIRST_MESSAGE;
 
 /// The offset of the register that receives messages in the frame (`GICM_SET_SPI_NSR`).
 const MESSAGE_REGISTER: u64 = 0x40;
@@ -67,10 +68,10 @@ mod tests {
             message_interrupt(frame, message).map(|(_, interrupt)| interrupt)
         };
         assert_eq!(interrupt(0x0808_0040, 64), Some(64));
-        assert_eq!(interrupt(0x0808_0040, 1019), Some(1019));
-        // The interrupts of the pins, and the special numbers.
+        assert_eq!(interrupt(0x0808_0040, 1018), Some(1018));
+        // The interrupts of the pins, and those after the frame.
         assert_eq!(interrupt(0x0808_0040, 63), None);
-        assert_eq!(interrupt(0x0808_0040, 1020), None);
+        assert_eq!(interrupt(0x0808_0040, 1019), None);
         assert_eq!(interrupt(0x0808_0040, u32::MAX), None);
         assert_eq!(interrupt(0x0808_0044, 64), None);
         assert_eq!(interrupt(u64::MAX, 64), None);
