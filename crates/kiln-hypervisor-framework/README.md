@@ -84,6 +84,9 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
   controller that belong to a vCPU, because `hv_gic_state_create` omits them. The rest of the
   interrupt controller is a property list of 126 kB in a private format of macOS. Kiln stores it
   unchanged, so a snapshot of a Mac cannot continue on KVM.
+- **Order of the vCPUs.** This list identifies the vCPUs by the order of their creation. The thread of
+  a vCPU therefore waits until the threads of all lower indices have created theirs
+  ([`vcpu_states.rs`](src/vcpu_states.rs)). Otherwise, a vCPU could lose its timer after a restore.
 - **Features.** The processor has the generic model of Apple. The guest does not see SME.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.

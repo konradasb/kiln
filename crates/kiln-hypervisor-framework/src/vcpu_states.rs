@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use kiln_hypervisor::{HypervisorError, VcpuInterrupter, vcpu_affinity};
 
@@ -34,6 +35,9 @@ pub(crate) enum Power {
     /// The guest cannot use the vCPU.
     Withheld,
 }
+
+/// The time limit for the creation of the vCPUs with lower indices, which takes milliseconds.
+const CREATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The reason why the guest cannot start a vCPU.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -122,6 +126,35 @@ impl VcpuStates {
     /// Removes a vCPU. Its interrupter has no effect afterwards.
     pub(crate) fn remove(&self, index: u32) {
         self.lock().remove(&index);
+        self.changed.notify_all();
+    }
+
+    /// Waits until the framework has all vCPUs with lower indices.
+    ///
+    /// The framework numbers the vCPUs in the order of their creation, and its state of the
+    /// interrupt controller identifies them by this number. With another order after a restore, a
+    /// vCPU would have the private interrupts of another one, and would lose its timer.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a vCPU with a lower index has no thread within the time limit.
+    pub(crate) fn wait_for_lower(&self, index: u32) -> Result<(), HypervisorError> {
+        let is_missing = |states: &mut BTreeMap<u32, State>| {
+            let mut lower = states.range(..index);
+            lower.any(|(_, state)| state.handle.is_none())
+        };
+        let states = self.lock();
+        let waited = self
+            .changed
+            .wait_timeout_while(states, CREATION_TIMEOUT, is_missing);
+        let (_states, result) = waited.unwrap_or_else(PoisonError::into_inner);
+        if result.timed_out() {
+            return Err(HypervisorError::Refused {
+                action: "create a vCPU before those with lower indices",
+                source: io::ErrorKind::TimedOut.into(),
+            });
+        }
+        Ok(())
     }
 
     /// Sets the vCPU of the framework.
@@ -129,6 +162,7 @@ impl VcpuStates {
         if let Some(state) = self.lock().get_mut(&index) {
             state.handle = Some(handle);
         }
+        self.changed.notify_all();
     }
 
     /// Changes whether a vCPU runs.

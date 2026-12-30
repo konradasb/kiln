@@ -16,6 +16,9 @@ SME and of the software context.
 without a documented format. It omits the registers of the CPU interface, which are therefore part
 of the state of each vCPU. The snapshot contains the list in the new optional field `opaque`.
 
+- **Order of the vCPUs.** The list identifies the vCPUs by the order of their creation. Each vCPU has
+  a thread that creates it, so the order was random, and 14 of 110 clones of a VM with two possible
+  vCPUs lost their timer. Kiln now creates the vCPUs in the order of their indices.
 - **Between systems.** A state with this field is refused on Linux, and a state without it on
   macOS, with [KILN-E0501](../errors.md#kiln-e0501). A translation would need the private format.
 - **Between versions of macOS.** Apple guarantees nothing. The framework checks the version in the

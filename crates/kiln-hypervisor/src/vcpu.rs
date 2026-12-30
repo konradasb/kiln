@@ -12,7 +12,8 @@ use crate::{
 /// A virtual processor. The thread that runs the vCPU owns it.
 pub trait Vcpu: VcpuRegisters + Debug + Send {
     /// Prepares the current thread to run the vCPU, and returns the interrupter that can stop
-    /// it. After this call, only this thread may run the vCPU.
+    /// it. After this call, only this thread may run the vCPU. The call can wait until the vCPUs
+    /// with lower indices have threads too.
     ///
     /// # Errors
     ///

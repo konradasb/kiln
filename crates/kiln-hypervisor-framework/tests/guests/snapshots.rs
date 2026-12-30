@@ -1,11 +1,12 @@
 //! Guests that continue in a new VM.
 
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
 
 use kiln_hypervisor::{
     ClockReading, HypervisorError, InterruptControllerState, InterruptMessage, RegisterId,
-    VcpuClock, VcpuState, VcpuStop, counter_frequency,
+    VcpuClock, VcpuStart, VcpuState, VcpuStop, counter_frequency,
 };
 
 use crate::guest::{
@@ -59,6 +60,49 @@ guest_code! {
         "str x1, [x9]"
     }
 
+    /// Starts a timer while interrupts are masked, and accepts them after the first gate.
+    fn run_periodic_timer() {
+        "msr daifset, #2"
+        "mov x27, #0x9000"
+        "movk x27, #1, lsl #32"
+        "mrs x1, cntvct_el0"
+        "add x1, x1, #0x40, lsl #12"
+        "msr cntv_cval_el0, x1"
+        "mov x1, #1"
+        "msr cntv_ctl_el0, x1"
+        "isb"
+        "1:"
+        "ldr x1, [x27]"
+        "cbz x1, 1b"
+        "msr daifclr, #2"
+        "2:"
+        "wfi"
+        "b 2b"
+    }
+
+    /// The handler of the periodic timer, with a gate after each step: accept the interrupt, set
+    /// the timer again, and end the interrupt.
+    fn handle_periodic_timer() {
+        "mov x28, #0x20000000"
+        "mrs x29, s3_0_c12_c12_0"
+        "1:"
+        "ldr x1, [x27, #8]"
+        "cbz x1, 1b"
+        "mrs x1, cntvct_el0"
+        "add x1, x1, #0x40, lsl #12"
+        "msr cntv_cval_el0, x1"
+        "isb"
+        "2:"
+        "ldr x1, [x27, #16]"
+        "cbz x1, 2b"
+        "msr s3_0_c12_c12_1, x29"
+        "3:"
+        "ldr x1, [x27, #24]"
+        "cbz x1, 3b"
+        "str x29, [x28]"
+        "eret"
+    }
+
     /// Starts the timer, which expires after 4 million ticks.
     fn start_slow_timer() {
         "mrs x1, cntvct_el0"
@@ -97,14 +141,19 @@ impl Saved {
     /// Continues the guest in a new VM with the same code. The counter has stopped meanwhile.
     fn restore(&self, code: &[&[u8]]) -> Guest {
         let mut guest = guest(code);
+        self.write_to(&mut guest);
+        guest
+    }
+
+    /// Gives this state to a new guest.
+    fn write_to(&self, guest: &mut Guest) {
         let now = guest.vm.clock().unwrap();
         assert!(now.host_counter > self.at.host_counter);
         let vcpu = guest.vcpu();
         vcpu.attach_to_thread().unwrap();
         vcpu.set_state(&self.vcpu).unwrap();
         vcpu.set_clock(&self.clock, &now).unwrap();
-        restore_interrupts(&guest, &self.interrupts).unwrap();
-        guest
+        restore_interrupts(guest, &self.interrupts).unwrap();
     }
 }
 
@@ -208,6 +257,76 @@ fn the_timer_continues_after_a_restore() {
     let mut restored = saved.restore(&code);
     assert_eq!(run_for(&mut restored, period / 4), []);
     assert_eq!(run_for(&mut restored, period), [write(DEVICE, 27)]);
+}
+
+/// The interrupt of the timer can be pending or active in the saved state, with the timer expired
+/// or not.
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn a_periodic_timer_continues_from_every_step() {
+    const GATES: u64 = RAM + 0x9000;
+    let code = [enable_interrupts(), run_periodic_timer()];
+    let start = |open: usize| {
+        let gates: Vec<u8> = (0..4)
+            .flat_map(|gate| u64::from(gate < open).to_le_bytes())
+            .collect();
+        let guest = guest(&code);
+        guest.load(VECTORS + 0x280, &[handle_periodic_timer()]);
+        guest.load(GATES, &[&gates]);
+        guest
+    };
+    let mut failed = Vec::new();
+    for closed in 0..4 {
+        let mut original = start(closed);
+        run_for(&mut original, Duration::from_millis(60));
+        let saved = Saved::of(original);
+        let mut restored = start(4);
+        saved.write_to(&mut restored);
+        let accesses = run_for(&mut restored, Duration::from_millis(200));
+        if accesses.len() < 5 || accesses.iter().any(|access| *access != write(DEVICE, 27)) {
+            failed.push(closed);
+        }
+    }
+    assert_eq!(failed, []);
+}
+
+/// The threads of the vCPUs can start in any order. The guest expects the registers for its private
+/// interrupts at the place of the first vCPU.
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn each_vcpu_keeps_its_interrupts() {
+    let code = [
+        enable_interrupts(),
+        start_slow_timer(),
+        wait_for_interrupts(),
+    ];
+    // Runs a guest whose second vCPU has a thread before the first one.
+    let run = |saved: Option<&Saved>, time: Duration| {
+        let mut guest = Guest::without_interrupt_controller(&code);
+        guest.load(VECTORS + 0x280, &[report_interrupt()]);
+        let mut second = guest.vm.create_vcpu(1).unwrap();
+        second.initialise(VcpuStart::PoweredOff).unwrap();
+        guest.start_interrupt_controller();
+        let (end, ended) = channel::<()>();
+        let thread = thread::spawn(move || {
+            second.attach_to_thread().unwrap();
+            let _ = ended.recv();
+        });
+        thread::sleep(Duration::from_millis(20));
+        guest.vcpu().attach_to_thread().unwrap();
+        if let Some(saved) = saved {
+            saved.write_to(&mut guest);
+        }
+        let accesses = run_for(&mut guest, time);
+        drop(end);
+        thread.join().unwrap();
+        (guest, accesses)
+    };
+    let (original, accesses) = run(None, Duration::from_millis(20));
+    assert_eq!(accesses, [write(DEVICE, 0)]);
+    let saved = Saved::of(original);
+    let (_, accesses) = run(Some(&saved), Duration::from_millis(400));
+    assert_eq!(accesses, [write(DEVICE, 27)]);
 }
 
 #[test]

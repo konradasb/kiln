@@ -81,8 +81,9 @@ fn a_vcpu_starts_another_vcpu_twice() {
     assert_eq!(affinity, 0x8000_0001);
     guest.start_interrupt_controller();
 
+    let first = guest.run_on_thread();
     let second = RunningVcpu::start(second);
-    let (stop, accesses) = guest.run_on_thread().join();
+    let (stop, accesses) = first.join();
     assert_eq!(stop, VcpuStop::PowerOff);
     assert_eq!(accesses, [write(DEVICE, 0), write(DEVICE, 0)]);
     let (stop, accesses) = second.interrupt();

@@ -130,7 +130,8 @@ impl FrameworkVcpu {
         write_to(vcpu, register, value)
     }
 
-    /// Creates the vCPU of the framework in this thread, unless this has happened already.
+    /// Creates the vCPU of the framework in this thread, unless this has happened already. Waits
+    /// for the threads of the vCPUs with lower indices.
     fn attach(&mut self) -> Result<(), HypervisorError> {
         if let Some(vcpu) = &self.vcpu {
             if vcpu.belongs_to_current_thread() {
@@ -138,6 +139,7 @@ impl FrameworkVcpu {
             }
             return Err(refused("run a vCPU", "it belongs to another thread"));
         }
+        self.machine.vcpus.wait_for_lower(self.index)?;
         let vcpu = ThreadVcpu::create()?;
         for register in Register::all_constant() {
             self.write_constant(&vcpu, register)?;
