@@ -1,17 +1,18 @@
 //! Tests with Kiln's API server and simulated VMs.
 
 mod devices;
+mod events;
 mod hostile_process;
 mod migration;
 #[cfg(feature = "tls")]
 mod remote;
+mod snapshots;
 #[cfg(feature = "tls")]
 mod token;
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write as _};
 use std::net::Shutdown;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,10 +35,7 @@ use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
 use crate::device_files::{open_disk, open_pmem, open_share};
-use crate::endpoint::Connection;
-use crate::exchange::{Body, Framing};
-use crate::timed_stream::{Limits, TimedStream};
-use crate::{AgentError, Refusal, SnapshotDisks, SnapshotOptions, VsockError};
+use crate::{AgentError, Refusal, SnapshotOptions, VsockError};
 
 /// The time limit for a connection to a program in the guest.
 const LONG: Duration = Duration::from_secs(5);
@@ -265,123 +263,6 @@ fn the_reason_for_the_refusal_of_a_large_request_is_reported() {
     assert_eq!(error.code(), Some(ErrorCode::RequestTooLarge), "{error}");
 }
 
-#[test]
-fn a_snapshot_is_a_private_directory() {
-    let served = Served::start();
-    let client = &served.client;
-    let directory = socket().with_extension("snapshot");
-    let options = SnapshotOptions::default();
-    let save = |options: &SnapshotOptions| client.create_snapshot("web", &directory, options);
-    let error = save(&options).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::VmNotFound));
-    assert!(!directory.exists());
-
-    client.create(&request_with_disks().started()).unwrap();
-    assert_eq!(save(&options).unwrap().kiln, "1.2.3");
-    // The service wrote to the files that it received. They include the disk with a temporary
-    // overlay, whose content would otherwise be lost.
-    let content = |name: &str| fs::read_to_string(directory.join(name)).ok();
-    let disks = || ["disk-disk0", "disk-disk1", "disk-disk2"].map(content);
-    for name in ["state", "memory"] {
-        assert_eq!(content(name).as_deref(), Some(name));
-    }
-    assert_eq!(disks(), [None, Some("disk1".to_owned()), None]);
-    let error = save(&options).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::SnapshotNotWritten));
-    assert_eq!(content("state").as_deref(), Some("state"));
-    fs::remove_dir_all(&directory).unwrap();
-
-    let options = SnapshotOptions {
-        parent: Some("the parent".to_owned()),
-        disks: SnapshotDisks::WithOverlay,
-    };
-    save(&options).unwrap();
-    assert_eq!(content("changed-pages").as_deref(), Some("the parent"));
-    let both = ["disk0", "disk1"].map(|id| Some(id.to_owned()));
-    assert_eq!(disks()[..2], both);
-    assert_eq!(disks()[2], None);
-    fs::remove_dir_all(&directory).unwrap();
-
-    let named = |id: &str| SnapshotOptions {
-        disks: SnapshotDisks::Named(vec![id.to_owned()]),
-        ..SnapshotOptions::default()
-    };
-    save(&named("disk0")).unwrap();
-    assert_eq!(disks()[..2], both);
-    fs::remove_dir_all(&directory).unwrap();
-    // The first disk has no overlay, and the second one does not exist.
-    for id in ["disk2", "disk3"] {
-        let error = save(&named(id)).unwrap_err();
-        assert!(error.to_string().contains(id), "{error}");
-        assert!(!directory.exists());
-    }
-}
-
-#[test]
-fn a_snapshot_can_be_streamed() {
-    let served = Served::start();
-    served
-        .client
-        .create(&request_with_disks().started())
-        .unwrap();
-    let (mut reader, writer) = io::pipe().unwrap();
-    let options = SnapshotOptions::default();
-    let stream = |output| served.client.stream_snapshot("web", output, &options);
-    assert_eq!(stream(writer).unwrap().kiln, "1.2.3");
-    let mut sent = String::new();
-    reader.read_to_string(&mut sent).unwrap();
-    assert_eq!(sent, "stream of {\"disk1\"}");
-}
-
-#[test]
-fn a_dump_is_a_new_private_file() {
-    let served = Served::start();
-    let client = &served.client;
-    let path = socket().with_extension("core");
-    let error = client.create_dump("web", &path).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::VmNotFound));
-    assert!(!path.exists());
-    client.create(&request_with_disks().started()).unwrap();
-    client.create_dump("web", &path).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "dump");
-    let mode = fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
-    // An existing file is never overwritten.
-    let error = client.create_dump("web", &path).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::SnapshotNotWritten));
-    assert_eq!(fs::read_to_string(&path).unwrap(), "dump");
-    fs::remove_file(&path).unwrap();
-}
-
-#[test]
-fn a_cancelled_snapshot_leaves_no_files() {
-    let served = Served::with_snapshots(SavingState::Writing);
-    let vm = request_with_disks().started();
-    served.client.create(&vm).unwrap();
-    served.cancel_snapshot(&served.client);
-}
-
-/// Returns the request for a VM with a persistent overlay, a temporary overlay, and a disk without
-/// an overlay.
-fn request_with_disks() -> CreateVm {
-    let disk = |overlay: Option<&str>, temporary: Option<&str>| DiskSpec {
-        overlay: overlay.map(Into::into),
-        temporary_overlay: temporary.map(Into::into),
-        ..DiskSpec::new("/disk")
-    };
-    let mut spec = VmSpec {
-        name: Some("web".to_owned()),
-        disks: vec![
-            disk(Some("/kept"), None),
-            disk(None, Some("/tmp")),
-            disk(None, None),
-        ],
-        ..VmSpec::default()
-    };
-    spec.name_devices();
-    CreateVm::new(spec)
-}
-
 /// Returns the error of a client that receives `answer`.
 fn error_for(answer: &'static [u8]) -> Error {
     let socket = socket();
@@ -437,59 +318,6 @@ fn the_limits_apply_to_a_busy_process() {
     let error = client.vms().unwrap_err();
     assert!(matches!(error, Error::Cancelled), "{error}");
     fs::remove_file(socket).unwrap();
-}
-
-#[test]
-fn events_end_with_the_vm() {
-    let served = Served::start();
-    let client = &served.client;
-    let error = client.events("web", None).unwrap_err();
-    assert_eq!(error.code(), Some(ErrorCode::VmNotFound));
-    client.create(&request("/vmlinux")).unwrap();
-    let mut events = client.events("web", None).unwrap();
-    let first = events.next().unwrap().unwrap();
-    assert_eq!(first.change, Change::Created);
-    client.start("web").unwrap();
-    assert_eq!(events.next().unwrap().unwrap().change, Change::Started);
-    let mut later = client.events("web", Some(first.id)).unwrap();
-    assert_eq!(later.next().unwrap().unwrap().change, Change::Started);
-    client.delete("web").unwrap();
-    let last = events.next().unwrap().unwrap().change;
-    assert!(matches!(last, Change::Stopped { .. }), "{last:?}");
-    assert!(events.next().is_none());
-}
-
-/// Returns the events that a client reads from `stream`.
-fn events_in(stream: Vec<u8>) -> Vec<Result<Event, Error>> {
-    let (client, mut server) = UnixStream::pair().unwrap();
-    let sending = thread::spawn(move || {
-        // The write fails if the client has already stopped reading.
-        let _ = server.write_all(&stream);
-    });
-    let client = Connection::Socket(TimedStream::new(client, Limits::default()));
-    let events = Events::new(Body::new(client, Framing::Connection))
-        .take(3)
-        .collect();
-    sending.join().unwrap();
-    events
-}
-
-#[test]
-fn unknown_events_are_accepted_and_invalid_ones_refused() {
-    let known = r#"{"id":1,"time":"t","type":"paused"}"#;
-    let new = r#"{"id":2,"time":"t","type":"on-fire","where":"cpu"}"#;
-    let stream = format!(": hello\nretry: 5\n\nid: 1\ndata: {known}\n\ndata:{new}\n\ndata: {{");
-    let events: Result<Vec<_>, _> = events_in(stream.into_bytes()).into_iter().collect();
-    let changes: Vec<_> = events
-        .unwrap()
-        .into_iter()
-        .map(|event| event.change)
-        .collect();
-    assert_eq!(changes, [Change::Paused, Change::Unknown]);
-    for nonsense in [b"data: {}\n\n".to_vec(), vec![b'x'; 2 << 20]] {
-        let first = events_in(nonsense).into_iter().next().unwrap();
-        assert!(matches!(first, Err(Error::InvalidResponse(_))), "{first:?}");
-    }
 }
 
 #[test]
