@@ -54,6 +54,7 @@ ip route add default via 192.0.2.1
 # The tests start their own name servers, and need one address on the loopback interface and one
 # elsewhere.
 printf 'nameserver %s\n' 127.0.0.1 192.0.2.53 >/etc/resolv.conf
+printf '127.0.0.1 localhost\n' >/etc/hosts
 sysctl --quiet net.ipv4.ip_forward=1
 # Udev sets these permissions on other hosts.
 chown root:kvm /dev/kvm
@@ -67,7 +68,7 @@ cd /var/lib/kiln-lab || exit
 mapfile -t arguments </share/arguments
 
 # Guests are slower than on a lab host, because each exit of a guest also causes exits of this VM.
-export KILN_TEST_PROCESSORS=0-$(($(nproc) - 1)) KILN_TEST_SECONDS=600 \
+export KILN_TEST_PROCESSORS=0-$(($(nproc) - 1)) KILN_TEST_SECONDS=1200 \
   KILN_EXPECT_SECONDS=120 RUST_TEST_THREADS=3
 while read -r variable; do
   export "${variable?}"

@@ -6,8 +6,8 @@ use std::{env, fs, process, thread};
 
 use libc::{SIGUSR1, c_int, c_void, siginfo_t};
 use rustix::net::{
-    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, accept_with, bind, listen, socket,
-    socketpair,
+    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, accept, bind, listen, socket,
+    socket_with, socketpair,
 };
 use vmm_sys_util::signal::{Killable, register_signal_handler};
 
@@ -130,7 +130,7 @@ fn a_signal_does_not_end_the_wait_for_a_busy_program() {
     register_signal_handler(SIGUSR1, ignore).unwrap();
     let path = env::temp_dir().join(format!("kiln-message-socket-busy-{}", process::id()));
     let (family, kind) = (AddressFamily::UNIX, SocketType::SEQPACKET);
-    let listener = socket(family, kind, None).unwrap();
+    let listener = socket_with(family, kind, SocketFlags::NONBLOCK, None).unwrap();
     bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
     // The queue has space for one connection.
     listen(&listener, 0).unwrap();
@@ -143,7 +143,7 @@ fn a_signal_does_not_end_the_wait_for_a_busy_program() {
         while !connecting.is_finished() {
             connecting.kill(SIGUSR1).unwrap();
             if started.elapsed() > TIMEOUT && timeout > TIMEOUT {
-                let _ = accept_with(&listener, SocketFlags::NONBLOCK);
+                let _ = accept(&listener);
             }
         }
         (connecting.join().unwrap(), started.elapsed())
