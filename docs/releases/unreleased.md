@@ -521,3 +521,5 @@ the release page on GitHub shows this text.
   variable `NODE_TLS_REJECT_UNAUTHORIZED`.
 - In the TypeScript SDK, `Client.create`, `Client.run` and `Client.restore` report an invalid
   argument by a rejected promise. Previously, they threw the error directly.
+- The reclaim of free memory takes no longer if a large guest reports its free memory in many small
+  ranges. Previously, the VM could answer no other request for several seconds.

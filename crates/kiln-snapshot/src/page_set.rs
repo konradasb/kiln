@@ -118,8 +118,11 @@ impl PageSet {
     pub fn insert_range(&mut self, pages: Range<u64>) {
         let end = pages.end.min(self.page_count);
         let first = word_index(pages.start).unwrap_or(usize::MAX);
-        let starts = (0..).map(|index: u64| index.saturating_mul(PAGES_IN_WORD));
-        for (start, word) in starts.zip(&mut self.words).skip(first) {
+        let words = self.words.get_mut(first..).unwrap_or_default();
+        // The first page of each word.
+        let starts =
+            (pages.start / PAGES_IN_WORD..).map(|index| index.saturating_mul(PAGES_IN_WORD));
+        for (start, word) in starts.zip(words) {
             // A mask of the bits below a page, or of all bits if the page is in a later word.
             let below = |page: u64| {
                 let count = page.saturating_sub(start).min(PAGES_IN_WORD);
@@ -208,6 +211,7 @@ fn word_index(page: u64) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
 
@@ -220,6 +224,20 @@ mod tests {
             pages.insert(page);
         }
         assert_eq!(pages.to_bytes(), [0b1001, 0b1001]);
+    }
+
+    #[test]
+    fn a_range_at_the_end_of_a_large_guest_takes_no_longer() {
+        // A guest with 64 GiB can report this many separate pages as free.
+        let page_count = 1 << 24;
+        let mut set = PageSet::new(page_count);
+        let start = Instant::now();
+        for page in (0..1 << 16).map(|index| page_count - 1 - 2 * index) {
+            set.insert_range(page..page + 1);
+        }
+        // A search from the first word would take several seconds.
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert_eq!(set.count(), 1 << 16);
     }
 
     #[test]
