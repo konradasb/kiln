@@ -61,7 +61,8 @@ $ kiln resize web --memory 4GiB
 
 - **`memory.size` in the spec is the target**, and `memory.size` beside the `state` in `kiln
   inspect` is the current size. The command does not wait for the guest. The event `memory-resized`
-  reports that the two are equal.
+  reports that the two are equal, also after a reboot, in which the guest loses the added memory for
+  a moment.
 - **When the memory shrinks, the guest returns only what it can free**, so it may keep some of it.
   It always keeps the memory that it booted with.
 - **Shrinking can exhaust the guest's kernel memory.** The Linux kernel allocates its own data

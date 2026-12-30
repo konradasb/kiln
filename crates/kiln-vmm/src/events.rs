@@ -75,7 +75,8 @@ pub enum MachineEvent {
     },
     /// All memory of a restored guest has been loaded.
     MemoryRestored,
-    /// The guest has the requested memory size. This event occurs once for each request.
+    /// The guest has the requested memory size. This event occurs once for each request, and once
+    /// more after each reboot in which the guest lost hotplugged memory and has it again.
     MemoryResized {
         /// The size of the memory that was added since the boot.
         plugged: ByteSize,

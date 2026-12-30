@@ -40,7 +40,8 @@ const (
 
 	// EventMemoryResized: the guest has reached the requested memory size, which
 	// is in [Event.Size]. There is one event for each request, unless another
-	// request has replaced it.
+	// request has replaced it, and one after each reboot in which the guest lost
+	// hotplugged memory and has it again.
 	EventMemoryResized EventType = "memory-resized"
 
 	// EventVCPUsResized: the guest has the requested number of vCPUs, which is in
