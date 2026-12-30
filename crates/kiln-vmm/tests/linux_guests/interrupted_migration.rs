@@ -5,10 +5,12 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use kiln_error_codes::ErrorCode;
+use kiln_image::{Image, ImageAccess};
 use kiln_spec::DiskSpec;
 use kiln_vmm::{Action, MigrationTarget, VmState};
 use serde_json::Value;
@@ -16,9 +18,9 @@ use serde_json::Value;
 use crate::copied_overlays::{Files, copying};
 use crate::lazy_restore::SUM;
 use crate::migration::{LONG_PAUSE, moved, receive};
-use crate::overlays::start;
+use crate::overlays::{empty_disk, serving, start};
 use crate::saved_disks::{change, content};
-use crate::snapshots::outcome;
+use crate::snapshots::{Directory, outcome};
 use crate::vsock::ask;
 
 /// Writes a file in the guest memory, random data and zeros to the disk with a persistent overlay,
@@ -237,4 +239,38 @@ fn a_guest_survives_the_end_of_a_connection() {
 fn an_overlay_survives_the_end_of_a_connection() {
     let cuts = [&CUTS_OF_COPY[..], &CUTS].concat();
     check(&Files::new("cut-copy"), &cuts, true);
+}
+
+/// The guest may still have to continue on the destination, which needs all disks.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_source_that_lacks_one_disk_locks_none() {
+    let directory = Directory::new("partly-locked");
+    let at = |name: &str| directory.0.join(name);
+    let disks = ["partly-locked-1", "partly-locked-2"].map(empty_disk);
+    let mut spec = serving(disks[0].path(), Path::new("/unused"), &at("vm0"));
+    spec.disks[1].overlay = None;
+    spec.disks.push(DiskSpec::new(disks[1].path().to_owned()));
+    let mut vm = start(spec);
+
+    let (end, connection) = UnixStream::pair().unwrap();
+    let (relayed, _is_cut) = cut_connection(end, Cut::BeforeReply("taken-over"));
+    let target = MigrationTarget::new(OwnedFd::from(relayed).into(), LONG_PAUSE).unwrap();
+    let overrides = moved(&at("vm1"));
+    let destination = thread::spawn(|| receive(connection, overrides));
+    vm.save(target).unwrap();
+    let error = outcome(&mut vm).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
+    drop(destination.join().unwrap().unwrap());
+
+    let lock = |number: usize| Image::open(disks[number].path(), ImageAccess::ReadWrite);
+    let second = lock(1).unwrap();
+    vm.act(Action::Resume).unwrap_err();
+    drop(lock(0).unwrap());
+    drop(second);
+    vm.act(Action::Resume).unwrap();
+    for number in [0, 1] {
+        lock(number).unwrap_err();
+    }
+    change(&at("vm0"), "goes_on");
 }

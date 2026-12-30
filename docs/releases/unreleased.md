@@ -620,3 +620,6 @@ the release page on GitHub shows this text.
   `KILN-E0520`.
 - `kiln reclaim` also succeeds if the guest has unplugged a part of the reported memory in the
   meantime. Previously, the command failed, and the host regained only a part of the memory.
+- If a VM cannot continue on the source after `KILN-E0522`, because another VM uses one of its
+  disks, Kiln leaves its other disks unlocked as well. Previously, some of them stayed locked, and
+  the VM could not start again on the destination.

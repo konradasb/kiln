@@ -77,8 +77,18 @@ impl Parts {
     ///
     /// # Errors
     ///
-    /// Fails if another VM uses an image.
+    /// Fails if another VM uses an image. All images are unlocked then, because the guest may still
+    /// run on the destination, or start there again.
     pub(crate) fn lock_disks_again(&self) -> Result<(), MachineError> {
+        self.lock_each_disk().inspect_err(|_| {
+            if let Err(error) = self.unlock_disks() {
+                log::warn!("{error}");
+            }
+        })
+    }
+
+    /// Locks the images in order, and stops at the first error.
+    fn lock_each_disk(&self) -> Result<(), MachineError> {
         for (disk, spec) in self.io_devices.disks.iter().zip(&self.spec.disks) {
             let locked = disk.lock_files_again();
             locked.map_err(|source| error_of_disk(spec, source))?;
