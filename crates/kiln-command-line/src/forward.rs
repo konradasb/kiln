@@ -143,8 +143,8 @@ struct Forwarder {
 impl Forwarder {
     /// Accepts all waiting clients of a listener.
     ///
-    /// The host can lack open files or memory for another client. The existing connections continue,
-    /// and their end makes room for the client, which waits until then.
+    /// The host can lack open files or memory for another client. The existing connections
+    /// continue, and their end makes room for the client, which waits until then.
     fn accept(&mut self, listener: &TcpListener, port: u16) {
         loop {
             match listener.accept() {

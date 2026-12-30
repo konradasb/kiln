@@ -90,8 +90,8 @@ impl Snapshots {
     }
 }
 
-/// Removes a new snapshot without all its files. Otherwise, the user could mistake it for a complete
-/// one, and could not repeat the command.
+/// Removes a new snapshot without all its files. Otherwise, the user could mistake it for a
+/// complete one, and could not repeat the command.
 #[cfg(target_os = "linux")]
 fn remove_incomplete(directory: &Path) {
     if let Err(error) = fs::remove_dir_all(directory) {
