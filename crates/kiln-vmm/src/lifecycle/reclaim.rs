@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kiln_units::ByteSize;
 
-use super::saving::{Released, Restless};
+use super::rest::{Released, Restless};
 use super::{GuestResourceError, Phase, StopReason, Vm};
 use crate::machine::{HintedMemory, Parts};
 

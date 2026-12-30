@@ -11,7 +11,7 @@ use kiln_trace::try_in_span;
 use rustix::process::Pid;
 use thiserror::Error;
 
-use super::saving::{Released, Restless};
+use super::rest::{Released, Restless};
 use super::{Phase, Vm, VmState};
 use crate::machine::{settle, settle_in_the_background};
 use crate::{Child, ChildNetwork, MachineError};

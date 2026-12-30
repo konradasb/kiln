@@ -16,7 +16,8 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::DiskSpec;
 use thiserror::Error;
 
-use super::saving::{Released, Restless, UnfinishedSnapshot};
+use super::rest::{Released, Restless};
+use super::saving::UnfinishedSnapshot;
 use super::{Phase, Vm, VmState};
 use crate::machine::code_of_disk_error;
 use crate::snapshot::{SnapshotError, problem_of};

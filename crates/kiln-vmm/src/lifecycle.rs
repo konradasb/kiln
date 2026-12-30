@@ -25,6 +25,7 @@ mod panic_reaction;
 mod reach;
 mod reclaim;
 mod recording;
+mod rest;
 mod saving;
 mod state;
 
