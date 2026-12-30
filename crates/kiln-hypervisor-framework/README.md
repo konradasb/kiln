@@ -14,8 +14,9 @@ Hypervisor.framework. The library does less than KVM, and has other rules. This 
 differences behind the traits of [`kiln-hypervisor`](../kiln-hypervisor/README.md), so the devices
 and the machine of Kiln do not have to know which hypervisor runs them.
 
-A read from a device costs the guest 1.3 µs on an Apple M4, from the instruction until the guest
-continues, without the time in the device.
+A read from a device costs the guest 0.94 µs on an Apple M4, from the instruction until the guest
+continues, without the time in the device. (Median of 30 VMs with 196,608 reads each, release
+build.)
 
 ## Background: Hypervisor.framework
 
