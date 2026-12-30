@@ -264,7 +264,8 @@ fn a_jailed_vm_has_no_privileges_and_sees_only_its_root() {
         }
     }
     let said = jailed.end();
-    assert!(!said.contains("only when all is loaded"), "{said}");
+    // The guest runs while its boot files are loaded, for which the jail has `/dev/userfaultfd`.
+    assert!(!said.contains("the guest starts after the load"), "{said}");
 }
 
 #[test]

@@ -130,7 +130,13 @@ const LAZY_MEMORY: &[(&str, &[&str])] = &[
         ],
     ),
     ("go-sdk", &["TestAMemoryServerGivesAVMItsMemory"]),
-    ("jail", &["a_jailed_vm_exports_its_spans_to_a_file"]),
+    (
+        "jail",
+        &[
+            "a_jailed_vm_exports_its_spans_to_a_file",
+            "a_jailed_vm_has_no_privileges_and_sees_only_its_root",
+        ],
+    ),
     (
         "kiln_block",
         &["tests::a_write_waits_for_withheld_memory_and_fails_if_it_is_lost"],
