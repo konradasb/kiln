@@ -650,3 +650,4 @@ the release page on GitHub shows this text.
   backwards after a pause of several days.
 - If a snapshot fails because the guest has lost memory, the error now names a fix, like that of a
   restore.
+- A reboot of a guest without hotplug memory no longer causes a `memory-resized` event.

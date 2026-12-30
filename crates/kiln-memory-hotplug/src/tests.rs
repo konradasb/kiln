@@ -253,6 +253,16 @@ fn it_is_said_once_that_a_guest_has_what_it_should_have() {
     guest.ask(PLUG, 0, 3);
     has_heard(&guest, &[2, 1, 3, 3]);
 
+    // A reboot fulfils a request to unplug all blocks, but is not another request.
+    guest.device.device.request(ByteSize::ZERO);
+    has_heard(&guest, &[2, 1, 3, 3]);
+    for _ in 0..2 {
+        guest.device.device.take_all().unwrap();
+        has_heard(&guest, &[2, 1, 3, 3, 0]);
+    }
+    guest.device.device.request(ByteSize::from_bytes(3 * BLOCK));
+    guest.ask(PLUG, 0, 3);
+
     // A restored guest has the same blocks as before, so no request is pending.
     let guest = Guest::with_memory(guest.memory.clone(), 3);
     has_heard(&guest, &[]);

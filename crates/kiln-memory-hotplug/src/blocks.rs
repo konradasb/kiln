@@ -14,7 +14,8 @@ use crate::request::{Answer, BlockRange, Request};
 /// An observer of the device. Its methods must not block.
 pub trait RequestObserver: Debug + Send + Sync {
     /// The guest has reached the requested size, `plugged`. This method is called at most once per
-    /// request of the host, independent of the behaviour of the guest.
+    /// request of the host, and once more after each reboot in which the guest lost its blocks and
+    /// plugged them again.
     fn request_fulfilled(&self, plugged: ByteSize);
 
     /// The host could neither change the memory nor restore its previous state
@@ -146,7 +147,10 @@ impl Blocks {
         for block in self.memory.plugged_blocks() {
             self.unplug_one(block)?;
         }
-        self.set_requested(self.requested());
+        let mut goal = self.goal();
+        // A guest that should have no blocks has nothing to do after the reboot.
+        goal.is_awaited |= goal.size != ByteSize::ZERO;
+        self.tell_if_fulfilled(&mut goal);
         Ok(())
     }
 
