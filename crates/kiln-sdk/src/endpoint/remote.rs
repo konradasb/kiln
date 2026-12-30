@@ -1,7 +1,7 @@
 //! TLS connections to `kiln expose` or a gateway on another host.
 
 use std::io::{self, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::sync::Arc;
 
 use kiln_tls::{ClientCredentials, CredentialsError, set_tcp_options};
@@ -9,7 +9,7 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use thiserror::Error;
 
 use super::remote_address::RemoteAddress;
-use super::tcp_connection::connect_to_any;
+use super::tcp_connection::connect_to_host;
 use super::token_credentials::{AccessToken, TokenCredentials};
 use crate::timed_stream::{Limits, TimedStream};
 
@@ -95,7 +95,7 @@ impl RemoteHost {
     /// The host verifies the certificate of this client after that. A client that it refuses
     /// learns that from its first read, as TLS 1.3 specifies.
     pub(super) fn connect(&self, limits: Limits) -> io::Result<TlsStream> {
-        let stream = connect_to_any(self.address().to_socket_addrs()?, &limits)?;
+        let stream = connect_to_host(self.address(), &limits)?;
         set_tcp_options(&stream)?;
         let mut stream = TimedStream::new(stream, limits);
         let tls = ClientConnection::new(Arc::clone(&self.config), self.address.name.clone());

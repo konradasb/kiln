@@ -655,3 +655,5 @@ the release page on GitHub shows this text.
   `memory-restored` event. Previously, the event could be lost.
 - The `pointer` of an error for an unknown ID in `networks` is a valid JSON Pointer, also if the ID
   contains `/` or `~`.
+- The time limit and the cancellation of a request of the Rust SDK to a remote host include the
+  lookup of its name. Previously, a name server without an answer could block the request for longer.
