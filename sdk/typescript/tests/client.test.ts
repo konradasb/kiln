@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { type StdioOptions, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile } from "node:fs/promises";
+import type { Socket } from "node:net";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { connectOnce } from "../src/connection.js";
 import {
   Client,
   ConnectionLostError,
@@ -387,6 +391,35 @@ describe("launch", () => {
     const exit = new Promise((resolve) => vmm.process.once("exit", resolve));
     await assert.rejects(vmm.vms(), ConnectionLostError);
     assert.equal(await exit, 3);
+  });
+
+  // macOS refuses a connection if the accept queue is full.
+  test("launch recognizes a busy process", { skip: process.platform !== "linux" }, async (t) => {
+    const socket = join(await newDirectory(t), "api.sock");
+    const program = `
+      const server = require("node:net").createServer();
+      server.listen({ path: process.argv[1], backlog: 1 }, () => {
+        require("node:fs").writeSync(1, "ready");
+        // The process accepts no connection from now on.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60_000);
+      });`;
+    const stdio: StdioOptions = ["ignore", "pipe", "inherit"];
+    const busy = spawn(process.execPath, ["-e", program, socket], { stdio });
+    t.after(() => busy.kill("SIGKILL"));
+    await once(busy.stdout as Readable, "data");
+    const waiting: Socket[] = [];
+    t.after(() => {
+      for (const connection of waiting) {
+        connection.destroy();
+      }
+    });
+    const fill = async () => {
+      while (true) {
+        waiting.push(await connectOnce(socket));
+      }
+    };
+    await assert.rejects(fill(), { code: "EAGAIN" });
+    await assert.rejects(launch(socket), /another process already listens/);
   });
 
   test("launch reports the error", async (t) => {

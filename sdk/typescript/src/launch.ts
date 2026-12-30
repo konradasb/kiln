@@ -9,8 +9,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Client } from "./client.js";
 import type { ClientOptions } from "./client-options.js";
-import { connectToSocket } from "./connection.js";
-import { LaunchError, NotConnectedError } from "./errors.js";
+import { connectOnce } from "./connection.js";
+import { LaunchError } from "./errors.js";
 import { type Jail, jailArguments, pathInJail } from "./jail.js";
 
 const INTERVAL_MS = 1;
@@ -156,13 +156,11 @@ async function untilItServes(
 /** Returns whether a process listens on a socket. A killed process leaves its socket behind. */
 async function serves(socket: string): Promise<boolean> {
   try {
-    (await connectToSocket(socket)).destroy();
+    (await connectOnce(socket)).destroy();
     return true;
   } catch (error) {
-    if (error instanceof NotConnectedError) {
-      return false;
-    }
-    throw error;
+    // Only a process that listens has an accept queue, which is full.
+    return (error as NodeJS.ErrnoException).code === "EAGAIN";
   }
 }
 

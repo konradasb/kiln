@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -138,7 +139,8 @@ func (p *Process) Kill() error {
 func serves(socket string) bool {
 	conn, err := net.Dial("unix", socket)
 	if err != nil {
-		return false
+		// Only a process that listens has an accept queue, which is full.
+		return errors.Is(err, syscall.EAGAIN)
 	}
 	conn.Close()
 	return true

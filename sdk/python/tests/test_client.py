@@ -332,6 +332,19 @@ class LaunchTest(FakeTest):
                 process.vms()
             self.assertEqual(process.process.wait(), 3)
 
+    @unittest.skipUnless(sys.platform == "linux", "macOS refuses a connection to a busy process")
+    def test_launch_recognises_a_busy_process(self) -> None:
+        with (
+            socket.socket(socket.AF_UNIX) as listener,
+            socket.socket(socket.AF_UNIX) as waiting,
+        ):
+            path = str(self.directory / "api.sock")
+            listener.bind(path)
+            listener.listen(0)
+            waiting.connect(path)
+            with self.assertRaisesRegex(kiln.LaunchError, "another process already listens"):
+                self.launch("fail")
+
     def test_launch_reports_the_error(self) -> None:
         with self.assertRaisesRegex(kiln.LaunchError, "ended with code 1: error: no KVM$"):
             self.launch("fail")

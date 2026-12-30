@@ -64,8 +64,8 @@ export async function connectToSocket(path: string, signal?: AbortSignal): Promi
   }
 }
 
-/** Connects, or fails at once if the socket is busy. */
-function connectOnce(path: string, signal?: AbortSignal): Promise<Socket> {
+/** Connects, or fails at once with `EAGAIN` if the accept queue of the process is full. */
+export function connectOnce(path: string, signal?: AbortSignal): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = connect({ path });
     const stopWatching = onAbort(signal, (reason) => socket.destroy(reason));

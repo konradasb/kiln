@@ -109,14 +109,14 @@ impl Limits {
 /// Connects to a Unix socket in non-blocking mode. Fails with [`ErrorKind::WouldBlock`] if the
 /// accept queue is full.
 #[cfg(target_os = "linux")]
-fn connect_now(socket: &Path) -> io::Result<UnixStream> {
+pub(crate) fn connect_now(socket: &Path) -> io::Result<UnixStream> {
     kiln_unix_socket::connect_now(socket).map(UnixStream::from)
 }
 
 /// Connects to a Unix socket in non-blocking mode. This system refuses the connection if the accept
 /// queue is full.
 #[cfg(not(target_os = "linux"))]
-fn connect_now(socket: &Path) -> io::Result<UnixStream> {
+pub(crate) fn connect_now(socket: &Path) -> io::Result<UnixStream> {
     let stream = UnixStream::connect(socket)?;
     stream.set_nonblocking(true)?;
     Ok(stream)

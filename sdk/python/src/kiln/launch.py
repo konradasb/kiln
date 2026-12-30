@@ -1,6 +1,8 @@
 """Starts Kiln processes."""
 
+import errno
 import os
+import socket
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -8,9 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
 
-from ._connection import Connection, Deadline
+from ._connection import Deadline
 from .client import Client
-from .errors import LaunchError, NotConnectedError
+from .errors import LaunchError
 
 _INTERVAL = 0.0005
 _MAX_LAST_WORDS = 4 << 10
@@ -207,10 +209,13 @@ def _wait_until_it_serves(
 
 def _serves(path: str) -> bool:
     # A process that was killed can leave an unused socket behind.
-    try:
-        Connection(path, Deadline(None)).close()
-    except NotConnectedError:
-        return False
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.setblocking(False)
+        try:
+            connection.connect(path)
+        except OSError as error:
+            # Only a process that listens has an accept queue, which is full.
+            return error.errno == errno.EAGAIN
     return True
 
 

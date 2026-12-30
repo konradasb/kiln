@@ -1,13 +1,14 @@
 //! Start of a `kiln` process.
 
-use std::io;
-use std::os::unix::net::UnixStream;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
+
+use crate::timed_stream::connect_now;
 
 /// Time limit for a new process to become ready. This normally takes a few milliseconds, and longer
 /// only on an overloaded host.
@@ -85,5 +86,29 @@ fn wait_until_it_serves(process: &mut Child, socket: &Path) -> Result<(), Launch
 
 /// Returns whether a process serves at a socket. A killed process leaves its socket file behind.
 fn serves(socket: &Path) -> bool {
-    UnixStream::connect(socket).is_ok()
+    match connect_now(socket) {
+        Ok(_) => true,
+        // Only a listening process has an accept queue, which is full.
+        Err(error) => error.kind() == ErrorKind::WouldBlock,
+    }
+}
+
+/// macOS refuses a connection if the accept queue is full.
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::{env, fs, process};
+
+    use super::*;
+
+    #[test]
+    fn a_busy_process_is_not_waited_for() {
+        let socket = env::temp_dir().join(format!("kiln-sdk-launch-{}", process::id()));
+        let listener = UnixListener::bind(&socket).unwrap();
+        rustix::net::listen(&listener, 0).unwrap();
+        let _waiting = UnixStream::connect(&socket).unwrap();
+        let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
+        assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
+        fs::remove_file(socket).unwrap();
+    }
 }

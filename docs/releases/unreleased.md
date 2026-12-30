@@ -559,3 +559,5 @@ the release page on GitHub shows this text.
   Previously, one such document could delay the metrics of all VMs by minutes.
 - The errors of tap devices and of overlays name the cause that the host reports, such as a missing
   permission or a full file system.
+- In all SDKs, `launch` fails at once if another process serves at the socket and is too busy to
+  accept connections. Previously, it could wait without a time limit.
