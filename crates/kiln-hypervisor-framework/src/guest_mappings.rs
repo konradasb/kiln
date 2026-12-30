@@ -53,6 +53,15 @@ impl Mapping {
         matches!(self.owner, Owner::Memory(_)) && self.access == GuestAccess::ReadWrite
     }
 
+    /// Returns the access of the guest directly after the range is mapped.
+    fn access_when_mapped(&self) -> GuestAccess {
+        if self.log.is_some() {
+            GuestAccess::ReadOnly
+        } else {
+            self.access
+        }
+    }
+
     /// Returns the offset of an address in the range.
     fn offset_of(&self, address: u64) -> Option<u64> {
         let offset = address.checked_sub(self.range.start.as_u64())?;
@@ -154,21 +163,22 @@ impl GuestMappings {
                 source: io::ErrorKind::AlreadyExists.into(),
             });
         }
-        // SAFETY: the address and the size are from a `HostRange` or a `DeviceMemory`. They
-        // therefore describe a mapping to which Kiln never creates references. `owner` keeps it
-        // alive, and stays in `self.mappings` until the range is unmapped. `Machine` keeps the list
-        // until the VM no longer exists.
-        unsafe { vm.map(host, range.start, range.size, access) }?;
-        self.mappings.push(Mapping {
+        let mut mapping = Mapping {
             range,
             access,
             owner,
             log: None,
-        });
-        // This follows the insertion, so that the owner remains after an error.
-        if self.is_recording {
-            self.protect_unrecorded(vm)?;
+        };
+        // Another vCPU can write to the range as soon as it is mapped.
+        if self.is_recording && mapping.is_recordable() {
+            mapping.log = Some(WriteLog::new(range.size));
         }
+        // SAFETY: the address and the size are from a `HostRange` or a `DeviceMemory`. They
+        // therefore describe a mapping to which Kiln never creates references. `owner` keeps it
+        // alive, and stays in `self.mappings` until the range is unmapped. `Machine` keeps the list
+        // until the VM no longer exists.
+        unsafe { vm.map(host, range.start, range.size, mapping.access_when_mapped()) }?;
+        self.mappings.push(mapping);
         self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
@@ -204,12 +214,10 @@ impl GuestMappings {
             let RamRange { start, size } = mapping.range;
             let host = memory.host_range(start, size)?;
             vm.unmap(start, size)?;
-            let access = if let Some(log) = &mut mapping.log {
+            if let Some(log) = &mut mapping.log {
                 log.protected();
-                GuestAccess::ReadOnly
-            } else {
-                mapping.access
-            };
+            }
+            let access = mapping.access_when_mapped();
             // SAFETY: `insert` has mapped the same range of the same memory, for the reasons there.
             unsafe { vm.map(host.as_ptr(), start, size, access) }?;
         }
@@ -225,11 +233,6 @@ impl GuestMappings {
             return self.take_written_pages(vm).map(drop);
         }
         self.is_recording = true;
-        self.protect_unrecorded(vm)
-    }
-
-    /// Protects all RAM without a record, and gives it one.
-    fn protect_unrecorded(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
         for mapping in &mut self.mappings {
             if mapping.is_recordable() && mapping.log.is_none() {
                 let RamRange { start, size } = mapping.range;
