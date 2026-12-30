@@ -5,9 +5,9 @@ use std::os::unix::fs::FileExt;
 use arbitrary::Arbitrary;
 use kiln_image_formats::ImageFormat;
 use kiln_image_formats::writer::{VmdkGrain, VmdkSettings, vmdk_descriptor, write_vmdk_extent};
+use kiln_test_files::TestDirectory;
 
 use super::{Changes, REFERENCED, check, create};
-use crate::directory::Directory;
 
 /// The types of images.
 const TYPES: [&str; 3] = [
@@ -66,8 +66,8 @@ pub fn vmdk(data: &[u8]) {
             content: byte.map(|byte| &*contents[usize::from(byte)]),
         })
         .collect();
-    let directory = Directory::new();
-    let extent = create(&directory.path("extent"));
+    let directory = TestDirectory::new("fuzz");
+    let extent = create(&directory.join("extent"));
     write_vmdk_extent(&extent, &settings, &grains).unwrap();
     input.changes.apply(&extent);
     let Some(extents) = &input.extents else {
@@ -84,7 +84,7 @@ pub fn vmdk(data: &[u8]) {
             }
         })
         .collect();
-    let descriptor = create(&directory.path("descriptor"));
+    let descriptor = create(&directory.join("descriptor"));
     let text = vmdk_descriptor(kind, &lines);
     descriptor.write_all_at(text.as_bytes(), 0).unwrap();
     for (position, bytes) in &input.descriptor_changes {

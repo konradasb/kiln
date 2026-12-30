@@ -19,6 +19,7 @@ rustls.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 rcgen.workspace = true
 
 [lints]

@@ -75,8 +75,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
 
+    use kiln_test_files::TestDirectory;
+
     use super::*;
-    use crate::directory::Directory;
 
     #[test]
     fn a_sparse_file_has_the_same_content() {
@@ -88,9 +89,9 @@ mod tests {
         let bytes = content.bytes();
         assert_eq!(bytes.len(), 5 + (106 << 16));
         assert!(bytes.starts_with(b"start\x06\0"));
-        let directory = Directory::new();
+        let directory = TestDirectory::new("fuzz");
         for is_sparse in [false, true] {
-            let path = directory.path(&is_sparse.to_string());
+            let path = directory.join(is_sparse.to_string());
             let file = write_file(&path, &bytes, is_sparse);
             assert!(fs::read(&path).unwrap() == bytes);
             // `blocks` counts units of 512 bytes.

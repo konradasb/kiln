@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use arbitrary::{Arbitrary, Unstructured};
 use kiln_event_loop::Worker;
+use kiln_test_files::TestDirectory;
 use kiln_vsock::{GuestCid, Vsock, VsockSettings, VsockSocket};
 
 use crate::device_session::{self, HostSide, Request, any_request};
-use crate::directory::Directory;
 
 /// The guest CID.
 const CID: u32 = 3;
@@ -128,11 +128,11 @@ impl HostSide<Vsock> for Programs {
 /// Sends arbitrary packets of a driver, while host programs connect to the guest, send data and
 /// disconnect.
 pub fn vsock(data: &[u8]) {
-    let directory = Directory::new();
-    let host = directory.path("host");
+    let directory = TestDirectory::new("fuzz");
+    let host = directory.join("host");
     let listener = UnixListener::bind(&host).unwrap();
     listener.set_nonblocking(true).unwrap();
-    let socket = directory.path("guest");
+    let socket = directory.join("guest");
     let settings = VsockSettings {
         guest_cid: GuestCid::new(CID).unwrap(),
         host_ports: BTreeMap::from([(HOST_PORT, host)]),

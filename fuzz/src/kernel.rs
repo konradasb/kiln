@@ -5,10 +5,10 @@ use std::io::ErrorKind;
 use arbitrary::Arbitrary;
 use kiln_boot::{BootSources, EmbeddedParts, GuestImages, plan, plan_firmware};
 use kiln_memory::{Backing, GuestMemory, MemoryError, RamRange};
+use kiln_test_files::TestDirectory;
 use kiln_unified_kernel::files::efi_program;
 use kiln_units::ByteSize;
 
-use crate::directory::Directory;
 use image_content::{ImageContent, write_file};
 
 #[cfg(target_arch = "aarch64")]
@@ -77,8 +77,8 @@ pub fn kernel(data: &[u8]) {
     let Some(input) = crate::input::<Input<'_>>(data) else {
         return;
     };
-    let directory = Directory::new();
-    let file = |name, content: &[u8]| write_file(&directory.path(name), content, input.is_sparse);
+    let directory = TestDirectory::new("fuzz");
+    let file = |name, content: &[u8]| write_file(&directory.join(name), content, input.is_sparse);
     let mut kernel = input.kernel.content();
     let embedded = input.embedded_initramfs.as_ref();
     if let Some(embedded) = embedded.map(ImageContent::bytes) {
@@ -156,6 +156,7 @@ fn check_late_loading(images: &GuestImages<'_>, layout: &[RamRange], expected: &
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
@@ -163,9 +164,9 @@ mod tests {
         for data in [&[0; 0][..], &[0; 100]] {
             let input: Input<'_> = crate::input(data).unwrap();
             assert!(!input.is_loaded_early);
-            let directory = Directory::new();
+            let directory = TestDirectory::new("fuzz");
             let content = input.kernel.content();
-            let kernel = write_file(&directory.path("kernel"), &content, input.is_sparse);
+            let kernel = write_file(&directory.join("kernel"), &content, input.is_sparse);
             let layout = architecture::layout(ByteSize::from_mib(32));
             let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
             let sources = BootSources {

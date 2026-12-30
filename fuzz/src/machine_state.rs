@@ -18,6 +18,7 @@ use kiln_memory::aarch64_layout as boot_layout;
 #[cfg(target_arch = "x86_64")]
 use kiln_memory::x86_64_layout as boot_layout;
 use kiln_spec::{DiskSpec, SavedClock, SerialOutput, VmSpec, VsockSpec};
+use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{Buffer, Driver};
 use kiln_vmm::{
@@ -26,7 +27,6 @@ use kiln_vmm::{
 use rustix::io::Errno;
 use serde_json::{Value, json};
 
-use crate::directory::Directory;
 use crate::kernel::kernel_with_code;
 use crate::state_edit::Edit;
 
@@ -206,7 +206,7 @@ struct OwnedMachine {
     /// The machine.
     machine: RestingMachine,
     /// The files.
-    files: Directory,
+    files: TestDirectory,
 }
 
 impl OwnedMachine {
@@ -216,7 +216,7 @@ impl OwnedMachine {
         memory: GuestMemory,
         clock: SavedClock,
     ) -> Result<Self, MachineError> {
-        let files = Directory::new();
+        let files = TestDirectory::new("fuzz");
         set_paths(&mut state.spec, &files);
         let machine =
             RestingMachine::restore(state, memory, RestoredDisks::default(), clock, None)?;
@@ -279,16 +279,16 @@ fn take_down(machine: OwnedMachine) {
 }
 
 /// Sets the paths in the spec of a machine, and creates the files.
-fn set_paths(spec: &mut VmSpec, directory: &Directory) {
-    let kernel = directory.path("kernel");
+fn set_paths(spec: &mut VmSpec, directory: &TestDirectory) {
+    let kernel = directory.join("kernel");
     fs::write(&kernel, kernel_with_code(CODE)).unwrap();
     spec.boot.kernel = Some(kernel);
     for (index, disk) in spec.disks.iter_mut().enumerate() {
-        disk.path = directory.path(&format!("disk-{index}"));
+        disk.path = directory.join(format!("disk-{index}"));
         fs::write(&disk.path, vec![0xd1; 0x1_0000]).unwrap();
     }
     if let Some(vsock) = &mut spec.vsock {
-        vsock.socket = Some(directory.path("socket"));
+        vsock.socket = Some(directory.join("socket"));
     }
 }
 
@@ -309,7 +309,7 @@ impl Saved {
         (spec.cpu.count, spec.cpu.max) = (2, Some(3));
         spec.serial.output = SerialOutput::None;
         spec.name_devices();
-        let directory = Directory::new();
+        let directory = TestDirectory::new("fuzz");
         set_paths(&mut spec, &directory);
         let machine = PausedMachine::new(spec, None).unwrap().rest().unwrap();
         let mut state = serde_json::to_value(machine.state().unwrap()).unwrap();
@@ -385,6 +385,7 @@ fn used_pages(memory: &GuestMemory) -> Vec<(GuestAddress, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     /// Detects a target that refuses every state.

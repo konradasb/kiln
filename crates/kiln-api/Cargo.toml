@@ -30,6 +30,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 kiln-trace = { workspace = true, features = ["test-recorder"] }
 proptest.workspace = true
 

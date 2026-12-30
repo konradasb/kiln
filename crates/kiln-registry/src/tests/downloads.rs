@@ -150,9 +150,9 @@ fn a_file_that_cannot_be_written_is_an_error() {
     let documents = client.find_image(&reference, Architecture::HOST).unwrap();
     let image = documents.image(Architecture::HOST).unwrap();
     let (digest, size) = image.layer_files().next().unwrap();
-    let directory = Directory::new();
-    fs::write(directory.0.join("file"), "").unwrap();
-    let file = File::open(directory.0.join("file")).unwrap();
+    let directory = TestDirectory::new("registry");
+    fs::write(directory.join("file"), "").unwrap();
+    let file = File::open(directory.join("file")).unwrap();
     let layer = LayerFile {
         digest,
         size,
@@ -174,9 +174,9 @@ fn download_again(
     let client = client(&reference, Secret::None);
     let documents = client.find_image(&reference, Architecture::HOST).unwrap();
     let layers = documents.image(Architecture::HOST).unwrap();
-    let directory = Directory::new();
+    let directory = TestDirectory::new("registry");
     let open = |digest: &Digest| {
-        let path = directory.0.join(digest.digits());
+        let path = directory.join(digest.digits());
         fs::write(&path, existing(&blobs[digest])).unwrap();
         File::options().read(true).write(true).open(path).unwrap()
     };
@@ -196,7 +196,7 @@ fn download_again(
     let result = client.download_layers(&reference, &documents, &targets);
     if result.is_ok() {
         for (digest, ..) in &files {
-            let content = fs::read(directory.0.join(digest.digits())).unwrap();
+            let content = fs::read(directory.join(digest.digits())).unwrap();
             assert!(content == blobs[digest]);
         }
     }

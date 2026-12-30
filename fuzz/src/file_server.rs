@@ -16,13 +16,12 @@ use kiln_confinement::{Confinement, FileAccess, ThreadKind};
 use kiln_file_server::{
     Access, Connection, ExtendedAttributes, FrameHeader, SavedFiles, serve_unconfined,
 };
+use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 use kiln_unix_socket::receive_with_files;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::io::Errno;
-
-use crate::directory::Directory;
 
 /// `FUSE_FALLOCATE`, which can exhaust the memory of the host.
 const ALLOCATE: u32 = 43;
@@ -105,9 +104,9 @@ struct Server(Connection);
 
 impl Server {
     /// Starts a server for a directory.
-    fn start(directory: &Directory, access: Access) -> Self {
+    fn start(directory: &TestDirectory, access: Access) -> Self {
         let (near, far) = UnixStream::pair().unwrap();
-        let root = File::open(directory.path("shared")).unwrap();
+        let root = File::open(directory.join("shared")).unwrap();
         thread::spawn(move || {
             let confinement = Confinement::new(ThreadKind::FileServer).unwrap();
             let confinement = confinement.allow_files(FileAccess::ReadWrite, root.as_fd());
@@ -209,12 +208,12 @@ fn request_of(step_number: u64, operation: u32, node: u8, body: &[u8]) -> Vec<u8
 /// outside the shared directory changes.
 pub fn file_server(data: &[u8]) {
     let mut input = Unstructured::new(data);
-    let directory = Directory::new();
-    let shared = directory.path("shared");
+    let directory = TestDirectory::new("fuzz");
+    let shared = directory.join("shared");
     fs::create_dir_all(shared.join("tree")).unwrap();
     fs::write(shared.join("file"), "content").unwrap();
     fs::write(shared.join("tree/leaf"), "").unwrap();
-    fs::write(directory.path("outside"), "outside").unwrap();
+    fs::write(directory.join("outside"), "outside").unwrap();
     symlink("../outside", shared.join("link")).unwrap();
     let access = match bool::arbitrary(&mut input) {
         Ok(true) => Access::ReadOnly,
@@ -270,7 +269,7 @@ pub fn file_server(data: &[u8]) {
             }
         }
     }
-    let outside = fs::read_to_string(directory.path("outside")).unwrap();
+    let outside = fs::read_to_string(directory.join("outside")).unwrap();
     assert_eq!(outside, "outside");
     if access == Access::ReadOnly {
         assert_eq!(fs::read_to_string(shared.join("file")).unwrap(), "content");

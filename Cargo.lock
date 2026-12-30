@@ -597,6 +597,7 @@ dependencies = [
  "kiln-metrics",
  "kiln-snapshot",
  "kiln-spec",
+ "kiln-test-files",
  "kiln-trace",
  "kiln-units",
  "kiln-unix-socket",
@@ -1036,6 +1037,7 @@ dependencies = [
  "kiln-shared-directory",
  "kiln-snapshot",
  "kiln-spec",
+ "kiln-test-files",
  "kiln-trace",
  "kiln-unified-kernel",
  "kiln-units",
@@ -1285,6 +1287,7 @@ version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-crc32c",
+ "kiln-test-files",
  "kiln-units",
  "miniz_oxide",
  "proptest",
@@ -1303,6 +1306,7 @@ name = "kiln-overlay"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-test-files",
  "proptest",
  "rustix",
  "thiserror",
@@ -1414,6 +1418,7 @@ dependencies = [
  "httparse",
  "kiln-error-codes",
  "kiln-oci-image",
+ "kiln-test-files",
  "kiln-tls",
  "kiln-units",
  "log",
@@ -1532,6 +1537,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-test-files"
+version = "1.0.1"
+
+[[package]]
 name = "kiln-test-guest"
 version = "1.0.1"
 dependencies = [
@@ -1551,6 +1560,7 @@ dependencies = [
 name = "kiln-tls"
 version = "1.0.1"
 dependencies = [
+ "kiln-test-files",
  "rcgen",
  "rustix",
  "rustls",
@@ -1561,6 +1571,7 @@ dependencies = [
 name = "kiln-tls-gateway"
 version = "1.0.1"
 dependencies = [
+ "kiln-test-files",
  "kiln-tls",
  "log",
  "rustix",
@@ -1771,6 +1782,7 @@ dependencies = [
  "kiln-event-loop",
  "kiln-memory",
  "kiln-metrics",
+ "kiln-test-files",
  "kiln-units",
  "kiln-unix-socket",
  "kiln-virtio",

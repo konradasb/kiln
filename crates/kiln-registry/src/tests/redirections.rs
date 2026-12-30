@@ -125,10 +125,10 @@ fn tls_is_never_given_up() {
                 serve_image(&image, request)
             }
         });
-    let directory = Directory::new();
+    let directory = TestDirectory::new("registry");
     let reference = reference(&registry);
     let mut client = client(&reference, Secret::None);
-    client.setup.tls = TlsSetup::new(Some(&authority.write_bundle(&directory.0)), &[]);
+    client.setup.tls = TlsSetup::new(Some(&authority.write_bundle(&directory)), &[]);
     client.use_tls();
     let error = download(&client, &reference).unwrap_err();
     assert!(error.to_string().contains("without TLS"), "{error}");

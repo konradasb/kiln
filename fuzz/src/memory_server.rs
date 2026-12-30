@@ -17,14 +17,13 @@ use kiln_memory_protocol::{
     RECONNECTION_VERSION, ServerMessage,
 };
 use kiln_paging::{ServedMemory, ServerSocket};
+use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::ioctl_fionbio;
 use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket, socketpair,
 };
-
-use crate::directory::Directory;
 
 /// The page size.
 const PAGE_SIZE: u64 = 4096;
@@ -251,8 +250,8 @@ fn one_server(acts: &[Act]) {
 /// Runs the actions of consecutive servers, each of which ends after them. Only messages after a
 /// valid answer to `hello` have an effect.
 fn restarted_servers(first: &[Act], later: &[Session]) {
-    let directory = Directory::new();
-    let path = directory.path("socket");
+    let directory = TestDirectory::new("fuzz");
+    let path = directory.join("socket");
     let server = MemoryServer::listen(&path).unwrap();
     let memory = GuestMemory::new(&LAYOUT, Backing::Private).unwrap();
     let (said, is_complete) = thread::scope(|scope| {

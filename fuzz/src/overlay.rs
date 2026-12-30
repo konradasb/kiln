@@ -5,8 +5,7 @@ use std::os::unix::fs::FileExt;
 
 use arbitrary::Arbitrary;
 use kiln_overlay::{Layers, Overlay, Place, Run, SECTOR_SIZE, WhenNew};
-
-use crate::directory::Directory;
+use kiln_test_files::TestDirectory;
 
 /// The maximum number of sectors of the base: slightly more than two pages of the map.
 const MAX_SECTORS: u32 = 2 * 32768 + 100;
@@ -42,8 +41,8 @@ pub fn overlay(data: &[u8]) {
     let Ok(input) = Input::arbitrary(&mut arbitrary::Unstructured::new(data)) else {
         return;
     };
-    let directory = Directory::new();
-    let path = directory.path("overlay");
+    let directory = TestDirectory::new("fuzz");
+    let path = directory.join("overlay");
     let mut options = File::options();
     let options = options.read(true).write(true).create_new(true);
     let file = options.open(&path).unwrap();
@@ -69,7 +68,7 @@ pub fn overlay(data: &[u8]) {
     if let Ok(layers) = Layers::open([&file], base_count) {
         let mut options = File::options();
         let options = options.read(true).write(true).create_new(true);
-        let top = options.open(directory.path("top")).unwrap();
+        let top = options.open(directory.join("top")).unwrap();
         // The layer can have the maximum size of a file, which leaves no space for a map.
         if let Ok(overlay) = Overlay::open(&top, new_count, layers, WhenNew::Create) {
             check(&overlay, base_count, before.0);

@@ -5,9 +5,9 @@ use std::fs::File;
 use arbitrary::Arbitrary;
 use kiln_image_formats::writer::{Cluster, Qcow2Settings, Qcow2Writer};
 use kiln_image_formats::{ImageFormat, SECTOR_SIZE};
+use kiln_test_files::TestDirectory;
 
 use super::{Changes, REFERENCED, check, create};
-use crate::directory::Directory;
 
 /// A qcow2 image.
 #[derive(Arbitrary, Debug)]
@@ -61,9 +61,9 @@ pub fn qcow2(data: &[u8]) {
     let Some(input) = crate::input::<Qcow2Input<'_>>(data) else {
         return;
     };
-    let directory = Directory::new();
-    let image = create(&directory.path("image"));
-    let referenced = create(&directory.path(REFERENCED));
+    let directory = TestDirectory::new("fuzz");
+    let image = create(&directory.join("image"));
+    let referenced = create(&directory.join(REFERENCED));
     let has_data_file = input.reference == Some(Reference::Data);
     if input.reference == Some(Reference::Qcow2) {
         write_qcow2(&input, None, &referenced, None);

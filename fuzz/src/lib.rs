@@ -23,7 +23,6 @@ mod compressed_kernel;
 mod debugger;
 mod device_session;
 mod dhcp;
-mod directory;
 mod disk_images;
 mod disk_server;
 mod entropy;

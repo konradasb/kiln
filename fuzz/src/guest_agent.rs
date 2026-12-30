@@ -6,8 +6,7 @@ use std::io::Cursor;
 use arbitrary::Arbitrary;
 use kiln_agent_protocol::{Entry, EntryKind, FromGuest, FromHost};
 use kiln_file_copy::Destination;
-
-use crate::directory::Directory;
+use kiln_test_files::TestDirectory;
 
 /// Names that lead to another directory, or almost do. The fuzzer generates all other names.
 const NAMES: [&str; 8] = ["a", "b", "..", ".", "", "/", "../outside", "a/b"];
@@ -69,8 +68,8 @@ pub fn guest_agent(data: &[u8]) {
     let mut source = Cursor::new(input.bytes);
     while let Ok(Some(_)) = FromHost::read(&mut source) {}
 
-    let directory = Directory::new();
-    let (inside, outside) = (directory.path("inside"), directory.path("outside"));
+    let directory = TestDirectory::new("fuzz");
+    let (inside, outside) = (directory.join("inside"), directory.join("outside"));
     fs::create_dir(&inside).unwrap();
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("a"), "kept").unwrap();
@@ -92,7 +91,7 @@ pub fn guest_agent(data: &[u8]) {
     assert!(names(&inside).iter().all(|name| name == "copy"));
     assert_eq!(names(&outside), ["a"]);
     assert_eq!(fs::read(outside.join("a")).unwrap(), b"kept");
-    assert_eq!(names(&directory.path("")), ["inside", "outside"]);
+    assert_eq!(names(&directory.join("")), ["inside", "outside"]);
 }
 
 /// Returns the message of the guest for an entry.

@@ -7,9 +7,9 @@ use kiln_image_formats::writer::{
     VhdxBlock, VhdxContent, VhdxSettings, correct_vhdx_checksums, write_vhdx,
 };
 use kiln_image_formats::{ImageFormat, SECTOR_SIZE};
+use kiln_test_files::TestDirectory;
 
 use super::{Changes, check, create};
-use crate::directory::Directory;
 
 /// The maximum number of blocks.
 const MAX_BLOCKS: u64 = 5000;
@@ -37,8 +37,8 @@ pub fn vhdx(data: &[u8]) {
     let Some(input) = crate::input::<VhdxInput<'_>>(data) else {
         return;
     };
-    let directory = Directory::new();
-    let image = create(&directory.path("image"));
+    let directory = TestDirectory::new("fuzz");
+    let image = create(&directory.join("image"));
     let sector_count = u64::from(input.sector_count) % ((MAX_BLOCKS << 20) / SECTOR_SIZE);
     let settings = VhdxSettings {
         size: sector_count * SECTOR_SIZE,

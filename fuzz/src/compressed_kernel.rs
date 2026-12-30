@@ -5,13 +5,12 @@ use std::io::{self, Read};
 
 use arbitrary::Arbitrary;
 use kiln_compressed_kernel::{CompressedKernel, Destination, HEADER_SIZE, Kernel, files, find};
+use kiln_test_files::TestDirectory;
 use kiln_unified_kernel::files::efi_program;
 use kiln_unified_kernel::{FilePart, UnifiedKernel};
 use kiln_units::ByteSize;
 use ruzstd::decoding::StreamingDecoder;
 use ruzstd::encoding::{CompressionLevel, compress_to_vec};
-
-use crate::directory::Directory;
 
 /// A file, and the maximum size of the kernel.
 #[derive(Arbitrary, Debug)]
@@ -184,8 +183,8 @@ pub fn compressed_kernel(data: &[u8]) {
     };
     let image = input.image.as_ref();
     let content = image.map_or_else(|| kernel.clone(), |image| image.content(&kernel));
-    let directory = Directory::new();
-    let path = directory.path("kernel");
+    let directory = TestDirectory::new("fuzz");
+    let path = directory.join("kernel");
     fs::write(&path, content).unwrap();
     let file = File::open(path).unwrap();
     if let Some(image) = image {

@@ -4,10 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::os::unix::fs::FileExt;
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
 use super::received::ReceivedOverlay;
-use super::tests::{COUNT, Scratch, create, open};
+use super::tests::{COUNT, create, open};
 use super::*;
 use crate::SECTOR_SIZE;
 use crate::layout::SECTORS_IN_PAGE;
@@ -224,7 +225,7 @@ proptest! {
         events in prop::collection::vec(events(), 0..80),
         kept in prop::collection::vec(any::<bool>(), 64),
     ) {
-        let (_scratch, file) = Scratch::new();
+        let file = unlinked_file(b"");
         let mut model = Model::new(file);
         for event in events {
             model.apply(event);
@@ -298,7 +299,7 @@ proptest! {
         left in 0..16_usize,
         kept in prop::collection::vec(any::<bool>(), 64),
     ) {
-        let [(_below, below_file), (_top, top_file)] = [(); 2].map(|()| Scratch::new());
+        let [below_file, top_file] = [(); 2].map(|()| unlinked_file(b""));
         let below = FailingStorage::new(below_file.try_clone()?, usize::MAX);
         let mut parent = create(&below_file);
         fill(&mut parent, &below, flushed.clone(), 1);
@@ -372,7 +373,7 @@ proptest! {
         left in 0..8_usize,
         kept in prop::collection::vec(any::<bool>(), 64),
     ) {
-        let (_scratch, file) = Scratch::new();
+        let file = unlinked_file(b"");
         let outline = create(&file).outline(0);
         let mut received = ReceivedOverlay::create(&file, &outline, Layers::none(COUNT))?;
         let storage = FailingStorage::new(file.try_clone()?, left);

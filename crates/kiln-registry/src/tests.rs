@@ -1,14 +1,14 @@
 //! Tests with a registry in this process.
 
+use std::env;
 use std::fs::{self, File};
 use std::io;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::{env, process};
 
 use kiln_oci_image::verification::MemoryImage;
 use kiln_oci_image::{Architecture, Digest, ImageReference};
+use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 
 use crate::connection::TlsSetup;
@@ -21,26 +21,6 @@ mod downloads;
 mod names;
 mod proxies;
 mod redirections;
-
-/// A directory that is removed at the end of the test.
-struct Directory(PathBuf);
-
-impl Directory {
-    /// Creates a directory.
-    fn new() -> Self {
-        static NUMBER: AtomicU32 = AtomicU32::new(0);
-        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-registry-{}-{number}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Returns an image with layers of different sizes. Their content is not an archive.
 fn image() -> MemoryImage {
@@ -80,8 +60,8 @@ fn find(registry: &TestRegistry) -> Result<ImageDocuments, RegistryError> {
 fn download(client: &Registry, reference: &ImageReference) -> Result<(), RegistryError> {
     let documents = client.find_image(reference, Architecture::HOST)?;
     let image = documents.image(Architecture::HOST).unwrap();
-    let directory = Directory::new();
-    let path = |digest: &Digest| directory.0.join(digest.digits());
+    let directory = TestDirectory::new("registry");
+    let path = |digest: &Digest| directory.join(digest.digits());
     let layers: Vec<_> = image.layer_files().collect();
     let files: Vec<_> = layers
         .iter()

@@ -14,10 +14,9 @@ use kiln_disk_protocol::{
 };
 use kiln_event_loop::{Step, Worker};
 use kiln_served_image::{OnTimeout, Outcome, ServedImage, ServerSettings, Want};
+use kiln_test_files::TestDirectory;
 use rustix::fs::{MemfdFlags, memfd_create};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
-
-use crate::directory::Directory;
 
 /// The minimum size of a piece in bytes.
 const PIECE: u64 = 4096;
@@ -200,9 +199,9 @@ pub fn disk_server(data: &[u8]) {
 
 /// Connects an image to a server that sends this answer. Returns `None` if the answer is invalid.
 fn connect(welcome: &Welcome, cache: &File) -> Option<(ServedImage, Client, Pieces)> {
-    let directory = Directory::new();
+    let directory = TestDirectory::new("fuzz");
     let settings = ServerSettings {
-        socket: directory.path("socket"),
+        socket: directory.join("socket"),
         image: "fuzz".to_owned(),
         timeout: TIMEOUT,
         on_timeout: OnTimeout::StopVm,

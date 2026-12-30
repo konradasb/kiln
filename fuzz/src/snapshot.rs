@@ -23,10 +23,10 @@ use kiln_snapshot::{
     write_state,
 };
 use kiln_spec::{MemoryLoad, SavedClock, SavedMemory};
+use kiln_test_files::TestDirectory;
 use kiln_vmm::{MachineState, RestoreError, SavedVm};
 use serde_json::{Value, json};
 
-use crate::directory::Directory;
 use stream::{Records, check_stream};
 
 /// The number of guest pages.
@@ -233,7 +233,7 @@ impl Chain {
         if self.snapshots.is_empty() {
             return;
         }
-        let directory = Directory::new();
+        let directory = TestDirectory::new("fuzz");
         for (number, snapshot) in (0..).zip(&self.snapshots) {
             let disk = self.contents_of_disk(number);
             snapshot.write(number, self.parent(number), disk, &path(&directory, number));
@@ -417,8 +417,8 @@ impl Snapshot {
 }
 
 /// Returns the directory of a snapshot.
-fn path(directory: &Directory, number: u8) -> PathBuf {
-    directory.path(&number.to_string())
+fn path(directory: &TestDirectory, number: u8) -> PathBuf {
+    directory.join(number.to_string())
 }
 
 /// Returns a machine state that no spec permits.
@@ -453,6 +453,7 @@ fn set_architecture_state(state: &mut Value) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]

@@ -61,6 +61,7 @@ kiln-shared-directory.workspace = true
 kiln-migration.workspace = true
 kiln-snapshot.workspace = true
 kiln-spec.workspace = true
+kiln-test-files.workspace = true
 kiln-trace.workspace = true
 kiln-units.workspace = true
 kiln-unix-socket.workspace = true

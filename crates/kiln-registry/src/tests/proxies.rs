@@ -50,11 +50,11 @@ fn an_image_is_downloaded_through_a_proxy() {
             serve_image(&image, request)
         });
     let (proxy, requests) = start_proxy(registry.host());
-    let directory = Directory::new();
+    let directory = TestDirectory::new("registry");
     // No DNS server knows the name. Only the proxy has to.
     let reference: ImageReference = format!("{HOST}:5000/app:1").parse().unwrap();
     let mut client = client(&reference, Secret::None);
-    client.setup.tls = TlsSetup::new(Some(&authority.write_bundle(&directory.0)), &[]);
+    client.setup.tls = TlsSetup::new(Some(&authority.write_bundle(&directory)), &[]);
     client.setup.proxies =
         ProxySetup::new(&|name| (name == "HTTPS_PROXY").then(|| (&proxy).into()));
     download(&client, &reference).unwrap();

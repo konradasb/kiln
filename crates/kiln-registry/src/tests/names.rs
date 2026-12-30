@@ -190,7 +190,7 @@ fn a_registry_with_a_certificate_of_the_host_is_trusted() {
         TestRegistry::start_with(Some(authority.public_server_config()), move |request| {
             serve_image(&image, request)
         });
-    let directory = Directory::new();
+    let directory = TestDirectory::new("registry");
     let reference = reference(&registry);
     let with_authorities = |bundle: Option<&Path>, for_registry: &[PathBuf]| {
         let mut client = client(&reference, Secret::None);
@@ -200,11 +200,11 @@ fn a_registry_with_a_certificate_of_the_host_is_trusted() {
         client
     };
     let with_bundle = |bundle| with_authorities(bundle, &[]);
-    let bundle = authority.write_bundle(&directory.0);
+    let bundle = authority.write_bundle(&directory);
     download(&with_bundle(Some(&bundle)), &reference).unwrap();
 
-    let other = Directory::new();
-    let other = TestAuthority::default().write_bundle(&other.0);
+    let other = TestDirectory::new("registry");
+    let other = TestAuthority::default().write_bundle(&other);
     // An authority for this registry is sufficient, with and without those of the host.
     for of_host in [Some(other.as_path()), None] {
         let client = with_authorities(of_host, std::slice::from_ref(&bundle));

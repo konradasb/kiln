@@ -1,0 +1,21 @@
+# kiln-test-files
+
+Temporary files and directories for tests.
+
+**Used by** the tests of most crates · **Any host** · **No `unsafe`**
+
+| Item | Purpose |
+|---|---|
+| `TestDirectory` | A new directory for one test. It is removed with its content when the test ends, also after a failure |
+| `unlinked_file` | An open file with a given content and without a path, so nothing has to be removed |
+
+The files are in the directory for temporary files of the system, which the environment variable
+`TMPDIR` changes. The name of a directory contains the process ID and a number, so tests can run in
+parallel, in one process or in several. It is also short, because the path of a Unix socket has at
+most 107 bytes on Linux, and 103 on macOS.
+
+A test that is killed leaves its directory behind. Its name starts with `kiln-` and the name that
+the test has chosen.
+
+The files that tests need from a lab host, such as a guest kernel, are in
+[`kiln-lab-files`](../kiln-lab-files/README.md).

@@ -4,11 +4,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use std::{env, fs, process};
 
 use kiln_confinement::ThreadKind;
+use kiln_test_files::TestDirectory;
 use kiln_units::GuestAddress;
 use kiln_virtio::{DeviceUnderTest, SessionOrigin};
 
@@ -39,16 +38,11 @@ const OUTGOING_COUNT: u64 = 32;
 pub(super) const EVENT: u64 = OUTGOING + OUTGOING_COUNT * BUFFER_SIZE;
 
 /// A temporary directory for sockets, which is removed after the test.
-pub(super) struct Directory(PathBuf);
+pub(super) struct Directory(TestDirectory);
 
 impl Directory {
     pub(super) fn new() -> Self {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-vsock-test-{}-{number}", process::id());
-        let path = env::temp_dir().join(name);
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new("vsock"))
     }
 
     pub(super) fn path(&self, name: &str) -> PathBuf {
@@ -72,12 +66,6 @@ impl Directory {
         let mut program = HostProgram::connect(&self.path("guest"));
         program.send(format!("connect {port}\n").as_bytes());
         program
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

@@ -12,9 +12,8 @@ use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, process};
 
+use kiln_test_files::TestDirectory;
 use kiln_unix_socket::send_with_files;
 use rustix::event::poll;
 
@@ -22,25 +21,15 @@ use super::*;
 use crate::{Feature, SavingState, SimulatedService, SnapshotFormats};
 
 /// A directory that is removed at the end of the test.
-struct Directory(PathBuf);
+struct Directory(TestDirectory);
 
 impl Directory {
     fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-api-{}-{number}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new("api"))
     }
 
     fn socket(&self) -> PathBuf {
         self.0.join("api")
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
     }
 }
 

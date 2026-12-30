@@ -1,6 +1,8 @@
 //! Tests of overlays that arrive from another host.
 
-use super::super::tests::{COUNT, Scratch, create, open};
+use kiln_test_files::unlinked_file;
+
+use super::super::tests::{COUNT, create, open};
 use super::super::{Place, WhenNew};
 use super::*;
 
@@ -13,7 +15,7 @@ const OUTLINE: OverlayOutline = OverlayOutline {
 
 #[test]
 fn an_overlay_is_usable_only_when_it_is_complete() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut received = ReceivedOverlay::create(&file, &OUTLINE, Layers::none(COUNT)).unwrap();
     received.insert(5..9);
     let is_incomplete = || {
@@ -41,13 +43,13 @@ fn an_overlay_is_usable_only_when_it_is_complete() {
 
 #[test]
 fn a_copy_needs_the_same_base_and_layers() {
-    let (_layer, layer_file) = Scratch::new();
+    let layer_file = unlinked_file(b"");
     create(&layer_file).finish_freeze(&layer_file).unwrap();
     let layers = Layers::open([&layer_file], COUNT).unwrap();
-    let (_own, own_file) = Scratch::new();
+    let own_file = unlinked_file(b"");
     let overlay = Overlay::open(&own_file, COUNT, layers.clone(), WhenNew::Create).unwrap();
     let refusal = |outline: OverlayOutline, layers: &Layers| {
-        let (_scratch, file) = Scratch::new();
+        let file = unlinked_file(b"");
         let error = ReceivedOverlay::create(&file, &outline, layers.clone()).unwrap_err();
         assert_eq!(file.metadata().unwrap().len(), 0, "the file is unchanged");
         error
@@ -70,7 +72,7 @@ fn a_copy_needs_the_same_base_and_layers() {
     let error = refusal(sized(u64::MAX), &Layers::none(COUNT));
     assert!(matches!(error, OverlayError::DiskTooLarge), "{error}");
 
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut received = ReceivedOverlay::create(&file, &outline, layers.clone()).unwrap();
     received.complete(&file).unwrap();
     Overlay::open(&file, COUNT, layers, WhenNew::Refuse).unwrap();

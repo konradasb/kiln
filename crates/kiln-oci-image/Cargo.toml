@@ -28,6 +28,7 @@ zlib-rs = { workspace = true, features = ["std"] }
 rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 miniz_oxide = { workspace = true, features = ["with-alloc"] }
 proptest.workspace = true
 

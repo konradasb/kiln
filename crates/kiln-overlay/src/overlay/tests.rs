@@ -1,9 +1,8 @@
 //! Tests of overlays in files.
 
 use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+
+use kiln_test_files::{TestDirectory, unlinked_file};
 
 use super::*;
 use crate::header::tests::first_version;
@@ -12,27 +11,6 @@ use crate::{HEADER_SIZE, MAX_LAYERS, SECTOR_SIZE};
 
 /// The disk size in the tests in sectors, which is slightly more than two map pages.
 pub(super) const COUNT: u64 = 2 * SECTORS_IN_PAGE + 100;
-
-/// A file that is removed at the end of the test.
-pub(super) struct Scratch(PathBuf);
-
-impl Scratch {
-    pub(super) fn new() -> (Self, File) {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-overlay-{}-{number}", process::id()));
-        let mut options = File::options();
-        let options = options.read(true).write(true).create_new(true);
-        let file = options.open(&path).unwrap();
-        (Self(path), file)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
 
 pub(super) fn create(file: &File) -> Overlay {
     Overlay::open(file, COUNT, Layers::none(COUNT), WhenNew::Create).unwrap()
@@ -44,7 +22,7 @@ pub(super) fn open(file: &File) -> Result<Overlay, OverlayError> {
 
 #[test]
 fn an_overlay_has_what_was_committed() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(5..9);
     overlay.insert(COUNT - 1..COUNT + 7);
@@ -73,7 +51,7 @@ fn an_overlay_has_what_was_committed() {
 #[test]
 fn a_file_that_is_no_overlay_is_left_alone() {
     let refusal = |change: &dyn Fn(&File)| {
-        let (_scratch, file) = Scratch::new();
+        let file = unlinked_file(b"");
         let mut overlay = create(&file);
         overlay.insert(0..1);
         overlay.commit(&file).unwrap();
@@ -118,7 +96,7 @@ fn a_file_that_is_no_overlay_is_left_alone() {
 
 #[test]
 fn an_overlay_that_nothing_was_committed_to_is_new() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     create(&file);
     // Simulate a crash before the header was durable.
     file.write_all_at(&[0; 4096], 0).unwrap();
@@ -129,7 +107,7 @@ fn an_overlay_that_nothing_was_committed_to_is_new() {
 
 #[test]
 fn a_sync_that_fails_is_never_forgotten() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(0..1);
     overlay.begin_commit().unwrap();
@@ -144,7 +122,7 @@ fn a_sync_that_fails_is_never_forgotten() {
 
 #[test]
 fn a_map_that_was_not_written_is_written_later() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(0..1);
     overlay.insert(COUNT - 1..COUNT);
@@ -178,19 +156,19 @@ fn frozen(file: &File, layers: Layers, sectors: Range<u64>) -> Layers {
 
 #[test]
 fn layers_fit_together_or_are_refused() {
-    let [first, second, top, other] = [(); 4].map(|()| Scratch::new());
-    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
-    let layers = frozen(&second.1, layers, 5..15);
-    let mut overlay = Overlay::open(&top.1, COUNT, layers, WhenNew::Create).unwrap();
+    let [first, second, top, other] = [(); 4].map(|()| unlinked_file(b""));
+    let layers = frozen(&first, Layers::none(COUNT), 0..10);
+    let layers = frozen(&second, layers, 5..15);
+    let mut overlay = Overlay::open(&top, COUNT, layers, WhenNew::Create).unwrap();
     overlay.insert(7..8);
-    overlay.commit(&top.1).unwrap();
-    frozen(&other.1, Layers::none(COUNT), 0..10);
+    overlay.commit(&top).unwrap();
+    frozen(&other, Layers::none(COUNT), 0..10);
 
     let open_top = |files: &[&File]| {
         let layers = Layers::open(files.iter().copied(), COUNT)?;
-        Overlay::open(&top.1, COUNT, layers, WhenNew::Refuse)
+        Overlay::open(&top, COUNT, layers, WhenNew::Refuse)
     };
-    let overlay = open_top(&[&first.1, &second.1]).unwrap();
+    let overlay = open_top(&[&first, &second]).unwrap();
     let mut runs = Vec::new();
     while runs.last().is_none_or(|run: &Run| run.end < COUNT) {
         runs.push(overlay.run(runs.last().map_or(0, |run| run.end)..COUNT));
@@ -206,29 +184,29 @@ fn layers_fit_together_or_are_refused() {
 
     for files in [
         &[][..],
-        &[&first.1],
-        &[&second.1],
-        &[&second.1, &first.1],
-        &[&other.1, &second.1],
+        &[&first],
+        &[&second],
+        &[&second, &first],
+        &[&other, &second],
     ] {
         let error = open_top(files).unwrap_err();
         assert!(matches!(error, OverlayError::OtherLayers), "{error}");
     }
     // A layer cannot be opened for writing, and a writable overlay cannot be a layer.
-    let error = open(&first.1).unwrap_err();
+    let error = open(&first).unwrap_err();
     assert!(matches!(error, OverlayError::Frozen), "{error}");
-    let error = Layers::open([&first.1, &second.1, &top.1], COUNT).unwrap_err();
+    let error = Layers::open([&first, &second, &top], COUNT).unwrap_err();
     assert!(matches!(error, OverlayError::NotFrozen), "{error}");
 }
 
 #[test]
 fn the_highest_layers_can_be_merged_from_memory() {
-    let [first, second, third, part, all] = [(); 5].map(|()| Scratch::new());
-    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
-    let layers = frozen(&second.1, layers, 5..15);
-    let layers = frozen(&third.1, layers, 20..25);
+    let [first, second, third, part, all] = [(); 5].map(|()| unlinked_file(b""));
+    let layers = frozen(&first, Layers::none(COUNT), 0..10);
+    let layers = frozen(&second, layers, 5..15);
+    let layers = frozen(&third, layers, 20..25);
     // The map of a temporary overlay is only in memory.
-    for file in [&second.1, &third.1] {
+    for file in [&second, &third] {
         file.set_len(0).unwrap();
     }
     let merge = |layers: &Layers, target: &File, sectors: &[Range<u64>]| {
@@ -242,11 +220,11 @@ fn the_highest_layers_can_be_merged_from_memory() {
     assert_eq!(highest.count(), 2);
     assert_eq!(highest.run(0..COUNT).place, Place::Base);
     assert_eq!(highest.run(5..COUNT).place, Place::Layer(0));
-    merge(&highest, &part.1, &[5..15, 20..25]);
-    let files = [first.1, part.1].map(Arc::new);
+    merge(&highest, &part, &[5..15, 20..25]);
+    let files = [first, part].map(Arc::new);
     let lowest_and_part = Layers::open_part(&files).unwrap();
-    merge(&lowest_and_part, &all.1, &[0..15, 20..25]);
-    let replaced = layers.with_lowest_merged(3, &all.1).unwrap();
+    merge(&lowest_and_part, &all, &[0..15, 20..25]);
+    let replaced = layers.with_lowest_merged(3, &all).unwrap();
     assert_eq!((replaced.count(), replaced.id()), (1, layers.id()));
     // Without the lowest layer, the merged layer cannot replace all of them.
     let error = layers.with_lowest_merged(3, &files[1]).unwrap_err();
@@ -258,10 +236,10 @@ fn the_highest_layers_can_be_merged_from_memory() {
 fn there_are_only_so_many_layers() {
     let mut layers = Layers::none(COUNT);
     for _ in 0..MAX_LAYERS {
-        let (_scratch, file) = Scratch::new();
+        let file = unlinked_file(b"");
         layers = frozen(&file, layers, 0..1);
     }
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = Overlay::open(&file, COUNT, layers.clone(), WhenNew::Create).unwrap();
     overlay.insert(1..2);
     let error = overlay.to_layers().unwrap_err();
@@ -272,7 +250,7 @@ fn there_are_only_so_many_layers() {
 
 #[test]
 fn a_layer_can_be_read_without_its_data() {
-    let [(_scratch, file), (_other_scratch, sparse)] = [(); 2].map(|()| Scratch::new());
+    let [file, sparse] = [(); 2].map(|()| unlinked_file(b""));
     let layers = frozen(&file, Layers::none(COUNT), 3..10);
     let size = Layers::metadata_size(&file).unwrap();
     // The disk has slightly more than two map pages. The reserve for growth is not included.
@@ -291,7 +269,7 @@ fn a_layer_can_be_read_without_its_data() {
 
 #[test]
 fn a_freeze_that_is_interrupted_can_be_ended() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(0..1);
     overlay.commit(&file).unwrap();
@@ -306,7 +284,7 @@ fn a_freeze_that_is_interrupted_can_be_ended() {
     assert_eq!(layers.run(0..COUNT).end, 1);
 
     // Overlays that are not being frozen remain unchanged.
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     create(&file).commit(&file).unwrap();
     Layers::end_interrupted_freeze(&file).unwrap();
     open(&file).unwrap();
@@ -314,11 +292,13 @@ fn a_freeze_that_is_interrupted_can_be_ended() {
 
 #[test]
 fn a_freeze_that_does_not_begin_leaves_the_overlay_writable() {
-    let (scratch, file) = Scratch::new();
+    let directory = TestDirectory::new("overlay");
+    let path = directory.join("file");
+    let file = File::create_new(&path).unwrap();
     let mut overlay = create(&file);
     overlay.insert(0..1);
     overlay.commit(&file).unwrap();
-    let read_only = File::open(&scratch.0).unwrap();
+    let read_only = File::open(&path).unwrap();
     overlay.begin_freeze(&read_only).unwrap_err();
     overlay.insert(1..2);
     overlay.commit(&file).unwrap();
@@ -327,16 +307,16 @@ fn a_freeze_that_does_not_begin_leaves_the_overlay_writable() {
 
 #[test]
 fn layers_are_only_replaced_by_the_same_content() {
-    let [first, second, top, merged, other] = [(); 5].map(|()| Scratch::new());
-    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
-    let layers = frozen(&second.1, layers, 5..15);
-    let mut overlay = Overlay::open(&top.1, COUNT, layers.clone(), WhenNew::Create).unwrap();
-    let mut target = Overlay::for_merged(&merged.1, &layers).unwrap();
+    let [first, second, top, merged, other] = [(); 5].map(|()| unlinked_file(b""));
+    let layers = frozen(&first, Layers::none(COUNT), 0..10);
+    let layers = frozen(&second, layers, 5..15);
+    let mut overlay = Overlay::open(&top, COUNT, layers.clone(), WhenNew::Create).unwrap();
+    let mut target = Overlay::for_merged(&merged, &layers).unwrap();
     target.insert(0..15);
-    target.finish_freeze(&merged.1).unwrap();
-    let replaced = layers.with_lowest_merged(2, &merged.1).unwrap();
+    target.finish_freeze(&merged).unwrap();
+    let replaced = layers.with_lowest_merged(2, &merged).unwrap();
     assert_eq!(replaced.count(), 1);
-    let lowest = Layers::open([&first.1], COUNT).unwrap();
+    let lowest = Layers::open([&first], COUNT).unwrap();
     let error = overlay.replace_layers(lowest).unwrap_err();
     assert!(matches!(error, OverlayError::OtherLayers), "{error}");
     assert_eq!(overlay.layers().count(), 2);
@@ -345,21 +325,21 @@ fn layers_are_only_replaced_by_the_same_content() {
 
     // The file contains more layers than it would replace, starts above another layer, has not
     // been completed, or is no overlay.
-    let above = Layers::open_part(&[Arc::new(second.1)]).unwrap();
-    let mut target = Overlay::for_merged(&other.1, &above).unwrap();
+    let above = Layers::open_part(&[Arc::new(second)]).unwrap();
+    let mut target = Overlay::for_merged(&other, &above).unwrap();
     let refusal = |count, file: &File| layers.with_lowest_merged(count, file).unwrap_err();
-    let error = refusal(1, &merged.1);
+    let error = refusal(1, &merged);
     assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
-    let error = refusal(2, &other.1);
+    let error = refusal(2, &other);
     assert!(matches!(error, OverlayError::NotFrozen), "{error}");
-    target.finish_freeze(&other.1).unwrap();
-    let error = refusal(2, &other.1);
+    target.finish_freeze(&other).unwrap();
+    let error = refusal(2, &other);
     assert!(matches!(error, OverlayError::OtherMergedLayers), "{error}");
-    other.1.set_len(100).unwrap();
-    let error = refusal(2, &other.1);
+    other.set_len(100).unwrap();
+    let error = refusal(2, &other);
     assert!(matches!(error, OverlayError::NotAnOverlay), "{error}");
     for count in [0, 3] {
-        let error = refusal(count, &merged.1);
+        let error = refusal(count, &merged);
         assert!(matches!(error, OverlayError::NoLayers), "{error}");
     }
 }
@@ -385,7 +365,7 @@ fn grow(overlay: &Overlay, file: &File, sector_count: u64) -> Result<(), Overlay
 
 #[test]
 fn an_overlay_can_be_larger_than_its_base() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let layers = Layers::none(COUNT);
     let mut overlay = Overlay::open(&file, 3 * COUNT, layers, WhenNew::Create).unwrap();
     let beyond = [(Place::Base, COUNT), (Place::BeyondBase, 3 * COUNT)];
@@ -432,7 +412,7 @@ fn an_overlay_can_be_larger_than_its_base() {
 
 #[test]
 fn a_file_can_be_shorter_after_a_crash() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(5..9);
     overlay.commit(&file).unwrap();
@@ -453,7 +433,7 @@ fn a_file_can_be_shorter_after_a_crash() {
 
 #[test]
 fn an_overlay_of_the_first_version_can_grow() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     file.set_len((1 << 20) + COUNT * SECTOR_SIZE).unwrap();
     file.write_all_at(&first_version(COUNT, 0, 7, 0), 0)
         .unwrap();
@@ -483,16 +463,16 @@ fn an_overlay_of_the_first_version_can_grow() {
 
 #[test]
 fn a_layer_can_be_smaller_than_the_disk() {
-    let [first, second, top, merged] = [(); 4].map(|()| Scratch::new());
-    let layers = frozen(&first.1, Layers::none(COUNT), 0..10);
-    let mut overlay = Overlay::open(&second.1, 2 * COUNT, layers, WhenNew::Create).unwrap();
+    let [first, second, top, merged] = [(); 4].map(|()| unlinked_file(b""));
+    let layers = frozen(&first, Layers::none(COUNT), 0..10);
+    let mut overlay = Overlay::open(&second, 2 * COUNT, layers, WhenNew::Create).unwrap();
     overlay.insert(COUNT + 5..COUNT + 6);
-    overlay.finish_freeze(&second.1).unwrap();
+    overlay.finish_freeze(&second).unwrap();
     let layers = overlay.to_layers().unwrap();
     assert_eq!(layers.sector_count(), 2 * COUNT);
     // A new overlay is never smaller than the layers below.
-    let mut overlay = Overlay::open(&top.1, COUNT, layers, WhenNew::Create).unwrap();
-    overlay.commit(&top.1).unwrap();
+    let mut overlay = Overlay::open(&top, COUNT, layers, WhenNew::Create).unwrap();
+    overlay.commit(&top).unwrap();
     let expected = [
         (Place::Layer(0), 10),
         (Place::Base, COUNT),
@@ -503,21 +483,21 @@ fn a_layer_can_be_smaller_than_the_disk() {
     assert_eq!(runs(&overlay), expected);
 
     // The merged layer has the size of the highest one, and no reserve.
-    let files = [first.1, second.1].map(Arc::new);
+    let files = [first, second].map(Arc::new);
     let layers = Layers::open_part(&files).unwrap();
-    let mut target = Overlay::for_merged(&merged.1, &layers).unwrap();
+    let mut target = Overlay::for_merged(&merged, &layers).unwrap();
     target.insert(0..10);
     target.insert(COUNT + 5..COUNT + 6);
-    target.finish_freeze(&merged.1).unwrap();
-    let layers = Layers::open([&merged.1], COUNT).unwrap();
+    target.finish_freeze(&merged).unwrap();
+    let layers = Layers::open([&merged], COUNT).unwrap();
     assert_eq!(layers.data_position(Place::Layer(0), 0), Some(1 << 20));
-    let overlay = Overlay::open(&top.1, COUNT, layers, WhenNew::Refuse).unwrap();
+    let overlay = Overlay::open(&top, COUNT, layers, WhenNew::Refuse).unwrap();
     let places = runs(&overlay).into_iter().map(|(_, end)| end);
     assert!(places.eq(expected.map(|(_, end)| end)));
 
     // A manipulated overlay is smaller than its layers.
-    top.1.write_all_at(&COUNT.to_le_bytes(), 16).unwrap();
-    let layers = Layers::open([&merged.1], COUNT).unwrap();
-    let error = Overlay::open(&top.1, COUNT, layers, WhenNew::Refuse).unwrap_err();
+    top.write_all_at(&COUNT.to_le_bytes(), 16).unwrap();
+    let layers = Layers::open([&merged], COUNT).unwrap();
+    let error = Overlay::open(&top, COUNT, layers, WhenNew::Refuse).unwrap_err();
     assert!(matches!(error, OverlayError::Damaged { .. }), "{error}");
 }

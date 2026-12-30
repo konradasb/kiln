@@ -3,10 +3,9 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown};
 use std::os::unix::net::UnixListener;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
-use std::{env, fs, process};
 
+use kiln_test_files::TestDirectory;
 use kiln_tls::{TestAuthority, TestIdentity};
 use rustix::event::{Timespec, poll};
 use rustls::{ClientConnection, StreamOwned};
@@ -23,25 +22,6 @@ const GATEWAY_PATIENCE: Duration = Duration::from_secs(10);
 /// A client that speaks TLS.
 type Client = StreamOwned<ClientConnection, TcpStream>;
 
-/// A directory that goes away with the test.
-struct Directory(PathBuf);
-
-impl Directory {
-    fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-tls-{}-{number}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
 /// A gateway on a thread, and the socket that stands for its VM.
 struct Fixture {
     authority: TestAuthority,
@@ -50,7 +30,7 @@ struct Fixture {
     /// The connection that tells the gateway whether the VM is there.
     watch: UnixStream,
     thread: JoinHandle<()>,
-    _directory: Directory,
+    _directory: TestDirectory,
 }
 
 impl Fixture {
@@ -60,10 +40,10 @@ impl Fixture {
 
     /// Returns one whose gateway was changed before it serves.
     fn with(change: impl FnOnce(&mut Gateway)) -> Self {
-        let directory = Directory::new();
+        let directory = TestDirectory::new("gateway");
         let authority = TestAuthority::default();
-        let credentials = authority.write_host_credentials(&directory.0);
-        let socket = directory.0.join("api");
+        let credentials = authority.write_host_credentials(&directory);
+        let socket = directory.join("api");
         let vm = UnixListener::bind(&socket).unwrap();
         let anywhere = (Ipv4Addr::LOCALHOST, 0).into();
         let mut gateway = Gateway::open(anywhere, &credentials, &socket).unwrap();
@@ -397,10 +377,10 @@ fn a_vm_that_only_closes_a_connection_is_still_there() {
 
 #[test]
 fn what_is_wrong_is_said() {
-    let directory = Directory::new();
+    let directory = TestDirectory::new("gateway");
     let authority = TestAuthority::default();
-    let good = authority.write_host_credentials(&directory.0);
-    let socket = directory.0.join("api");
+    let good = authority.write_host_credentials(&directory);
+    let socket = directory.join("api");
     let anywhere = (Ipv4Addr::LOCALHOST, 0).into();
     let error = |credentials: &HostCredentials| {
         let gateway = Gateway::open(anywhere, credentials, &socket);
@@ -409,7 +389,7 @@ fn what_is_wrong_is_said() {
     assert!(error(&good).starts_with("cannot connect to "));
 
     let mut credentials = good.clone();
-    credentials.key = directory.0.join("nothing");
+    credentials.key = directory.join("nothing");
     assert!(error(&credentials).starts_with("cannot read a private key from "));
 
     let _vm = UnixListener::bind(&socket).unwrap();

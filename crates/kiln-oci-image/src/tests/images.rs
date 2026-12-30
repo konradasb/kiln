@@ -2,9 +2,8 @@
 
 use std::fs::{self, File};
 use std::io::Cursor;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, process};
+
+use kiln_test_files::TestDirectory;
 
 use super::*;
 use crate::limits::{MAX_ARCHIVE_IMAGES, MAX_ARCHIVE_PATHS, MAX_PATH_LENGTH};
@@ -27,16 +26,12 @@ const MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
 /// A directory that is removed at the end of the test.
-pub(super) struct Directory(PathBuf);
+pub(super) struct Directory(TestDirectory);
 
 impl Directory {
     /// Creates an empty directory.
     pub(super) fn new() -> Self {
-        static NUMBER: AtomicU32 = AtomicU32::new(0);
-        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-oci-image-{}-{number}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new("oci-image"))
     }
 
     /// Writes an archive, and opens it.
@@ -44,12 +39,6 @@ impl Directory {
         let path = self.0.join("archive.tar");
         fs::write(&path, content).unwrap();
         ImageArchive::read(File::open(path).unwrap())
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

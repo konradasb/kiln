@@ -3,9 +3,10 @@
 use std::collections::BTreeSet;
 use std::os::unix::fs::FileExt;
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
-use super::super::tests::{COUNT, Scratch, create};
+use super::super::tests::{COUNT, create};
 use super::*;
 use crate::{Layers, Piece, Place, SECTOR_SIZE, WhenNew};
 
@@ -33,8 +34,8 @@ fn read(overlay: &Overlay, file: &File, layers: &[File], sector: u64) -> u8 {
 }
 
 /// Copies the layer of a snapshot to a new file.
-fn save(layer: &SnapshotLayer, own: &File, layers: &[File]) -> (Scratch, File) {
-    let (scratch, file) = Scratch::new();
+fn save(layer: &SnapshotLayer, own: &File, layers: &[File]) -> File {
+    let file = unlinked_file(b"");
     let (mut next, mut count) = (0, 0);
     while let Some(piece) = layer.contents().next_piece(next) {
         count += piece.sectors.end - piece.sectors.start;
@@ -57,20 +58,20 @@ fn save(layer: &SnapshotLayer, own: &File, layers: &[File]) -> (Scratch, File) {
     }
     assert_eq!(layer.sector_count(), count);
     layer.complete(&file).unwrap();
-    (scratch, file)
+    file
 }
 
 /// Creates a new overlay on top of these layers.
-fn on_top<'file>(layers: impl IntoIterator<Item = &'file File>) -> (Scratch, File, Overlay) {
+fn on_top<'file>(layers: impl IntoIterator<Item = &'file File>) -> (File, Overlay) {
     let layers = Layers::open(layers, COUNT).unwrap();
-    let (scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let overlay = Overlay::open(&file, COUNT, layers, WhenNew::Create).unwrap();
-    (scratch, file, overlay)
+    (file, overlay)
 }
 
 #[test]
 fn a_snapshot_has_what_was_written_since_the_last() {
-    let (_own, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     write(&mut overlay, &file, 1, 0xaa);
     write(&mut overlay, &file, COUNT - 1, 0xaa);
@@ -79,7 +80,7 @@ fn a_snapshot_has_what_was_written_since_the_last() {
         .snapshot_layer(0, SnapshotBasis::LastSnapshot)
         .unwrap();
     assert_eq!(first.part(), SavedPart::Full);
-    let (_first, first_file) = save(&first, &file, &[]);
+    let first_file = save(&first, &file, &[]);
 
     // The change tracking starts only after the first snapshot.
     write(&mut overlay, &file, 2, 0xbb);
@@ -108,10 +109,10 @@ fn a_snapshot_has_what_was_written_since_the_last() {
         Some(piece(COUNT - 1..COUNT))
     );
     assert_eq!(second.contents().next_piece(COUNT), None);
-    let (_second, second_file) = save(&second, &file, &[]);
+    let second_file = save(&second, &file, &[]);
 
     let files = [first_file, second_file];
-    let (_top, top, restored) = on_top(&files);
+    let (top, restored) = on_top(&files);
     let content = [0, 1, 2, COUNT - 1].map(|sector| read(&restored, &top, &files, sector));
     assert_eq!(content, [0, 0xcc, 0, 0xaa]);
     // The second layer is invalid without the first.
@@ -121,7 +122,7 @@ fn a_snapshot_has_what_was_written_since_the_last() {
 
 #[test]
 fn a_chain_begins_anew_before_no_disk_could_have_it() {
-    let (_own, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     let mut parts = Vec::new();
     for value in 0..=u8::try_from(MAX_CHAIN).unwrap() {
@@ -141,7 +142,7 @@ fn a_chain_begins_anew_before_no_disk_could_have_it() {
 
 #[test]
 fn a_chain_begins_anew_with_other_listed_layers() {
-    let (_lower, lower_file) = Scratch::new();
+    let lower_file = unlinked_file(b"");
     let mut lower = create(&lower_file);
     write(&mut lower, &lower_file, 1, 0xaa);
     let saved = lower
@@ -152,7 +153,7 @@ fn a_chain_begins_anew_with_other_listed_layers() {
     // Fork the VM. Its spec lists the frozen overlay.
     lower.finish_freeze(&lower_file).unwrap();
     let layers = [lower_file];
-    let (_upper, upper_file, mut upper) = on_top(&layers);
+    let (upper_file, mut upper) = on_top(&layers);
     upper.set_changes(lower.changes().cloned());
     write(&mut upper, &upper_file, 3, 0xbb);
     let part_with = |listed_count| {
@@ -167,10 +168,10 @@ fn a_chain_begins_anew_with_other_listed_layers() {
     let layer = upper
         .snapshot_layer(1, SnapshotBasis::LastSnapshot)
         .unwrap();
-    let (_saved, saved) = save(&layer, &upper_file, &layers);
+    let saved = save(&layer, &upper_file, &layers);
     let [lower_file] = layers;
     let files = [lower_file, saved];
-    let (_top, top, mut restored) = on_top(&files);
+    let (top, mut restored) = on_top(&files);
     let content = [1, 2, 3].map(|sector| read(&restored, &top, &files, sector));
     assert_eq!(content, [0xaa, 0xaa, 0xbb]);
     // If the spec lists all layers after a restore, no chain exists.
@@ -213,9 +214,7 @@ proptest! {
     /// After arbitrary events, a chain of layers contains the disk at the time of the snapshot.
     #[test]
     fn a_restored_disk_is_what_was_saved(happenings in happenings()) {
-        let mut scratches = Vec::new();
-        let (scratch, mut file) = Scratch::new();
-        scratches.push(scratch);
+        let mut file = unlinked_file(b"");
         let mut overlay = create(&file);
         let mut layers: Vec<File> = Vec::new();
         let mut chain: Vec<File> = Vec::new();
@@ -235,8 +234,7 @@ proptest! {
                     overlay.finish_freeze(&file).unwrap();
                     let changes = overlay.changes().cloned();
                     layers.push(file);
-                    let (scratch, new_file, new) = on_top(&layers);
-                    scratches.push(scratch);
+                    let (new_file, new) = on_top(&layers);
                     (file, overlay) = (new_file, new);
                     overlay.set_changes(changes);
                 }
@@ -247,12 +245,11 @@ proptest! {
                         chain.clear();
                     }
                     if layer.part() != SavedPart::Nothing {
-                        let (scratch, saved) = save(&layer, &file, &layers);
-                        scratches.push(scratch);
+                        let saved = save(&layer, &file, &layers);
                         chain.push(saved);
                     }
                     overlay.set_changes(Some(layer.changes_afterwards()));
-                    let (_top, top, restored) = on_top(&chain);
+                    let (top, restored) = on_top(&chain);
                     let count = restored.size().sector_count();
                     prop_assert_eq!(count, overlay.size().sector_count());
                     let sectors: BTreeSet<_> = (0..5).chain(COUNT - 4..COUNT + 4).collect();

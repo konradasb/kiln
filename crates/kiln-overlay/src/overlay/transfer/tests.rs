@@ -3,11 +3,12 @@
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
 use super::super::Place;
 use super::super::received::ReceivedOverlay;
-use super::super::tests::{COUNT, Scratch, create, open};
+use super::super::tests::{COUNT, create, open};
 use super::*;
 use crate::{Layers, SnapshotBasis, StepOutcome, WhenNew};
 
@@ -53,7 +54,7 @@ fn copy(pass: &LocatedSectors, from: [&File; 2], received: &mut ReceivedOverlay,
 
 #[test]
 fn each_pass_has_the_sectors_written_since() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(5..9);
     let mut transfer = overlay.begin_transfer().unwrap();
@@ -82,7 +83,7 @@ fn each_pass_has_the_sectors_written_since() {
 
 #[test]
 fn a_dropped_transfer_ends_its_log() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     let transfer = overlay.begin_transfer().unwrap();
     assert!(overlay.write_log.0.upgrade().is_some());
@@ -93,7 +94,7 @@ fn a_dropped_transfer_ends_its_log() {
 
 #[test]
 fn a_transfer_leaves_the_changes_since_the_last_snapshot() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     let first = overlay.snapshot_layer(0, SnapshotBasis::ListedLayers);
     overlay.set_changes(Some(first.unwrap().changes_afterwards()));
@@ -107,7 +108,7 @@ fn a_transfer_leaves_the_changes_since_the_last_snapshot() {
 
 #[test]
 fn an_overlay_after_a_failed_sync_is_not_transferred() {
-    let (_scratch, file) = Scratch::new();
+    let file = unlinked_file(b"");
     let mut overlay = create(&file);
     overlay.insert(0..1);
     overlay.begin_commit().unwrap();
@@ -128,8 +129,7 @@ proptest! {
         before in prop::collection::vec(ranges(), 0..4),
         during in prop::collection::vec((any::<bool>(), ranges()), 0..12),
     ) {
-        let [(_layer, layer_file), (_own, file), (_copy, copy_file)] =
-            [(); 3].map(|()| Scratch::new());
+        let [layer_file, file, copy_file] = [(); 3].map(|()| unlinked_file(b""));
         let mut value = 0;
         let mut next = || { value += 1; value };
         let mut layer = create(&layer_file);

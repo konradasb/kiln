@@ -3,9 +3,9 @@
 use arbitrary::Arbitrary;
 use kiln_image_formats::writer::{VhdBlock, VhdSettings, correct_vhd_checksums, write_vhd};
 use kiln_image_formats::{ImageFormat, SECTOR_SIZE};
+use kiln_test_files::TestDirectory;
 
 use super::{Changes, check, create};
-use crate::directory::Directory;
 
 /// A VHD image.
 #[derive(Arbitrary, Debug)]
@@ -27,8 +27,8 @@ pub fn vhd(data: &[u8]) {
     let Some(input) = crate::input::<VhdInput<'_>>(data) else {
         return;
     };
-    let directory = Directory::new();
-    let image = create(&directory.path("image"));
+    let directory = TestDirectory::new("fuzz");
+    let image = create(&directory.join("image"));
     let size = u64::from(input.sector_count) * SECTOR_SIZE;
     let block_size = input.block_bits.map(|bits| 512 << (bits % 12));
     let block_count = block_size.map_or(1, |block_size| size.div_ceil(block_size.into()));

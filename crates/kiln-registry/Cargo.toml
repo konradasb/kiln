@@ -26,6 +26,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 kiln-oci-image = { workspace = true, features = ["verification"] }
+kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 proptest.workspace = true
 

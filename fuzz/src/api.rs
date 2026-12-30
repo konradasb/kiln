@@ -11,10 +11,9 @@ use kiln_api::{
     Event, HostProcess, SavingState, Server, SimulatedService, SnapshotFormats, Version, Vm,
     VmState,
 };
+use kiln_test_files::TestDirectory;
 
 use kiln_unix_socket::{MAX_PASSED_FILES, send_with_files};
-
-use crate::directory::Directory;
 
 /// The maximum number of times that the server is run for one piece of input.
 const MAX_TURNS: usize = 1000;
@@ -198,8 +197,8 @@ pub fn api(data: &[u8]) {
     let Some(input) = crate::input::<Input<'_>>(data) else {
         return;
     };
-    let directory = Directory::new();
-    let socket = directory.path("api");
+    let directory = TestDirectory::new("fuzz");
+    let socket = directory.join("api");
     let mut server = Server::bind(
         &socket,
         Version::new("1.2.3", &[], SnapshotFormats::default()),

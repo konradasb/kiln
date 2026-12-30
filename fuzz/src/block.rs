@@ -1,6 +1,7 @@
 //! The block device.
 
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 use arbitrary::{Arbitrary, Unstructured};
@@ -8,10 +9,10 @@ use kiln_block::{Block, Disk, IoMethod, RingSupply, WhenNew};
 use kiln_event_loop::Worker;
 use kiln_image::{Image, ImageAccess, PageCache};
 use kiln_rate_limit::RateLimits;
+use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 
 use crate::device_session::{self, Request, any_request};
-use crate::directory::Directory;
 
 /// The number of complete sectors of the disk image.
 const SECTOR_COUNT: u64 = 64;
@@ -143,17 +144,18 @@ enum Writable {
 /// changes. The size of an image and the bytes after its last complete sector never change either.
 /// The overlay remains valid.
 pub fn block(data: &[u8]) {
-    run(data, &Directory::new(), PageCache::Used);
+    run(data, &TestDirectory::new("fuzz"), PageCache::Used);
 }
 
 /// Does the same with a disk that bypasses the page cache of the host. The file system of
-/// `/var/tmp` must support direct I/O.
+/// `/var/tmp` must support direct I/O. It is not a tmpfs on common distributions.
 pub fn direct_block(data: &[u8]) {
-    run(data, &Directory::on_storage(), PageCache::Bypassed);
+    let directory = TestDirectory::new_in(Path::new("/var/tmp"), "fuzz");
+    run(data, &directory, PageCache::Bypassed);
 }
 
 /// Runs arbitrary driver actions on a disk with files in this directory.
-fn run(data: &[u8], directory: &Directory, page_cache: PageCache) {
+fn run(data: &[u8], directory: &TestDirectory, page_cache: PageCache) {
     let input = &mut Unstructured::new(data);
     let Ok(writable) = Writable::arbitrary(input) else {
         return;
@@ -166,7 +168,7 @@ fn run(data: &[u8], directory: &Directory, page_cache: PageCache) {
         1 => IoMethod::SynchronousWrites,
         _ => IoMethod::Synchronous,
     };
-    let image = directory.path("disk");
+    let image = directory.join("disk");
     // An image that the guest writes to with direct I/O must consist of whole blocks.
     let excess = match page_cache {
         PageCache::Used => EXCESS,
@@ -178,7 +180,7 @@ fn run(data: &[u8], directory: &Directory, page_cache: PageCache) {
         Writable::Disk => ImageAccess::ReadWrite,
         Writable::Nothing | Writable::Overlay => ImageAccess::ReadOnly,
     };
-    let overlay = directory.path("overlay");
+    let overlay = directory.join("overlay");
     // The disk is larger than its image.
     let overlaid_size = ByteSize::from_bytes((SECTOR_COUNT + 16) * 512);
     let open = |when_new| {

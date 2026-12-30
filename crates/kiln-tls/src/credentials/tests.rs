@@ -1,32 +1,13 @@
 //! Tests of credentials: files that are not usable, and handshakes between both ends.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+use std::fs;
 
+use kiln_test_files::TestDirectory;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConnection, ServerConnection};
 
 use super::*;
 use crate::TestAuthority;
-
-/// A directory that is removed with the test.
-struct Directory(PathBuf);
-
-impl Directory {
-    fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-credentials-{}-{number}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 
 /// Exchanges messages in memory until the handshake is complete on both ends.
 fn shake_hands(host: &HostCredentials, client: &ClientCredentials) -> Result<(), rustls::Error> {
@@ -53,16 +34,16 @@ fn shake_hands(host: &HostCredentials, client: &ClientCredentials) -> Result<(),
 
 #[test]
 fn both_ends_accept_certificates_of_their_authority_only() {
-    let directory = Directory::new();
+    let directory = TestDirectory::new("credentials");
     let authority = TestAuthority::default();
-    let host = authority.write_host_credentials(&directory.0);
-    let client = authority.write_client_credentials(&directory.0);
+    let host = authority.write_host_credentials(&directory);
+    let client = authority.write_client_credentials(&directory);
     shake_hands(&host, &client).unwrap();
 
-    let other_directory = Directory::new();
+    let other_directory = TestDirectory::new("credentials");
     let other = TestAuthority::default();
-    let other_host = other.write_host_credentials(&other_directory.0);
-    let other_client = other.write_client_credentials(&other_directory.0);
+    let other_host = other.write_host_credentials(&other_directory);
+    let other_client = other.write_client_credentials(&other_directory);
     let foreign_host = shake_hands(&other_host, &client).unwrap_err();
     assert!(
         matches!(foreign_host, rustls::Error::InvalidCertificate(_)),
@@ -82,12 +63,12 @@ fn both_ends_accept_certificates_of_their_authority_only() {
 
 #[test]
 fn unusable_files_are_named() {
-    let directory = Directory::new();
+    let directory = TestDirectory::new("credentials");
     let authority = TestAuthority::default();
-    let good = authority.write_host_credentials(&directory.0);
-    let client = authority.write_client_credentials(&directory.0);
+    let good = authority.write_host_credentials(&directory);
+    let client = authority.write_client_credentials(&directory);
     let write = |name: &str, content: &str| {
-        let path = directory.0.join(name);
+        let path = directory.join(name);
         fs::write(&path, content).unwrap();
         path
     };
@@ -100,7 +81,7 @@ fn unusable_files_are_named() {
     credentials.certificate.clone_from(&good.key);
     assert!(error(&credentials).starts_with("cannot read a certificate from "));
     let mut credentials = good.clone();
-    credentials.key = directory.0.join("missing");
+    credentials.key = directory.join("missing");
     assert!(error(&credentials).starts_with("cannot read a private key from "));
     credentials.key = write("other.key", &authority.sign().key);
     assert!(error(&credentials).starts_with("cannot use the certificate in "));
