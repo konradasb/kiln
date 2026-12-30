@@ -10,13 +10,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kiln_error_codes::ErrorCode;
-use kiln_sdk::Error as ClientError;
 use kiln_spec::{DiskSpec, PassedPath, VmSpec};
 use kiln_vmm::merge_layers;
 
 use super::BackgroundVm;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
+use crate::vm_client::leaves_files_unused;
 
 /// The suffix of the file for the layers without a path, until they are merged with the others.
 const UNLISTED: &str = ".unlisted";
@@ -48,7 +48,7 @@ impl BackgroundVm {
         if count > disk.layers.len() || !self.has_stopped() {
             let id = disk.id.as_deref().unwrap_or_default();
             let replaced = self.client.use_merged_layer(id, count, merged);
-            if let Err(ClientError::Problem(_)) = &replaced {
+            if replaced.as_ref().is_err_and(leaves_files_unused) {
                 remove_unused(merged);
             }
             replaced.map_err(|error| self.client.failure(error))?;

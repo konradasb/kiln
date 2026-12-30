@@ -38,9 +38,11 @@ use kiln_vfio_files::{HostDeviceFiles, VfioFilesError};
 use rustix::fs::OFlags;
 
 use crate::back_end::connect_to_back_end;
-use crate::disk_file::{create, open, page_cache_of};
+use crate::disk_file::{open, page_cache_of};
 pub use crate::disk_server::{DiskServerFiles, connect_to_disk_server};
-use crate::fork_files::{OVERLAY_MODE, create_overlay_for, open_readable, open_tap, open_vhost};
+use crate::fork_files::{
+    create_overlay_for, create_twice_opened, open_readable, open_tap, open_vhost,
+};
 use crate::{Error, OverlayLocation};
 
 /// The open files of a new disk.
@@ -153,19 +155,20 @@ fn open_overlay(
         path: path.to_owned(),
         source,
     };
-    let mut options = OpenOptions::new();
-    let options = options.read(true).write(true).mode(OVERLAY_MODE);
-    let options = page_cache.apply_to(options);
-    let (writable, is_new) = match create(options, path, page_cache) {
-        Ok(file) => (file, true),
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            (open(options, path, page_cache).map_err(failed)?, false)
-        }
-        Err(error) => return Err(failed(error)),
+    let open_existing = || {
+        let mut options = OpenOptions::new();
+        let options = page_cache.apply_to(options.read(true).write(true));
+        let writable = open(options, path, page_cache)?;
+        Ok((writable, open_readable(path, page_cache)?))
     };
+    let (files, is_new) = match create_twice_opened(path, page_cache) {
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => (open_existing(), false),
+        created => (created, true),
+    };
+    let (writable, readable) = files.map_err(failed)?;
     let files = OverlayFiles {
         writable: writable.into(),
-        readable: open_readable(path, page_cache).map_err(failed)?.into(),
+        readable: readable.into(),
     };
     Ok((files, is_new))
 }

@@ -529,3 +529,7 @@ the release page on GitHub shows this text.
   the other commands.
 - An invalid or withdrawn message of one VM no longer stops the processes that create rings and
   file servers for all of its forks.
+- If the host cannot open the new overlay of a disk for a running VM a second time, for example at
+  the limit of open files, no overlay is left behind.
+- `kiln disk merge --vm` leaves no merged file behind if the process of the VM ends before it has
+  received the file.

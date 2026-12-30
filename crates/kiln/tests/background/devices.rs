@@ -197,5 +197,11 @@ fn a_refused_device_leaves_no_files() {
     wait("the guest releases the disk", || {
         ids(&user.inspect("web")["spec"]) == ["disk0"]
     });
+
+    // Without a process, nobody uses the new overlay.
+    user.kiln(&["stop", "--force", "web"]);
+    fs::remove_file(path("overlay")).unwrap();
+    user.expect_failure(&add, 5, "kiln start web");
+    assert!(!fs::exists(path("overlay")).unwrap());
     user.kiln(&["rm", "--force", "web"]);
 }

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
-use std::{env, fs, process};
+use std::{env, fs, iter, process};
 
 use kiln_api::{
     AddHostDevice, AddNetwork, Change, DiskUpdate, Event, Feature, LayerCounts, MemoryUpdate,
@@ -30,7 +30,7 @@ use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
-use crate::device_files::{open_pmem, open_share};
+use crate::device_files::{open_disk, open_pmem, open_share};
 use crate::endpoint::Connection;
 use crate::exchange::{Body, Framing};
 use crate::timed_stream::{Limits, TimedStream};
@@ -337,6 +337,37 @@ fn a_disk_for_a_vm_that_does_not_exist_leaves_no_overlay() {
     // No server is running.
     let error = Client::new(socket()).add_disk("web", disk).unwrap_err();
     assert!(matches!(error, Error::NotConnected { .. }), "{error}");
+    assert!(!overlay.exists());
+    fs::remove_file(image).unwrap();
+}
+
+/// The limit of open files applies to a whole process, so the test repeats itself in a new one.
+#[test]
+fn an_overlay_that_cannot_be_opened_twice_is_removed() {
+    const CHILD: &str = "KILN_TEST_WITH_FEW_FILES";
+    if env::var_os(CHILD).is_none() {
+        let name = "client::tests::an_overlay_that_cannot_be_opened_twice_is_removed";
+        let status = process::Command::new("sh")
+            .args(["-c", "ulimit -n 64 && exec \"$0\" --exact \"$1\""])
+            .arg(env::current_exe().unwrap())
+            .arg(name)
+            .env(CHILD, "1")
+            .status();
+        assert!(status.unwrap().success());
+        return;
+    }
+    let (image, overlay) = (socket(), socket());
+    fs::write(&image, "image").unwrap();
+    let disk = DiskSpec {
+        overlay: Some(overlay.clone()),
+        ..DiskSpec::new(&image)
+    };
+    let mut others: Vec<_> = iter::from_fn(|| fs::File::open("/dev/null").ok()).collect();
+    // The image and the first file of the overlay can be opened, but not the second one.
+    others.truncate(others.len() - 2);
+    let error = open_disk(disk).unwrap_err();
+    drop(others);
+    assert!(matches!(error, Error::Overlay { .. }), "{error}");
     assert!(!overlay.exists());
     fs::remove_file(image).unwrap();
 }

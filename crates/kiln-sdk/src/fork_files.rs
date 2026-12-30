@@ -25,7 +25,7 @@ use crate::{Client, Error, OverlayLocation};
 pub(crate) const VHOST_NET: &str = "/dev/vhost-net";
 
 /// The permissions of an overlay. Only the user who runs the VM can read what a guest wrote.
-pub(crate) const OVERLAY_MODE: u32 = 0o600;
+const OVERLAY_MODE: u32 = 0o600;
 
 /// Creates a listening Unix socket to which only this user can connect. The socket of a killed
 /// process is replaced. The caller has to remove the socket.
@@ -187,7 +187,7 @@ fn create_overlay_with(
 
 /// Creates a file and opens it for writing and again for reading only. The overlay becomes a layer
 /// of other VMs at the next fork, and they get the second file, so that they cannot change it.
-fn create_twice_opened(path: &Path, page_cache: PageCache) -> io::Result<(File, File)> {
+pub(crate) fn create_twice_opened(path: &Path, page_cache: PageCache) -> io::Result<(File, File)> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).mode(OVERLAY_MODE);
     let writable = create(page_cache.apply_to(&mut options), path, page_cache)?;

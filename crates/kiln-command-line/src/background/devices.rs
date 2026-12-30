@@ -9,7 +9,6 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use kiln_api::Vm;
-use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{
     OpenDisk, open_disk, open_host_device, open_pmem, open_share, open_vhost_user, with_files,
 };
@@ -22,6 +21,7 @@ use kiln_spec::{
 use super::BackgroundVm;
 use super::open_networks::{create_network, open_tap, open_user_network};
 use crate::failure::Failure;
+use crate::vm_client::leaves_files_unused;
 
 impl BackgroundVm {
     /// Adds a disk with an ID.
@@ -34,7 +34,8 @@ impl BackgroundVm {
         } = open_disk(disk)?;
         let disk = request.disk.clone();
         let added = self.client.add_disk(request);
-        if let (Err(ClientError::Problem(_)), Some(path)) = (&added, new_overlay)
+        if let (Err(error), Some(path)) = (&added, new_overlay)
+            && leaves_files_unused(error)
             && let Err(error) = fs::remove_file(&path)
         {
             log::warn!("cannot remove {}: {error}", path.display());
