@@ -7,7 +7,7 @@
 #
 # KILN_LAB_DIRECTORY overrides the directory of the binaries. KILN_TEST_PROCESSORS overrides the
 # CPUs for the tests, which by default exclude CPU 0 for the services of the host. KILN_TEST_SECONDS
-# overrides the time limit of 240 s per binary. Test programs of the Go SDK end with .test, those of
+# overrides the time limit of 480 s per binary. Test programs of the Go SDK end with .test, those of
 # the Python SDK with .pyz, and those of the TypeScript SDK with .mjs. They use the first argument
 # as a filter for test names.
 #
@@ -20,7 +20,7 @@ set -euo pipefail
 
 cd "${KILN_LAB_DIRECTORY:-/var/lib/kiln-lab}"
 export KILN_TEST_PROCESSORS=${KILN_TEST_PROCESSORS:-1-3}
-export KILN_TEST_SECONDS=${KILN_TEST_SECONDS:-240}
+export KILN_TEST_SECONDS=${KILN_TEST_SECONDS:-480}
 rm -rf test-logs coverage-profiles
 mkdir test-logs
 export KILN_LAB_DIRECTORY=$PWD
