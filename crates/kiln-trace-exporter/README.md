@@ -2,7 +2,8 @@
 
 OTLP exporter for the trace spans of a VM, in a confined process.
 
-**Used by** `kiln-command-line` · **`unsafe`** in `process.rs`, for the fork
+**Used by** `kiln-command-line` · **Works on** Linux; on macOS, a command warns that it exports no
+traces · **`unsafe`** in `process.rs`, for the fork
 
 ## The problem
 
@@ -70,7 +71,7 @@ Neither exports spans.
 
 | File | Contents |
 |---|---|
-| `process.rs` | the fork, the confinement and the receiving side of the socket |
+| `process.rs` | the fork, the confinement and the receiving side of the socket. `process/absent.rs` replaces it on macOS |
 | `settings.rs`, `variable_list.rs` | the environment variables |
 | `endpoint.rs` | the addresses `http://`, `unix://` and `file://` |
 | `export_loop.rs` | the batches |

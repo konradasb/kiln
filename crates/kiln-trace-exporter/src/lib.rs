@@ -17,13 +17,12 @@ mod delivery;
 mod document;
 mod endpoint;
 mod export_loop;
-#[cfg(target_os = "linux")]
+#[cfg_attr(not(target_os = "linux"), path = "process/absent.rs")]
 #[expect(unsafe_code, reason = "a fork is unsafe")]
 mod process;
 mod settings;
 mod variable_list;
 
 pub use endpoint::EndpointError;
-#[cfg(target_os = "linux")]
-pub use process::{LogOutput, start};
-pub use settings::{ExporterSettings, SettingsError, VARIABLES};
+pub use process::start;
+pub use settings::{ExporterSettings, LogOutput, SettingsError, VARIABLES};

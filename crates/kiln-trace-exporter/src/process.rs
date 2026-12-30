@@ -25,23 +25,13 @@ use crate::connection::Address;
 use crate::delivery::Destination;
 use crate::endpoint::Endpoint;
 use crate::export_loop::{Received, SpanSource, export_all};
-use crate::settings::ExporterSettings;
+use crate::settings::{ExporterSettings, LogOutput};
 
 /// The wait before the name of the collector is resolved again. Each further wait is twice as long.
 const FIRST_WAIT: Duration = Duration::from_millis(500);
 
 /// The maximum wait before the name of the collector is resolved again.
 const MAX_WAIT: Duration = Duration::from_mins(1);
-
-/// The destination of the exporter's log messages.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LogOutput {
-    /// Standard error of the calling process.
-    Inherited,
-    /// Nowhere. The exporter also closes standard error, so a program that reads the messages of a
-    /// short command does not wait for the exporter.
-    Discarded,
-}
 
 /// Starts the exporter, and turns the recording of spans on in this process.
 ///

@@ -38,6 +38,16 @@ const MAX_TIMEOUT: Duration = Duration::from_mins(5);
 /// The attribute with the name of the service.
 const SERVICE_NAME: &str = "service.name";
 
+/// The destination of the exporter's log messages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LogOutput {
+    /// Standard error of the calling process.
+    Inherited,
+    /// Nowhere. The exporter also closes standard error, so a program that reads the messages of a
+    /// short command does not wait for the exporter.
+    Discarded,
+}
+
 /// The configuration of the exporter.
 #[derive(Clone, Eq, PartialEq)]
 pub struct ExporterSettings {
