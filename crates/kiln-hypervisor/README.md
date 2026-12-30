@@ -2,8 +2,8 @@
 
 Hypervisor traits for VMs and vCPUs, and their KVM backend.
 
-**Runs in** the VM process, mainly on the vCPU threads · **Uses `unsafe`** for system calls and for
-memory that KVM shares
+**Runs in** the VM process, mainly on the vCPU threads · **Works on** Linux; on macOS, only the
+traits · **Uses `unsafe`** for system calls and for memory that KVM shares
 
 ## The problem
 

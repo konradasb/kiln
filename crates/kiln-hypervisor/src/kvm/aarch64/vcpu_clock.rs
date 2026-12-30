@@ -5,7 +5,7 @@
 
 use super::super::vcpu::KvmVcpu;
 use super::vcpu::{read_register, write_register};
-use crate::aarch64::host_counter;
+use crate::host_counter;
 use crate::{ClockReading, HypervisorError, RegisterId, VcpuClock};
 
 impl KvmVcpu {

@@ -31,10 +31,11 @@ pub struct VcpuClock {
 }
 
 /// Returns the virtual counter of the host.
-pub(crate) fn host_counter() -> u64 {
+#[must_use]
+pub fn host_counter() -> u64 {
     let counter: u64;
-    // SAFETY: Linux allows programs to read this register. The instructions change no memory and no
-    // other register. The barrier prevents a read before the preceding instructions.
+    // SAFETY: Linux and macOS allow programs to read this register. The instructions change no
+    // memory and no other register. The barrier prevents a read before the preceding instructions.
     unsafe {
         asm!(
             "isb",
@@ -50,8 +51,8 @@ pub(crate) fn host_counter() -> u64 {
 #[must_use]
 pub fn counter_frequency() -> u64 {
     let frequency: u64;
-    // SAFETY: Linux allows programs to read this register. The instruction changes no memory and no
-    // other register.
+    // SAFETY: Linux and macOS allow programs to read this register. The instruction changes no
+    // memory and no other register.
     unsafe {
         asm!(
             "mrs {frequency}, cntfrq_el0",

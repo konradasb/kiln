@@ -45,6 +45,7 @@ kiln-disk-protocol = { path = "crates/kiln-disk-protocol" }
 kiln-efi = { path = "crates/kiln-efi" }
 kiln-entropy = { path = "crates/kiln-entropy" }
 kiln-error-codes = { path = "crates/kiln-error-codes" }
+kiln-event = { path = "crates/kiln-event" }
 kiln-event-loop = { path = "crates/kiln-event-loop" }
 kiln-file-copy = { path = "crates/kiln-file-copy" }
 kiln-file-server = { path = "crates/kiln-file-server" }

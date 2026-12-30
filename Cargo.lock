@@ -932,6 +932,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-event"
+version = "1.0.1"
+dependencies = [
+ "libc",
+ "rustix",
+]
+
+[[package]]
 name = "kiln-event-loop"
 version = "1.0.1"
 dependencies = [
@@ -1059,6 +1067,7 @@ name = "kiln-hypervisor"
 version = "1.0.1"
 dependencies = [
  "kiln-debugger",
+ "kiln-event",
  "kiln-memory",
  "kiln-units",
  "kvm-bindings",

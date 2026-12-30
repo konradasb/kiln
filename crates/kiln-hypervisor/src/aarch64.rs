@@ -13,8 +13,7 @@ mod vcpu_affinity;
 pub mod vcpu_state;
 mod writable_features;
 
-pub(crate) use clocks::host_counter;
-pub use clocks::{ClockReading, VcpuClock, counter_frequency};
+pub use clocks::{ClockReading, VcpuClock, counter_frequency, host_counter};
 pub use interrupt_controller::{GicAddresses, MessageController};
 pub use register_id::{FeatureRegister, RegisterId};
 pub use vcpu_affinity::vcpu_affinity;

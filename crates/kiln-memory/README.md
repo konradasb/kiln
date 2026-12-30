@@ -3,7 +3,8 @@
 Guest RAM: allocation, layout and bounds-checked access.
 
 **Used by** all devices, the loader, and the snapshot and paging code · **Works on** Linux, x86-64
-and aarch64 · **Confines all `unsafe` code for guest memory**
+and aarch64; on macOS, without `userfaultfd` and huge pages · **Confines all `unsafe` code
+for guest memory**
 
 ## The problem
 

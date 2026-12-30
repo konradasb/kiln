@@ -16,7 +16,8 @@ impl WritableFeatures {
         Self([0; REGISTERS])
     }
 
-    /// Returns the masks with these writable bits, in the order of [`FeatureRegister::index`].
+    /// Returns the masks with these writable bits, in the order of KVM: 8 times `CRm`
+    /// plus `op2`.
     #[must_use]
     pub const fn new(bits: [u64; REGISTERS]) -> Self {
         Self(bits)

@@ -23,7 +23,7 @@ use kvm_ioctls::{Cap, VmFd};
 
 use super::vm::KvmVm;
 use super::{Kvm, refused};
-use crate::aarch64::host_counter;
+use crate::host_counter;
 use crate::{
     ClockReading, GicAddresses, HostFeatures, Hypervisor, HypervisorError, INTERRUPT_PINS,
     InterruptControllerState, MessageController, RegisterId, SavableInterruptController,

@@ -2,9 +2,7 @@
 
 use std::fmt::Debug;
 
-use vmm_sys_util::eventfd::EventFd;
-
-use crate::{Gsi, HypervisorError, InterruptMessage, InterruptRoute};
+use crate::{Event, Gsi, HypervisorError, InterruptMessage, InterruptRoute};
 
 /// Raises interrupts. This trait is separate from [`Vm`](crate::Vm), so that devices with
 /// interrupts can be tested without a hypervisor.
@@ -31,7 +29,7 @@ pub trait InterruptLineController: Debug + Send + Sync {
     /// # Errors
     ///
     /// Fails if the event is already connected.
-    fn connect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError>;
+    fn connect_interrupt(&self, gsi: Gsi, event: &Event) -> Result<(), HypervisorError>;
 
     /// Disconnects an event from an interrupt line. Later signals remain pending in `event`, and
     /// raise the interrupt when the event is connected again.
@@ -39,7 +37,7 @@ pub trait InterruptLineController: Debug + Send + Sync {
     /// # Errors
     ///
     /// Fails if the hypervisor rejects the request.
-    fn disconnect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError>;
+    fn disconnect_interrupt(&self, gsi: Gsi, event: &Event) -> Result<(), HypervisorError>;
 
     /// Replaces all interrupt routes.
     ///

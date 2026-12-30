@@ -105,30 +105,32 @@ impl RegisterId {
 
     /// The virtual counter. In the interface of KVM, this register and the comparison value of the
     /// virtual timer (`CNTV_CVAL_EL0`) have each other's encoding.
-    pub(crate) const VIRTUAL_COUNTER: Self = Self::system([3, 3, 14, 3, 2]);
+    pub const VIRTUAL_COUNTER: Self = Self::system([3, 3, 14, 3, 2]);
 
     /// The physical counter.
-    pub(crate) const PHYSICAL_COUNTER: Self = Self::system([3, 3, 14, 0, 1]);
+    pub const PHYSICAL_COUNTER: Self = Self::system([3, 3, 14, 0, 1]);
 
     /// The lengths of the scalable vectors, as a set of bits (`KVM_REG_ARM64_SVE_VLS`). Only vCPUs
     /// with SVE have this register.
-    pub(crate) const VECTOR_LENGTHS: Self = Self(0x6060_0000_0015_ffff);
+    pub const VECTOR_LENGTHS: Self = Self(0x6060_0000_0015_ffff);
 
     /// The status register of the floating-point unit (`FPSR`), which has 32 bits.
-    pub(crate) const FLOATING_POINT_STATUS: Self = Self(SIZE_32 | CORE | 0xd4);
+    pub const FLOATING_POINT_STATUS: Self = Self(SIZE_32 | CORE | 0xd4);
 
     /// The control register of the floating-point unit (`FPCR`), which has 32 bits.
-    pub(crate) const FLOATING_POINT_CONTROL: Self = Self(SIZE_32 | CORE | 0xd5);
+    pub const FLOATING_POINT_CONTROL: Self = Self(SIZE_32 | CORE | 0xd5);
 
     /// Returns the ID of the vector register V0 to V31 with this index, which has 128 bits. A vCPU
     /// with SVE does not have it.
-    pub(crate) const fn vector(index: u64) -> Self {
+    #[must_use]
+    pub const fn vector(index: u64) -> Self {
         Self(SIZE_128 | CORE | (84 + 4 * (index & 31)))
     }
 
     /// Returns the ID of the scalable vector register Z0 to Z31 with this index. KVM transfers
     /// 2048 bits, the lowest of which are those of the vector register.
-    pub(crate) const fn scalable_vector(index: u64) -> Self {
+    #[must_use]
+    pub const fn scalable_vector(index: u64) -> Self {
         Self(SIZE_2048 | SCALABLE_VECTOR | (index & 31) << 5)
     }
 
