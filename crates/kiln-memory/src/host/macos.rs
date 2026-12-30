@@ -3,6 +3,7 @@
 //! macOS has no huge pages that a program can request. A request for them returns an error.
 
 mod address_space;
+mod mappable_file;
 
 use std::ffi::{c_int, c_void};
 use std::fs::File;
@@ -20,6 +21,7 @@ use super::PageAdvice;
 use crate::ReservedPageSize;
 use crate::mapping::Pages;
 pub(crate) use address_space::{file_ranges, frozen_copy, map_copy, right_to_copy};
+pub(crate) use mappable_file::MappableFile;
 
 /// The page size of the host, and therefore the granularity of mappings.
 pub(crate) const PAGE_SIZE: usize = 16384;

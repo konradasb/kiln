@@ -76,7 +76,7 @@ snapshot is replaced by a private file mapping (`MAP_PRIVATE`) of the snapshot's
 An incremental snapshot stores only the pages that changed since its parent, so the pages of one
 guest are spread over several files. `MemoryChain` (from `kiln-snapshot`) resolves each page to the
 newest file that holds it. Each switch between files costs one more mapping, a few microseconds of
-host time and a slightly slower fault. Above 1024 mappings, `map_files` returns
+host time and a slightly slower fault. Above 1024 mappings, or 16,384 on macOS, `map_files` returns
 `Mapped::TooManyParts`, and the caller falls back to `LazyMemory`.
 
 ### 2. Withheld memory from files (`LazyMemory`)
@@ -186,7 +186,7 @@ this crate.
 | File | Contents |
 |---|---|
 | `lib.rs` | public API: `map_files`, `LazyMemory`, `ServedMemory`, `Progress` |
-| `mapped_files.rs` | `map_files` and the 1024-mapping limit |
+| `mapped_files.rs` | `map_files` and the limit on mappings |
 | `lazy_memory.rs` | `LazyMemory`: the userfaultfd loop for snapshot files |
 | `pieces.rs` | division of guest memory into 2 MiB pieces; which pieces a snapshot holds |
 | `served_memory.rs` | `ServedMemory`: the protocol state machine, wants, offers and timeouts |

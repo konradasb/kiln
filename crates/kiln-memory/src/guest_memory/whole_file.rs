@@ -7,10 +7,13 @@
 mod page_runs;
 mod streaming;
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::fs::File;
 use std::io;
 use std::iter;
 use std::ops::{ControlFlow, Range};
+use std::os::fd::AsRawFd;
 
 use kiln_units::{ByteSize, GuestAddress};
 use rustix::fs::{SeekFrom, fstat, seek};
@@ -18,7 +21,7 @@ use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
 use crate::address_range::address_range;
-use crate::host::{KNOWS_FILE_RANGES, PAGE_SIZE};
+use crate::host::{KNOWS_FILE_RANGES, MappableFile, PAGE_SIZE};
 use crate::{DataSearch, MemoryError, RamRange};
 pub use page_runs::PageRun;
 
@@ -247,36 +250,57 @@ impl GuestMemory {
         })
     }
 
-    /// Maps the content of the file at these positions, which must be page-aligned, in place of the
-    /// current content of the memory. Each page is read at its first access, and copied at its
-    /// first write. The file is never written to, and must not change until the memory is cleared.
+    /// Maps parts of several files, each of which has the size of the whole memory, in place of the
+    /// current content of the memory. The parts are the positions to map from each file, and must
+    /// consist of whole pages of the host ([`Self::split_at_host_pages`]). Each page is read at its
+    /// first access, and copied at its first write. The files are never written to, and must not
+    /// change until the memory is cleared.
     ///
-    /// If the file becomes unreadable later, [`Self::check_content`] reports the loss.
+    /// If a file becomes unreadable later, [`Self::check_content`] reports the loss.
     ///
     /// # Errors
     ///
     /// Fails if the mapping cannot be created. The memory may be partially mapped then.
-    pub fn map_whole_file(&self, file: &File, positions: Range<u64>) -> Result<(), MemoryError> {
+    pub fn map_whole_files<'files>(
+        &self,
+        parts: impl IntoIterator<Item = (&'files File, Range<u64>)>,
+    ) -> Result<(), MemoryError> {
         self.declare_withheld();
-        for part in self.parts_in_regions(positions) {
-            let start = u64::try_from(part.offsets.start).ok();
-            let position = start.and_then(|start| part.region_position.checked_add(start));
-            let mapping = &part.region.mapping;
-            let mapped = position.and_then(|position| {
-                mapping.replace_with_file(part.offsets.start, part.offsets.len(), file, position)
-            });
-            let mapped = mapped.unwrap_or_else(|| Err(io::ErrorKind::InvalidInput.into()));
-            mapped.map_err(|source| MemoryError::Host {
+        let size = self.whole_file_size();
+        let not_mapped = |size| {
+            move |source| MemoryError::Host {
                 action: "map a file as",
-                size: ByteSize::from_usize(part.offsets.len()),
+                size,
                 source,
-            })?;
+            }
+        };
+        let mut files = BTreeMap::new();
+        for (file, positions) in parts {
+            let file = match files.entry(file.as_raw_fd()) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => {
+                    let file = MappableFile::new(file, size);
+                    new.insert(file.map_err(not_mapped(ByteSize::from_bytes(size)))?)
+                }
+            };
+            for part in self.parts_in_regions(positions) {
+                let Range { start, end } = part.offsets;
+                let position = part.position_of(start);
+                let length = end.saturating_sub(start);
+                let mapped = part
+                    .region
+                    .mapping
+                    .replace_with_file(start, length, file, position);
+                let mapped = mapped.unwrap_or_else(|| Err(io::ErrorKind::InvalidInput.into()));
+                mapped.map_err(not_mapped(ByteSize::from_usize(length)))?;
+            }
         }
         Ok(())
     }
 
     /// Includes a file in the checks of [`Self::check_file_sizes`] until the memory is cleared. The
-    /// caller has mapped it with [`Self::map_whole_file`]. The file must contain all of the memory.
+    /// caller has mapped it with [`Self::map_whole_files`]. The file must contain all of the
+    /// memory.
     ///
     /// # Errors
     ///

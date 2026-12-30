@@ -6,8 +6,14 @@ use kiln_snapshot::MemoryChain;
 use crate::pieces::{joined, pieces_with_data, positions_of};
 
 /// The maximum number of mappings. Each costs the host some microseconds, and makes every page
-/// fault slightly slower.
-const MAX_PARTS: usize = 1024;
+/// fault slightly slower. Linux can load the memory lazily without mappings. macOS can only read
+/// all of it instead, which takes longer than this many mappings. More of them would extend the
+/// pause of the next snapshot, which copies each.
+const MAX_PARTS: usize = if cfg!(target_os = "linux") {
+    1024
+} else {
+    16_384
+};
 
 /// The result of an attempt to map the files.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,9 +52,7 @@ pub fn map_files(memory: &GuestMemory, files: &MemoryChain) -> Result<Mapped, Me
     }
     // The memory accepts data only before the first mapping.
     memory.read_data_of_whole_files(read)?;
-    for (file, positions) in mapped {
-        memory.map_whole_file(file, positions)?;
-    }
+    memory.map_whole_files(mapped)?;
     for file in files.files() {
         memory.check_size_of(file)?;
     }

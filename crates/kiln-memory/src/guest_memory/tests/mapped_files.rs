@@ -20,7 +20,7 @@ fn file() -> File {
 fn mapped(file: &File) -> GuestMemory {
     let memory = GuestMemory::new(&LAYOUT, Backing::Private).unwrap();
     memory
-        .map_whole_file(file, 0..memory.whole_file_size())
+        .map_whole_files([(file, 0..memory.whole_file_size())])
         .unwrap();
     memory
 }
@@ -104,6 +104,6 @@ fn memory_without_files_reports_no_loss() {
 #[test]
 fn shared_memory_is_not_replaced() {
     let memory = memory();
-    let result = memory.map_whole_file(&file(), 0..0x1000);
+    let result = memory.map_whole_files([(&file(), 0..0x1000)]);
     assert!(matches!(result, Err(MemoryError::Host { .. })));
 }

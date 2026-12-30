@@ -223,6 +223,7 @@ memory copy.
 | `mapping.rs`, `mapping/` | `mmap`, file mappings and the signal handler |
 | `host.rs`, `host/linux.rs`, `host/macos.rs` | the operations that differ between the systems: advice on pages, memory files and page sizes |
 | `host/macos/address_space.rs` | the calls of the Mach kernel |
+| `host/macos/mappable_file.rs` | private mappings of the parts of a file |
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `device_memory.rs` | the mapping of registers of a passed-through device |

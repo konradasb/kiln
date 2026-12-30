@@ -69,7 +69,7 @@ fn a_copy_does_not_change() {
 fn a_copy_of_mapped_files_does_not_change() {
     let file = file(&[4, 5, 40]);
     let memory = memory();
-    memory.map_whole_file(&file, 0..32 * PAGE).unwrap();
+    memory.map_whole_files([(&file, 0..32 * PAGE)]).unwrap();
     memory.write(page(5), &6_u64).unwrap();
     let copy = memory.frozen_copy().unwrap().unwrap();
     memory.write(page(4), &7_u64).unwrap();
@@ -96,7 +96,9 @@ fn only_used_pages_have_content() {
 fn unread_pages_of_a_file_have_content() {
     let file = file(&[4, 5]);
     let memory = memory();
-    memory.map_whole_file(&file, 4 * PAGE..6 * PAGE).unwrap();
+    memory
+        .map_whole_files([(&file, 4 * PAGE..6 * PAGE)])
+        .unwrap();
     memory.write(page(5), &6_u64).unwrap();
     memory.write(page(8), &8_u64).unwrap();
     for memory in [memory.frozen_copy().unwrap().unwrap(), memory] {
@@ -115,7 +117,9 @@ fn unread_pages_of_a_file_have_content() {
 fn a_file_is_not_read_to_its_own_mapping() {
     let file = file(&[4, 5]);
     let memory = memory();
-    memory.map_whole_file(&file, 4 * PAGE..6 * PAGE).unwrap();
+    memory
+        .map_whole_files([(&file, 4 * PAGE..6 * PAGE)])
+        .unwrap();
     for _ in 0..2 {
         let parts = [(&file, 0..memory.whole_file_size())];
         let error = memory.read_data_of_whole_files(parts).unwrap_err();
@@ -140,7 +144,7 @@ fn cleared_memory_has_no_content_of_a_file() {
     let file = file(&[4, 5]);
     let memory = memory();
     memory
-        .map_whole_file(&file, 0..memory.whole_file_size())
+        .map_whole_files([(&file, 0..memory.whole_file_size())])
         .unwrap();
     memory.write(page(5), &6_u64).unwrap();
     memory.clear().unwrap();

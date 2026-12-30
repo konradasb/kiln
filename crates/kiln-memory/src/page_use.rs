@@ -73,7 +73,7 @@ impl PageUse {
     }
 
     /// Starts to monitor the memory. The memory must already be mapped from files
-    /// ([`GuestMemory::map_whole_file`]), and must be unused.
+    /// ([`GuestMemory::map_whole_files`]), and must be unused.
     ///
     /// # Errors
     ///
@@ -205,7 +205,7 @@ mod tests {
         let file = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
         let content = vec![7; 552 * 4096];
         rustix::io::pwrite(&file, &content, 0).unwrap();
-        memory.map_whole_file(&file, 0..552 * 4096).unwrap();
+        memory.map_whole_files([(&file, 0..552 * 4096)]).unwrap();
         let page_use = PageUse::begin(&memory).unwrap();
         assert_eq!(page_use.pages().unwrap(), UsedPages::default());
         for page in [3, 4, 100] {

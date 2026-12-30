@@ -8,7 +8,7 @@ use std::ptr::NonNull;
 
 use kiln_units::ByteSize;
 use rustix::fs::{FsWord, MemfdFlags, SealFlags, fcntl_add_seals, fstatfs, memfd_create};
-use rustix::mm::{Advice, MapFlags, madvise};
+use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap};
 use rustix::system::sysinfo;
 
 use super::PageAdvice;
@@ -105,6 +105,38 @@ pub(crate) const GUEST_SEES_REPLACED_MEMORY: bool = true;
 /// host has swap space.
 pub(crate) fn hides_swapped_pages() -> bool {
     sysinfo().totalswap > 0
+}
+
+/// A file whose parts can be mapped as private memory.
+#[derive(Debug)]
+pub(crate) struct MappableFile<'file>(&'file File);
+
+impl<'file> MappableFile<'file> {
+    /// Prepares the file, of which the first `_size` bytes can be mapped.
+    #[expect(clippy::unnecessary_wraps, reason = "the call can fail on macOS")]
+    pub(crate) fn new(file: &'file File, _size: u64) -> io::Result<Self> {
+        Ok(Self(file))
+    }
+
+    /// Replaces the mapping of `length` bytes from `start` by the content of the file from
+    /// `position`. The first write to a page copies it.
+    ///
+    /// # Safety
+    ///
+    /// The caller must own the range, and no code may rely on its content.
+    pub(crate) unsafe fn map(
+        &self,
+        start: NonNull<u8>,
+        length: usize,
+        position: u64,
+    ) -> io::Result<()> {
+        let protection = ProtFlags::READ | ProtFlags::WRITE;
+        let flags = MapFlags::FIXED | MapFlags::NORESERVE | MapFlags::PRIVATE;
+        let address = start.as_ptr().cast();
+        // SAFETY: the caller owns the range. It is readable and writable before and after the call.
+        unsafe { mmap(address, length, protection, flags, self.0, position) }?;
+        Ok(())
+    }
 }
 
 /// Whether [`frozen_copy`] can return a copy.

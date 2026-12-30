@@ -14,7 +14,7 @@ use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous};
 use super::lost_pages::Watch;
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
 use crate::FileAccess;
-use crate::host::{PageAdvice, READ_ONLY_FILE, advise};
+use crate::host::{MappableFile, PageAdvice, READ_ONLY_FILE, advise};
 
 impl Mapping {
     /// Maps a file of `content` bytes at the start of a new mapping of `size` bytes. The writes of
@@ -65,7 +65,7 @@ impl Mapping {
         &self,
         offset: usize,
         length: usize,
-        file: &File,
+        file: &MappableFile<'_>,
         position: u64,
     ) -> Option<io::Result<()>> {
         let start = self.pointer(offset, length)?;
@@ -77,15 +77,16 @@ impl Mapping {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             self.watch_for_losses()?;
-            let protection = ProtFlags::READ | ProtFlags::WRITE;
-            let flags = MapFlags::FIXED | MapFlags::NORESERVE | MapFlags::PRIVATE;
             // SAFETY: `pointer` checked that the range is in the mapping. The memory is readable
             // and writable before and after this call. Its content may change at any time, so no
             // code relies on it.
             unsafe {
-                let address = start.as_ptr().cast();
-                mmap(address, length, protection, flags, file, position)?;
-                advise(address, length, PageAdvice::ExcludeFromCoreDumps)?;
+                file.map(start, length, position)?;
+                advise(
+                    start.as_ptr().cast(),
+                    length,
+                    PageAdvice::ExcludeFromCoreDumps,
+                )?;
             }
             Ok(())
         };

@@ -134,20 +134,62 @@ fn this_task() -> mach_port_t {
 ///
 /// Fails if the range is not mapped, or if the host has too little memory.
 pub(crate) fn frozen_copy(start: NonNull<u8>, length: usize) -> io::Result<Option<NonNull<u8>>> {
-    let source = u64::try_from(start.as_ptr().addr()).map_err(io::Error::other)?;
+    // SAFETY: the kernel chooses a range without other mappings.
+    let address = unsafe { copy_to(0, ANYWHERE, start, length) }?;
+    let address = usize::try_from(address).map_err(io::Error::other)?;
+    let copy = NonNull::new(ptr::with_exposed_provenance_mut(address));
+    copy.map(Some)
+        .ok_or_else(|| io::ErrorKind::OutOfMemory.into())
+}
+
+/// Replaces the mapping of `length` bytes from `start` by a copy-on-write copy of the memory at
+/// `source`.
+///
+/// # Errors
+///
+/// Fails if the source is not mapped, or if the host has too little memory.
+///
+/// # Safety
+///
+/// The caller must own the range, and no code may rely on its content.
+pub(super) unsafe fn replace_with_copy(
+    start: NonNull<u8>,
+    length: usize,
+    source: NonNull<u8>,
+) -> io::Result<()> {
+    let address = u64::try_from(start.as_ptr().addr()).map_err(io::Error::other)?;
+    // SAFETY: the caller owns the range that the copy replaces.
+    unsafe { copy_to(address, OVERWRITE, source, length) }?;
+    Ok(())
+}
+
+/// Maps a copy-on-write copy of the memory at `source`, and returns its address. The flags decide
+/// whether the kernel uses `address`.
+///
+/// # Safety
+///
+/// If the flags contain [`OVERWRITE`], the caller must own the range at `address`, and no code may
+/// rely on its content.
+unsafe fn copy_to(
+    mut address: u64,
+    flags: c_int,
+    source: NonNull<u8>,
+    length: usize,
+) -> io::Result<u64> {
+    let source = u64::try_from(source.as_ptr().addr()).map_err(io::Error::other)?;
     let size = u64::try_from(length).map_err(io::Error::other)?;
-    let mut address = 0;
     let mut protection = [0; 2];
     let [current, maximum] = &mut protection;
-    // SAFETY: the kernel chooses a range without other mappings, and checks that the source is
-    // mapped. The source keeps its content. All pointers refer to variables of this function.
+    // SAFETY: the kernel checks that the source is mapped, and the source keeps its content. The
+    // caller guarantees the conditions for the target. All pointers refer to variables of this
+    // function.
     let result = unsafe {
         mach_vm_remap(
             this_task(),
             &raw mut address,
             size,
             0,
-            ANYWHERE,
+            flags,
             this_task(),
             source,
             1,
@@ -157,10 +199,7 @@ pub(crate) fn frozen_copy(start: NonNull<u8>, length: usize) -> io::Result<Optio
         )
     };
     check(result)?;
-    let address = usize::try_from(address).map_err(io::Error::other)?;
-    let copy = NonNull::new(ptr::with_exposed_provenance_mut(address));
-    copy.map(Some)
-        .ok_or_else(|| io::ErrorKind::OutOfMemory.into())
+    Ok(address)
 }
 
 /// Returns the right to map a copy-on-write copy of `length` bytes from `start`, also in another
