@@ -5,19 +5,19 @@
 #![cfg(not(target_os = "linux"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+use std::fs;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use std::{env, fs, process};
 
 use kiln_api::{SavingState, Server, SimulatedService, SnapshotFormats, Version};
 use kiln_lab_files::run_program;
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm};
+use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 use kiln_tls_gateway::{Gateway, TestRouter};
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ const INTERVAL: Duration = Duration::from_micros(200);
 /// A simulated VM with the name `web`, and the credentials of a client.
 struct RemoteVm {
     url: String,
-    directory: PathBuf,
+    directory: TestDirectory,
     authority: TestAuthority,
     is_over: Arc<AtomicBool>,
     servers: Vec<JoinHandle<()>>,
@@ -36,10 +36,7 @@ struct RemoteVm {
 
 impl RemoteVm {
     fn start() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = env::temp_dir().join(format!("kiln-remote-{}-{number}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("remote");
         let authority = TestAuthority::default();
         let host = authority.write_host_credentials(&directory);
         let client = authority.write_client_credentials(&directory);
@@ -101,7 +98,7 @@ impl RemoteVm {
         });
         let mut command = Command::new(env!("CARGO_BIN_EXE_kiln"));
         command.args(arguments).stdin(Stdio::null());
-        command.env("KILN_CREDENTIALS", &self.directory);
+        command.env("KILN_CREDENTIALS", &*self.directory);
         run_program(command.current_dir(&self.directory)).unwrap()
     }
 
@@ -135,7 +132,6 @@ impl Drop for RemoteVm {
         for server in self.servers.drain(..) {
             server.join().unwrap();
         }
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 

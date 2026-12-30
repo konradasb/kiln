@@ -96,12 +96,12 @@ fn a_vm_moves_through_a_gateway() {
 
     let vsock = format!("--vsock={}", user.directory.join("second.vsock").display());
     let mut migrate = user.command(&["migrate", &vsock, "web", &url]);
-    let migrate = migrate.env("KILN_CREDENTIALS", &user.directory);
+    let migrate = migrate.env("KILN_CREDENTIALS", &*user.directory);
     let outcome = run_program(migrate).unwrap();
     assert!(outcome.status.success(), "{outcome:?}");
     // The VM can be reached through the same gateway.
     let mut inspect = user.command(&["inspect", &url]);
-    let inspect = run_program(inspect.env("KILN_CREDENTIALS", &user.directory));
+    let inspect = run_program(inspect.env("KILN_CREDENTIALS", &*user.directory));
     assert!(inspect.unwrap().status.success());
     check_arrival(&user, &socket);
 }

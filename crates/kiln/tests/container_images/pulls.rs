@@ -1,8 +1,9 @@
 //! Tests of `kiln image pull` with a registry in the test process.
 
+use std::env;
 use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 
 use kiln_lab_files::{end_of, run_program};

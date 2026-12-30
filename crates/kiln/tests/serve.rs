@@ -5,17 +5,16 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use std::{env, fs, io, process};
+use std::{fs, io};
 
 use kiln_api::Feature;
 use kiln_lab_files::{
     RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, output_of,
     run_program, wait_until,
 };
+use kiln_test_files::TestDirectory;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
@@ -39,10 +38,10 @@ fn spec(script: &str) -> Value {
     })
 }
 
-/// A `kiln serve` process with an API client.
+/// A `kiln serve` process with an API client. It ends before its directory is removed.
 struct Served {
     kiln: RunningProgram,
-    directory: PathBuf,
+    directory: TestDirectory,
     client: BufReader<UnixStream>,
 }
 
@@ -53,10 +52,7 @@ impl Served {
 
     /// Starts the process with a command that needs only the arguments of Kiln.
     fn start_with(mut command: Command) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = env::temp_dir().join(format!("kiln-serve-{}-{number}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("serve");
         let socket = directory.join("api");
         command.arg("serve").arg("--socket").arg(&socket);
         let kiln = RunningProgram::start(command.stdin(Stdio::null())).unwrap();
@@ -136,12 +132,6 @@ impl Served {
         let status = end_of(&mut self.kiln).unwrap();
         assert_eq!(fs::read_dir(&self.directory).unwrap().count(), 0);
         status
-    }
-}
-
-impl Drop for Served {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }
 

@@ -11,7 +11,7 @@ use super::*;
 #[ignore = "needs a lab host"]
 fn a_jailed_vm_gets_a_pmem_device() {
     let root = Root::new();
-    let path = env::temp_dir().join(format!("kiln-jailed-pmem-{}", process::id()));
+    let path = unused_path("jailed-pmem");
     let mut options = File::options();
     let options = options.read(true).write(true).create_new(true);
     let image = options.open(&path).unwrap();

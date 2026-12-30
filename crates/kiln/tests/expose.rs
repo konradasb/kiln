@@ -8,14 +8,15 @@ use std::net::{Shutdown, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_lab_files::{
     RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
 };
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
+use kiln_test_files::TestDirectory;
 use kiln_tls::{TestAuthority, TestIdentity};
 use serde_json::{Value, json};
 
@@ -35,15 +36,12 @@ struct Exposed {
     address: SocketAddr,
     authority: TestAuthority,
     identity: TestIdentity,
-    directory: PathBuf,
+    directory: TestDirectory,
 }
 
 impl Exposed {
     fn start() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = env::temp_dir().join(format!("kiln-expose-{}-{number}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("expose");
         let socket = directory.join("api");
         let mut serve = kiln();
         serve.arg("serve").arg("--socket").arg(&socket);
@@ -112,12 +110,6 @@ impl Exposed {
         wait_until(&state, || {
             self.send("GET", "/v1/vms/web", "").contains(&state)
         });
-    }
-}
-
-impl Drop for Exposed {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }
 

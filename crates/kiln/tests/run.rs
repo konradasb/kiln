@@ -6,16 +6,16 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, ErrorKind, PipeReader, Read, Write, pipe};
 use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
-use std::{env, mem, process, thread};
+use std::{mem, thread};
 
 use kiln_lab_files::{
     RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program,
     wait_until,
 };
+use kiln_test_files::TestDirectory;
 use rustix::fs::{Mode, OFlags};
 use rustix::io::ioctl_fionread;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
@@ -78,8 +78,7 @@ fn guest_shutdown_exits_successfully() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_spec_file_is_combined_with_options() {
-    let directory = env::temp_dir().join(format!("kiln-run-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("run");
     let file = directory.join("vm.toml");
     let text = "serial = { output = 'file', path = 'console.log' }\nmemory.size = '256MiB'\n";
     fs::write(&file, text).unwrap();
@@ -88,7 +87,6 @@ fn a_spec_file_is_combined_with_options() {
     let result = run_program(&mut command);
     // A relative path in the spec file is relative to the directory of the file.
     let console = fs::read_to_string(directory.join("console.log"));
-    fs::remove_dir_all(&directory).unwrap();
     let (output, error) = printed(&result.unwrap(), 10);
     assert_eq!(output, "");
     assert!(error.contains("KILN-E0907"), "{error}");
@@ -98,7 +96,8 @@ fn a_spec_file_is_combined_with_options() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_created_fifo_receives_the_console_output() {
-    let path = env::temp_dir().join(format!("kiln-fifo-{}", process::id()));
+    let directory = TestDirectory::new("fifo");
+    let path = directory.join("console");
     let mut command = kiln_run_with_root();
     command.arg(format!("--serial=output=fifo,path={}", path.display()));
     command.args([
@@ -107,10 +106,9 @@ fn a_created_fifo_receives_the_console_output() {
     ]);
     let mut kiln = command.stdin(Stdio::null()).spawn().unwrap();
     wait_until("the FIFO", || path.exists());
-    let fifo = File::open(&path);
-    let _ = fs::remove_file(&path);
     let mut output = String::new();
-    fifo.unwrap().read_to_string(&mut output).unwrap();
+    let mut fifo = File::open(&path).unwrap();
+    fifo.read_to_string(&mut output).unwrap();
     assert!(end_of(&mut kiln).unwrap().success());
     assert!(output.starts_with("[    0.000000] "), "{output}");
     assert!(output.contains("\nHELLO\r\n"), "{output}");
@@ -136,10 +134,8 @@ fn a_managed_network_is_removed_with_a_killed_vm() {
     command.arg(kiln.get_program()).args(kiln.get_args());
     command.args(["--net", "--extra-arguments", SHELL]);
     // After Kiln is killed, its runtime files remain until the VM is removed.
-    let directory = env::temp_dir().join(format!("kiln-killed-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    let result = run_program(command.env("XDG_RUNTIME_DIR", &directory));
-    fs::remove_dir_all(&directory).unwrap();
+    let directory = TestDirectory::new("killed");
+    let result = run_program(command.env("XDG_RUNTIME_DIR", &*directory));
     printed(&result.unwrap(), 0);
 }
 
@@ -175,8 +171,7 @@ fn a_guest_crash_has_a_distinct_exit_code() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vm_with_all_devices_removes_its_files() {
-    let directory = env::temp_dir().join(format!("kiln-devices-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("devices");
     let data = directory.join("data.img");
     File::create(&data).unwrap().set_len(1 << 20).unwrap();
     let kiln = kiln_run_with_root();
@@ -197,12 +192,10 @@ fn a_vm_with_all_devices_removes_its_files() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    let written = fs::read(&data);
-    fs::remove_dir_all(&directory).unwrap();
     let (output, error) = printed(&result.unwrap(), 0);
     assert!(output.contains("vsock"));
     assert_eq!(error, "");
-    assert!(written.unwrap().starts_with(b"KILN\n"));
+    assert!(fs::read(&data).unwrap().starts_with(b"KILN\n"));
     assert_eq!(left, ["data.img"]);
 }
 
@@ -372,11 +365,10 @@ const SAVE_AT_THE_END: &str = "init=/bin/sh -- -c \"busybox mount -t virtiofs sh
 
 /// Returns `kiln run` with this guest and a new shared directory. The process has its own process
 /// group.
-fn kiln_run_that_saves(name: &str) -> (Command, PathBuf) {
-    let directory = env::temp_dir().join(format!("kiln-run-{name}-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+fn kiln_run_that_saves(name: &str) -> (Command, TestDirectory) {
+    let directory = TestDirectory::new(name);
     let mut command = kiln_run_with_root();
-    command.arg("--share").arg(&directory);
+    command.arg("--share").arg(&*directory);
     command.args(["--extra-arguments", SAVE_AT_THE_END]);
     command.process_group(0);
     (command, directory)
@@ -391,10 +383,8 @@ fn a_signal_shuts_down_the_guest() {
     // Terminals and service managers send the signal to all processes of the group.
     kill_process_group(Pid::from_child(&session.kiln), Signal::TERM).unwrap();
     let (status, seen) = session.end();
-    let has_saved = directory.join("saved").exists();
-    fs::remove_dir_all(&directory).unwrap();
     assert!(status.success(), "{status}: {seen}");
-    assert!(has_saved, "{seen}");
+    assert!(directory.join("saved").exists(), "{seen}");
     assert!(!seen.contains("the VM was killed"), "{seen}");
 }
 
@@ -417,9 +407,8 @@ fn a_closed_terminal_shuts_down_the_guest() {
     drop(person);
     kill_process_group(Pid::from_child(&kiln), Signal::HUP).unwrap();
     let status = end_of(&mut kiln).unwrap();
-    let has_saved = directory.join("saved").exists();
-    fs::remove_dir_all(&directory).unwrap();
-    assert!(status.success() && has_saved, "{status}");
+    assert!(status.success(), "{status}");
+    assert!(directory.join("saved").exists());
 }
 
 #[test]
@@ -510,17 +499,15 @@ fn a_signal_ends_a_vm_whose_output_and_messages_are_not_read() {
 }
 
 /// A background VM with the name `web`. It is removed on drop.
-struct Background(PathBuf);
+struct Background(TestDirectory);
 
 impl Background {
     /// Starts the VM with a shell as init.
     fn start() -> Self {
-        let directory = env::temp_dir().join(format!("kiln-console-{}", process::id()));
-        fs::create_dir(&directory).unwrap();
-        let vm = Self(directory);
+        let vm = Self(TestDirectory::new("console"));
         let mut command = kiln_run_with_root();
         command.args(["--detach", "--name=web", "--extra-arguments", SHELL]);
-        command.env("XDG_RUNTIME_DIR", &vm.0);
+        command.env("XDG_RUNTIME_DIR", &*vm.0);
         command.env("KILN_IMAGES", vm.0.join("images"));
         printed(&run_program(command.stdin(Stdio::null())).unwrap(), 0);
         vm
@@ -529,7 +516,7 @@ impl Background {
     /// Returns a command that uses the runtime directory of the VM.
     fn kiln(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(kiln_program());
-        command.args(arguments).env("XDG_RUNTIME_DIR", &self.0);
+        command.args(arguments).env("XDG_RUNTIME_DIR", &*self.0);
         command.env("KILN_IMAGES", self.0.join("images"));
         command
     }
@@ -537,8 +524,7 @@ impl Background {
 
 impl Drop for Background {
     fn drop(&mut self) {
-        let _ = self.kiln(&["rm", "--force", "web"]).output();
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = run_program(&mut self.kiln(&["rm", "--force", "web"]));
     }
 }
 

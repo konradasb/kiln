@@ -2,35 +2,17 @@
 //! crash. A file at its size limit does not cause a crash. `crates/kiln-crash-report` tests each
 //! type of crash.
 #![cfg(target_os = "linux")]
-#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_lab_files::{end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_test_files::TestDirectory;
 
 use rustix::process::{Pid, Signal, kill_process};
-
-/// A private runtime directory. A killed process leaves its files there. It is removed on drop.
-struct RuntimeDirectory(PathBuf);
-
-impl RuntimeDirectory {
-    fn new() -> Self {
-        let path = env::temp_dir().join(format!("kiln-crashes-{}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for RuntimeDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 /// The arguments of `kiln run` for a Linux guest with this shell command.
 fn arguments(command: &str) -> Vec<String> {
@@ -47,13 +29,14 @@ fn arguments(command: &str) -> Vec<String> {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_fatal_signal_ends_kiln_during_startup_and_later() {
-    let directory = RuntimeDirectory::new();
+    // A killed process leaves its files in the runtime directory.
+    let directory = TestDirectory::new("crashes");
     let arguments = arguments("while true; do echo COUNT; done");
     let mut told = 0;
     for round in 0..40 {
         let mut kiln = Command::new(&arguments[0]);
         kiln.args(&arguments[1..]).stdin(Stdio::null());
-        kiln.env("XDG_RUNTIME_DIR", &directory.0);
+        kiln.env("XDG_RUNTIME_DIR", &*directory);
         let mut kiln = kiln
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -125,13 +108,14 @@ fn a_failed_allocation_ends_kiln_with_a_report() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_vm_continues_when_its_output_file_reaches_the_size_limit() {
-    let path = env::temp_dir().join(format!("kiln-full-file-{}", process::id()));
+    let directory = TestDirectory::new("full-file");
+    let files = ["serial", "standard"].map(|name| directory.join(name));
     let guest = arguments("busybox seq 13000; busybox stty sane; echo LAST; busybox reboot -f");
-    let to_file = format!("--serial=output=file,path={}", path.display());
+    let to_file = format!("--serial=output=file,path={}", files[0].display());
     for (serial, output) in [
         (Some(to_file), Stdio::null()),
         (None, {
-            let file = fs::File::create(path.with_extension("standard")).unwrap();
+            let file = fs::File::create(&files[1]).unwrap();
             file.into()
         }),
     ] {
@@ -148,9 +132,8 @@ fn a_vm_continues_when_its_output_file_reaches_the_size_limit() {
         assert_eq!(status.code(), Some(0), "{status}: {error}");
         assert!(!error.contains("crashed"), "{error}");
     }
-    for file in [path.clone(), path.with_extension("standard")] {
+    for file in files {
         let size = fs::metadata(&file).unwrap().len();
-        fs::remove_file(&file).unwrap();
         assert!((32 << 10..=64 << 10).contains(&size), "{size}");
     }
 }

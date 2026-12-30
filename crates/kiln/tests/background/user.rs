@@ -4,10 +4,10 @@ use std::os::unix::fs::{MetadataExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
+use kiln_test_files::TestDirectory;
 
 use serde_json::Value;
 
@@ -24,7 +24,7 @@ pub(crate) const COUNT: &str =
 /// A user with VMs that are not visible to other users.
 pub(crate) struct User {
     /// The runtime directory.
-    pub(crate) directory: PathBuf,
+    pub(crate) directory: TestDirectory,
     /// The program `kiln` that the user runs.
     pub(crate) program: PathBuf,
     /// The user ID and the group ID, if they differ from those of the test process.
@@ -52,29 +52,21 @@ impl Outcome {
     }
 }
 
-/// A directory on a disk, because `/tmp` can be a tmpfs. It is removed on drop.
-pub(crate) struct Storage(String);
+/// A directory on a disk, because `/tmp` can be a tmpfs.
+pub(crate) struct Storage(TestDirectory);
 
 impl Storage {
     pub(crate) fn new(name: &str) -> Self {
-        let path = format!("/var/tmp/kiln-{name}-{}", process::id());
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new_in(Path::new("/var/tmp"), name))
     }
 
     pub(crate) fn path(&self) -> &str {
-        &self.0
+        self.0.to_str().unwrap()
     }
 
     /// Returns the path of a file in the directory.
     pub(crate) fn at(&self, name: &str) -> String {
-        format!("{}/{name}", self.0)
-    }
-}
-
-impl Drop for Storage {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        format!("{}/{name}", self.path())
     }
 }
 
@@ -85,12 +77,8 @@ impl User {
 
     /// Returns a user who runs another version of `kiln`.
     pub(crate) fn with_program(program: PathBuf) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = env::temp_dir().join(format!("kiln-user-{}-{number}", process::id()));
-        fs::create_dir(&directory).unwrap();
         Self {
-            directory,
+            directory: TestDirectory::new("user"),
             program,
             ids: None,
         }
@@ -109,7 +97,7 @@ impl User {
     /// Selects the directories of this user for a command, such as a shell that runs `kiln`.
     pub(crate) fn select_directories(&self, command: &mut Command) {
         command
-            .env("XDG_RUNTIME_DIR", &self.directory)
+            .env("XDG_RUNTIME_DIR", &*self.directory)
             .env("KILN_IMAGES", self.directory.join("images"));
     }
 
@@ -118,7 +106,7 @@ impl User {
         self.select_directories(&mut command);
         command
             .args(arguments)
-            .env("DOCKER_CONFIG", &self.directory)
+            .env("DOCKER_CONFIG", &*self.directory)
             .env("KILN_KERNEL", lab_kernel());
         command.stdin(Stdio::null());
         if let Some((user, group)) = self.ids {
@@ -290,6 +278,5 @@ impl Drop for User {
             self.try_kiln(&["rm", "--force", name]);
         }
         self.kill_remaining_processes();
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }

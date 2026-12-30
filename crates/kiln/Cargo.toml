@@ -24,6 +24,7 @@ kiln-memory-protocol = { workspace = true, features = ["server"] }
 kiln-oci-image = { workspace = true, features = ["verification"] }
 kiln-registry = { workspace = true, features = ["verification"] }
 kiln-sdk = { workspace = true, features = ["tls"] }
+kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-vhost-user = { workspace = true, features = ["back-end"] }

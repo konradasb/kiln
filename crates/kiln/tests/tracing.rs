@@ -5,14 +5,13 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
 use std::time::Duration;
-use std::{env, fs, process, thread};
 
 use kiln_lab_files::{RunningProgram, kiln_program, run_program, wait_until};
+use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
 /// The time limit for a response or an export.
@@ -66,15 +65,15 @@ fn tcp_collector() -> (String, Receiver<Export>) {
     (url, receiver)
 }
 
-/// A `kiln serve` process in a directory of its own.
+/// A `kiln serve` process in a directory of its own. It ends before the directory is removed.
 struct Served {
     kiln: RunningProgram,
-    directory: PathBuf,
+    directory: TestDirectory,
 }
 
 impl Served {
     /// Starts the process with these options and environment variables.
-    fn start(directory: PathBuf, options: &[&str], variables: &[(&str, &str)]) -> Self {
+    fn start(directory: TestDirectory, options: &[&str], variables: &[(&str, &str)]) -> Self {
         let mut command = Command::new(kiln_program());
         command.args(options).arg("serve").arg("--socket");
         command.arg(directory.join("api"));
@@ -118,21 +117,6 @@ impl Served {
     }
 }
 
-impl Drop for Served {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
-    }
-}
-
-/// Creates a directory for a test.
-fn new_directory() -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let directory = env::temp_dir().join(format!("kiln-tracing-{}-{number}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    directory
-}
-
 /// Checks the span of a refused request to pause a VM that does not exist.
 fn check_refused_pause(document: &Value) {
     let resource = &document["resourceSpans"][0];
@@ -156,7 +140,7 @@ fn a_request_is_exported_over_tcp() {
         ("OTEL_EXPORTER_OTLP_ENDPOINT", &*url),
         ("OTEL_EXPORTER_OTLP_HEADERS", "x-tenant=blue"),
     ];
-    let served = Served::start(new_directory(), &[], &variables);
+    let served = Served::start(TestDirectory::new("tracing"), &[], &variables);
     let status = served.send("POST", "/v1/vms/web/pause");
     assert_eq!(status, "HTTP/1.1 404 Not Found");
     let export = exports.recv_timeout(DEADLINE).unwrap();
@@ -170,7 +154,7 @@ fn a_request_is_exported_over_tcp() {
 #[test]
 #[ignore = "needs a lab host"]
 fn the_last_spans_are_exported_over_a_socket_after_the_end_of_kiln() {
-    let directory = new_directory();
+    let directory = TestDirectory::new("tracing");
     let path = directory.join("collector");
     let listener = UnixListener::bind(&path).unwrap();
     let endpoint = format!("unix://{}", path.display());
@@ -187,7 +171,7 @@ fn the_last_spans_are_exported_over_a_socket_after_the_end_of_kiln() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_missing_collector_only_causes_a_warning_in_the_log() {
-    let directory = new_directory();
+    let directory = TestDirectory::new("tracing");
     let endpoint = format!("unix://{}", directory.join("missing").display());
     let variables = [
         ("OTEL_EXPORTER_OTLP_ENDPOINT", &*endpoint),
@@ -215,7 +199,7 @@ fn a_missing_collector_only_causes_a_warning_in_the_log() {
 #[ignore = "needs a lab host"]
 fn an_invalid_endpoint_does_not_prevent_the_start() {
     let variables = [("OTEL_EXPORTER_OTLP_ENDPOINT", "https://collector")];
-    let served = Served::start(new_directory(), &[], &variables);
+    let served = Served::start(TestDirectory::new("tracing"), &[], &variables);
     served.send("POST", "/v1/vms/web/pause");
     let said = served.end();
     assert!(
@@ -227,14 +211,13 @@ fn an_invalid_endpoint_does_not_prevent_the_start() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_failure_of_a_command_is_one_line_in_json() {
-    let directory = new_directory();
+    let directory = TestDirectory::new("tracing");
     let mut command = Command::new(kiln_program());
     command.args(["pause", "web"]).stdin(Stdio::null());
     command.env("KILN_LOG_FORMAT", "json");
-    command.env("XDG_RUNTIME_DIR", &directory);
+    command.env("XDG_RUNTIME_DIR", &*directory);
     command.env("TRACEPARENT", format!("00-{TRACE}-{PARENT}-01"));
     let output = run_program(&mut command).unwrap();
-    fs::remove_dir_all(&directory).unwrap();
     assert_eq!(output.status.code(), Some(4), "{output:?}");
     let line: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(line["level"], "error", "{line}");

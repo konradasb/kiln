@@ -7,15 +7,14 @@ mod pulls;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
 use std::time::Duration;
-use std::{env, process, thread};
 
 use kiln_lab_files::{end_of, kiln_program, output_of, run_program, wait_until};
 use kiln_oci_image::Digest;
 use kiln_oci_image::verification::{ArchiveWriter, Header, docker_archive};
+use kiln_test_files::TestDirectory;
 use nix::sys::signal::{SigHandler, Signal as NixSignal, signal};
 use rustix::process::Signal;
 use serde_json::Value;
@@ -24,17 +23,12 @@ use serde_json::Value;
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// A user with a store for images. Both are removed at the end of the test.
-struct User(PathBuf);
+struct User(TestDirectory);
 
 impl User {
     /// Creates a user with an empty directory.
     fn new() -> Self {
-        static NUMBER: AtomicU32 = AtomicU32::new(0);
-        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-container-images-{}-{number}", process::id());
-        let directory = env::temp_dir().join(name);
-        fs::create_dir(&directory).unwrap();
-        Self(directory)
+        Self(TestDirectory::new("container-images"))
     }
 
     /// Returns a `kiln image` command.
@@ -42,8 +36,8 @@ impl User {
         let mut command = Command::new(kiln_program());
         command.arg("image").args(arguments).current_dir(&self.0);
         command.env("KILN_IMAGES", "images");
-        command.env("XDG_RUNTIME_DIR", &self.0);
-        command.env("DOCKER_CONFIG", &self.0);
+        command.env("XDG_RUNTIME_DIR", &*self.0);
+        command.env("DOCKER_CONFIG", &*self.0);
         command.stdin(Stdio::null());
         command
     }

@@ -15,13 +15,13 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use std::{env, fs, process, thread};
+use std::{fs, process, thread};
 
 use kiln_lab_files::{
     RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
 };
+use kiln_test_files::{TestDirectory, unused_path};
 
 use kiln_sdk::spec::SpecOverrides;
 use kiln_sdk::{Client, CreateVm, SnapshotOptions};
@@ -38,14 +38,11 @@ const USER: u32 = 61_234;
 const GROUP: u32 = 61_235;
 
 /// A root directory for a jail, with the guest files of the lab.
-struct Root(PathBuf);
+struct Root(TestDirectory);
 
 impl Root {
     fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = env::temp_dir().join(format!("kiln-jail-{}-{number}", process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = TestDirectory::new("jail");
         fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
         for (file, name) in [(lab_kernel(), "kernel"), (lab_root_disk(), "disk")] {
             let path = root.join(name);
@@ -59,7 +56,7 @@ impl Root {
     fn jail(&self) -> Command {
         let mut command = Command::new(kiln_program());
         command.args(["--log", "debug", "jail", "--root"]);
-        command.arg(&self.0).arg("--user");
+        command.arg(&*self.0).arg("--user");
         command.arg(format!("{USER}:{GROUP}"));
         command.stdin(Stdio::null());
         command
@@ -72,6 +69,7 @@ impl Root {
 
 impl Drop for Root {
     fn drop(&mut self) {
+        // A mount in the directory would prevent the removal.
         let removed = fs::remove_dir_all(&self.0);
         assert!(removed.is_ok() || thread::panicking(), "{removed:?}");
     }
@@ -397,7 +395,7 @@ fn a_jailed_vm_uses_a_pci_device_of_the_host() {
 #[ignore = "needs a lab host"]
 fn a_snapshot_of_a_jailed_vm_uses_files_of_the_client() {
     let root = Root::new();
-    let snapshot = env::temp_dir().join(format!("kiln-jailed-snapshot-{}", process::id()));
+    let snapshot = unused_path("jailed-snapshot");
     let jailed = Jailed::start(&root, &mut root.jail());
     // The guest must still run at the end of the snapshot, also on a slow host.
     let body = request("busybox sleep 5").to_string();
@@ -436,8 +434,7 @@ fn a_snapshot_of_a_jailed_vm_uses_files_of_the_client() {
 /// Restores a snapshot in a jail that does not contain it. The jailed user may read its files, but
 /// cannot reach the directory by its path.
 fn restore_from_outside(snapshot: &Path) {
-    let private = env::temp_dir().join(format!("kiln-private-{}", process::id()));
-    fs::create_dir(&private).unwrap();
+    let private = TestDirectory::new("private");
     fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
     let copy = private.join("snapshot");
     fs::create_dir(&copy).unwrap();
@@ -452,7 +449,7 @@ fn restore_from_outside(snapshot: &Path) {
     let path = format!("/dev/fd/{}", directory.as_raw_fd());
     let client = Client::new(root.api());
     let vm = client.create(&CreateVm::from_snapshot(path, SpecOverrides::default()).started());
-    fs::remove_dir_all(&private).unwrap();
+    drop(private);
     vm.unwrap();
     wait_until("the guest powers off", || {
         ask(&root.api(), "GET", "/v1/vms/web", "")["state"] == "stopped"
@@ -480,7 +477,7 @@ fn a_jailed_vm_shares_a_directory_in_its_root() {
 #[ignore = "needs a lab host"]
 fn links_in_the_root_directory_do_not_leave_the_jail() {
     let root = Root::new();
-    let outside = env::temp_dir().join(format!("kiln-outside-{}", process::id()));
+    let outside = unused_path("outside");
     fs::create_dir(&outside).unwrap();
     let outside = Emptied(outside);
     let owner = fs::metadata(&outside.0).unwrap().uid();

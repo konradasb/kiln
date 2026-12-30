@@ -16,8 +16,7 @@ const FEATURES: u64 = 1 << 32 | 1 << 30;
 #[ignore = "needs a lab host"]
 fn a_jailed_vm_connects_again_to_a_back_end_outside_the_jail() {
     let root = Root::new();
-    let directory = env::temp_dir().join(format!("kiln-jailed-vhost-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("jailed-vhost");
     let socket = directory.join("socket");
     // The jailed process has another user.
     let everyone = fs::Permissions::from_mode(0o777);
@@ -58,5 +57,4 @@ fn a_jailed_vm_connects_again_to_a_back_end_outside_the_jail() {
     assert!(content.lock().unwrap()[4096..].starts_with(b"second"));
     assert!(back_end.connection_count() > 0);
     drop((jailed, back_end));
-    fs::remove_dir_all(&directory).unwrap();
 }

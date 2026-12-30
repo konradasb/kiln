@@ -3,26 +3,24 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::fs::{self, File};
-use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::{env, process};
 
 use kiln_image_formats::writer::{Cluster, Qcow2Settings, Qcow2Writer, vmdk_descriptor};
 use kiln_lab_files::{kiln_program, run_program};
+use kiln_test_files::TestDirectory;
 use serde_json::{Value, json};
 
 /// The size of a cluster.
 const CLUSTER: usize = 1 << 16;
 
-/// A directory with a qcow2 image on a raw backing file. It is removed at the end of the test.
-struct Images(PathBuf);
+/// A directory with a qcow2 image on a raw backing file.
+struct Images(TestDirectory);
 
 impl Images {
     /// Creates the images. The disk has three clusters: one in the image, one with zeros, and one
     /// in the backing file.
     fn new(name: &str) -> Self {
-        let directory = env::temp_dir().join(format!("kiln-{name}-{}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new(name);
         fs::write(directory.join("base.img"), vec![b'b'; 3 * CLUSTER]).unwrap();
         let image = File::create(directory.join("top.qcow2")).unwrap();
         let settings = Qcow2Settings {
@@ -44,12 +42,6 @@ impl Images {
         command.arg("disk").args(arguments).current_dir(&self.0);
         command.stdin(Stdio::null());
         run_program(&mut command).unwrap()
-    }
-}
-
-impl Drop for Images {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

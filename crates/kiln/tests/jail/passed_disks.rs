@@ -4,11 +4,11 @@ use std::fs::{self, File, Permissions};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::path::{Path, PathBuf};
-use std::{env, process};
 
 use kiln_lab_files::lab_root_disk;
 use kiln_sdk::spec::SpecOverrides;
 use kiln_sdk::{Client, CreateVm, SnapshotDisks, SnapshotOptions};
+use kiln_test_files::TestDirectory;
 use serde_json::{Value, json};
 
 use super::{GROUP, Jailed, Root, USER, ask, request, wait_until};
@@ -27,12 +27,11 @@ const SCRIPT: &str = "busybox mount -t proc proc /proc; \
                       busybox dd if=/dev/vdb of=/dev/vdb bs=4096 count=1 seek=8 conv=fsync";
 
 /// A directory whose files the jailed user may use, but cannot reach by their paths.
-struct Private(PathBuf);
+struct Private(TestDirectory);
 
 impl Private {
     fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("kiln-private-{name}-{}", process::id()));
-        fs::create_dir(&path).unwrap();
+        let path = TestDirectory::new(name);
         fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
         Self(path)
     }
@@ -46,12 +45,6 @@ impl Private {
         File::create(self.at(name)).unwrap();
         chown(self.at(name), Some(USER), Some(GROUP)).unwrap();
         self.at(name)
-    }
-}
-
-impl Drop for Private {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
     }
 }
 
