@@ -855,7 +855,8 @@ export type Event = {
   | {
       /**
        * The guest has reached the requested memory size. This event is sent once for each request,
-       * except for one that was superseded by a later request.
+       * except for one that was superseded by a later request. A guest loses its hotplugged memory
+       * in a reboot, so the event is sent again when the guest has the memory again.
        */
       type: "memory-resized";
       /** The memory size. */

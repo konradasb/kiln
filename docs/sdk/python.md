@@ -2007,7 +2007,7 @@ What happened to a VM.
 | <a name="EventType.PAUSED"></a>`PAUSED` | `'paused'` | The VM was paused. |
 | <a name="EventType.RESUMED"></a>`RESUMED` | `'resumed'` | The VM resumed. |
 | <a name="EventType.MEMORY_RESTORED"></a>`MEMORY_RESTORED` | `'memory-restored'` | All memory of the restored VM is present. The VM no longer needs the memory server or the memory files of the snapshots. |
-| <a name="EventType.MEMORY_RESIZED"></a>`MEMORY_RESIZED` | `'memory-resized'` | The guest has reached the requested memory size. This event is sent once for each request, except for one that was superseded by a later request. |
+| <a name="EventType.MEMORY_RESIZED"></a>`MEMORY_RESIZED` | `'memory-resized'` | The guest has reached the requested memory size. This event is sent once for each request, except for one that was superseded by a later request. A guest loses its hotplugged memory in a reboot, so the event is sent again when the guest has the memory again. |
 | <a name="EventType.VCPUS_RESIZED"></a>`VCPUS_RESIZED` | `'vcpus-resized'` | The guest has the requested number of vCPUs. This event is sent once for each request, except for one that was superseded by a later request. |
 | <a name="EventType.SNAPSHOT_PROGRESS"></a>`SNAPSHOT_PROGRESS` | `'snapshot-progress'` | A part of a snapshot was written. This event is sent at most twenty times for each snapshot, and never for one that completes within 100 ms. |
 | <a name="EventType.DISK_ADDED"></a>`DISK_ADDED` | `'disk-added'` | A disk was added to the running VM. |

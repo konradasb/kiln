@@ -42,12 +42,9 @@ fn operation(route: &Route, generator: &mut SchemaGenerator) -> Value {
         "operationId": route.id,
         "summary": route.summary,
         "description": route.description,
+        "parameters": parameters(route),
         "responses": responses(route, generator),
     });
-    let parameters = parameters(route);
-    if !parameters.is_empty() {
-        operation["parameters"] = parameters.into();
-    }
     if let Some(schema_of) = route.body {
         operation["requestBody"] = json!({
             "required": true,
@@ -120,6 +117,13 @@ fn parameters(route: &Route) -> Vec<Value> {
             "schema": { "type": "integer" },
         }));
     }
+    parameters.push(json!({
+        "name": "traceparent",
+        "in": "header",
+        "description": "The position of the request in a trace of the client, as in W3C Trace \
+                        Context. An invalid value is ignored",
+        "schema": { "type": "string" },
+    }));
     parameters
 }
 

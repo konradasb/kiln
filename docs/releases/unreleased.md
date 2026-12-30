@@ -747,3 +747,4 @@ the release page on GitHub shows this text.
   `-web.sock`. Previously, `kiln` refused it as an unknown option.
 - `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously, the
   migration failed only after the copy of the guest memory.
+- The OpenAPI document describes the header `traceparent`, which every request accepts.

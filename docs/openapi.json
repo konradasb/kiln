@@ -1177,7 +1177,7 @@
             "type": "object"
           },
           {
-            "description": "The guest has reached the requested memory size. This event is sent once for each request,\nexcept for one that was superseded by a later request.",
+            "description": "The guest has reached the requested memory size. This event is sent once for each request,\nexcept for one that was superseded by a later request. A guest loses its hotplugged memory\nin a reboot, so the event is sent again when the guest has the memory again.",
             "properties": {
               "size": {
                 "description": "The memory size.",
@@ -4449,6 +4449,16 @@
       "get": {
         "description": "Returns metrics in the Prometheus text format, labelled with the name of the VM, or nothing if there is no VM. `docs/metrics.md` describes each metric. If the VM has a balloon, Kiln asks the running guest for its memory statistics, and waits at most 100 ms for them.",
         "operationId": "getMetrics",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4478,6 +4488,16 @@
       "post": {
         "description": "Prepares a process without a VM for the arrival of one. The request must have the headers `Connection: Upgrade` and `Upgrade: kiln-migration`. After the response, the connection carries the VM. The client then sends the open connection to the source, in the request `migrateVm`. Until the VM has arrived, this process answers no other requests. If the migration fails, the source reports the reason. This process then still has no VM, or it exits if the failure was in the last step.",
         "operationId": "receiveVm",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4510,6 +4530,16 @@
       "get": {
         "description": "Returns the description of the API of this process.",
         "operationId": "getOpenApi",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4539,6 +4569,16 @@
       "get": {
         "description": "Clients should check for the features that they need instead of comparing versions, because the same version can support less on another host.",
         "operationId": "getVersion",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4568,6 +4608,16 @@
       "get": {
         "description": "Returns the VM of this process, if there is one. A process has at most one VM.",
         "operationId": "listVms",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -4595,6 +4645,16 @@
       "post": {
         "description": "Creates a VM from a complete spec or from a snapshot, and starts it if `start` is true. A VM restored from a snapshot is paused until it is started. The request is idempotent: if the VM exists and the request is the same, the response is the existing VM.",
         "operationId": "createVm",
+        "parameters": [
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4653,6 +4713,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4681,6 +4749,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -4719,6 +4795,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -4772,6 +4856,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4809,6 +4901,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -4852,6 +4952,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4882,6 +4990,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -4924,6 +5040,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -4971,6 +5095,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5043,6 +5175,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5102,6 +5242,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5149,6 +5297,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5216,6 +5372,14 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5258,6 +5422,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5320,6 +5492,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5364,6 +5544,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5427,6 +5615,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5486,6 +5682,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5530,6 +5734,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5593,6 +5805,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5642,6 +5862,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5686,6 +5914,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5749,6 +5985,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5798,6 +6042,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5842,6 +6094,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -5905,6 +6165,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5942,6 +6210,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -6001,6 +6277,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6038,6 +6322,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -6090,6 +6382,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6134,6 +6434,14 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
@@ -6197,6 +6505,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6227,6 +6543,14 @@
             "in": "path",
             "name": "vm",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The position of the request in a trace of the client, as in W3C Trace Context. An invalid value is ignored",
+            "in": "header",
+            "name": "traceparent",
             "schema": {
               "type": "string"
             }
