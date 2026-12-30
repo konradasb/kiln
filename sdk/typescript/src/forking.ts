@@ -22,7 +22,7 @@ import type {
 import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
 import { directFlag, NEW_FILE } from "./new-device.js";
-import { descriptorCount, type PassedFile } from "./relay.js";
+import { descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { openVhost } from "./vhost.js";
 
@@ -97,6 +97,9 @@ export class Forking {
     const forked = answer.children.map(({ name, process, problem }, position) => {
       const child = children[position] as Child;
       const sent = this.#request.children[position] as NewChild;
+      if (!process && !problem) {
+        throw new InvalidResponseError(`the child ${name} has neither a process nor an error`);
+      }
       if (!process) {
         unused.push(...socketsOf(child), ...overlayPaths(sent.disks));
       }
@@ -162,7 +165,7 @@ export class Forking {
   #passTap(tap: string, queues: number): { fd: number }[] {
     const first = descriptorCount(this.files);
     this.files.push({ tap, queues });
-    return Array.from({ length: queues }, (_, queue) => ({ fd: first + queue }));
+    return queueDescriptors(first, queues);
   }
 
   /** Returns a network card of the parent. The VM refuses an unknown one. */

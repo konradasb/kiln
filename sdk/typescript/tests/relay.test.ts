@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { NewNetwork } from "../src/documents.js";
+import { Client } from "../src/index.js";
 import { descriptorCount, openRelay } from "../src/relay.js";
+import { newDirectory } from "./fakes.js";
 
 /** Stops this process for a while, like a scheduler with too much other work. */
 function stall(ms: number): void {
@@ -54,4 +61,70 @@ test("a network that cannot be created is an error", async () => {
   setTimeout(() => controller.abort(reason), 20);
   const endless = ["/bin/sh", "-c", "exec sleep 60"];
   await assert.rejects(openRelay("/unused", endless, files, controller.signal), reason);
+});
+
+test("a relay ends with a response that never ends", async (t) => {
+  const directory = await newDirectory(t);
+  const processFile = join(directory, "process");
+  const answer = "HTTP/1.1 200 X\\r\\nContent-Length: 5\\r\\n\\r\\n";
+  const script = `echo $$ >'${processFile}'; read request; printf '${answer}'; exec sleep 30`;
+  const client = new Client("/unused", { timeoutMs: 1000, command: ["/bin/sh", "-c", script] });
+  const dump = client.createDump("web", join(directory, "dump"));
+  await assert.rejects(dump, { name: "TimeoutError" });
+  const relay = Number(await readFile(processFile, "utf8"));
+  const deadline = performance.now() + 5000;
+  while (isAlive(relay)) {
+    assert(performance.now() < deadline, "the relay still runs");
+    await sleep(10);
+  }
+});
+
+function isAlive(id: number): boolean {
+  try {
+    return process.kill(id, 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Evaluates a script with `openRelay`, and returns its output. The process has a group of its own,
+ * because an error in the script could kill the whole group.
+ */
+async function evaluate(script: string, descriptorLimit = 200): Promise<string> {
+  const module = new URL("../src/relay.js", import.meta.url);
+  const child = spawn(
+    "/bin/sh",
+    [
+      ...["-c", `ulimit -n ${descriptorLimit}; exec "$0" --input-type=module --eval "$1"`],
+      ...[process.execPath, `import { openRelay } from "${module}";${script}`],
+    ],
+    { detached: true, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  return text(child.stdout);
+}
+
+test("a relay that cannot start for lack of descriptors is an error", async () => {
+  const output = await evaluate(
+    `
+    import { openSync, writeSync } from "node:fs";
+    try {
+      while (true) openSync("/dev/null");
+    } catch {}
+    const error = await openRelay("/unused", ["/bin/cat"], [{ descriptor: 0 }]).catch((e) => e);
+    // A stream would need another descriptor.
+    writeSync(1, String(error));
+    `,
+    100,
+  );
+  assert.match(output, /^KilnError: cannot start \/bin\/cat: .*EMFILE/);
+});
+
+test("an abort without a relay kills nothing else", async () => {
+  const output = await evaluate(`
+    const files = [{ network: { backend: "automatic" }, onCreated: () => {} }];
+    const signal = AbortSignal.abort("enough");
+    console.log(await openRelay("/unused", ["/nothing"], files, signal).catch((e) => e));
+  `);
+  assert.equal(output, "enough\n");
 });

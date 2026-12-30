@@ -9,6 +9,7 @@ import { InvalidResponseError } from "./errors.js";
 const HEADER_SIZE = 64;
 const ENTRY_SIZE = 56;
 const NOTES = 4;
+/** The maximum size of all notes that are read from a dump. */
 const MAX_NOTES_SIZE = 16n << 20n;
 
 /** Creates a file that only this user can access. A failure of `write` removes it. */
@@ -65,12 +66,15 @@ async function readDump(file: FileHandle, size: bigint): Promise<Dump> {
   const table = await readAt(file, HEADER_SIZE, count * ENTRY_SIZE);
   const dump: Dump = {};
   let expected = 0n;
+  // A hostile sender could otherwise have the same notes read thousands of times.
+  let unread = MAX_NOTES_SIZE;
   for (let entry = 0; entry + ENTRY_SIZE <= table.length; entry += ENTRY_SIZE) {
     const contentSize = table.readBigUInt64LE(entry + 32);
     const position = table.readBigUInt64LE(entry + 8);
     const end = position + contentSize;
     expected = end > expected ? end : expected;
-    if (table.readUInt32LE(entry) === NOTES && end <= size && end <= MAX_NOTES_SIZE) {
+    if (table.readUInt32LE(entry) === NOTES && end <= size && contentSize <= unread) {
+      unread -= contentSize;
       const notes = await readAt(file, Number(position), Number(contentSize));
       dump.kernel = kernelRelease(notes);
     }

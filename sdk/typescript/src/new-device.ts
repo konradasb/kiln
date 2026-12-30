@@ -26,7 +26,7 @@ import type {
   Vm,
 } from "./documents.js";
 import type { ChildNetwork } from "./forks.js";
-import { descriptorCount, type PassedFile } from "./relay.js";
+import { descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { findVfioFiles } from "./vfio.js";
 import { openVhost } from "./vhost.js";
@@ -234,7 +234,7 @@ export class NewDevice {
   #passTap(tap: string, queues: number): { fd: number }[] {
     const first = descriptorCount(this.files);
     this.files.push({ tap, queues });
-    return Array.from({ length: queues }, (_, queue) => ({ fd: first + queue }));
+    return queueDescriptors(first, queues);
   }
 }
 

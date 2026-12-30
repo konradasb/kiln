@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { constants } from "node:fs";
 import { mkdir, open, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { describe, type TestContext, test } from "node:test";
 
+import { storeDump } from "../src/dumps.js";
 import {
   BackEndError,
   type Child,
@@ -124,6 +126,25 @@ describe("snapshots", () => {
     await assert.rejects(client.createDump("web", path), { code: "EEXIST" });
     await assert.rejects(client.createDump("web", join(directory, "other")), ProblemError);
     assert.deepEqual(await names(directory), ["web.core"]);
+  });
+
+  test("the notes of a dump are read once", async (t) => {
+    const [entries, notesSize] = [1000, 1 << 20];
+    const header = Buffer.alloc(64);
+    header.write("\x7fELF", "latin1");
+    header.writeUInt16LE(entries, 56);
+    const entry = Buffer.alloc(56);
+    entry.writeUInt32LE(4, 0);
+    entry.writeBigUInt64LE(BigInt(header.length + entries * entry.length), 8);
+    entry.writeBigUInt64LE(BigInt(notesSize), 32);
+    const dump = Buffer.concat([header, ...Array(entries).fill(entry), Buffer.alloc(notesSize)]);
+    const file = await open(join(await newDirectory(t), "dump"), "w+");
+    t.after(() => file.close());
+    const read = t.mock.method(file, "read");
+    await storeDump(Readable.from([dump]), file);
+    const results = await Promise.all(read.mock.calls.map(({ result }) => result));
+    const total = results.reduce((sum, result) => sum + (result?.bytesRead ?? 0), 0);
+    assert(total < 32 << 20, `${total} bytes were read`);
   });
 
   test("a working set is added to its snapshot", async (t) => {
@@ -551,6 +572,22 @@ describe("forks", () => {
       await assert.rejects(client.fork("web", [child]), /location of a new one/);
     }
     assert.deepEqual(await names(directory), []);
+  });
+
+  test("a child without a process has an error", async (t) => {
+    const { client, path } = await forkable(t, (vm) => [201, { vm, children: [{ name: "a" }] }]);
+    const child: Child = { name: "a", socket: path("a.s") };
+    await assert.rejects(client.fork("web", [child]), InvalidResponseError);
+  });
+
+  test("the number of queues is limited", async (t) => {
+    const directory = await newDirectory(t);
+    const networks = [{ id: "net0", tap: "tap0", queues: 2 ** 32 }];
+    const vm = { ...vmDocument(), spec: { networks } };
+    const { client } = await fakeKiln(t, () => [200, vm]);
+    const tap = { net0: { tap: "tap0" } };
+    const child: Child = { name: "a", socket: join(directory, "a.s"), networks: tap };
+    await assert.rejects(client.fork("web", [child]), /at most 253 fit/);
   });
 
   test("a failed fork leaves no files", async (t) => {

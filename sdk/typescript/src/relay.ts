@@ -21,7 +21,7 @@ import {
 import { BackEndError, DiskServerError, KilnError, NotConnectedError } from "./errors.js";
 
 /** The number of files that fit into one request. */
-const MAX_PASSED_FILES = 253;
+export const MAX_PASSED_FILES = 253;
 
 /** The first descriptor after the standard ones. */
 const FIRST_DESCRIPTOR = 3;
@@ -75,6 +75,19 @@ export interface Relay {
   end(): Promise<KilnError | undefined>;
 }
 
+/** Returns the numbers of the descriptors of a file that has several, one for each queue. */
+export function queueDescriptors(first: number, queues: number): { fd: number }[] {
+  // The number can come from the process of a VM, and must not use up the memory of this program.
+  if (queues > MAX_PASSED_FILES) {
+    throw tooManyFiles(first + queues);
+  }
+  return Array.from({ length: queues }, (_, queue) => ({ fd: first + queue }));
+}
+
+function tooManyFiles(count: number): RangeError {
+  return new RangeError(`the request has ${count} files, and at most ${MAX_PASSED_FILES} fit`);
+}
+
 /** Starts a relay to a socket, and waits until it has created all networks. */
 export async function openRelay(
   socket: string,
@@ -84,7 +97,7 @@ export async function openRelay(
 ): Promise<Relay> {
   const count = descriptorCount(files);
   if (count > MAX_PASSED_FILES) {
-    throw new RangeError(`the request has ${count} files, and at most ${MAX_PASSED_FILES} fit`);
+    throw tooManyFiles(count);
   }
   const descriptors: (number | Socket)[] = [];
   const passed = files.flatMap((file) => {
@@ -114,8 +127,8 @@ export async function openRelay(
   let startError: Error | undefined;
   const ended = new Promise<void>((resolve) => {
     child.once("close", () => resolve());
-    child.once("error", (error) => {
-      startError = error;
+    child.on("error", (error) => {
+      startError ??= error;
       resolve();
     });
   });
@@ -123,9 +136,15 @@ export async function openRelay(
   child.stderr?.setEncoding("utf8").on("data", (text: string) => {
     message = (message + text).slice(0, MAX_MESSAGE_SIZE);
   });
+  const kill = () => {
+    // If the relay could not start, Node.js would kill the process group of this program.
+    if (child.pid !== undefined) {
+      child.kill("SIGKILL");
+    }
+  };
   const end = async () => {
     // This changes nothing if the relay has ended by itself.
-    child.kill("SIGKILL");
+    kill();
     await ended;
     if (startError !== undefined) {
       return new KilnError(`cannot start ${program}: ${startError.message}`, {
@@ -134,11 +153,14 @@ export async function openRelay(
     }
     return child.exitCode ? relayError(message) : undefined;
   };
-  // The types do not say so, but the standard streams are pipes.
-  const output = child.stdout as Readable;
+  const { stdin: input, stdout: output } = child;
+  if (!input || !output) {
+    // Node.js creates no streams if this process has too many open files.
+    throw (await end()) ?? new KilnError(`cannot start ${program}`);
+  }
   const cards = files.flatMap((file) => ("network" in file ? file : []));
   if (cards.length > 0) {
-    const stopWatching = onAbort(signal, () => child.kill("SIGKILL"));
+    const stopWatching = onAbort(signal, kill);
     const line = await readLine(output);
     stopWatching();
     if (line === undefined) {
@@ -155,10 +177,12 @@ export async function openRelay(
   }
   const stream = Duplex.from({
     readable: output,
-    writable: ignoringFailures(child.stdin as Writable),
+    writable: ignoringFailures(input),
   });
   // Whoever uses the stream has a listener too. This one is for the time after that.
   stream.on("error", () => {});
+  // The relay would otherwise run until the VM closes the connection.
+  stream.once("close", kill);
   return { stream, end };
 }
 

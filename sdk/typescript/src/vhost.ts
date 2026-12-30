@@ -3,6 +3,7 @@
 import { type FileHandle, open } from "node:fs/promises";
 
 import type { NetworkSpec, Version, Vm } from "./documents.js";
+import { MAX_PASSED_FILES } from "./relay.js";
 
 const VHOST_NET = "/dev/vhost-net";
 
@@ -10,6 +11,10 @@ const VHOST_NET = "/dev/vhost-net";
 export async function openVhost({ vhost, queues }: NetworkSpec): Promise<FileHandle[]> {
   const handles: FileHandle[] = [];
   const count = vhost ? (queues ?? 1) : 0;
+  // The number can come from the process of a VM, and must not use up the files of this program.
+  if (count > MAX_PASSED_FILES) {
+    throw new RangeError(`${count} queue pairs have more files than a request`);
+  }
   try {
     while (handles.length < count) {
       handles.push(await open(VHOST_NET, "r+"));

@@ -503,5 +503,12 @@ the release page on GitHub shows this text.
   `ConnectionLostError`. Previously, it raised a `TimeoutError`, also without a time limit.
 - The Python SDK connects to a remote host with an IPv6 and an IPv4 address if this host does not
   support IPv6.
+- In the TypeScript SDK, an abort never ends other programs if the program `kiln` cannot be started.
+  Previously, a call that creates networks and whose signal was already aborted could kill the
+  process group of the caller.
+- In the TypeScript SDK, `kiln relay` ends as soon as its request has ended. Previously, it could
+  keep running after a time limit, and keep the Node.js process alive.
+- In the TypeScript SDK, a request with files rejects with a `KilnError` that contains the cause if
+  the process has too many open files. Previously, it rejected with a `TypeError`.
 - The TypeScript SDK verifies the certificate of a remote host independently of the environment
   variable `NODE_TLS_REJECT_UNAUTHORIZED`.
