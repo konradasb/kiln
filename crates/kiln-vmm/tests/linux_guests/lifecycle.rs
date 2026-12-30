@@ -90,7 +90,9 @@ fn a_vm_can_be_paused_and_resumed() {
     vm.act(Action::Resume).unwrap_err();
 }
 
+// On macOS, the guest starts only after the load of all files.
 #[test]
+#[cfg(target_os = "linux")]
 #[ignore = "needs a lab host"]
 fn an_unreadable_boot_file_stops_the_vm() {
     let initramfs = ScratchFile::new("initramfs");

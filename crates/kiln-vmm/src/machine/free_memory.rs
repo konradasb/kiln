@@ -221,6 +221,8 @@ mod tests {
         let written = PageSet::new(memory.whole_file_size() / PAGE_SIZE);
         let discarded = hinted.discard(&memory, &written).unwrap();
         assert!(discarded >= ByteSize::from_bytes(2 * PAGE_SIZE));
+        // macOS frees the pages only when it needs memory.
+        #[cfg(target_os = "linux")]
         for number in [0, 2] {
             assert_eq!(memory.read::<u64>(block(number).start).unwrap(), 0);
         }

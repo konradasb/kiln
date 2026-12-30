@@ -140,10 +140,9 @@ impl Read for StreamInput {
 #[cfg(test)]
 mod tests {
     use std::io::pipe;
+    use std::thread;
+    #[cfg(target_os = "linux")]
     use std::time::Duration;
-    use std::{env, fs, process, thread};
-
-    use rustix::fs::{CWD, mkfifoat};
 
     use super::*;
 
@@ -172,8 +171,13 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Other);
     }
 
+    // On macOS, which has no snapshots yet, `poll` does not report the end of a FIFO.
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_fifo_without_a_writer_is_not_at_its_end() {
+        use rustix::fs::{CWD, mkfifoat};
+        use std::{env, fs, process};
+
         let path = env::temp_dir().join(format!("kiln-stream-{}", process::id()));
         mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
         let (cancellation, mut canceller) = pipe().unwrap();
