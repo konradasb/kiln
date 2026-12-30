@@ -88,12 +88,13 @@ impl Migrate {
         let migrated = source.migrate(&destination, &options)?;
         drop(progress);
         // A stopped background VM can be started again, which must not happen to this one.
-        vm.remove(Removable::Any)?;
+        let removed = vm.remove(Removable::Any);
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.
         let arrived = destination.vms().ok().and_then(only_one);
         let arrived = arrived.unwrap_or(migrated);
         writeln!(output, "{}", arrived.name)?;
+        removed.map_err(|failure| not_removed(vm.label(), &failure))?;
         Ok(())
     }
 
@@ -121,6 +122,21 @@ impl Migrate {
                 ),
             })
         }
+    }
+}
+
+/// Returns the failure for a VM that has migrated, but whose files could not be removed.
+fn not_removed(name: &str, failure: &Failure) -> Failure {
+    Failure {
+        detail: format!(
+            "the VM is at the destination now, but its stopped remainder on this host could not \
+             be removed: {}",
+            failure.detail
+        ),
+        fix: Some(format!(
+            "remove it with `kiln rm {name}`, and never start it"
+        )),
+        code: failure.code,
     }
 }
 

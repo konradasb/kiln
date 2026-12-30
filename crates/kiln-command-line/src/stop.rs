@@ -79,7 +79,8 @@ fn wait_until_stopped(mut vms: Vec<(NamedVm, Duration)>, started: Instant) -> Ve
             tell(format_args!(
                 "`{name}` did not shut down within {seconds} s, and was killed"
             ));
-            failures.extend(vm.client().stop().err());
+            let failure = vm.client().stop().err();
+            failures.extend(failure.map(|failure| failure.about(name)));
             false
         });
         if vms.is_empty() {

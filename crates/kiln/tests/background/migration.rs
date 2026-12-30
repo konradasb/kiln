@@ -244,6 +244,7 @@ fn a_client_creates_a_background_vm() {
     let user = User::new();
     let socket = wait_for_vm(&user, "web");
     user.expect_failure(&["serve", "--detach", "--name=web"], 5, "KILN-E0305");
+    user.expect_failure(&["logs", "web"], 4, "still waiting for its VM");
     let mut spec = VmSpec::default();
     spec.boot.kernel = Some(lab_kernel());
     spec.name = Some("other".to_owned());

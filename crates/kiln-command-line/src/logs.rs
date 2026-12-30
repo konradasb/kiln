@@ -90,6 +90,7 @@ impl Logs {
         if self.kiln {
             return Ok(Some(directory.kiln_log()));
         }
+        vm.check_that_it_has_arrived()?;
         let serial = directory.read_vm()?.spec.serial;
         Ok(match serial.output {
             SerialOutput::Terminal => Some(directory.console_log()),

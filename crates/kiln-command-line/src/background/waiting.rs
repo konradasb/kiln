@@ -53,7 +53,7 @@ impl BackgroundVm {
     }
 
     /// Fails if the VM has not arrived yet.
-    pub(super) fn check_that_it_has_arrived(&self) -> Result<(), Failure> {
+    pub(crate) fn check_that_it_has_arrived(&self) -> Result<(), Failure> {
         if !self.is_waiting() {
             return Ok(());
         }

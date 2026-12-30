@@ -2,8 +2,8 @@
 //!
 //! The VM process holds the lock file for its lifetime, so that lock says nothing about commands. A
 //! command that replaces the process, or that changes `vm.json` in several steps, therefore locks
-//! the directory itself. Two forks at the same time could otherwise record the same layers, although
-//! the disks of the VM have those of both.
+//! the directory itself. Otherwise, two forks at the same time could record the same layers,
+//! although the disks of the VM have those of both.
 //!
 //! The kernel releases the lock at the end of the command, so a killed command does not block the
 //! next one.

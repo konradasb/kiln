@@ -413,3 +413,16 @@ the release page on GitHub shows this text.
   children.
 - If the disk is full during the creation of a VM from a container image, no incomplete files
   remain, and the error names the first cause.
+- `kiln exec`, `attach` and `run IMAGE` exit with code 125 if they cannot write the output, for
+  example because the disk is full. Previously, the exit code was 1, like that of a program.
+- `kiln forward` continues if the host cannot accept another connection, for example at the limit of
+  open files. Previously, the command ended, with all its connections.
+- `kiln image remove` refuses to remove an image that a stopped VM uses as a pmem device.
+- `kiln image spec` with invalid flags no longer leaves the file of `--write-initramfs`, which
+  prevented the repetition of the command.
+- If `kiln snapshot create` cannot copy the initramfs of a VM from a container image, no incomplete
+  snapshot remains.
+- `kiln logs` names the cause for a process of `kiln serve --detach` without a VM.
+- If `kiln migrate` cannot remove the VM on this host after the migration, it prints the name of the
+  VM at the destination, and the error says that the migration has succeeded.
+- If `kiln stop` cannot kill a VM after the time limit, the error contains the name of the VM.
