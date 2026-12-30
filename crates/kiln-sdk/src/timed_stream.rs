@@ -69,15 +69,18 @@ impl Limits {
         }
     }
 
+    /// Returns an error after the deadline.
+    fn check_deadline(&self) -> io::Result<()> {
+        match self.deadline {
+            Some(deadline) if Instant::now() >= deadline => Err(ErrorKind::TimedOut.into()),
+            _ => Ok(()),
+        }
+    }
+
     /// Waits for the time between two attempts to connect.
     fn pause(&self) -> io::Result<()> {
         self.check_cancellation()?;
-        if self
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
-            return Err(ErrorKind::TimedOut.into());
-        }
+        self.check_deadline()?;
         thread::sleep(INTERVAL);
         Ok(())
     }
@@ -201,6 +204,8 @@ impl<S: AsFd> TimedStream<S> {
 
 impl<S: Read + AsFd> Read for TimedStream<S> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // A peer that sends without a pause could otherwise extend the deadline.
+        self.limits.check_deadline()?;
         self.when_ready(PollFlags::IN, |stream| stream.read(buffer))
     }
 }
@@ -218,4 +223,20 @@ impl<S: Write + AsFd> Write for TimedStream<S> {
 /// Returns the deadline after a timeout, or `None` if the clock cannot represent it.
 pub(crate) fn deadline_after(timeout: Duration) -> Option<Instant> {
     Instant::now().checked_add(timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn available_data_does_not_extend_the_deadline() {
+        let (stream, mut peer) = UnixStream::pair().unwrap();
+        peer.write_all(b"data").unwrap();
+        let mut stream = TimedStream::new(stream, Limits::until(Some(Instant::now())));
+        let error = stream.read(&mut [0; 4]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        stream.remove_deadline();
+        assert_eq!(stream.read(&mut [0; 8]).unwrap(), 4);
+    }
 }

@@ -16,7 +16,10 @@ use crate::endpoint::{Connection, Endpoint};
 use crate::timed_stream::Limits;
 pub(crate) use body::{Body, Framing};
 
-/// Maximum size of the headers of a response, and of its body, in bytes.
+/// Maximum size of the headers of a response in bytes.
+const MAX_HEAD_SIZE: usize = 64 << 10;
+
+/// Maximum size of the body of a response in bytes.
 const MAX_RESPONSE_SIZE: u64 = 16 << 20;
 
 /// Maximum number of response headers.
@@ -170,9 +173,10 @@ fn parse(bytes: &[u8]) -> Result<Option<(Head, usize)>, Error> {
     let parsed =
         parsed.map_err(|error| Error::InvalidResponse(format!("not an HTTP response: {error}")))?;
     let (httparse::Status::Complete(length), Some(status)) = (parsed, head.code) else {
-        let length = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        return if length > MAX_RESPONSE_SIZE {
-            Err(too_long())
+        return if bytes.len() > MAX_HEAD_SIZE {
+            Err(Error::InvalidResponse(format!(
+                "the size of the headers exceeds {MAX_HEAD_SIZE} bytes"
+            )))
         } else {
             Ok(None)
         };

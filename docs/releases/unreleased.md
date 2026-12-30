@@ -561,3 +561,5 @@ the release page on GitHub shows this text.
   permission or a full file system.
 - In all SDKs, `launch` fails at once if another process serves at the socket and is too busy to
   accept connections. Previously, it could wait without a time limit.
+- In the Rust SDK, the time limit of a client also applies if the process of the VM sends its
+  response without a pause.
