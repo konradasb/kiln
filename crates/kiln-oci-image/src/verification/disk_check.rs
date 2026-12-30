@@ -8,6 +8,9 @@ use super::memory_disk::{BLOCK, MemoryDisk};
 /// The number of blocks in a group.
 const GROUP: u64 = 32768;
 
+/// The number of inodes in a block.
+const INODES_PER_BLOCK: u32 = 16;
+
 /// The number of inodes with a special purpose, without the first one for files.
 const SPECIAL_INODES: u32 = 10;
 
@@ -89,7 +92,7 @@ pub fn check_disk(disk: &MemoryDisk) -> DiskContents {
         reader.use_block(u64_at(descriptor, 0, 0x20), 0);
         reader.use_block(u64_at(descriptor, 4, 0x24), 0);
         let table = u64_at(descriptor, 8, 0x28);
-        for block in table..table + u64::from(inodes_per_group / 16) {
+        for block in table..table + u64::from(inodes_per_group / INODES_PER_BLOCK) {
             reader.use_block(block, 0);
         }
     }
@@ -142,6 +145,7 @@ fn check_groups(reader: &Reader<'_>, descriptors: &[Vec<u8>], superblock: &[u8])
     {
         assert_eq!(links[&file.inode], file.links, "inode {}", file.inode);
     }
+    let descriptor_blocks = (descriptors.len() as u64 * 64).div_ceil(BLOCK as u64);
     let mut free_blocks = 0;
     let mut free_inodes = 0;
     for (group, descriptor) in (0_u32..).zip(descriptors) {
@@ -163,6 +167,12 @@ fn check_groups(reader: &Reader<'_>, descriptors: &[Vec<u8>], superblock: &[u8])
         let count = GROUP as u32 - bitmap.iter().map(|byte| byte.count_ones()).sum::<u32>();
         assert_eq!(number(0xc, 0x2c), count, "group {group}");
         free_blocks += u64::from(count);
+        if flags & 2 != 0 {
+            // The kernel computes the missing bitmap, and only knows the copy of the superblock.
+            let copy = has_backup(group.into()).then_some(descriptor_blocks + 1);
+            assert_eq!(u64::from(count), GROUP - copy.unwrap_or(0));
+            assert!(u64::from(group) + 1 < descriptors.len() as u64);
+        }
         let block = u64_at(descriptor, 0, 0x20) * BLOCK as u64;
         check_bitmap(reader, block, &bitmap, flags & 2 != 0, number(0x18, 0x38));
 
@@ -179,6 +189,13 @@ fn check_groups(reader: &Reader<'_>, descriptors: &[Vec<u8>], superblock: &[u8])
             .count();
         assert_eq!(number(0x10, 0x30) as usize, directories);
         free_inodes += reader.inodes_per_group - used;
+        // The flag tells the kernel that it does not have to clear the unused inodes.
+        assert!(flags & 4 != 0);
+        let table = u64_at(descriptor, 8, 0x28);
+        let first_unused = table + u64::from(used.div_ceil(INODES_PER_BLOCK));
+        for block in first_unused..table + u64::from(reader.inodes_per_group / INODES_PER_BLOCK) {
+            assert_eq!(reader.disk.block(block), None, "group {group}");
+        }
         let block = u64_at(descriptor, 4, 0x24) * BLOCK as u64;
         assert_eq!(flags & 1 != 0, used == 0);
         check_bitmap(reader, block, &bitmap, flags & 1 != 0, number(0x1a, 0x3a));
