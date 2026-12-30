@@ -6,6 +6,7 @@ use std::slice;
 use kiln_error_codes::ErrorCode;
 use kiln_units::ByteSize;
 use proptest::prelude::*;
+use schemars::generate::SchemaSettings;
 use serde_json::{Value, json};
 
 use super::*;
@@ -849,6 +850,40 @@ fn the_specs_in_the_documentation_are_valid() {
                 spec.validate()
             });
             checked.unwrap_or_else(|error| panic!("{error}:\n{sample}"));
+        }
+    }
+}
+
+#[test]
+fn the_guide_to_snapshots_lists_all_overrides() {
+    let guide = include_str!("../../../docs/snapshots.md");
+    let (_, table) = guide.split_once("| Table | Fields |\n").unwrap();
+    let (table, _) = table.split_once("\n\n").unwrap();
+    let schema = SchemaSettings::draft2020_12()
+        .with(|settings| settings.inline_subschemas = true)
+        .into_generator()
+        .into_root_schema_for::<SpecOverrides>()
+        .to_value();
+    for (name, field) in schema["properties"].as_object().unwrap() {
+        let of_each = field.pointer("/additionalProperties/properties");
+        let fields = field.get("properties").or(of_each);
+        let fields = fields.or_else(|| field.pointer("/anyOf/0/properties"));
+        // The fields without a table, and the tables whose fields the guide does not list.
+        if ["name", "metadata", "rate_limits"].contains(&name.as_str()) {
+            assert!(table.contains(&format!("`{name}`")), "`{name}` is missing");
+            continue;
+        }
+        let row = table.lines().find(|row| {
+            let name = format!("| `{name}");
+            let rest = row.strip_prefix(&name);
+            rest.is_some_and(|rest| rest.starts_with(['`', '.']))
+        });
+        let row = row.unwrap_or_else(|| panic!("the table `{name}` is missing"));
+        for field in fields.unwrap().as_object().unwrap().keys() {
+            assert!(
+                row.contains(&format!("`{field}`")),
+                "`{field}` is missing: {row}"
+            );
         }
     }
 }

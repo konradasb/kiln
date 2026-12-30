@@ -149,11 +149,12 @@ ID:
 | Table | Fields |
 |---|---|
 | | `name` |
-| `boot` | `kernel`, `initramfs`, used when the VM starts again |
+| `boot` | `kernel`, `firmware`, `initramfs`, used when the VM starts again |
+| `memory` | `track_changes`, `huge_pages`, `prefault`, `shared` |
 | `io` | `workers` |
 | `balloon` | `size` |
-| `disks.ID` | `path`, `referenced_files`, `overlay`, `temporary_overlay`, `layers`, `layer_server`, `rate_limit`, `rate_limit_group`. The disk must have the same size and contents as before. A disk that had an overlay still has one, and only a new overlay can be of the other kind |
-| `networks.ID` | `backend`, `tap`, `vhost`, `reach`, `receive_rate_limit`, `send_rate_limit`, `rate_limit_group`. The network must have the same MTU as before |
+| `disks.ID` | `path`, `referenced_files`, `overlay`, `temporary_overlay`, `layers`, `layer_server`, `direct_io`, `rate_limit`, `rate_limit_group`. The disk must have the same size and contents as before. A disk that had an overlay still has one, and only a new overlay can be of the other kind |
+| `networks.ID` | `backend`, `tap`, `vhost`, `socket`, `ports`, `reach`, `receive_rate_limit`, `send_rate_limit`, `rate_limit_group`. The network must have the same MTU as before |
 | `shares.TAG` | `path` |
 | `vhost_user.ID` | `socket`. The [back end](vhost-user.md#snapshots) must provide the same device as before |
 | `pmem.ID` | `path`, `rate_limit`. The [image](pmem.md#snapshots) must have the same size and contents as before |
@@ -243,8 +244,9 @@ running meanwhile.
 
 - Each snapshot can be recorded once. A VM that was itself restored with a working set would record
   the pages that Kiln preloaded. To record the working set again, remove the file first.
-- The VM must have been restored lazily from files, and not be in a jail. If Kiln does not know
-  which memory the guest used, the request fails with `KILN-E0514`.
+- The VM must have been restored lazily from files. If Kiln does not know which memory the guest
+  used, the request fails with [`KILN-E0514`](errors.md#kiln-e0514). A VM in a [jail](jail.md) needs
+  the `/proc` that `kiln jail` mounts.
 - For VMs whose memory will come from a [memory server](memory-server-protocol.md), record the
   working set on the host that took the snapshot, before the memory is moved to the store. Keep
   `working-set` beside `state`. Every restore then sends it to the server with the message `soon`.
@@ -353,7 +355,7 @@ snapshot contains all secrets in the memory of the guest, and only the user of K
 
 ## Compatibility
 
-Every minor release reads the snapshots of at least the two preceding minor releases
+Every release reads all snapshots of its major version and of the previous one
 ([details](snapshot-format.md#version-compatibility)). Snapshots of Firecracker and Cloud Hypervisor
 cannot be restored.
 
