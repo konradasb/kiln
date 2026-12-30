@@ -47,7 +47,7 @@ buffers:
   driver → device        either direction            device → driver
 ```
 
-The operations are read, write, flush and the query of the serial number.
+The operations are read, write, flush, discard, write-zeroes and the query of the serial number.
 [`kiln-virtio`](../kiln-virtio/README.md) explains queues and chains.
 
 **io_uring** is a Linux interface for asynchronous I/O. A process writes requests to a ring in
@@ -91,9 +91,9 @@ tmpfs.) Firecracker 1.19.0 does not offer the feature.
 Requests complete in any order. In one turn, the task accepts up to 64 requests before it yields to
 other devices.
 
-**Restricted rings.** Each disk has its own ring. It is created before the seccomp filters are
-installed, and only for the files of this disk. The kernel then refuses every other file, and every
-operation except reads, writes, syncs, `fallocate` and `fadvise`.
+**Restricted rings.** Each queue of a disk has its own ring. It is created before the seccomp
+filters are installed, and only for the files of this disk. The kernel then refuses every other
+file, and every operation except reads, writes, syncs, `fallocate` and `fadvise`.
 
 **Files in memory.** A tmpfs does not support non-blocking requests, so io_uring passes each of them
 to a kernel thread. The switch to this thread takes longer than the copy of a small request. For a
@@ -332,6 +332,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `slow_writes.rs` | The reaction to writes that wait for the storage |
 | `system_calls.rs` | Requests that the task executes itself |
 | `disk.rs`, `disk/opening.rs`, `disk/layering.rs`, `storage.rs`, `spare_queues.rs` | The files of a disk, and a disk with its rings |
+| `disk_file.rs` | The choice of the file of a disk for a request |
 | `layer_files.rs` | The files of frozen layers |
 | `disk_error.rs` | The errors |
 | `overlaid.rs`, `overlay_file.rs`, `overlay_file/open_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
