@@ -105,3 +105,33 @@ fn a_snapshot_contains_the_sectors_of_a_failed_write() {
     assert_eq!(second.part(), SavedPart::Changes);
     overlaid.guest.resume(queues);
 }
+
+#[test]
+fn a_snapshot_contains_the_sectors_of_a_write_without_a_response() {
+    for method in METHODS {
+        let image = Image::with_method(*method);
+        let mut guest = image.start_overlaid(FEATURE_FLUSH);
+        write(&mut guest, 1, 0xaa);
+        let queues = guest.stop();
+        let first = guest.device.disk_copy(SnapshotBasis::ListedLayers).unwrap();
+        let _ = guest
+            .device
+            .replace_changes(Some(first.changes_afterwards()));
+
+        // The status of the first request is outside RAM, which breaks the device. The second
+        // request is in flight at that time, and writes to sector 1.
+        guest.write(DATA, &[0; 16]);
+        let header = [WRITE.to_le_bytes(), [0; 4], [1, 0, 0, 0], [0; 4]].concat();
+        guest.write(DATA + 0x100, &header);
+        guest.write(DATA + 0x1000, &[0xbb; SECTOR]);
+        let data = (DATA + 0x1000, 512);
+        let outside = (Guest::RAM.as_u64(), 1);
+        guest.ask(0, &[(DATA, 16)], &[(DATA + 0x2000, 512), outside]);
+        guest.ask(0, &[(DATA + 0x100, 16), data], &[(DATA + 0xfff, 1)]);
+        guest.resume(queues);
+        guest.wait_until_broken();
+        let _ = guest.stop();
+        let second = guest.device.disk_copy(SnapshotBasis::LastSnapshot);
+        assert_eq!(second.unwrap().part(), SavedPart::Changes, "{method:?}");
+    }
+}

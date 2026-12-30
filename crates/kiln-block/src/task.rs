@@ -225,8 +225,10 @@ impl BlockTask {
         queue.ring.begin_turn();
         queue.ring.submit();
         while let Some((work, result)) = queue.ring.take_completed() {
-            // The overlay must record a failed sync.
+            // The overlay must record a failed sync, and the sectors that a write has replaced: the
+            // next snapshot and a migration must include them.
             match (work, &mut queue.overlaid) {
+                (Work::Request(request), Some(overlaid)) => overlaid.note_failure(&request),
                 (Work::Step(step), Some(overlaid)) => {
                     overlaid.end_step(outcome_of(&step, &result));
                 }

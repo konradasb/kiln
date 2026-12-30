@@ -380,3 +380,6 @@ the release page on GitHub shows this text.
 - A disk with an overlay works after a crash of the host that followed a growth of the disk. In rare
   cases, the file of the overlay was too short. Reads of zeros that the guest had written beyond its
   end then failed, and the disk could not be opened again.
+- An incremental snapshot and a migration include the sectors of writes that were in flight when the
+  driver of the guest violated the virtio protocol. Previously, the copy could contain older data
+  than the disk.
