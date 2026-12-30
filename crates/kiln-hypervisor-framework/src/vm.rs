@@ -7,12 +7,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kiln_hypervisor::{
     ClockReading, DeviceMemoryController, DoorbellController, GicAddresses, HostDeviceController,
-    HypervisorError, InterruptController, InterruptLineController, InterruptMessage,
-    PluggableMemoryController, ReadOnlyMemoryController, SavableInterruptController, Vcpu, Vm,
-    VmArchitecture, WritableFeatures, WrittenPageRecorder, host_counter,
+    HypervisorError, InterruptController, InterruptControllerState, InterruptLineController,
+    InterruptMessage, PluggableMemoryController, ReadOnlyMemoryController,
+    SavableInterruptController, Vcpu, Vm, VmArchitecture, WritableFeatures, WrittenPageRecorder,
+    host_counter,
 };
 use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange};
-use kiln_units::GuestAddress;
+use kiln_units::{GuestAddress, HexBytes};
 
 use crate::framework::{GuestAccess, VirtualMachine, refused};
 use crate::guest_mappings::GuestMappings;
@@ -21,6 +22,11 @@ use crate::interrupt_controller::{
 };
 use crate::vcpu::FrameworkVcpu;
 use crate::vcpu_states::VcpuStates;
+
+/// The maximum size of a saved interrupt controller in bytes. The framework of macOS 26 uses about
+/// 126 kB, regardless of the number of vCPUs. The limit keeps a hostile snapshot from occupying the
+/// parser of the framework.
+const MAX_STATE_SIZE: usize = 1 << 20;
 
 /// A VM of the framework.
 #[derive(Debug)]
@@ -193,6 +199,28 @@ impl InterruptController for FrameworkVm {
     }
 }
 
+impl SavableInterruptController for FrameworkVm {
+    fn save_interrupt_controller(&self) -> Result<InterruptControllerState, HypervisorError> {
+        let state = self.machine.vm.interrupt_controller_state()?;
+        Ok(InterruptControllerState {
+            opaque: Some(state.as_slice().into()),
+            ..InterruptControllerState::default()
+        })
+    }
+
+    fn restore_interrupt_controller(
+        &self,
+        state: &InterruptControllerState,
+    ) -> Result<(), HypervisorError> {
+        let state = state.opaque.as_ref().map(HexBytes::as_bytes);
+        let state = state.filter(|state| state.len() <= MAX_STATE_SIZE);
+        let state = state.ok_or(HypervisorError::InvalidState {
+            part: "interrupt controller",
+        })?;
+        self.machine.vm.set_interrupt_controller_state(state)
+    }
+}
+
 impl VmArchitecture for FrameworkVm {
     fn clock(&self) -> Result<ClockReading, HypervisorError> {
         let host_counter = host_counter();
@@ -211,7 +239,7 @@ impl VmArchitecture for FrameworkVm {
     }
 
     fn savable_interrupt_controller(&self) -> Option<&dyn SavableInterruptController> {
-        None
+        Some(self)
     }
 
     fn is_interrupt_enabled(&self, pin: u32) -> Result<bool, HypervisorError> {
@@ -232,6 +260,11 @@ impl VmArchitecture for FrameworkVm {
 }
 
 impl Machine {
+    /// Returns whether the interrupt controller has started.
+    pub(crate) fn has_interrupt_controller(&self) -> bool {
+        self.interrupt_controller.get().is_some()
+    }
+
     /// Returns the counter of the host minus the counter of the guest.
     pub(crate) fn counter_offset(&self) -> u64 {
         self.counter_offset.load(Ordering::Relaxed)

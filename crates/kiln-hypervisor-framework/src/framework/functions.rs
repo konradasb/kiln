@@ -15,7 +15,8 @@ use super::NAME;
 /// The path of the framework. The file is in the cache of the dynamic linker, and not on the disk.
 const PATH: &CStr = c"/System/Library/Frameworks/Hypervisor.framework/Hypervisor";
 
-/// A configuration object (`hv_vm_config_t`, `hv_vcpu_config_t` or `hv_gic_config_t`).
+/// A configuration object (`hv_vm_config_t`, `hv_vcpu_config_t` or `hv_gic_config_t`), or a state
+/// (`hv_gic_state_t`).
 pub(super) type Object = *mut c_void;
 
 /// The reason for an exit, with the details of an exception (`hv_vcpu_exit_t`).
@@ -108,10 +109,16 @@ functions! {
     fn hv_gic_send_msi(address: u64, interrupt: u32) -> i32;
     fn hv_gic_set_spi(interrupt: u32, level: bool) -> i32;
     fn hv_gic_get_distributor_reg(register: u16, value: *mut u64) -> i32;
+    fn hv_gic_state_create() -> Object;
+    fn hv_gic_state_get_size(state: Object, size: *mut usize) -> i32;
+    fn hv_gic_state_get_data(state: Object, data: *mut c_void) -> i32;
+    fn hv_gic_set_state(data: *const c_void, size: usize) -> i32;
+    fn hv_gic_get_icc_reg(vcpu: u64, register: u16, value: *mut u64) -> i32;
+    fn hv_gic_set_icc_reg(vcpu: u64, register: u16, value: u64) -> i32;
 }
 
 unsafe extern "C" {
-    /// Releases a configuration object of a system library.
+    /// Releases an object of a system library.
     fn os_release(object: Object);
 }
 
@@ -166,7 +173,7 @@ fn find_function(library: *mut c_void, name: &str) -> Result<*mut c_void, Missin
     Ok(address)
 }
 
-/// A configuration object that this process owns.
+/// An object that this process owns.
 #[derive(Debug)]
 pub(super) struct OwnedObject(Object);
 

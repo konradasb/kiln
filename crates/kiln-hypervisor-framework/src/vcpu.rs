@@ -115,6 +115,7 @@ impl FrameworkVcpu {
         match register {
             Register::Core(number) => vcpu.core_register(number),
             Register::System(number) => vcpu.system_register(number),
+            Register::Interrupt(number) => vcpu.interrupt_register(number),
         }
         .map(Some)
     }
@@ -141,7 +142,7 @@ impl FrameworkVcpu {
         for register in Register::all_constant() {
             self.write_constant(&vcpu, register)?;
         }
-        write_all(&vcpu, &self.prepared.take())?;
+        self.write_all(&vcpu, &self.prepared.take())?;
         self.machine.vcpus.set_handle(self.index, vcpu.handle());
         self.vcpu = Some(vcpu);
         Ok(())
@@ -168,7 +169,42 @@ impl FrameworkVcpu {
             self.prepared.replace(none);
             return Ok(());
         };
-        write_all(vcpu, &none)
+        self.write_all(vcpu, &none)
+    }
+
+    /// Returns the registers that the guest can change. Those of the interrupt controller exist
+    /// once it has started.
+    pub(crate) fn writable_registers(&self) -> impl Iterator<Item = Register> + use<> {
+        let has_interrupts = self.machine.has_interrupt_controller();
+        Register::all_writable()
+            .filter(move |register| has_interrupts || !matches!(register, Register::Interrupt(_)))
+    }
+
+    /// Writes all registers that the guest can change: those in `prepared`, and the others with
+    /// their values after a reset.
+    fn write_all(
+        &self,
+        vcpu: &ThreadVcpu,
+        prepared: &PreparedRegisters,
+    ) -> Result<(), HypervisorError> {
+        for register in self.writable_registers() {
+            let set = prepared.registers.get(&register);
+            let value = match (set, register.initial_value(0)) {
+                (Some(value), _) => *value,
+                (None, Some(InitialValue::Reset(value))) => value,
+                (None, _) => continue,
+            };
+            match write_to(vcpu, register, value) {
+                // The processor does not have the register, so the guest cannot change it.
+                Err(_) if register.is_optional() && set.is_none() => {}
+                written => written?,
+            }
+        }
+        for register in (0..32).filter_map(VectorRegister::new) {
+            let value = prepared.vectors.get(&register);
+            vcpu.set_vector(register, value.copied().unwrap_or(0))?;
+        }
+        Ok(())
     }
 
     /// Starts the vCPU at the request of another one.
@@ -202,25 +238,8 @@ fn write_to(vcpu: &ThreadVcpu, register: Register, value: u64) -> Result<(), Hyp
     match register {
         Register::Core(number) => vcpu.set_core_register(number, value),
         Register::System(number) => vcpu.set_system_register(number, value),
+        Register::Interrupt(number) => vcpu.set_interrupt_register(number, value),
     }
-}
-
-/// Writes all registers that the guest can change: those in `prepared`, and the others with their
-/// values after a reset.
-fn write_all(vcpu: &ThreadVcpu, prepared: &PreparedRegisters) -> Result<(), HypervisorError> {
-    for register in Register::all_writable() {
-        let value = match (prepared.registers.get(&register), register.initial_value(0)) {
-            (Some(value), _) => *value,
-            (None, Some(InitialValue::Reset(value))) => value,
-            (None, _) => continue,
-        };
-        write_to(vcpu, register, value)?;
-    }
-    for register in (0..32).filter_map(VectorRegister::new) {
-        let value = prepared.vectors.get(&register);
-        vcpu.set_vector(register, value.copied().unwrap_or(0))?;
-    }
-    Ok(())
 }
 
 /// Returns the error for a register that the vCPU does not have, or for an invalid value.

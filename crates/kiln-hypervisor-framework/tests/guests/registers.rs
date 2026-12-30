@@ -136,6 +136,8 @@ fn a_saved_state_can_be_restored() {
     let x5 = RegisterId::general(5).unwrap();
     let vector = FloatingPointRegister::Vector(31);
     let vcpu = guest.vcpu();
+    // Some registers have constant bits, which the framework reports only from now on.
+    vcpu.attach_to_thread().unwrap();
     vcpu.set_register(x5, 5).unwrap();
     vcpu.set_floating_point_register(vector, 7 << 100).unwrap();
     let state = vcpu.state().unwrap();

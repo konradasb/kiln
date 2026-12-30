@@ -17,4 +17,5 @@ mod hostile_guests;
 mod interrupts;
 mod memory;
 mod registers;
+mod snapshots;
 mod vcpus;

@@ -79,6 +79,11 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
 - **Counter.** Each vCPU has an offset between the counter of the host and its own. All vCPUs of a
   VM receive the same value when they start to run. The counter of the host is
   `mach_absolute_time`, which stops while the Mac sleeps.
+- **Snapshots.** The state of a vCPU contains all registers that the guest can change, in the format
+  of KVM ([`vcpu_state.rs`](src/vcpu_state.rs)). It includes the registers of the interrupt
+  controller that belong to a vCPU, because `hv_gic_state_create` omits them. The rest of the
+  interrupt controller is a property list of 126 kB in a private format of macOS. Kiln stores it
+  unchanged, so a snapshot of a Mac cannot continue on KVM.
 - **Features.** The processor has the generic model of Apple. The guest does not see SME.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.
@@ -93,8 +98,11 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
   another thread may have added the memory meanwhile. After the second exit, `run` returns
   `MemoryFault`.
 - **Missing parts.** Doorbells, interrupts from events, devices of the host and the record of
-  written pages do not exist, and their methods return `None`. Saving a vCPU and debugging the guest
-  return `MissingCapability`.
+  written pages do not exist, and their methods return `None`. Debugging the guest returns
+  `MissingCapability`.
+- **An invalid snapshot.** The framework validates the state of the interrupt controller. In a
+  test with more than 2,000 modified states, it refused most of them, and none ended the process
+  (macOS 26.5). An accepted state with wrong values affects only the guest.
 - **A missing entitlement** is an error of `create_vm`, which names it.
 - **A vCPU in another thread.** The end of the thread destroys the vCPU. Later requests fail.
 
@@ -111,6 +119,7 @@ libkrun.
 | [`src/hypervisor.rs`](src/hypervisor.rs) | `HypervisorFramework`: opens the framework, and reports the features of the host |
 | [`src/vm.rs`](src/vm.rs) | the VM, with memory and interrupts |
 | [`src/vcpu.rs`](src/vcpu.rs) | the vCPU, its registers and its clock |
+| [`src/vcpu_state.rs`](src/vcpu_state.rs) | the state of a vCPU in a snapshot |
 | [`src/exits.rs`](src/exits.rs) | the action for each exit |
 | [`src/syndrome.rs`](src/syndrome.rs) | decodes the description of an exit |
 | [`src/exception.rs`](src/exception.rs) | exceptions that Kiln causes in the guest |
@@ -132,7 +141,11 @@ cargo test -p kiln-hypervisor-framework -- --ignored   # with VMs, on a Mac with
   pass arbitrary syndromes and firmware calls.
 - [`tests/guests`](tests/guests) runs guests of a few instructions with 1 MiB of RAM.
   [`hostile_guests.rs`](tests/guests/hostile_guests.rs) contains those that try to end or block the
-  VMM. Each test ends after 30 s at the latest.
+  VMM. [`snapshots.rs`](tests/guests/snapshots.rs) continues guests in a new VM. Each test ends after
+  30 s at the latest.
+- A unit test in [`registers.rs`](src/registers.rs) reads all registers that the framework offers,
+  and fails if the state of a vCPU omits one without a known reason. The guest tests and this test
+  need a Mac.
 
 macOS allows only signed programs to create a VM. `.cargo/config.toml` names
 [`run-signed`](../../lab/mac-hypervisor/run-signed) as the runner of Cargo, which signs these tests

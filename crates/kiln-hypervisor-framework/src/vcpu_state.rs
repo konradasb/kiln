@@ -1,8 +1,9 @@
 //! Access to the complete state of a vCPU.
 //!
 //! The framework cannot list the registers of a vCPU, so the state contains those that this crate
-//! knows. It has the format of the state on KVM. It lacks the interrupt controller, whose state
-//! only the framework can read, and is therefore not enough for a snapshot.
+//! knows. A test compares them with all registers that the framework can read. The state has the
+//! format of the state on KVM. It includes the registers of the interrupt controller that belong to
+//! the vCPU, because only the thread of the vCPU can access them.
 
 use kiln_hypervisor::vcpu_state::{Register as SavedRegister, RunState};
 use kiln_hypervisor::{
@@ -32,8 +33,12 @@ impl FrameworkVcpu {
             Some(Power::Off | Power::Withheld) | None => RunState::PoweredOff,
         };
         let mut registers = Vec::new();
-        for register in Register::all_constant().chain(Register::all_writable()) {
-            if let (Some(id), Some(value)) = (register.id(), self.read(register)?) {
+        for register in Register::all_constant().chain(self.writable_registers()) {
+            let value = match self.read(register) {
+                Err(_) if register.is_optional() => continue,
+                value => value?,
+            };
+            if let (Some(id), Some(value)) = (register.id(), value) {
                 let value = value.to_le_bytes().as_slice().into();
                 registers.push(SavedRegister { id, value });
             }

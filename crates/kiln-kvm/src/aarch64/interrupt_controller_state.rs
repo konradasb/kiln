@@ -140,6 +140,7 @@ impl Gic {
             distributor: self.distributor().read(distributor_registers())?,
             vcpus,
             translation_service: self.translation().read(translation_service::REGISTERS)?,
+            opaque: None,
         })
     }
 
@@ -323,7 +324,7 @@ mod tests {
             let state = InterruptControllerState {
                 distributor: vec![RegisterValue(0x304, shared), RegisterValue(0x6118, 1)],
                 vcpus: vec![vcpu.clone(), vcpu],
-                translation_service: Vec::new(),
+                ..InterruptControllerState::default()
             };
             let state = without_unknown_active_priorities(state);
             let vcpus = state.vcpus.iter();

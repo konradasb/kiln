@@ -217,6 +217,32 @@ impl ThreadVcpu {
         check(action, result)
     }
 
+    /// Reads a register of the interrupt controller for this vCPU. `number` is a value of the C
+    /// type `hv_gic_icc_reg_t`.
+    pub(crate) fn interrupt_register(&self, number: u16) -> Result<u64, HypervisorError> {
+        let action = "read an interrupt register";
+        let id = self.owned_id(action)?;
+        let mut value = 0;
+        // SAFETY: the function writes one value, and rejects unknown registers.
+        let result = unsafe { (self.functions.hv_gic_get_icc_reg)(id, number, &raw mut value) };
+        check(action, result)?;
+        Ok(value)
+    }
+
+    /// Writes a register of the interrupt controller for this vCPU. `number` is a value of the C
+    /// type `hv_gic_icc_reg_t`.
+    pub(crate) fn set_interrupt_register(
+        &self,
+        number: u16,
+        value: u64,
+    ) -> Result<(), HypervisorError> {
+        let action = "write an interrupt register";
+        let id = self.owned_id(action)?;
+        // SAFETY: the function affects only the vCPU, and rejects unknown registers.
+        let result = unsafe { (self.functions.hv_gic_set_icc_reg)(id, number, value) };
+        check(action, result)
+    }
+
     /// Reads a vector register.
     pub(crate) fn vector(&self, register: VectorRegister) -> Result<u128, HypervisorError> {
         let action = "read a vector register";

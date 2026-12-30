@@ -167,6 +167,49 @@ impl VirtualMachine {
         check("reset the interrupt controller", result)
     }
 
+    /// Returns the state of the interrupt controller, except the registers that belong to a vCPU.
+    /// No vCPU may run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a vCPU runs, or if no interrupt controller exists.
+    pub(crate) fn interrupt_controller_state(&self) -> Result<Vec<u8>, HypervisorError> {
+        let functions = self.functions;
+        let action = "save the interrupt controller";
+        // SAFETY: the function creates a state.
+        let state = unsafe { OwnedObject::new(functions.hv_gic_state_create) }
+            .map_err(|_| refused(action, "it does not exist, or a vCPU is running"))?;
+        let mut size = 0;
+        // SAFETY: the state exists, and the function writes one size.
+        let result = unsafe { (functions.hv_gic_state_get_size)(state.get(), &raw mut size) };
+        check(action, result)?;
+        let mut data = vec![0_u8; size];
+        // SAFETY: the state exists. The function writes as many bytes as the previous one has
+        // returned, which is the length of `data`.
+        let result = unsafe {
+            (functions.hv_gic_state_get_data)(state.get(), data.as_mut_ptr().cast::<c_void>())
+        };
+        check(action, result)?;
+        Ok(data)
+    }
+
+    /// Sets the state of the interrupt controller. The framework validates `state`, which can be
+    /// from an untrusted source.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the framework rejects the state, or if a vCPU runs.
+    pub(crate) fn set_interrupt_controller_state(
+        &self,
+        state: &[u8],
+    ) -> Result<(), HypervisorError> {
+        // SAFETY: the function reads `state.len()` bytes.
+        let result = unsafe {
+            (self.functions.hv_gic_set_state)(state.as_ptr().cast::<c_void>(), state.len())
+        };
+        check("restore the interrupt controller", result)
+    }
+
     /// Raises an interrupt by a message to this address.
     pub(crate) fn send_message(
         &self,
