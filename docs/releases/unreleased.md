@@ -223,10 +223,9 @@ the release page on GitHub shows this text.
   a container image, and `kiln run --firmware` failed with `KILN-E0206`.
 - TypeScript SDK: a request with both `signal` and the `timeoutMs` of the client could lose its time
   limit, and then wait without an end.
-- SIGTERM and Ctrl-] end `kiln console`, `kiln attach` and `kiln exec` even if the terminal or the
-  reader of a pipe accepts no output. Previously, the command waited until it could print. The same
-  applies to Ctrl-] and the second SIGTERM for `kiln run IMAGE`, whose program receives the first
-  one.
+- SIGTERM and Ctrl-] end `kiln console` and `kiln exec` even if the terminal or the reader of a pipe
+  accepts no output. Previously, the command waited until it could print. The same applies to Ctrl-]
+  and the second SIGTERM for `kiln run IMAGE`, whose program receives the first one.
 - `kiln rm` removes the data of a VM from a container image even if `KILN_IMAGES` has another value
   than at the creation of the VM. `kiln start`, `kiln fork` and `kiln snapshot create` also use the
   original directory.
@@ -323,7 +322,7 @@ the release page on GitHub shows this text.
   gateway. Previously, it was an error of the HTTP library.
 - TypeScript SDK: a cancelled removal of a device always rejects with the reason of the signal.
   Previously, it could reject with an `AbortError`.
-- Go and Python SDKs: a fork or a new network card waits for up to 100 ms for a tap device that is
+- Go and Python SDKs: a fork or a new network card waits for up to 500 ms for a tap device that is
   in use, as Kiln does. Two programs that open a device with `multi_queue` at the same time no
   longer share it on hosts with Linux 6.10 or later.
 - In a shared directory, `chmod` of a file refuses every mode with the set-user-ID or set-group-ID
@@ -360,18 +359,13 @@ the release page on GitHub shows this text.
   as documented. Previously, they continued if the first process of the command had ended.
 - If `kiln exec` is terminated, the background jobs of an interactive shell receive SIGTERM and
   SIGKILL too. Previously, only the process group of the shell received these signals.
-- A client of `kiln attach` that stops within a message is disconnected after 5 s. Previously, the
-  agent forwarded no output and did not notice the power button or the end of the program until
-  then.
-- A program receives all input of a client of `kiln attach` that disconnects directly after it has
-  sent the input, even if the program reads slowly.
+- The program of a VM from a container image receives all input of an attached client that
+  disconnects directly after it has sent the input, even if the program reads slowly.
 - If a guest has no `/dev/pts`, `kiln exec --terminal=always` names it as the cause. Previously, the
   error looked as if the guest lacked the program.
 - A program on the host that connects to the vsock socket of a VM and ends within its request line
   no longer keeps its place until the driver of the guest is reset. Previously, 1,024 such programs
   prevented all further connections.
-- A file in a shared directory remains open in a restored VM if the guest had removed one of its
-  hard links and then renamed another one. Previously, the guest received `ESTALE`.
 - A change of the registers of a vhost-user device, such as the size of a disk, reaches the guest
   also if the back end reports the change while the VM is paused or the driver starts the device.
 - A response of the metadata service arrives if the VM is paused while the guest has no free receive
@@ -418,8 +412,8 @@ the release page on GitHub shows this text.
   children.
 - If the disk is full during the creation of a VM from a container image, no incomplete files
   remain, and the error names the first cause.
-- `kiln exec`, `attach` and `run IMAGE` exit with code 125 if they cannot write the output, for
-  example because the disk is full. Previously, the exit code was 1, like that of a program.
+- `kiln exec` and `kiln run IMAGE` exit with code 125 if they cannot write the output, for example
+  because the disk is full. Previously, the exit code was 1, like that of a program.
 - `kiln forward` continues if the host cannot accept another connection, for example at the limit of
   open files. Previously, the command ended, with all its connections.
 - `kiln image remove` refuses to remove an image that a stopped VM uses as a pmem device.
@@ -442,13 +436,9 @@ the release page on GitHub shows this text.
 - A restore with a busy memory server waits for the server also if the Kiln process is stopped and
   continued in the meantime, for example by a shell. Previously, it failed with "Interrupted system
   call".
-- `kiln attach` and the Rust SDK stop waiting at the time limit even if the guest agent sends its
-  answer byte by byte.
-- A fork whose parent does not respond in time keeps the new overlays of the parent, even those that
-  are still empty. Previously, the client removed an empty one that the parent could still use. The
-  same applies to `AddDisk` in the Go SDK.
-- A request that is too large fails with the error code `KILN-E0704` in the Rust SDK and in `kiln`.
-  Previously, the error was often "Broken pipe".
+- In the Rust SDK, a fork whose parent does not respond in time keeps the new overlays of the
+  parent, even those that are still empty. Previously, the client removed an empty one that the
+  parent could still use. The same applies to `AddDisk` in the Go SDK.
 - The time limit and the cancellation of a client also apply while the accept queue of a VM process
   is full, for example because the process is stopped.
 - `kiln device add` for a VM whose process does not exist leaves no new overlay behind.
@@ -472,8 +462,6 @@ the release page on GitHub shows this text.
 - A snapshot of a running VM and a migration contain all writes of a vhost-user back end that did
   not respond in time and was replaced by a new one. Previously, writes shortly before the end of
   the old back end could be missing.
-- An open file in a shared directory survives a restore if the guest had removed only one of its
-  hard links before the snapshot. Previously, access to the file could fail with `ESTALE`.
 - A VM that was restored and then stayed paused for more than an hour can still reach the addresses
   of permitted names that it had looked up before the snapshot. Previously, it had to look up the
   names again. An address that has expired before a pause is no longer permitted after the pause.
@@ -498,8 +486,6 @@ the release page on GitHub shows this text.
   context.
 - In the Go SDK, `CopyIn` accepts a directory below one whose name is not valid UTF-8. It refuses a
   link whose target is not valid UTF-8. Previously, the guest received a different target.
-- The disk server and the memory server of the Go SDK limit the rate of log messages about a
-  function that panics.
 - In the Python SDK, `Command.wait` raises the error of a failed read of `stdin` if the command was
   successful otherwise. Previously, the command silently received an incomplete input, and a file in
   text mode left the command waiting for the end of its input.
@@ -533,8 +519,8 @@ the release page on GitHub shows this text.
   interrupted or the directory contains a link with the name of the temporary file.
 - `kiln migrate` escapes control characters in the name of the VM that the destination reports, like
   the other commands.
-- An invalid or withdrawn message of one VM no longer stops the processes that create rings and
-  file servers for all of its forks.
+- An invalid or withdrawn message of one VM no longer stops the process that creates the `io_uring`
+  instances for all of its forks.
 - If the host cannot open the new overlay of a disk for a running VM a second time, for example at
   the limit of open files, no overlay is left behind.
 - `kiln disk merge --vm` leaves no merged file behind if the process of the VM ends before it has
@@ -550,8 +536,7 @@ the release page on GitHub shows this text.
   merged the same layers or removed the disk in the meantime. Previously, it reported success and
   left an unused file.
 - If the guest releases a disk or a network card at the start of a fork or of the replacement of
-  merged layers, Kiln assigns the files to the correct devices, or refuses the fork. A migration
-  that copies the overlay of such a disk succeeds.
+  merged layers, Kiln assigns the files to the correct devices, or refuses the fork.
 - A guest that releases several busy devices at once no longer keeps the VM from answering requests
   for several seconds.
 - A discard on a disk with an overlay takes the same time if the layers below are very fragmented.
@@ -565,22 +550,18 @@ the release page on GitHub shows this text.
   Previously, one such document could delay the metrics of all VMs by minutes.
 - The errors of tap devices and of overlays name the cause that the host reports, such as a missing
   permission or a full file system.
-- In all SDKs, `launch` fails at once if another process serves at the socket and is too busy to
-  accept connections. Previously, it could wait without a time limit.
 - In the Rust SDK, the time limit of a client also applies if the process of the VM sends its
   response without a pause.
-- In the Rust SDK, the time limits of `Client::wait_for_removal` and
-  `Client::wait_for_share_removal` also apply if the process of the VM does not respond.
+- In the Rust SDK, the time limit of `Client::wait_for_removal` also applies if the process of the
+  VM does not respond.
 - In the Rust SDK, a lost connection to a host that has disappeared is an `Error::Interrupted`.
   Previously, it was an `Error::TimedOut`, also without a time limit.
 - In the Rust SDK, a snapshot with `SnapshotDisks::Named` fails if the VM has no disk with one of
   the IDs, or if this disk has no overlay. Previously, the snapshot silently lacked the disk.
-- In the Rust SDK, `create_networks` no longer waits forever if the program prints more than 64 KiB
-  of messages.
+- In the Rust and Python SDKs, `create_networks` no longer waits forever if the program `kiln`
+  prints more than 64 KiB of messages.
 - In the Go SDK, `Client.Events` returns `ErrInterrupted` if the connection to a gateway breaks off
   within the events. Previously, the sequence ended as if the VM no longer existed.
-- In the Go SDK, `diskserver.Server.Log` receives the panics of `Source.Fetch`. Previously, only
-  `slog.Default` received them.
 - Empty credentials for a registry, such as those of a script with unset variables, no longer
   prevent the download of public images.
 - `NO_PROXY` can contain an IPv6 address with brackets and a port, such as `[fd00::1]:5000`.
@@ -600,8 +581,6 @@ the release page on GitHub shows this text.
   Previously, `kiln device rm` could block all other requests for as long as the storage needed.
 - The overlay of a removed disk also has the last writes of the guest if the VM fails at the moment
   of the removal.
-- If a memory server ends while Kiln still reads its offers from a slow disk, the VM waits for the
-  next server for the whole time limit. Previously, the VM could end at once.
 - `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does
   not accept connections.
 - If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists,
@@ -611,9 +590,9 @@ the release page on GitHub shows this text.
   end of the process.
 - The errors of a snapshot, a migration or a balloon name the disk, the network card or the other
   device that caused them. Previously, some named only the kind of the device or its PCI slot.
-- A snapshot of a VM contains an open file of a shared directory with one of its remaining names, if
-  the file has several names and the host has removed the one that the guest used last. Previously,
-  the file was lost for the guest after a restore.
+- A restored guest can still access an open file of a shared directory that had several names (hard
+  links), if the guest or the host had removed or renamed one of them before the snapshot.
+  Previously, the guest could receive `ESTALE`.
 - If `kiln fork` fails and the VM remains paused, the command reports both. Previously, it reported
   only the failure of the fork.
 - If `kiln snapshot create` cannot read the initramfs of a VM from a container image, it fails
@@ -676,15 +655,14 @@ the release page on GitHub shows this text.
 - If Kiln cannot replace the socket of a killed process because it has no free file descriptor, the
   error says so. Previously, the error was that another process is listening on the socket.
 - The time limit and the cancellation of `Client::stream_snapshot` and `Client::stream_dump` of the
-  Rust SDK also apply if the VM is on another host and nobody reads the output. Previously, such a
-  request could block forever.
+  Rust SDK, and the context of `Client.StreamSnapshot` of the Go SDK, also apply if the VM is on
+  another host and nobody reads the output. Previously, such a request could block forever.
 - `kiln fork` fails before it changes the VM if the runtime directory is full. Previously, a VM with
   an overlay could lose the path of its new overlay, and did not start again.
-- On macOS, the Rust SDK and the commands always report why the server refused a large request.
-  Previously, the error could be a lost connection.
-- The SDKs for Go, Python and TypeScript report the error from Kiln if Kiln refuses a request before
-  it has read all of it, such as `KILN-E0704` for a request of more than 1 MiB. Previously, the
-  error was a lost connection in many of these cases.
+- The commands and all SDKs report the error from Kiln if Kiln refuses a request before it has read
+  all of it, such as `KILN-E0704` for a request of more than 1 MiB, or the reason why it refuses a
+  connection to a port of a guest. Previously, the error was often a lost connection or "Broken
+  pipe".
 - The SDKs for Go and Python encode the IDs of devices and the tags of shares in the path of a
   request. Previously, a request for an ID with a character such as `/` or `?` had another path.
 - A fork with a new overlay for a disk that the VM does not have fails in the SDKs for Go, Python
@@ -693,9 +671,6 @@ the release page on GitHub shows this text.
   begins with a line of more than 4 KiB, as Kiln does.
 - `Client.CreateDump` of the Go SDK reads only the parts of a crash dump from a remote host that it
   needs.
-- The end of the context ends `Client.StreamSnapshot` of the Go SDK for a VM on another host, also
-  if the output is the standard output and its reader has stopped. Previously, the call blocked
-  until the reader continued.
 - `Agent.CopyOut` of the Go SDK closes the destination directory if the agent does not answer.
   Previously, the directory stayed open until the next garbage collection.
 - The Python SDK refuses a response with a negative or oversized chunk.
@@ -704,16 +679,12 @@ the release page on GitHub shows this text.
   documented. Previously, it raised a `TimeoutError` and a `ConnectionResetError`.
 - `Agent.copy_in` of the Python SDK names the file if a name or the target of a link is not valid
   UTF-8. Previously, the guest agent refused the copy as an invalid message.
-- `create_networks` of the Python SDK no longer blocks if the `kiln` program writes more than 64 KiB
-  of messages.
 - In the TypeScript SDK, `abort(null)` ends a connection attempt to a remote host and a request for
   a port of a guest. Previously, both waited forever.
 - `Agent.copyOut` of the TypeScript SDK keeps only one directory of the copy open.
 - `Client.migrate` of the TypeScript SDK reports a remote destination that disappears just after it
   has accepted the migration. Previously, this could end the program with an uncaught exception, or
   let the source wait for the destination.
-- The Rust SDK and the commands always report why Kiln refused a connection to a port of a guest.
-  Previously, the error could be a broken pipe if Kiln refused it before it had read the request.
 - The TypeScript SDK and `kiln relay` accept the name of a tap device that contains `,queues=`.
 - `Client.events` of the Python SDK raises an `InvalidResponseError` for an invalid chunk of the
   response. Previously, the events ended without an error, as if the VM had been deleted.
@@ -722,9 +693,6 @@ the release page on GitHub shows this text.
   `RecursionError`.
 - The end of the context ends `CreateNetworks` of the Go SDK, also if a process that the `kiln`
   program has started survives it.
-- Each disk server and memory server of the Go SDK logs the panics of its own functions. Previously,
-  with several servers in a process, the panics of one could be missing from its log and counted in
-  that of another.
 - `Agent.copyIn` of the TypeScript SDK names the file if its name is not valid UTF-8. Previously,
   the error was a missing file.
 - The TypeScript SDK stops its relay process if the description of new networks is invalid, and
@@ -737,26 +705,20 @@ the release page on GitHub shows this text.
   it waited forever.
 - On macOS, `kiln exec` and the Rust SDK always notice the end of a connection to the guest.
   Previously, they could wait forever if it ended at the same moment as they began to read.
-- On macOS, the report of a crash in a library of the system names the library and the offset in it.
-  Previously, it contained a wrong offset in Kiln. A nearly full pipe as standard error no longer
-  keeps a crashed process from its end.
 - On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM after
   its user has closed it. Previously, the connection stayed open until the VM sent data.
-- A VM with `lifecycle.panic_dump` or `lifecycle.panic_snapshot` starts directly after a kill of its
-  previous process. Previously, it could fail with the error `another VM uses it`.
 - The SDKs accept the path of an API socket or of a jail that begins with a hyphen, such as
   `-web.sock`. Previously, `kiln` refused it as an unknown option.
 - `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously, the
   migration failed only after the copy of the guest memory.
 - The OpenAPI document describes the header `traceparent`, which every request accepts.
-- Memory and disk servers that use `kiln-content-server` ignore files that a VM attaches to a message.
-  Previously, the server opened them.
 - With a low limit of open files, such as `kiln jail --open-files 1024`, the process of a VM keeps
   [512 descriptors](https://github.com/konradasb/kiln/blob/main/docs/jail.md#restrictions) for the
   API, snapshots and forks. Previously, vsock connections could use all of them.
-- A VM starts directly after a kill of its previous process if the host has not closed its tap device
-  or its Unix sockets yet. Kiln waits for up to 500 ms, as for disks. Previously, it waited only
-  100 ms for a tap device, and not at all for a socket.
+- A VM starts directly after a kill of its previous process, even if the host has not closed the
+  files of that process yet. Kiln waits for up to 500 ms for a tap device, a Unix socket and the
+  file of `lifecycle.panic_dump`, as for disks. Previously, it waited only 100 ms for a tap device,
+  and not at all for the others.
 - With `memory.track_changes`, the guest is no longer slower after its first snapshot has failed or
   was cancelled during the copy of the disks. Previously, Kiln logged its writes until the next
   snapshot.
@@ -764,14 +726,14 @@ the release page on GitHub shows this text.
   Previously, the hints to the server could need so much memory that the process ended.
 - A signal such as `SIGTERM` also ends a process that receives a migration while the source sends data
   without a pause. Previously, the process reacted only when it had to wait for the source.
-- The SDKs start a `kiln` process directly after a kill of the previous process with the same socket.
-  They wait for up to 500 ms until the host has closed the old socket. Previously, `Client::launch`,
-  `Launch` and `launch` could fail because another process served at the socket, and so could `kiln
-  start`.
-- The Go and Python SDKs wait for up to 500 ms for a tap device in use, like Kiln. Previously, they
-  waited only 100 ms.
-- `kiln forward` also ends after the end of the VM if clients connect again and again, such as a health
-  check. Previously, it noticed the end only after 2 s without a new client.
+- The SDKs start a `kiln` process directly after a kill of the previous process with the same
+  socket, and so does `kiln start`. They wait for up to 500 ms until the host has closed the old
+  socket. If another process still serves at the socket then, `launch` fails, even if this process
+  is too busy to accept connections. Previously, `launch` failed at once, or waited for a busy
+  process without a time limit.
+- `kiln forward` also ends after the end of the VM if clients connect again and again, such as a
+  health check. Previously, it noticed the end only after 2 s without a new client. Many
+  simultaneous clients no longer delay its reaction to Ctrl-C.
 - Ctrl-C ends `kiln migrate` if the destination accepts the connection but does not answer.
   Previously, the command ignored the signal until the destination answered.
 - The progress line of a snapshot, a crash dump or a migration no longer delays the operation. With a
@@ -790,8 +752,6 @@ the release page on GitHub shows this text.
 - A VM in a container starts after a kill of its previous process during the creation of the API or
   vsock socket. Previously, it failed with the error `Address already in use` if both processes had
   the same process ID.
-- `lifecycle.panic_snapshot` replaces a snapshot whose process was killed while it was writing the
-  file `state`. Previously, Kiln took it for a complete one, and saved no later panic.
 - A cancellation of a crash dump takes effect during the search for the version of the guest kernel,
   whichever memory the guest uses. Previously, it could wait for the end of the search.
 - `kiln snapshot merge` copies the state of the machine without parsing it. Previously, a very large
@@ -799,6 +759,5 @@ the release page on GitHub shows this text.
 - A restore and `kiln snapshot merge` read the page map of each incremental snapshot once. Previously,
   the time for these searches grew with the square of the memory size, and the restore of a guest with
   much memory could take seconds longer.
-- Many simultaneous clients of `kiln forward` no longer delay its reaction to Ctrl-C.
 - An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at the
   start of the process could leave it behind with the name of the VM.
