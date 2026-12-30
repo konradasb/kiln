@@ -1,11 +1,12 @@
 //! Tests of the preparation of children.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::{fs, thread};
 
 use kiln_api::HostProcess;
 use kiln_test_files::TestDirectory;
+use kiln_unix_socket::receive_with_files;
 use serde_json::json;
 
 use super::*;
@@ -133,6 +134,46 @@ fn a_vm_whose_record_cannot_change_is_not_forked() {
     // A directory in place of the new record simulates a full file system.
     fs::create_dir(files.join("runtime/web/vm.json.new")).unwrap();
     assert_eq!(fork(), ErrorCode::RuntimeDirectoryNotUsable);
+    drop(claim);
+}
+
+#[test]
+fn a_child_that_the_process_does_not_report_has_failed() {
+    let files = TestDirectory::new("forking");
+    let runtime = RuntimeDirectory::at(files.join("runtime"));
+    let directory = runtime.vm("web");
+    let claim = directory.clone().claim().unwrap();
+    let mut recorded = running_vm(VmSpec::default());
+
+    // The process confirms the fork, but returns no children.
+    let listener = UnixListener::bind(directory.api_socket()).unwrap();
+    let body = json!({ "vm": recorded, "children": [] }).to_string();
+    let process = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        // This closes the files of the child, which come with the first bytes of the request.
+        receive_with_files(&connection, &mut [0; 4096], &mut Vec::new()).unwrap();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        connection.write_all((head + &body).as_bytes()).unwrap();
+        let _ = connection.read_to_end(&mut Vec::new());
+    });
+    let child = runtime.vm("web-1");
+    let claims = vec![(0, child.clone().claim().unwrap())];
+    let vm = BackgroundVm::new(directory);
+    let names = &mut OverlayNames::default();
+    let outcomes = vm.fork_once(claims, &no_children(), &mut recorded, names);
+    let failures: Vec<_> = outcomes
+        .unwrap()
+        .into_iter()
+        .map(Result::unwrap_err)
+        .collect();
+    let details: Vec<_> = failures.iter().map(|failure| &failure.detail).collect();
+    assert_eq!(
+        details,
+        ["cannot create the child `web-1`: no process was created"]
+    );
+    assert!(!child.api_socket().exists());
+    drop(vm);
+    process.join().unwrap();
     drop(claim);
 }
 

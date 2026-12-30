@@ -153,11 +153,13 @@ impl BackgroundVm {
             return Err(failure);
         }
         match forked {
-            Ok(forks) => Ok(children
-                .into_iter()
-                .zip(forks.children)
-                .map(|(child, forked)| finish(child, forked, &recorded.spec))
-                .collect()),
+            Ok(forks) => {
+                let mut forked = forks.children.into_iter();
+                let children = children.into_iter();
+                Ok(children
+                    .map(|child| finish(child, forked.next(), &recorded.spec))
+                    .collect())
+            }
             Err(error) => {
                 children.into_iter().for_each(NewVm::abandon);
                 Err(self.client.failure(error))
@@ -220,23 +222,18 @@ fn outcomes_of(
     Ok(outcomes)
 }
 
-/// Records a child once it responds, and returns its name. All resources of an unresponsive child
-/// are removed.
-fn finish(child: NewVm, forked: ForkedChild, parent: &VmSpec) -> Result<String, Failure> {
-    let process = match forked {
-        ForkedChild {
-            process: Some(process),
-            ..
-        } => process,
-        ForkedChild { name, problem, .. } => {
-            child.abandon();
-            let problem = problem.map(|problem| ClientError::Problem(Box::new(problem)));
-            return Err(
-                problem.map_or_else(|| not_started(&name, "no process was created"), Into::into)
-            );
-        }
-    };
+/// Records a child once it responds, and returns its name. `forked` is the result from the process
+/// of the VM, which can lack a child. All resources of a child without a responding process are
+/// removed.
+fn finish(child: NewVm, forked: Option<ForkedChild>, parent: &VmSpec) -> Result<String, Failure> {
     let vm = child.vm();
+    let (process, problem) = forked.map_or((None, None), |child| (child.process, child.problem));
+    let Some(process) = process else {
+        child.abandon();
+        let problem = problem.map(|problem| ClientError::Problem(Box::new(problem)));
+        let unknown = || not_started(vm.directory.name(), "no process was created");
+        return Err(problem.map_or_else(unknown, Into::into));
+    };
     let answer = vm.client.vm(PATIENCE);
     let recorded = match answer {
         Ok(answer) => child.write_down(&answer, process, parent),
