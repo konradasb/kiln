@@ -101,7 +101,16 @@ fn write_notes(page: &mut dyn Write, notes: &str) -> io::Result<()> {
         if index > 0 {
             section.control("PP", []);
         }
+        // The lines of lists and examples stay separate. Those of other paragraphs are filled.
+        let is_list = |line: &str| line.starts_with([' ', '-']);
+        let has_lines = paragraph.lines().any(is_list);
+        if has_lines {
+            section.control("nf", []);
+        }
         section.text([roman(paragraph)]);
+        if has_lines {
+            section.control("fi", []);
+        }
     }
     section.to_writer(page)
 }
@@ -121,5 +130,14 @@ mod tests {
             }
         }
         assert!(!pages.iter().any(|(name, _)| name.contains("man-pages")));
+    }
+
+    #[test]
+    fn only_lists_keep_their_lines() {
+        let mut page = Vec::new();
+        write_notes(&mut page, "One\ntwo.\n\n- three\n- four").unwrap();
+        let page = String::from_utf8(page).unwrap();
+        let expected = ".SH NOTES\nOne\ntwo.\n.PP\n.nf\n\\- three\n\\- four\n.fi\n";
+        assert!(page.ends_with(expected), "{page}");
     }
 }
