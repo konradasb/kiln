@@ -166,6 +166,34 @@ fn a_disk_with_an_overlay_continues_after_a_stop() {
 }
 
 #[test]
+fn a_disk_with_an_overlay_works_after_a_start_that_failed() {
+    let (image, other) = (Image::new(), Image::new());
+    let worker = Arc::new(Worker::start("test").unwrap());
+    let start = |image: &Image| {
+        let disk = image.open_overlaid(WhenNew::Create).unwrap();
+        let workers = vec![Arc::clone(&worker)];
+        let block = Block::new(workers, disk, image.1, rings(), RateLimits::default());
+        Guest::start(block.unwrap(), FEATURE_FLUSH)
+    };
+    let (mut guest, other) = (start(&image), start(&other));
+    write(&mut guest, 1, 0xaa);
+    let mut queues = guest.stop();
+    // The worker refuses an event that it already has.
+    let taken = other.stop();
+    queues[0].notifications = Arc::clone(&taken[0].notifications);
+    other.resume(taken);
+    guest.resume(queues);
+    guest.wait_until_broken();
+    assert!(guest.stop().is_empty());
+
+    let mut guest = Guest::start(guest.device, FEATURE_FLUSH);
+    let mut expected = content();
+    expected[SECTOR..2 * SECTOR].fill(0xaa);
+    assert!(read_all(&mut guest) == expected);
+    assert_eq!(ask(&mut guest, FLUSH, 0, 0, 0), (DONE, 1));
+}
+
+#[test]
 fn an_overlay_belongs_to_one_vm_and_one_disk() {
     let image = Image::new();
     let refused = image.open_overlaid(WhenNew::Refuse).unwrap_err();

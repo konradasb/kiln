@@ -452,14 +452,16 @@ impl Device for Block {
         let count = session.queues.len();
         let overlaid = storage.disk.overlay().filter(|_| count > 0);
         let overlaid = overlaid.map(|file| Overlaid::for_queues(file, count, &self.commit_wakeups));
-        let mut overlaid = match overlaid.transpose() {
-            Ok(overlaid) => overlaid.unwrap_or_default().into_iter(),
+        let overlaid = match overlaid.transpose() {
+            Ok(overlaid) => overlaid.unwrap_or_default(),
             Err(error) => {
                 log::error!("cannot start disk {}: {error}", storage.disk.id());
                 session.signal.report_broken();
                 return;
             }
         };
+        let started = overlaid.first().map(Overlaid::without_queue);
+        let mut overlaid = overlaid.into_iter();
         let mut claims =
             QueueClaims::for_queues(&storage.disk, count, &self.commit_wakeups).into_iter();
         let mut fetching = self.fetch_events.iter();
@@ -477,6 +479,12 @@ impl Device for Block {
             let (storage, limits) = (Arc::clone(&storage), self.limits.clone());
             BlockTask::new(session, storage, resources, limits, sources)
         });
+        drop(overlaid);
+        // The tasks return the overlay when they end. If the host could not start any of them, the
+        // disk would otherwise stay unusable after a reset by the driver.
+        if let Some((file, started)) = storage.disk.overlay().zip(started) {
+            started.put_back(file);
+        }
     }
 
     fn forget_driver(&self) {

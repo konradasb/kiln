@@ -230,6 +230,15 @@ impl Overlaid {
         Ok(queues.collect())
     }
 
+    /// Returns another reference to the overlay, which belongs to no queue.
+    pub(crate) fn without_queue(&self) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            index: usize::MAX,
+            held: Vec::new(),
+        }
+    }
+
     /// Returns the event that another task signals at the end of its commit, if there are other
     /// tasks.
     pub(crate) fn wakeup(&self) -> Option<Arc<EventFd>> {
@@ -415,7 +424,7 @@ impl Overlaid {
             && own.is_none_or(DurableRequests::is_empty)
     }
 
-    /// Returns the overlay to its file, if this is the last queue to end. The queue must be idle.
+    /// Returns the overlay to its file, if this is the last reference. The queue must be idle.
     pub(crate) fn put_back(self, file: &OverlayFile) {
         // Another thread that accesses the state has a reference to it, but only with this lock.
         let _in_use = file.in_use();

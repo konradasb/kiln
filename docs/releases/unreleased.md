@@ -385,3 +385,6 @@ the release page on GitHub shows this text.
   than the disk.
 - The process that creates the `io_uring` instances of a VM and its forks never waits for a message
   of a single VM.
+- A disk with an overlay works again after a reset by the driver if the host could not start the
+  disk before, for example because the process had too many open files. Previously, the disk stayed
+  unusable until the end of the VM, and a snapshot failed.
