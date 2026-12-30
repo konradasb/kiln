@@ -91,6 +91,8 @@ struct Offer {
     file: File,
     /// The start position in the file.
     offset: u64,
+    /// The time of its arrival.
+    arrived: Instant,
 }
 
 /// The socket of a memory server.
@@ -302,7 +304,7 @@ impl ServedMemory {
                 Ok(None) => break,
                 Err(ServerError::Closed) => {
                     self.link.lose()?;
-                    self.offers.clear();
+                    self.drop_offers();
                     break;
                 }
                 Err(error) => return Err(error.into()),
@@ -323,6 +325,7 @@ impl ServedMemory {
                         positions,
                         file,
                         offset,
+                        arrived: Instant::now(),
                     })?;
                 }
                 (ServerMessage::Zeros(part), None) => {
@@ -374,6 +377,21 @@ impl ServedMemory {
         // after each offer, and the thread would wait forever.
         self.offers.push_back(offer);
         Ok(())
+    }
+
+    /// Drops the offers of a lost server. The time for which an offer has waited for this process
+    /// does not count towards the time limit of the next server.
+    fn drop_offers(&mut self) {
+        let now = Instant::now();
+        for want in &mut self.wants {
+            let mut offers = self.offers.iter();
+            let first = offers.find(|offer| overlap(&offer.positions, &want.positions).is_some());
+            if let Some(offer) = first {
+                let waited = now.duration_since(offer.arrived.max(want.since));
+                want.since = want.since.checked_add(waited).unwrap_or(now);
+            }
+        }
+        self.offers.clear();
     }
 
     /// Provides the piece with the highest priority from the offers, if there are any.

@@ -160,6 +160,41 @@ fn unread_offers_of_a_lost_server_are_not_used() {
     assert_eq!(said.first(), Some(&KilnMessage::Want(Part::from(0..SIZE))));
 }
 
+/// A slow disk can delay the copy of an offer beyond the time limit of the server.
+#[test]
+fn the_wait_of_an_offer_does_not_shorten_that_for_another_server() {
+    let timeout = 4 * ABSENCE;
+    let address = Address::new("delayed");
+    let (sender, is_late) = channel();
+    let (memory, mut served, servers) = address.connect(timeout, move |address| {
+        let file = file();
+        address.serve(|mut client| {
+            client.greet_as(identity()).unwrap();
+            client.send(&provide(1, 0..SIZE), Some(&file)).unwrap();
+            is_late.recv().unwrap();
+        });
+        thread::sleep(ABSENCE);
+        address.serve(|mut client| {
+            client.greet_as(identity()).unwrap();
+            provide_wanted(&mut client, &file)
+        });
+    });
+    served.want(0..SIZE);
+    while served.offers.is_empty() {
+        served.receive().unwrap();
+    }
+    thread::sleep(timeout);
+    served.check_patience().unwrap();
+    sender.send(()).unwrap();
+    while !served.offers.is_empty() {
+        served.receive().unwrap();
+    }
+    served.provide_all().unwrap();
+    assert_eq!(read(&memory, 0x5000), content(0x5000));
+    drop(served);
+    servers.join().unwrap();
+}
+
 #[test]
 fn another_server_must_provide_the_same_memory() {
     let check = |answer: ServerMessage, expected: &str| {

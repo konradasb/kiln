@@ -219,7 +219,8 @@ libraries for Go and Rust select this version if the memory has an identity (`Me
 
 **The wait is limited.** The `timeout_ms` of a `want` continues during the interruption, and only
 new memory for its range restarts it. A server that crashes repeatedly therefore cannot delay the
-error. While nothing waits for memory, Kiln connects again without a time limit.
+error. The time for which a `provide` for the range has waited in Kiln does not count. While nothing
+waits for memory, Kiln connects again without a time limit.
 
 **A pause can wait too.** KVM on aarch64 cannot interrupt a vCPU that waits for missing memory. A
 pause, a fork or a new device for such a VM therefore waits until the new server has provided this

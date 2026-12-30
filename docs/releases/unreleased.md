@@ -595,3 +595,5 @@ the release page on GitHub shows this text.
   Previously, `kiln device rm` could block all other requests for as long as the storage needed.
 - The overlay of a removed disk also has the last writes of the guest if the VM fails at the moment
   of the removal.
+- If a memory server ends while Kiln still reads its offers from a slow disk, the VM waits for the
+  next server for the whole time limit. Previously, the VM could end at once.
