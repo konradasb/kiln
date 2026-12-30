@@ -38,7 +38,18 @@ impl FormattedImage {
         let files = referenced
             .iter()
             .map(|path| open_referenced(path, image.page_cache()));
-        let files: Vec<Image> = files.collect::<Result<_, _>>()?;
+        let files = files.collect::<Result<_, _>>()?;
+        Self::with_files(image, format, referenced, files)
+    }
+
+    /// Reads the layout of an image like [`Self::read`]. `files` contains the files at the paths in
+    /// `referenced`.
+    pub(crate) fn with_files(
+        image: &Image,
+        format: ImageFormat,
+        referenced: &[PathBuf],
+        files: Vec<Image>,
+    ) -> Result<Self, DiskError> {
         let named = referenced.iter().zip(&files);
         let named = named.map(|(path, image)| ReferencedFile {
             path,

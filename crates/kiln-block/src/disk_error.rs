@@ -58,6 +58,9 @@ pub enum DiskError {
     /// The passed descriptor is not that of a layer.
     #[error("a layer requires a read-only descriptor of a regular file")]
     NotAPassedLayer,
+    /// A forked VM has received a description of a disk that does not match its files.
+    #[error("the description of the disk does not match its files")]
+    MissingParts,
     /// The content of a layer would be copied, but a disk server provides it on demand.
     #[error("the layer comes from a disk server, so its file may be incomplete")]
     IncompleteLayer,

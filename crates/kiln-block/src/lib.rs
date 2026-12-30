@@ -78,6 +78,8 @@ pub use activity::DiskActivity;
 pub use converting::convert_image;
 pub use copy_guard::CopyGuard;
 pub use disk::Disk;
+#[cfg(target_os = "macos")]
+pub use disk::parts::{DiskDescription, DiskParts};
 pub use disk_error::DiskError;
 pub use disk_transfer::{DiskPass, DiskTransfer};
 pub use disk_writer::DiskWriter;

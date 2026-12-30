@@ -87,6 +87,12 @@ impl Settling {
     }
 }
 
+impl From<PipeReader> for Settling {
+    fn from(reader: PipeReader) -> Self {
+        Self(Arc::new(reader))
+    }
+}
+
 impl AsFd for Settling {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()
@@ -100,7 +106,7 @@ pub(crate) struct SettlingSender(PipeWriter);
 /// Returns both ends of the pipe for a layer.
 pub(crate) fn settling() -> io::Result<(SettlingSender, Settling)> {
     let (reader, writer) = pipe()?;
-    Ok((SettlingSender(writer), Settling(Arc::new(reader))))
+    Ok((SettlingSender(writer), Settling::from(reader)))
 }
 
 /// The remaining work after the freeze of an overlay. Flushes of the VM and its children wait until

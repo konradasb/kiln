@@ -152,13 +152,13 @@ impl RingSupply {
         confinement.apply()
     }
 
-    /// Fails, because forks require Linux.
+    /// Returns a supply without rings for a child of the VM.
     ///
     /// # Errors
     ///
-    /// Always.
+    /// Never.
     pub fn for_child(&self) -> io::Result<Self> {
-        Err(ErrorKind::Unsupported.into())
+        Ok(Self(()))
     }
 
     /// Returns nothing, because there is no ring server.

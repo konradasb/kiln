@@ -30,6 +30,8 @@ mod memory_files;
 mod migrating_disks;
 mod open_flushes;
 mod overlays;
+#[cfg(target_os = "macos")]
+mod parts;
 #[cfg(target_os = "linux")]
 mod parts_ahead;
 mod passed_files;

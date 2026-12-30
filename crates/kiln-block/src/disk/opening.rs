@@ -56,6 +56,15 @@ impl Disk {
         id: &str,
     ) -> Result<Self, DiskError> {
         let formatted = FormattedImage::read(&image, format, referenced)?;
+        Ok(Self::with_format(image, formatted, id)?)
+    }
+
+    /// Returns the disk in an image with this layout.
+    pub(super) fn with_format(
+        image: Image,
+        formatted: FormattedImage,
+        id: &str,
+    ) -> Result<Self, ImageError> {
         let sector_count = formatted.map().sector_count();
         Ok(Self {
             formatted: Some(Arc::new(formatted)),

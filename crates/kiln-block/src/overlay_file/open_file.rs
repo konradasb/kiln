@@ -56,7 +56,7 @@ impl OpenFile {
     /// Checks and locks a file that another process has opened twice: once for reading and writing,
     /// and once for reading only. This method does not wait for the lock, because a confined thread
     /// may not sleep.
-    fn from_passed(writable: File, readable: File) -> Result<Self, DiskError> {
+    pub(super) fn from_passed(writable: File, readable: File) -> Result<Self, DiskError> {
         let access = |file: &File| fcntl_getfl(file).map(|flags| flags & OFlags::ACCMODE);
         let accesses = access(&writable).and_then(|write| Ok((write, access(&readable)?)));
         let accesses = accesses.map_err(|error| ImageError::Open(error.into()))?;

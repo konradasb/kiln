@@ -57,7 +57,7 @@ impl Qcow2 {
         self.0.0.with_extension("upper")
     }
 
-    fn open(&self) -> Result<Disk, DiskError> {
+    pub(super) fn open(&self) -> Result<Disk, DiskError> {
         self.open_with(std::slice::from_ref(&self.0.0))
     }
 
@@ -72,7 +72,7 @@ impl Qcow2 {
             .unwrap()
     }
 
-    fn start(&self, disk: Disk) -> Guest {
+    pub(super) fn start(&self, disk: Disk) -> Guest {
         let worker = Arc::new(Worker::start("test").unwrap());
         let block = Block::new(vec![worker], disk, self.0.1, rings(), RateLimits::default());
         Guest::start(block.unwrap(), FEATURE_FLUSH)

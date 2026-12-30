@@ -2,6 +2,8 @@
 
 mod layering;
 mod opening;
+#[cfg(target_os = "macos")]
+pub(crate) mod parts;
 
 use std::ffi::OsStr;
 use std::fs::File;

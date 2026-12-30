@@ -10,6 +10,8 @@
 
 mod layering;
 mod open_file;
+#[cfg(target_os = "macos")]
+mod shared_file;
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -34,6 +36,8 @@ use crate::settling::Settling;
 use open_file::OpenFile;
 pub(crate) use open_file::{Lifetime, MODE};
 pub use open_file::{NewOverlay, OverlayLocation, PassedOverlay};
+#[cfg(target_os = "macos")]
+pub(crate) use shared_file::SharedOverlayFile;
 
 /// The file of an overlay and the state of the overlay.
 #[derive(Debug)]

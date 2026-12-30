@@ -35,6 +35,9 @@ zerocopy.workspace = true
 kiln-fork.workspace = true
 io-uring.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+serde.workspace = true
+
 [dev-dependencies]
 kiln-disk-protocol = { workspace = true, features = ["server"] }
 kiln-event-loop = { workspace = true, features = ["stepped"] }

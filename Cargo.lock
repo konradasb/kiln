@@ -666,6 +666,7 @@ dependencies = [
  "log",
  "proptest",
  "rustix",
+ "serde",
  "thiserror",
  "vmm-sys-util",
  "zerocopy",
