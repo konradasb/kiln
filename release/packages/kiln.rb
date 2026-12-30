@@ -26,7 +26,7 @@ class Kiln < Formula
   def install
     bin.install "kiln"
     # VMs from container images need these files. The agent can also be copied into other images.
-    pkgshare.install "kiln-agent", "vmlinux", "kernel" if OS.linux?
+    pkgshare.install "kiln-agent", "vmlinux", "kernel"
     system bin/"kiln", "man-pages", buildpath/"man"
     man1.install Dir["man/*"]
     generate_completions_from_executable(bin/"kiln", "completion")

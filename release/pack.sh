@@ -2,7 +2,7 @@
 # Packs the files of a release:
 #
 #   kiln-ARCH.tar.gz           kiln and kiln-agent, both static, and a kernel for container images
-#   kiln-macos-aarch64.tar.gz  kiln for a Mac with Apple silicon
+#   kiln-macos-aarch64.tar.gz  the same for a Mac with Apple silicon
 #   kiln-guest-ARCH.tar.gz     a small Linux guest: a kernel and a root file system
 #   kiln-kernel-source.tar     the source of that kernel, with the patches and the build scripts
 #   the packages               deb and rpm for each architecture, and the Homebrew formula
@@ -12,8 +12,9 @@
 #
 # PARTS has the file LICENSE, the file NOTICE and one directory for each architecture, x86_64 or
 # aarch64, with kiln, kiln-agent, vmlinux and config. The directory macos-aarch64 with kiln is
-# optional, as is kiln-kernel-source. The script runs in the container of the Dockerfile in this directory. The same parts
-# result in the same files, as long as Alpine has the same packages.
+# optional and requires aarch64. The directory kiln-kernel-source is optional too. The script runs in
+# the container of the Dockerfile in this directory. The same parts result in the same files, as
+# long as Alpine has the same packages.
 set -euo pipefail
 
 usage='usage: pack.sh PARTS OUT'
