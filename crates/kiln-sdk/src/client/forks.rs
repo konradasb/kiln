@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use kiln_api::{CreateForks, ForkedChild, Forks, PassedFile};
 use kiln_unix_socket::MAX_PASSED_FILES;
 
-use super::{Client, path_of, read, to_json};
+use super::Client;
+use super::requests::{path_of, read, to_json};
 use crate::endpoint::Endpoint;
 use crate::fork_files::{OverlayNames, without_unaccepted_vhost};
 use crate::{Child, ChildState, ChildVm, Error, ForkOptions, ForkedVms};

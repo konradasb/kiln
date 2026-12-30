@@ -143,7 +143,9 @@ generated.
 | File | Contents |
 |---|---|
 | `client.rs` | the client, and the requests for the VM lifecycle |
-| `client/snapshots.rs`, `client/forks.rs`, `client/devices.rs` | requests that pass open files |
+| `client/requests.rs` | the exchange of requests and responses, and the conversion of their documents |
+| `client/snapshots.rs`, `client/dumps.rs`, `client/forks.rs`, `client/devices.rs`, `client/disk_layers.rs` | requests that pass open files |
+| `client/device_removal.rs` | the removal of devices from a running VM |
 | `client/migrations.rs` | the migration of a VM between two clients |
 | `client/guests.rs` | connections to the guest over the API |
 | `children.rs`, `snapshot_options.rs` | the parameters and results of these requests |

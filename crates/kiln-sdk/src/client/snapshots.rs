@@ -20,7 +20,8 @@ use kiln_snapshot::{
     add_file, read_description,
 };
 
-use super::{Client, path_of, read, to_json};
+use super::Client;
+use super::requests::{path_of, read, to_json};
 use crate::exchange::CLOSE;
 use crate::{Error, SnapshotOptions};
 use streamed_response::StreamedResponse;

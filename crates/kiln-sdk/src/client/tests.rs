@@ -31,7 +31,8 @@ use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
 use crate::device_files::{open_pmem, open_share};
-use crate::exchange::Framing;
+use crate::endpoint::Connection;
+use crate::exchange::{Body, Framing};
 use crate::timed_stream::{Limits, TimedStream};
 use crate::{AgentError, Refusal, SnapshotDisks, SnapshotOptions, VsockError};
 

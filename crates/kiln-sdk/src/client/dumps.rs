@@ -9,7 +9,8 @@ use std::path::Path;
 use kiln_api::{CreateDump, Dump, PassedFile, StreamedDump};
 use kiln_core_file::{ReceivedSize, kernel_release};
 
-use super::{Client, path_of, read, to_json};
+use super::Client;
+use super::requests::{path_of, read, to_json};
 use crate::Error;
 use crate::exchange::CLOSE;
 use crate::timed_stream::{Limits, TimedStream};

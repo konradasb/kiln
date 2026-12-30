@@ -8,7 +8,8 @@ use std::time::Duration;
 use kiln_api::{MIGRATION_PROTOCOL, MigrateVm, PassedFile, ReceiveVm, Vm};
 use kiln_spec::SpecOverrides;
 
-use super::{Client, path_of, read, to_json, upgrade_to};
+use super::Client;
+use super::requests::{path_of, read, to_json, upgrade_to};
 use crate::Error;
 
 /// Options for a migration.

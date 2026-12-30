@@ -1,31 +1,22 @@
-//! Requests to add devices to a running VM and to remove them.
+//! Requests to add devices to a running VM.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{self, Path};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use kiln_api::{
-    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, LayerCounts,
-    MergeUnlistedLayers, PassedFile, UseMergedLayer, Vm, VmState,
+    AddDisk, AddHostDevice, AddNetwork, AddPmem, AddShare, AddVhostUser, PassedFile, Vm,
 };
 use kiln_spec::{
     DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec, VmSpec,
 };
 use serde::Serialize;
 
-use super::{Client, path_of, path_step, read, to_json};
+use super::Client;
+use super::requests::{path_of, path_step, read, to_json};
 use crate::Error;
 use crate::device_files::{
     OpenDisk, open_disk, open_host_device, open_network, open_pmem, open_share, open_vhost_user,
 };
-use crate::disk_file::page_cache_of;
-use crate::fork_files::open_readable;
-
-/// The interval between two checks whether the guest has released a device.
-const INTERVAL: Duration = Duration::from_millis(5);
 
 impl Client {
     /// Adds a disk to a running VM, and returns the VM. The guest detects the disk without a
@@ -87,107 +78,6 @@ impl Client {
         let request =
             request.try_map_files(|file, _| Ok::<_, Error>(position(file, &mut files)))?;
         self.add(name, "disks", id, &request, &files)
-    }
-
-    /// Merges the layers of a disk that its spec does not contain into a new file, and returns the
-    /// numbers of the layers. They are former temporary overlays, which have no path, or come from
-    /// a snapshot below a temporary overlay. The VM needs `lifecycle.forkable` in its spec. The
-    /// guest is paused briefly at the start, and runs during the merge.
-    ///
-    /// If the spec contains no layers, [`Self::use_merged_layer`] can replace the layers with this
-    /// file. Otherwise, merge the file with the layers in the spec first. `kiln disk merge --vm`
-    /// performs all steps.
-    ///
-    /// Only the current user can read the file. No file remains after an error, or if the disk has
-    /// no such layers.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the file exists or cannot be written, if the VM does not exist, is on another host
-    /// or is not forkable, or if it stops or reboots during the merge.
-    pub fn merge_unlisted_layers(
-        &self,
-        name: &str,
-        id: &str,
-        merged: &Path,
-    ) -> Result<LayerCounts, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
-        let mut options = OpenOptions::new();
-        let file = options
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(merged);
-        let file = file.map_err(|source| Error::Overlay {
-            path: merged.to_owned(),
-            source,
-        })?;
-        let counts = self.request_layer_merge(name, id, &file);
-        if !matches!(&counts, Ok(counts) if counts.unlisted > 0)
-            && let Err(error) = fs::remove_file(merged)
-        {
-            log::warn!("cannot remove {}: {error}", merged.display());
-        }
-        counts
-    }
-
-    /// Requests a merge, and passes the file for it.
-    fn request_layer_merge(&self, name: &str, id: &str, file: &File) -> Result<LayerCounts, Error> {
-        let request = MergeUnlistedLayers {
-            file: PassedFile { fd: 0 },
-        };
-        let target = format!("{}/unlisted-layers", device_path(name, "disks", id));
-        let response =
-            self.send_with_files("POST", &target, &to_json(&request)?, &[file.as_fd()])?;
-        read(&response.body)
-    }
-
-    /// Replaces the lowest `count` layers of a disk with the merged layer in the file `merged`, and
-    /// returns the VM. The content of the disk stays the same. The VM needs `lifecycle.forkable` in
-    /// its spec, and the guest is paused during the replacement.
-    ///
-    /// `kiln disk merge` creates such a file from the lowest layers in the spec, also while the VM
-    /// is running. Its option `--vm` performs both steps. The file can also contain the layers of
-    /// [`Self::merge_unlisted_layers`].
-    ///
-    /// # Errors
-    ///
-    /// Fails if the file cannot be opened, if the VM does not exist, is on another host or is not
-    /// forkable, or if the file does not contain exactly these layers. The VM is unchanged then.
-    pub fn use_merged_layer(
-        &self,
-        name: &str,
-        id: &str,
-        count: usize,
-        merged: &Path,
-    ) -> Result<Vm, Error> {
-        if self.socket().is_none() {
-            return Err(Error::FilesNotSent);
-        }
-        let open = |source| Error::Overlay {
-            path: merged.to_owned(),
-            source,
-        };
-        let path = path::absolute(merged).map_err(open)?;
-        let spec = self.vm(name)?.spec;
-        let disk = spec
-            .disks
-            .iter()
-            .find(|disk| disk.id.as_deref() == Some(id));
-        // The VM refuses an unknown disk.
-        let page_cache = disk.map_or_default(page_cache_of);
-        let layer = open_readable(merged, page_cache).map_err(open)?;
-        let request = UseMergedLayer {
-            count,
-            path,
-            layer: PassedFile { fd: 0 },
-        };
-        let target = format!("{}/merged-layer", device_path(name, "disks", id));
-        let response =
-            self.send_with_files("PUT", &target, &to_json(&request)?, &[layer.as_fd()])?;
-        read(&response.body)
     }
 
     /// Adds a network card on an existing tap device to a running VM, and returns the VM. The guest
@@ -422,116 +312,6 @@ impl Client {
         self.add(name, "host-devices", id, &request, &files)
     }
 
-    /// Requests the guest to release a disk, and returns the VM. The guest may take its time:
-    /// [`wait_for_removal`](Self::wait_for_removal) waits for it. A repeated request notifies the
-    /// guest again.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no such disk.
-    pub fn remove_disk(&self, name: &str, id: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "disks", id), &[])
-    }
-
-    /// Requests the guest to release a network card, like [`remove_disk`](Self::remove_disk).
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no such card.
-    pub fn remove_network(&self, name: &str, id: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "networks", id), &[])
-    }
-
-    /// Requests the guest to release a shared directory, like [`remove_disk`](Self::remove_disk).
-    /// The guest should unmount the directory first. The files on the host remain.
-    /// [`wait_for_share_removal`](Self::wait_for_share_removal) waits for the guest.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no share with this
-    /// tag.
-    pub fn remove_share(&self, name: &str, tag: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "shares", tag), &[])
-    }
-
-    /// Requests the guest to release a vhost-user device, like [`remove_disk`](Self::remove_disk).
-    /// Kiln closes the connection to the back end after the removal.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
-    pub fn remove_vhost_user(&self, name: &str, id: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "vhost-user", id), &[])
-    }
-
-    /// Requests the guest to release a pmem device, like [`remove_disk`](Self::remove_disk). The
-    /// guest should unmount its file system first. The image on the host remains.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
-    pub fn remove_pmem(&self, name: &str, id: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "pmem", id), &[])
-    }
-
-    /// Requests the guest to release a PCI device of the host, like
-    /// [`remove_disk`](Self::remove_disk). The host can use the device again after the removal.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the VM does not exist or does not support hotplug, or if it has no such device.
-    pub fn remove_host_device(&self, name: &str, id: &str) -> Result<Vm, Error> {
-        self.request("DELETE", &device_path(name, "host-devices", id), &[])
-    }
-
-    /// Waits until a VM has no disk, network card, vhost-user device, pmem device or PCI device of
-    /// the host with this ID, at most for `timeout`. A stopped VM releases all devices.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::TimedOut`] if the guest does not release the device in time. The request
-    /// for the removal stays in effect.
-    pub fn wait_for_removal(&self, name: &str, id: &str, timeout: Duration) -> Result<(), Error> {
-        self.wait_until(name, timeout, |spec| !ids(spec).any(|known| known == id))
-    }
-
-    /// Waits until a VM has no shared directory with this tag, like
-    /// [`wait_for_removal`](Self::wait_for_removal).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::TimedOut`] if the guest does not release the directory in time. The
-    /// request for the removal stays in effect.
-    pub fn wait_for_share_removal(
-        &self,
-        name: &str,
-        tag: &str,
-        timeout: Duration,
-    ) -> Result<(), Error> {
-        self.wait_until(name, timeout, |spec| !tags(spec).any(|known| known == tag))
-    }
-
-    /// Waits until the spec of a VM fulfils a condition or the VM has stopped, at most for
-    /// `timeout`.
-    fn wait_until(
-        &self,
-        name: &str,
-        timeout: Duration,
-        is_done: impl Fn(&VmSpec) -> bool,
-    ) -> Result<(), Error> {
-        let started = Instant::now();
-        loop {
-            let vm = self.vm(name)?;
-            if vm.state == VmState::Stopped || is_done(&vm.spec) {
-                return Ok(());
-            }
-            if started.elapsed() >= timeout {
-                return Err(Error::TimedOut);
-            }
-            thread::sleep(INTERVAL);
-        }
-    }
-
     /// Sends the request to add a device.
     fn add(
         &self,
@@ -558,13 +338,13 @@ fn position(file: OwnedFd, files: &mut Vec<OwnedFd>) -> PassedFile {
 }
 
 /// Returns the path of a device in the API.
-fn device_path(name: &str, kind: &str, id: &str) -> String {
+pub(super) fn device_path(name: &str, kind: &str, id: &str) -> String {
     format!("{}/{kind}/{}", path_of(name), path_step(id))
 }
 
 /// Returns the IDs of all devices that can be removed, except for the tags of shared directories. A
 /// tag can be the same as an ID.
-fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
+pub(super) fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
     let disks = spec.disks.iter().filter_map(|disk| disk.id.as_deref());
     let networks = spec.networks.iter().filter_map(|card| card.id.as_deref());
     let vhost_user = spec
@@ -581,7 +361,7 @@ fn ids(spec: &VmSpec) -> impl Iterator<Item = &str> {
 }
 
 /// Returns the tags of all shared directories.
-fn tags(spec: &VmSpec) -> impl Iterator<Item = &str> {
+pub(super) fn tags(spec: &VmSpec) -> impl Iterator<Item = &str> {
     spec.shares.iter().filter_map(|share| share.tag.as_deref())
 }
 

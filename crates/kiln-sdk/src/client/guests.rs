@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use kiln_api::VSOCK_PROTOCOL;
 
-use super::{Client, path_of};
+use super::Client;
+use super::requests::path_of;
 use crate::endpoint::Connection;
 use crate::vsock::GuestVsock;
 use crate::{Error, GuestAgent, VsockError};
