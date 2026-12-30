@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use kiln_lab_files::lab_kernel;
-use kiln_spec::{SerialOutput, VmSpec};
+use kiln_spec::{OnReboot, SerialOutput, VmSpec};
 use kiln_trace::TraceContext;
 use rustix::fs::{MemfdFlags, memfd_create};
 use seccompiler::{
@@ -115,4 +115,41 @@ fn the_log_of_writes_ends_after_a_failure_to_read_it() {
     let vm = vm.join().unwrap();
     assert_eq!(vm.state(), VmState::Running);
     assert!(!vm.parts().unwrap().has_write_log());
+}
+
+/// The event arrives after the last copy pass, and before the pause for the rest of the memory.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_that_ends_immediately_before_the_pause_interrupts_the_snapshot() {
+    for (event, state, reboot_count) in [
+        (MachineEvent::Reset, VmState::Running, 1),
+        (MachineEvent::PowerOff, VmState::Stopped, 0),
+    ] {
+        let mut spec = VmSpec::default();
+        spec.boot.kernel = Some(lab_kernel());
+        spec.serial.output = SerialOutput::None;
+        spec.lifecycle.on_reboot = OnReboot::Restart;
+        let mut vm = Vm::new(spec, None).unwrap();
+        vm.act(Action::Start).unwrap();
+        vm.save(SnapshotFiles {
+            state: empty_file(),
+            memory: empty_file(),
+            incremental: None,
+            disks: BTreeMap::new(),
+        })
+        .unwrap();
+        while !matches!(
+            vm.events().unwrap().wait(Duration::from_secs(60)).unwrap(),
+            MachineEvent::MemoryCopied { .. }
+        ) {}
+        let Some(UnfinishedSnapshot::Memory(live_copy)) = vm.unfinished_snapshot.take() else {
+            unreachable!("the memory is being copied");
+        };
+        vm.parts().unwrap().send_event(event);
+        let target = Arc::clone(live_copy.target());
+        let error = vm.halt_and_save(target, Some(live_copy)).unwrap_err();
+        assert!(matches!(error, SnapshotError::Interrupted), "{error}");
+        assert_eq!(vm.state(), state);
+        assert_eq!(vm.reboot_count(), reboot_count);
+    }
 }

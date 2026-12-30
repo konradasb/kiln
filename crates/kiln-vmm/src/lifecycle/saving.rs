@@ -87,6 +87,18 @@ pub(super) enum Afterwards {
     StayPaused,
 }
 
+impl From<Restless> for SnapshotError {
+    fn from(error: Restless) -> Self {
+        match error {
+            Restless::State(state) => Self::NothingToSave { state },
+            Restless::Saving => Self::InProgress,
+            Restless::Debugged => Self::DebuggerAttached,
+            Restless::Unchanged(error) => Self::Machine(error),
+            Restless::Ended => Self::Interrupted,
+        }
+    }
+}
+
 impl UnfinishedSnapshot {
     /// Returns the ID of the snapshot.
     fn id(&self) -> SnapshotId {
@@ -224,6 +236,8 @@ impl Vm {
         live_copy: Option<LiveCopy>,
     ) -> Result<(), SnapshotError> {
         let capture = Span::child("snapshot.capture");
+        let has_live_copy = live_copy.is_some();
+        let reboot_count = self.reboot_count;
         let rest = {
             let _entered = capture.enter();
             // The passes of a live copy have used the devices, and a destination knows them.
@@ -234,12 +248,17 @@ impl Vm {
             self.come_to_rest(released)
         };
         let (machine, afterwards) = rest.map_err(|error| match error {
-            Restless::State(state) => SnapshotError::NothingToSave { state },
-            Restless::Saving => SnapshotError::InProgress,
-            Restless::Debugged => SnapshotError::DebuggerAttached,
-            Restless::Unchanged(error) => SnapshotError::Machine(error),
-            Restless::Ended => SnapshotError::Interrupted,
+            // The guest has shut down since the start of the copy.
+            Restless::State(_) if has_live_copy => SnapshotError::Interrupted,
+            error => error.into(),
         })?;
+        if has_live_copy && self.reboot_count != reboot_count {
+            // The guest has rebooted immediately before the pause, which ends a live copy at any
+            // other time, too. The reboot has also unplugged memory that a destination expects.
+            self.phase = Phase::Paused(Box::new(machine.wake()));
+            self.go_on(afterwards);
+            return Err(SnapshotError::Interrupted);
+        }
         let purpose = match *target {
             SnapshotTarget::Migration(_) => Purpose::Migration,
             _ => Purpose::Snapshot,

@@ -26,6 +26,8 @@ use super::pager::Pager;
 use super::workers::Workers;
 use super::working_set::{EarlyUse, ReadAhead};
 use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
+#[cfg(test)]
+use crate::MachineEvent;
 use crate::PausedVcpus;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::{EventSender, MachineEvents};
@@ -95,6 +97,12 @@ impl Parts {
     /// Replaces the spec for snapshots and forks. The caller has already changed the devices.
     pub(crate) fn set_spec(&mut self, spec: VmSpec) {
         self.spec = spec;
+    }
+
+    /// Reports an event as a device or a vCPU does.
+    #[cfg(test)]
+    pub(crate) fn send_event(&self, event: MachineEvent) {
+        self.sender.send(event);
     }
 
     /// Returns the spec, including all generated values.

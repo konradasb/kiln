@@ -642,3 +642,6 @@ the release page on GitHub shows this text.
 - If nobody reads the output of `kiln snapshot create`, the snapshot of a VM from a container image
   still contains its initramfs. If nobody reads that of `kiln migrate`, the command still reports
   that it could not remove the VM on this host.
+- If a guest shuts down or reboots at the moment at which a snapshot or a migration pauses it, the
+  request fails with `KILN-E0504`, as at any earlier time. Previously, a shutdown at this moment
+  resulted in `KILN-E0301`, and a snapshot after a reboot contained the new, empty guest.
