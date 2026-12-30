@@ -170,24 +170,25 @@ impl Forwarder {
         Ok(End::Signal)
     }
 
-    /// Accepts all waiting clients of a listener.
+    /// Accepts a client of a listener, if one is waiting. Only one, so that clients which connect
+    /// again and again cannot delay the reaction to a signal or to the end of the VM.
     ///
     /// The host can lack open files or memory for another client. The existing connections
     /// continue, and their end makes room for the client, which waits until then.
     fn accept(&mut self, listener: &TcpListener, port: u16) {
-        loop {
-            match listener.accept() {
-                Ok((client, _)) => self.start(client, port),
-                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
-                Err(error)
-                    if [ErrorKind::Interrupted, ErrorKind::ConnectionAborted]
-                        .contains(&error.kind()) => {}
-                Err(error) => {
-                    log::warn!("cannot accept a client: {error}");
-                    // The client is still waiting, so the next attempt would follow immediately.
-                    thread::sleep(PAUSE);
-                    return;
-                }
+        match listener.accept() {
+            Ok((client, _)) => self.start(client, port),
+            Err(error)
+                if [
+                    ErrorKind::WouldBlock,
+                    ErrorKind::Interrupted,
+                    ErrorKind::ConnectionAborted,
+                ]
+                .contains(&error.kind()) => {}
+            Err(error) => {
+                log::warn!("cannot accept a client: {error}");
+                // The client is still waiting, so the next attempt would follow immediately.
+                thread::sleep(PAUSE);
             }
         }
     }
@@ -262,6 +263,20 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(30));
         };
         assert_eq!(end.unwrap(), End::VmStopped);
+    }
+
+    #[test]
+    fn waiting_clients_do_not_delay_a_signal() {
+        let (listener, _) = listen(ForwardedPort { host: 0, guest: 80 }).unwrap();
+        let address = listener.local_addr().unwrap();
+        let _clients = [(); 2].map(|()| TcpStream::connect(address).unwrap());
+        let mut forwarder = Forwarder {
+            agent: GuestAgent::new(Path::new("/absent")),
+            connections: Vec::new(),
+        };
+        forwarder.accept(&listener, 80);
+        // The second client waits until `run` has looked for a signal.
+        listener.accept().unwrap();
     }
 
     #[test]
