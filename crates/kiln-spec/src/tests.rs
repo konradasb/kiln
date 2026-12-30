@@ -816,10 +816,39 @@ proptest! {
 }
 
 #[test]
-fn the_documented_spec_is_valid() {
-    let page = include_str!("../../../docs/INTERFACE.md");
-    let (_, sample) = page.split_once("```toml\n").unwrap();
-    let (sample, _) = sample.split_once("```").unwrap();
-    let spec: VmSpec = toml::from_str(sample).unwrap();
-    assert_eq!(spec.name.as_deref(), Some("web"));
+fn the_specs_in_the_documentation_are_valid() {
+    let documents = [
+        include_str!("../../../docs/cpu-profiles.md"),
+        include_str!("../../../docs/crash-dumps.md"),
+        include_str!("../../../docs/disks.md"),
+        include_str!("../../../docs/firmware.md"),
+        include_str!("../../../docs/INTERFACE.md"),
+        include_str!("../../../docs/memory.md"),
+        include_str!("../../../docs/metadata.md"),
+        include_str!("../../../docs/nested-virtualization.md"),
+        include_str!("../../../docs/networks.md"),
+        include_str!("../../../docs/pci-passthrough.md"),
+        include_str!("../../../docs/pmem.md"),
+        include_str!("../../../docs/shared-directories.md"),
+        include_str!("../../../docs/snapshots.md"),
+        include_str!("../../../docs/vhost-user.md"),
+        include_str!("../../../docs/vsock.md"),
+    ];
+    for document in documents {
+        for block in document.split("```toml\n").skip(1) {
+            let (sample, _) = block.split_once("```").unwrap();
+            let mut spec: toml::Table = sample.parse().unwrap();
+            // Most guides show only the tables of their subject.
+            let boot = toml::Table::from_iter([("kernel".to_owned(), "vmlinux".into())]);
+            spec.entry("boot").or_insert(boot.into());
+            let card = toml::Table::from_iter([("backend".to_owned(), "user".into())]);
+            spec.entry("networks").or_insert(vec![card].into());
+            let spec = VmSpec::from_value(serde_json::to_value(spec).unwrap());
+            let checked = spec.and_then(|mut spec| {
+                spec.name_devices();
+                spec.validate()
+            });
+            checked.unwrap_or_else(|error| panic!("{error}:\n{sample}"));
+        }
+    }
 }

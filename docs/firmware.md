@@ -43,6 +43,7 @@ format = "qcow2"
 overlay = "debian.overlay"
 
 [[networks]]
+backend = "automatic"
 ```
 
 This image has no password for `root`, and no `cloud-init`. Other images need a [seed
