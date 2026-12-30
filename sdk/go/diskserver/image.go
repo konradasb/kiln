@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"sync"
@@ -106,6 +107,9 @@ type Image struct {
 	// clients contains the VMs that use the image. A VM moves to the end when the
 	// fetch of a piece starts for it.
 	clients []*client
+	// log receives the panics of Fetch. It is the log of the server with the newest
+	// client.
+	log *slog.Logger
 	// queue contains the pieces to prefetch.
 	queue *fetchqueue.Queue
 	// ready contains whether the cache file has a piece, and waited whether a
@@ -175,8 +179,9 @@ func NewImage(cache *os.File, source Source) (*Image, error) {
 	return image, nil
 }
 
-// attach adds a client, and reports the ready pieces to it.
-func (i *Image) attach() *client {
+// attach adds a client of a server with this log, and reports the ready pieces
+// to it.
+func (i *Image) attach(log *slog.Logger) *client {
 	client := newClient(len(i.ready))
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -184,6 +189,7 @@ func (i *Image) attach() *client {
 		i.used, i.stop = context.WithCancel(context.Background())
 	}
 	i.clients = append(i.clients, client)
+	i.log = log
 	for index, ready := range i.ready {
 		if ready {
 			client.tell(news{first: index, count: 1})
@@ -296,17 +302,17 @@ func (i *Image) fetch() {
 			i.ahead++
 		}
 		i.fetching++
-		used := i.used
+		used, log := i.used, i.log
 		go func() {
-			err := i.store(used, index)
+			err := i.store(used, log, index)
 			i.finish(used, index, ahead, err)
 		}()
 	}
 }
 
 // store writes a piece to the cache file.
-func (i *Image) store(ctx context.Context, index int) error {
-	content, err := callback.Call(nil, func() ([]byte, error) { return i.source.Fetch(ctx, index) })
+func (i *Image) store(ctx context.Context, log *slog.Logger, index int) error {
+	content, err := callback.Call(log, func() ([]byte, error) { return i.source.Fetch(ctx, index) })
 	if err == nil {
 		err = ctx.Err()
 	}

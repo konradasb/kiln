@@ -1,9 +1,11 @@
 package diskserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -126,6 +128,23 @@ func TestAPanicEndsOnlyItsConnection(t *testing.T) {
 	kiln.Say(helloImage)
 	if answer := kiln.Hear(); answer.Failed == nil || answer.Failed.Message != callback.ErrPanic.Error() {
 		t.Errorf("got %+v", answer)
+	}
+}
+
+func TestThePanicOfAFetchIsInTheLogOfTheServer(t *testing.T) {
+	source := numbered(1)
+	source.Fetch = func(context.Context, int) ([]byte, error) { panic("no such store") }
+	var log bytes.Buffer
+	server := serving(imageOf(t, source))
+	server.Log = slog.New(slog.NewTextHandler(&log, nil))
+	kiln := connect(t, t.Context(), server)
+	kiln.Say(helloImage)
+	kiln.Hear()
+	kiln.want(0, 1)
+	// The report follows the entry in the log.
+	kiln.Hear()
+	if !strings.Contains(log.String(), "no such store") {
+		t.Errorf("the log contains %q", log.String())
 	}
 }
 

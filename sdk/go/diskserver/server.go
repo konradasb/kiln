@@ -28,7 +28,8 @@ type Server struct {
 	// use up the open files of the server. A VM has one connection for each disk.
 	// Zero means 64.
 	ConnectionsPerProcess int
-	// Log receives the errors of [Server.Serve]. Nil means [slog.Default].
+	// Log receives the errors of [Server.Serve], and the panics of [Source.Fetch].
+	// Nil means [slog.Default].
 	Log *slog.Logger
 }
 
@@ -94,7 +95,7 @@ func (s *Server) converse(
 	if err := welcomeTo(connection, image); err != nil {
 		return err
 	}
-	client := image.attach()
+	client := image.attach(s.Log)
 	defer image.detach(client)
 	for {
 		for _, news := range image.newsFor(client) {
