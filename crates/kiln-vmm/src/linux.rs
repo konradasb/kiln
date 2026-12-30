@@ -22,6 +22,9 @@ use crate::machine::HostFeature;
 /// The hypervisor of this system.
 pub(crate) type HostHypervisor = Kvm;
 
+/// Whether a process can create a VM only after the end of its previous one. KVM has no such limit.
+pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = false;
+
 /// The features that this system lacks.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[];
 

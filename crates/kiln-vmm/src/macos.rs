@@ -25,6 +25,10 @@ use crate::machine::HostFeature;
 /// The hypervisor of this system.
 pub(crate) type HostHypervisor = HypervisorFramework;
 
+/// Whether a process can create a VM only after the end of its previous one.
+/// Hypervisor.framework has this limit.
+pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = true;
+
 /// The features that this system lacks. Hypervisor.framework does not reveal the state of the
 /// interrupt controller in the format of a snapshot, and does not record changed memory. All other
 /// features depend on facilities of Linux.

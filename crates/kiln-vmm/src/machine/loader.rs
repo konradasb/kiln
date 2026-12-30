@@ -51,7 +51,7 @@ use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
 use crate::prepared_threads::start_thread;
 use crate::snapshot::{MemoryPass, SnapshotJob};
-use crate::system::Placement;
+use crate::system::{self, Placement};
 use late_files::SharedFiles;
 use work::{Work, confine};
 
@@ -95,7 +95,8 @@ pub(super) struct Loader {
 
 /// Waits on drop until the thread has ended, if the next VM may need a part of the guest memory:
 /// reserved pages, or the locked images of pmem devices. The thread owns the memory too. With other
-/// memory, nothing waits for the thread.
+/// memory, nothing waits for the thread, unless a process can have only one VM: the thread also
+/// owns the VM.
 struct ThreadEnd {
     /// The thread, until the drop.
     thread: Option<JoinHandle<()>>,
@@ -105,7 +106,9 @@ struct ThreadEnd {
 
 impl Drop for ThreadEnd {
     fn drop(&mut self) {
-        let is_awaited = self.memory.has_reserved_pages() || self.memory.has_attached_files();
+        let is_awaited = system::HAS_ONE_VM_PER_PROCESS
+            || self.memory.has_reserved_pages()
+            || self.memory.has_attached_files();
         if is_awaited && let Some(thread) = self.thread.take() {
             // A panic of the thread has already been reported.
             let _ = thread.join();
