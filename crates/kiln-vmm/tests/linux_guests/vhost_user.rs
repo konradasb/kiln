@@ -294,7 +294,7 @@ fn a_guest_uses_a_network_of_passt() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let answers = thread::spawn(move || {
-        for _ in 0..3 {
+        for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
             let mut size = 0;
             let mut bytes = [0; 4096];
@@ -326,6 +326,6 @@ fn a_guest_uses_a_network_of_passt() {
     let _passt = Passt::start(&path);
     let mut vm = restore_with(&saved, json!({})).unwrap();
     vm.act(Action::Resume).unwrap();
-    assert_eq!(ask(&socket, "echo alive"), "alive\n\nexit 0\n");
-    drop(answers);
+    assert_eq!(ask(&socket, &send), received);
+    answers.join().unwrap();
 }

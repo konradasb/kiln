@@ -1,9 +1,11 @@
 //! Linux guests with the Hyper-V interface, which exists for Windows.
 
+use kiln_hypervisor::{HYPER_V_INTERFACE, HYPER_V_SIGNATURE};
 use kiln_spec::{MemoryLoad, SerialOutput, VsockSpec};
 use kiln_vmm::{Action, Vm};
 
 use crate::machine::spec_with_root;
+use crate::released_snapshots::state;
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{restore, save_paused};
 use crate::vsock::ask;
@@ -31,6 +33,13 @@ fn linux_prefers_the_interface_of_kvm_also_after_a_restore() {
 
     vm.act(Action::Pause).unwrap();
     let snapshot = save_paused(&mut vm, "hyper-v");
+    let (_, saved) = state(&snapshot.0);
+    for vcpu in saved["vcpus"].as_array().unwrap() {
+        let mut leaves = vcpu["cpuid"].as_array().unwrap().iter();
+        // Linux does not log this interface, because it prefers the other one.
+        let interface = leaves.find(|leaf| leaf["function"] == HYPER_V_INTERFACE);
+        assert_eq!(interface.unwrap()["eax"], HYPER_V_SIGNATURE);
+    }
     vm.kill();
     // The socket is free only after this.
     drop(vm);

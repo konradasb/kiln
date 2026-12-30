@@ -193,9 +193,12 @@ mod tests {
         let is_wanted = Arc::new(AtomicBool::new(false));
         let socket = File::from(OwnedFd::from(socket));
         let mut connection = MigrationConnection::new(socket, is_wanted).unwrap();
-        connection.read_exact(&mut [0]).unwrap_err();
+        // Without the cancellation, both would fail with `TimedOut`.
+        let error = connection.read_exact(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
         // Nobody reads, so the write fills the buffer of the socket and then waits.
-        connection.write_all(&vec![1; 4 << 20]).unwrap_err();
+        let error = connection.write_all(&vec![1; 4 << 20]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
     }
 
     #[test]

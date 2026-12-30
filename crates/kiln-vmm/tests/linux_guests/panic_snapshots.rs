@@ -12,6 +12,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_snapshot::DiskContents;
 use kiln_spec::{DiskSpec, MemoryLoad, OnPanic, OnReboot, VmSpec};
 use kiln_vmm::{Action, SavedVm, StopReason, Vm, VmState};
+use rustix::process::getpid;
 
 use crate::dumps::dump as write_dump;
 use crate::forks::{Console, child, confine, counting_spec, end, uses};
@@ -240,6 +241,8 @@ fn a_child_does_not_write_to_the_snapshot_of_its_parent() {
     .unwrap();
     of_child.after("COUNT ");
     assert_eq!(uses(children[0], &name), (0, 0));
+    // The parent keeps the files open for its own panic.
+    assert_ne!(uses(getpid(), &name).0, 0);
     assert!(vm.spec().lifecycle.panic_snapshot.is_some());
     end(children, end_writer);
 }

@@ -7,7 +7,7 @@ use crate::machine::{run_script, spec_with_root};
 const EXPECTED: [&str; 3] = [
     "IOAPIC[0]: apic_id 0, version 17, address 0xfec00000, GSI 0-7",
     "PCI: ECAM [mem 0xe0000000-0xe00fffff]",
-    "SLEPT",
+    "SLEPT 0",
 ];
 
 /// The parts of the kernel log that prove the use of the tables.
@@ -19,7 +19,7 @@ const EXPECTED: [&str; 7] = [
     "psci: PSCIv1.",
     "SMP: Total of 2 processors activated",
     "rtc-efi rtc-efi.0: setting system clock to ",
-    "SLEPT",
+    "SLEPT 0",
 ];
 
 #[test]
@@ -30,8 +30,9 @@ fn linux_accepts_the_tables() {
     spec.lifecycle.hotplug = true;
     spec.cpu.count = 2;
     // The sleep requires the timer of the vCPU, and the output requires the interrupt of the serial
-    // port.
-    let output = run_script(spec, "busybox sleep 0.1; echo SLEPT");
+    // port. The kernel also prints its command line, which contains the script but not the exit
+    // code.
+    let output = run_script(spec, "busybox sleep 0.1; echo SLEPT $?");
     let common = [
         "ACPI: Interpreter enabled",
         "pci_bus 0000:00: root bus resource [mem 0xc0000000-0xdfffffff",

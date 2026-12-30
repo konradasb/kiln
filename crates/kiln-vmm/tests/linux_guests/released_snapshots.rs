@@ -150,7 +150,7 @@ fn make(directory: &Path) {
         }
         parent = Some(id);
     }
-    // The VM is unchanged_part paused, and this snapshot contains all of the memory.
+    // The VM is still paused, and this snapshot contains all of the memory.
     let (all, ..) = save(&mut vm, "release-all", None);
     let memory = File::open(all.0.join(MEMORY_FILE)).unwrap();
     let mut pages = Vec::new();
@@ -186,7 +186,7 @@ fn queue_pages(state: &Value) -> BTreeSet<u64> {
 }
 
 /// Returns the description and the state in a snapshot, in the format of this version.
-fn state(directory: &Path) -> (Description, Value) {
+pub(crate) fn state(directory: &Path) -> (Description, Value) {
     let file = File::open(directory.join(STATE_FILE)).unwrap();
     let (description, state) = read_state::<MachineState>(file).unwrap();
     (description, serde_json::to_value(state).unwrap())
