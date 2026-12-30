@@ -34,7 +34,8 @@ pub use page_set::{PageSet, PageSetError};
 pub use records::{RecordError, RecordReader, RecordWriter, Run, runs};
 pub use snapshot_directory::{FileError, SnapshotDirectory, add_file};
 pub use state_file::{
-    ReadError, WriteError, is_complete_state, read_description, read_state, write_state,
+    ReadError, StateText, WriteError, is_complete_state, read_description, read_state,
+    read_state_text, write_state,
 };
 pub use stream::{
     ReceiveError, SnapshotSink, SnapshotStream, StreamError, StreamWriter, is_snapshot_stream,

@@ -188,13 +188,30 @@ fn read_whole(file: &mut impl Read, buffer: &mut [u8]) -> io::Result<bool> {
     }
 }
 
-/// Reads the machine state of a snapshot, and converts it to the newest format. The values are not
-/// validated: the caller must check them during the restore.
+/// The verified text of a machine state in the newest format. Its values are not validated.
+#[derive(Debug)]
+pub struct StateText(Vec<u8>);
+
+impl StateText {
+    /// Parses the machine state. The values are not validated: the caller must check them during
+    /// the restore.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the text is not a state of this type.
+    pub fn parse<S: DeserializeOwned>(&self) -> Result<S, ReadError> {
+        let state = serde_json::from_slice(&self.0);
+        state.map_err(|error| ReadError::InvalidState(error.to_string()))
+    }
+}
+
+/// Reads the machine state of a snapshot, and converts it to the newest format. The caller can
+/// check the description before it parses the state, whose fields depend on the architecture.
 ///
 /// # Errors
 ///
 /// Fails if the file is damaged, or if this version does not support the format.
-pub fn read_state<S: DeserializeOwned>(file: impl Read) -> Result<(Description, S), ReadError> {
+pub fn read_state_text(file: impl Read) -> Result<(Description, StateText), ReadError> {
     let mut file = BufReader::new(file);
     let header = read_header(&mut file)?;
     let Header {
@@ -213,10 +230,20 @@ pub fn read_state<S: DeserializeOwned>(file: impl Read) -> Result<(Description, 
         return Err(ReadError::InvalidState(contradiction.to_owned()));
     }
     let state = read_body(&mut file, header.state_bytes, header.state_crc32)?;
-    let invalid = |error: serde_json::Error| ReadError::InvalidState(error.to_string());
     let state = format::upgrade(state, format).map_err(ReadError::InvalidState)?;
-    let state = serde_json::from_slice(&state).map_err(invalid)?;
-    Ok((description, state))
+    Ok((description, StateText(state)))
+}
+
+/// Reads and parses the machine state of a snapshot. See [`read_state_text`] and
+/// [`StateText::parse`].
+///
+/// # Errors
+///
+/// Fails if the file is damaged, if this version does not support the format, or if the state has
+/// another type.
+pub fn read_state<S: DeserializeOwned>(file: impl Read) -> Result<(Description, S), ReadError> {
+    let (description, state) = read_state_text(file)?;
+    Ok((description, state.parse()?))
 }
 
 /// Reads the first line.

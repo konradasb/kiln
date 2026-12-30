@@ -777,3 +777,5 @@ the release page on GitHub shows this text.
 - A restore refuses a state with more than 256 devices of one kind, or with a too large `metadata`,
   before the complete list is in memory. `kiln snapshot inspect` parses only the spec and the first
   vCPU. Its output now also contains fields with default values that the saved spec lacks.
+- A restore of a snapshot from a host with another architecture names the required architecture.
+  Previously, it reported an invalid state.

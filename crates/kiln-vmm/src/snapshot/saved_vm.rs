@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use kiln_paging::ServerSocket;
 use kiln_snapshot::{
-    Description, PAGE_SIZE, STATE_FILE, SnapshotStream, WORKING_SET_FILE, WorkingSet, read_state,
+    Description, PAGE_SIZE, STATE_FILE, SnapshotStream, WORKING_SET_FILE, WorkingSet,
+    read_state_text,
 };
 use kiln_spec::{
     DiskSpec, LayerServerSpec, MemoryOrigin, SavedClock, SavedMemory, SpecError, SpecOverrides,
@@ -271,13 +272,51 @@ pub(crate) fn read_machine(
     file: impl Read,
     path: &Path,
 ) -> Result<(Description, MachineState), RestoreError> {
-    let (description, state) = read_state(file).map_err(|source| RestoreError::State {
+    let invalid = |source| RestoreError::State {
         path: path.to_owned(),
         source,
-    })?;
+    };
+    let (description, state) = read_state_text(file).map_err(invalid)?;
+    // The state of another architecture has other fields, so its parsing would fail first.
     if description.architecture != ARCH {
         let architecture = description.architecture;
         return Err(RestoreError::OtherArchitecture { architecture });
     }
-    Ok((description, state))
+    Ok((description, state.parse().map_err(invalid)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_snapshot::{SnapshotId, write_state};
+    use serde_json::json;
+
+    use super::*;
+
+    /// Returns the error for a snapshot of a VM of this architecture with an invalid state.
+    fn refusal(architecture: &str) -> RestoreError {
+        let description = Description {
+            id: SnapshotId::from_random([1; 16]),
+            parent: None,
+            kiln: "1.0.0".to_owned(),
+            architecture: architecture.to_owned(),
+            created: "2026-12-22T09:00:00.000Z".to_owned(),
+            memory_bytes: 1 << 20,
+            page_bytes: PAGE_SIZE,
+            changed_pages_crc32: None,
+            disks: Vec::new(),
+        };
+        let mut file = Vec::new();
+        write_state(&mut file, &description, &json!({ "registers": 7 })).unwrap();
+        read_machine(&file[..], Path::new(STATE_FILE)).unwrap_err()
+    }
+
+    #[test]
+    fn the_architecture_is_checked_before_the_state() {
+        let refused = refusal("riscv64");
+        let RestoreError::OtherArchitecture { architecture } = refused else {
+            panic!("{refused}");
+        };
+        assert_eq!(architecture, "riscv64");
+        assert!(matches!(refusal(ARCH), RestoreError::State { .. }));
+    }
 }
