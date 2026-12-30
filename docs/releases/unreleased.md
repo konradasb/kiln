@@ -525,3 +525,5 @@ the release page on GitHub shows this text.
   ranges. Previously, the VM could answer no other request for several seconds.
 - `kiln snapshot record` writes the working set into a new file, also if an earlier attempt was
   interrupted or the directory contains a link with the name of the temporary file.
+- `kiln migrate` escapes control characters in the name of the VM that the destination reports, like
+  the other commands.
