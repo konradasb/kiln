@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_unix_socket::send_with_files;
+use kiln_unix_socket::{connect_now, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use thiserror::Error;
@@ -109,22 +109,6 @@ impl Limits {
     }
 }
 
-/// Connects to a Unix socket in non-blocking mode. Fails with [`ErrorKind::WouldBlock`] if the
-/// accept queue is full.
-#[cfg(target_os = "linux")]
-pub(crate) fn connect_now(socket: &Path) -> io::Result<UnixStream> {
-    kiln_unix_socket::connect_now(socket).map(UnixStream::from)
-}
-
-/// Connects to a Unix socket in non-blocking mode. This system refuses the connection if the accept
-/// queue is full.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn connect_now(socket: &Path) -> io::Result<UnixStream> {
-    let stream = UnixStream::connect(socket)?;
-    stream.set_nonblocking(true)?;
-    Ok(stream)
-}
-
 /// Returns whether an I/O error is the result of a cancellation.
 pub(crate) fn is_cancellation(error: &io::Error) -> bool {
     error
@@ -154,7 +138,7 @@ impl TimedStream<UnixStream> {
     /// queue is full.
     pub(crate) fn connect(socket: &Path, limits: Limits) -> io::Result<Self> {
         let stream = loop {
-            match connect_now(socket) {
+            match connect_now(socket).map(UnixStream::from) {
                 Err(error) if error.kind() == ErrorKind::WouldBlock => limits.pause()?,
                 result => break result?,
             }

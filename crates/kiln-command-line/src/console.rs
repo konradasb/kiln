@@ -5,6 +5,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 
 use clap::Args;
+use kiln_unix_socket::is_temporary;
 use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
@@ -198,11 +199,6 @@ impl ConsoleInput {
             }
         }
     }
-}
-
-/// Returns whether an operation on a stream can succeed later.
-fn is_temporary(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 /// Returns the failure for a console that cannot be used.

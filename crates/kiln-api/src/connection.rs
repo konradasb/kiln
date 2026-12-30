@@ -5,7 +5,7 @@ use std::mem;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 
-use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files};
+use kiln_unix_socket::{MAX_PASSED_FILES, is_temporary, receive_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::event_stream::{CONTENT_TYPE, EventStream};
@@ -340,9 +340,4 @@ fn send(stream: &mut UnixStream, outgoing: &mut Vec<u8>) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Returns whether the operation can be repeated later.
-fn is_temporary(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }

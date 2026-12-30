@@ -6,9 +6,8 @@ use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_unix_socket::connect_now;
 use thiserror::Error;
-
-use crate::timed_stream::connect_now;
 
 /// Time limit for a new process to become ready. This normally takes a few milliseconds, and longer
 /// only on an overloaded host.

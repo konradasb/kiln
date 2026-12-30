@@ -35,7 +35,7 @@ use std::os::unix::net::UnixStream;
 
 use kiln_confinement::{Confinement, ThreadKind, TrapListener, TrappedCall};
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
-use kiln_unix_socket::receive_with_files_now;
+use kiln_unix_socket::{ReceivedMessage, receive_message};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, retry_on_intr};
@@ -46,7 +46,6 @@ use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
-use crate::system_calls::is_temporary;
 use socket_connection::{SocketName, SocketTypes};
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
@@ -150,20 +149,6 @@ struct Client {
     request: Option<Request>,
 }
 
-/// The result of an attempt to receive a message.
-enum Received {
-    /// A message with its files.
-    Message(Message, Vec<OwnedFd>),
-    /// A message whose files the server could not open. The VM notices that the server has closed
-    /// them, or repeats its request.
-    WithoutFiles,
-    /// No message. A VM can keep a copy of the server's socket, and thus receive a message itself
-    /// after the server has noticed it.
-    Nothing,
-    /// The connection must end.
-    End,
-}
-
 impl Client {
     /// Creates a client without a request.
     fn new(socket: OwnedFd, branch: Option<Branch>) -> Self {
@@ -185,28 +170,10 @@ impl Client {
     }
 
     /// Receives a message with its files, without waiting: the other VMs need the server too.
-    fn receive(&self) -> Received {
-        let mut bytes = [0; MESSAGE_SIZE];
-        let mut files = Vec::new();
-        // The sender writes each message at once, so a partial message is invalid.
-        match receive_with_files_now(&self.socket, &mut bytes, &mut files) {
-            Ok(MESSAGE_SIZE) => Message::from_bytes(&bytes)
-                .map_or(Received::End, |message| Received::Message(message, files)),
-            Ok(0) => Received::End,
-            Ok(_) => {
-                log::debug!("the ring server has received an incomplete message");
-                Received::End
-            }
-            Err(error) if error.kind() == ErrorKind::InvalidData => {
-                log::debug!("the ring server ignores a message: {error}");
-                Received::WithoutFiles
-            }
-            Err(error) if is_temporary(&error) => Received::Nothing,
-            Err(error) => {
-                log::debug!("the ring server cannot receive a message: {error}");
-                Received::End
-            }
-        }
+    fn receive(&self) -> ReceivedMessage<Message> {
+        receive_message(&self.socket, "the ring server", |bytes| {
+            Message::from_bytes(&bytes)
+        })
     }
 }
 
@@ -383,9 +350,9 @@ impl Server {
     /// connection must end, and moves the last client to its index.
     fn receive_from(&mut self, index: usize) {
         match self.clients.get(index).map(Client::receive) {
-            Some(Received::Message(message, files)) => self.handle(message, files, index),
-            Some(Received::End) => drop(self.clients.swap_remove(index)),
-            Some(Received::WithoutFiles | Received::Nothing) | None => {}
+            Some(ReceivedMessage::Message(message, files)) => self.handle(message, files, index),
+            Some(ReceivedMessage::End) => drop(self.clients.swap_remove(index)),
+            Some(ReceivedMessage::WithoutFiles | ReceivedMessage::Nothing) | None => {}
         }
     }
 

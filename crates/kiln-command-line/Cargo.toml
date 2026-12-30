@@ -31,6 +31,7 @@ kiln-spec.workspace = true
 kiln-thread.workspace = true
 kiln-trace.workspace = true
 kiln-units.workspace = true
+kiln-unix-socket.workspace = true
 log = { workspace = true, features = ["std"] }
 nix = { workspace = true, features = ["signal"] }
 rustix = { workspace = true, features = ["event", "net", "stdio", "termios"] }
@@ -56,7 +57,6 @@ kiln-trace-exporter.workspace = true
 kiln-unified-kernel.workspace = true
 kiln-vfio-files.workspace = true
 kiln-user-network.workspace = true
-kiln-unix-socket.workspace = true
 kiln-vmm.workspace = true
 rustix = { workspace = true, features = ["fs", "pipe", "process", "thread"] }
 

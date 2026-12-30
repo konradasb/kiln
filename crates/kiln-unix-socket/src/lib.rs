@@ -5,6 +5,7 @@
 //! open files over their connection.
 #![forbid(unsafe_code)]
 
+mod messages;
 mod own_descriptors;
 mod passed_files;
 
@@ -25,6 +26,7 @@ use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, bind, connect, sock
 use rustix::net::{SocketFlags, socket_with};
 use thiserror::Error;
 
+pub use messages::{ReceivedMessage, receive_message};
 pub use own_descriptors::duplicate_descriptor;
 pub use passed_files::{
     MAX_PASSED_FILES, receive_with_available_files, receive_with_files, receive_with_files_now,
@@ -160,13 +162,24 @@ pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenEr
 ///
 /// # Errors
 ///
-/// Fails if no program accepts the connection now.
-#[cfg(target_os = "linux")]
+/// Fails if no program accepts the connection now. With a full accept queue, the kind of the error
+/// is [`ErrorKind::WouldBlock`] on Linux, and [`ErrorKind::ConnectionRefused`] on other systems.
 pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
-    let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
-    let socket = socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?;
+    #[cfg(target_os = "linux")]
+    let socket = {
+        let flags = SocketFlags::NONBLOCK | SocketFlags::CLOEXEC;
+        socket_with(AddressFamily::UNIX, SocketType::STREAM, flags, None)?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let socket = non_blocking_socket(SocketType::STREAM)?;
     connect(&socket, &SocketAddrUnix::new(path)?)?;
     Ok(socket)
+}
+
+/// Returns whether an operation on a non-blocking socket can succeed later.
+#[must_use]
+pub fn is_temporary(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 /// Renames a file, but does not replace an existing one.

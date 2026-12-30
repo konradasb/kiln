@@ -13,12 +13,13 @@ use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 use kiln_units::ByteSize;
+use kiln_unix_socket::is_temporary;
 use rustix::event::{PollFd, PollFlags};
 use zerocopy::IntoBytes;
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, number};
-use crate::connection::{is_transient, name, send, socket_pair, wait};
+use crate::connection::{name, send, socket_pair, wait};
 use crate::message::{Direction, Request, StateTransfer, protocol};
 
 /// The error for a back end that cannot save and load its state.
@@ -135,7 +136,7 @@ fn read_state(
                     });
                 }
             }
-            Err(error) if is_transient(&error) => {
+            Err(error) if is_temporary(&error) => {
                 wait(&mut [PollFd::new(source, PollFlags::IN)], deadline)
                     .map_err(BackEndError::Connection)?;
             }

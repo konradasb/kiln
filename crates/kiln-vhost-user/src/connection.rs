@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kiln_event_loop::Progress;
-use kiln_unix_socket::{MAX_PASSED_FILES, connect_now, receive_with_files, send_with_files};
+use kiln_unix_socket::{
+    MAX_PASSED_FILES, connect_now, is_temporary, receive_with_files, send_with_files,
+};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use zerocopy::{FromBytes, IntoBytes};
 
@@ -191,7 +193,7 @@ impl Connection {
             Ok(_) => Err(BackEndError::Protocol {
                 problem: "a reply without a request",
             }),
-            Err(error) if is_transient(&error) => Ok(()),
+            Err(error) if is_temporary(&error) => Ok(()),
             Err(error) => Err(BackEndError::Connection(error)),
         }
     }
@@ -246,7 +248,7 @@ impl Connection {
                 return Ok(false);
             }
             Ok(_) => {}
-            Err(error) if is_transient(&error.into()) => return Ok(false),
+            Err(error) if is_temporary(&error.into()) => return Ok(false),
             Err(error) => return Err(BackEndError::Connection(error.into())),
         }
         let message = receive(socket, deadline, "a request", |_| Ok(()))?;
@@ -370,11 +372,6 @@ pub(crate) fn socket_pair() -> io::Result<(UnixStream, UnixStream)> {
     Ok((own, other))
 }
 
-/// Returns whether an operation on a non-blocking socket can be repeated later.
-pub(crate) fn is_transient(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
-}
-
 /// Waits until one of the files is ready, or until the deadline.
 pub(crate) fn wait(files: &mut [PollFd<'_>], deadline: Instant) -> io::Result<()> {
     let left = deadline.saturating_duration_since(Instant::now());
@@ -402,7 +399,7 @@ pub(crate) fn send(
                 rest = rest.get(count..).unwrap_or_default();
                 files = &[];
             }
-            Err(error) if is_transient(&error) => {
+            Err(error) if is_temporary(&error) => {
                 if Instant::now() >= deadline {
                     return Err(BackEndError::Timeout { request });
                 }
@@ -432,7 +429,7 @@ pub(crate) fn receive(
             match receive_with_files(socket, rest, &mut files) {
                 Ok(0) => return Err(BackEndError::Closed),
                 Ok(received) => count = count.saturating_add(received),
-                Err(error) if is_transient(&error) => {
+                Err(error) if is_temporary(&error) => {
                     if Instant::now() >= deadline {
                         return Err(BackEndError::Timeout { request });
                     }

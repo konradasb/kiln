@@ -11,6 +11,7 @@ use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::thread;
 
+use kiln_unix_socket::is_temporary;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustls::ClientConnection;
@@ -240,11 +241,6 @@ impl TlsRelay {
         }
         Ok(Progress::Made)
     }
-}
-
-/// Says whether an operation can succeed later.
-fn is_temporary(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 #[cfg(test)]

@@ -19,7 +19,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kiln_unix_socket::{receive_with_files, send_with_files};
+use kiln_unix_socket::{is_temporary, receive_with_files, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use serde::Serialize;
@@ -154,7 +154,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
         let packet = serde_json::to_vec(message)?;
         match send_with_files(&*self.socket, &packet, file.as_slice()) {
             Ok(_) => Ok(Sending::Sent),
-            Err(error) if is_for_later(&error) => Ok(Sending::Full),
+            Err(error) if is_temporary(&error) => Ok(Sending::Full),
             Err(error) if is_closed(&error) => Ok(Sending::Closed),
             Err(error) => Err(MessageError::Connection(error)),
         }
@@ -212,7 +212,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
         let size = match received {
             Ok(0) => return Err(MessageError::Closed),
             Ok(size) => size,
-            Err(error) if is_for_later(&error) => return Ok(None),
+            Err(error) if is_temporary(&error) => return Ok(None),
             Err(error) if is_closed(&error) => return Err(MessageError::Closed),
             Err(error) => return Err(MessageError::Connection(error)),
         };
@@ -245,11 +245,6 @@ pub fn displayable(message: &str) -> String {
         }
     });
     readable.collect()
-}
-
-/// Returns whether an operation can succeed later.
-fn is_for_later(error: &io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
 }
 
 /// Returns whether the other program has closed the connection.

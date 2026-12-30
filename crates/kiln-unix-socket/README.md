@@ -3,7 +3,8 @@
 Unix domain sockets with file descriptor passing.
 
 **Used by** `kiln-api`, `kiln-vsock`, `kiln-sdk`, `kiln-command-line`, `kiln-file-server`,
-`kiln-message-socket` and `kiln-content-server` · **Linux and macOS** · **No `unsafe`**
+`kiln-message-socket`, `kiln-content-server`, `kiln-vhost-user`, `kiln-block` and `kiln-fork` ·
+**Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
@@ -73,8 +74,9 @@ files. Linux limits a message to 253 files.
 
 | File | Contents |
 |---|---|
-| `lib.rs` | `listen`, `listen_for_packets`, `UnboundSocket` for a socket that is created in advance, and `SocketPath`, which removes the path on drop |
+| `lib.rs` | `listen`, `listen_for_packets`, `connect_now`, `is_temporary`, `UnboundSocket` for a socket that is created in advance, and `SocketPath`, which removes the path on drop |
 | `passed_files.rs` | sending and receiving open files |
+| `messages.rs` | `receive_message`: messages of a fixed size with files, for the servers that all VMs of a family share |
 | `own_descriptors.rs` | access to inherited file descriptors by number |
 
 ## Tests

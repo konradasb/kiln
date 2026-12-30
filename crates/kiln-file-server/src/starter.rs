@@ -32,7 +32,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
-use kiln_unix_socket::{receive_with_files_now, send_with_files};
+use kiln_unix_socket::{ReceivedMessage, receive_message, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
 use rustix::io::{Errno, retry_on_intr};
@@ -328,10 +328,14 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
             return;
         };
         let branch = client.branch;
-        match receive(&client.socket) {
-            Received::Message(message, files) => self.handle(message, files, branch),
-            Received::WithoutFiles | Received::Nothing => {}
-            Received::End => drop(self.clients.swap_remove(index)),
+        match receive_message(
+            &client.socket,
+            "the starter of file servers",
+            Message::from_bytes,
+        ) {
+            ReceivedMessage::Message(message, files) => self.handle(message, files, branch),
+            ReceivedMessage::WithoutFiles | ReceivedMessage::Nothing => {}
+            ReceivedMessage::End => drop(self.clients.swap_remove(index)),
         }
     }
 
@@ -390,46 +394,6 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
             .chain(servers)
             .map(|branch| Usage { branch, files: 1 });
         self.open_files.allow(usages, branch, 1, purpose)
-    }
-}
-
-/// The result of an attempt to receive a message.
-enum Received {
-    /// A message with its files.
-    Message(Message, Vec<OwnedFd>),
-    /// A message whose files the starter could not open. The VM notices that they are closed.
-    WithoutFiles,
-    /// No message. A VM can keep a copy of the starter's socket, and thus receive a message itself
-    /// after the starter has noticed it.
-    Nothing,
-    /// The connection must end.
-    End,
-}
-
-/// Receives a message with its files, without waiting: the other VMs need the starter too.
-fn receive(client: &UnixStream) -> Received {
-    let mut bytes = [0; MESSAGE_SIZE];
-    let mut files = Vec::new();
-    // The sender writes each message at once, so a partial message is invalid.
-    match receive_with_files_now(client, &mut bytes, &mut files) {
-        Ok(MESSAGE_SIZE) => Message::from_bytes(bytes)
-            .map_or(Received::End, |message| Received::Message(message, files)),
-        Ok(0) => Received::End,
-        Ok(_) => {
-            log::debug!("the starter of file servers has received an incomplete message");
-            Received::End
-        }
-        Err(error) if error.kind() == ErrorKind::InvalidData => {
-            log::debug!("the starter of file servers ignores a message: {error}");
-            Received::WithoutFiles
-        }
-        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
-            Received::Nothing
-        }
-        Err(error) => {
-            log::debug!("the starter of file servers cannot receive a message: {error}");
-            Received::End
-        }
     }
 }
 
