@@ -80,5 +80,6 @@ pub(crate) fn observe_parent() -> Result<Option<Dependence>, Failure> {
 /// Ends the dependence of this process on its parent. The main thread must call this function, and
 /// cannot do so after its confinement.
 pub(crate) fn outlive_parent() -> Result<(), Failure> {
-    system::withdraw_request().map_err(|error| host_failure("to outlive the parent process", &error))
+    system::withdraw_request()
+        .map_err(|error| host_failure("to outlive the parent process", &error))
 }

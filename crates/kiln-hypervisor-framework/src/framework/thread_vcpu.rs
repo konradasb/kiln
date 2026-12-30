@@ -247,8 +247,8 @@ impl ThreadVcpu {
         check(action, result)
     }
 
-    /// Sets the difference between the counter of the host (`mach_absolute_time`) and the virtual
-    /// counter of the guest.
+    /// Sets the difference between the counter of the host, which `kiln_hypervisor::host_counter`
+    /// returns, and the virtual counter of the guest.
     pub(crate) fn set_counter_offset(&self, offset: u64) -> Result<(), HypervisorError> {
         let action = "set the counter of a vCPU";
         let id = self.owned_id(action)?;

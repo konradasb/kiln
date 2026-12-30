@@ -76,7 +76,8 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
   A guest whose instructions all cause exits would never stop. The vCPU therefore also reads a flag
   after each exit.
 - **Counter.** Each vCPU has an offset between the counter of the host and its own. All vCPUs of a
-  VM receive the same value when they start to run.
+  VM receive the same value when they start to run. The counter of the host is
+  `mach_absolute_time`, which stops while the Mac sleeps.
 - **Features.** The processor has the generic model of Apple. The guest does not see SME.
 - **Loading.** The functions are loaded at run time ([`functions.rs`](src/framework/functions.rs)).
   A program with this crate therefore also starts on older versions of macOS.

@@ -346,7 +346,7 @@ impl Vcpu for FrameworkVcpu {
     }
 
     fn clock(&self, at: &ClockReading) -> Result<VcpuClock, HypervisorError> {
-        let counter = framework::host_time().wrapping_sub(self.machine.counter_offset());
+        let counter = host_counter().wrapping_sub(self.machine.counter_offset());
         Ok(VcpuClock {
             virtual_counter: counter.wrapping_sub(ticks_since(at)),
             // The framework has no offset for this counter.
@@ -356,7 +356,7 @@ impl Vcpu for FrameworkVcpu {
 
     fn set_clock(&self, clock: &VcpuClock, at: &ClockReading) -> Result<(), HypervisorError> {
         let counter = clock.virtual_counter.wrapping_add(ticks_since(at));
-        let offset = framework::host_time().wrapping_sub(counter);
+        let offset = host_counter().wrapping_sub(counter);
         let shared = &self.machine.counter_offset;
         shared.store(offset, Ordering::Relaxed);
         Ok(())

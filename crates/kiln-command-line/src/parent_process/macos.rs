@@ -52,7 +52,9 @@ fn wait_for_end(queue: &Kqueue, placeholder: KEvent) {
     let mut events = [placeholder];
     while let Err(error) = queue.kevent(&[], &mut events, None) {
         if error != Errno::EINTR {
-            tell(format_args!("warning: cannot observe the parent process: {error}"));
+            tell(format_args!(
+                "warning: cannot observe the parent process: {error}"
+            ));
             return;
         }
     }

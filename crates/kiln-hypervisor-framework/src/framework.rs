@@ -14,7 +14,7 @@ use std::io;
 use kiln_hypervisor::HypervisorError;
 use thiserror::Error;
 
-pub(crate) use configuration::{feature_register, host_time, max_address_bits, max_vcpus};
+pub(crate) use configuration::{feature_register, max_address_bits, max_vcpus};
 pub(crate) use thread_vcpu::{Exit, ThreadVcpu, VcpuHandle, VectorRegister};
 pub(crate) use virtual_machine::{GuestAccess, VirtualMachine};
 

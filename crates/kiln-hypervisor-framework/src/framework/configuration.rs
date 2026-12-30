@@ -5,7 +5,7 @@ use std::ptr;
 use kiln_hypervisor::HypervisorError;
 
 use super::check;
-use super::functions::{OwnedObject, functions, mach_absolute_time};
+use super::functions::{OwnedObject, functions};
 
 /// Returns the maximum number of vCPUs per VM.
 pub(crate) fn max_vcpus() -> Result<u32, HypervisorError> {
@@ -23,13 +23,6 @@ pub(crate) fn max_address_bits() -> Result<u32, HypervisorError> {
     let result = unsafe { (functions()?.hv_vm_config_get_max_ipa_size)(&raw mut bits) };
     check("report the size of guest addresses", result)?;
     Ok(bits)
-}
-
-/// Returns the counter of the host to which [`ThreadVcpu::set_counter_offset`] refers.
-///
-/// [`ThreadVcpu::set_counter_offset`]: super::ThreadVcpu::set_counter_offset
-pub(crate) fn host_time() -> u64 {
-    mach_absolute_time()
 }
 
 /// Returns the initial value of a feature register in each vCPU. `number` is a value of the C type

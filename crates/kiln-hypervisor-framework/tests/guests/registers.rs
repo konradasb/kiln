@@ -33,11 +33,13 @@ guest_code! {
         "movi v3.16b, #1"
     }
 
-    /// Reports the virtual counter.
+    /// Reports the virtual counter and its frequency.
     fn report_counter() {
         "mov x9, #0x20000000"
         "isb"
         "mrs x0, cntvct_el0"
+        "str x0, [x9]"
+        "mrs x0, cntfrq_el0"
         "str x0, [x9]"
     }
 }
@@ -113,9 +115,10 @@ fn the_counter_continues_from_its_saved_value() {
     std::thread::sleep(Duration::from_millis(20));
     let accesses = guest.run();
     let elapsed = guest.vm.clock().unwrap().host_counter - at.host_counter;
-    let [crate::guest::Access::Write(DEVICE, value)] = &accesses[..] else {
+    let [crate::guest::Access::Write(DEVICE, value), frequency] = &accesses[..] else {
         panic!("{accesses:?}");
     };
+    assert_eq!(*frequency, write(DEVICE, counter_frequency()));
     let counter = u64::from_le_bytes(value.as_slice().try_into().unwrap());
     let ticks = counter - (1 << 40);
     assert!(ticks >= counter_frequency() / 50, "{ticks} ticks");

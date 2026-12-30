@@ -111,9 +111,6 @@ functions! {
 }
 
 unsafe extern "C" {
-    /// Returns the counter of the host, on which the counter of a vCPU is based.
-    pub(super) safe fn mach_absolute_time() -> u64;
-
     /// Releases a configuration object of a system library.
     fn os_release(object: Object);
 }
