@@ -763,12 +763,6 @@ the release page on GitHub shows this text.
   of a guest with much memory could take seconds longer.
 - An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at
   the start of the process could leave it behind with the name of the VM.
-- A restore and `kiln snapshot merge` read the page map of each incremental snapshot once.
-  Previously, the time for these searches grew with the square of the memory size, and the restore
-  of a guest with much memory could take seconds longer.
-- Many simultaneous clients of `kiln forward` no longer delay its reaction to Ctrl-C.
-- An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at
-  the start of the process could leave it behind with the name of the VM.
 - A restore of an incremental snapshot with `--load eager` and `kiln snapshot merge` search the
   memory files for holes only once. Previously, both could take many seconds if the snapshots were
   on a tmpfs, such as `/dev/shm`, and the guest had changed its memory in many places. For a guest
@@ -789,3 +783,6 @@ the release page on GitHub shows this text.
 - If the destination of a migration cannot parse the description of the VM, the error contains the
   reason, such as an unknown field or an exceeded limit. Previously, it always reported features of
   a later version.
+- After a reboot, the guest always starts with only its first vCPU. Previously, another vCPU could
+  run code of the previous guest at once, if that guest had started it within about 0.1 ms after the
+  start of the VM.
