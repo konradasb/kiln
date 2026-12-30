@@ -151,12 +151,20 @@ downloads can also open TCP connections and resolve names. The command checks th
 100 ms, and ends a process that uses more than 2 GiB
 ([0266](decisions/0266-container-images-on-macos.md)).
 
-Two other risks are higher than on Linux:
+Three other risks are higher than on Linux:
 
 - **The kernel of the host.** The attacker can use most system calls, and a call that the profile
   denies does not end the process.
 - **Load.** macOS has no control groups. Only the spec limits a VM, with the number of its vCPUs,
   the size of its memory and its `rate_limits`.
+- **Snapshots from others.** The state of the interrupt controller has a private format of Apple.
+  Kiln limits its size, but only Hypervisor.framework validates it, before the sandbox profile
+  applies to the process. In a [test](decisions/0267-snapshots-on-macos.md) with 20,000 modified
+  states, three ended the process, and the framework refused the others or continued. Restore only
+  snapshots whose origin you trust.
+
+A guest can end its own VM process with a write to a register of the interrupt controller that
+Hypervisor.framework does not support. Other VMs are not affected.
 
 For tenants who do not trust each other, use Linux and a jail.
 

@@ -990,6 +990,10 @@ them to what all hosts offer.
 If it is the time stamp counter, this processor runs at a different frequency from the one the guest
 knows, and cannot scale the counter. Most server processors can.
 
+If the message says that the snapshot requires Linux or macOS, it was created on the other system.
+The interrupt controllers of the two have different formats. Restore the VM on a host with the
+system in the message.
+
 If it is a disk, the file is longer or shorter than it was at the time of the snapshot. Give the VM
 the disk as it was then, or a copy of it. If it is a network card, its tap device has a different
 MTU, which you can change with `ip link set`.

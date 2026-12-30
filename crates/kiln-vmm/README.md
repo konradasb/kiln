@@ -178,6 +178,11 @@ files                                      ▓▓▓▓▓▓▓▓ synchronize 
 3. The guest resumes. A write to a disk sector that has not been copied yet waits for the copy of
    that sector ([decision 0106](../../docs/decisions/0106-disk-copy-during-guest-execution.md)).
 
+macOS has no log of written pages, but copies the mapping of the whole memory in milliseconds. The
+order is therefore different: the machine comes to rest, the memory is frozen as a copy-on-write
+copy, and the guest resumes. Kiln then copies the disks, and writes the frozen memory last ([decision
+0267](../../docs/decisions/0267-snapshots-on-macos.md)).
+
 The client opens the files of the snapshot, and passes them to the process ([decision
 0050](../../docs/decisions/0050-who-opens-the-files-of-a-snapshot.md)). It can also pass one pipe or
 socket for the whole snapshot. In this case, the guest is paused until the transfer is complete,

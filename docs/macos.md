@@ -132,13 +132,34 @@ A guest reads a file from the page cache of the Mac at 7,330 MiB/s, and writes a
 an `fsync` at the end. It creates 6,900 small files per second ([conditions of the
 measurement](decisions/0265-shared-directories-on-macos.md)).
 
+## Snapshots
+
+[Snapshots](snapshots.md), [crash dumps](crash-dumps.md) and restores have the same commands, API
+and files as on Linux. The differences are:
+
+- **A snapshot can continue only on the kind of host that created it.** A Mac refuses a snapshot
+  from Linux with `KILN-E0501`, and the reverse. Apple does not promise that a new version of macOS
+  accepts the snapshots of an older one.
+- **The pause does not depend on the speed of the disk.** The guest continues while Kiln writes a
+  copy-on-write copy of its memory. The pause was 8 ms for a guest with 512 MiB, and 17 ms for one
+  with 2 GiB, of which 1.6 GiB were in use (Apple M4, medians of 20 snapshots).
+- **A restore takes 14 ms** for a guest with 512 MiB, or 19 ms with `--load eager`, until the
+  command ends (Apple M4, medians of 25 restores).
+- **Not available:** incremental snapshots, memory servers, disk servers, and recorded [working
+  sets](snapshots.md#working-sets).
+
+A restored VM with `--net backend=user` gets a new gvproxy, and the guest keeps its addresses. While
+the original VM runs, publish other ports: `--net net0=ports=8081:80`.
+
+Decision [0267](decisions/0267-snapshots-on-macos.md) explains the design.
+
 ## Missing features
 
 A command or a spec that needs one of these features fails with an error that names it:
 
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
-- snapshots, forks, live migration and crash dumps;
+- forks and live migration, and [some options of snapshots](#snapshots);
 - vhost-user devices, disk servers and PCI devices of the host;
 - disks with direct I/O, reserved huge pages, and jails.
 

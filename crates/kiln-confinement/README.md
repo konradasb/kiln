@@ -181,7 +181,8 @@ The control thread installs the profile where it would confine itself on Linux, 
 and to all processes that they start. The other kinds of threads therefore have no rules of their
 own. Everything is denied, except for:
 
-- the use of files and sockets that are open already;
+- the use of files and sockets that are open already. For a file that is open only for writing,
+  `fstat` is denied, so `kiln-vmm` derives its size from seeks;
 - the removal of the VM's own files, each by its exact path;
 - connections to the Unix sockets in `vsock.host_ports`, each by its exact path, and for `kiln
   expose` to the API socket of the VM;

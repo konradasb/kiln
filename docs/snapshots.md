@@ -116,6 +116,9 @@ A VM with [reserved huge pages or prefaulting](memory.md#restores) is always res
 A lazily restored VM reads the snapshot for as long as it exists, so the content of the files must
 not change. You can delete the files. If one of them is truncated, the VM ends.
 
+On a Mac, [some options are missing](macos.md#snapshots), and a snapshot cannot move between Linux
+and macOS.
+
 A [memory server](memory-server-protocol.md) is a program that supplies the memory on demand, for
 example from object storage. `--memory-server SOCKET` names its Unix socket. The directory of the
 snapshot then needs only the file `state` and those of the disks, which can come from [a disk
@@ -512,3 +515,4 @@ Decision records:
 - [0229](decisions/0229-memory-server-restarts.md): Restarts of memory servers
 - [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server
 - [0239](decisions/0239-snapshots-at-a-guest-panic.md): Snapshots at a guest panic
+- [0267](decisions/0267-snapshots-on-macos.md): Snapshots on macOS
