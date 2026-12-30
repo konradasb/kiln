@@ -132,8 +132,8 @@ fn receive(
     let mut receive = || recvmsg(&stream, &mut bytes, &mut messages, RECEIVE_FLAGS | flags);
     let received = match receive() {
         // At the limit of open files, macOS has removed the files from the message, but not the
-        // bytes. Linux returns the bytes at once.
-        Err(Errno::MFILE) => {
+        // bytes. The error depends on the number of files. Linux returns the bytes at once.
+        Err(Errno::MFILE | Errno::MSGSIZE) => {
             let mut received = receive()?;
             received.flags |= ReturnFlags::CTRUNC;
             received
