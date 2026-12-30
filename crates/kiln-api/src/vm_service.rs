@@ -60,8 +60,8 @@ pub trait VmService {
     ///
     /// # Errors
     ///
-    /// Fails if the VM does not exist or does not support the changes. After an error, nothing has
-    /// changed.
+    /// Fails if the VM does not exist or does not support the changes. The changes before the one
+    /// that failed remain.
     fn update(&mut self, name: &str, update: UpdateVm) -> Result<Vm, Box<Problem>>;
 
     /// Adds a disk to a running VM. The ID of the disk is in its spec.

@@ -69,6 +69,9 @@ pub enum SnapshotError {
     /// A snapshot of the VM is in progress.
     #[error("a snapshot of the VM is in progress")]
     InProgress,
+    /// A migration has already read the settings of the VM.
+    #[error("the VM is migrating, and the destination would not receive a change of its settings")]
+    SettingsSent,
     /// A debugger is attached to the VM, and controls when the guest runs.
     #[error("a debugger is attached to the VM")]
     DebuggerAttached,
@@ -169,7 +172,7 @@ impl SnapshotError {
             Self::StateInBackEnd { .. } | Self::StateInHostDevice { .. } => {
                 ErrorCode::HiddenByBackEnd
             }
-            Self::InProgress => ErrorCode::SnapshotInProgress,
+            Self::InProgress | Self::SettingsSent => ErrorCode::SnapshotInProgress,
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
             Self::NotTracked | Self::ChangesUnknown { .. } => ErrorCode::ChangesUnknown,
             Self::WrongFile { .. }

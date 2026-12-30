@@ -19,10 +19,22 @@ pub(super) struct Saving {
     pub(super) machine: SavingMachine,
     /// The state of the VM after the pause.
     pub(super) afterwards: Afterwards,
+    /// The purpose of the saved state.
+    pub(super) purpose: Purpose,
     /// The process that may run the guest.
     pub(super) owner: Owner,
     /// The span of the pause, which ends when the guest may run.
     pub(super) capture: Span,
+}
+
+/// The purpose of the state that a VM is paused for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Purpose {
+    /// A snapshot or a crash dump. The guest continues in this VM.
+    Snapshot,
+    /// A migration. The guest continues with this state on the destination, unless the migration
+    /// fails.
+    Migration,
 }
 
 /// The process that may run the guest of a paused VM.
@@ -251,13 +263,18 @@ impl Vm {
             Restless::Unchanged(error) => SnapshotError::Machine(error),
             Restless::Ended => SnapshotError::Interrupted,
         })?;
-        let is_migration = matches!(*target, SnapshotTarget::Migration(_));
+        let purpose = match *target {
+            SnapshotTarget::Migration(_) => Purpose::Migration,
+            _ => Purpose::Snapshot,
+        };
+        let is_migration = purpose == Purpose::Migration;
         let time_to_deadline = self.time_to_deadline().filter(|_| is_migration);
         match machine.save(target, live_copy, time_to_deadline) {
             Ok(machine) => {
                 self.phase = Phase::Saving(Box::new(Saving {
                     machine,
                     afterwards,
+                    purpose,
                     owner: Owner::Here,
                     capture,
                 }));

@@ -183,6 +183,9 @@ a failure during the handover, the process exits.
   shared storage.
 - Until the migration ends, Kiln refuses requests to resize a disk, to add or remove a device, to
   merge layers, to fork the VM or to create a snapshot.
+- While the guest is paused for the migration, Kiln also refuses all other changes of the VM with
+  `KILN-E0502`, because the destination would not receive them. For a VM that was paused before, this
+  is the whole time of the copy.
 - Kiln does not announce the MAC address of a vhost-user network card. Switches learn its new
   location from the next frame that the guest sends.
 

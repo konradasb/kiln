@@ -1,13 +1,15 @@
 //! `kiln migrate` between two processes, whose threads are confined.
 
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::thread;
 
 use kiln_lab_files::lab_kernel;
 use kiln_sdk::spec::VmSpec;
-use kiln_sdk::{Client, CreateVm, VmState};
+use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
 use serde_json::json;
 
@@ -224,6 +226,44 @@ fn a_vm_moves_with_a_copy_of_its_overlay() {
     user.kiln(&["rm", "--force", "moved"]);
     user.expect_no_vms();
     assert_eq!(vms_with_files(&user), 0);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_change_that_the_destination_would_miss_is_refused() {
+    let user = User::new();
+    user.run_script(&["run", "--detach"], "web", COUNT);
+    user.kiln(&["pause", "web"]);
+    let source = Client::new(user.directory.join("kiln").join("web").join("api.sock"));
+    let destination = user.directory.join("silent");
+    let listener = UnixListener::bind(&destination).unwrap();
+    let change = ["update", "web", "--set=lifecycle.deadline.after_ms=3600000"];
+    thread::scope(|scope| {
+        let options = MigrationOptions::default();
+        let migration =
+            scope.spawn(move || source.migrate("web", &Client::new(destination), &options));
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"}") {
+            let mut piece = [0; 1000];
+            let length = connection.read(&mut piece).unwrap();
+            assert_ne!(length, 0, "incomplete request");
+            request.extend(&piece[..length]);
+        }
+        let response = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\
+                        Upgrade: kiln-migration\r\n\r\n";
+        connection.write_all(response.as_bytes()).unwrap();
+        // The guest is paused already, so its state is final when the source sends a message.
+        connection.read_exact(&mut [0]).unwrap();
+        user.expect_failure(&change, 1, "KILN-E0502");
+        drop(connection);
+        migration.join().unwrap().unwrap_err();
+    });
+    // The guest stays here, and so does the change.
+    user.kiln(&change);
+    let spec = user.inspect("web")["spec"].clone();
+    assert_eq!(spec["lifecycle"]["deadline"]["after_ms"], json!(3_600_000));
+    user.kiln(&["rm", "--force", "web"]);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use kiln_snapshot::SnapshotId;
 use kiln_spec::OnPanic;
 use kiln_trace::Span;
 
-use super::saving::{Afterwards, Owner, Saving};
+use super::saving::{Afterwards, Owner, Purpose, Saving};
 use super::{Action, Phase, StopReason, Vm};
 use crate::machine::Parts;
 use crate::snapshot::{Saved, SnapshotError};
@@ -146,6 +146,7 @@ impl Vm {
                 self.phase = Phase::Saving(Box::new(Saving {
                     machine,
                     afterwards,
+                    purpose: Purpose::Snapshot,
                     owner: Owner::Here,
                     capture: Span::none(),
                 }));

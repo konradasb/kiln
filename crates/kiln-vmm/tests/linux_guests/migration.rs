@@ -311,6 +311,33 @@ fn a_lost_destination_does_not_stop_the_guest() {
     assert_eq!(vm.state(), VmState::Running);
 }
 
+#[test]
+#[ignore = "needs a lab host"]
+fn settings_cannot_change_after_the_final_state() {
+    let disk = empty_disk("late-change");
+    let directory = Directory::new("late-change-vm");
+    let mut vm = start(with_disk(disk.path(), &directory.0.join("socket")));
+    // The final state of a running guest follows only after the copy of its memory.
+    let (target, _connection) = connection(LONG_PAUSE);
+    vm.save(target).unwrap();
+    vm.check_settings_can_change().unwrap();
+    vm.cancel_snapshot();
+
+    vm.act(Action::Pause).unwrap();
+    let (target, _connection) = connection(LONG_PAUSE);
+    vm.save(target).unwrap();
+    let error = vm.check_settings_can_change().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotInProgress, "{error}");
+    vm.cancel_snapshot();
+    vm.check_settings_can_change().unwrap();
+
+    // The guest continues here after a snapshot, with each change.
+    let snapshot = Directory::new("late-change-snapshot");
+    vm.save(snapshot.files()).unwrap();
+    vm.check_settings_can_change().unwrap();
+    outcome(&mut vm).unwrap();
+}
+
 /// Returns the other end of a connection to `destination`. After `fast_bytes`, the connection waits
 /// for `delay` before each piece of at most 128 KiB.
 pub(crate) fn slow_connection(
@@ -474,6 +501,8 @@ fn a_source_without_a_reply_leaves_its_disks_alone() {
 
     // The write in the queue of the source must not reach the disk of the destination.
     assert_eq!(source.state(), VmState::Paused);
+    // The guest may have to continue here, for which a deadline can need an extension.
+    source.check_settings_can_change().unwrap();
     let error = source.act(Action::Resume).unwrap_err();
     assert_eq!(error.code(), ErrorCode::MigrationOutcomeUnknown, "{error}");
     thread::sleep(Duration::from_secs(1));

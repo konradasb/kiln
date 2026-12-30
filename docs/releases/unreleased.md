@@ -588,3 +588,6 @@ the release page on GitHub shows this text.
 - `kiln device rm` with several devices continues after a failure, and reports the failures of all
   devices. Previously, an unknown ID ended the command after it had requested the removal of the
   devices before it.
+- While a guest is paused for its migration, a change of a rate limit, a network policy, the
+  metadata, the deadline or a size is refused with `KILN-E0502`. Previously, the change succeeded,
+  but the VM on the destination did not have it.

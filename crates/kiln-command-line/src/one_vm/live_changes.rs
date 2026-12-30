@@ -28,6 +28,8 @@ pub(super) fn update(vm: &mut Vm, update: UpdateVm) -> Result<(), Box<Problem>> 
         rate_limits,
         metadata,
     } = update;
+    vm.check_settings_can_change()
+        .map_err(|error| Box::new(Problem::new(error.code(), error.to_string())))?;
     let sizes = NewSizes {
         vcpus: cpu.and_then(|cpu| cpu.count),
         memory: memory.and_then(|memory| memory.size),

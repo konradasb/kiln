@@ -7,13 +7,33 @@
 use kiln_migration::{GuestState, Handover, MigrationError};
 use kiln_snapshot::Description;
 
-use super::saving::{Afterwards, Owner};
+use super::saving::{Afterwards, Owner, Purpose};
 use super::{Phase, Stop, StopReason, Vm};
 use crate::MachineError;
 use crate::migration::UnreleasedVm;
 use crate::snapshot::{Saved, SnapshotError};
 
 impl Vm {
+    /// Checks that a new setting, such as a rate limit, a network policy or a deadline, applies
+    /// wherever the guest continues. Callers of the methods that change settings must call this
+    /// method first.
+    ///
+    /// # Errors
+    ///
+    /// Fails while the VM is paused for a migration. The destination then uses the previous
+    /// settings, which it receives with the state of the guest. After a migration with an unknown
+    /// result, changes are possible again, because the guest may have to continue here.
+    pub fn check_settings_can_change(&self) -> Result<(), SnapshotError> {
+        match &self.phase {
+            Phase::Saving(saving)
+                if saving.purpose == Purpose::Migration && saving.owner != Owner::Unknown =>
+            {
+                Err(SnapshotError::SettingsSent)
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Unlocks the disk images, and releases the VM to the destination.
     pub(super) fn release_vm(&mut self, vm: UnreleasedVm) {
         let id = vm.description.id;

@@ -986,7 +986,8 @@ Otherwise, the snapshot was modified after Kiln wrote it. Use an unmodified copy
 The VM is paused briefly for each snapshot. It can be paused by a request during this time, in which
 case it remains paused afterwards, but it cannot be resumed. Until the snapshot is on disk, the VM
 can be stopped, which also cancels the snapshot. It cannot be forked, its disks cannot be resized,
-and no other snapshot can start.
+and no other snapshot can start. The same applies to a [migration](migration.md#limits). While the
+guest is paused for a migration, no setting of the VM can change.
 
 Wait for the snapshot to finish, and try again. If the snapshot is not needed, cancel the request
 that started it, such as `kiln snapshot create`, with Ctrl-C: the VM resumes immediately.
