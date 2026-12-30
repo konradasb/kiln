@@ -374,3 +374,6 @@ the release page on GitHub shows this text.
 - If the image of a pmem device is truncated while the VM runs, a disk or network request of the
   guest that uses a lost page as its buffer fails. Previously, the request could transfer zeros in
   the moment before the VM ended.
+- If `kiln resize --cpus` lowers the number of vCPUs and raises it again directly afterwards, the
+  guest gets back a vCPU that it releases in the meantime. Previously, the guest could be left
+  without the vCPU until it was restarted.

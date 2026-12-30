@@ -91,14 +91,29 @@ fn a_withdrawn_removal_keeps_the_vcpu() {
     controller.request(1);
     controller.request(2);
     assert_eq!(read(&controller)[..2], [1, 1]);
-    controller.write(1, &[ProcessorController::RELEASE]);
-    assert_eq!(read(&controller)[..2], [1, 1]);
     // The guest has read the request, and releases the vCPU later.
     controller.request(1);
     controller.write(1, &[ProcessorController::REQUESTED]);
     controller.request(2);
     let before = interrupts.get();
     controller.write(1, &[ProcessorController::RELEASE]);
+    assert_eq!((read(&controller)[1], interrupts.get()), (3, before + 1));
+    // Only the first release has an effect.
+    controller.write(1, &[ProcessorController::RELEASE]);
+    assert_eq!((interrupts.get(), removals.get()), (before + 1, 0));
+}
+
+#[test]
+fn a_removal_that_is_withdrawn_while_the_guest_reads_it_returns_the_vcpu() {
+    let (controller, interrupts, removals) = controller(ProcessorControllerState::at_boot(2, 2));
+    controller.request(1);
+    // The guest reads the register, and clears the flag with a second access.
+    assert_eq!(read(&controller)[1], 5);
+    controller.request(2);
+    controller.write(1, &[ProcessorController::REQUESTED]);
+    let before = interrupts.get();
+    controller.write(1, &[ProcessorController::RELEASE]);
+    // The guest has released the vCPU, and is told that it can use it again.
     assert_eq!((read(&controller)[1], interrupts.get()), (3, before + 1));
     assert_eq!(removals.get(), 0);
 }

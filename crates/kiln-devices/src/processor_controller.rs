@@ -176,11 +176,12 @@ impl ProcessorController {
             if is_wanted && !vcpu.has(VcpuFlags::USABLE) {
                 *vcpu = VcpuFlags::USABLE;
                 vcpu.set(VcpuFlags::ADDED);
-            } else if is_wanted && vcpu.has(VcpuFlags::REQUESTED) {
-                // The guest does not know about the removal yet.
+            } else if is_wanted {
+                // The guest may have read the request without having cleared it yet. The vCPU
+                // therefore remains marked as leaving, so that the guest gets it back if it
+                // releases it.
                 vcpu.clear(VcpuFlags::REQUESTED);
-                vcpu.clear(VcpuFlags::LEAVING);
-            } else if !is_wanted && vcpu.has(VcpuFlags::USABLE) {
+            } else if vcpu.has(VcpuFlags::USABLE) {
                 vcpu.set(VcpuFlags::REQUESTED);
                 vcpu.set(VcpuFlags::LEAVING);
             }
