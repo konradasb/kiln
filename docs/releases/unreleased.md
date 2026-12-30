@@ -768,7 +768,9 @@ the release page on GitHub shows this text.
 - An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at
   the start of the process could leave it behind with the name of the VM.
 - A restore of an incremental snapshot with `--load eager` and `kiln snapshot merge` search the
-  memory files for holes only once. Previously, both could take seconds longer if the snapshots were
-  on a tmpfs, such as `/dev/shm`, and the guest had changed its memory in many places.
+  memory files for holes only once. Previously, both could take many seconds if the snapshots were
+  on a tmpfs, such as `/dev/shm`, and the guest had changed its memory in many places. For a guest
+  with 1 GiB of memory, 400 MiB of data and 2,000 changed places, the restore takes 0.24 s instead
+  of 17.6 s, and the merge 0.41 s instead of 17.7 s (Pentium J5040, Linux 6.12, median of 12 runs).
 - `kiln snapshot merge` fails if the file `memory` of a snapshot is truncated during the merge.
   Previously, the merged snapshot could contain zeros in place of the missing data.
