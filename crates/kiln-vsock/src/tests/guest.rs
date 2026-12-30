@@ -144,7 +144,16 @@ impl Guest {
     }
 
     pub(super) fn start_as(origin: SessionOrigin, directory: &Directory) -> Self {
-        let worker = Arc::new(Worker::start_with_host_sockets(ThreadKind::Worker, "test").unwrap());
+        let worker = Worker::start_with_host_sockets(ThreadKind::Worker, "test").unwrap();
+        Self::start_in(Arc::new(worker), origin, directory)
+    }
+
+    /// Starts the device in a worker.
+    pub(super) fn start_in(
+        worker: Arc<Worker>,
+        origin: SessionOrigin,
+        directory: &Directory,
+    ) -> Self {
         let vsock = Vsock::new(worker, directory.listen().unwrap(), directory.settings());
         let vsock = vsock.unwrap();
         let mut guest = Self {
@@ -253,10 +262,20 @@ impl Guest {
         flags: u32,
         data: &[u8],
     ) {
+        self.queue_with(ports, operation, flags, data);
+        self.device.answers(TRANSMIT_QUEUE, 1);
+    }
+
+    /// Sends a packet without waiting.
+    pub(super) fn queue(&mut self, ports: Ports, operation: Operation, data: &[u8]) {
+        self.queue_with(ports, operation, 0, data);
+    }
+
+    fn queue_with(&mut self, ports: Ports, operation: Operation, flags: u32, data: &[u8]) {
         let header = Header::from_guest(CID, ports, operation)
             .with_content(flags, u32::try_from(data.len()).unwrap())
             .with_credit(self.credit);
-        self.send_raw(header.as_bytes(), data);
+        self.queue_raw(header.as_bytes(), data);
     }
 
     /// Sends arbitrary bytes, and waits until the device has processed them.

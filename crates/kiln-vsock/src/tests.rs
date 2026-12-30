@@ -20,6 +20,7 @@ use crate::*;
 
 mod guest;
 mod limits;
+mod turns;
 
 use guest::{CID, Directory, Guest, HostProgram, MAPPED_PORT};
 
@@ -143,6 +144,16 @@ fn the_guest_can_report_an_exit_code() {
     // Linux resets the device before it powers the machine off.
     guest.device.device.forget_driver();
     assert_eq!(guest.reported_exit_code(), Some(0));
+    // A pause does not discard the report, but the next boot does.
+    guest.device.resume(guest.device.stop());
+    assert_eq!(guest.reported_exit_code(), Some(0));
+    guest.device.device.start(Session {
+        origin: SessionOrigin::NewDriver,
+        features: 0,
+        queues: guest.device.stop(),
+        signal: Arc::clone(&guest.device.signal),
+    });
+    assert_eq!(guest.reported_exit_code(), None);
 }
 
 #[test]

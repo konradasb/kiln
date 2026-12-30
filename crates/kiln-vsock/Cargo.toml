@@ -25,6 +25,7 @@ zerocopy.workspace = true
 [dev-dependencies]
 kiln-agent-protocol.workspace = true
 kiln-confinement.workspace = true
+kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
 proptest.workspace = true
