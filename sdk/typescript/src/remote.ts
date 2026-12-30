@@ -130,6 +130,8 @@ export function connectToHost(remote: RemoteHost, signal?: AbortSignal): Promise
       secureContext,
       ALPNProtocols: ["http/1.1"],
       minVersion: "TLSv1.3",
+      // Otherwise `NODE_TLS_REJECT_UNAUTHORIZED` in the environment determines this.
+      rejectUnauthorized: true,
     });
     const abort = () => socket.destroy(signal?.reason);
     const fail = (error: Error) => {

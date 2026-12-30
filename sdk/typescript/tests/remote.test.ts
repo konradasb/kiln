@@ -193,6 +193,19 @@ describe("Client.remote", () => {
     await assert.rejects(stranger.vms(), ConnectionLostError);
   });
 
+  test("the environment cannot disable the verification of the host", async (t) => {
+    const address = await serveRemotely(
+      t,
+      answering(() => [200, { vms: [] }], []),
+    );
+    const distrustful = await Client.remote(address, credentials("client", "other"));
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    t.after(() => {
+      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    });
+    await assert.rejects(distrustful.vms(), NotConnectedError);
+  });
+
   test("the host receives the name that the client uses", async (t) => {
     const names: unknown[] = [];
     const respond = answering(() => [200, { vms: [] }], []);

@@ -503,3 +503,5 @@ the release page on GitHub shows this text.
   `ConnectionLostError`. Previously, it raised a `TimeoutError`, also without a time limit.
 - The Python SDK connects to a remote host with an IPv6 and an IPv4 address if this host does not
   support IPv6.
+- The TypeScript SDK verifies the certificate of a remote host independently of the environment
+  variable `NODE_TLS_REJECT_UNAUTHORIZED`.
