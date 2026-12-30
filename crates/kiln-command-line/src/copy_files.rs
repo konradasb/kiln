@@ -1,6 +1,6 @@
 //! `kiln cp`: copies files between the host and a guest.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Args;
@@ -88,6 +88,7 @@ impl CopyFiles {
         };
         match (&self.from, &self.to) {
             (Place::Host(from), Place::Guest { name, path }) => {
+                check_that_it_has_a_name(from)?;
                 if self.max_size.is_some() {
                     return Err(Failure {
                         code: ErrorCode::InvalidValue,
@@ -98,6 +99,7 @@ impl CopyFiles {
                 Ok(agent(name)?.copy_in(from, path)?)
             }
             (Place::Guest { name, path }, Place::Host(to)) => {
+                check_that_it_has_a_name(Path::new(path))?;
                 let mut agent = agent(name)?;
                 if let Some(max_size) = self.max_size {
                     agent = agent.with_max_copy_size(max_size);
@@ -113,9 +115,41 @@ impl CopyFiles {
     }
 }
 
+/// Checks that the path of a source ends with a name, which the copy in an existing directory
+/// receives.
+fn check_that_it_has_a_name(source: &Path) -> Result<(), Failure> {
+    if source.file_name().is_some() {
+        return Ok(());
+    }
+    Err(Failure {
+        code: ErrorCode::InvalidValue,
+        detail: format!(
+            "the source `{}` does not end with the name of a file or directory",
+            source.display()
+        ),
+        fix: Some("specify a path with a name, such as `../site` instead of `.`".to_owned()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_without_a_name_is_refused_before_the_connection() {
+        for (from, to) in [(".", "web:/srv"), ("site/..", "web:/srv"), ("web:/", ".")] {
+            let copy = CopyFiles {
+                wait: 0,
+                max_size: None,
+                from: parse_place(from).unwrap(),
+                to: parse_place(to).unwrap(),
+            };
+            let failure = copy.run().unwrap_err();
+            assert_eq!(failure.code, ErrorCode::InvalidValue, "{failure}");
+            assert!(failure.detail.contains("does not end with the name"));
+        }
+        check_that_it_has_a_name(Path::new("site/")).unwrap();
+    }
 
     #[test]
     fn a_colon_separates_the_vm_and_the_path() {
