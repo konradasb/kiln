@@ -7,9 +7,10 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
+use std::path::Path;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl};
+use rustix::fs::{Mode, OFlags, fcntl_getfl, open};
 use rustix::io::{Errno, ioctl_fionbio};
 
 /// The interval at which a blocked output checks for a cancellation. The VM has already resumed at
@@ -96,6 +97,14 @@ pub(super) struct StreamInput {
 }
 
 impl StreamInput {
+    /// Opens a file for an input. In blocking mode, the open of a FIFO would wait for a writer, and
+    /// could not be cancelled. In non-blocking mode, the first read waits instead: `poll` reports
+    /// the end of a FIFO only after a writer has opened and closed it.
+    pub(super) fn open_file(path: &Path) -> io::Result<File> {
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        Ok(open(path, flags, Mode::empty())?.into())
+    }
+
     /// Waits until the file has data, has ended or has failed.
     fn wait(&self) -> io::Result<()> {
         loop {
@@ -131,7 +140,10 @@ impl Read for StreamInput {
 #[cfg(test)]
 mod tests {
     use std::io::pipe;
-    use std::thread;
+    use std::time::Duration;
+    use std::{env, fs, process, thread};
+
+    use rustix::fs::{CWD, mkfifoat};
 
     use super::*;
 
@@ -158,6 +170,31 @@ mod tests {
         canceller.write_all(&[1]).unwrap();
         let error = input.read(&mut [0]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
+    }
+
+    #[test]
+    fn a_fifo_without_a_writer_is_not_at_its_end() {
+        let path = env::temp_dir().join(format!("kiln-stream-{}", process::id()));
+        mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+        let (cancellation, mut canceller) = pipe().unwrap();
+        let mut input = StreamInput {
+            file: StreamInput::open_file(&path).unwrap(),
+            cancellation: Some(cancellation.into()),
+        };
+        let mut received = Vec::new();
+        thread::scope(|scope| {
+            let reader = scope.spawn(|| input.read_to_end(&mut received));
+            // A reader that does not wait would have ended by then.
+            thread::sleep(Duration::from_millis(50));
+            fs::write(&path, "stream").unwrap();
+            assert_eq!(reader.join().unwrap().unwrap(), 6);
+        });
+        assert_eq!(received, b"stream");
+
+        input.file = StreamInput::open_file(&path).unwrap();
+        canceller.write_all(&[1]).unwrap();
+        input.read(&mut [0]).unwrap_err();
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

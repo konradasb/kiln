@@ -63,7 +63,7 @@ impl SavedVm {
     }
 
     /// Like [`Self::open_passed`], but once the file `cancellation` is readable, this method and
-    /// [`Self::restore`] no longer wait for the data of a stream, and fail.
+    /// [`Self::restore`] no longer wait for a stream or its data, and fail.
     ///
     /// # Errors
     ///
@@ -84,7 +84,7 @@ impl SavedVm {
         } else {
             let file = match duplicate {
                 Some(file) => File::from(file),
-                None => File::open(path).map_err(cannot_open(path))?,
+                None => StreamInput::open_file(path).map_err(cannot_open(path))?,
             };
             (SavedDirectory::at(path), Some(file))
         };

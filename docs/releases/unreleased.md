@@ -602,7 +602,8 @@ the release page on GitHub shows this text.
 - If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists,
   its process no longer remains in the background with the name of the VM.
 - SIGTERM, SIGINT and SIGHUP end `kiln serve` while it waits for the data of a snapshot stream or a
-  migration. Previously, a stalled stream prevented the end of the process.
+  migration, or for the writer of a FIFO with a stream. Previously, a stalled stream prevented the
+  end of the process.
 - The errors of a snapshot, a migration or a balloon name the disk, the network card or the other
   device that caused them. Previously, some named only the kind of the device or its PCI slot.
 - A snapshot of a VM contains an open file of a shared directory with one of its remaining names, if

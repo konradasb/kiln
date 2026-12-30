@@ -7,6 +7,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use serde_json::json;
@@ -187,6 +188,16 @@ fn half_of_stream(user: &User) -> Vec<u8> {
     stream
 }
 
+/// Asks a server to restore a VM from a stream. Returns the connection for the response.
+fn request_restore(socket: &Path, stream: &Path) -> UnixStream {
+    let body = json!({ "snapshot": { "path": stream } }).to_string();
+    let length = body.len();
+    let request = format!("POST /v1/vms HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}");
+    let mut client = UnixStream::connect(socket).unwrap();
+    client.write_all(request.as_bytes()).unwrap();
+    client
+}
+
 /// The other half of the stream never arrives, so the creation of the VM does not end.
 #[test]
 #[ignore = "needs a lab host"]
@@ -219,14 +230,33 @@ fn a_signal_ends_a_server_that_waits_for_a_stream() {
     let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
     let mut server = Process(server.spawn().unwrap());
     wait("the socket", || socket.exists());
-    let body = json!({ "snapshot": { "path": stream } }).to_string();
-    let length = body.len();
-    let request = format!("POST /v1/vms HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}");
-    let mut client = UnixStream::connect(&socket).unwrap();
-    client.write_all(request.as_bytes()).unwrap();
+    let _client = request_restore(&socket, &stream);
     // This waits until the server has opened the stream, and then until it has read most of it.
     let mut input = File::options().write(true).open(&stream).unwrap();
     input.write_all(&half).unwrap();
+    send("-TERM", &server.0);
+    wait("the end of the server", || {
+        server.0.try_wait().unwrap().is_some()
+    });
+    assert!(!socket.exists());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_signal_ends_a_server_that_waits_for_the_writer_of_a_stream() {
+    let user = User::new();
+    let [socket, stream] = ["api.sock", "stream"].map(|name| user.directory.join(name));
+    let made = Command::new("mkfifo").arg(&stream).status().unwrap();
+    assert!(made.success());
+    let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
+    let mut server = Process(server.spawn().unwrap());
+    wait("the socket", || socket.exists());
+    let _client = request_restore(&socket, &stream);
+    let files = format!("/proc/{}/fd", server.0.id());
+    wait("the server has opened the stream", || {
+        let mut files = fs::read_dir(&files).unwrap().map(Result::unwrap);
+        files.any(|file| fs::read_link(file.path()).is_ok_and(|path| path == stream))
+    });
     send("-TERM", &server.0);
     wait("the end of the server", || {
         server.0.try_wait().unwrap().is_some()
