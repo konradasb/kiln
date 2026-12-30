@@ -183,6 +183,7 @@ users create a disk with other programs, or use a project such as Kata Container
 | `ext4.rs` | `Volume`: a filesystem that is being written |
 | `ext4/block_allocator.rs`, `ext4/file_content.rs`, `ext4/disk_file.rs` | the content of files |
 | `ext4/metadata.rs`, `ext4/geometry.rs`, `ext4/inode_numbering.rs` | the last step: the size of the disk, inodes and groups |
+| `ext4/metadata/layout.rs` | the positions of the bitmaps, the tables of inodes and the journal |
 | `ext4/metadata/directories.rs`, `ext4/directory.rs` | directories |
 | `ext4/directory_index.rs`, `ext4/name_hash.rs` | the hash index of a directory, and the hash of a name |
 | `ext4/*.rs` | one structure of ext4 each |

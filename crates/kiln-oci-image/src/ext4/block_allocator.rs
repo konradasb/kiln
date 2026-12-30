@@ -38,7 +38,7 @@ impl Extent {
 }
 
 /// The free blocks of a disk.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct BlockAllocator {
     /// The free ranges: the end of each, by its start. Adjacent ranges are combined.
     free: BTreeMap<u64, u64>,

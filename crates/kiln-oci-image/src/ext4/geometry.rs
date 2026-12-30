@@ -60,19 +60,23 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
-    /// Chooses the smallest disk that has space for its content and for the free space in the
-    /// settings. The gaps that removed files have left count as free space only if the disk would
+    /// Chooses the smallest disk with at least `min_groups` groups that has space for its content
+    /// and for the free space in the settings. The gaps that removed files have left count as free space only if the disk would
     /// otherwise be too large, because the journal and the tables need contiguous blocks.
     ///
     /// # Errors
     ///
     /// Fails if the disk would be larger than the settings allow.
-    pub(super) fn new(demand: Demand, settings: &DiskSettings) -> Result<Self, VolumeError> {
+    pub(super) fn new(
+        demand: Demand,
+        settings: &DiskSettings,
+        min_groups: u32,
+    ) -> Result<Self, VolumeError> {
         let free = settings.free_space.as_u64().div_ceil(BLOCK_SIZE.into());
         let additional = demand.pending.saturating_add(free);
         let content = demand.used_end.saturating_add(additional);
         let max_groups = max_groups(settings);
-        let mut groups = 1;
+        let mut groups = min_groups;
         while groups <= max_groups {
             let geometry = Self::with_groups(groups, demand.inodes);
             let needed = content.saturating_add(geometry.overhead());
@@ -204,7 +208,7 @@ mod tests {
             free_space: ByteSize::from_gib(free_gib),
             max_size: ByteSize::from_gib(1024),
         };
-        Geometry::new(demand, &settings)
+        Geometry::new(demand, &settings, 1)
     }
 
     #[test]

@@ -5,6 +5,9 @@
 //! never in memory together.
 
 mod directories;
+mod layout;
+
+use std::ops::Range;
 
 use kiln_crc32c::continue_crc32c;
 use kiln_units::ByteSize;
@@ -16,7 +19,7 @@ use super::block_allocator::{BlockAllocator, Extent};
 use super::directory;
 use super::disk_file::{BufferedWriter, DiskFile};
 use super::extent_tree::{self, ROOT_SIZE};
-use super::geometry::{self, BLOCKS_PER_GROUP, Demand, Geometry};
+use super::geometry::{self, BLOCKS_PER_GROUP, Geometry};
 use super::group_descriptor::{
     BLOCKS_UNINITIALIZED, GroupDescriptor, GroupProperties, INODES_UNINITIALIZED, INODES_ZEROED,
 };
@@ -31,18 +34,7 @@ use super::{
 use crate::digest::Digest;
 use crate::file_tree::{FileTree, Node, NodeContent, NodeId};
 use crate::tar::Timestamp;
-
-/// The positions of the structures of each group.
-struct GroupLayout {
-    /// The block with the bitmap of the blocks.
-    block_bitmap: u64,
-    /// The block with the bitmap of the inodes.
-    inode_bitmap: u64,
-    /// The first block of the table with the inodes.
-    inode_table: u64,
-    /// The number of inodes that are directories.
-    directories: u32,
-}
+use layout::{DiskLayout, GroupLayout};
 
 /// The state while the structures are being written.
 struct MetadataWriter<'disk, D> {
@@ -74,20 +66,25 @@ pub(super) fn write<D: DiskFile>(
 ) -> Result<DiskSummary, VolumeError> {
     let numbering = Numbering::new(tree);
     let used_inodes = numbering.used_inodes();
-    let max_groups = geometry::max_groups(&volume.settings);
-    let max_blocks = geometry::blocks_of(max_groups).start;
-    let demand = Demand {
-        used_end: volume.allocator.used_end(),
-        used: max_blocks.saturating_sub(volume.allocator.free_blocks()),
-        pending: pending_blocks(tree, &numbering),
-        inodes: used_inodes,
-    };
-    let geometry = Geometry::new(demand, &volume.settings)?;
-    let size = ByteSize::from_bytes(geometry.blocks().saturating_mul(BLOCK_SIZE_U64));
+    let pending = pending_blocks(tree, &numbering);
+    let layout = DiskLayout::new(&volume.allocator, &volume.settings, pending, used_inodes)?;
+    let blocks = layout.geometry.blocks();
+    let size = ByteSize::from_bytes(blocks.saturating_mul(BLOCK_SIZE_U64));
     volume.disk.set_size(size).map_err(VolumeError::Disk)?;
 
-    let mut writer = MetadataWriter::new(volume, geometry, max_groups, identity)?;
-    let journal = writer.write_journal()?;
+    let (uuid, hash_seed) = identifiers(identity);
+    let mut writer = MetadataWriter {
+        disk: volume.disk,
+        writer: volume.writer,
+        inode_writer: BufferedWriter::new(),
+        allocator: layout.allocator,
+        geometry: layout.geometry,
+        groups: layout.groups,
+        uuid,
+        seed: continue_crc32c(u32::MAX, &uuid),
+        hash_seed,
+    };
+    let journal = writer.write_journal(&layout.journal)?;
     for ((node, parent), number) in numbering.files.iter().zip(inode_numbers()) {
         writer.write_node(tree, &numbering, *node, (number, *parent))?;
     }
@@ -147,54 +144,7 @@ impl WrittenContent {
     }
 }
 
-impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
-    /// Allocates the bitmaps and the tables of all groups.
-    fn new(
-        volume: Volume<'disk, D>,
-        geometry: Geometry,
-        max_groups: u32,
-        identity: &Digest,
-    ) -> Result<Self, VolumeError> {
-        let mut allocator = volume.allocator;
-        // A disk with the maximum size would have had more descriptors.
-        for group in geometry::backup_groups(geometry.groups) {
-            let used = geometry::backup_blocks(group, geometry.groups);
-            allocator.release(used.end..geometry::backup_blocks(group, max_groups).end);
-        }
-        allocator.truncate(geometry.blocks());
-
-        let mut one_for_each_group = |count: u32| {
-            (0..geometry.groups)
-                .map(|_| Ok(allocator.allocate_contiguous(count.into())?.start))
-                .collect::<Result<Vec<_>, VolumeError>>()
-        };
-        let block_bitmaps = one_for_each_group(1)?;
-        let inode_bitmaps = one_for_each_group(1)?;
-        let inode_tables = one_for_each_group(geometry.table_blocks())?;
-        let bitmaps = block_bitmaps.into_iter().zip(inode_bitmaps);
-        let groups =
-            bitmaps
-                .zip(inode_tables)
-                .map(|((block_bitmap, inode_bitmap), inode_table)| GroupLayout {
-                    block_bitmap,
-                    inode_bitmap,
-                    inode_table,
-                    directories: 0,
-                });
-        let (uuid, hash_seed) = identifiers(identity);
-        Ok(Self {
-            disk: volume.disk,
-            writer: volume.writer,
-            inode_writer: BufferedWriter::new(),
-            allocator,
-            geometry,
-            groups: groups.collect(),
-            uuid,
-            seed: continue_crc32c(u32::MAX, &uuid),
-            hash_seed,
-        })
-    }
-
+impl<D: DiskFile> MetadataWriter<'_, D> {
     /// Allocates and writes a block. Returns its position.
     fn write_block(&mut self, block: &[u8; BLOCK_SIZE_USIZE]) -> Result<u64, VolumeError> {
         let position = self.allocator.allocate(1)?.start;
@@ -225,13 +175,11 @@ impl<'disk, D: DiskFile> MetadataWriter<'disk, D> {
         Ok((Location::Extents(root), blocks))
     }
 
-    /// Creates the journal. Returns the root of its extents.
-    fn write_journal(&mut self) -> Result<[u8; ROOT_SIZE], VolumeError> {
-        let blocks = self.geometry.journal_blocks();
-        let range = self.allocator.allocate_contiguous(blocks.into())?;
-        let superblock = JournalSuperblock::new(blocks, self.uuid);
-        self.write_at_block(range.start, superblock.as_bytes())?;
-        let extent = Extent::new(0, &range).ok_or(VolumeError::Full)?;
+    /// Creates the journal in `blocks`. Returns the root of its extents.
+    fn write_journal(&mut self, blocks: &Range<u64>) -> Result<[u8; ROOT_SIZE], VolumeError> {
+        let superblock = JournalSuperblock::new(self.geometry.journal_blocks(), self.uuid);
+        self.write_at_block(blocks.start, superblock.as_bytes())?;
+        let extent = Extent::new(0, blocks).ok_or(VolumeError::Full)?;
         let (location, blocks) = self.write_extents(&[extent], JOURNAL_INODE)?;
         let properties = Properties {
             mode: inode::FILE | 0o600,
