@@ -7,6 +7,7 @@ use clap::Args;
 use kiln_vmm::merge_snapshots;
 
 use super::inspect::read;
+use super::remove_incomplete;
 use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
@@ -61,7 +62,8 @@ impl Merge {
             is_wanted,
         );
         let merged = merged.map_err(Failure::from)?;
-        copy_saved_initramfs(&self.directory, &self.output)?;
+        copy_saved_initramfs(&self.directory, &self.output)
+            .inspect_err(|_| remove_incomplete(&self.output))?;
         writeln!(output, "{}", merged.id)?;
         Ok(())
     }

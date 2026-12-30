@@ -18,7 +18,11 @@ mod restore;
 mod source;
 mod stream_file;
 
+#[cfg(target_os = "linux")]
+use std::fs;
 use std::io::Write;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 
 use clap::{Args, Subcommand};
 
@@ -83,5 +87,14 @@ impl Snapshots {
             Command::Merge(merge) => merge.run(output),
             Command::Inspect(inspect) => inspect.run(output),
         }
+    }
+}
+
+/// Removes a new snapshot without all its files. Otherwise, the user could mistake it for a complete
+/// one, and could not repeat the command.
+#[cfg(target_os = "linux")]
+fn remove_incomplete(directory: &Path) {
+    if let Err(error) = fs::remove_dir_all(directory) {
+        log::warn!("cannot remove {}: {error}", directory.display());
     }
 }

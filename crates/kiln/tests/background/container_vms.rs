@@ -215,6 +215,15 @@ fn a_snapshot_without_all_its_files_is_removed() {
     fs::remove_dir(&initramfs).unwrap();
     user.kiln(&create);
     user.kiln(&["rm", "--force", "web"]);
+
+    let saved = snapshot.join("initramfs");
+    let _ = fs::remove_file(&saved);
+    fs::create_dir(&saved).unwrap();
+    let merged = user.directory.join("merged");
+    let output = format!("--output={}", merged.display());
+    let merge = ["snapshot", "merge", &output, snapshot.to_str().unwrap()];
+    user.expect_failure(&merge, 3, "to add the initramfs");
+    assert!(!merged.exists());
 }
 
 /// Two hosts that share the image store, such as in a home directory on a network file system. A
