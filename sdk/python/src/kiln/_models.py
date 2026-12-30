@@ -627,10 +627,10 @@ class NetworkBackend(Word):
     """
 
     USER = "user"
-    """A userspace network stack, ``passt``, which Kiln starts and which ends with the VM, or which
-    already runs at ``socket``.
+    """A userspace network stack, ``passt``, or ``gvproxy`` on macOS.
 
-    It requires no privileges. The host reaches only the published ``ports`` of the guest.
+    Kiln starts it, and it ends with the VM. On Linux, it can also already run at ``socket``. It
+    requires no privileges. The host reaches only the published ``ports`` of the guest.
     """
 
 
@@ -1097,7 +1097,7 @@ class NetworkSpec:
     backend is ``user``.
 
     Kiln connects to it once for each start of the VM. The default is a new ``passt`` process, which
-    Kiln starts.
+    Kiln starts. A socket requires Linux.
     """
 
     tap: str | None = None

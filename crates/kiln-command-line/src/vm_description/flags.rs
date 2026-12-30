@@ -54,9 +54,10 @@ pub(super) struct SpecFlags {
     #[arg(long = "disk", value_name = "PATH|FIELDS")]
     disks: Vec<Fields>,
     /// Add a network card: a tap device, or fields such as `tap=tap0,mac=02:00:00:00:00:01`.
-    /// Without a value, Kiln creates a network, which requires root. `ports=8080:80` publishes a
-    /// guest port through passt, without root. `reach=internet` blocks private networks, and
-    /// `reach=github.com+tcp:10.0.0.5:5432` allows only the listed destinations. Can be repeated.
+    /// Without a value, Kiln creates a network, which requires root and Linux. `ports=8080:80`
+    /// publishes a guest port through passt, or through gvproxy on macOS, without root.
+    /// `reach=internet` blocks private networks, and `reach=github.com+tcp:10.0.0.5:5432` allows
+    /// only the listed destinations. Can be repeated.
     #[arg(
         long = "net",
         value_name = "TAP|FIELDS",

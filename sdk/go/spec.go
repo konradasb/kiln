@@ -335,9 +335,10 @@ const (
 	// privileges.
 	NetworkAutomatic NetworkBackend = "automatic"
 
-	// NetworkUser is the userspace network stack passt, which Kiln starts and
-	// stops with the VM. It requires no privileges. The host can reach only the
-	// published Ports of the guest.
+	// NetworkUser is a userspace network stack: passt, or gvproxy on macOS. Kiln
+	// starts it, and it ends with the VM. On Linux, it can also already run at
+	// Socket. It requires no privileges. The host reaches only the published
+	// Ports of the guest.
 	NetworkUser NetworkBackend = "user"
 )
 

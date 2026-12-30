@@ -2603,7 +2603,7 @@ The host side of a network card.
 |---|---|---|
 | <a name="NetworkBackend.TAP"></a>`TAP` | `'tap'` | An existing tap device. |
 | <a name="NetworkBackend.AUTOMATIC"></a>`AUTOMATIC` | `'automatic'` | A network that Kiln creates, and removes with the VM. The guest can reach whatever the host can, but no other VM in such a network. Only the host can reach the guest. |
-| <a name="NetworkBackend.USER"></a>`USER` | `'user'` | A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which already runs at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest. |
+| <a name="NetworkBackend.USER"></a>`USER` | `'user'` | A userspace network stack, `passt`, or `gvproxy` on macOS. Kiln starts it, and it ends with the VM. On Linux, it can also already run at `socket`. It requires no privileges. The host reaches only the published `ports` of the guest. |
 
 <a name="NetworkError"></a>
 ### class NetworkError
@@ -2680,7 +2680,7 @@ A network card.
 | <a name="NetworkSpec.reach"></a>`reach` | `list[str] \| None` | The destinations that the guest may reach. Not available for the backend `tap`. An empty list allows none, and without a list the guest can reach everything. `internet` allows all addresses outside private networks, `dns` the name server that Kiln gives to the guest, which `internet` includes. `github.com` and `*.github.com` allow the public addresses of a domain name and of its subdomains, and looking them up. Any other entry is an address or a network, such as `10.0.0.0/8`. A protocol and ports can restrict an entry, as in `tcp:10.0.0.5:5432`. The guest can always answer the host. The list can be changed while the VM runs. |
 | <a name="NetworkSpec.receive_rate_limit"></a>`receive_rate_limit` | `RateLimitSpec \| None` | The rate limit for frames to the guest. The host drops frames if too many are waiting. |
 | <a name="NetworkSpec.send_rate_limit"></a>`send_rate_limit` | `RateLimitSpec \| None` | The rate limit for frames from the guest. Frames over the limit wait in the guest's queue. |
-| <a name="NetworkSpec.socket"></a>`socket` | `str \| None` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. |
+| <a name="NetworkSpec.socket"></a>`socket` | `str \| None` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. A socket requires Linux. |
 | <a name="NetworkSpec.tap"></a>`tap` | `str \| None` | The name of the tap device, if the backend is `tap`. |
 | <a name="NetworkSpec.vhost"></a>`vhost` | `bool` | Whether the host kernel serves the queues, with vhost-net. Round trips then take less time, and the guest sends faster over TCP, but transfers fewer small packets per second. Requires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for the card, `metadata` or `memory.max`. |
 

@@ -2675,7 +2675,7 @@ A network card.
 | <a id="property-reach-1"></a> `reach?` | `string`[] \| `null` | The destinations that the guest may reach. Not available for the backend `tap`. An empty list allows none, and without a list the guest can reach everything. `internet` allows all addresses outside private networks, `dns` the name server that Kiln gives to the guest, which `internet` includes. `github.com` and `*.github.com` allow the public addresses of a domain name and of its subdomains, and looking them up. Any other entry is an address or a network, such as `10.0.0.0/8`. A protocol and ports can restrict an entry, as in `tcp:10.0.0.5:5432`. The guest can always answer the host. The list can be changed while the VM runs. |
 | <a id="property-receive_rate_limit-1"></a> `receive_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames to the guest. The host drops frames if too many are waiting. |
 | <a id="property-send_rate_limit-1"></a> `send_rate_limit?` | [`RateLimitSpec`](#ratelimitspec) \| `null` | The rate limit for frames from the guest. Frames over the limit wait in the guest's queue. |
-| <a id="property-socket-4"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. |
+| <a id="property-socket-4"></a> `socket?` | `string` \| `null` | The Unix socket of a running `passt` or of another program with the same protocol, if the backend is `user`. Kiln connects to it once for each start of the VM. The default is a new `passt` process, which Kiln starts. A socket requires Linux. |
 | <a id="property-tap-1"></a> `tap?` | `string` \| `null` | The name of the tap device, if the backend is `tap`. |
 | <a id="property-vhost-1"></a> `vhost?` | `boolean` | Whether the host kernel serves the queues, with vhost-net. Round trips then take less time, and the guest sends faster over TCP, but transfers fewer small packets per second. Requires `/dev/vhost-net` and the backend `tap`. Not available together with rate limits for the card, `metadata` or `memory.max`. |
 
@@ -3442,9 +3442,9 @@ The host side of a network card.
 - `"tap"`: An existing tap device.
 - `"automatic"`: A network that Kiln creates, and removes with the VM. The guest can reach
   whatever the host can, but no other VM in such a network. Only the host can reach the guest.
-- `"user"`: A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or
-  which already runs at `socket`. It requires no privileges. The host reaches only the published
-  `ports` of the guest.
+- `"user"`: A userspace network stack, `passt`, or `gvproxy` on macOS. Kiln starts it, and it
+  ends with the VM. On Linux, it can also already run at `socket`. It requires no privileges. The
+  host reaches only the published `ports` of the guest.
 
 ***
 

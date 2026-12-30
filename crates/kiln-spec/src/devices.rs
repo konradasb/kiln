@@ -157,7 +157,7 @@ pub struct NetworkSpec {
     pub reach: Option<Vec<Destination>>,
     /// The Unix socket of a running `passt` or of another program with the same protocol, if the
     /// backend is `user`. Kiln connects to it once for each start of the VM. The default is a new
-    /// `passt` process, which Kiln starts.
+    /// `passt` process, which Kiln starts. A socket requires Linux.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("x-kiln-host-resource" = [HostUse::CONNECT]))]
     pub socket: Option<PathBuf>,
@@ -191,9 +191,9 @@ pub enum NetworkBackend {
     /// A network that Kiln creates, and removes with the VM. The guest can reach whatever the host
     /// can, but no other VM in such a network. Only the host can reach the guest.
     Automatic,
-    /// A userspace network stack, `passt`, which Kiln starts and which ends with the VM, or which
-    /// already runs at `socket`. It requires no privileges. The host reaches only the published
-    /// `ports` of the guest.
+    /// A userspace network stack, `passt`, or `gvproxy` on macOS. Kiln starts it, and it ends with
+    /// the VM. On Linux, it can also already run at `socket`. It requires no privileges. The host
+    /// reaches only the published `ports` of the guest.
     User,
 }
 
