@@ -734,3 +734,7 @@ the release page on GitHub shows this text.
   Rust SDK and the commands, and a very low rate limit no longer ends the worker of its device.
 - On macOS, a client of the API that shuts down only its sending side no longer cancels the snapshot
   that it waits for.
+- On macOS, a VM of `nohup kiln run` continues after the end of its terminal, and `kiln snapshot
+  create` without `nohup` removes its incomplete snapshot if the terminal is closed.
+- On macOS, `kiln snapshot receive` notices the end of an incomplete stream from a FIFO. Previously,
+  it waited forever.

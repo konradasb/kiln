@@ -27,11 +27,4 @@ a common development machine, and could use only the SDKs.
 - *A thread that waits for signals with `sigwait` on macOS.* It would consume the signal, so the
   exit status would not show that a signal ended the command.
 
-**Known limits.**
-
-- macOS does not tell a process which signals it ignores ([0141](0141-deferred-signals.md)).
-  `snapshot create` therefore does not defer `SIGHUP` there. Otherwise, a closed terminal would
-  cancel a command under `nohup`. If the terminal of a command without `nohup` is closed, an
-  incomplete snapshot directory remains.
-
 Releases contain the client ([0156](0156-macos-client-in-releases.md)).

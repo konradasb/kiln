@@ -62,7 +62,7 @@ rustix = { workspace = true, features = ["thread"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true
-nix = { workspace = true, features = ["event"] }
+nix = { workspace = true, features = ["event", "poll"] }
 
 [dev-dependencies]
 kiln-compressed-kernel = { workspace = true, features = ["files"] }

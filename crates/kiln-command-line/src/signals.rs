@@ -1,5 +1,7 @@
 //! Signals as files, so that a thread can wait for them together with other files.
 
+#[cfg(target_os = "macos")]
+mod actions;
 #[cfg(target_os = "linux")]
 mod ignored;
 #[cfg(target_os = "macos")]
@@ -12,10 +14,14 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use nix::sys::signal::{SigSet, Signal};
-use rustix::event::{PollFd, Timespec, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
 use crate::failure::{Failure, host_failure};
+#[cfg(target_os = "macos")]
+use actions::ignored_signals;
+#[cfg(target_os = "linux")]
+use ignored::ignored_signals;
 #[cfg(target_os = "macos")]
 pub(crate) use kernel_queue::SignalFile;
 #[cfg(target_os = "linux")]
@@ -23,6 +29,26 @@ pub(crate) use signal_descriptor::SignalFile;
 
 /// The maximum timeout of one wait. macOS refuses timeouts of more than 24 days.
 const MAX_TIMEOUT: Duration = Duration::from_hours(24);
+
+/// The files that are ready after [`SignalFile::wait_with`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Ready {
+    /// Whether a signal has arrived.
+    pub(crate) signals: bool,
+    /// Whether the input has data or has ended.
+    pub(crate) input: bool,
+}
+
+/// Waits with `poll` until a signal has arrived, or an input has data or has ended.
+fn poll_with(signals: &SignalFile, input: BorrowedFd<'_>) -> io::Result<Ready> {
+    let mut files = [
+        PollFd::new(signals, PollFlags::IN),
+        PollFd::from_borrowed_fd(input, PollFlags::IN),
+    ];
+    wait(&mut files, None).map_err(|failure| io::Error::other(failure.detail))?;
+    let [signals, input] = files.map(|file| !file.revents().is_empty());
+    Ok(Ready { signals, input })
+}
 
 /// Waits until a file is ready, at most for `timeout`. Returns false after the timeout, or after
 /// [`MAX_TIMEOUT`] if that is shorter. A signal can end the wait early.
@@ -37,13 +63,8 @@ pub(crate) fn wait(files: &mut [PollFd<'_>], timeout: Option<Duration>) -> Resul
 
 /// Returns the signals that this process does not ignore. A file for signals also reports ignored
 /// ones, but `nohup kiln run` must continue after the end of its terminal.
-///
-/// macOS does not tell a process which signals it ignores, so all of them are returned.
 pub(crate) fn without_ignored(signals: &[Signal]) -> SigSet {
-    #[cfg(target_os = "linux")]
-    let ignored = ignored::ignored_signals();
-    #[cfg(not(target_os = "linux"))]
-    let ignored = SigSet::empty();
+    let ignored = ignored_signals();
     let signals = signals.iter().copied();
     signals
         .filter(|signal| !ignored.contains(*signal))
@@ -128,11 +149,9 @@ impl AsFd for SizeChanges {
 mod tests {
     use std::thread;
 
+    use super::*;
     #[cfg(target_os = "linux")]
     use nix::sys::pthread::{pthread_kill, pthread_self};
-    use rustix::event::PollFlags;
-
-    use super::*;
 
     /// Returns whether the file is readable.
     fn is_ready(file: &SignalFile) -> bool {

@@ -20,14 +20,7 @@ use crate::failure::{Failure, host_failure};
 use crate::signals::{SignalFile, wait, without_ignored};
 
 /// The signals that request the end of a process.
-///
-/// macOS does not tell a process which signals it ignores. SIGHUP is not in the list there, so that
-/// `nohup` works.
-const END_SIGNALS: &[Signal] = if cfg!(target_os = "macos") {
-    &[Signal::SIGINT, Signal::SIGTERM]
-} else {
-    &[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP]
-};
+const END_SIGNALS: [Signal; 3] = [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP];
 
 /// Defers the signals until drop. If one has arrived by then, it ends the process, unless the
 /// signals were already blocked before.
@@ -43,7 +36,7 @@ impl DeferredSignals {
     /// Blocks the signals for this thread and all threads that it starts later.
     pub(crate) fn block() -> Result<Self, Failure> {
         let block = || {
-            let signals = without_ignored(END_SIGNALS);
+            let signals = without_ignored(&END_SIGNALS);
             let file = SignalFile::open(&signals)?;
             let previous = signals.thread_swap_mask(SigmaskHow::SIG_BLOCK)?;
             Ok(Self { previous, file })
@@ -84,18 +77,42 @@ pub(crate) struct InterruptibleInput<'signals> {
 impl Read for InterruptibleInput<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
-            let mut files = [
-                PollFd::new(&self.signals.file, PollFlags::IN),
-                PollFd::new(&self.file, PollFlags::IN),
-            ];
-            wait(&mut files, None).map_err(|failure| io::Error::other(failure.detail))?;
-            let [signals, input] = files.map(|file| !file.revents().is_empty());
-            if signals {
+            let ready = self.signals.file.wait_with(&self.file)?;
+            if ready.signals {
                 return Err(io::Error::other("a signal has ended the command"));
             }
-            if input {
+            if ready.input {
                 return self.file.read(buffer);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, process, thread};
+
+    use rustix::fs::{CWD, Mode, mkfifoat};
+
+    use super::*;
+
+    #[test]
+    fn an_input_can_be_a_fifo() {
+        let path = env::temp_dir().join(format!("kiln-input-{}", process::id()));
+        mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+        // The signals are blocked only in this thread.
+        let received = thread::scope(|scope| {
+            scope.spawn(|| fs::write(&path, "stream").unwrap());
+            let reader = scope.spawn(|| {
+                let file = File::open(&path)?;
+                let signals = &DeferredSignals::block().unwrap();
+                let mut received = String::new();
+                InterruptibleInput { file, signals }.read_to_string(&mut received)?;
+                io::Result::Ok(received)
+            });
+            reader.join().unwrap()
+        });
+        fs::remove_file(&path).unwrap();
+        assert_eq!(received.unwrap(), "stream");
     }
 }
