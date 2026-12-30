@@ -27,9 +27,9 @@ const FLAGS: OFlags = OFlags::PATH
 pub(crate) struct FileReference(OwnedFd);
 
 impl FileReference {
-    /// Returns the reference to an open directory.
-    pub(crate) fn of_directory(directory: OwnedFd) -> Self {
-        Self(directory)
+    /// Returns the reference to an open file or directory.
+    pub(crate) fn of_open_file(file: OwnedFd) -> Self {
+        Self(file)
     }
 
     /// Finds the file with this name in a directory. Returns its attributes too.
@@ -58,7 +58,7 @@ impl FileReference {
         Ok(&self.0)
     }
 
-    /// Returns the descriptors that this reference uses.
+    /// Returns the descriptor that this reference uses.
     pub(crate) fn descriptor(&self) -> Option<&OwnedFd> {
         Some(&self.0)
     }

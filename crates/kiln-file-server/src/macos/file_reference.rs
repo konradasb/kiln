@@ -54,9 +54,9 @@ pub(crate) enum FileReference {
 }
 
 impl FileReference {
-    /// Returns the reference to an open directory.
-    pub(crate) fn of_directory(directory: OwnedFd) -> Self {
-        Self::Open(directory)
+    /// Returns the reference to an open file or directory.
+    pub(crate) fn of_open_file(file: OwnedFd) -> Self {
+        Self::Open(file)
     }
 
     /// Finds the file with this name in a directory. Returns its attributes too.
@@ -138,11 +138,12 @@ impl FileReference {
         }
     }
 
-    /// Returns the descriptor that belongs to this reference alone.
+    /// Returns the descriptor that this reference uses. All names in a directory share its
+    /// descriptor, and can be the only ones to use it.
     pub(crate) fn descriptor(&self) -> Option<&OwnedFd> {
         match self {
             Self::Open(file) => Some(file),
-            Self::Named { .. } => None,
+            Self::Named { directory, .. } => directory.descriptor(),
         }
     }
 

@@ -31,7 +31,7 @@ use rustix::net::sockopt::{set_socket_recv_buffer_size, set_socket_send_buffer_s
 pub(crate) use allocation::allocate;
 pub(crate) use file_reference::FileReference;
 pub(crate) use identity::{identity_at, identity_of, identity_of_directory};
-pub(crate) use listings::Listings;
+pub(crate) use listings::{Listings, MAX_STREAMS as MAX_LISTING_DESCRIPTORS};
 pub(crate) use numbers::{
     device_for_guest, device_of, error_for_guest, links_of, mode_for_guest, mode_from_guest,
     open_flags_for_guest, open_flags_from_guest, rename_flags_from_guest,

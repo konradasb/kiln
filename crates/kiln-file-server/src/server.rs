@@ -16,6 +16,7 @@ mod names;
 mod nodes;
 mod reply;
 
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -114,7 +115,7 @@ impl Server {
             extended_attributes,
             can_change_owners: privileges.can_change_owners,
             nodes: Nodes::new(
-                Rc::new(FileReference::of_directory(directory)),
+                Rc::new(FileReference::of_open_file(directory)),
                 privileges.max_descriptors,
             ),
             handles: Handles::new(privileges.max_open_files),
@@ -180,8 +181,9 @@ impl Server {
         Ok(())
     }
 
-    /// Returns the numbers of all descriptors that the server uses, other than its socket.
-    pub(crate) fn descriptors(&self) -> Vec<RawFd> {
+    /// Returns the numbers of all descriptors that the server uses, other than its socket and those
+    /// of the listings, which a forked server does not use.
+    pub(crate) fn descriptors(&self) -> BTreeSet<RawFd> {
         let descriptors = self.nodes.descriptors().chain(self.handles.descriptors());
         descriptors.map(AsRawFd::as_raw_fd).collect()
     }

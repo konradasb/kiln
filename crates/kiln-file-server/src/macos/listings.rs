@@ -16,7 +16,7 @@ use crate::directory_entries::{DirectoryEntries, DirectoryEntry};
 
 /// The maximum number of streams. Each has an open file and a buffer. A guest can read more
 /// directories at a time, but the server then starts some of them again.
-const MAX_STREAMS: usize = 64;
+pub(crate) const MAX_STREAMS: usize = 64;
 
 /// The streams of the directories that the guest reads.
 #[derive(Debug, Default)]

@@ -19,8 +19,8 @@ use crate::system::{self, Barrier};
 use crate::{Access, ExtendedAttributes, starter};
 
 /// The number of descriptors that neither names nor open files of the guest use. A server needs a
-/// few for each request, and for the sockets of a snapshot or a fork.
-const RESERVED_DESCRIPTORS: usize = 16;
+/// few for each request, for the sockets of a snapshot or a fork, and for the listings.
+const RESERVED_DESCRIPTORS: usize = 16 + system::MAX_LISTING_DESCRIPTORS;
 
 /// Starts a server for a directory in a new process, which exits when the other end of the socket
 /// is closed. `detached` contains the privileges of this process if it is already detached from the
@@ -85,7 +85,7 @@ pub(crate) fn start_starter(socket: UnixStream, barrier: Barrier) -> io::Result<
 
 /// Forks a server for the child of a VM. The new process serves `socket`.
 fn fork(server: &mut Server, socket: &UnixStream) -> io::Result<()> {
-    let mut kept = server.descriptors();
+    let mut kept: Vec<_> = server.descriptors().into_iter().collect();
     kept.push(socket.as_raw_fd());
     let main = || {
         server.separate();

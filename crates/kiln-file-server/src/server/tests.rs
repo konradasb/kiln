@@ -428,7 +428,7 @@ fn open_files_survive_a_restore() {
 fn files_are_reopened_after_their_descriptors_are_closed() {
     let mut share = Share::new(Access::ReadWrite);
     share.server.nodes = Nodes::new(
-        Rc::new(FileReference::of_directory(open(&share.directory))),
+        Rc::new(FileReference::of_open_file(open(&share.directory))),
         2,
     );
     let mut parent = fuse::ROOT;
@@ -606,6 +606,24 @@ fn a_forked_server_keeps_a_removed_directory_open() {
     share
         .send(Operation::RemoveDirectory, fuse::ROOT, &[&text("removed")])
         .unwrap();
+/// The server refers to most files by their name in an open directory, whose own node can lose its
+/// reference before those of the files.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_forked_server_keeps_the_directories_of_its_files() {
+    let mut share = Share::new(Access::ReadWrite);
+    let root = Rc::new(FileReference::of_open_file(open(&share.directory)));
+    share.server.nodes = Nodes::new(root, 2);
+    fs::create_dir(share.path("directory")).unwrap();
+    let directory = share.look_up(fuse::ROOT, "directory").unwrap().node;
+    for name in ["a", "b"] {
+        fs::write(share.path("directory").join(name), "").unwrap();
+        share.look_up(directory, name).unwrap();
+    }
+    // The shared directory, and that of both files.
+    assert_eq!(share.server.descriptors().len(), 2);
+}
+
     let request = fuse::Transfer {
         handle,
         size: 512,

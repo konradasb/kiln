@@ -146,7 +146,7 @@ impl Nodes {
         }
     }
 
-    /// Returns all open descriptors.
+    /// Returns all open descriptors, some of them several times.
     pub(super) fn descriptors(&self) -> impl Iterator<Item = &OwnedFd> {
         let nodes = self.by_number.values();
         let references = nodes.filter_map(|node| node.reference.as_ref());

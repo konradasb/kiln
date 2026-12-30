@@ -238,7 +238,7 @@ mod tests {
     /// its directory, a name and a type.
     fn table(nodes: &[(u64, u64, &str, FileType)]) -> Nodes {
         let root = File::open(std::env::temp_dir()).unwrap();
-        let mut table = Nodes::new(Rc::new(FileReference::of_directory(root.into())), 16);
+        let mut table = Nodes::new(Rc::new(FileReference::of_open_file(root.into())), 16);
         for (id, parent, name, kind) in nodes {
             let node = Node {
                 parent: *parent,

@@ -90,6 +90,9 @@ pub(crate) fn synchronize_file_system(directory: &OwnedFd) -> Result<(), Errno> 
     syncfs(directory)
 }
 
+/// The number of descriptors that the listings use in addition to the open directories.
+pub(crate) const MAX_LISTING_DESCRIPTORS: usize = 0;
+
 /// Sets the size of a file.
 pub(crate) fn truncate(file: &OwnedFd, size: u64) -> Result<(), Errno> {
     ftruncate(file, size)
