@@ -215,7 +215,10 @@ jobs:
           /var/lib/kiln-lab/programs/kiln cpu profile >processor/profile.json
       - name: Print the refused system calls and the messages of KVM
         if: failure()
-        run: sudo dmesg | grep -a 'type=1326\|kvm' | tail -200
+        run: |
+          sudo dmesg | grep -a 'type=1326' | tail -200
+          # KVM prints about 70 lines for each failed VM entry. The segments and MSRs are omitted.
+          sudo dmesg | grep -a 'kvm' | grep -avE '[C-GS]S: |[GLI]DTR|TR: |PDPTR|MSR' | tail -2000
       - name: Upload the processor details
         if: steps.processor.outputs.is_tested == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
