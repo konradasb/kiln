@@ -48,6 +48,12 @@ impl RuntimeDirectory {
         }
     }
 
+    /// Returns the runtime directory at this path, without an image store.
+    #[cfg(test)]
+    pub(crate) fn at(path: PathBuf) -> Self {
+        Self { path, store: None }
+    }
+
     /// Returns the same runtime directory with the VMs of another image store. New VMs belong to
     /// this store.
     pub(crate) fn with_store(self, store: Option<ImageStore>) -> Self {

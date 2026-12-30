@@ -118,6 +118,8 @@ impl BackgroundVm {
         recorded: &mut Vm,
         names: &mut OverlayNames,
     ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        // Without a record of its new overlays, the VM could not start again.
+        self.directory.check_writable(recorded)?;
         // The recorded specs of the children keep `vhost`, for their next start.
         let parent = without_unaccepted_vhost(&self.client.quick(), recorded.spec.clone())?;
         let mut own = NewOverlays::default();

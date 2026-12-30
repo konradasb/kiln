@@ -1,5 +1,9 @@
 //! Tests of the preparation of children.
 
+use std::fs;
+
+use kiln_api::HostProcess;
+use kiln_test_files::TestDirectory;
 use serde_json::json;
 
 use super::*;
@@ -76,4 +80,46 @@ fn a_vm_that_remains_paused_is_reported_with_the_failure_of_its_fork() {
 
     let failed = outcomes_of("web", Err(failure("no child")), Ok(())).unwrap_err();
     assert_eq!(failed.detail, "no child");
+}
+
+#[test]
+fn a_vm_whose_record_cannot_change_is_not_forked() {
+    let files = TestDirectory::new("forking");
+    let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+    let claim = directory.clone().claim().unwrap();
+    let mut recorded = Vm {
+        name: "web".to_owned(),
+        state: VmState::Running,
+        stop: None,
+        panicked: false,
+        memory: None,
+        cpu: None,
+        deadline: None,
+        process: HostProcess { id: 1 },
+        addresses: BTreeMap::new(),
+        disks: BTreeMap::new(),
+        spec: VmSpec::default(),
+    };
+    let options = ForkOptions {
+        names: ChildNames::Given(Vec::new()),
+        start: false,
+        temporary_overlays: None,
+        networks: BTreeMap::new(),
+    };
+    let vm = BackgroundVm::new(directory);
+    let mut fork = || {
+        let forked = vm.fork_once(
+            Vec::new(),
+            &options,
+            &mut recorded,
+            &mut OverlayNames::default(),
+        );
+        forked.unwrap_err().code
+    };
+    // The request for the fork fails, because there is no process.
+    assert_ne!(fork(), ErrorCode::RuntimeDirectoryNotUsable);
+    // A directory in place of the new record simulates a full file system.
+    fs::create_dir(files.join("runtime/web/vm.json.new")).unwrap();
+    assert_eq!(fork(), ErrorCode::RuntimeDirectoryNotUsable);
+    drop(claim);
 }

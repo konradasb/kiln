@@ -25,7 +25,7 @@ impl Scratch {
     fn new() -> Self {
         let directory = TestDirectory::new("runtime");
         let path = directory.join("runtime");
-        Self(RuntimeDirectory { path, store: None }, directory)
+        Self(RuntimeDirectory::at(path), directory)
     }
 
     /// Returns the same runtime directory with this image store.
@@ -139,6 +139,27 @@ fn a_name_is_reserved_until_the_vm_is_removed() {
     assert_eq!(scratch.names(), [""; 0]);
     assert!(directory.lock_after_end().unwrap().is_none());
     drop(directory.claim().unwrap());
+}
+
+#[test]
+fn a_check_of_the_record_changes_nothing() {
+    let scratch = Scratch::new();
+    scratch.add("web");
+    let directory = scratch.0.vm("web");
+    let files = || {
+        let entries = fs::read_dir(scratch.0.path.join("web")).unwrap();
+        let mut files: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+        files.sort();
+        files
+    };
+    let before = files();
+    directory.check_writable(&vm("web")).unwrap();
+    assert_eq!(files(), before);
+    assert_eq!(directory.read_vm().unwrap(), vm("web"));
+    // A directory in place of the file simulates a full file system.
+    fs::create_dir(scratch.0.path.join("web/vm.json.new")).unwrap();
+    let failure = directory.check_writable(&vm("web")).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::RuntimeDirectoryNotUsable);
 }
 
 #[test]

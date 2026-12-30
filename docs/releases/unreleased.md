@@ -673,3 +673,5 @@ the release page on GitHub shows this text.
 - The time limit and the cancellation of `Client::stream_snapshot` and `Client::stream_dump` of the
   Rust SDK also apply if the VM is on another host and nobody reads the output. Previously, such a
   request could block forever.
+- `kiln fork` fails before it changes the VM if the runtime directory is full. Previously, a VM with
+  an overlay could lose the path of its new overlay, and did not start again.

@@ -59,6 +59,9 @@ const FILES: [&str; 8] = [
 /// The file with the description of the VM.
 const VM: &str = "vm.json";
 
+/// The new description of the VM, before it replaces the previous one.
+const UNFINISHED_VM: &str = "vm.json.new";
+
 /// The file with the path of the image store that the VM belongs to.
 const STORE: &str = "store";
 
@@ -193,12 +196,27 @@ impl VmDirectory {
         self.update_record(vm)
     }
 
+    /// Checks that [`Self::write_vm`] will succeed, for a change of the VM that cannot be undone.
+    /// The runtime directory is often on a small file system in memory, which can be full.
+    pub(crate) fn check_writable(&self, vm: &Vm) -> Result<(), Failure> {
+        let unfinished = self.path.join(UNFINISHED_VM);
+        let write = || {
+            let document = serde_json::to_vec_pretty(vm)?;
+            // The change can add to the document.
+            let written = fs::write(&unfinished, [&document[..], &document].concat());
+            // A failed write leaves the file too.
+            let removed = fs::remove_file(&unfinished);
+            written.and(removed)
+        };
+        write().map_err(|error| not_usable(&unfinished, &error))
+    }
+
     /// Writes `vm.json`.
     fn write_document(&self, vm: &Vm) -> Result<(), Failure> {
         let path = self.path.join(VM);
         let write = || {
             // The rename is atomic, so a reader never finds an incomplete file.
-            let unfinished = self.path.join("vm.json.new");
+            let unfinished = self.path.join(UNFINISHED_VM);
             fs::write(&unfinished, serde_json::to_vec_pretty(vm)?)?;
             fs::rename(&unfinished, &path)
         };
