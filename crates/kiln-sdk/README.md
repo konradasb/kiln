@@ -155,6 +155,7 @@ generated.
 | `launch.rs` | the start of a `kiln` process |
 | `exchange.rs`, `exchange/body.rs` | the HTTP request, and the parser of the response and its body |
 | `endpoint.rs`, `endpoint/` | connections over Unix sockets and TLS, remote addresses and access tokens |
+| `client/output_stream.rs` | the output of a snapshot or a crash dump from another host |
 | `timed_stream.rs` | streams with a deadline and a cancellation |
 | `events.rs` | the event iterator |
 | `vsock.rs`, `guest_agent.rs` | connections to the guest, and the client of the agent |
