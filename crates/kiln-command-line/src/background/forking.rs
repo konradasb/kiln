@@ -139,10 +139,11 @@ impl BackgroundVm {
             .client
             .patient()
             .fork_with_files(self.directory.name(), request);
-        // The VM may have new overlays even after a failed fork.
+        // The VM may have new overlays even after a failed fork. Only its process knows: the record
+        // still has the old ones.
         let now = match &forked {
             Ok(forks) => Some(forks.vm.spec.clone()),
-            Err(_) => self.vm().ok().map(|vm| vm.spec),
+            Err(_) => self.client.vm(PATIENCE).ok().map(|vm| vm.spec),
         };
         if own.settle(&mut recorded.spec, now.as_ref())
             && let Err(failure) = self.directory.write_vm(recorded)

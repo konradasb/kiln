@@ -776,3 +776,5 @@ the release page on GitHub shows this text.
 - The progress line of a snapshot, a crash dump or a migration no longer delays the operation. With a
   slow connection to a remote VM, the command could wait for up to 30 s before it began, and ignored
   Ctrl-C during this time.
+- `kiln fork` keeps the new overlays of the VM if its process ends during the fork. Previously, the
+  command could remove an overlay that contained the latest writes of the guest.

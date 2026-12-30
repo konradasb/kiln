@@ -1,6 +1,8 @@
 //! Tests of the preparation of children.
 
-use std::fs;
+use std::io::Read;
+use std::os::unix::net::UnixListener;
+use std::{fs, thread};
 
 use kiln_api::HostProcess;
 use kiln_test_files::TestDirectory;
@@ -13,6 +15,33 @@ fn spec(document: serde_json::Value) -> VmSpec {
     let mut spec: VmSpec = serde_json::from_value(document).unwrap();
     spec.name_devices();
     spec
+}
+
+/// Returns a running VM with the name `web`.
+fn running_vm(spec: VmSpec) -> Vm {
+    Vm {
+        name: "web".to_owned(),
+        state: VmState::Running,
+        stop: None,
+        panicked: false,
+        memory: None,
+        cpu: None,
+        deadline: None,
+        process: HostProcess { id: 1 },
+        addresses: BTreeMap::new(),
+        disks: BTreeMap::new(),
+        spec,
+    }
+}
+
+/// Returns the options of a fork without children.
+fn no_children() -> ForkOptions {
+    ForkOptions {
+        names: ChildNames::Given(Vec::new()),
+        start: false,
+        temporary_overlays: None,
+        networks: BTreeMap::new(),
+    }
 }
 
 #[test]
@@ -87,25 +116,8 @@ fn a_vm_whose_record_cannot_change_is_not_forked() {
     let files = TestDirectory::new("forking");
     let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
     let claim = directory.clone().claim().unwrap();
-    let mut recorded = Vm {
-        name: "web".to_owned(),
-        state: VmState::Running,
-        stop: None,
-        panicked: false,
-        memory: None,
-        cpu: None,
-        deadline: None,
-        process: HostProcess { id: 1 },
-        addresses: BTreeMap::new(),
-        disks: BTreeMap::new(),
-        spec: VmSpec::default(),
-    };
-    let options = ForkOptions {
-        names: ChildNames::Given(Vec::new()),
-        start: false,
-        temporary_overlays: None,
-        networks: BTreeMap::new(),
-    };
+    let mut recorded = running_vm(VmSpec::default());
+    let options = no_children();
     let vm = BackgroundVm::new(directory);
     let mut fork = || {
         let forked = vm.fork_once(
@@ -121,5 +133,36 @@ fn a_vm_whose_record_cannot_change_is_not_forked() {
     // A directory in place of the new record simulates a full file system.
     fs::create_dir(files.join("runtime/web/vm.json.new")).unwrap();
     assert_eq!(fork(), ErrorCode::RuntimeDirectoryNotUsable);
+    drop(claim);
+}
+
+#[test]
+fn a_new_overlay_with_data_survives_the_end_of_the_process() {
+    let files = TestDirectory::new("forking");
+    let directory = RuntimeDirectory::at(files.join("runtime")).vm("web");
+    let claim = directory.clone().claim().unwrap();
+    let [old, new] = ["web.overlay", "web.overlay.1"].map(|name| files.join(name));
+    fs::write(&old, "old").unwrap();
+    let disks = json!([{ "path": "/disk", "overlay": old }]);
+    let mut recorded = running_vm(spec(json!({ "disks": disks })));
+    directory.write_vm(&recorded).unwrap();
+
+    // The process switches to the new overlay, and is killed before its response.
+    let listener = UnixListener::bind(directory.api_socket()).unwrap();
+    let written = new.clone();
+    let process = thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        connection.read_exact(&mut [0]).unwrap();
+        fs::write(written, "of the guest").unwrap();
+    });
+    let vm = BackgroundVm::new(directory.clone());
+    let names = &mut OverlayNames::default();
+    let forked = vm.fork_once(Vec::new(), &no_children(), &mut recorded, names);
+    process.join().unwrap();
+    assert!(forked.is_err());
+    assert_eq!(fs::read(&new).unwrap(), b"of the guest");
+    let disk = &directory.read_vm().unwrap().spec.disks[0];
+    assert_eq!(disk.overlay, Some(new));
+    assert_eq!(disk.layers, [old]);
     drop(claim);
 }
