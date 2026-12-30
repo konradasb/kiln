@@ -4,6 +4,7 @@
 //! no further messages from the host. It therefore never buffers more than one message, except for
 //! the last messages of a client that has left.
 
+mod events;
 mod groups;
 
 use std::fs::File;
@@ -19,13 +20,13 @@ use kiln_agent_protocol::{
     TerminalSize,
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process, kill_process_group, pidfd_open};
 
 use crate::command::launcher::Launch;
 use crate::command::streams::{Streams, resize};
 use crate::init::power_button;
 use crate::service::ServiceError;
+use events::{Event, GONE};
 
 /// The end-of-input character of a terminal (Ctrl-D).
 const END_OF_INPUT: u8 = 4;
@@ -39,9 +40,6 @@ const SEARCH_INTERVAL: Duration = Duration::from_millis(50);
 /// The maximum number of output messages after a command has exited. Its background processes may
 /// otherwise write output indefinitely.
 const MAX_LAST_MESSAGES: usize = 32;
-
-/// The events of a connection that the host has closed.
-const GONE: PollFlags = PollFlags::RDHUP.union(PollFlags::HUP).union(PollFlags::ERR);
 
 /// The role of a command in the guest.
 #[derive(Debug)]
@@ -95,27 +93,6 @@ enum InputState {
     Open,
     /// The host has sent the end of the input. Buffered input may remain.
     Ending,
-}
-
-/// An event.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Event {
-    /// The host has sent a message.
-    Message,
-    /// The host has closed the connection.
-    HostGone,
-    /// The command can receive input.
-    Input,
-    /// Standard output is available.
-    Output,
-    /// Standard error is available.
-    ErrorOutput,
-    /// A client wants to attach to the command.
-    Arrival,
-    /// The input device with this index has events.
-    Device(usize),
-    /// The command has exited.
-    Ended,
 }
 
 impl Session {
@@ -245,58 +222,6 @@ impl Session {
                 }
             }
         }
-    }
-
-    /// Waits for events.
-    fn wait(&self, peers: Peers<'_>) -> io::Result<Vec<Event>> {
-        // A closed connection is detected even while no messages are read.
-        let mut awaited = PollFlags::RDHUP;
-        if self.waiting.is_empty() {
-            awaited |= PollFlags::IN;
-        }
-        let input = self.streams.input.as_ref();
-        let input = input.filter(|_| !self.waiting.is_empty());
-        let output = self.streams.output.as_ref();
-        let error_output = self.streams.error_output.as_ref();
-        let mut sources = Vec::new();
-        let host = peers.host;
-        sources.extend(host.map(|file| (Event::Message, PollFd::new(file, awaited))));
-        let arrivals = peers.arrivals;
-        sources.extend(arrivals.map(|file| {
-            (
-                Event::Arrival,
-                PollFd::from_borrowed_fd(file, PollFlags::IN),
-            )
-        }));
-        sources.extend(output.map(|file| (Event::Output, PollFd::new(file, PollFlags::IN))));
-        sources.extend(
-            error_output.map(|file| (Event::ErrorOutput, PollFd::new(file, PollFlags::IN))),
-        );
-        sources.extend(input.map(|file| (Event::Input, PollFd::new(file, PollFlags::OUT))));
-        if let Role::Main { input_devices, .. } = &self.role {
-            let devices = input_devices.iter().enumerate();
-            sources.extend(
-                devices.map(|(index, device)| {
-                    (Event::Device(index), PollFd::new(device, PollFlags::IN))
-                }),
-            );
-        }
-        // The exit is the last event, so that earlier output is processed first.
-        sources.push((Event::Ended, PollFd::new(&self.process, PollFlags::IN)));
-        let (events, mut files): (Vec<_>, Vec<_>) = sources.into_iter().unzip();
-        match poll(&mut files, None) {
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
-        }
-        let ready = events.into_iter().zip(files).filter_map(|(event, file)| {
-            let what = file.revents();
-            if event == Event::Message && what.intersects(GONE) {
-                Some(Event::HostGone)
-            } else {
-                (!what.is_empty()).then_some(event)
-            }
-        });
-        Ok(ready.collect())
     }
 
     /// Processes the messages that a client has sent before it left. Their size is limited by the

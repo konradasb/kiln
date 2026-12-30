@@ -140,6 +140,7 @@ image.
 | `command.rs` | the search for the program, and its environment |
 | `command/launcher.rs` | the launcher |
 | `command/session.rs` | a running command with its input and output |
+| `command/session/events.rs` | the wait for the events of a command |
 | `command/session/groups.rs` | the search for the process groups of a command |
 | `command/streams.rs` | pipes and pseudoterminals |
 | `init.rs` | the init process for guests from container images |
