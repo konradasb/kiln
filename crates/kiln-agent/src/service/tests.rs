@@ -6,6 +6,7 @@ use std::thread;
 
 use kiln_agent_protocol::{Entry, EntryKind};
 use kiln_test_files::TestDirectory;
+use rustix::net::{AddressFamily, SocketType, socket};
 
 use super::*;
 
@@ -105,6 +106,13 @@ fn a_connection_does_not_wait_forever_for_its_close() {
     let (_host, guest) = UnixStream::pair().unwrap();
     let guest = File::from(OwnedFd::from(guest));
     close(&guest, Duration::from_millis(20)).unwrap();
+}
+
+#[test]
+fn the_host_can_close_a_connection_first() {
+    // Like a vsock connection that the host has closed, this socket has no peer.
+    let unconnected = socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
+    close(&File::from(unconnected), Duration::ZERO).unwrap();
 }
 
 #[test]

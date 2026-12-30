@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use kiln_agent_protocol::{Ending, FromGuest, FromHost, ProtocolError, Reason, Refusal, Request};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use rustix::net::{Shutdown, shutdown};
 use thiserror::Error;
 
@@ -106,7 +107,11 @@ pub(crate) fn finish(
 /// host that learns of the failure first may never read the last message. The rest of the input is
 /// therefore discarded until the host closes the connection.
 fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
-    shutdown(connection, Shutdown::Write)?;
+    match shutdown(connection, Shutdown::Write) {
+        // The host has read the last message, and has already closed the connection.
+        Err(Errno::NOTCONN) => return Ok(()),
+        result => result?,
+    }
     let deadline = Instant::now() + timeout;
     let mut discarded = [0; 4096];
     loop {
@@ -116,7 +121,7 @@ fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
         match poll(&mut sources, Some(&left)) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
-            Err(rustix::io::Errno::INTR) => continue,
+            Err(Errno::INTR) => continue,
             Err(error) => return Err(error.into()),
         }
         match connection.read(&mut discarded) {

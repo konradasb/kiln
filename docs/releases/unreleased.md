@@ -637,3 +637,5 @@ the release page on GitHub shows this text.
   to a remote guest, even if the guest still sends output. Previously, this input could be lost.
 - `RunningCommand::write_input` of the Rust SDK accepts an input of any size. Previously, an input
   of more than 64 KiB failed.
+- The log of a VM from a container image no longer contains `kiln-agent: a connection failed` after
+  a client of the guest agent has closed its connection first.
