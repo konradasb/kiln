@@ -26,13 +26,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use device_file::{VhostError, VhostFile};
 use driver::Driver;
+use kiln_event::Event;
 use kiln_memory::{AttachedFile, GuestMemory, MemoryError};
 use kiln_virtio::{Queue, features};
 use requests::{MemoryRegion, MemoryTable};
 #[cfg(any(test, feature = "simulation"))]
 use simulation::SimulatedDriver;
 use thiserror::Error;
-use vmm_sys_util::eventfd::EventFd;
 
 /// `VIRTIO_NET_F_MRG_RXBUF`: a received frame can span several descriptor chains.
 const MERGEABLE_BUFFERS: u64 = 1 << 15;
@@ -92,9 +92,9 @@ pub struct ServedQueue<'a> {
     /// The queue, at rest.
     pub queue: &'a Queue,
     /// Signalled when the guest has added chains.
-    pub notifications: &'a EventFd,
+    pub notifications: &'a Event,
     /// Interrupts the guest.
-    pub interrupt: Option<&'a EventFd>,
+    pub interrupt: Option<&'a Event>,
 }
 
 /// The positions of a queue pair, at which another implementation of the device can continue.
@@ -181,7 +181,7 @@ impl VhostNet {
         receive: ServedQueue<'_>,
         transmit: ServedQueue<'_>,
         tap: BorrowedFd<'_>,
-        errors: &EventFd,
+        errors: &Event,
     ) -> Result<(), StartError> {
         self.driver.set_features(features & FEATURES_OF_QUEUES)?;
         self.pass_memory(&mut self.memory(), receive.queue.memory().clone())?;
@@ -226,8 +226,8 @@ impl VhostNet {
     /// Attaches both queues to a queue of a tap device, and notifies the driver.
     fn serve(
         &self,
-        receive_notifications: &EventFd,
-        transmit_notifications: &EventFd,
+        receive_notifications: &Event,
+        transmit_notifications: &Event,
         tap: BorrowedFd<'_>,
     ) -> Result<(), StartError> {
         self.driver.attach(RECEIVE, tap.as_raw_fd())?;
@@ -235,9 +235,9 @@ impl VhostNet {
             .attach(TRANSMIT, tap.as_raw_fd())
             .map_err(|error| self.error_after(&[RECEIVE], error))?;
         // The queues may contain chains without a pending notification.
-        let notified = receive_notifications.write(1);
+        let notified = receive_notifications.signal();
         notified
-            .and_then(|()| transmit_notifications.write(1))
+            .and_then(|()| transmit_notifications.signal())
             .map_err(|error| self.error_after(&[RECEIVE, TRANSMIT], error))
     }
 
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_failed_start_reports_its_cause_and_who_has_the_queues() {
         let refusing = VhostNet::refusing().unwrap();
-        let events = [(); 2].map(|()| EventFd::new(0).unwrap());
+        let events = [(); 2].map(|()| Event::new().unwrap());
         let tap = File::open("/dev/null").unwrap();
         let serve = |vhost: &VhostNet| {
             let started = vhost.serve(&events[0], &events[1], tap.as_fd());

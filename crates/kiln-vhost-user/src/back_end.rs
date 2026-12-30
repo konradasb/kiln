@@ -2,14 +2,13 @@
 
 use std::os::fd::{AsFd, OwnedFd};
 
+use kiln_event::Event;
 use kiln_memory::GuestMemory;
 use kiln_virtio::QueueLayout;
-use vmm_sys_util::eventfd::EventFd;
 use zerocopy::{FromBytes, IntoBytes};
 
 use crate::BackEndError;
 use crate::connection::Connection;
-use crate::event_descriptor::descriptor_of;
 use crate::memory_table::{MemoryTable, front_end_address};
 use crate::memory_updates::MemoryUse;
 use crate::message::{
@@ -63,9 +62,9 @@ pub(crate) struct ServedQueue<'a> {
     /// The position of the next chain to take.
     pub(crate) position: u16,
     /// Signalled when the guest has added chains.
-    pub(crate) notifications: &'a EventFd,
+    pub(crate) notifications: &'a Event,
     /// Interrupts the guest.
-    pub(crate) interrupt: &'a EventFd,
+    pub(crate) interrupt: &'a Event,
     /// Whether the driver uses the queue.
     pub(crate) is_enabled: bool,
 }
@@ -344,7 +343,7 @@ fn start_queue(
         (Request::QueueInterrupt, queue.interrupt),
         (Request::StartQueue, queue.notifications),
     ] {
-        connection.tell(request, index.as_bytes(), &[descriptor_of(event)])?;
+        connection.tell(request, index.as_bytes(), &[event.as_fd()])?;
     }
     Ok(())
 }

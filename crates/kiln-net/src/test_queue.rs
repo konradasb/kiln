@@ -4,11 +4,11 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kiln_event::Event;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_packet_filter::{PacketFilter, Surroundings};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::{ActiveQueue, AdaptivePolling, Buffer, Driver, Queue};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The start of the memory that a test can use. The size of this memory is 1 MiB.
 pub(crate) const DATA: u64 = 0x10_0000;
@@ -32,7 +32,7 @@ impl TestQueue {
         let active = ActiveQueue {
             index: 0,
             queue,
-            notifications: Arc::new(EventFd::new(EFD_NONBLOCK).unwrap()),
+            notifications: Arc::new(Event::new().unwrap()),
             interrupt: None,
         };
         (Self { memory, driver }, active)

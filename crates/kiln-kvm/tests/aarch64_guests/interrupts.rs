@@ -1,11 +1,11 @@
 //! Tests of the interrupt controller: interrupts with and without an event, and the saved state.
 
+use kiln_event::Event;
 use kiln_hypervisor::{
     DeviceAccess, GicAddresses, Gsi, INTERRUPT_PINS, InterruptControllerState, InterruptMessage,
     InterruptRoute, VcpuStart, VcpuStop, Vm,
 };
 use kiln_units::GuestAddress;
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::guest::{
     ADDRESSES, Access, DEVICE, DISTRIBUTOR, Guest, POWER_OFF, RAM, REDISTRIBUTOR, Recorder,
@@ -119,8 +119,8 @@ fn guest_with_writes(writes: &[(u64, u64)], code: &[u32]) -> Guest {
 }
 
 /// Runs the guest, signals the event when the guest is ready, and returns the ID of the interrupt.
-fn interrupt_id(guest: Guest, event: &EventFd) -> u64 {
-    raised_interrupt(guest, |_| event.write(1).unwrap())
+fn interrupt_id(guest: Guest, event: &Event) -> u64 {
+    raised_interrupt(guest, |_| event.signal().unwrap())
 }
 
 /// Runs the guest, calls `raise` when the guest is ready, and returns the ID of the interrupt.
@@ -158,7 +158,7 @@ fn an_event_raises_a_shared_interrupt() {
     for pin in [0, 5, INTERRUPT_PINS - 1] {
         let id = u64::from(32 + pin);
         let guest = waiting_guest(&shared_interrupt(pin));
-        let event = EventFd::new(EFD_NONBLOCK).unwrap();
+        let event = Event::new().unwrap();
         // The routes of the pins do not depend on those of the messages.
         if pin == 5 {
             guest.vm.lines().unwrap().set_interrupt_routes(&[]).unwrap();
@@ -259,21 +259,21 @@ fn an_event_raises_the_message_signalled_interrupt_of_a_device() {
         .unwrap()
         .set_interrupt_routes(&routes)
         .unwrap();
-    let unknown = EventFd::new(EFD_NONBLOCK).unwrap();
+    let unknown = Event::new().unwrap();
     guest
         .vm
         .lines()
         .unwrap()
         .connect_interrupt(routes[0].gsi, &unknown)
         .unwrap();
-    let event = EventFd::new(EFD_NONBLOCK).unwrap();
+    let event = Event::new().unwrap();
     guest
         .vm
         .lines()
         .unwrap()
         .connect_interrupt(routes[1].gsi, &event)
         .unwrap();
-    unknown.write(1).unwrap();
+    unknown.signal().unwrap();
     assert_eq!(interrupt_id(guest, &event), 8193);
 }
 
@@ -296,7 +296,7 @@ fn a_message_can_be_raised_without_an_event() {
 #[ignore = "needs a lab host"]
 fn the_interrupt_controller_starts_once_after_the_last_vcpu() {
     let guest = Guest::without_interrupt_controller(&[POWER_OFF]);
-    let event = EventFd::new(EFD_NONBLOCK).unwrap();
+    let event = Event::new().unwrap();
     assert!(
         guest
             .vm
@@ -355,14 +355,14 @@ const PIN: u32 = 7;
 fn a_pending_interrupt_is_part_of_the_state() {
     for (gsi, id) in [(PIN, 32 + u64::from(PIN)), (INTERRUPT_PINS, 8193)] {
         let (guest, _) = stopped_guest();
-        let event = EventFd::new(EFD_NONBLOCK).unwrap();
+        let event = Event::new().unwrap();
         guest
             .vm
             .lines()
             .unwrap()
             .connect_interrupt(Gsi(gsi), &event)
             .unwrap();
-        event.write(1).unwrap();
+        event.signal().unwrap();
         // KVM can raise the interrupt in another thread. The disconnection waits for this thread.
         guest
             .vm
@@ -427,7 +427,7 @@ fn a_message_signalled_interrupt_can_end_after_a_restore() {
         .unwrap()
         .set_interrupt_routes(&routes)
         .unwrap();
-    let event = EventFd::new(EFD_NONBLOCK).unwrap();
+    let event = Event::new().unwrap();
     guest
         .vm
         .lines()
@@ -437,7 +437,7 @@ fn a_message_signalled_interrupt_can_end_after_a_restore() {
     // The guest acknowledges the interrupt, and stops before its end.
     let devices = Signal {
         accesses: Recorder::default(),
-        raise: &|| event.write(1).unwrap(),
+        raise: &|| event.signal().unwrap(),
     };
     assert_eq!(guest.vcpu.run(&devices).unwrap(), VcpuStop::PowerOff);
     let state = guest

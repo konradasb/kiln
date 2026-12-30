@@ -12,7 +12,7 @@
 //!
 //! A back end has access to the whole guest memory, and is trusted with it. It is not trusted with
 //! the VMM process: every message is checked, and every wait has a time limit.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 #![cfg(target_os = "linux")]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
@@ -22,7 +22,6 @@ mod connection;
 mod device;
 mod device_state;
 mod error;
-mod event_descriptor;
 mod kinds;
 mod memory_table;
 mod memory_updates;

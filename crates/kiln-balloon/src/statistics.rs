@@ -5,13 +5,14 @@
 //! The guest does no work for statistics that no client reads.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use kiln_event::Event;
 use kiln_memory::GuestMemory;
 use kiln_units::ByteSize;
 use kiln_virtio::{ActiveQueue, Chain, Queue, QueueError};
-use vmm_sys_util::eventfd::{EFD_CLOEXEC, EFD_NONBLOCK, EventFd};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 /// The maximum number of entries per buffer. Linux writes 16 or fewer.
@@ -93,8 +94,10 @@ impl GuestStatistics {
 /// The requests for statistics from clients, and the responses from the task that serves the queue.
 #[derive(Debug)]
 pub(crate) struct StatisticsRequests {
-    /// Signalled for each request.
-    event: EventFd,
+    /// Wakes up the task after each request.
+    event: Event,
+    /// Whether a request has arrived that the task has not taken yet.
+    is_requested: AtomicBool,
     /// The responses of the driver.
     responses: Mutex<Responses>,
     /// Signalled for each response.
@@ -114,14 +117,15 @@ impl StatisticsRequests {
     /// Returns an object without requests.
     pub(crate) fn new() -> io::Result<Self> {
         Ok(Self {
-            event: EventFd::new(EFD_NONBLOCK | EFD_CLOEXEC)?,
+            event: Event::new()?,
+            is_requested: AtomicBool::new(false),
             responses: Mutex::default(),
             has_responded: Condvar::new(),
         })
     }
 
     /// Returns the event that is signalled for each request.
-    pub(crate) fn event(&self) -> &EventFd {
+    pub(crate) fn event(&self) -> &Event {
         &self.event
     }
 
@@ -129,14 +133,20 @@ impl StatisticsRequests {
     pub(crate) fn request(&self, timeout: Duration) -> Option<GuestStatistics> {
         let responses = self.responses();
         let before = responses.count;
-        // This fails only if 2^64 - 1 requests are pending.
-        let _ = self.event.write(1);
+        self.is_requested.store(true, Ordering::Release);
+        // `signal` cannot fail for an event.
+        let _ = self.event.signal();
         let is_waiting = |responses: &mut Responses| responses.count == before;
         let waited = self
             .has_responded
             .wait_timeout_while(responses, timeout, is_waiting);
         let (responses, waited) = waited.unwrap_or_else(PoisonError::into_inner);
         (!waited.timed_out()).then_some(responses.last)
+    }
+
+    /// Returns whether a request has arrived since the last call.
+    pub(crate) fn take_request(&self) -> bool {
+        self.is_requested.swap(false, Ordering::Acquire)
     }
 
     /// Completes all pending requests.

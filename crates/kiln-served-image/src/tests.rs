@@ -15,7 +15,6 @@ use kiln_message_socket::connect_now;
 use kiln_test_files::unused_path;
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::io::ioctl_fionbio;
-use vmm_sys_util::eventfd::EFD_NONBLOCK;
 
 use super::*;
 
@@ -58,8 +57,8 @@ fn part(numbers: Range<u64>) -> Part {
     pieces().part(&numbers)
 }
 
-fn event() -> Arc<EventFd> {
-    Arc::new(EventFd::new(EFD_NONBLOCK).unwrap())
+fn event() -> Arc<Event> {
+    Arc::new(Event::new().unwrap())
 }
 
 /// Returns the connector of an image that connects to its server itself.
@@ -119,7 +118,7 @@ impl Lab {
     }
 
     /// Registers a read of these pieces, and runs the task.
-    fn want(&self, numbers: Range<u64>, event: &Arc<EventFd>) -> Arc<Want> {
+    fn want(&self, numbers: Range<u64>, event: &Arc<Event>) -> Arc<Want> {
         let want = self.image.want(&pieces().positions(&numbers), event);
         self.run();
         want
@@ -184,10 +183,10 @@ fn a_read_waits_until_its_pieces_are_ready() {
     assert_eq!(lab.wanted(), part(2..4));
     lab.say(&ServerMessage::Ready(part(2..3)));
     assert_eq!(want.outcome(), None);
-    assert!(event.read().is_err());
+    assert!(!event.take().unwrap());
     lab.say(&ServerMessage::Ready(part(3..4)));
     assert_eq!(want.outcome(), Some(Outcome::Ready));
-    assert_eq!(event.read().unwrap(), 1);
+    assert!(event.take().unwrap());
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::GuestMemory;
 use kiln_rate_limit::RateLimits;
@@ -12,7 +13,6 @@ use kiln_units::ByteSize;
 use kiln_virtio::{
     ActiveQueue, AdaptivePolling, Coalescing, DriverSignal, Hold, QueueError, Session,
 };
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::FEATURE_FLUSH;
 use crate::activity::DiskCounters;
@@ -93,17 +93,17 @@ enum Phase {
 /// The registrations of the event sources, which end with this value.
 struct QueueSources {
     /// The driver has new requests.
-    _notifications: Source<Arc<EventFd>>,
+    _notifications: Source<Arc<Event>>,
     /// The kernel has completed requests.
     _completions: Option<Source<OwnedFd>>,
     /// The layer below the overlay is durable, or never will be.
     _settlement: Option<Source<OwnedFd>>,
     /// A snapshot has copied sectors that held writes wait for.
-    _copy_progress: Option<Source<EventFd>>,
+    _copy_progress: Option<Source<Event>>,
     /// The task of another queue has ended a commit, or a write that this queue waits for.
-    _commits: Option<Source<Arc<EventFd>>>,
+    _commits: Option<Source<Arc<Event>>>,
     /// A read from a disk server can continue.
-    _fetched: Option<Source<Arc<EventFd>>>,
+    _fetched: Option<Source<Arc<Event>>>,
 }
 
 impl BlockTask {

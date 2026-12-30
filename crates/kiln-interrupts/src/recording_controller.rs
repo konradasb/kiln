@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_hypervisor::{
     Gsi, HypervisorError, InterruptController, InterruptLineController, InterruptMessage,
     InterruptRoute,
 };
-use vmm_sys_util::eventfd::EventFd;
 
 /// An interrupt controller that records interrupts instead of raising them.
 #[derive(Debug, Default)]
@@ -21,7 +21,7 @@ pub struct RecordingController {
 #[derive(Debug, Default)]
 struct Recorded {
     /// The connected event of each line.
-    events: BTreeMap<Gsi, EventFd>,
+    events: BTreeMap<Gsi, Event>,
     /// The message of each line that has a route.
     routes: BTreeMap<Gsi, InterruptMessage>,
     /// The number of times that the routes were replaced.
@@ -42,7 +42,7 @@ impl RecordingController {
         let signalled = recorded
             .events
             .iter()
-            .filter(|(_, event)| event.read().is_ok());
+            .filter(|(_, event)| event.take().unwrap_or(false));
         messages.extend(signalled.filter_map(|(gsi, _)| recorded.routes.get(gsi).copied()));
         messages
     }
@@ -80,7 +80,7 @@ impl InterruptController for RecordingController {
 }
 
 impl InterruptLineController for RecordingController {
-    fn connect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError> {
+    fn connect_interrupt(&self, gsi: Gsi, event: &Event) -> Result<(), HypervisorError> {
         let event = event
             .try_clone()
             .map_err(|source| HypervisorError::Refused {
@@ -91,7 +91,7 @@ impl InterruptLineController for RecordingController {
         Ok(())
     }
 
-    fn disconnect_interrupt(&self, gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
+    fn disconnect_interrupt(&self, gsi: Gsi, _event: &Event) -> Result<(), HypervisorError> {
         self.recorded().events.remove(&gsi);
         Ok(())
     }

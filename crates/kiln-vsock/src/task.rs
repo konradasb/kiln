@@ -5,10 +5,10 @@ use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::IoBuffers;
 use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::VsockSettings;
 use crate::activity::VsockCounters;
@@ -98,7 +98,7 @@ pub(crate) struct VsockTask {
     listener: Source<Arc<UnixListener>>,
     /// The event sources of the queues and the arrivals, which remain registered until they are
     /// dropped.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
     /// A reusable buffer list for system calls.
     list: IoBuffers,
     /// Whether connections of host programs may be pending.

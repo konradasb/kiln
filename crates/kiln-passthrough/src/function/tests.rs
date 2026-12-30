@@ -174,7 +174,7 @@ fn msix_interrupts_reach_the_guest() {
     assert_eq!(guest.read(TABLE + 0x18), 0x41);
     let raise = |vector: usize| {
         let events = guest.model.events.lock().unwrap();
-        events.as_ref().unwrap().1[vector].write(1).unwrap();
+        events.as_ref().unwrap().1[vector].signal().unwrap();
     };
     // An interrupt of a masked vector remains pending.
     raise(1);
@@ -203,7 +203,7 @@ fn an_msi_interrupt_reaches_the_guest() {
     guest.configure(0x52, &[0x81, 0x00]);
     assert_eq!(guest.model.enabled_interrupts(), 1);
     guest.model.events.lock().unwrap().as_ref().unwrap().1[0]
-        .write(1)
+        .signal()
         .unwrap();
     let message = InterruptMessage {
         address: 0xfee0_2000,
@@ -234,7 +234,7 @@ fn a_pin_interrupts_the_guest_until_it_enables_messages() {
         let events = guest.model.events.lock().unwrap();
         let (kind, events) = events.as_ref().unwrap();
         assert_eq!(*kind, InterruptKind::Pin);
-        events[0].write(1).unwrap();
+        events[0].signal().unwrap();
     };
     raise();
     assert_eq!(guest.interrupts.take_interrupts(), [PIN_MESSAGE]);

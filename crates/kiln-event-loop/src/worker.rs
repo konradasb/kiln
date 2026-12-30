@@ -8,10 +8,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use kiln_confinement::{Confinement, ThreadKind};
+use kiln_event::Event;
 use kiln_thread::thread;
 use rustix::thread::set_current_timer_slack;
 use vmm_sys_util::epoll::Epoll;
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::sources::TaskId;
 use crate::{Source, Sources, Task, Token};
@@ -91,15 +91,15 @@ struct Commands {
     /// The queue of commands.
     sender: Sender<Command>,
     /// The event that wakes up the worker after each command.
-    event: Arc<EventFd>,
+    event: Arc<Event>,
 }
 
 impl Commands {
     /// Sends a command. It has no effect if the thread has ended.
     fn send(&self, command: Command) {
         if self.sender.send(command).is_ok() {
-            // The write fails only if 2^64 - 1 commands are pending.
-            let _ = self.event.write(1);
+            // `signal` cannot fail for an event.
+            let _ = self.event.signal();
         }
     }
 }
@@ -165,7 +165,7 @@ impl Worker {
     /// Returns a worker without a thread, and the event loop that the caller has to run.
     fn without_thread() -> io::Result<(Self, EventLoop)> {
         let epoll = Arc::new(Epoll::new()?);
-        let event = Arc::new(EventFd::new(EFD_NONBLOCK)?);
+        let event = Arc::new(Event::new()?);
         let own_sources = Sources::new(Arc::clone(&epoll), TaskId::WORKER);
         let wakeups: Source<_> = own_sources.add(Arc::clone(&event), Token(0))?;
         let (sender, receiver) = channel();

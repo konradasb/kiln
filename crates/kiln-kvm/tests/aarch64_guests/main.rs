@@ -17,6 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use guest::{Access, DEVICE, Guest, POWER_OFF, RAM, REPORT_COUNTER, Recorder, write};
+use kiln_event::Event;
 use kiln_hypervisor::{
     DeviceAccess, Doorbell, DoorbellAddress, DoorbellValue, HostFeatures, RegisterId, Vcpu,
     VcpuInterrupter, VcpuStart, VcpuState, VcpuStop,
@@ -24,7 +25,6 @@ use kiln_hypervisor::{
 use kiln_kvm::Kvm;
 use kiln_units::GuestAddress;
 use serde_json::{Value, json};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The address of the code of the second vCPU.
 const SECOND_CODE: u64 = RAM + 0x1000;
@@ -174,7 +174,7 @@ fn a_doorbell_signals_only_its_event() {
         0xb900_0520, // str w0, [x9, 4]
     ];
     let mut guest = Guest::new(&[ring, POWER_OFF]);
-    let events = [(); 2].map(|()| EventFd::new(EFD_NONBLOCK).unwrap());
+    let events = [(); 2].map(|()| Event::new().unwrap());
     let doorbells = [
         (DEVICE, DoorbellValue::U16(1)),
         (DEVICE + 4, DoorbellValue::Any),
@@ -186,7 +186,7 @@ fn a_doorbell_signals_only_its_event() {
         controller.add_doorbell(doorbell, event).unwrap();
     }
     assert_eq!(guest.run(), [Access::Write(DEVICE, vec![2, 0])]);
-    assert_eq!(events.map(|event| event.read().unwrap()), [1, 2]);
+    assert_eq!(events.map(|event| event.take().unwrap()), [true; 2]);
 }
 
 #[test]

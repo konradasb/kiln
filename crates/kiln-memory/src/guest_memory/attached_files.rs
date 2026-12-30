@@ -12,9 +12,10 @@
 
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, OwnedFd, RawFd};
+use std::os::fd::RawFd;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+use kiln_event::Event;
 use kiln_units::{ByteSize, GuestAddress};
 
 use super::file_sizes::SizedFile;
@@ -68,7 +69,7 @@ struct Attachment {
     size: Option<SizedFile>,
     /// The event to signal when the file is lost. This value keeps the event open for as long as
     /// the mapping refers to it.
-    signal: Mutex<Option<Arc<OwnedFd>>>,
+    signal: Mutex<Option<Arc<Event>>>,
 }
 
 /// The files that are attached now. The list is created with the first file, so that a guest
@@ -143,11 +144,11 @@ impl AttachedFile {
     }
 
     /// Sets the event to signal when the file is lost.
-    pub(super) fn signal_loss_to(&self, signal: &Arc<OwnedFd>) {
+    pub(super) fn signal_loss_to(&self, signal: &Arc<Event>) {
         let kept = self.0.signal.lock();
         // Every update is a single assignment, so the value is valid even after a panic.
         let mut kept = kept.unwrap_or_else(PoisonError::into_inner);
-        self.0.mapping.signal_losses_to(signal.as_fd());
+        self.0.mapping.signal_losses_to(signal);
         *kept = Some(Arc::clone(signal));
     }
 

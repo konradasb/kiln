@@ -9,10 +9,10 @@
 //! The same applies to memory that is mapped from a snapshot file, which can be truncated. Such
 //! memory counts as withheld for as long as it is mapped. An attached file is always checked.
 
-use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_units::ByteSize;
 
 use super::{AttachedFile, GuestMemory};
@@ -43,7 +43,7 @@ pub(super) struct Content {
     /// The cause of a loss.
     loss: Mutex<Option<Arc<MemoryError>>>,
     /// The event to signal when a file is lost. This value keeps the event open.
-    signal: Mutex<Option<Arc<OwnedFd>>>,
+    signal: Mutex<Option<Arc<Event>>>,
 }
 
 impl GuestMemory {
@@ -131,9 +131,9 @@ impl GuestMemory {
 
     /// Sets the event to signal when a mapped or attached file becomes unreadable. The receiver
     /// must then call [`Self::check_content`].
-    pub fn signal_losses_to(&self, signal: Arc<OwnedFd>) {
+    pub fn signal_losses_to(&self, signal: Arc<Event>) {
         for region in &self.shared.regions {
-            region.mapping.signal_losses_to(signal.as_fd());
+            region.mapping.signal_losses_to(&signal);
         }
         for file in self.attached_files() {
             file.signal_loss_to(&signal);
@@ -144,7 +144,7 @@ impl GuestMemory {
     }
 
     /// Returns the event that [`Self::signal_losses_to`] has set.
-    pub(super) fn loss_signal(&self) -> Option<Arc<OwnedFd>> {
+    pub(super) fn loss_signal(&self) -> Option<Arc<Event>> {
         let signal = self.shared.content.signal.lock();
         signal.unwrap_or_else(PoisonError::into_inner).clone()
     }

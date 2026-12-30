@@ -11,6 +11,7 @@ publish.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-bus.workspace = true
 kiln-error-codes.workspace = true
+kiln-event.workspace = true
 kiln-hypervisor.workspace = true
 kiln-interrupts.workspace = true
 kiln-memory.workspace = true

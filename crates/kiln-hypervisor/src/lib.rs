@@ -42,7 +42,6 @@ pub use error::HypervisorError;
 pub use host_device_controller::HostDeviceController;
 pub use hypervisor::Hypervisor;
 pub use interrupt_controller::{InterruptController, InterruptLineController};
-#[cfg(target_os = "macos")]
 pub use kiln_event::Event;
 pub use pluggable_memory_controller::PluggableMemoryController;
 pub use read_only_memory_controller::ReadOnlyMemoryController;
@@ -52,8 +51,6 @@ pub use signals::{
 pub use statistics::{Statistic, StatisticValue, StatisticsSource};
 pub use vcpu::{DeviceAccess, Vcpu, VcpuAvailability, VcpuInterrupter, VcpuStop};
 pub use vm::Vm;
-#[cfg(target_os = "linux")]
-pub use vmm_sys_util::eventfd::EventFd as Event;
 pub use written_page_recorder::WrittenPageRecorder;
 #[cfg(target_arch = "x86_64")]
 pub use x86_64::{

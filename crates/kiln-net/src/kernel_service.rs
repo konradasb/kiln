@@ -19,9 +19,9 @@
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_vhost::{PairPositions, ServedQueue, StartError, VhostNet};
 use kiln_virtio::ActiveQueue;
-use vmm_sys_util::eventfd::{EFD_CLOEXEC, EFD_NONBLOCK, EventFd};
 
 use crate::link::LinkQueue;
 
@@ -31,7 +31,7 @@ pub(crate) struct KernelService {
     /// The connection to the kernel.
     vhost: VhostNet,
     /// Signalled by the kernel when the driver violates the protocol.
-    errors: Arc<EventFd>,
+    errors: Arc<Event>,
     /// The state, which the task and the control thread change.
     state: Mutex<ServiceState>,
 }
@@ -75,7 +75,7 @@ impl KernelService {
     pub(crate) fn new(vhost: VhostNet) -> io::Result<Self> {
         Ok(Self {
             vhost,
-            errors: Arc::new(EventFd::new(EFD_NONBLOCK | EFD_CLOEXEC)?),
+            errors: Arc::new(Event::new()?),
             state: Mutex::new(ServiceState {
                 permission: Permission::Granted,
                 server: Server::Task,
@@ -84,13 +84,13 @@ impl KernelService {
     }
 
     /// Returns the event for a protocol violation of the driver.
-    pub(crate) fn errors(&self) -> &Arc<EventFd> {
+    pub(crate) fn errors(&self) -> &Arc<Event> {
         &self.errors
     }
 
     /// Returns whether the kernel has reported a protocol violation since the last call.
     pub(crate) fn has_failed(&self) -> bool {
-        self.errors.read().is_ok()
+        self.errors.take().unwrap_or(false)
     }
 
     /// Returns whether the kernel may serve the pair.

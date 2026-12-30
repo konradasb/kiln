@@ -5,15 +5,15 @@
 //! Other commands can access the VM through its runtime directory and its API.
 
 use std::io::Write;
-use std::os::fd::OwnedFd;
 
 use clap::Args;
 use kiln_api::{Server, StopReason};
 use kiln_error_codes::ErrorCode;
+use kiln_event::Event;
 use kiln_spec::{OnStop, SerialOutput, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{ConsoleFiles, ConsoleOutput, Provisions, Vm};
-use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd};
+use rustix::event::{PollFd, PollFlags};
 
 use crate::Error;
 use crate::background::BackgroundVm;
@@ -28,7 +28,7 @@ use crate::one_vm::{OneVm, document};
 use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory, VmDirectory};
 use crate::signals::{EndSignals, wait};
-use crate::terminal::{self, Terminal, duplicate};
+use crate::terminal::{self, Terminal};
 use crate::version;
 use crate::vm_description::{VmDescription, complete};
 
@@ -161,8 +161,8 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         SerialOutput::File | SerialOutput::Fifo | SerialOutput::None => None,
     };
     let keep = spec.serial.keep;
-    let written = eventfd(0, EventfdFlags::CLOEXEC);
-    let written = written.map_err(|error| host_failure("to observe the console", &error.into()))?;
+    let written = Event::new();
+    let written = written.map_err(|error| host_failure("to observe the console", &error))?;
     let console = terminal
         .as_ref()
         .map(|terminal| console_files(terminal, keep, &written));
@@ -230,7 +230,7 @@ fn claim_if_usable(directory: VmDirectory) -> Result<Option<Claim>, Failure> {
 
 /// Waits until the reader of the console has accepted all output. This can take any time, for
 /// example with a pager as the reader, so a signal ends the wait.
-fn wait_for_last_output(written: &OwnedFd, signals: &EndSignals) -> Result<(), Failure> {
+fn wait_for_last_output(written: &Event, signals: &EndSignals) -> Result<(), Failure> {
     loop {
         let mut files = [
             PollFd::new(written, PollFlags::IN),
@@ -249,14 +249,15 @@ fn wait_for_last_output(written: &OwnedFd, signals: &EndSignals) -> Result<(), F
 fn console_files(
     terminal: &Terminal,
     keep: Option<ByteSize>,
-    written: &OwnedFd,
+    written: &Event,
 ) -> Result<ConsoleFiles, Failure> {
     let output = ConsoleOutput::standard(terminal::output()?, keep);
+    let written = written.try_clone();
     Ok(ConsoleFiles {
         input: Some(terminal::input()?),
         output: output.map_err(|error| host_failure("to use the terminal", &error))?,
         end_key: terminal.end_key(),
-        written: Some(duplicate(written)?.into()),
+        written: Some(written.map_err(|error| host_failure("to observe the console", &error))?),
     })
 }
 

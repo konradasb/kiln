@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-memory.workspace = true
 kiln-metrics.workspace = true
@@ -18,7 +19,6 @@ kiln-virtio.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["event", "net", "rand"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
 [dev-dependencies]
@@ -28,6 +28,7 @@ kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
 proptest.workspace = true
 rustix = { workspace = true, features = ["process"] }
+vmm-sys-util.workspace = true
 
 [lints]
 workspace = true

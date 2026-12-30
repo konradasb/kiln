@@ -15,6 +15,7 @@ stepped = []
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-confinement.workspace = true
 kiln-disk-protocol.workspace = true
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-image.workspace = true
 kiln-message-socket.workspace = true
@@ -22,7 +23,6 @@ kiln-units.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-disk-protocol = { workspace = true, features = ["client", "server"] }

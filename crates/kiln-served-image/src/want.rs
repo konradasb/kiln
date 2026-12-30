@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Instant;
 
-use vmm_sys_util::eventfd::EventFd;
+use kiln_event::Event;
 
 /// A read that waits for missing pieces.
 #[derive(Debug)]
@@ -19,7 +19,7 @@ pub struct Want {
     /// The result, once it is known.
     outcome: OnceLock<Outcome>,
     /// Wakes the task that waits.
-    event: Arc<EventFd>,
+    event: Arc<Event>,
 }
 
 /// The result of a [`Want`].
@@ -41,7 +41,7 @@ pub(crate) struct Wants {
 
 impl Want {
     /// Returns a read of these pieces that begins now.
-    pub(crate) fn new(numbers: Range<u64>, event: Arc<EventFd>) -> Self {
+    pub(crate) fn new(numbers: Range<u64>, event: Arc<Event>) -> Self {
         Self {
             numbers,
             since: Instant::now(),
@@ -83,8 +83,8 @@ impl Wants {
             };
             // Only this method sets the outcome, and only once.
             let _ = want.outcome.set(outcome);
-            // The write fails only if 2^64 - 1 signals are pending.
-            let _ = want.event.write(1);
+            // `signal` cannot fail for an event.
+            let _ = want.event.signal();
             false
         });
     }

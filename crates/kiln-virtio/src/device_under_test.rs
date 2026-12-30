@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::{ActiveQueue, Buffer, Device, Driver, DriverSignal, Queue, Session, SessionOrigin};
 
@@ -31,7 +31,7 @@ pub struct DeviceUnderTest<D> {
     /// Receives configuration changes and errors from the device.
     pub signal: Arc<DriverSignal>,
     /// Notification event of each queue.
-    notifications: Vec<Arc<EventFd>>,
+    notifications: Vec<Arc<Event>>,
     /// Features that the driver accepted.
     features: u64,
 }
@@ -75,7 +75,7 @@ impl<D: Device> DeviceUnderTest<D> {
             .collect();
         let notifications: Vec<_> = sizes
             .iter()
-            .map(|_| Arc::new(EventFd::new(EFD_NONBLOCK).unwrap()))
+            .map(|_| Arc::new(Event::new().unwrap()))
             .collect();
         let queues = drivers.iter().zip(&notifications).enumerate();
         let queues = queues.map(|(index, (driver, notifications))| ActiveQueue {
@@ -143,7 +143,7 @@ impl<D: Device> DeviceUnderTest<D> {
     ///
     /// Panics if the queue does not exist.
     pub fn notify(&self, queue: usize) {
-        self.notifications.get(queue).unwrap().write(1).unwrap();
+        self.notifications.get(queue).unwrap().signal().unwrap();
     }
 
     /// Waits for `count` used chains. Returns the head and the number of written bytes of each.

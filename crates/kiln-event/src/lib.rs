@@ -62,6 +62,16 @@ impl Event {
     }
 }
 
+/// Signals the event with this file descriptor. This is for a signal handler, which cannot hold a
+/// reference to an [`Event`]. It is async-signal-safe.
+///
+/// # Errors
+///
+/// Fails only if the file descriptor does not belong to an event.
+pub fn signal_descriptor(event: BorrowedFd<'_>) -> io::Result<()> {
+    system::signal(event)
+}
+
 impl AsFd for Event {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.0.as_fd()

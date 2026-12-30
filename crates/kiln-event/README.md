@@ -2,8 +2,8 @@
 
 Event that one thread signals and an event loop waits for.
 
-**Used by** the macOS parts of `kiln-event-loop` and `kiln-hypervisor` · **Works on** Linux and
-macOS · **Uses `unsafe`** for system calls on macOS
+**Used by** `kiln-event-loop`, `kiln-hypervisor`, `kiln-vmm` and all device crates · **Works on**
+Linux and macOS · **Uses `unsafe`** for system calls on macOS
 
 The threads of a VMM wake each other up with events. Linux has `eventfd` for this purpose, which is
 a file, so a thread can wait for events and for sockets in one call. macOS has no such file, but its
@@ -25,8 +25,6 @@ event loop on macOS therefore takes each event before it runs the task
 
 On an Apple M4 with macOS 26.5.1, a signal takes 0.19 µs, and a take 0.10 µs. A take with a timeout
 of zero, instead of the flag `KEVENT_FLAG_IMMEDIATE`, takes at least 12 µs if nothing is signalled.
-
-The other crates still use the `eventfd` of `vmm-sys-util` on Linux.
 
 | File | Content |
 |---|---|

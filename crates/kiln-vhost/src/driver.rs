@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 
-use vmm_sys_util::eventfd::EventFd;
+use kiln_event::Event;
 
 use crate::requests::{self, MemoryTable, RingAddresses, RingFile, RingState};
 #[cfg(any(test, feature = "simulation"))]
@@ -46,7 +46,7 @@ impl Driver {
         &self,
         index: u32,
         served: ServedQueue<'_>,
-        errors: &EventFd,
+        errors: &Event,
     ) -> io::Result<()> {
         let state = served.queue.state();
         let state = state.ok_or(io::ErrorKind::ResourceBusy)?;
@@ -66,7 +66,7 @@ impl Driver {
         let [descriptors, available, used] = parts.map(|part| part.as_ptr().expose_provenance());
         let addresses = RingAddresses::new(index, descriptors, available, used);
         requests::set_addresses(file, &addresses)?;
-        let event = |event: Option<&EventFd>| RingFile {
+        let event = |event: Option<&Event>| RingFile {
             index,
             file: event.map_or(NO_FILE, AsRawFd::as_raw_fd),
         };

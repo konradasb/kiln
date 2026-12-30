@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
+use kiln_event::Event;
 use kiln_event_loop::Worker;
 use kiln_served_image::{OnTimeout, Outcome, ServedImage, ServerSettings, Want};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::*;
 use crate::gate::LIMIT;
@@ -50,7 +50,7 @@ fn kiln_continues_with_a_restarted_server() {
         })
     };
     let worker = Arc::new(Worker::stepped().unwrap());
-    let event = Arc::new(EventFd::new(0).unwrap());
+    let event = Arc::new(Event::new().unwrap());
     let mut disk = None;
     for round in 0..2 {
         let listener = Listener::new(&path).unwrap();

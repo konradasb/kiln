@@ -14,7 +14,7 @@ crates, but its `vmm` crate still has files of 7,000 lines (`device_manager.rs`)
   would spread through every crate for no benefit.
 - From rust-vmm: `kvm-ioctls`, `kvm-bindings` and `seccompiler`, and later `vhost` and the VFIO
   crates. Firecracker and Cloud Hypervisor both run them in production, and they contain little
-  policy. `vmm-sys-util` comes with them, for its eventfd.
+  policy. `vmm-sys-util` comes with them, for its `ioctl` functions and epoll.
 - `io-uring` and `rustix` for system calls.
 - `libc` in `kiln-memory`, for the calls that `rustix` offers only through references to the data.
   Such references must not exist for guest memory.

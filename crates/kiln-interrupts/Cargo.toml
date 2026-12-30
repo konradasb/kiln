@@ -13,11 +13,11 @@ publish.workspace = true
 recording = []
 
 [dependencies]
+kiln-event.workspace = true
 kiln-hypervisor.workspace = true
 log.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 kiln-bus.workspace = true

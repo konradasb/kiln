@@ -3,6 +3,7 @@
 use std::os::fd::BorrowedFd;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use kiln_event::Event;
 use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange, WrittenRange};
 use kiln_units::GuestAddress;
 use kvm_bindings::{
@@ -10,9 +11,9 @@ use kvm_bindings::{
     kvm_irq_routing_irqchip, kvm_irq_routing_msi, kvm_irq_routing_msi__bindgen_ty_1, kvm_msi,
 };
 use kvm_ioctls::{DeviceFd, IoEventAddress, NoDatamatch, VmFd};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::architecture::{MESSAGE_ROUTE_FLAGS, PIN_ROUTES, VmDetails};
+use super::borrowed_event::BorrowedEvent;
 use super::memory_slots::{MemorySlots, SlotAccess};
 use super::vcpu::KvmVcpu;
 use super::{host_devices, refused};
@@ -184,8 +185,9 @@ impl ReadOnlyMemoryController for KvmVm {
 }
 
 impl DoorbellController for KvmVm {
-    fn add_doorbell(&self, doorbell: Doorbell, event: &EventFd) -> Result<(), HypervisorError> {
+    fn add_doorbell(&self, doorbell: Doorbell, event: &Event) -> Result<(), HypervisorError> {
         let address = io_event_address(doorbell.address);
+        let event = &BorrowedEvent::from(event);
         let vm = &self.machine.file;
         match doorbell.value {
             DoorbellValue::Any => vm.register_ioevent(event, &address, NoDatamatch),
@@ -195,8 +197,9 @@ impl DoorbellController for KvmVm {
         .map_err(refused("add a doorbell"))
     }
 
-    fn remove_doorbell(&self, doorbell: Doorbell, event: &EventFd) -> Result<(), HypervisorError> {
+    fn remove_doorbell(&self, doorbell: Doorbell, event: &Event) -> Result<(), HypervisorError> {
         let address = io_event_address(doorbell.address);
+        let event = &BorrowedEvent::from(event);
         let vm = &self.machine.file;
         match doorbell.value {
             DoorbellValue::Any => vm.unregister_ioevent(event, &address, NoDatamatch),
@@ -232,17 +235,17 @@ impl InterruptController for KvmVm {
 }
 
 impl InterruptLineController for KvmVm {
-    fn connect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError> {
+    fn connect_interrupt(&self, gsi: Gsi, event: &Event) -> Result<(), HypervisorError> {
         self.machine
             .file
-            .register_irqfd(event, gsi.0)
+            .register_irqfd(&BorrowedEvent::from(event), gsi.0)
             .map_err(refused("connect an interrupt"))
     }
 
-    fn disconnect_interrupt(&self, gsi: Gsi, event: &EventFd) -> Result<(), HypervisorError> {
+    fn disconnect_interrupt(&self, gsi: Gsi, event: &Event) -> Result<(), HypervisorError> {
         self.machine
             .file
-            .unregister_irqfd(event, gsi.0)
+            .unregister_irqfd(&BorrowedEvent::from(event), gsi.0)
             .map_err(refused("disconnect an interrupt"))
     }
 

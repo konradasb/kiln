@@ -14,6 +14,7 @@ socket = ["kiln-tap/socket"]
 
 [dependencies]
 kiln-dhcp.workspace = true
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-memory.workspace = true
 kiln-metadata.workspace = true
@@ -28,7 +29,6 @@ libc.workspace = true
 log.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
-vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
 [dev-dependencies]

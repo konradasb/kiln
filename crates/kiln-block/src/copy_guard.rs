@@ -9,8 +9,8 @@ use std::io;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_overlay::{SECTOR_SIZE, UncopiedSectors};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The maximum number of sectors in one step of a copy, equal to 1 MiB. A held write waits for the
 /// current step to end. The value is smaller in tests, so that a copy of their small disks has
@@ -31,7 +31,7 @@ struct Shared {
     /// The progress of the copy.
     progress: Mutex<Progress>,
     /// Wakes the device when it can submit held writes.
-    release: EventFd,
+    release: Event,
 }
 
 /// The progress of a copy.
@@ -63,7 +63,7 @@ impl CopyGuard {
         };
         Ok(Self(Arc::new(Shared {
             progress: Mutex::new(progress),
-            release: EventFd::new(EFD_NONBLOCK)?,
+            release: Event::new()?,
         })))
     }
 
@@ -114,13 +114,13 @@ impl CopyGuard {
     fn release(&self, mut progress: MutexGuard<'_, Progress>) {
         if progress.has_held_writes {
             progress.has_held_writes = false;
-            // This fails only after 2^64 - 1 signals.
-            let _ = self.0.release.write(1);
+            // `signal` cannot fail for an event.
+            let _ = self.0.release.signal();
         }
     }
 
     /// Returns a new descriptor of the event that signals that held writes may be submitted.
-    pub(crate) fn duplicate(&self) -> io::Result<EventFd> {
+    pub(crate) fn duplicate(&self) -> io::Result<Event> {
         self.0.release.try_clone()
     }
 

@@ -69,7 +69,7 @@ fn an_interrupt_keeps_its_state_when_it_gets_an_event() {
     assert_eq!(controller.take_interrupts(), []);
     assert!(interrupts[2].is_pending());
     // The event and the signal raise the same interrupt.
-    signals[0].event().unwrap().write(1).unwrap();
+    signals[0].event().unwrap().signal().unwrap();
     signals[1].raise();
     assert_eq!(controller.take_interrupts(), [message(1), message(2)]);
     interrupts[2].connect(message(3)).unwrap();
@@ -78,7 +78,7 @@ fn an_interrupt_keeps_its_state_when_it_gets_an_event() {
     let event = signals[0].event().unwrap();
     InterruptSignal::use_events(&signals).unwrap();
     assert_eq!(controller.route_changes(), 2);
-    event.write(1).unwrap();
+    event.signal().unwrap();
     assert_eq!(controller.take_interrupts(), [message(1)]);
 }
 
@@ -200,11 +200,11 @@ impl InterruptController for RefusingController {
 }
 
 impl InterruptLineController for RefusingController {
-    fn connect_interrupt(&self, _gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
+    fn connect_interrupt(&self, _gsi: Gsi, _event: &Event) -> Result<(), HypervisorError> {
         Ok(())
     }
 
-    fn disconnect_interrupt(&self, _gsi: Gsi, _event: &EventFd) -> Result<(), HypervisorError> {
+    fn disconnect_interrupt(&self, _gsi: Gsi, _event: &Event) -> Result<(), HypervisorError> {
         Ok(())
     }
 
@@ -263,7 +263,7 @@ fn a_hypervisor_without_lines_raises_messages_and_refuses_events() {
 
     let line = router.take_line().unwrap();
     router.route([(line, message(2))]).unwrap();
-    let event = EventFd::new(0).unwrap();
+    let event = Event::new().unwrap();
     let error = router.connect(line, &event).unwrap_err();
     assert!(error.to_string().contains("interrupts from events"));
 }

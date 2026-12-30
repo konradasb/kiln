@@ -3,8 +3,8 @@
 use std::mem;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_served_image::{Outcome, ServedImage, Want};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::disk::Disk;
 use crate::disk_ring::DiskFile;
@@ -16,14 +16,14 @@ pub(crate) struct Fetching {
     /// The files that disk servers write on demand: the base, or layers.
     images: Vec<(DiskFile, Arc<ServedImage>)>,
     /// The event that wakes the task of the queue when a read can continue.
-    event: Arc<EventFd>,
+    event: Arc<Event>,
     /// The waiting reads.
     waiting: Vec<(Request, Arc<Want>)>,
 }
 
 impl Fetching {
     /// Returns the state for a queue of this disk, without waiting reads.
-    pub(crate) fn new(disk: &Disk, event: Arc<EventFd>) -> Self {
+    pub(crate) fn new(disk: &Disk, event: Arc<Event>) -> Self {
         let images = disk.servers();
         let images = images.map(|(file, image)| (file, Arc::clone(image)));
         Self {
@@ -34,7 +34,7 @@ impl Fetching {
     }
 
     /// Returns the event that wakes the task when a read can continue.
-    pub(crate) fn event(&self) -> Arc<EventFd> {
+    pub(crate) fn event(&self) -> Arc<Event> {
         Arc::clone(&self.event)
     }
 

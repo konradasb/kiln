@@ -6,8 +6,8 @@
 
 use std::fs::File;
 use std::io;
-use std::os::fd::BorrowedFd;
 
+use kiln_event::Event;
 use kiln_units::ByteSize;
 use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous};
 
@@ -129,8 +129,8 @@ impl Mapping {
         }
     }
 
-    /// Sets the file to signal when pages are lost, if the mapping has pages of a file.
-    pub(crate) fn signal_losses_to(&self, signal: BorrowedFd<'_>) {
+    /// Sets the event to signal when pages are lost, if the mapping has pages of a file.
+    pub(crate) fn signal_losses_to(&self, signal: &Event) {
         if let Some(watch) = self.watch.get() {
             watch.signal_to(signal);
         }

@@ -7,6 +7,7 @@
 
 #[cfg(target_arch = "aarch64")]
 mod aarch64;
+mod borrowed_event;
 mod host_devices;
 mod interruption;
 mod memory_slots;

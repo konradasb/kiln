@@ -11,7 +11,7 @@ const DEADLINE: Duration = Duration::from_secs(5);
 /// A task that reports each wakeup.
 struct Reporter {
     /// Its sources.
-    _sources: Vec<Source<Arc<EventFd>>>,
+    _sources: Vec<Source<Arc<Event>>>,
     /// The channel for its reports.
     wakeups: Sender<Wakeup>,
     /// The number of runs that report more work.
@@ -58,7 +58,7 @@ impl Task for Reporter {
 /// Runs a task with these events as sources. Returns it with the channel for its reports.
 fn run(
     worker: &Worker,
-    events: &[Arc<EventFd>],
+    events: &[Arc<Event>],
     rounds: usize,
     in_flight: usize,
 ) -> (RunningTask<&'static str>, Receiver<Wakeup>) {
@@ -79,8 +79,8 @@ fn run(
     (task.unwrap(), reports)
 }
 
-fn event() -> Arc<EventFd> {
-    Arc::new(EventFd::new(EFD_NONBLOCK).unwrap())
+fn event() -> Arc<Event> {
+    Arc::new(Event::new().unwrap())
 }
 
 #[test]
@@ -91,16 +91,16 @@ fn a_task_is_told_which_source_is_ready() {
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     // The events are never read, and each write is still reported once.
     for _ in 0..3 {
-        events[1].write(1).unwrap();
+        events[1].signal().unwrap();
         let expected = Wakeup::Ready(Token(1));
         assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     }
-    events[0].write(1).unwrap();
+    events[0].signal().unwrap();
     let expected = Wakeup::Ready(Token(0));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     assert_eq!(task.stop().recv_timeout(DEADLINE), Ok("finished"));
     // The finished task has removed its sources, although the events still exist.
-    events[0].write(1).unwrap();
+    events[0].signal().unwrap();
     assert!(reports.recv_timeout(DEADLINE).is_err());
 }
 
@@ -113,7 +113,7 @@ fn a_busy_task_lets_others_run() {
     for _ in 0..3 {
         assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
     }
-    events[0].write(1).unwrap();
+    events[0].signal().unwrap();
     let expected = Wakeup::Ready(Token(0));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     assert_eq!(busy.stop().recv_timeout(DEADLINE), Ok("finished"));
@@ -121,7 +121,7 @@ fn a_busy_task_lets_others_run() {
 
 /// A task that pauses for a fixed time after each wakeup.
 struct Pausing {
-    _source: Source<Arc<EventFd>>,
+    _source: Source<Arc<Event>>,
     wakeups: Sender<Wakeup>,
     pause: Duration,
 }
@@ -140,7 +140,7 @@ impl Task for Pausing {
 #[test]
 fn a_task_goes_on_when_its_pause_is_over() {
     let worker = Worker::start("test").unwrap();
-    let run = |event: &Arc<EventFd>, pause| {
+    let run = |event: &Arc<Event>, pause| {
         let (wakeups, reports) = channel();
         let task = worker.run(|sources| {
             Ok(Pausing {
@@ -163,7 +163,7 @@ fn a_task_goes_on_when_its_pause_is_over() {
     let event = self::event();
     let (_task, reports) = run(&event, DEADLINE * 100);
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(Wakeup::Continue));
-    event.write(1).unwrap();
+    event.signal().unwrap();
     let expected = Wakeup::Ready(Token(7));
     assert_eq!(reports.recv_timeout(DEADLINE), Ok(expected));
     let (_other, reports) = run(&self::event(), Duration::from_millis(1));
@@ -198,7 +198,7 @@ fn a_task_stops_once_nothing_is_in_flight() {
     let output = task.stop();
     for _ in 0..2 {
         assert!(output.recv_timeout(Duration::from_millis(20)).is_err());
-        events[0].write(1).unwrap();
+        events[0].signal().unwrap();
         assert!(reports.recv_timeout(DEADLINE).is_ok());
     }
     assert_eq!(output.recv_timeout(DEADLINE), Ok("finished"));
@@ -221,7 +221,7 @@ fn a_task_can_go_on_until_it_has_stopped() {
     // An event has no effect if it arrives before the command to stop.
     let interval = Duration::from_millis(5);
     while reports.recv_timeout(interval) != Err(RecvTimeoutError::Disconnected) {
-        events[0].write(1).unwrap();
+        events[0].signal().unwrap();
     }
     let output = stopping.go_on(output).unwrap_err();
     assert_eq!(output.try_recv(), Ok("finished"));
@@ -260,14 +260,14 @@ fn no_output_comes_from_a_worker_that_ended() {
 #[test]
 fn a_worker_without_a_thread_waits_for_its_steps() {
     let worker = Worker::stepped().unwrap();
-    let event = Arc::new(EventFd::new(EFD_NONBLOCK).unwrap());
+    let event = Arc::new(Event::new().unwrap());
     let (task, wakeups) = run(&worker, &[Arc::clone(&event)], 1, 0);
     assert!(wakeups.try_recv().is_err());
     let steps = || std::iter::from_fn(|| (worker.step(Duration::ZERO) == Step::Busy).then_some(()));
     // One step starts the task, and two run it.
     assert_eq!(steps().count(), 3);
     assert_eq!(wakeups.try_iter().count(), 2);
-    event.write(1).unwrap();
+    event.signal().unwrap();
     assert_eq!(steps().count(), 1);
     assert_eq!(
         wakeups.try_iter().collect::<Vec<_>>(),

@@ -6,12 +6,12 @@
 use std::io;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_image::Image;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use kiln_virtio::{ActiveQueue, Chain, DriverSignal, QueueError, Session};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::QUEUE_SIZE;
 use crate::activity::PmemCounters;
@@ -30,7 +30,7 @@ pub(crate) struct FlushTask {
     counters: Arc<PmemCounters>,
     /// The notification event of the queue. Dropping a [`Source`] removes its event from the
     /// worker.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
     /// Reports a protocol violation to the driver.
     signal: Arc<DriverSignal>,
     /// Whether the driver has violated the protocol. Its requests are then ignored until it resets

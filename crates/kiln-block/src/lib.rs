@@ -66,12 +66,12 @@ use configuration::{
     BlockConfiguration, FEATURE_DISCARD, FEATURE_FLUSH, FEATURE_MAX_SEGMENTS, FEATURE_READ_ONLY,
     FEATURE_SEVERAL_QUEUES, FEATURE_WRITE_ZEROES,
 };
+use kiln_event::Event;
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use kiln_virtio::{Device, DeviceKind, DriverSignal, Session, SessionRunner, read_registers};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 use zerocopy::IntoBytes;
 
 pub use activity::DiskActivity;
@@ -126,10 +126,10 @@ pub struct Block {
     /// Wakes the task of each queue when another task has committed its writes. A single queue has
     /// no event. The events exist before a driver activates the device, because the confined vCPU
     /// thread that starts the tasks cannot create files.
-    commit_wakeups: Vec<Arc<EventFd>>,
+    commit_wakeups: Vec<Arc<Event>>,
     /// Wakes the task of each queue when a read from a disk server can continue. Without a server,
     /// there is no event. The events exist early for the same reason.
-    fetch_events: Vec<Arc<EventFd>>,
+    fetch_events: Vec<Arc<Event>>,
     /// The capacity that the driver has last been told of. It reads the capacity before it
     /// activates the device.
     announced_sectors: AtomicU64,
@@ -496,8 +496,8 @@ impl Device for Block {
 }
 
 /// Returns this number of events.
-fn events(count: usize) -> Result<Vec<Arc<EventFd>>, DiskError> {
-    let events = (0..count).map(|_| EventFd::new(EFD_NONBLOCK).map(Arc::new));
+fn events(count: usize) -> Result<Vec<Arc<Event>>, DiskError> {
+    let events = (0..count).map(|_| Event::new().map(Arc::new));
     events.collect::<Result<_, _>>().map_err(DiskError::Event)
 }
 

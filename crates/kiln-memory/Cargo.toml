@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-event.workspace = true
 kiln-units.workspace = true
 libc.workspace = true
 log.workspace = true

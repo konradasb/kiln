@@ -5,11 +5,11 @@ use std::collections::btree_map::Entry;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 
+use kiln_event::Event;
 use kiln_hypervisor::{Doorbell, DoorbellAddress, HypervisorError};
 use kiln_interrupts::RecordingController;
 use kiln_memory::{Backing, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::super::*;
 use super::{DRIVER, FEATURES_OK, QUEUE_ENABLE, QUEUE_SELECT, READY, STATUS, capability};
@@ -114,15 +114,15 @@ impl TestDevice {
         let session = self.session.lock().unwrap();
         session.as_ref().unwrap().queues[queue]
             .notifications
-            .read()
-            .is_ok()
+            .take()
+            .unwrap()
     }
 }
 
 /// Records doorbells without watching for writes. Like KVM, it refuses a second doorbell at the
 /// same address.
 #[derive(Debug, Default)]
-pub(super) struct RecordingDoorbells(Mutex<BTreeMap<u64, EventFd>>);
+pub(super) struct RecordingDoorbells(Mutex<BTreeMap<u64, Event>>);
 
 impl RecordingDoorbells {
     pub(super) fn addresses(&self) -> Vec<u64> {
@@ -131,7 +131,7 @@ impl RecordingDoorbells {
 }
 
 impl DoorbellController for RecordingDoorbells {
-    fn add_doorbell(&self, doorbell: Doorbell, event: &EventFd) -> Result<(), HypervisorError> {
+    fn add_doorbell(&self, doorbell: Doorbell, event: &Event) -> Result<(), HypervisorError> {
         let DoorbellAddress::Memory(address) = doorbell.address else {
             panic!("{doorbell:?}");
         };
@@ -148,7 +148,7 @@ impl DoorbellController for RecordingDoorbells {
         Ok(())
     }
 
-    fn remove_doorbell(&self, doorbell: Doorbell, _event: &EventFd) -> Result<(), HypervisorError> {
+    fn remove_doorbell(&self, doorbell: Doorbell, _event: &Event) -> Result<(), HypervisorError> {
         let DoorbellAddress::Memory(address) = doorbell.address else {
             panic!("{doorbell:?}");
         };

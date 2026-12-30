@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 kiln-confinement.workspace = true
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-file-server.workspace = true
 kiln-memory.workspace = true
@@ -19,7 +20,6 @@ kiln-unix-socket.workspace = true
 kiln-virtio.workspace = true
 
 log.workspace = true
-vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
 [dev-dependencies]

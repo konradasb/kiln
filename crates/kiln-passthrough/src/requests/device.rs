@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 
+use kiln_event::Event;
 use libc::c_ulong;
-use vmm_sys_util::eventfd::EventFd;
 use vmm_sys_util::ioctl::{
     ioctl, ioctl_with_mut_ptr, ioctl_with_mut_ref, ioctl_with_ptr, ioctl_with_ref,
 };
@@ -191,7 +191,7 @@ pub(crate) fn dma_buffer(device: &File, region: u32, range: &Range<u64>) -> io::
 
 /// Lets the device signal an event for each of the first interrupts of a type. Without events, the
 /// interrupts of the type are disabled.
-pub(crate) fn set_interrupts(device: &File, kind: u32, events: &[Arc<EventFd>]) -> io::Result<()> {
+pub(crate) fn set_interrupts(device: &File, kind: u32, events: &[Arc<Event>]) -> io::Result<()> {
     // `struct vfio_irq_set`: its size, the flags, the type, the first interrupt, their number, and
     // the events. All fields have 32 bits.
     let count = u32::try_from(events.len()).unwrap_or(u32::MAX);

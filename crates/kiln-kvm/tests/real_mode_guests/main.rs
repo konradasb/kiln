@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use kiln_hypervisor::{
     DeviceAccess, Doorbell, DoorbellAddress, DoorbellValue, GeneralRegisters, Gsi, Hypervisor,
     HypervisorError, InterruptMessage, InterruptRoute, Vcpu, VcpuState, VcpuStop, Vm,
@@ -19,7 +20,6 @@ use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, PluggableRange, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use serde_json::json;
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The address of the guest code.
 const CODE: GuestAddress = GuestAddress::new(0x1000);
@@ -189,7 +189,7 @@ fn a_doorbell_signals_only_its_event() {
         &[0xe6, 0x80],                         // out 0x80, al
         END,
     ]);
-    let events = [(); 3].map(|()| EventFd::new(EFD_NONBLOCK).unwrap());
+    let events = [(); 3].map(|()| Event::new().unwrap());
     let memory = DoorbellAddress::Memory(GuestAddress::new(DEVICE.into()));
     let doorbells = [
         (memory, DoorbellValue::U16(1)),
@@ -205,7 +205,7 @@ fn a_doorbell_signals_only_its_event() {
 
     let not_rung = Access::MemoryWrite(DEVICE.into(), vec![2, 0]);
     assert_eq!(guest.run(), [not_rung]);
-    let signalled = events.each_ref().map(|event| event.read().is_ok());
+    let signalled = events.each_ref().map(|event| event.take().unwrap());
     assert_eq!(signalled, [true, false, true]);
     for (doorbell, event) in doorbells.into_iter().zip(&events) {
         controller.remove_doorbell(doorbell, event).unwrap();
@@ -238,7 +238,7 @@ fn a_signalled_event_interrupts_the_guest() {
     let code = [&[0xe6, 0x42][..], &end].concat(); // out 0x42, al
     guest.memory.write_bytes(handler, &code).unwrap();
 
-    let event = EventFd::new(EFD_NONBLOCK).unwrap();
+    let event = Event::new().unwrap();
     let message = InterruptMessage {
         address: 0xfee0_0000,
         data: 0x40,
@@ -267,7 +267,7 @@ fn a_signalled_event_interrupts_the_guest() {
         });
         // An interrupt is lost if it arrives before the guest has enabled the APIC.
         while !running.is_finished() {
-            event.write(1).unwrap();
+            event.signal().unwrap();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         running.join().unwrap()

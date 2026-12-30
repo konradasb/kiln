@@ -6,10 +6,10 @@ use std::ops::Range;
 use std::os::fd::AsFd;
 use std::sync::{Arc, Mutex};
 
+use kiln_event::Event;
 use kiln_memory::DeviceMemory;
 use kiln_units::ByteSize;
 use rustix::fs::{MemfdFlags, memfd_create};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::host_function::{HostFunction, InterruptKind, RegisterArea, Registers};
 
@@ -23,7 +23,7 @@ pub(crate) struct Model {
     /// The content of all BARs, one after the other.
     content: File,
     /// The enabled interrupts.
-    pub(crate) events: Mutex<Option<(InterruptKind, Vec<Arc<EventFd>>)>>,
+    pub(crate) events: Mutex<Option<(InterruptKind, Vec<Arc<Event>>)>>,
     /// The number of times that the pin was unmasked.
     pub(crate) unmasked: Mutex<u32>,
     /// The number of resets.
@@ -156,7 +156,7 @@ impl HostFunction for Model {
         DeviceMemory::map(self.content.as_fd(), position(bar, range.start), size)
     }
 
-    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<EventFd>]) -> io::Result<()> {
+    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<Event>]) -> io::Result<()> {
         *self.events.lock().unwrap() = (!events.is_empty()).then(|| (kind, events.to_vec()));
         Ok(())
     }

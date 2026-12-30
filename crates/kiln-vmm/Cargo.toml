@@ -20,6 +20,7 @@ kiln-debugger.workspace = true
 kiln-dhcp.workspace = true
 kiln-entropy.workspace = true
 kiln-error-codes.workspace = true
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-file-server.workspace = true
 kiln-fork.workspace = true
@@ -59,7 +60,6 @@ rustix = { workspace = true, features = ["event", "fs", "process", "rand", "stdi
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-kvm.workspace = true
@@ -83,6 +83,7 @@ kiln-vhost-user = { workspace = true, features = ["back-end"] }
 io-uring.workspace = true
 rustix = { workspace = true, features = ["net", "pty"] }
 seccompiler.workspace = true
+vmm-sys-util.workspace = true
 
 [lints]
 workspace = true

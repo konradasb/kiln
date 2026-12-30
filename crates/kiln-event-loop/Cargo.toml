@@ -12,6 +12,9 @@ publish.workspace = true
 # Workers without a thread, for tests that must run the same way each time.
 stepped = []
 
+[dependencies]
+kiln-event.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-confinement.workspace = true
 kiln-thread.workspace = true
@@ -21,7 +24,6 @@ rustix = { workspace = true, features = ["thread"] }
 vmm-sys-util.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-kiln-event.workspace = true
 libc.workspace = true
 
 [lints]

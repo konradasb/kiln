@@ -10,16 +10,11 @@ publish.workspace = true
 
 [dependencies]
 kiln-debugger.workspace = true
+kiln-event.workspace = true
 kiln-memory.workspace = true
 kiln-units.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-vmm-sys-util.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-kiln-event.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

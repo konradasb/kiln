@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 kiln-confinement.workspace = true
 kiln-direct-io.workspace = true
+kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-fork.workspace = true
 kiln-image.workspace = true
@@ -28,7 +29,6 @@ libc.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "net", "process", "stdio", "thread"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -40,6 +40,7 @@ kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
 proptest.workspace = true
+vmm-sys-util.workspace = true
 
 [lints]
 workspace = true

@@ -3,9 +3,9 @@
 use std::io;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_interrupts::InterruptSignal;
 use kiln_memory::GuestMemory;
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::{Chain, Queue, QueueError};
 
@@ -17,7 +17,7 @@ pub struct ActiveQueue {
     /// The queue.
     pub queue: Queue,
     /// Signalled when the driver notifies the device of new chains.
-    pub notifications: Arc<EventFd>,
+    pub notifications: Arc<Event>,
     /// Interrupts the driver. `None` if the driver assigned no vector to the queue.
     pub interrupt: Option<InterruptSignal>,
 }
@@ -45,7 +45,7 @@ impl ActiveQueue {
     ///
     /// Fails if [`Session::use_interrupt_events`](crate::Session::use_interrupt_events) has not
     /// created the event.
-    pub fn interrupt_event(&self) -> io::Result<Option<Arc<EventFd>>> {
+    pub fn interrupt_event(&self) -> io::Result<Option<Arc<Event>>> {
         let event = |interrupt: &InterruptSignal| {
             let missing = || io::Error::other("the interrupt of the queue has no event");
             interrupt.event().ok_or_else(missing)

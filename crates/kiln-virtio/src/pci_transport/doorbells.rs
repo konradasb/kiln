@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_hypervisor::{Doorbell, DoorbellAddress, DoorbellController, DoorbellValue};
 use kiln_units::GuestAddress;
-use vmm_sys_util::eventfd::EventFd;
 
 use super::register_map::doorbell;
 
@@ -18,7 +18,7 @@ pub(super) struct Doorbells {
     /// Address of the BAR with the registered doorbells, if any.
     bar: Option<u64>,
     /// The registered doorbells and their events.
-    placed: Vec<(Doorbell, EventFd)>,
+    placed: Vec<(Doorbell, Event)>,
 }
 
 impl Doorbells {
@@ -35,7 +35,7 @@ impl Doorbells {
     pub(super) fn place<'event>(
         &mut self,
         bar: Option<u64>,
-        served: impl Iterator<Item = (usize, &'event EventFd)>,
+        served: impl Iterator<Item = (usize, &'event Event)>,
     ) {
         let mut served = served.peekable();
         // The set of active queues changes only while the device is stopped.

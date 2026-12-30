@@ -12,11 +12,11 @@ use arbitrary::Arbitrary;
 use kiln_disk_protocol::{
     Client, DiskServer, Failure, KilnMessage, Part, Pieces, ServerMessage, VERSION,
 };
+use kiln_event::Event;
 use kiln_event_loop::{Step, Worker};
 use kiln_served_image::{OnTimeout, Outcome, ServedImage, ServerSettings, Want};
 use kiln_test_files::TestDirectory;
 use rustix::fs::{MemfdFlags, memfd_create};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 /// The minimum size of a piece in bytes.
 const PIECE: u64 = 4096;
@@ -163,7 +163,7 @@ pub fn disk_server(data: &[u8]) {
     image
         .start_stepped(Arc::clone(&worker), stop_vm, connector)
         .unwrap();
-    let event = Arc::new(EventFd::new(EFD_NONBLOCK).unwrap());
+    let event = Arc::new(Event::new().unwrap());
     let mut model = Model {
         pieces,
         ready: vec![false; index_of(pieces.count())],

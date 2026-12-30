@@ -18,6 +18,7 @@ use std::ptr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
+use kiln_event::{Event, signal_descriptor};
 use libc::{c_int, c_void, siginfo_t};
 use rustix::mm::{MapFlags, ProtFlags, mmap_anonymous};
 
@@ -29,7 +30,7 @@ const FREE: usize = 0;
 /// The start address of an entry during its initialisation. No mapping starts at this address.
 const TAKEN: usize = 1;
 
-/// The value for no signal file.
+/// The value for no event.
 const NO_SIGNAL: RawFd = -1;
 
 /// The watched ranges. A VM has at most three for its RAM, and one for each attached file. Most
@@ -47,7 +48,7 @@ struct Entry {
     end: AtomicUsize,
     /// Whether a page of the range was lost.
     is_lost: AtomicBool,
-    /// The file descriptor to signal, or [`NO_SIGNAL`].
+    /// The file descriptor of the event to signal, or [`NO_SIGNAL`].
     signal: AtomicI32,
 }
 
@@ -125,9 +126,9 @@ impl Watch {
         }
     }
 
-    /// Sets the file to signal at each loss. The file must remain open for as long as the range is
+    /// Sets the event to signal at each loss. The event must exist for as long as the range is
     /// watched.
-    pub(super) fn signal_to(&self, signal: BorrowedFd<'_>) {
+    pub(super) fn signal_to(&self, signal: &Event) {
         if let Some(entry) = self.entry() {
             entry.signal.store(signal.as_raw_fd(), Ordering::Release);
         }
@@ -224,10 +225,10 @@ fn replace_lost_page(entry: &Entry, address: usize) -> bool {
     };
     let signal = entry.signal.load(Ordering::Acquire);
     if signal != NO_SIGNAL {
-        // SAFETY: the owner of the file keeps it open for as long as the range is watched.
+        // SAFETY: the owner of the event keeps it open for as long as the range is watched.
         let signal = unsafe { BorrowedFd::borrow_raw(signal) };
-        // The write only fails after 2^64 - 1 unread signals.
-        let _ = rustix::io::write(signal, &1_u64.to_ne_bytes());
+        // This cannot fail for an event.
+        let _ = signal_descriptor(signal);
     }
     mapped.is_ok()
 }

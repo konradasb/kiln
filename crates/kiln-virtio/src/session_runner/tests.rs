@@ -3,8 +3,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Token, Wakeup};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::*;
 use crate::{Device, DeviceUnderTest};
@@ -36,7 +36,7 @@ struct OneQueue {
     /// Whether a request is in flight.
     in_flight: Arc<AtomicBool>,
     /// The notifications of the queue.
-    _notifications: Source<Arc<EventFd>>,
+    _notifications: Source<Arc<Event>>,
 }
 
 impl Task for OneQueue {

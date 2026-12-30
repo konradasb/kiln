@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use vmm_sys_util::eventfd::EventFd;
+use kiln_event::Event;
 
 use crate::InterruptError;
 use crate::line::Line;
@@ -59,7 +59,7 @@ impl InterruptSignal {
     /// Returns the event that raises the interrupt when it is signalled, or `None` if
     /// [`Self::use_events`] has not created one.
     #[must_use]
-    pub fn event(&self) -> Option<Arc<EventFd>> {
+    pub fn event(&self) -> Option<Arc<Event>> {
         self.0.event()
     }
 }

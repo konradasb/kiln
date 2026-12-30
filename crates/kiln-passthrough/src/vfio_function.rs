@@ -7,9 +7,9 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_memory::DeviceMemory;
 use kiln_units::{ByteSize, PciAddress};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::host_function::{HostFunction, InterruptKind, RegisterArea, Registers};
 use crate::requests::device::{self, DeviceInfo, RegionAnswer};
@@ -169,7 +169,7 @@ impl HostFunction for VfioFunction {
         })
     }
 
-    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<EventFd>]) -> io::Result<()> {
+    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<Event>]) -> io::Result<()> {
         let kind = match kind {
             InterruptKind::Pin => PIN,
             InterruptKind::Msi => MSI,

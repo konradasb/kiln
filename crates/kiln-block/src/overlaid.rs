@@ -21,11 +21,11 @@ use std::ops::Range;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_memory::GuestMemory;
 use kiln_overlay::{CommitOutcome, Overlay, Step, StepOutcome};
 use kiln_units::ByteSize;
 use kiln_virtio::QueueError;
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::copy_guard::{CopyGuard, WriteOrder};
 use crate::disk_ring::DiskFile;
@@ -50,7 +50,7 @@ pub(crate) struct SharedOverlay {
     /// The lifetime of the overlay.
     lifetime: Lifetime,
     /// Wakes the task of each queue after a commit that another task executed.
-    wakeups: Vec<Arc<EventFd>>,
+    wakeups: Vec<Arc<Event>>,
 }
 
 /// The state of an overlay that is in use.
@@ -186,8 +186,8 @@ impl SharedOverlay {
     fn wake_others(&self, index: usize) {
         let wakeups = self.wakeups.iter().enumerate();
         for (_, wakeup) in wakeups.filter(|(other, _)| *other != index) {
-            // This fails only after 2^64 - 1 signals.
-            let _ = wakeup.write(1);
+            // `signal` cannot fail for an event.
+            let _ = wakeup.signal();
         }
     }
 }
@@ -202,7 +202,7 @@ impl Overlaid {
     pub(crate) fn for_queues(
         file: &OverlayFile,
         count: usize,
-        wakeups: &[Arc<EventFd>],
+        wakeups: &[Arc<Event>],
     ) -> io::Result<Vec<Self>> {
         let mut in_use = file.in_use();
         let state = State {
@@ -238,7 +238,7 @@ impl Overlaid {
 
     /// Returns the event that another task signals at the end of its commit, if there are other
     /// tasks.
-    pub(crate) fn wakeup(&self) -> Option<Arc<EventFd>> {
+    pub(crate) fn wakeup(&self) -> Option<Arc<Event>> {
         self.shared.wakeups.get(self.index).cloned()
     }
 
@@ -250,7 +250,7 @@ impl Overlaid {
     }
 
     /// Returns a descriptor that becomes readable when held writes may be submitted.
-    pub(crate) fn copy_progress(&self) -> io::Result<Option<EventFd>> {
+    pub(crate) fn copy_progress(&self) -> io::Result<Option<Event>> {
         let state = self.shared.state();
         state.guard.as_ref().map(CopyGuard::duplicate).transpose()
     }

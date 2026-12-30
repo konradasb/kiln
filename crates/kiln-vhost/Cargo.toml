@@ -13,6 +13,7 @@ publish.workspace = true
 simulation = []
 
 [target.'cfg(target_os = "linux")'.dependencies]
+kiln-event.workspace = true
 kiln-memory.workspace = true
 kiln-virtio.workspace = true
 libc.workspace = true

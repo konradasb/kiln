@@ -206,7 +206,8 @@ mod tests {
 
     use kiln_bus::BusDevice;
     use kiln_devices::{InterruptLine, Serial};
-    use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+    use kiln_event::Event;
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     use super::*;
     use crate::events::machine_events;
@@ -218,8 +219,8 @@ mod tests {
         fn raise(&self) {}
     }
 
-    /// Returns whether an event file descriptor is signalled within this time.
-    fn is_signalled(event: &OwnedFd, timeout: Duration) -> bool {
+    /// Returns whether an event is signalled within this time.
+    fn is_signalled(event: &Event, timeout: Duration) -> bool {
         let timeout = Timespec::try_from(timeout).unwrap();
         poll(&mut [PollFd::new(event, PollFlags::IN)], Some(&timeout)).unwrap() > 0
     }
@@ -228,7 +229,7 @@ mod tests {
     fn a_stalled_reader_delays_the_end_only_up_to_the_time_limit() {
         let (mut printed, output) = pipe().unwrap();
         let output = File::from(OwnedFd::from(output));
-        let written = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+        let written = Event::new().unwrap();
         let files = ConsoleFiles {
             input: None,
             output: ConsoleOutput::file(output, None).unwrap(),

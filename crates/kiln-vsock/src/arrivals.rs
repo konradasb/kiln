@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
+use kiln_event::Event;
 
 use crate::greeting::{self, Refusal};
 
@@ -19,7 +19,7 @@ pub(crate) struct Arrivals {
     /// The connections.
     waiting: Mutex<Vec<UnixStream>>,
     /// The event that wakes the task.
-    pub(crate) event: Arc<EventFd>,
+    pub(crate) event: Arc<Event>,
 }
 
 impl Arrivals {
@@ -27,7 +27,7 @@ impl Arrivals {
     pub(crate) fn new() -> io::Result<Self> {
         Ok(Self {
             waiting: Mutex::default(),
-            event: Arc::new(EventFd::new(EFD_NONBLOCK)?),
+            event: Arc::new(Event::new()?),
         })
     }
 
@@ -46,8 +46,8 @@ impl Arrivals {
         }
         waiting.push(stream);
         drop(waiting);
-        // This write fails only if the counter overflows, and the task is awake in that case.
-        let _ = self.event.write(1);
+        // `signal` cannot fail for an event.
+        let _ = self.event.signal();
     }
 
     /// Removes and returns all connections.

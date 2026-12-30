@@ -20,6 +20,7 @@ libfuzzer = ["dep:libfuzzer-sys"]
 kiln-device-tree.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+kiln-event.workspace = true
 arbitrary = { workspace = true, features = ["derive"] }
 kiln-agent-protocol.workspace = true
 kiln-api = { workspace = true, features = ["simulated-service"] }

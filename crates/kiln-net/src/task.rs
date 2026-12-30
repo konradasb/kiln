@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_dhcp::Lease;
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::MemoryState;
 use kiln_metadata::MetadataService;
@@ -12,7 +13,6 @@ use kiln_packet_filter::PacketFilter;
 use kiln_vhost::{PairPositions, StartError};
 use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, AdaptivePolling, DriverSignal, QueueError, Session};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::activity::NetworkCounters;
 use crate::announcement::Announcer;
@@ -73,7 +73,7 @@ struct FrameSources {
     /// The queue of the link.
     _link: Source<LinkQueue>,
     /// The notification events of the receive queue and the transmit queue.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
 }
 
 /// Transfers frames between a driver and a queue of a link, or lets the kernel do so.
@@ -111,7 +111,7 @@ pub(crate) struct NetworkTask {
     /// The sources of frames. `None` while the kernel serves the pair.
     frame_sources: Option<FrameSources>,
     /// The other sources: the control queue, and the errors of the kernel.
-    other_sources: Vec<Source<Arc<EventFd>>>,
+    other_sources: Vec<Source<Arc<Event>>>,
     /// The kernel service, if it is enabled and usable.
     kernel: Option<Arc<KernelService>>,
     /// The queue pairs of the device.

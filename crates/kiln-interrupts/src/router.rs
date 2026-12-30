@@ -6,12 +6,12 @@ use std::collections::BTreeSet;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use kiln_event::Event;
 use kiln_hypervisor::{
     Gsi, HypervisorError, INTERRUPT_PINS, InterruptController, InterruptLineController,
     InterruptMessage, InterruptRoute,
 };
 use thiserror::Error;
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::line::Line;
 
@@ -34,7 +34,7 @@ pub enum InterruptError {
     /// The saved state is that of an I/O APIC with another number of lines.
     #[error("the saved state is of an I/O APIC with other lines")]
     WrongState,
-    /// The host cannot create or duplicate an eventfd.
+    /// The host cannot create or duplicate an event.
     #[error("cannot create an event for an interrupt: {source}")]
     Event {
         /// The cause.
@@ -68,7 +68,7 @@ struct Lines {
 #[derive(Debug, Default)]
 struct Postponed {
     /// The events to connect, by line.
-    events: BTreeMap<Gsi, EventFd>,
+    events: BTreeMap<Gsi, Event>,
     /// The connected lines without an event, which can have a pending interrupt. A line refers to
     /// its router, so the router must not own the line.
     lines: Vec<Weak<Line>>,
@@ -188,7 +188,7 @@ impl InterruptRouter {
     }
 
     /// Connects an event to a line, or records the connection if connections are postponed.
-    pub(crate) fn connect(&self, gsi: Gsi, event: &EventFd) -> Result<(), InterruptError> {
+    pub(crate) fn connect(&self, gsi: Gsi, event: &Event) -> Result<(), InterruptError> {
         let mut lines = self.lines();
         if let Some(postponed) = &mut lines.postponed {
             let event = event
@@ -201,7 +201,7 @@ impl InterruptRouter {
     }
 
     /// Disconnects an event from a line, or removes its postponed connection.
-    pub(crate) fn disconnect(&self, gsi: Gsi, event: &EventFd) -> Result<(), InterruptError> {
+    pub(crate) fn disconnect(&self, gsi: Gsi, event: &Event) -> Result<(), InterruptError> {
         let mut lines = self.lines();
         let postponed = lines.postponed.as_mut();
         if postponed.is_some_and(|postponed| postponed.events.remove(&gsi).is_some()) {

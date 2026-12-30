@@ -4,13 +4,13 @@ use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_file_server::Connection;
 use kiln_units::ByteSize;
 use kiln_virtio::{
     ActiveQueue, AdaptivePolling, Coalescing, DriverSignal, Hold, QueueError, Session,
 };
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::activity::ShareCounters;
 use crate::exchange::{Exchange, Reply, Request, Transfer, fail};
@@ -53,7 +53,7 @@ pub(crate) struct ShareTask {
     /// The signal to the driver after a protocol violation.
     signal: Arc<DriverSignal>,
     /// The events of the queues, which stay registered as long as they exist.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
 }
 
 /// A connection as an event source.

@@ -614,13 +614,13 @@ dependencies = [
 name = "kiln-balloon"
 version = "1.0.1"
 dependencies = [
+ "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-units",
  "kiln-virtio",
  "log",
  "rustix",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -645,6 +645,7 @@ dependencies = [
  "kiln-confinement",
  "kiln-direct-io",
  "kiln-disk-protocol",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-fork",
  "kiln-image",
@@ -714,6 +715,7 @@ dependencies = [
  "kiln-cpu-profile",
  "kiln-crash-report",
  "kiln-error-codes",
+ "kiln-event",
  "kiln-hypervisor",
  "kiln-image-store",
  "kiln-jailer",
@@ -782,6 +784,7 @@ name = "kiln-content-server"
 version = "1.0.1"
 dependencies = [
  "kiln-disk-protocol",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-memory-protocol",
@@ -797,7 +800,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1024,6 +1026,7 @@ dependencies = [
  "kiln-dhcp",
  "kiln-disk-protocol",
  "kiln-entropy",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-file-copy",
  "kiln-file-server",
@@ -1089,7 +1092,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1167,12 +1169,12 @@ name = "kiln-interrupts"
 version = "1.0.1"
 dependencies = [
  "kiln-bus",
+ "kiln-event",
  "kiln-hypervisor",
  "log",
  "proptest",
  "serde",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1193,6 +1195,7 @@ name = "kiln-kvm"
 version = "1.0.1"
 dependencies = [
  "kiln-debugger",
+ "kiln-event",
  "kiln-hypervisor",
  "kiln-memory",
  "kiln-units",
@@ -1214,6 +1217,7 @@ version = "1.0.1"
 name = "kiln-memory"
 version = "1.0.1"
 dependencies = [
+ "kiln-event",
  "kiln-units",
  "libc",
  "log",
@@ -1292,6 +1296,7 @@ name = "kiln-net"
 version = "1.0.1"
 dependencies = [
  "kiln-dhcp",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-metadata",
@@ -1307,7 +1312,6 @@ dependencies = [
  "proptest",
  "rustix",
  "serde_json",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -1380,6 +1384,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-bus",
  "kiln-error-codes",
+ "kiln-event",
  "kiln-hypervisor",
  "kiln-interrupts",
  "kiln-memory",
@@ -1414,6 +1419,7 @@ dependencies = [
 name = "kiln-pmem"
 version = "1.0.1"
 dependencies = [
+ "kiln-event",
  "kiln-event-loop",
  "kiln-image",
  "kiln-memory",
@@ -1423,7 +1429,6 @@ dependencies = [
  "kiln-units",
  "kiln-virtio",
  "log",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1498,6 +1503,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-disk-protocol",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-image",
  "kiln-message-socket",
@@ -1507,7 +1513,6 @@ dependencies = [
  "proptest",
  "rustix",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1515,6 +1520,7 @@ name = "kiln-shared-directory"
 version = "1.0.1"
 dependencies = [
  "kiln-confinement",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-file-server",
  "kiln-memory",
@@ -1524,7 +1530,6 @@ dependencies = [
  "kiln-virtio",
  "log",
  "rustix",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -1693,6 +1698,7 @@ dependencies = [
 name = "kiln-vhost"
 version = "1.0.1"
 dependencies = [
+ "kiln-event",
  "kiln-memory",
  "kiln-units",
  "kiln-virtio",
@@ -1707,6 +1713,7 @@ name = "kiln-vhost-user"
 version = "1.0.1"
 dependencies = [
  "kiln-confinement",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-units",
@@ -1715,7 +1722,6 @@ dependencies = [
  "log",
  "rustix",
  "thiserror",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -1723,6 +1729,7 @@ dependencies = [
 name = "kiln-virtio"
 version = "1.0.1"
 dependencies = [
+ "kiln-event",
  "kiln-event-loop",
  "kiln-hypervisor",
  "kiln-interrupts",
@@ -1735,7 +1742,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -1762,6 +1768,7 @@ dependencies = [
  "kiln-efi",
  "kiln-entropy",
  "kiln-error-codes",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-file-server",
  "kiln-fork",
@@ -1815,6 +1822,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
  "kiln-confinement",
+ "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
  "kiln-metrics",

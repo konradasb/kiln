@@ -21,11 +21,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::GuestMemory;
 use kiln_virtio::network_queues::{CommandQueue, QueueRole, QueueRoles};
 use kiln_virtio::{ActiveQueue, DriverSignal, QueueError, Session, SessionOrigin};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, RequestRecord, ServedQueue};
@@ -58,7 +58,7 @@ pub(crate) struct SessionTask {
     /// The control queue of a network card, which the front end serves.
     commands: Option<CommandQueue>,
     /// The notifications of the control queue.
-    _notifications: Option<Source<Arc<EventFd>>>,
+    _notifications: Option<Source<Arc<Event>>>,
     /// The queues that nothing serves with the features that the driver has accepted.
     unused: Vec<ActiveQueue>,
     /// The features that the driver has accepted.
@@ -238,10 +238,10 @@ impl SessionTask {
         for queue in served {
             // The queue may contain chains whose notification an earlier back end has received.
             // The writes fail only if 2^64 - 1 events are pending.
-            let _ = queue.notifications.write(1);
+            let _ = queue.notifications.signal();
             if is_continued {
                 // The previous back end may have returned chains without an interrupt.
-                let _ = queue.interrupt.write(1);
+                let _ = queue.interrupt.signal();
             }
         }
         self.watch()
@@ -429,7 +429,7 @@ impl SessionTask {
 /// each queue.
 fn served_queues<'queue>(
     queues: &'queue [ActiveQueue],
-    interrupts: &'queue [Arc<EventFd>],
+    interrupts: &'queue [Arc<Event>],
     shared: &Shared,
 ) -> Vec<ServedQueue<'queue>> {
     let queues = queues.iter().zip(interrupts);

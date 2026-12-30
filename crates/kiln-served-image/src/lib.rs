@@ -30,10 +30,10 @@ use std::time::Duration;
 
 use kiln_confinement::ThreadKind;
 use kiln_disk_protocol::{Part, Pieces};
+use kiln_event::Event;
 use kiln_event_loop::{RunningTask, Worker};
 use kiln_image::{Image, ImageAccess, WhenInUse};
 use kiln_units::ByteSize;
-use vmm_sys_util::eventfd::EventFd;
 
 use connection::{Connection, FileIdentity, Offered};
 pub use error::ServerError;
@@ -290,7 +290,7 @@ impl ServedImage {
     /// Requests the pieces of a range. `event` is signalled when [`Want::outcome`] returns the
     /// result. Dropping the returned value cancels the wait.
     #[must_use]
-    pub fn want(&self, positions: &Range<u64>, event: &Arc<EventFd>) -> Arc<Want> {
+    pub fn want(&self, positions: &Range<u64>, event: &Arc<Event>) -> Arc<Want> {
         let numbers = self.shared.pieces.around(positions);
         let want = Arc::new(Want::new(numbers, Arc::clone(event)));
         lock(&self.shared.wants).add(&want);

@@ -9,11 +9,11 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kiln_event::Event;
 use kiln_interrupts::InterruptSignal;
 use kiln_memory::GuestMemory;
 use kiln_pci::Msix;
 use serde::{Deserialize, Serialize};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::device::features;
 use crate::driver_signal::DriverSignalState;
@@ -115,7 +115,7 @@ pub(crate) struct FrontEnd {
     /// Reports configuration changes and errors to the driver.
     signal: Arc<DriverSignal>,
     /// Notification event of each queue.
-    notifications: Vec<Arc<EventFd>>,
+    notifications: Vec<Arc<Event>>,
     /// Registers written by the driver.
     registers: DriverRegisters,
     /// The owner of the queues.
@@ -131,7 +131,7 @@ impl FrontEnd {
         state: &FrontEndState,
     ) -> io::Result<Self> {
         let queues = state.registers.queues.iter();
-        let notifications = queues.map(|_| EventFd::new(EFD_NONBLOCK).map(Arc::new));
+        let notifications = queues.map(|_| Event::new().map(Arc::new));
         let mut front_end = Self {
             memory,
             device,
@@ -163,7 +163,7 @@ impl FrontEnd {
     }
 
     /// Returns the notification events of the queues that the device currently serves.
-    pub(crate) fn served_queues(&self) -> impl Iterator<Item = (usize, &EventFd)> {
+    pub(crate) fn served_queues(&self) -> impl Iterator<Item = (usize, &Event)> {
         let is_running = matches!(self.phase, Phase::Running);
         let queues = self.registers.queues.iter().zip(&self.notifications);
         queues

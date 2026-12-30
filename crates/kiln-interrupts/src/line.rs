@@ -7,8 +7,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use kiln_event::Event;
 use kiln_hypervisor::{Gsi, InterruptMessage};
-use vmm_sys_util::eventfd::{EFD_CLOEXEC, EFD_NONBLOCK, EventFd};
 
 use crate::{InterruptError, InterruptRouter};
 
@@ -41,7 +41,7 @@ struct LineEvent {
     /// The number of the line in the hypervisor.
     gsi: Gsi,
     /// The event.
-    event: Arc<EventFd>,
+    event: Arc<Event>,
     /// Whether the hypervisor watches the event.
     is_connected: bool,
 }
@@ -49,9 +49,8 @@ struct LineEvent {
 impl LineEvent {
     /// Signals the event.
     fn signal(&self) {
-        // The write fails only if the counter of the event would overflow. The interrupt is pending
-        // then.
-        let _ = self.event.write(1);
+        // `signal` cannot fail for an event.
+        let _ = self.event.signal();
     }
 }
 
@@ -119,8 +118,7 @@ impl Line {
         if state.event.is_some() {
             return Ok(None);
         }
-        let event = EventFd::new(EFD_NONBLOCK | EFD_CLOEXEC)
-            .map_err(|source| InterruptError::Event { source })?;
+        let event = Event::new().map_err(|source| InterruptError::Event { source })?;
         let event = LineEvent {
             gsi: self.router.take_line()?,
             event: Arc::new(event),
@@ -148,7 +146,7 @@ impl Line {
             return;
         }
         self.router.release_line(event.gsi);
-        state.is_pending = event.event.read().is_ok();
+        state.is_pending = event.event.take().unwrap_or(false);
         self.deliver_pending(&mut state);
     }
 
@@ -184,7 +182,7 @@ impl Line {
         let state = self.state();
         match &state.event {
             // KVM consumes the signals of a connected event, so this function must not read them.
-            Some(event) if event.is_connected || event.event.read().is_err() => false,
+            Some(event) if event.is_connected || !event.event.take().unwrap_or(false) => false,
             Some(event) => {
                 event.signal();
                 true
@@ -201,12 +199,12 @@ impl Line {
             && !event.is_connected
         {
             // The read fails if no interrupt is pending, and there is nothing to discard then.
-            let _ = event.event.read();
+            let _ = event.event.take();
         }
     }
 
     /// Returns the event, if the line has one.
-    pub(crate) fn event(&self) -> Option<Arc<EventFd>> {
+    pub(crate) fn event(&self) -> Option<Arc<Event>> {
         let state = self.state();
         state.event.as_ref().map(|event| Arc::clone(&event.event))
     }

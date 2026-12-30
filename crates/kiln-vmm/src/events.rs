@@ -1,7 +1,7 @@
 //! Events of a machine, for the thread that owns the machine.
 
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,12 +11,12 @@ use std::time::Duration;
 use kiln_block::ServerError;
 use kiln_boot::BootError;
 use kiln_debugger::Trap;
+use kiln_event::Event;
 use kiln_hypervisor::HypervisorError;
 use kiln_memory::MemoryError;
 use kiln_migration::Handover;
 use kiln_snapshot::{Description, SnapshotId};
 use kiln_units::ByteSize;
-use rustix::event::{EventfdFlags, eventfd};
 
 use crate::migration::UnreleasedVm;
 use crate::{Saved, SnapshotError, SnapshotProgress};
@@ -136,8 +136,8 @@ pub enum MachineEvent {
 pub struct MachineEvents {
     /// The channel.
     receiver: Receiver<MachineEvent>,
-    /// The event file, which is signalled for each event.
-    signal: Arc<OwnedFd>,
+    /// Signalled for each event of the machine.
+    signal: Arc<Event>,
     /// The requests of the guest that are in the channel.
     pending: Arc<PendingRequests>,
 }
@@ -147,8 +147,8 @@ pub struct MachineEvents {
 pub(crate) struct EventSender {
     /// The channel.
     sender: Sender<MachineEvent>,
-    /// The event file, which is signalled for each event.
-    signal: Arc<OwnedFd>,
+    /// Signalled for each event of the machine.
+    signal: Arc<Event>,
     /// The requests of the guest that are in the channel.
     pending: Arc<PendingRequests>,
 }
@@ -180,8 +180,7 @@ impl PendingRequests {
 ///
 /// Fails if this process has reached its limit of open files.
 pub(crate) fn machine_events() -> io::Result<(EventSender, MachineEvents)> {
-    let signal = eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC)?;
-    let signal = Arc::new(signal);
+    let signal = Arc::new(Event::new()?);
     let (sender, receiver) = channel();
     let pending = Arc::new(PendingRequests::default());
     let sender = EventSender {
@@ -206,14 +205,13 @@ impl EventSender {
             return;
         }
         if self.sender.send(event).is_ok() {
-            // This write fails only if the counter overflows, and the file is readable in that
-            // case.
-            let _ = rustix::io::write(&self.signal, &1_u64.to_ne_bytes());
+            // `signal` cannot fail for an event.
+            let _ = self.signal.signal();
         }
     }
 
     /// Returns a handle that wakes up the owner of the machine without an event.
-    pub(crate) fn signal(&self) -> Arc<OwnedFd> {
+    pub(crate) fn signal(&self) -> Arc<Event> {
         Arc::clone(&self.signal)
     }
 }
@@ -226,7 +224,7 @@ impl MachineEvents {
         if event.is_none() {
             // A later event signals the file again. An event that arrived in the meantime is
             // returned by the next call, because callers repeat the call until it returns `None`.
-            let _ = rustix::io::read(&self.signal, &mut [0; 8]);
+            let _ = self.signal.take();
             return self
                 .receiver
                 .try_recv()

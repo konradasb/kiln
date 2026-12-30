@@ -463,7 +463,7 @@ impl Inner {
         let mut served = self.front_end.served_queues();
         if let Some((_, event)) = served.find(|(index, _)| *index == queue) {
             // Fails only if 2^64 - 1 notifications are already pending.
-            let _ = event.write(1);
+            let _ = event.signal();
         }
     }
 

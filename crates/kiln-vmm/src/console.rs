@@ -13,18 +13,18 @@ mod pending_output;
 use std::fs::File;
 use std::io::{self, Read};
 use std::mem;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_devices::{OutputBuffer, Serial, SerialPeer};
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::retry_on_intr;
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::MachineEvent;
 use crate::events::EventSender;
@@ -70,9 +70,9 @@ pub struct ConsoleFiles {
     /// The input byte that requests the end of the VM, if any. The guest does not receive this
     /// byte.
     pub end_key: Option<u8>,
-    /// The event file descriptor to signal after the last write, if the caller waits for it. This
-    /// can be long after the end of the VM, if the reader of a pipe is slow.
-    pub written: Option<OwnedFd>,
+    /// The event to signal after the last write, if the caller waits for it. This can be long after
+    /// the end of the VM, if the reader of a pipe is slow.
+    pub written: Option<Event>,
 }
 
 impl ConsoleFiles {
@@ -94,7 +94,7 @@ pub(crate) struct GuestSide {
     /// Whether the task works.
     duty: Mutex<Duty>,
     /// Wakes up the task.
-    event: Arc<EventFd>,
+    event: Arc<Event>,
 }
 
 /// Whether the console task works, as requested by the control thread.
@@ -118,7 +118,7 @@ impl GuestSide {
             output: OutputBuffer::new(OUTPUT_CAPACITY),
             entrance: Entrance::default(),
             duty: Mutex::default(),
-            event: Arc::new(EventFd::new(EFD_NONBLOCK)?),
+            event: Arc::new(Event::new()?),
         })
     }
 
@@ -156,8 +156,8 @@ impl GuestSide {
 
     /// Wakes up the task.
     fn wake(&self) {
-        // This write fails only if the counter overflows, and the task is awake in that case.
-        let _ = self.event.write(1);
+        // `signal` cannot fail for an event.
+        let _ = self.event.signal();
     }
 }
 
@@ -194,7 +194,7 @@ pub(crate) struct ConsoleTask {
     /// The state shared with the serial port.
     guest: Arc<GuestSide>,
     /// The registration of the wake-up event.
-    _wakeups: Source<Arc<EventFd>>,
+    _wakeups: Source<Arc<Event>>,
     /// The input file, until its end.
     input: Option<InputFile>,
     /// Input for which the guest had no space.
@@ -212,7 +212,7 @@ pub(crate) struct ConsoleTask {
     /// The receiver of that request.
     events: EventSender,
     /// The event to signal after the last write, if any.
-    written: Option<OwnedFd>,
+    written: Option<Event>,
 }
 
 /// An input file.
@@ -398,8 +398,8 @@ impl Task for ConsoleTask {
     fn finish(mut self) {
         self.write_last_output();
         if let Some(written) = self.written {
-            // This write fails only if the counter overflows.
-            let _ = rustix::io::write(&written, &1_u64.to_ne_bytes());
+            // `signal` cannot fail for an event.
+            let _ = written.signal();
         }
     }
 }

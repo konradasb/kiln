@@ -1,6 +1,6 @@
 //! Tests of memory that is mapped from a file.
 
-use rustix::event::{EventfdFlags, eventfd};
+use kiln_event::Event;
 use rustix::fs::{MemfdFlags, memfd_create};
 
 use super::*;
@@ -73,18 +73,18 @@ fn cleared_memory_is_detached_from_the_file() {
 fn a_truncated_file_is_a_loss_and_not_a_crash() {
     let file = file();
     let (memory, other) = (mapped(&file), mapped(&self::file()));
-    let signal = Arc::new(eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC).unwrap());
+    let signal = Arc::new(Event::new().unwrap());
     memory.signal_losses_to(Arc::clone(&signal));
     file.set_len(0x2000).unwrap();
     assert_eq!(read(&memory, 0), 7);
     assert!(memory.check_content().is_ok());
-    assert!(rustix::io::read(&signal, &mut [0; 8]).is_err());
+    assert!(!signal.take().unwrap());
     assert_eq!(read(&memory, 0x4000), 0);
     assert!(matches!(
         memory.check_content(),
         Err(MemoryError::Lost { .. })
     ));
-    assert_eq!(rustix::io::read(&signal, &mut [0; 8]).unwrap(), 8);
+    assert!(signal.take().unwrap());
     // The loss does not affect another guest.
     assert!(other.check_content().is_ok());
     assert_eq!(read(&other, 0x4000), 0x4007);

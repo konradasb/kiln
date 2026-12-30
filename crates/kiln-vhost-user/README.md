@@ -3,8 +3,7 @@
 vhost-user front end, for devices in other processes.
 
 **Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory`, `kiln-event-loop`,
-`kiln-unix-socket`, `kiln-confinement` · **Linux only** · **`unsafe`** in `event_descriptor.rs`, to
-borrow the descriptor of an event
+`kiln-unix-socket`, `kiln-confinement` · **Linux only** · **no `unsafe`**
 
 ## The problem
 
@@ -194,7 +193,6 @@ completed all requests, and must not delay other devices.
 | `memory_updates.rs` | the versions of the memory table and the write log that the back end uses |
 | `back_end_socket.rs` | the ways to connect to a back end |
 | `kinds.rs` | what differs between the device types |
-| `event_descriptor.rs` | borrows the descriptor of an event |
 | `error.rs` | `BackEndError` |
 | `test_back_end.rs`, `test_back_end/` | a back end for tests, with the feature `back-end` |
 

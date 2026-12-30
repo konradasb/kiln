@@ -4,9 +4,9 @@ use std::fmt::{self, Debug, Formatter};
 use std::io;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::GuestMemory;
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::{ActiveQueue, Chain, DeviceKind, DriverSignal, QueueError, Session};
 
@@ -23,7 +23,7 @@ pub(super) struct RequestTask<A> {
     answer: A,
     /// The notification events of the queues. Dropping a [`Source`] removes its event from the
     /// worker.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
     /// Reports a protocol violation to the driver.
     signal: Arc<DriverSignal>,
     /// Whether the driver has violated the protocol. Its requests are then ignored until it resets

@@ -7,10 +7,10 @@ use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 
 use arbitrary::Arbitrary;
+use kiln_event::Event;
 use kiln_memory::DeviceMemory;
 use kiln_passthrough::{HostFunction, InterruptKind, RegisterArea, Registers};
 use rustix::fs::{MemfdFlags, memfd_create};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::guest::MappedRegisters;
 use super::map;
@@ -92,7 +92,7 @@ pub(super) struct Hardware {
     /// The content of the BARs.
     content: Vec<File>,
     /// The enabled interrupts.
-    events: Mutex<Option<(InterruptKind, Vec<Arc<EventFd>>)>>,
+    events: Mutex<Option<(InterruptKind, Vec<Arc<Event>>)>>,
     /// The mappings of the guest.
     mapped: Arc<MappedRegisters>,
 }
@@ -119,7 +119,7 @@ impl Hardware {
     /// Signals an interrupt, if it is enabled.
     pub(super) fn signal(&self, vector: usize) {
         if let Some((_, events)) = &*self.events.lock().unwrap() {
-            events[vector % events.len()].write(1).unwrap();
+            events[vector % events.len()].signal().unwrap();
         }
     }
 }
@@ -275,7 +275,7 @@ impl HostFunction for Hardware {
         map(&self.content[bar], range)
     }
 
-    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<EventFd>]) -> io::Result<()> {
+    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<Event>]) -> io::Result<()> {
         let mut enabled = self.events.lock().unwrap();
         if let Some((other, _)) = &*enabled {
             assert_eq!(*other, kind, "VFIO enables only one type at a time");

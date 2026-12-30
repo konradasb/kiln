@@ -2,7 +2,7 @@
 
 use std::os::unix::fs::FileExt;
 
-use rustix::event::{EventfdFlags, eventfd};
+use kiln_event::Event;
 use rustix::fs::{MemfdFlags, memfd_create};
 
 use super::*;
@@ -218,7 +218,7 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
     let memory = memory();
     let file = file(ByteSize::from_mib(2));
     attach(&memory, &[(&file, FileAccess::ReadWrite)]).unwrap();
-    let signal = Arc::new(eventfd(0, EventfdFlags::NONBLOCK | EventfdFlags::CLOEXEC).unwrap());
+    let signal = Arc::new(Event::new().unwrap());
     memory.signal_losses_to(Arc::clone(&signal));
     memory.declare_whole();
     assert!(memory.check_content().is_ok());
@@ -228,7 +228,7 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
         unreachable!("the loss is not reported");
     };
     assert!(matches!(*cause, MemoryError::AttachedFileLost));
-    assert_eq!(rustix::io::read(&signal, &mut [0; 8]).unwrap(), 8);
+    assert!(signal.take().unwrap());
 
     // A file that is attached later reports its loss in the same way.
     memory.detach_file(&memory.attached_files()[0]);
@@ -238,7 +238,7 @@ fn a_truncated_attached_file_is_a_loss_and_not_a_crash() {
     file.set_len(0x1000).unwrap();
     assert_eq!(read(&memory, FIRST + 0x1000).unwrap(), [0; 4]);
     assert!(memory.check_content().is_err());
-    assert_eq!(rustix::io::read(&signal, &mut [0; 8]).unwrap(), 8);
+    assert!(signal.take().unwrap());
 }
 
 #[test]

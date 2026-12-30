@@ -4,10 +4,10 @@ use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
 use kiln_memory::{GuestMemory, RamRange};
 use kiln_virtio::{ActiveQueue, Chain, DriverSignal, QueueError, Session};
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::hinting::HintingRuns;
 use crate::statistics::{Exchange, StatisticsRequests};
@@ -68,7 +68,7 @@ pub(crate) struct BalloonTask {
     /// The hinting runs.
     hinting: Arc<HintingRuns>,
     /// The events of the queues, which stay registered as long as they exist.
-    _notifications: Vec<Source<Arc<EventFd>>>,
+    _notifications: Vec<Source<Arc<Event>>>,
     /// The event for statistics requests, which stays registered as long as it exists.
     _statistics_event: Source<StatisticsEvent>,
     /// The signal to the driver after a protocol violation.
@@ -139,9 +139,8 @@ impl Task for BalloonTask {
     type Output = Vec<ActiveQueue>;
 
     fn run(&mut self, wakeup: Wakeup) -> Progress {
-        // A request can precede the first run of the task without a wakeup. The read fails if there
-        // is none.
-        if wakeup != Wakeup::Ready(QUEUES) && self.statistics.event().read().is_ok() {
+        // A request can precede the first run of the task without a wakeup.
+        if wakeup != Wakeup::Ready(QUEUES) && self.statistics.take_request() {
             self.exchange.request();
         }
         if self.is_broken {

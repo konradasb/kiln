@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use kiln_event::Event;
 use vmm_sys_util::epoll::{Epoll, EpollEvent};
-use vmm_sys_util::eventfd::EventFd;
 
 use super::Command;
 use super::epoll_wait::epoll_wait;
@@ -24,7 +24,7 @@ pub(super) struct EventLoop {
     /// The commands from other threads. Each is followed by a signal of the event below.
     commands: Receiver<Command>,
     /// The event for commands. The field keeps it registered with epoll.
-    _wakeups: Source<Arc<EventFd>>,
+    _wakeups: Source<Arc<Event>>,
     /// The tasks.
     tasks: BTreeMap<TaskId, RunState>,
     /// The buffer for events. It is reused, because clearing it for each turn takes time.
@@ -95,7 +95,7 @@ impl EventLoop {
     pub(super) fn new(
         epoll: Arc<Epoll>,
         commands: Receiver<Command>,
-        wakeups: Source<Arc<EventFd>>,
+        wakeups: Source<Arc<Event>>,
     ) -> Self {
         Self {
             epoll,

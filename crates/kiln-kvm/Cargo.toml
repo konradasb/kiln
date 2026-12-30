@@ -11,6 +11,7 @@ publish.workspace = true
 # The crate is empty on other systems. The dependencies build only on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-debugger.workspace = true
+kiln-event.workspace = true
 kiln-hypervisor.workspace = true
 kiln-memory.workspace = true
 kiln-units.workspace = true

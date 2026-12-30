@@ -8,8 +8,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use kiln_direct_io::{BlockClaim, BlockClaims};
+use kiln_event::Event;
 use kiln_overlay::SECTOR_SIZE;
-use vmm_sys_util::eventfd::EventFd;
 
 use crate::Disk;
 
@@ -28,13 +28,13 @@ struct SharedClaims {
     /// The claims for the file that the guest writes to.
     claims: BlockClaims,
     /// Wakes the task of each queue when it can repeat a claim. A single queue needs no event.
-    wakeups: Vec<Arc<EventFd>>,
+    wakeups: Vec<Arc<Event>>,
 }
 
 impl QueueClaims {
     /// Returns the claims for each of `count` queues, or none if each sector is a block of its own.
     /// `wakeups` contains an event for each queue, or none for a single one.
-    pub(crate) fn for_queues(disk: &Disk, count: usize, wakeups: &[Arc<EventFd>]) -> Vec<Self> {
+    pub(crate) fn for_queues(disk: &Disk, count: usize, wakeups: &[Arc<Event>]) -> Vec<Self> {
         let alignment = disk
             .alignment()
             .filter(|alignment| u64::from(alignment.block_size()) > SECTOR_SIZE);
@@ -54,7 +54,7 @@ impl QueueClaims {
 
     /// Returns the event that another task signals when this queue can repeat a claim, if there are
     /// other tasks.
-    pub(crate) fn wakeup(&self) -> Option<Arc<EventFd>> {
+    pub(crate) fn wakeup(&self) -> Option<Arc<Event>> {
         self.shared.wakeups.get(self.index).cloned()
     }
 
@@ -70,8 +70,8 @@ impl QueueClaims {
         let waiting = self.shared.claims.release(claim).into_iter();
         for index in waiting.filter(|index| *index != self.index) {
             if let Some(wakeup) = self.shared.wakeups.get(index) {
-                // This fails only after 2^64 - 1 signals.
-                let _ = wakeup.write(1);
+                // `signal` cannot fail for an event.
+                let _ = wakeup.signal();
             }
         }
     }

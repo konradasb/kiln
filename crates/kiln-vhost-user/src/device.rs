@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
+use kiln_event::Event;
 use kiln_event_loop::Worker;
 use kiln_units::ByteSize;
 use kiln_virtio::network_queues::{CONTROL_QUEUE, MULTIQUEUE};
 use kiln_virtio::{Device, DeviceKind, Session, SessionRunner, features, read_registers};
-use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
 
 use crate::BackEndError;
 use crate::back_end::{BackEnd, NO_WRITE_LOG, RequestRecord};
@@ -84,7 +84,7 @@ pub(crate) struct Shared {
     /// Whether the driver no longer waits for the requests of the current session.
     pub(crate) is_abandoned: AtomicBool,
     /// The event for queues without an interrupt vector, which nothing waits for.
-    pub(crate) no_interrupt: Arc<EventFd>,
+    pub(crate) no_interrupt: Arc<Event>,
 }
 
 /// The back end between two sessions.
@@ -173,7 +173,7 @@ impl VhostUser {
             } else {
                 Worker::start_as(kind, name)?
             };
-            Ok::<_, io::Error>((worker, Arc::new(EventFd::new(EFD_NONBLOCK)?)))
+            Ok::<_, io::Error>((worker, Arc::new(Event::new()?)))
         };
         let (worker, no_interrupt) = resources().map_err(BackEndError::Host)?;
         Ok(Self {

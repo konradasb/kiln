@@ -5,8 +5,8 @@ use std::io;
 use std::ops::Range;
 use std::sync::Arc;
 
+use kiln_event::Event;
 use kiln_memory::DeviceMemory;
-use vmm_sys_util::eventfd::EventFd;
 
 /// The registers of a function: a BAR or the configuration space.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,7 +73,7 @@ pub trait HostFunction: Debug + Send + Sync {
     /// # Errors
     ///
     /// Fails if the host has no free interrupts.
-    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<EventFd>]) -> io::Result<()>;
+    fn set_interrupts(&self, kind: InterruptKind, events: &[Arc<Event>]) -> io::Result<()>;
 
     /// Allows the pin to signal its event again. The function masks it with each signal.
     ///

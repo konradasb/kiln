@@ -20,6 +20,7 @@ serde.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-event.workspace = true
 kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-memory.workspace = true
 kiln-paging.workspace = true
@@ -28,7 +29,6 @@ kiln-units.workspace = true
 proptest.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
-vmm-sys-util.workspace = true
 
 [lints]
 workspace = true
