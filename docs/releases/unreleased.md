@@ -728,33 +728,16 @@ the release page on GitHub shows this text.
   the error was a missing file.
 - The TypeScript SDK stops its relay process if the description of new networks is invalid, and
   raises an `InvalidResponseError`. Previously, the process kept running.
-- On macOS, `kiln run` starts if its standard input is a device such as `/dev/null`. Previously, it
-  failed with the error `Invalid argument`.
 - On macOS, a time limit of more than 24 days no longer causes the error `Invalid argument` in the
-  Rust SDK and the commands, and a very low rate limit no longer ends the worker of its device.
-- On macOS, a client of the API that shuts down only its sending side no longer cancels the snapshot
-  that it waits for.
-- On macOS, a VM of `nohup kiln run` continues after the end of its terminal, and `kiln snapshot
-  create` without `nohup` removes its incomplete snapshot if the terminal is closed.
+  Rust SDK and the commands.
+- On macOS, `kiln snapshot create` without `nohup` removes its incomplete snapshot if the terminal
+  is closed.
 - On macOS, `kiln snapshot receive` notices the end of an incomplete stream from a FIFO. Previously,
   it waited forever.
-- On macOS, `kiln exec`, `kiln forward`, `kiln relay`, `kiln debug` and the Rust SDK always notice
-  the end of a connection to the guest. Previously, they could wait forever if it ended at the same
-  moment as they began to read.
+- On macOS, `kiln exec` and the Rust SDK always notice the end of a connection to the guest.
+  Previously, they could wait forever if it ended at the same moment as they began to read.
 - On macOS, the report of a crash in a library of the system names the library and the offset in it.
   Previously, it contained a wrong offset in Kiln. A nearly full pipe as standard error no longer
   keeps a crashed process from its end.
-- On macOS, the timer for `lifecycle.deadline` uses the same clock as the deadline. Previously, an
-  adjustment of the wall clock could make the process of the VM busy shortly before the deadline.
-- On macOS, a new VM no longer replaces the API socket or the vsock socket of a running VM whose
-  accept queue is full.
-- On macOS, `kiln logs --follow` ends when nobody can read its output any more. Previously, it waited
-  for the next output of the guest.
-- On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM
-  after its user has closed it. Previously, the connection stayed open until the VM sent data.
-- On macOS, the commands and the Rust SDK wait for a VM whose accept queue is full, as on Linux.
-  Previously, they reported that its process no longer exists.
-- On macOS, a VM never waits for a program that has stopped reading its log from standard error.
-  Previously, a long message could block the VM process, although it drops messages after 500 ms.
-- On macOS, `kiln logs` prints a log on a file system without holes, such as HFS+. Previously, it
-  failed with the error `Inappropriate ioctl for device`.
+- On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM after
+  its user has closed it. Previously, the connection stayed open until the VM sent data.
