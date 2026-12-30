@@ -77,7 +77,8 @@ impl TrapListener {
         Ok(Self(unsafe { OwnedFd::from_raw_fd(listener) }))
     }
 
-    /// Waits for the next call. Returns `None` if its thread has ended in the meantime.
+    /// Waits for the next call. Returns `None` if its thread has ended in the meantime, or if the
+    /// wait was interrupted.
     ///
     /// # Errors
     ///
@@ -90,7 +91,9 @@ impl TrapListener {
                 id: call.id,
                 first_argument: call.data.args[0],
             })),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) if [ErrorKind::NotFound, ErrorKind::Interrupted].contains(&error.kind()) => {
+                Ok(None)
+            }
             Err(error) => Err(error),
         }
     }
@@ -110,7 +113,8 @@ impl TrapListener {
             newfd: 0,
             newfd_flags: libc::O_CLOEXEC.cast_unsigned(),
         };
-        let number = self.request(libc::SECCOMP_IOCTL_NOTIF_ADDFD, &raw mut addition)?;
+        let number =
+            self.request_uninterrupted(libc::SECCOMP_IOCTL_NOTIF_ADDFD, &raw mut addition)?;
         self.answer(call, number.into(), 0)
     }
 
@@ -132,8 +136,26 @@ impl TrapListener {
             error,
             flags: 0,
         };
-        self.request(libc::SECCOMP_IOCTL_NOTIF_SEND, &raw mut response)?;
+        self.request_uninterrupted(libc::SECCOMP_IOCTL_NOTIF_SEND, &raw mut response)?;
         Ok(())
+    }
+
+    /// Sends a request like [`request`](Self::request), and repeats it after an interruption.
+    ///
+    /// The kernel interrupts the wait for the lock of the filter not only for a signal, but also
+    /// for its own work in this process, such as the end of an `io_uring`. The request then had no
+    /// effect.
+    fn request_uninterrupted<T>(
+        &self,
+        number: libc::Ioctl,
+        structure: *mut T,
+    ) -> io::Result<c_int> {
+        loop {
+            match self.request(number, structure) {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
     }
 
     /// Sends a request with a structure to the kernel.

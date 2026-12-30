@@ -202,7 +202,7 @@ fn hand_over(server: &OwnedFd, confinement: &Confinement) -> Result<Source, Conf
 /// If a signal interrupts the system call, the kernel restarts the call. The server may already
 /// have answered the first one, and then refuses the second one, because it has no request for it.
 /// The filter mostly prevents this, but not on hosts before Linux 5.19, and not if the answer and
-/// the signal arrive at the same time.
+/// the signal arrive at the same time. A request that reports an interruption had no effect either.
 fn request(
     server: &OwnedFd,
     files: &[BorrowedFd<'_>],
@@ -210,7 +210,8 @@ fn request(
 ) -> io::Result<(OwnedFd, RingDescription)> {
     for _ in 1..MAX_ATTEMPTS {
         match request_once(server, files, size) {
-            Err(error) if error.kind() == ErrorKind::InvalidInput => {}
+            Err(error)
+                if [ErrorKind::InvalidInput, ErrorKind::Interrupted].contains(&error.kind()) => {}
             result => return result,
         }
     }

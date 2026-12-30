@@ -365,8 +365,8 @@ the release page on GitHub shows this text.
 - A program on the host that connects to the vsock socket of a VM and ends within its request line
   no longer keeps its place until the driver of the guest is reset. Previously, 1,024 such programs
   prevented all further connections.
-- A file in a shared directory remains open in a restored VM if the guest had removed one of its hard
-  links and then renamed another one. Previously, the guest received `ESTALE`.
+- A file in a shared directory remains open in a restored VM if the guest had removed one of its
+  hard links and then renamed another one. Previously, the guest received `ESTALE`.
 - A change of the registers of a vhost-user device, such as the size of a disk, reaches the guest
   also if the back end reports the change while the VM is paused or the driver starts the device.
 - A response of the metadata service arrives if the VM is paused while the guest has no free receive
@@ -432,8 +432,8 @@ the release page on GitHub shows this text.
 - A client that follows the events of a VM on another host, for example after a migration, receives
   all events even if the clock of the first host was ahead. Previously, it received none until the
   clock of the second host had passed the number in `Last-Event-ID`.
-- The API sends no body in the response to a `HEAD` request, and executes no request that follows one
-  for a snapshot or crash dump as the response, because its end closes the connection.
+- The API sends no body in the response to a `HEAD` request, and executes no request that follows
+  one for a snapshot or crash dump as the response, because its end closes the connection.
 - A restore with a busy memory server waits for the server also if the Kiln process is stopped and
   continued in the meantime, for example by a shell. Previously, it failed with "Interrupted system
   call".
@@ -448,6 +448,9 @@ the release page on GitHub shows this text.
 - `kiln device add` for a VM whose process does not exist leaves no new overlay behind.
 - The error for a time limit of zero in the VM spec names the valid range, "an integer from 1 to
   4294967295", instead of "a nonzero u32".
-- The trace exporter reports the status of a collector that refuses a large batch before its end, and
-  does not send the batch again. Previously, the log contained "Broken pipe".
+- The trace exporter reports the status of a collector that refuses a large batch before its end,
+  and does not send the batch again. Previously, the log contained "Broken pipe".
 - A crash report contains no control characters outside ASCII, which some terminals interpret.
+- A new disk of a running or forked VM can use `io_uring` even if the kernel interrupts the ring
+  server while it returns the ring. Previously, the addition of the disk could fail with
+  "Interrupted system call" in rare cases.
