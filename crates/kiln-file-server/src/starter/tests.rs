@@ -51,6 +51,20 @@ fn connect(starter: &mut Starter<Start>, client: &UnixStream) -> UnixStream {
 }
 
 #[test]
+fn late_confirmations_do_not_count_for_the_next_message() {
+    let (near, far) = UnixStream::pair().unwrap();
+    let starter = ServerStarter {
+        socket: near,
+        barrier: Barrier::of_this_process().unwrap(),
+    };
+    // More than one read returns.
+    send(&far, &[0; 20], SendFlags::empty()).unwrap();
+    starter.discard_confirmations();
+    let result = recv(&starter.socket, &mut [0; 1], RecvFlags::DONTWAIT);
+    assert_eq!(result.unwrap_err(), rustix::io::Errno::AGAIN);
+}
+
+#[test]
 fn messages_survive_their_conversion() {
     for access in [Access::ReadOnly, Access::ReadWrite] {
         for attributes in [

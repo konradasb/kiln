@@ -161,6 +161,9 @@ impl ServerStarter {
 
     /// Sends a message with files. Afterwards, the caller can close them.
     fn send(&self, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
+        if system::LOSES_PASSED_SOCKETS {
+            self.discard_confirmations();
+        }
         send_with_files(&self.socket, &message.to_bytes(), files)?;
         if !system::LOSES_PASSED_SOCKETS {
             return Ok(());
@@ -175,6 +178,13 @@ impl ServerStarter {
             return Err(ErrorKind::UnexpectedEof.into());
         }
         Ok(())
+    }
+
+    /// Discards the confirmations of earlier messages, which can arrive after the timeout. The next
+    /// message would otherwise count as received before the starter has read it.
+    fn discard_confirmations(&self) {
+        let mut bytes = [0; 8];
+        while recv(&self.socket, &mut bytes, RecvFlags::DONTWAIT).is_ok_and(|(_, size)| size > 0) {}
     }
 }
 

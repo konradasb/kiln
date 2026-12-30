@@ -79,6 +79,10 @@ fn a_vm_keeps_its_connection_after_a_message_with_too_many_files() {
     let mut files = [directory.as_fd(); 200];
     files[1] = far.as_fd();
     send_with_files(&starter, &READ_ONLY, &files).unwrap();
+    // The starter confirms each message on macOS. An unread confirmation would count for the next
+    // message.
+    #[cfg(target_os = "macos")]
+    assert_eq!(rustix::io::read(&starter, &mut [0; 1]).unwrap(), 1);
     drop(far);
     // The starter closes the socket without a server.
     assert_eq!(near.read(&mut [0]).unwrap(), 0);
