@@ -51,6 +51,7 @@ mod tests {
         }
         let expected = ["a.crt", "b.crt"].map(|name| directory.join(name));
         assert_eq!(files_in(&directory), expected);
+        fs::remove_dir_all(&*directory).unwrap();
         assert_eq!(files_in(&directory), [""; 0].map(PathBuf::from));
     }
 }
