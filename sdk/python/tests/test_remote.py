@@ -271,6 +271,16 @@ class RemoteTest(EncryptedTest):
         ):
             client.vm("web")
 
+    def test_a_host_that_does_not_answer_is_not_connected(self) -> None:
+        # The kernel has a time limit for a connection, also if the request has none.
+        client = self.remote_kiln(lambda _: b"")
+        lost = TimeoutError(errno.ETIMEDOUT, "Operation timed out")
+        with (
+            mock.patch.object(socket.socket, "connect", side_effect=lost),
+            self.assertRaises(kiln.NotConnectedError),
+        ):
+            client.vm("web")
+
     def test_an_address_of_an_unsupported_family_is_skipped(self) -> None:
         client = self.remote_kiln(lambda _: (200, vm_document()))
         host = client._target

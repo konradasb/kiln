@@ -6,6 +6,7 @@ import os
 import queue
 import signal
 import socket
+import struct
 import subprocess
 import tempfile
 import threading
@@ -21,6 +22,7 @@ import kiln
 from kiln._connection import Connection, Deadline
 from kiln._messages import MAX_CONTENT_SIZE, Kind
 from kiln.guest import open_port
+from kiln.guest_connection import GuestConnection
 
 
 def time_for_one_attempt() -> contextlib.AbstractContextManager[Any]:
@@ -32,6 +34,17 @@ def time_for_one_attempt() -> contextlib.AbstractContextManager[Any]:
 
 
 class GuestTest(FakeTest):
+    def test_a_reset_by_the_process_of_the_vm_is_a_lost_connection(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            near = socket.create_connection(listener.getsockname())
+            far, _ = listener.accept()
+        with GuestConnection(connection_of(near, Deadline(None))) as connection:
+            # Closing the socket then sends a reset.
+            far.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            far.close()
+            with self.assertRaises(kiln.ConnectionLostError):
+                connection.recv(1)
+
     def answering(self, *answers: bytes) -> str:
         waiting = list(answers)
 

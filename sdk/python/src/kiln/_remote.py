@@ -1,6 +1,7 @@
 """TLS connections to ``kiln expose`` or a gateway on another host."""
 
 import contextlib
+import errno
 import os
 import re
 import select
@@ -149,11 +150,10 @@ class RemoteHost:
             except BaseException:
                 encrypted.close()
                 raise
-        except TimeoutError:
-            # The network has a time limit of its own, which is not that of the request.
-            deadline.remaining()
-            raise
         except OSError as error:
+            # The kernel has a time limit of its own, which is not that of the request.
+            if isinstance(error, TimeoutError) and error.errno != errno.ETIMEDOUT:
+                raise
             raise NotConnectedError(f"cannot connect to {self._address}: {error}") from error
         return encrypted
 

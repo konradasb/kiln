@@ -698,3 +698,6 @@ the release page on GitHub shows this text.
 - `Agent.CopyOut` of the Go SDK closes the destination directory if the agent does not answer.
   Previously, the directory stayed open until the next garbage collection.
 - The Python SDK refuses a response with a negative or oversized chunk.
+- The Python SDK raises a `NotConnectedError` if the operating system gives up a connection to a
+  remote host, and a `ConnectionLostError` if the process of a VM resets a connection to a guest, as
+  documented. Previously, it raised a `TimeoutError` and a `ConnectionResetError`.

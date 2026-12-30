@@ -178,6 +178,8 @@ class GuestConnection:
             except BlockingIOError:
                 self._wait(select.POLLIN, deadline)
                 continue
+            except ConnectionResetError as error:
+                raise ConnectionLostError(f"the connection ended early: {error}") from error
             if not piece:
                 raise ConnectionLostError("the connection to the guest agent ended early")
             self._received += piece
