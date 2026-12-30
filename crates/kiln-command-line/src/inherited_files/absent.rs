@@ -1,4 +1,5 @@
-//! The absence of passed files. Their duplication without `unsafe` code requires Linux.
+//! The absence of passed files. Without `unsafe` code, only the `/proc` file system of Linux shows
+//! whether the caller has passed a descriptor.
 
 use std::collections::BTreeSet;
 use std::os::fd::OwnedFd;

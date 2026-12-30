@@ -14,6 +14,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use kiln_hypervisor_framework::HypervisorFramework;
+use nix::errno::Errno;
+use nix::sys::select::{FD_SETSIZE, FdSet, select};
 use rustix::fs::{Mode, OFlags, openat};
 use rustix::termios::ttyname;
 
@@ -77,6 +79,29 @@ pub(crate) fn open_beneath(
 /// Returns false, because this system has no such files.
 pub(crate) fn is_only_a_path(_flags: OFlags) -> bool {
     false
+}
+
+/// Waits until one of these files has data, has ended or has failed. Returns the state of each.
+///
+/// On this system, `poll` does not report the end of a FIFO, and only `select` does.
+pub(crate) fn wait_for_input(files: &[BorrowedFd<'_>]) -> io::Result<Vec<bool>> {
+    let is_selectable = |file: &BorrowedFd<'_>| {
+        usize::try_from(file.as_raw_fd()).is_ok_and(|number| number < FD_SETSIZE)
+    };
+    if !files.iter().all(is_selectable) {
+        return Err(io::Error::other("the process has too many open files"));
+    }
+    loop {
+        let mut set = FdSet::new();
+        for file in files {
+            set.insert(*file);
+        }
+        match select(None, &mut set, None, None, None) {
+            Ok(_) => return Ok(files.iter().map(|file| set.contains(*file)).collect()),
+            Err(Errno::EINTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// Returns the path with which this process can open a terminal again. The path in `/dev/fd` would

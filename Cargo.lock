@@ -1843,6 +1843,7 @@ dependencies = [
  "kiln-vsock",
  "libc",
  "log",
+ "nix",
  "rustix",
  "seccompiler",
  "serde",

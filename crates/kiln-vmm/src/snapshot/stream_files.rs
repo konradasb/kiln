@@ -6,12 +6,15 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::OwnedFd;
+use std::iter;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, fcntl_getfl, open};
 use rustix::io::{Errno, ioctl_fionbio};
+
+use crate::system;
 
 /// The interval at which a blocked output checks for a cancellation. The VM has already resumed at
 /// that time, so the interval only delays the next request to the thread.
@@ -98,7 +101,7 @@ pub(super) struct StreamInput {
 
 impl StreamInput {
     /// Opens a file for an input. In blocking mode, the open of a FIFO would wait for a writer, and
-    /// could not be cancelled. In non-blocking mode, the first read waits instead: `poll` reports
+    /// could not be cancelled. In non-blocking mode, the first read waits instead: the host reports
     /// the end of a FIFO only after a writer has opened and closed it.
     pub(super) fn open_file(path: &Path) -> io::Result<File> {
         let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
@@ -107,20 +110,15 @@ impl StreamInput {
 
     /// Waits until the file has data, has ended or has failed.
     fn wait(&self) -> io::Result<()> {
-        loop {
-            let mut files = vec![PollFd::new(&self.file, PollFlags::IN)];
-            let cancellation = self.cancellation.iter();
-            files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
-            match poll(&mut files, None) {
-                Ok(_) => {}
-                Err(Errno::INTR) => continue,
-                Err(error) => return Err(error.into()),
-            }
-            if files.iter().skip(1).any(|file| !file.revents().is_empty()) {
-                return Err(io::Error::other("the restore was cancelled"));
-            }
-            return Ok(());
+        let files = iter::once(self.file.as_fd());
+        let files: Vec<_> = files
+            .chain(self.cancellation.iter().map(AsFd::as_fd))
+            .collect();
+        let is_ready = system::wait_for_input(&files)?;
+        if is_ready.iter().skip(1).any(|is_ready| *is_ready) {
+            return Err(io::Error::other("the restore was cancelled"));
         }
+        Ok(())
     }
 }
 
@@ -141,7 +139,6 @@ impl Read for StreamInput {
 mod tests {
     use std::io::pipe;
     use std::thread;
-    #[cfg(target_os = "linux")]
     use std::time::Duration;
 
     use super::*;
@@ -171,9 +168,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Other);
     }
 
-    // On macOS, which has no snapshots yet, `poll` does not report the end of a FIFO.
     #[test]
-    #[cfg(target_os = "linux")]
     fn a_fifo_without_a_writer_is_not_at_its_end() {
         use rustix::fs::{CWD, mkfifoat};
         use std::{env, fs, process};

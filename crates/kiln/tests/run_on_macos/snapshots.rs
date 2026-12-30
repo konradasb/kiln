@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::Ipv4Addr;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 
@@ -242,6 +242,99 @@ fn a_paused_vm_and_a_stream_can_be_saved() {
         assert!(counted[0] <= last + 1, "{name}: {counted:?} after {last}");
         host.output_of(&["rm", "--force", name]);
     }
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_stream_can_pass_through_a_fifo() {
+    let host = Host::new();
+    host.start_shell("web", &[]);
+    host.wait_for("web", "Run /bin/sh as init process");
+    let path = host.directory.join("fifo");
+    let created = Command::new("mkfifo").arg(&path).status().unwrap();
+    assert!(created.success());
+    let restore = host.kiln(&["snapshot", "restore", "--name=one", "fifo"]);
+    let restore = Foreground::start(restore);
+    let fifo = fs::File::options().write(true).open(&path).unwrap();
+    let mut save = host.kiln(&["snapshot", "create", "web", "-"]);
+    let saved = save.stdout(fifo).stderr(Stdio::null()).status().unwrap();
+    assert!(saved.success());
+    // It still has the FIFO open.
+    drop(save);
+    assert_eq!(restore.end().0, Some(0));
+    assert!(host.output_of(&["ps"]).contains("one"));
+
+    // The sender ends before the stream is complete.
+    let restore = host.kiln(&["snapshot", "restore", "--name=two", "fifo"]);
+    let restore = Foreground::start(restore);
+    fs::write(&path, "KILN").unwrap();
+    let (code, messages) = restore.end();
+    assert_eq!(code, Some(1));
+    assert!(messages.contains("KILN-E05"), "{messages}");
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_guest_that_panics_is_saved() {
+    let host = Host::new();
+    fs::create_dir(host.directory.join("snapshot")).unwrap();
+    let crash = "--extra-arguments=init=/bin/sh -- -c \"busybox mount -t proc none /proc; \
+                 echo c >/proc/sysrq-trigger\"";
+    for target in ["panic_snapshot=snapshot", "panic_dump=dump"] {
+        let target = format!("--set=lifecycle.{target}");
+        let started = host
+            .run(&["--detach", "--name=web", crash, &target])
+            .status();
+        assert!(started.unwrap().success());
+        wait_until("the VM has crashed", || {
+            host.output_of(&["ps"]).contains("stopped (crashed)")
+        });
+        host.output_of(&["rm", "--force", "web"]);
+    }
+    let dump = fs::read(host.directory.join("dump")).unwrap();
+    assert!(dump.starts_with(b"\x7fELF"));
+    // The restored guest continues after its panic.
+    host.output_of(&["snapshot", "restore", "--name=one", "snapshot"]);
+    host.wait_for("one", "Rebooting in");
+}
+
+/// The size, the vCPUs and the balloon of a guest have changed before the snapshot.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_resized_guest_can_be_saved() {
+    let host = Host::new();
+    let spec = "[lifecycle]\nhotplug = true\n[memory]\nmax = \"1GiB\"\n[cpu]\nmax = 2\n\
+                [balloon]\n[vsock]\ncid = 5\n";
+    fs::write(host.directory.join("vm.toml"), spec).unwrap();
+    host.start_shell("web", &["-f", "vm.toml"]);
+    host.wait_for("web", "Run /bin/sh as init process");
+    host.output_of(&["resize", "web", "--memory=512MiB", "--cpus=2"]);
+    host.output_of(&["balloon", "web", "--size=64MiB"]);
+    let has_size = |name: &str, size: &str| {
+        let line = format!("actual size {size}");
+        let printed = host.output_of(&["balloon", name]);
+        let words: Vec<_> = printed.split_whitespace().collect();
+        words.join(" ").contains(&line)
+    };
+    wait_until("the balloon is full", || has_size("web", "64MiB"));
+    host.output_of(&["snapshot", "create", "web", "snapshot"]);
+    host.output_of(&[
+        "snapshot",
+        "restore",
+        "--name=one",
+        "--vsock=socket=one.sock",
+        "snapshot",
+    ]);
+    assert!(has_size("one", "64MiB"));
+    host.output_of(&["balloon", "one", "--size=0MiB"]);
+    wait_until("the balloon is empty", || has_size("one", "0B"));
+    host.output_of(&["resize", "one", "--memory=768MiB"]);
+    let mut shell = host.console("one");
+    shell.enter("busybox mount -t proc none /proc; busybox mount -t sysfs none /sys");
+    shell.enter("echo 1 >/sys/devices/system/cpu/cpu1/online; echo online: $(busybox nproc)");
+    host.wait_for("one", "online: 2");
+    host.wait_for("one", "requested size: 0x20000000");
+    host.output_of(&["snapshot", "create", "one", "second"]);
 }
 
 #[test]

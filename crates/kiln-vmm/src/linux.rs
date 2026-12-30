@@ -11,7 +11,9 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use kiln_kvm::Kvm;
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{FallocateFlags, FileType, Mode, OFlags, ResolveFlags, fallocate, fstat, openat2};
+use rustix::io::retry_on_intr;
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
@@ -69,6 +71,19 @@ pub(crate) fn type_and_size(file: &File) -> io::Result<(FileType, u64)> {
     let status = fstat(file)?;
     let size = u64::try_from(status.st_size).map_err(io::Error::other)?;
     Ok((FileType::from_raw_mode(status.st_mode), size))
+}
+
+/// Waits until one of these files has data, has ended or has failed. Returns the state of each.
+pub(crate) fn wait_for_input(files: &[BorrowedFd<'_>]) -> io::Result<Vec<bool>> {
+    let mut files: Vec<_> = files
+        .iter()
+        .map(|file| PollFd::new(file, PollFlags::IN))
+        .collect();
+    retry_on_intr(|| poll(&mut files, None))?;
+    Ok(files
+        .iter()
+        .map(|file| !file.revents().is_empty())
+        .collect())
 }
 
 /// Returns the path with which this process can open a terminal again.
