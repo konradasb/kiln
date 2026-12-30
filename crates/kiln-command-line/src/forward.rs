@@ -24,6 +24,9 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 /// The maximum number of simultaneous connections. The guest agent has the same limit.
 const MAX_CONNECTIONS: usize = 256;
 
+/// The pause after a failure to accept a client.
+const PAUSE: Duration = Duration::from_millis(100);
+
 /// The arguments of `kiln forward`.
 #[derive(Debug, Args)]
 #[command(after_help = "\
@@ -105,7 +108,7 @@ impl Forward {
                 break;
             }
             for (listener, port) in &listeners {
-                forwarder.accept(listener, port.guest)?;
+                forwarder.accept(listener, port.guest);
             }
         }
         // The end of this process resets the remaining connections.
@@ -139,15 +142,23 @@ struct Forwarder {
 
 impl Forwarder {
     /// Accepts all waiting clients of a listener.
-    fn accept(&mut self, listener: &TcpListener, port: u16) -> Result<(), Failure> {
+    ///
+    /// The host can lack open files or memory for another client. The existing connections continue,
+    /// and their end makes room for the client, which waits until then.
+    fn accept(&mut self, listener: &TcpListener, port: u16) {
         loop {
             match listener.accept() {
                 Ok((client, _)) => self.start(client, port),
-                Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
                 Err(error)
                     if [ErrorKind::Interrupted, ErrorKind::ConnectionAborted]
                         .contains(&error.kind()) => {}
-                Err(error) => return Err(host_failure("to accept a connection", &error)),
+                Err(error) => {
+                    log::warn!("cannot accept a client: {error}");
+                    // The client is still waiting, so the next attempt would follow immediately.
+                    thread::sleep(PAUSE);
+                    return;
+                }
             }
         }
     }
@@ -176,7 +187,27 @@ impl Forwarder {
 
 #[cfg(test)]
 mod tests {
+    use std::net::UdpSocket;
+    use std::os::fd::OwnedFd;
+    use std::path::Path;
+    use std::time::Instant;
+
     use super::*;
+
+    #[test]
+    fn a_failure_to_accept_a_client_does_not_end_the_command() {
+        // Linux and macOS refuse to accept connections of such a socket.
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let listener = TcpListener::from(OwnedFd::from(socket));
+        let mut forwarder = Forwarder {
+            agent: GuestAgent::new(Path::new("/absent")),
+            connections: Vec::new(),
+        };
+        let started = Instant::now();
+        forwarder.accept(&listener, 80);
+        assert!(started.elapsed() >= PAUSE);
+        assert!(forwarder.connections.is_empty());
+    }
 
     #[test]
     fn a_port_of_the_guest_is_required() {
