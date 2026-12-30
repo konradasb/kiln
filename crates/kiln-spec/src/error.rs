@@ -224,6 +224,8 @@ fn name_of_actual(actual: Unexpected<'_>) -> String {
 fn name_of_expected(expected: &str) -> &str {
     match expected {
         "u32" => "an integer from 0 to 4294967295",
+        "a nonzero u32" => "an integer from 1 to 4294967295",
+        "a nonzero u64" => "an integer greater than 0",
         "a boolean" => "true or false",
         "a sequence" => "a list",
         "path string" => "a path",

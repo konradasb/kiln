@@ -446,3 +446,5 @@ the release page on GitHub shows this text.
 - The time limit and the cancellation of a client also apply while the accept queue of a VM process
   is full, for example because the process is stopped.
 - `kiln device add` for a VM whose process does not exist leaves no new overlay behind.
+- The error for a time limit of zero in the VM spec names the valid range, "an integer from 1 to
+  4294967295", instead of "a nonzero u32".
