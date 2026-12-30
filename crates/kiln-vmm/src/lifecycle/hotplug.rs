@@ -338,7 +338,9 @@ impl Vm {
     /// needs the final list of devices.
     pub(super) fn remove_all_ejected(&mut self) {
         self.remove_ejected();
-        if self.parts_mut().is_some_and(Parts::await_writes_of_ejected) {
+        // The guest may have ejected another disk while the first overlay was written. It is paused
+        // now, so the next round finds all of its disks.
+        while self.parts_mut().is_some_and(Parts::await_writes_of_ejected) {
             self.remove_ejected();
         }
     }
