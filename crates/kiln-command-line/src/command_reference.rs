@@ -93,8 +93,8 @@ fn write_command(page: &mut String, command: &Command, heading: &str) {
     }
 }
 
-/// Writes the paragraphs after the examples. Indented lines are code, except in a list. The items of
-/// a numbered list are indented themselves.
+/// Writes the paragraphs after the examples. Indented lines are code, except in a list. The items
+/// of a numbered list are indented themselves.
 fn write_notes(page: &mut String, notes: &str) {
     let mut is_in_list = false;
     let mut is_in_code = false;
