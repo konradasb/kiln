@@ -74,6 +74,7 @@ flowchart TB
         vm --- interrupt["InterruptController"]
         vm --- pluggable["PluggableMemoryController"]
         vm --- readonly["ReadOnlyMemoryController"]
+        vm --- registers["DeviceMemoryController"]
         vm -.-|optional| doorbell["DoorbellController"]
         vm -.-|optional| pages["WrittenPageRecorder"]
         vm -.-|optional| host["HostDeviceController"]
@@ -93,9 +94,10 @@ A method of `Vm` returns each of these parts as an `Option`. If the part is miss
 slower path, as for doorbells, or reports an error that names the missing feature. No backend
 implements a method that only fails.
 
-**The run loop.** `Vcpu::run` enters the guest, and returns only if the vCPU is interrupted, or if
-the guest resets or powers off through PSCI. All device accesses are passed to `DeviceAccess`. A
-read from an address without a device returns all ones, as on a PC.
+**The run loop.** `Vcpu::run` enters the guest, and returns only if the vCPU is interrupted, if it
+reaches a trap of the debugger, or if the guest crashes with a triple fault or uses PSCI to reset or
+power off. All device accesses are passed to `DeviceAccess`. A read from an address without a device
+returns all ones, as on a PC.
 
 **Interrupting a vCPU.** A pause must stop all vCPUs immediately. Only a signal causes a thread to
 leave the guest. There is a race: the signal may arrive immediately before the thread enters the
@@ -226,6 +228,7 @@ The traits of Cloud Hypervisor cover more: three processor architectures, and co
 | `hypervisor.rs`, `vm.rs`, `vcpu.rs` | the main traits |
 | `doorbell_controller.rs`, `interrupt_controller.rs`, `signals.rs` | doorbells and interrupts |
 | `pluggable_memory_controller.rs`, `read_only_memory_controller.rs` | memory hotplug and read-only memory |
+| `device_memory_controller.rs`, `kvm/host_devices.rs` | PCI devices of the host: their registers in the guest, and their files in KVM |
 | `written_page_recorder.rs`, `host_device_controller.rs` | optional parts: the record of written pages, and devices of the host |
 | `x86_64.rs`, `x86_64/` | the traits and types for x86-64: `cpuid`, registers, clocks and the state of a vCPU |
 | `aarch64.rs`, `aarch64/` | the traits and types for aarch64: registers, counters, and the states of a vCPU and of the GIC |

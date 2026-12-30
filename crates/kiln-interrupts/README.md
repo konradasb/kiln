@@ -144,8 +144,8 @@ translation service* (ITS), so this crate has no counterpart of the I/O APIC the
   reaches no vCPU.
 - **The guest selects level-triggered mode for a device of Kiln.** A level-triggered interrupt
   repeats until the device lowers its wire. Kiln has no wires, and sends one message for each signal.
-  All its devices on the I/O APIC work this way: the serial port, the power button and the VM
-  generation ID.
+  All its devices on the I/O APIC work this way: the serial port, the power button, the VM
+  generation ID, and the controllers for the hotplug of PCI devices and vCPUs.
 - **A snapshot is from an I/O APIC with another number of pins.** The restore fails, because the
   guest would have programmed pins that do not exist.
 - **All lines or file descriptors are in use.** An interrupt cannot get an event. A network with
