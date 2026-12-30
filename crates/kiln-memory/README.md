@@ -120,6 +120,12 @@ from the guest addresses at once, but a disk request that began earlier can stil
 Each user of the mapping therefore owns a reference to it (`AttachedFile`): the list of attached
 files, the hypervisor, vhost-net and each buffer list. The last one unmaps the file.
 
+**Returned memory.** The guest returns pages that it does not use, for example through the balloon.
+Linux frees such pages at once, and the next access finds zeros. macOS (`MADV_FREE`) frees them only
+when the host needs memory. Until then, the guest can still read the data that it left in them. It
+never sees the data of another process, because macOS clears each page before it gives the page to a
+process. Pages that must contain zeros are cleared explicitly on both systems.
+
 **Hotplug.** The addresses for additional memory are reserved from the start, in blocks. An access
 to an unplugged block fails like any other address outside RAM.
 
