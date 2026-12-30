@@ -1,5 +1,7 @@
 //! Tests of overlays that the host cannot write.
 
+use std::os::fd::AsRawFd;
+
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 
 use super::overlays::{read_all, write};

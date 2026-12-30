@@ -13,7 +13,6 @@ kiln-confinement.workspace = true
 kiln-direct-io.workspace = true
 kiln-event.workspace = true
 kiln-event-loop.workspace = true
-kiln-fork.workspace = true
 kiln-image.workspace = true
 kiln-image-formats.workspace = true
 kiln-memory.workspace = true
@@ -33,6 +32,7 @@ thiserror.workspace = true
 zerocopy.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+kiln-fork.workspace = true
 io-uring.workspace = true
 
 [dev-dependencies]

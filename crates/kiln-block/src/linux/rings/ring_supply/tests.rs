@@ -6,15 +6,15 @@ use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use io_uring::opcode;
 use kiln_confinement::ThreadKind;
 use kiln_disk_protocol::DiskServer;
 use kiln_test_files::TestDirectory;
 use rustix::fs::OFlags;
 use vmm_sys_util::signal::{Killable, SIGRTMIN};
 
+use super::super::entry::Entry;
 use super::*;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 
 /// The number of entries of the rings.
 const SIZE: u16 = 8;
@@ -55,7 +55,7 @@ fn confined_thread(
 
 /// Reads from the file of a ring.
 fn read(queues: &mut KernelQueues) {
-    let entry = opcode::Readv::new(DiskFile::Base.registered(), std::ptr::null(), 0).build();
+    let entry = Entry::read(DiskFile::Base, &[], 0);
     // SAFETY: the entry contains no addresses.
     assert!(unsafe { queues.push(&entry) });
     queues.submit().unwrap();

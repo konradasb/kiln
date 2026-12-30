@@ -7,7 +7,7 @@ use kiln_event::Event;
 use kiln_served_image::{Outcome, ServedImage, Want};
 
 use crate::disk::Disk;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::request::Request;
 
 /// The reads of a queue that wait for pieces from a disk server.

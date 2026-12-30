@@ -24,7 +24,6 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Instant;
 
-use io_uring::squeue;
 use kiln_direct_io::BlockClaim;
 use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_overlay::MapPage;
@@ -32,12 +31,12 @@ use kiln_units::ByteSize;
 use kiln_virtio::QueueError;
 
 use crate::block_order::QueueClaims;
-use crate::disk_ring::DiskFile;
-use crate::kernel_queues::KernelQueues;
+use crate::disk_file::DiskFile;
 use crate::memory_files::Executor;
 use crate::slow_writes::SlowWrites;
 use crate::spare_queues::SpareRing;
 use crate::storage::Storage;
+use crate::system::rings::{Entry, KernelQueues};
 use crate::system_calls::{execute, step_of};
 use bounce::Bounce;
 use direct_requests::DirectRequests;
@@ -88,7 +87,7 @@ struct SlotEntry {
     /// The slot of the request.
     index: usize,
     /// The entry.
-    entry: squeue::Entry,
+    entry: Entry,
 }
 
 /// A request that the worker executes.
@@ -279,8 +278,7 @@ impl<Request: Submission> Ring<Request> {
             _ => None,
         };
         let entry = operation.entry(&mut slot.buffers)?;
-        // An index always fits.
-        let entry = entry.user_data(u64::try_from(index).unwrap_or(u64::MAX));
+        let entry = entry.for_slot(index);
         // The kernel would write zeros in place of the lost data.
         if matches!(operation, Operation::Write { .. })
             && let Err(error) = slot.buffers.wait_for_content()

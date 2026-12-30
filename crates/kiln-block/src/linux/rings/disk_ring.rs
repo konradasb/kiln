@@ -10,10 +10,10 @@ use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 
 use io_uring::register::Restriction;
-use io_uring::{opcode, squeue, types};
+use io_uring::{opcode, squeue};
 use libc::{c_long, c_uint, c_void};
 
-use crate::kernel_queues::RingDescription;
+use super::kernel_queues::RingDescription;
 
 /// `IORING_SETUP_R_DISABLED`: the ring accepts no requests until it is enabled.
 const DISABLED: u32 = 1 << 6;
@@ -26,37 +26,6 @@ const REGISTER_RESTRICTIONS: c_uint = 11;
 
 /// `IORING_REGISTER_ENABLE_RINGS`: enables a ring.
 const ENABLE: u8 = 12;
-
-/// A registered file of a disk.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum DiskFile {
-    /// The base.
-    Base,
-    /// The overlay.
-    Overlay,
-    /// The frozen layer with this index.
-    Layer(usize),
-    /// A file that the image refers to, with its index among the served files.
-    Referenced(usize),
-}
-
-impl DiskFile {
-    /// Returns the index of the file among the served files of its disk.
-    pub(crate) fn index(self) -> usize {
-        match self {
-            Self::Base => 0,
-            Self::Overlay => 1,
-            Self::Layer(number) => number.saturating_add(2),
-            Self::Referenced(index) => index,
-        }
-    }
-
-    /// Returns the index of the file among the registered files of a ring.
-    pub(crate) fn registered(self) -> types::Fixed {
-        // The number of files is always small enough.
-        types::Fixed(u32::try_from(self.index()).unwrap_or(u32::MAX))
-    }
-}
 
 /// Creates a ring for the files of a disk with at least `size` entries.
 ///
@@ -138,14 +107,16 @@ mod tests {
 
     use io_uring::types::Fd;
 
+    use super::super::entry::{Entry, registered};
+    use super::super::kernel_queues::KernelQueues;
     use super::*;
-    use crate::kernel_queues::KernelQueues;
+    use crate::disk_file::DiskFile;
 
     /// Returns the kernel's result of a request.
     fn result_of(queues: &mut KernelQueues, entry: &squeue::Entry) -> i32 {
         // SAFETY: the entries of these tests contain no addresses for the kernel to write to, and
         // their path is a constant.
-        assert!(unsafe { queues.push(entry) });
+        assert!(unsafe { queues.push(&Entry(entry.clone())) });
         queues.submit().unwrap();
         loop {
             if let Some(completion) = queues.next_completion() {
@@ -160,7 +131,7 @@ mod tests {
         let file = File::open("/dev/null").unwrap();
         let (ring, description) = create(&[file.as_fd()], 32).unwrap();
         let mut queues = KernelQueues::map(ring, description).unwrap();
-        let read = opcode::Readv::new(DiskFile::Base.registered(), std::ptr::null(), 0);
+        let read = opcode::Readv::new(registered(DiskFile::Base), std::ptr::null(), 0);
         let read = read.build().user_data(7);
         for _ in 0..100 {
             for _ in 0..32 {
@@ -185,12 +156,12 @@ mod tests {
         let (ring, description) = create(&[file.as_fd()], 8).unwrap();
         let duplicate = ring.try_clone().unwrap();
         let mut queues = KernelQueues::map(ring, description).unwrap();
-        let read = opcode::Readv::new(DiskFile::Base.registered(), std::ptr::null(), 0).build();
+        let read = opcode::Readv::new(registered(DiskFile::Base), std::ptr::null(), 0).build();
         assert_eq!(result_of(&mut queues, &read), 0);
 
         // The disk has no overlay.
         let missing =
-            opcode::Readv::new(DiskFile::Overlay.registered(), std::ptr::null(), 0).build();
+            opcode::Readv::new(registered(DiskFile::Overlay), std::ptr::null(), 0).build();
         assert_eq!(result_of(&mut queues, &missing), -libc::EBADF);
 
         let refused = -libc::EACCES;

@@ -18,15 +18,15 @@ use kiln_served_image::{ServedImage, ServerError};
 use kiln_units::ByteSize;
 
 use crate::disk_error::DiskError;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::disk_transfer::DiskTransfer;
 use crate::disk_writer::{DiskWriter, WrittenTo};
 use crate::formatted_image::FormattedImage;
 use crate::layer_files::OpenLayer;
-use crate::memory_files::is_in_memory;
 use crate::overlay_file::{Lifetime, OverlayFile};
-use crate::ring_supply::RingSupply;
 use crate::saving::DiskCopy;
+use crate::system::is_in_memory;
+use crate::system::rings::RingSupply;
 
 /// The size of a sector. Requests use sectors as their unit.
 pub(crate) const SECTOR_SIZE: u64 = kiln_overlay::SECTOR_SIZE;

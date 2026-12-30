@@ -44,6 +44,7 @@ fn cleared_sectors_of_a_raw_disk_are_holes() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn zeros_that_keep_their_storage_depend_on_the_file_system() {
     let image = Image::new();
@@ -117,6 +118,7 @@ fn zeros_on_an_overlay_hide_the_base() {
     assert!(fs::read(&image.0).unwrap() == content());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_discard_frees_only_sectors_of_the_overlay() {
     let image = Image::new();

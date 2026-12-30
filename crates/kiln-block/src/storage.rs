@@ -9,12 +9,12 @@ use kiln_overlay::MAX_STEPS;
 use kiln_units::ByteSize;
 
 use crate::disk::Disk;
-use crate::disk_ring::DiskFile;
-use crate::kernel_queues::MAX_HINTS;
-use crate::memory_files::{self, Executor, is_in_memory};
+use crate::disk_file::DiskFile;
+use crate::memory_files::{self, Executor};
 use crate::ring::Operation;
-use crate::ring_supply::RingSupply;
 use crate::spare_queues::SpareQueues;
+use crate::system;
+use crate::system::rings::{MAX_HINTS, RingSupply};
 use crate::system_calls::is_temporary;
 use crate::{DiskError, IoMethod, QUEUE_SIZE};
 
@@ -78,7 +78,7 @@ impl Storage {
         let queues: io::Result<_> = queues.collect();
         let queues = queues.map_err(DiskError::IoUring)?;
         Ok(Self {
-            are_in_memory: disk.served_files().map(is_in_memory).collect(),
+            are_in_memory: disk.served_files().map(system::is_in_memory).collect(),
             disk,
             method,
             rings,

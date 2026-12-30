@@ -45,8 +45,9 @@ use rustix::stdio::{dup2_stdin, dup2_stdout};
 use rustix::thread::set_name;
 use zerocopy::IntoBytes;
 
-use crate::disk_ring;
-use socket_connection::{SocketName, SocketTypes};
+use super::disk_ring;
+use crate::socket_types::SocketTypes;
+use socket_connection::SocketName;
 
 /// The maximum number of messages that the server receives from each VM before it answers a system
 /// call. The request is much closer to the start of the queue, unless a VM sends messages without

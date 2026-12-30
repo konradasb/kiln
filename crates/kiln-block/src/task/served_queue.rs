@@ -15,7 +15,7 @@ use kiln_virtio::{ActiveQueue, AdaptivePolling, Coalescing, Hold, QueueError};
 use super::QueueSources;
 use crate::activity::DiskCounters;
 use crate::disk::Disk;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::fetching::Fetching;
 use crate::formatted_reads::{FormattedReads, Redirected};
 use crate::overlaid::{Next, Overlaid};

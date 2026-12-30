@@ -21,7 +21,7 @@ use super::bounce::{Bounce, BounceBuffer, CAPACITY};
 use super::{Operation, OwnRequest, Ring, SlotEntry, Submission, pass_to_kernel};
 use crate::IoMethod;
 use crate::block_order::QueueClaims;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 
 /// The maximum number of buffers of a queue. They need 1 MiB together.
 const MAX_BUFFERS: usize = 16;
@@ -211,7 +211,7 @@ impl<Request: Submission> Ring<Request> {
         let operation = request.operation()?;
         // This also validates the buffers.
         let entry = operation.entry(&mut slot.buffers)?;
-        let entry = entry.user_data(u64::try_from(index).unwrap_or(u64::MAX));
+        let entry = entry.for_slot(index);
         // The disk would receive zeros in place of the lost data.
         if matches!(operation, Operation::Write { .. })
             && let Err(error) = slot.buffers.wait_for_content()
@@ -293,11 +293,9 @@ impl<Request: Submission> Ring<Request> {
 impl Bounce {
     /// Returns the entry for the next system call of the request in this slot.
     pub(super) fn slot_entry(&mut self, index: usize) -> SlotEntry {
-        // An index always fits.
-        let user_data = u64::try_from(index).unwrap_or(u64::MAX);
         SlotEntry {
             index,
-            entry: self.entry().user_data(user_data),
+            entry: self.entry().for_slot(index),
         }
     }
 }

@@ -3,7 +3,7 @@
 use std::os::fd::AsFd;
 
 use super::*;
-use crate::memory_files::is_in_memory;
+use crate::system::is_in_memory;
 
 /// Returns an image on a tmpfs.
 fn image() -> Image {

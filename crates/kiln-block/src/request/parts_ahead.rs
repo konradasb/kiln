@@ -13,7 +13,7 @@ use kiln_units::ByteSize;
 
 use super::{Action, DataRange, Request};
 use crate::disk::SECTOR_SIZE;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 
 /// The maximum number of bytes of a request that one announcement covers.
 const ANNOUNCED_AT_ONCE: ByteSize = ByteSize::from_mib(1);

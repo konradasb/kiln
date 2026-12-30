@@ -25,23 +25,14 @@ use rustix::io::{Errno, retry_on_intr};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 use rustix::process::fchdir;
 
+use super::super::ring_supply::send;
 use super::Message;
-use crate::ring_supply::send;
 
 /// The maximum time for an answer of the ring server, which does not wait for the disk server.
 const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The size of a message with the result: zero, or the error number of Linux.
 const RESULT_SIZE: usize = size_of::<i32>();
-
-/// The types of the sockets to which a confined VM can request connections.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SocketTypes {
-    /// `SOCK_SEQPACKET`, the type of disk servers.
-    Messages,
-    /// Also `SOCK_STREAM`, the type of the back ends of vhost-user devices.
-    MessagesAndStreams,
-}
 
 /// The name of a socket in a directory, followed by zeros.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

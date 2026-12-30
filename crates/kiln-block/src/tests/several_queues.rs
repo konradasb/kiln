@@ -229,6 +229,7 @@ fn a_broken_queue_does_not_block_the_others() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn writes_of_all_queues_wait_for_the_copy_of_a_snapshot() {
     for service in SERVICES {

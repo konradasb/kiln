@@ -9,9 +9,9 @@ use rustix::fs::{Advice, fadvise};
 use rustix::io::{Errno, ReadWriteFlags, preadv2};
 
 use super::*;
-use crate::disk_ring::DiskFile;
-use crate::memory_files::is_in_memory;
+use crate::disk_file::DiskFile;
 use crate::request::ranges_of;
+use crate::system::is_in_memory;
 
 /// The size of a page, and of a part of the reads.
 const PART: usize = 4096;

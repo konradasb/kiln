@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-use crate::kernel_queues::KernelQueues;
+use crate::system::rings::KernelQueues;
 
 /// The interval between two looks at a ring. Its descriptor normally ends the wait earlier.
 const INTERVAL: Timespec = Timespec {

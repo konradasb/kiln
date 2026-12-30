@@ -11,7 +11,7 @@ use kiln_units::ByteSize;
 use kiln_virtio::{Buffers, Chain, QueueError};
 
 use crate::activity::DiskOperation;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::ring::{Clearing, Operation};
 
 mod demand;
@@ -24,6 +24,7 @@ pub(crate) use demand::{Demand, MAX_CLEARED_SECTORS};
 pub(crate) use location::Located;
 use location::{DataRange, FilePart};
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 pub(crate) use parts_ahead::ranges_of;
 
 /// The size of the status.

@@ -9,7 +9,7 @@
 //!
 //! The base can also be a qcow2, VHD, VHDX or VMDK image, which `kiln-image-formats` parses.
 #![deny(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod activity;
@@ -20,11 +20,7 @@ mod copy_guard;
 mod copying;
 mod disk;
 mod disk_error;
-#[expect(
-    unsafe_code,
-    reason = "no safe library creates a ring in another process"
-)]
-mod disk_ring;
+mod disk_file;
 mod disk_source;
 mod disk_transfer;
 mod disk_writer;
@@ -32,9 +28,11 @@ mod fetching;
 mod formatted_image;
 mod formatted_reads;
 mod io_method;
-#[expect(unsafe_code, reason = "shares memory with the kernel")]
-mod kernel_queues;
 mod layer_files;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod memory_files;
 mod merging;
 mod overlaid;
@@ -43,18 +41,19 @@ mod received_overlay;
 mod request;
 #[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
 mod ring;
-#[expect(unsafe_code, reason = "forks the process")]
-mod ring_server;
-#[expect(unsafe_code, reason = "calls the kernel for a ring of another process")]
-mod ring_supply;
 mod saving;
 mod settling;
 mod slow_writes;
+mod socket_types;
 mod spare_queues;
 mod storage;
-#[expect(unsafe_code, reason = "passes addresses in guest memory to the kernel")]
 mod system_calls;
 mod task;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 use std::fs::File;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,12 +97,12 @@ use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
 pub use received_overlay::ReceivedOverlayFile;
-pub use ring_server::socket_connection::SocketTypes;
-pub use ring_supply::RingSupply;
 pub use saving::{CopyError, DiskCopy, write_copies};
 pub use settling::Settler;
 use settling::settling;
+pub use socket_types::SocketTypes;
 use storage::Storage;
+pub use system::rings::RingSupply;
 use task::{BlockTask, QueueResources};
 
 /// The number of descriptors in a queue. With indirect tables, each request uses one, so Linux can

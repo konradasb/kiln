@@ -3,7 +3,7 @@
 //! A VM creates rings not only at its start: a new disk needs one, and so does each disk of a
 //! forked VM. The control thread is confined by then, and must not be able to create a ring itself,
 //! because the filter cannot check the restrictions of the ring. The rings then come from the
-//! [ring server](crate::ring_server), as do the connections to the disk servers of new disks and to
+//! [ring server](super::ring_server), as do the connections to the disk servers of new disks and to
 //! the back ends of new vhost-user devices.
 
 use std::ffi::OsStr;
@@ -18,10 +18,11 @@ use kiln_random::random_bytes;
 use kiln_unix_socket::send_with_files;
 use zerocopy::IntoBytes;
 
-use crate::disk_ring;
-use crate::kernel_queues::{KernelQueues, RingDescription};
-use crate::ring_server::socket_connection::{self, SocketTypes};
-use crate::ring_server::{self, Message};
+use super::disk_ring;
+use super::kernel_queues::{KernelQueues, RingDescription};
+use super::ring_server::socket_connection;
+use super::ring_server::{self, Message};
+use crate::socket_types::SocketTypes;
 
 /// The maximum number of requests for one ring.
 const MAX_ATTEMPTS: usize = 5;
@@ -255,7 +256,7 @@ fn request_once(
 }
 
 /// Sends a message with files to the server.
-pub(crate) fn send(server: &OwnedFd, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
+pub(super) fn send(server: &OwnedFd, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
     send_with_files(server, &message.to_bytes(), files).map(drop)
 }
 

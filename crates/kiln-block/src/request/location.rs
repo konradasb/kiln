@@ -11,7 +11,7 @@ use kiln_virtio::QueueError;
 
 use super::{Action, Request};
 use crate::disk::SECTOR_SIZE;
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 
 /// The result of [`Request::locate`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

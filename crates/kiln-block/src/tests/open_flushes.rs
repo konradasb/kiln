@@ -2,7 +2,7 @@
 
 use std::mem;
 
-use kiln_memory::{Backing, GuestMemory};
+use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_overlay::{Step, StepOutcome, WhenNew};
 use kiln_virtio::{ActiveQueue, Buffer, Driver, Queue};
 
@@ -112,6 +112,7 @@ fn an_open_flush_fails_after_a_fork_if_the_layer_cannot_become_durable() {
 
 /// Stops a guest while the kernel executes the sync of a flush. Returns nothing if the file system
 /// of the test is in memory, and has no such sync.
+#[cfg(target_os = "linux")]
 fn stop_during_sync(guest: &mut Guest) -> Option<Vec<ActiveQueue>> {
     if !guest.device.storage().disk.has_storage_for_writes() {
         return None;
@@ -134,6 +135,7 @@ fn stop_during_sync(guest: &mut Guest) -> Option<Vec<ActiveQueue>> {
     panic!("no stop was during a sync");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_sync_in_flight_does_not_delay_a_stop() {
     let image = Image::new();
@@ -169,6 +171,7 @@ fn a_sync_in_flight_does_not_delay_a_stop() {
     assert_eq!(flushed(&guest), DONE);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_merged_layer_is_used_after_the_end_of_a_sync() {
     let image = Image::new();

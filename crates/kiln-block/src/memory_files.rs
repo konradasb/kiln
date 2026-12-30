@@ -8,10 +8,7 @@
 //! The copy of a large read takes much longer than the switch. The worker therefore shares these
 //! reads with the kernel thread, so that both copy in parallel.
 
-use std::os::fd::BorrowedFd;
-
 use kiln_units::ByteSize;
-use rustix::fs::{FileType, fstat, fstatfs};
 
 use crate::ring::Operation;
 
@@ -29,15 +26,6 @@ pub(crate) enum Executor {
     WorkerWhileFast,
     /// The one that is available first.
     Either,
-}
-
-/// Returns whether the content of a file is on a tmpfs.
-pub(crate) fn is_in_memory(file: BorrowedFd<'_>) -> bool {
-    // For a block device, `fstatfs` describes the file system of the device node. This is usually
-    // devtmpfs, which has the magic number of a tmpfs.
-    let is_regular = fstat(file)
-        .is_ok_and(|status| FileType::from_raw_mode(status.st_mode) == FileType::RegularFile);
-    is_regular && fstatfs(file).is_ok_and(|system| system.f_type == libc::TMPFS_MAGIC)
 }
 
 /// Returns the executor of an operation on a file in memory.

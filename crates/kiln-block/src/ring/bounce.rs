@@ -4,16 +4,16 @@
 //! writes it with the changed part. The bytes of the guest are copied before the first call, so an
 //! access to guest memory never fails in between.
 
-use std::io::{self, ErrorKind, IoSlice, IoSliceMut};
+use std::io::{self, ErrorKind, IoSliceMut};
 use std::os::fd::BorrowedFd;
-use std::ptr;
+use std::{ptr, slice};
 
-use io_uring::{opcode, squeue};
 use kiln_direct_io::{AlignedBuffer, BlockTransfer};
 use kiln_memory::IoBuffers;
-use rustix::io::{ReadWriteFlags, preadv, pwritev2};
+use rustix::io::preadv;
 
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
+use crate::system::{self, rings::Entry};
 
 /// The number of pages of a buffer.
 const PAGE_COUNT: usize = 16;
@@ -123,25 +123,18 @@ impl Bounce {
 
     /// Returns the entry for the next system call. It contains the address of the vector, which
     /// refers to the blocks.
-    pub(super) fn entry(&mut self) -> squeue::Entry {
-        let file = self.file.registered();
-        let position = self.transfer.position();
-        let flags = self.flags();
+    pub(super) fn entry(&mut self) -> Entry {
+        let (file, position) = (self.file, self.transfer.position());
         let blocks = self.blocks();
         let vector = libc::iovec {
             iov_base: blocks.as_mut_ptr().cast(),
             iov_len: blocks.len(),
         };
         *self.buffer.vector = vector;
-        let vector = &raw const *self.buffer.vector;
+        let vectors = slice::from_ref(&*self.buffer.vector);
         match self.stage {
-            Stage::Read | Stage::ReadOld => {
-                opcode::Readv::new(file, vector, 1).offset(position).build()
-            }
-            Stage::Write => {
-                let write = opcode::Writev::new(file, vector, 1).offset(position);
-                write.rw_flags(flags.bits().cast_signed()).build()
-            }
+            Stage::Read | Stage::ReadOld => Entry::read(file, vectors, position),
+            Stage::Write => Entry::write(file, vectors, position, self.is_durable),
         }
     }
 
@@ -154,14 +147,14 @@ impl Bounce {
     pub(super) fn execute(&mut self, file: BorrowedFd<'_>, guest: &IoBuffers) -> io::Result<u32> {
         loop {
             let position = self.transfer.position();
-            let flags = self.flags();
+            let is_durable = self.is_durable;
             let stage = self.stage;
             let blocks = self.blocks();
             let count = match stage {
                 Stage::Read | Stage::ReadOld => {
                     preadv(file, &mut [IoSliceMut::new(blocks)], position)
                 }
-                Stage::Write => pwritev2(file, &[IoSlice::new(blocks)], position, flags),
+                Stage::Write => system::write(file, blocks, position, is_durable),
             };
             // The buffer is much smaller than 4 GiB.
             let count = count.map(|count| u32::try_from(count).unwrap_or(0));
@@ -234,14 +227,5 @@ impl Bounce {
         let blocks = self.buffer.blocks.as_mut_bytes();
         // A transfer never exceeds the capacity.
         blocks.get_mut(..self.transfer.size()).unwrap_or_default()
-    }
-
-    /// Returns the flags of a write.
-    fn flags(&self) -> ReadWriteFlags {
-        if self.is_durable {
-            ReadWriteFlags::DSYNC
-        } else {
-            ReadWriteFlags::empty()
-        }
     }
 }

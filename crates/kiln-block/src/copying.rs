@@ -9,8 +9,9 @@ use std::ops::Range;
 use std::os::unix::fs::FileExt;
 
 use kiln_direct_io::AlignedBuffer;
-use rustix::fs::copy_file_range;
 use rustix::io::Errno;
+
+use crate::system::copy_file_range;
 
 /// The maximum size of one `copy_file_range` call. A copy can only be interrupted between calls, so
 /// this value limits the delay.
@@ -75,6 +76,7 @@ fn advance(position: u64, count: usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
 
@@ -96,11 +98,15 @@ mod tests {
         }
     }
 
-    /// Returns an unnamed file.
+    /// Returns a file without a name.
     fn tempfile() -> File {
-        let directory = std::env::temp_dir();
-        let flags = rustix::fs::OFlags::TMPFILE | rustix::fs::OFlags::RDWR;
-        let file = rustix::fs::open(directory, flags, rustix::fs::Mode::RUSR);
-        file.unwrap().into()
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("kiln-copying-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let mut options = File::options();
+        let file = options.read(true).write(true).create_new(true).open(&path);
+        std::fs::remove_file(&path).unwrap();
+        file.unwrap()
     }
 }

@@ -8,7 +8,7 @@ use zerocopy::{FromBytes, IntoBytes};
 
 use super::{Action, Answer, DataRange, FilePart, Request, Status, size_without_status};
 use crate::disk::{Disk, SECTOR_SIZE};
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::ring::Clearing;
 
 /// The size of the serial number.

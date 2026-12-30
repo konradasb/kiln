@@ -318,12 +318,15 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
 | `request/location.rs` | The location of the data in the files of a disk |
 | `request/parts_ahead.rs` | The announcement of the later parts of a read |
-| `ring.rs`, `ring/operation.rs`, `kernel_queues.rs` | Requests in flight, their operations, and the memory of a ring |
+| `ring.rs`, `ring/operation.rs` | Requests in flight, and their operations |
 | `ring/direct_requests.rs`, `ring/bounce.rs` | Requests to a disk with direct I/O, and transfers through an aligned buffer |
 | `block_order.rs` | The order of writes from several queues to the same block |
-| `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
-| `ring_supply.rs`, `ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
-| `ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
+| `linux.rs`, `macos.rs` | The system calls that differ between the systems |
+| `linux/rings/kernel_queues.rs`, `linux/rings/entry.rs` | The memory of a ring, and the entry of a request |
+| `linux/rings/disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |
+| `linux/rings/ring_supply.rs`, `linux/rings/ring_server.rs` | The source of rings, and the process that creates them for a confined VM |
+| `linux/rings/ring_server/socket_connection.rs` | Connections to disk servers for a confined VM |
+| `macos/rings.rs` | The absence of rings, so that the task executes all requests itself |
 | `io_method.rs` | The choice between io_uring and synchronous system calls |
 | `memory_files.rs` | The division of requests to files on a tmpfs between the task and the kernel |
 | `slow_writes.rs` | The reaction to writes that wait for the storage |

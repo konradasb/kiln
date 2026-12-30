@@ -6,17 +6,19 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::ops::Range;
+use std::os::fd::AsFd;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use kiln_image::{ImageAccess, ImageError, lock};
 use kiln_overlay::{Layers, OverlayOutline, ReceivedOverlay};
-use rustix::fs::{FallocateFlags, fallocate};
+use kiln_units::ByteSize;
 use rustix::io::Errno;
 
-use crate::DiskError;
 use crate::disk_source::size_of;
 use crate::overlay_file::MODE;
+use crate::ring::Clearing;
+use crate::{DiskError, system};
 
 /// The amount of data after which the file is synced. The source gives up if this host does not
 /// answer for 10 s, so a sync must not write much.
@@ -213,8 +215,8 @@ fn remove(path: &Path) {
 
 /// Fills a range of a file with zeros, with a hole if the file system supports it.
 fn clear_range(file: &File, position: u64, bytes: u64) -> io::Result<()> {
-    let hole = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
-    match fallocate(file, hole, position, bytes) {
+    let size = ByteSize::from_bytes(bytes);
+    match system::clear(file.as_fd(), position, size, Clearing::Deallocate) {
         Err(Errno::OPNOTSUPP) => {}
         result => return Ok(result?),
     }

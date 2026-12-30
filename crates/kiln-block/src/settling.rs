@@ -15,6 +15,8 @@ use kiln_overlay::Overlay;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
+use crate::system;
+
 /// The interval between two checks whether the wait is still wanted.
 const INTERVAL: Timespec = Timespec {
     tv_sec: 0,
@@ -75,10 +77,10 @@ impl Settling {
             Err(_) => return Settlement::Failed,
         }
         let [file] = files;
-        if file.revents().contains(PollFlags::IN) {
-            Settlement::Durable
-        } else if file.revents().is_empty() {
+        if file.revents().is_empty() {
             Settlement::Pending
+        } else if system::has_data(&self.0, file.revents()) {
+            Settlement::Durable
         } else {
             Settlement::Failed
         }

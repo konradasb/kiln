@@ -9,7 +9,7 @@ use kiln_units::ByteSize;
 use kiln_virtio::QueueError;
 use rustix::io::{Errno, preadv};
 
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::request::{Located, Request};
 use crate::storage::Storage;
 

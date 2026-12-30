@@ -19,7 +19,8 @@ use io_uring::{opcode, squeue};
 use libc::{c_long, c_void, off_t};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
-use crate::disk_ring::DiskFile;
+use super::entry::{Entry, registered};
+use crate::disk_file::DiskFile;
 
 /// The position of both queues in the file of a ring, `IORING_OFF_SQ_RING`.
 const QUEUES: off_t = 0;
@@ -225,7 +226,7 @@ impl KernelQueues {
     /// # Safety
     ///
     /// All addresses in the entry must be valid for the operation until its completion.
-    pub(crate) unsafe fn push(&mut self, entry: &squeue::Entry) -> bool {
+    pub(crate) unsafe fn push(&mut self, entry: &Entry) -> bool {
         let count = self.description.submission_count;
         if self.waiting() >= count {
             return false;
@@ -236,7 +237,7 @@ impl KernelQueues {
         // SAFETY: the index is below the number of requests, for which the mapping has space. The
         // kernel does not read this request, because it has consumed the previous one with the same
         // index. `squeue::Entry` has the layout of the kernel, and its alignment of 8 bytes.
-        unsafe { slot.write(entry.clone()) };
+        unsafe { slot.write(entry.0.clone()) };
         self.submitted = self.submitted.wrapping_add(1);
         let tail = self.word(position(self.description.submission.tail));
         // The kernel must see the request before the new end of the queue.
@@ -254,10 +255,10 @@ impl KernelQueues {
         if self.hints >= MAX_HINTS {
             return;
         }
-        let hint = opcode::Fadvise::new(file.registered(), size, libc::POSIX_FADV_WILLNEED);
+        let hint = opcode::Fadvise::new(registered(file), size, libc::POSIX_FADV_WILLNEED);
         let hint = hint.offset(positions.start).build().user_data(HINT);
         // SAFETY: the entry contains no address.
-        if unsafe { self.push(&hint) } {
+        if unsafe { self.push(&Entry(hint)) } {
             self.hints = self.hints.saturating_add(1);
         }
     }

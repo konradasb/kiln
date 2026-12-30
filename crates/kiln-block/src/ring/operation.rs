@@ -1,16 +1,15 @@
-//! The operations that a [`Ring`](super::Ring) executes, and their entries for `io_uring`.
+//! The operations that a [`Ring`](super::Ring) executes, and their entries for the kernel.
 
 use std::sync::Arc;
 
-use io_uring::types::FsyncFlags;
-use io_uring::{opcode, squeue};
 use kiln_memory::{IoBuffers, MemoryError};
 use kiln_overlay::MapPage;
 use kiln_units::ByteSize;
 use kiln_virtio::Buffers;
 use zerocopy::IntoBytes;
 
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
+use crate::system::rings::Entry;
 
 /// An operation for the kernel.
 #[derive(Clone, Copy, Debug)]
@@ -71,17 +70,6 @@ pub(crate) enum Clearing {
     Keep,
 }
 
-impl Clearing {
-    /// Returns the mode of `fallocate`.
-    pub(crate) fn mode(self) -> i32 {
-        let mode = match self {
-            Self::Deallocate => libc::FALLOC_FL_PUNCH_HOLE,
-            Self::Keep => libc::FALLOC_FL_ZERO_RANGE,
-        };
-        mode | libc::FALLOC_FL_KEEP_SIZE
-    }
-}
-
 impl Operation<'_> {
     /// Returns the file of the operation.
     pub(crate) fn file(&self) -> DiskFile {
@@ -100,7 +88,7 @@ impl Operation<'_> {
     /// # Errors
     ///
     /// Fails if a buffer is not in RAM.
-    pub(super) fn entry(&self, list: &mut IoBuffers) -> Result<squeue::Entry, MemoryError> {
+    pub(super) fn entry(&self, list: &mut IoBuffers) -> Result<Entry, MemoryError> {
         list.clear();
         if let Self::Read { buffers, .. } | Self::Write { buffers, .. } = self {
             for part in buffers.parts() {
@@ -108,45 +96,26 @@ impl Operation<'_> {
             }
         }
         let vectors = list.vectors();
-        let count = u32::try_from(vectors.len()).unwrap_or(u32::MAX);
         Ok(match self {
-            Self::Read { file, position, .. } => {
-                let read = opcode::Readv::new(file.registered(), vectors.as_ptr(), count);
-                read.offset(*position).build()
-            }
+            Self::Read { file, position, .. } => Entry::read(*file, vectors, *position),
             Self::Write {
                 file,
                 position,
                 is_durable,
                 ..
-            } => {
-                let flags = if *is_durable { libc::RWF_DSYNC } else { 0 };
-                let write = opcode::Writev::new(file.registered(), vectors.as_ptr(), count);
-                write.offset(*position).rw_flags(flags).build()
-            }
+            } => Entry::write(*file, vectors, *position, *is_durable),
             Self::WritePage {
                 file,
                 position,
                 page,
-            } => {
-                let bytes = page.as_bytes();
-                let size = u32::try_from(bytes.len()).unwrap_or(0);
-                let write = opcode::Write::new(file.registered(), bytes.as_ptr(), size);
-                write.offset(*position).build()
-            }
+            } => Entry::write_page(*file, page.as_bytes(), *position),
             Self::Clear {
                 file,
                 position,
                 size,
                 clearing,
-            } => {
-                let clear = opcode::Fallocate::new(file.registered(), size.as_u64());
-                clear.offset(*position).mode(clearing.mode()).build()
-            }
-            Self::Flush { file } => {
-                let flush = opcode::Fsync::new(file.registered());
-                flush.flags(FsyncFlags::DATASYNC).build()
-            }
+            } => Entry::clear(*file, *position, *size, *clearing),
+            Self::Flush { file } => Entry::sync(*file),
         })
     }
 }

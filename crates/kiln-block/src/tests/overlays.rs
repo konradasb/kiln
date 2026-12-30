@@ -165,6 +165,7 @@ fn a_disk_with_an_overlay_continues_after_a_stop() {
     assert!(read_all(&mut guest) == expected);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_disk_with_an_overlay_works_after_a_start_that_failed() {
     let (image, other) = (Image::new(), Image::new());

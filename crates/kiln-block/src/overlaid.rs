@@ -28,7 +28,7 @@ use kiln_units::ByteSize;
 use kiln_virtio::QueueError;
 
 use crate::copy_guard::{CopyGuard, WriteOrder};
-use crate::disk_ring::DiskFile;
+use crate::disk_file::DiskFile;
 use crate::overlay_file::{Lifetime, OverlayFile, record_failed_sync};
 use crate::request::{Located, Request, Status};
 use crate::settling::{Settlement, Settling};
