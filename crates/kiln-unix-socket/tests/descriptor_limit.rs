@@ -1,6 +1,5 @@
 //! Passed files at the descriptor limit of the process. This is a separate test program, because
 //! the limit applies to the whole process.
-#![cfg(target_os = "linux")]
 
 use std::fs::File;
 use std::io::Read;

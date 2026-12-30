@@ -8,6 +8,7 @@ use std::io::{self, ErrorKind, IoSlice, IoSliceMut};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
+use rustix::io::Errno;
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, ReturnFlags, SendAncillaryBuffer,
     SendAncillaryMessage, recvmsg, sendmsg,
@@ -19,8 +20,9 @@ use crate::system::{RECEIVE_FLAGS, SEND_FLAGS, close_on_exec};
 /// many children passes several files for each child.
 pub const MAX_PASSED_FILES: usize = 253;
 
-/// The size of the ancillary data for the maximum number of files.
-const ROOM: usize = rustix::cmsg_space!(ScmRights(MAX_PASSED_FILES));
+/// The size of the ancillary data for the maximum number of files, and for one more: macOS accepts
+/// that number, and would open the last file without reporting its descriptor.
+const ROOM: usize = rustix::cmsg_space!(ScmRights(MAX_PASSED_FILES + 1));
 
 /// Sends the start of `bytes`, and attaches `files` to the first byte. Returns the number of bytes
 /// sent. If it is not zero, all files were sent too.
@@ -35,7 +37,7 @@ pub fn send_with_files(
 ) -> io::Result<usize> {
     let mut room = [MaybeUninit::uninit(); ROOM];
     let mut messages = SendAncillaryBuffer::new(&mut room);
-    // The explicit check is necessary, because alignment can leave space for one more file.
+    // The explicit check is necessary, because there is space for one more file.
     let has_room = files.len() <= MAX_PASSED_FILES
         && (files.is_empty() || messages.push(SendAncillaryMessage::ScmRights(files)));
     if !has_room {
@@ -127,7 +129,17 @@ fn receive(
     let mut room = [MaybeUninit::uninit(); ROOM];
     let mut messages = RecvAncillaryBuffer::new(&mut room);
     let mut bytes = [IoSliceMut::new(bytes)];
-    let received = recvmsg(stream, &mut bytes, &mut messages, RECEIVE_FLAGS | flags)?;
+    let mut receive = || recvmsg(&stream, &mut bytes, &mut messages, RECEIVE_FLAGS | flags);
+    let received = match receive() {
+        // At the limit of open files, macOS has removed the files from the message, but not the
+        // bytes. Linux returns the bytes at once.
+        Err(Errno::MFILE) => {
+            let mut received = receive()?;
+            received.flags |= ReturnFlags::CTRUNC;
+            received
+        }
+        result => result?,
+    };
     let passed = messages.drain().filter_map(|message| match message {
         RecvAncillaryMessage::ScmRights(files) => Some(files),
         _ => None,
@@ -207,5 +219,26 @@ mod tests {
         let files = [sender.as_fd(); MAX_PASSED_FILES + 1];
         let error = send_with_files(&sender, b"x", &files).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    }
+
+    /// macOS accepts one file more than Linux, and opens the files that do not fit into the
+    /// ancillary data too.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn all_files_of_a_message_with_too_many_are_closed() {
+        const COUNT: usize = MAX_PASSED_FILES + 1;
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        let (mut reader, writer) = pipe().unwrap();
+        let files = [writer.as_fd(); COUNT];
+        let mut room = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(COUNT))];
+        let mut messages = SendAncillaryBuffer::new(&mut room);
+        assert!(messages.push(SendAncillaryMessage::ScmRights(&files)));
+        sendmsg(&sender, &[IoSlice::new(b"x")], &mut messages, SEND_FLAGS).unwrap();
+        let error = receive_with_files(&receiver, &mut [0], &mut Vec::new()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        // The pipe ends only once all of its writers are closed.
+        drop(writer);
+        rustix::io::ioctl_fionbio(&reader, true).unwrap();
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
     }
 }
