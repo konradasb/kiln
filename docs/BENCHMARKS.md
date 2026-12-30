@@ -91,8 +91,8 @@ All hosts run Debian 13 with Linux 6.12, and store snapshots on an EBS gp3 volum
 and 1,000 MB/s.
 
 [Benchmarks on a Pentium J5040](benchmarks/pentium-j5040.md) contains earlier results on a small and
-slow machine with a quad-core Intel Pentium Silver J5040. That page also has the
-results for shared directories and nested virtualization.
+slow machine with a quad-core Intel Pentium Silver J5040. [Nested
+virtualization](nested-virtualization.md) has measurements of VMs within a VM on that machine.
 
 ## Comparison of the hosts
 
@@ -226,7 +226,7 @@ the host.
   VMMs, because the benchmark tried to connect to a new VMM only once per millisecond. The interval
   is now 50 µs. With it, Firecracker was ahead on Graviton3 in a later series, with 4.03 ms against
   4.20 ms. Since then, Kiln opens its API socket earlier ([decision
-  0217](decisions/0217-api-socket-before-the-preparation.md)), and is ahead by 2% on Graviton3. The
+  0217](decisions/0217-api-socket-before-the-preparation.md)), and is ahead by 3% on Graviton3. The
   following series include this change. The guest has 512 MiB:
 
   | | Kiln | Firecracker | Cloud Hypervisor |
