@@ -1,5 +1,6 @@
 //! Tests with a simulated host.
 
+use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::thread;
@@ -113,6 +114,15 @@ fn the_host_can_close_a_connection_first() {
     // Like a vsock connection that the host has closed, this socket has no peer.
     let unconnected = socket(AddressFamily::INET, SocketType::STREAM, None).unwrap();
     close(&File::from(unconnected), Duration::ZERO).unwrap();
+}
+
+#[test]
+fn the_host_can_close_a_connection_just_before_the_shutdown() {
+    // Like a vsock connection in this state, a listener with a new client accepts the shutdown, is
+    // readable, and then reports that it is not connected.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    close(&File::from(OwnedFd::from(listener)), CLOSE_TIMEOUT).unwrap();
 }
 
 #[test]

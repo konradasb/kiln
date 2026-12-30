@@ -128,8 +128,16 @@ fn close(mut connection: &File, timeout: Duration) -> io::Result<()> {
             Ok(0) => return Ok(()),
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            // The host has closed the connection without reading all of it.
-            Err(error) if error.kind() == ErrorKind::ConnectionReset => return Ok(()),
+            // The host has closed the connection without reading all of it, or just before the
+            // shutdown. Linux then reports a vsock connection as unconnected.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::NotConnected
+                ) =>
+            {
+                return Ok(());
+            }
             Err(error) => return Err(error),
         }
     }
