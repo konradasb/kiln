@@ -6,7 +6,7 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 
 use kiln_snapshot::PAGE_SIZE;
 use kiln_test_files::TestDirectory;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -126,6 +126,22 @@ fn a_merged_snapshot_contains_the_newest_version_of_each_page() {
     let again = snapshots.path("again");
     merge_snapshots(&changes, &[full], None, &again, || true).unwrap();
     assert_eq!(pages(&again), pages(&all));
+}
+
+#[test]
+fn a_merge_does_not_interpret_the_state() {
+    let snapshots = Snapshots::new("state");
+    let full = snapshots.save(1, None, [Some(1); PAGES]);
+    let (description, _) = read(&full);
+    // A parser would change the order of the fields and the spelling of the number.
+    let text = r#"{"b":1.50,"a":[[],[]]}"#;
+    let state = RawValue::from_string(text.to_owned()).unwrap();
+    let mut file = File::create(full.join(STATE_FILE)).unwrap();
+    write_state(&mut file, &description, &state).unwrap();
+    let merged = snapshots.path("merged");
+    merge_snapshots(&full, &[], None, &merged, || true).unwrap();
+    let merged = fs::read_to_string(merged.join(STATE_FILE)).unwrap();
+    assert_eq!(merged.lines().nth(1), Some(text));
 }
 
 #[test]

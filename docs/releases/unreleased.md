@@ -793,3 +793,5 @@ the release page on GitHub shows this text.
   file `state`. Previously, Kiln took it for a complete one, and saved no later panic.
 - A cancellation of a crash dump takes effect during the search for the version of the guest kernel,
   whichever memory the guest uses. Previously, it could wait for the end of the search.
+- `kiln snapshot merge` copies the state of the machine without parsing it. Previously, a very large
+  state could need up to 100 times its size in memory.

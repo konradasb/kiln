@@ -17,7 +17,7 @@ use kiln_snapshot::{
     WriteError, read_state, write_state,
 };
 use rustix::io::Errno;
-use serde_json::Value;
+use serde_json::value::RawValue;
 use thiserror::Error;
 
 use super::RestoreError;
@@ -102,8 +102,9 @@ pub fn merge_snapshots(
         .iter()
         .map(|path| SavedDirectory::at(path))
         .collect();
-    // The state is not parsed, so the merge also works for other architectures.
-    let read = read_state::<Value>(source.open(STATE_FILE)?);
+    // The merge copies the text of the state, so it also works for other architectures. A parsed
+    // state would need up to 100 times as much memory.
+    let read = read_state::<Box<RawValue>>(source.open(STATE_FILE)?);
     let (description, state) = read.map_err(|error| RestoreError::State {
         path: source.path_of(STATE_FILE),
         source: error,
