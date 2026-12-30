@@ -116,8 +116,9 @@ The results are in `.lab/results/lab/benchmarks`: `report.md` is a readable summ
   console. The program measures the other metrics, and then ends with a failure.
 - **The host disappears.** The program writes all results so far after each metric.
 - **The harness is interrupted.** VMM processes, network namespaces, control groups and files belong
-  to values in the program that remove them on drop. After a `SIGKILL` of the harness, they remain
-  and have to be removed by hand. The clock settings also remain changed.
+  to values in the program that remove them on drop. A signal such as the `SIGINT` of Ctrl-C ends
+  the harness without this cleanup. They then have to be removed by hand, and the clock settings
+  remain changed.
 
 A result is only valid for the host that it was measured on. A different processor can change the
 order of the VMMs.
