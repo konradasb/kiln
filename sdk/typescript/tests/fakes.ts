@@ -22,6 +22,18 @@ export const NOT_FOUND = {
   fix: "Look.",
 };
 
+/** A spec that does not fit into the buffers of a connection. */
+export const LARGE_SPEC = { name: "web", boot: { kernel: "a".repeat(2 << 20) } };
+
+/** Refuses a request after its first bytes, like Kiln if the request is too large. */
+export function refuseEarly(connection: Socket): void {
+  connection.once("data", () => {
+    connection.write(bytesOf([413, { ...NOT_FOUND, status: 413, code: "KILN-E0704" }]), () =>
+      connection.destroy(),
+    );
+  });
+}
+
 /** Returns a VM as Kiln describes it, with an unknown field of a future version. */
 export function vmDocument(disks: object[] = []) {
   const spec = { name: "web", memory: { size: "128MiB" }, disks, future: 1 };

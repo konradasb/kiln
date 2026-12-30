@@ -681,3 +681,6 @@ the release page on GitHub shows this text.
   an overlay could lose the path of its new overlay, and did not start again.
 - On macOS, the Rust SDK and the commands always report why the server refused a large request.
   Previously, the error could be a lost connection.
+- The SDKs for Go, Python and TypeScript report the error from Kiln if Kiln refuses a request before
+  it has read all of it, such as `KILN-E0704` for a request of more than 1 MiB. Previously, the error
+  was a lost connection in many of these cases.

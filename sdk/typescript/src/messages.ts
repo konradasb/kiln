@@ -2,7 +2,7 @@
 
 import type { Socket } from "node:net";
 
-import { messageOf } from "./connection.js";
+import { messageOf, readAfterFailedWrites } from "./connection.js";
 import {
   AgentError,
   GuestConnectionResetError,
@@ -40,6 +40,7 @@ export interface Message {
 export class AgentConnection {
   readonly #socket: Socket;
   #error: Error | undefined;
+  #writeError: Error | undefined;
   #wake: () => void = () => {};
 
   /** Takes over a connection to the port of the agent. */
@@ -47,6 +48,10 @@ export class AgentConnection {
     this.#socket = socket;
     socket.on("error", (error) => {
       this.#error = error;
+    });
+    // The agent can have sent a refusal or the result of a command before it closed the connection.
+    readAfterFailedWrites(socket, (error) => {
+      this.#writeError = error;
     });
     // These stay for good. A new listener would be called at once for bytes that are too few.
     for (const event of ["readable", "end", "close"]) {
@@ -71,7 +76,10 @@ export class AgentConnection {
     header.writeUInt32LE(bytes.length, 1);
     await new Promise<void>((resolve, reject) => {
       const message = Buffer.concat([header, bytes]);
-      this.#socket.write(message, (error) => (error ? reject(this.#ended(error)) : resolve()));
+      this.#socket.write(message, (error) => {
+        const failure = error ?? this.#writeError;
+        failure === undefined ? resolve() : reject(this.#ended(failure));
+      });
     });
   }
 

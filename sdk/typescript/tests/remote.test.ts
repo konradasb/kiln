@@ -23,9 +23,11 @@ import {
   type Answer,
   answering,
   fakeKiln,
+  LARGE_SPEC,
   NOT_FOUND,
   newDirectory,
   type ReceivedRequest,
+  refuseEarly,
   vmDocument,
 } from "./fakes.js";
 
@@ -108,6 +110,16 @@ describe("Client.remote", () => {
       (error) => error instanceof ProblemError && error.code === ErrorCode.VmNotFound,
     );
     assert.equal(client.socket, undefined);
+  });
+
+  test("a refusal arrives although the request was not read", async (t) => {
+    const client = await Client.remote(await serveRemotely(t, refuseEarly), credentials());
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      await assert.rejects(
+        client.create(LARGE_SPEC),
+        (error) => error instanceof ProblemError && error.code === ErrorCode.RequestTooLarge,
+      );
+    }
   });
 
   test("events end with the connection", async (t) => {

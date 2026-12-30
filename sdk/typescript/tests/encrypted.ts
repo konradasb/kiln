@@ -81,7 +81,7 @@ async function serveEncrypted(
   const [cert, key] = await Promise.all(
     ["host.pem", "host.key"].map((name) => readFile(join(certificates, name))),
   );
-  const server = createServer({ ...options, cert, key }, (connection) => {
+  const server = createServer({ ...options, cert, key, noDelay: true }, (connection) => {
     connections.add(connection);
     connection.on("error", () => {});
     Promise.resolve(handle(connection)).catch((error) => failures.push(error));

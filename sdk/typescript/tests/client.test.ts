@@ -29,8 +29,10 @@ import {
   type Answer,
   FAKE_PROGRAM,
   fakeKiln,
+  LARGE_SPEC,
   NOT_FOUND,
   newDirectory,
+  refuseEarly,
   serve,
   vmDocument,
 } from "./fakes.js";
@@ -152,6 +154,32 @@ describe("Client", () => {
       return true;
     });
     assert.equal(requests[0]?.line, "POST /v1/vms/..%2Fa%20b%3Fc/stop");
+  });
+
+  test("a refusal arrives although the request was not read", async (t) => {
+    let attempts = 0;
+    const socket = await serve(t, (connection) => {
+      attempts += 1;
+      refuseEarly(connection);
+    });
+    // The response and the failed write arrive in any order.
+    for (let attempt = 1; attempt <= 300; attempt += 1) {
+      await assert.rejects(
+        new Client(socket).create(LARGE_SPEC),
+        (error) => error instanceof ProblemError && error.code === ErrorCode.RequestTooLarge,
+      );
+      assert.equal(attempts, attempt);
+    }
+    // Without a response, Kiln may have handled the request or not.
+    const silent = await serve(t, (connection) => {
+      connection.once("data", () => connection.destroy());
+    });
+    await assert.rejects(new Client(silent).create(LARGE_SPEC), ConnectionLostError);
+  });
+
+  test("the time limit applies to a request that is not read", async (t) => {
+    const client = new Client(await serve(t, () => {}), { timeoutMs: 50 });
+    await assert.rejects(client.create(LARGE_SPEC), { name: "TimeoutError" });
   });
 
   test("failures without a response are distinct", async (t) => {

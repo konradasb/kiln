@@ -19,6 +19,9 @@ import { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { describe, type TestContext, test } from "node:test";
+import { connectToSocket } from "../src/connection.js";
+import { writeFile as writeGuestFile } from "../src/copies.js";
+import { connectToPort } from "../src/guest.js";
 import { GuestConnection as Connection } from "../src/guest-connection.js";
 import {
   Agent,
@@ -35,11 +38,24 @@ import {
   OutputTooLargeError,
   PortClosedError,
 } from "../src/index.js";
-import { type AgentConnection, MAX_CONTENT_SIZE } from "../src/messages.js";
+import { AgentConnection, MAX_CONTENT_SIZE } from "../src/messages.js";
 import { type FakeGuest, fakeAgent, MessageKind, newDirectory, serve } from "./fakes.js";
 
 const { Connected, Control, Ended, Entry, ErrorOutput, Input, Output, Refused, Request } =
   MessageKind;
+
+/** Connects to a peer that sends this and closes the connection before it has read anything. */
+async function connectToClosed(t: TestContext, content: string | Buffer): Promise<Socket> {
+  const peers = new EventEmitter();
+  const path = await serve(t, (connection) => {
+    connection.once("close", () => peers.emit("closed"));
+    connection.write(content, () => connection.destroy());
+  });
+  const closed = once(peers, "closed");
+  const socket = await connectToSocket(path);
+  await closed;
+  return socket;
+}
 
 describe("connections", () => {
   /** Returns a vsock socket that sends these responses in order, and repeats the last one. */
@@ -72,6 +88,12 @@ describe("connections", () => {
     const long = await answering(t, "x".repeat(1000));
     await assert.rejects(connectToGuest(long, 80), KilnError);
   });
+});
+
+test("a refusal can precede the request of a port", async (t) => {
+  const refusal = "refused too-many-connections\n";
+  const vsock = { open: () => connectToClosed(t, refusal), intervalMs: 1 };
+  await assert.rejects(connectToPort(vsock, 80), /refused: too-many-connections/);
 });
 
 describe("servers", () => {
@@ -489,6 +511,15 @@ describe("copies", () => {
       await guest.say(Ended, { exited: 0 });
     });
     await agent.writeFile("/srv/job", "x".repeat(MAX_CONTENT_SIZE + 1), { mode: 0o700 });
+  });
+
+  test("a copy reports the reason of the end", async (t) => {
+    const refusal = Buffer.from('?????{"reason":"not-permitted","message":"read-only"}');
+    refusal.writeUInt8(Refused, 0);
+    refusal.writeUInt32LE(refusal.length - 5, 1);
+    const connection = new AgentConnection(await connectToClosed(t, refusal));
+    const written = writeGuestFile(connection, "/etc/x", Buffer.from("content"), 0o644);
+    await assert.rejects(written, /GuestPermissionError: .*read-only/);
   });
 
   test("a tree is copied out", async (t) => {

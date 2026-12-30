@@ -24,6 +24,9 @@ export const MAX_RESPONSE_SIZE = 16 << 20;
 
 const BUSY_INTERVAL_MS = 1;
 
+/** The errors of a write to a connection that the peer has closed. macOS has all three. */
+const ENDED_BY_PEER = ["EPIPE", "ECONNRESET", "ENOTCONN"];
+
 /** Where requests go. */
 export interface Target {
   /** The path of the Unix socket, or the host of a remote VM. */
@@ -79,6 +82,38 @@ export function connectOnce(path: string, signal?: AbortSignal): Promise<Socket>
       resolve(socket);
     });
   });
+}
+
+/**
+ * Keeps a socket open after a write to a peer that has closed the connection.
+ *
+ * A peer that refuses a request answers before it has read all of it, and then closes the connection.
+ * Node.js would destroy the socket after the failed write, and with it the answer. Without an answer,
+ * the socket ends. `onFailure` receives the error of each such write, which otherwise looks
+ * successful. Returns a function that restores the behaviour of Node.js.
+ */
+export function readAfterFailedWrites(
+  socket: Socket,
+  onFailure: (error: Error) => void = () => {},
+): () => void {
+  const { _write: write, _writev: writev } = socket;
+  type Done = (error?: Error | null) => void;
+  const checked = (done: Done) => (error?: Error | null) => {
+    if (error && ENDED_BY_PEER.includes((error as NodeJS.ErrnoException).code ?? "")) {
+      onFailure(error);
+      done();
+    } else {
+      done(error);
+    }
+  };
+  const own: Pick<Socket, "_write" | "_writev"> = {
+    _write: (chunk, encoding, done) => write.call(socket, chunk, encoding, checked(done)),
+    _writev: (chunks, done) => writev?.call(socket, chunks, checked(done)),
+  };
+  Object.assign(socket, own);
+  return () => {
+    Object.assign(socket, { _write: write, _writev: writev });
+  };
 }
 
 /**
@@ -170,7 +205,10 @@ async function exchange(
 ): Promise<Exchange> {
   const relay =
     files.length > 0 ? await openRelay(socketOf(target), target.command, files, signal) : undefined;
-  const connection = relay?.stream ?? (await connectTo(target, signal));
+  const socket = relay === undefined ? await connectTo(target, signal) : undefined;
+  // The stream of a relay ignores such failures itself.
+  const stopReading = socket === undefined ? () => {} : readAfterFailedWrites(socket);
+  const connection = relay?.stream ?? (socket as Socket);
   const stopWatching = onAbort(signal, (reason) => connection.destroy(reason));
   const { server } = target;
   const isLocal = typeof server === "string";
@@ -199,6 +237,7 @@ async function exchange(
       });
       request.once("upgrade", (response, upgraded, head) => {
         stopWatching();
+        stopReading();
         upgraded.unshift(head);
         resolve({ response, upgraded });
       });

@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { RequestOptions } from "./client-options.js";
-import { connectionError, connectToSocket, onAbort } from "./connection.js";
+import { connectionError, connectToSocket, onAbort, readAfterFailedWrites } from "./connection.js";
 import { ConnectionLostError, KilnError, PortClosedError } from "./errors.js";
 
 /** The delay in milliseconds before another attempt to connect to a closed port. */
@@ -73,6 +73,8 @@ export async function connectToPort(
 async function connectOnce(vsock: GuestVsock, port: number, signal?: AbortSignal): Promise<Socket> {
   const socket = await vsock.open(signal);
   const stopWatching = onAbort(signal, (reason) => socket.destroy(reason));
+  // The process can refuse the connection before it reads the request.
+  const stopReading = readAfterFailedWrites(socket);
   try {
     socket.write(`connect ${port}\n`);
     const answer = await readLine(socket);
@@ -88,6 +90,7 @@ async function connectOnce(vsock: GuestVsock, port: number, signal?: AbortSignal
     socket.destroy();
     throw connectionError(error);
   } finally {
+    stopReading();
     stopWatching();
   }
 }
