@@ -225,9 +225,27 @@ impl Error {
     /// Converts an I/O error of a connection.
     pub(crate) fn of_connection(error: io::Error) -> Self {
         match error.kind() {
-            io::ErrorKind::TimedOut => Self::TimedOut,
+            // The kernel reports a lost connection to another host with the same kind.
+            io::ErrorKind::TimedOut if error.raw_os_error().is_none() => Self::TimedOut,
             _ if is_cancellation(&error) => Self::Cancelled,
             _ => Self::Interrupted(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustix::io::Errno;
+
+    use super::*;
+
+    #[test]
+    fn a_lost_host_is_not_the_end_of_the_time_limit() {
+        let lost = io::Error::from(Errno::TIMEDOUT);
+        assert_eq!(lost.kind(), io::ErrorKind::TimedOut);
+        let error = Error::of_connection(lost);
+        assert!(matches!(error, Error::Interrupted(_)), "{error}");
+        let error = Error::of_connection(io::ErrorKind::TimedOut.into());
+        assert!(matches!(error, Error::TimedOut), "{error}");
     }
 }

@@ -26,6 +26,16 @@ fn answer_with(answers: Vec<String>) -> (Client, JoinHandle<()>) {
 }
 
 #[test]
+fn a_wait_for_a_removal_ends_without_a_response() {
+    let (client, server) = answer_with(vec![String::new()]);
+    let started = Instant::now();
+    let waited = client.wait_for_removal("web", "disk0", Duration::from_millis(1));
+    assert!(matches!(waited, Err(Error::TimedOut)), "{waited:?}");
+    assert!(started.elapsed() < PATIENCE);
+    server.join().unwrap();
+}
+
+#[test]
 fn an_unexpected_kind_of_response_is_refused() {
     const EVENTS: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
     const UPGRADE: &str = "HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n";

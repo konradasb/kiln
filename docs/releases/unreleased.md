@@ -563,3 +563,7 @@ the release page on GitHub shows this text.
   accept connections. Previously, it could wait without a time limit.
 - In the Rust SDK, the time limit of a client also applies if the process of the VM sends its
   response without a pause.
+- In the Rust SDK, the time limits of `Client::wait_for_removal` and
+  `Client::wait_for_share_removal` also apply if the process of the VM does not respond.
+- In the Rust SDK, a lost connection to a host that has disappeared is an `Error::Interrupted`.
+  Previously, it was an `Error::TimedOut`, also without a time limit.

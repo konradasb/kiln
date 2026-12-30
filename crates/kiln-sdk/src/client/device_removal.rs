@@ -13,6 +13,9 @@ use crate::Error;
 /// The interval between two checks whether the guest has released a device.
 const INTERVAL: Duration = Duration::from_millis(5);
 
+/// The minimum time limit of a check, so that a process can also answer the last one.
+const MIN_TIMEOUT: Duration = Duration::from_millis(200);
+
 impl Client {
     /// Requests the guest to release a disk, and returns the VM. The guest may take its time:
     /// [`wait_for_removal`](Self::wait_for_removal) waits for it. A repeated request notifies the
@@ -113,7 +116,12 @@ impl Client {
     ) -> Result<(), Error> {
         let started = Instant::now();
         loop {
-            let vm = self.vm(name)?;
+            let rest = timeout.saturating_sub(started.elapsed()).max(MIN_TIMEOUT);
+            let limited = Self {
+                timeout: Some(self.timeout.map_or(rest, |timeout| timeout.min(rest))),
+                ..self.clone()
+            };
+            let vm = limited.vm(name)?;
             if vm.state == VmState::Stopped || is_done(&vm.spec) {
                 return Ok(());
             }

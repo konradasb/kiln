@@ -105,7 +105,7 @@ fn invalid_responses_are_refused() {
         let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
         assert!(error_message(answer.as_bytes()).contains("exceeds"));
     }
-    let endless = [&b"HTTP/1.1 200 OK\r\nA: "[..], &[b'a'; MAX_HEAD_SIZE]].concat();
+    let endless = [&b"HTTP/1.1 200 OK\r\nA: "[..], &vec![b'a'; MAX_HEAD_SIZE]].concat();
     assert!(error_message(&endless).contains("exceeds"));
 }
 
