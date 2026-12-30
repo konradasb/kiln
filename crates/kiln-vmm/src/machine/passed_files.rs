@@ -239,6 +239,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_path_can_refer_to_a_passed_descriptor() {
         let files = passed(File::open("/proc/self/comm").unwrap());
         let five = Path::new("/dev/fd/5");
@@ -312,6 +313,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn passed_files_replace_the_files_at_their_paths() {
         let replaced = [("/a/state", "/dev/fd/5"), ("/a/b/state", "/dev/fd/6")];
         let replaced = replaced.map(|(path, passed)| (path.into(), passed.into()));
@@ -331,6 +333,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_layer_of_a_disk_without_the_page_cache_is_opened_with_its_own_flags() {
         let directory = Path::new("/var/tmp").join(format!("kiln-direct-{}", process::id()));
         fs::create_dir(&directory).unwrap();

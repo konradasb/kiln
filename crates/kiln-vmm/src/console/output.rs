@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Seek, Write};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::Path;
 use std::time::Instant;
@@ -174,7 +174,7 @@ fn reopen_terminal(terminal: &File) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
         .custom_flags(flags.bits().cast_signed())
-        .open(format!("/proc/self/fd/{}", terminal.as_raw_fd()))
+        .open(system::path_of_terminal(terminal)?)
 }
 
 /// A file that keeps only the newest output.

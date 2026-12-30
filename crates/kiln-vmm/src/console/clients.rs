@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use kiln_error_codes::ErrorCode;
 use kiln_event_loop::{Source, Sources, Token};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use kiln_unix_socket::has_hung_up;
 use thiserror::Error;
 
 use super::READ_SIZE;
@@ -234,9 +234,6 @@ impl Client {
 
     /// Returns whether the client has closed the connection, without reading its input.
     fn has_hung_up(&self) -> bool {
-        let mut files = [PollFd::new(&*self.stream, PollFlags::empty())];
-        let result = poll(&mut files, Some(&Timespec::default()));
-        let [file] = files;
-        result.is_ok() && file.revents().contains(PollFlags::HUP)
+        has_hung_up(&self.stream)
     }
 }

@@ -96,9 +96,10 @@ fn a_merged_snapshot_contains_the_newest_version_of_each_page() {
     let merged =
         merge_snapshots(&second, &[first.clone(), full.clone()], None, &all, || true).unwrap();
     assert_eq!(pages(&all), [1, 2, 3, 0, 0]);
-    // The page of zeros is a hole.
+    // The page of zeros is a hole, if the file system has holes of this size.
     let blocks = fs::metadata(all.join(MEMORY_FILE)).unwrap().blocks();
-    assert!(blocks * 512 <= 3 * PAGE_SIZE, "{blocks}");
+    let limit = if cfg!(target_os = "macos") { 5 } else { 3 };
+    assert!(blocks * 512 <= limit * PAGE_SIZE, "{blocks}");
     assert!(!all.join(CHANGED_PAGES_FILE).exists());
     assert_eq!(fs::read(all.join(WORKING_SET_FILE)).unwrap(), b"a hint");
     let (newest, state) = read(&second);

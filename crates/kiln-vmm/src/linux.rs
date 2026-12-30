@@ -56,6 +56,12 @@ pub(crate) fn is_only_a_path(flags: OFlags) -> bool {
     flags.contains(OFlags::PATH)
 }
 
+/// Returns the path with which this process can open a terminal again.
+#[expect(clippy::unnecessary_wraps, reason = "the call of macOS can fail")]
+pub(crate) fn path_of_terminal(terminal: &File) -> io::Result<PathBuf> {
+    Ok(path_of(terminal.as_fd()))
+}
+
 /// Returns the path with which this process can open a file again.
 pub(crate) fn path_of(file: BorrowedFd<'_>) -> PathBuf {
     format!("/proc/self/fd/{}", file.as_raw_fd()).into()

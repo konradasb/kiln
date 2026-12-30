@@ -1822,6 +1822,7 @@ dependencies = [
  "kiln-trace",
  "kiln-unified-kernel",
  "kiln-units",
+ "kiln-unix-socket",
  "kiln-user-network",
  "kiln-vfio-files",
  "kiln-vhost",

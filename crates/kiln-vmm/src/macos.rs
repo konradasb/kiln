@@ -5,13 +5,16 @@ mod alarm;
 mod kill_timer;
 mod placement;
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use kiln_hypervisor_framework::HypervisorFramework;
 use rustix::fs::{Mode, OFlags, openat};
+use rustix::termios::ttyname;
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
@@ -64,6 +67,13 @@ pub(crate) fn open_beneath(
 /// Returns false, because this system has no such files.
 pub(crate) fn is_only_a_path(_flags: OFlags) -> bool {
     false
+}
+
+/// Returns the path with which this process can open a terminal again. The path in `/dev/fd` would
+/// only duplicate the descriptor, whose flags the duplicate shares.
+pub(crate) fn path_of_terminal(terminal: &File) -> io::Result<PathBuf> {
+    let name = ttyname(terminal, Vec::new())?;
+    Ok(OsStr::from_bytes(name.as_bytes()).into())
 }
 
 /// Returns the path with which this process can open a file again.

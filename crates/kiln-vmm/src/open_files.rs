@@ -26,6 +26,7 @@ pub(crate) fn make_room_for_open_files() {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::fs;
 

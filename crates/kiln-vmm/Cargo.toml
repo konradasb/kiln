@@ -50,6 +50,7 @@ kiln-thread.workspace = true
 kiln-spec.workspace = true
 kiln-trace.workspace = true
 kiln-units.workspace = true
+kiln-unix-socket.workspace = true
 kiln-vfio-files.workspace = true
 kiln-vhost.workspace = true
 kiln-vhost-user.workspace = true

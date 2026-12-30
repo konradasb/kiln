@@ -92,6 +92,15 @@ mod tests {
 
     use super::*;
 
+    /// Returns the path of a file that exists.
+    fn this_program() -> String {
+        std::env::current_exe()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    }
+
     /// Returns whether the check of a VM with these devices fails.
     fn fails(devices: Value) -> bool {
         let spec: VmSpec = serde_json::from_value(devices).unwrap();
@@ -100,7 +109,7 @@ mod tests {
 
     #[test]
     fn every_kind_of_image_is_checked() {
-        let (present, missing) = ("/proc/self/exe", "/missing");
+        let (present, missing) = (this_program(), "/missing");
         assert!(!fails(json!({
             "disks": [
                 { "path": present, "read_only": true },
@@ -132,8 +141,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_passed_image_needs_no_path() {
-        let image = std::fs::File::open("/proc/self/exe").unwrap();
+        let image = std::fs::File::open(this_program()).unwrap();
         let passed = PassedFiles::from_iter([(7, image.into())]);
         let spec = json!({ "disks": [{ "path": "/dev/fd/7", "read_only": true }] });
         let spec: VmSpec = serde_json::from_value(spec).unwrap();
@@ -141,8 +151,7 @@ mod tests {
         check(&spec, &passed).unwrap();
         check(&spec, &PassedFiles::default()).unwrap_err();
         let layered = |layer| {
-            let disk =
-                json!({ "path": "/proc/self/exe", "overlay": "/dev/null", "layers": [layer] });
+            let disk = json!({ "path": this_program(), "overlay": "/dev/null", "layers": [layer] });
             serde_json::from_value(json!({ "disks": [disk] })).unwrap()
         };
         let directory = std::fs::File::open("/proc/self").unwrap();
@@ -158,8 +167,8 @@ mod tests {
             let disk = json!({ "path": path, "overlay": "/missing" });
             serde_json::from_value(json!({ "disks": [disk] })).unwrap()
         };
-        check_images(&spec("/proc/self/exe"), &passed, |_| false).unwrap_err();
-        check_images(&spec("/proc/self/exe"), &passed, |_| true).unwrap();
+        check_images(&spec(&this_program()), &passed, |_| false).unwrap_err();
+        check_images(&spec(&this_program()), &passed, |_| true).unwrap();
         // The destination still needs the base.
         check_images(&spec("/also-missing"), &passed, |_| true).unwrap_err();
     }
