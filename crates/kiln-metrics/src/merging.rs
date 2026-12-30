@@ -3,13 +3,13 @@
 //! The format requires that all samples of a metric are in one place, after a single description.
 //! Documents can therefore not be concatenated.
 
+use std::collections::HashMap;
+
 /// The prefixes of header lines. The name of the metric follows.
 const HEADERS: [&str; 2] = ["# HELP ", "# TYPE "];
 
 /// A metric with the samples of all documents.
 struct MergedFamily<'text> {
-    /// The name.
-    name: &'text str,
     /// The header lines, from the first document that contains the metric.
     header: Vec<&'text str>,
     /// The index of this document.
@@ -22,17 +22,16 @@ struct MergedFamily<'text> {
 /// versions of Kiln. If the descriptions of a metric differ, the first one is used.
 #[must_use]
 pub fn merge<'text>(documents: impl IntoIterator<Item = &'text str>) -> String {
-    // A linear search is fast enough for a few dozen metrics.
     let mut families: Vec<MergedFamily<'text>> = Vec::new();
+    // A linear search would take minutes for the largest document that a process can send.
+    let mut indices: HashMap<&'text str, usize> = HashMap::new();
     for (origin, document) in documents.into_iter().enumerate() {
         let mut current = None;
         for line in document.lines() {
             if let Some(name) = name_in_header(line) {
-                let known = families.iter().position(|family| family.name == name);
-                let index = known.unwrap_or(families.len());
-                if known.is_none() {
+                let index = *indices.entry(name).or_insert(families.len());
+                if index == families.len() {
                     families.push(MergedFamily {
-                        name,
                         header: Vec::new(),
                         origin,
                         samples: Vec::new(),
@@ -65,6 +64,9 @@ fn name_in_header(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+    use std::time::{Duration, Instant};
+
     use super::*;
     use crate::Exposition;
 
@@ -109,5 +111,17 @@ reads_total{vm=\"z\",disk=\"b\"} 2
         let document = document("x", true);
         assert_eq!(merge([&*document]), document);
         assert_eq!(merge([]), "");
+    }
+
+    /// The metrics of all VMs would otherwise wait for a process with such a document.
+    #[test]
+    fn a_document_with_many_names_is_merged_quickly() {
+        let mut document = String::new();
+        for number in 0..300_000 {
+            writeln!(document, "# HELP metric_{number:06} Text.").unwrap();
+        }
+        let started = Instant::now();
+        assert_eq!(merge([&*document]), document);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

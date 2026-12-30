@@ -555,3 +555,5 @@ the release page on GitHub shows this text.
 - The decoder for Zstandard accepts compressed Huffman weights of the maximum size of 127 bytes.
 - `kiln` works if its parent process ignores `SIGCHLD`. Previously, commands that start passt or
   convert an image failed in this case with "No child processes".
+- `kiln metrics` merges documents with a large number of metrics in a fraction of a second.
+  Previously, one such document could delay the metrics of all VMs by minutes.
