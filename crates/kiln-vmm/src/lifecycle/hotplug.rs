@@ -386,6 +386,10 @@ impl Vm {
             self.with_paused_vcpus(|parts| {
                 result = try_in_span("device.connect", || plug(parts)).map_err(HotplugError::from);
             });
+            // The VM may have stopped at the resumption.
+            if result.is_ok() && matches!(self.phase, Phase::Stopped(..)) {
+                return Err(HotplugError::Ended);
+            }
             result
         })
     }

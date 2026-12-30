@@ -388,3 +388,6 @@ the release page on GitHub shows this text.
 - A disk works again after a reset by the driver if the host could not start the disk before, for
   example because the process had too many open files. Previously, the disk stayed unusable until
   the end of the VM, and a snapshot of a disk with an overlay failed.
+- A request to add a device to a running VM fails if the VM stops while the device is connected,
+  for example because the host can no longer read the memory of a restored VM. Previously, the
+  request succeeded.

@@ -10,7 +10,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{MEMORY_FILE, STATE_FILE};
 use kiln_spec::{DiskSpec, MemoryLoad, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
-use kiln_vmm::{Action, StopReason, Vm, VmState};
+use kiln_vmm::{Action, HotplugError, StopReason, Vm, VmState};
 
 use crate::hotplug::only_image;
 use crate::machine::spec_with_root;
@@ -261,7 +261,8 @@ fn a_vm_that_finds_a_loss_during_hotplug_can_be_started_again() {
     // vCPUs after the short pause for the new disk.
     let file = File::options().read(true).write(true).open(added.path());
     let spec = DiskSpec::new(added.path());
-    let _ = vm.add_disk(spec, only_image(file.unwrap()));
+    let added = vm.add_disk(spec, only_image(file.unwrap()));
+    assert!(matches!(added, Err(HotplugError::Ended)), "{added:?}");
     assert_eq!(vm.state(), VmState::Stopped);
     let error = vm.stop_cause().unwrap().error.as_ref().unwrap();
     assert_eq!(error.code(), ErrorCode::SnapshotNotRead, "{error}");
