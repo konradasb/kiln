@@ -436,9 +436,9 @@ the release page on GitHub shows this text.
 - A restore with a busy memory server waits for the server also if the Kiln process is stopped and
   continued in the meantime, for example by a shell. Previously, it failed with "Interrupted system
   call".
-- In the Rust SDK, a fork whose parent does not respond in time keeps the new overlays of the
-  parent, even those that are still empty. Previously, the client removed an empty one that the
-  parent could still use. The same applies to `AddDisk` in the Go SDK.
+- In `kiln fork` and the Rust SDK, a fork whose parent does not respond in time keeps the new
+  overlays of the parent, even those that are still empty. Previously, the client removed an empty
+  one that the parent could still use. The same applies to `AddDisk` in the Go SDK.
 - The time limit and the cancellation of a client also apply while the accept queue of a VM process
   is full, for example because the process is stopped.
 - `kiln device add` for a VM whose process does not exist leaves no new overlay behind.
@@ -709,8 +709,8 @@ the release page on GitHub shows this text.
   its user has closed it. Previously, the connection stayed open until the VM sent data.
 - The SDKs accept the path of an API socket or of a jail that begins with a hyphen, such as
   `-web.sock`. Previously, `kiln` refused it as an unknown option.
-- `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously, the
-  migration failed only after the copy of the guest memory.
+- `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously,
+  the migration failed only after the copy of the guest memory.
 - The OpenAPI document describes the header `traceparent`, which every request accepts.
 - With a low limit of open files, such as `kiln jail --open-files 1024`, the process of a VM keeps
   [512 descriptors](https://github.com/konradasb/kiln/blob/main/docs/jail.md#restrictions) for the
@@ -724,8 +724,8 @@ the release page on GitHub shows this text.
   snapshot.
 - A restore from a memory server accepts a snapshot whose working set exceeds the guest memory.
   Previously, the hints to the server could need so much memory that the process ended.
-- A signal such as `SIGTERM` also ends a process that receives a migration while the source sends data
-  without a pause. Previously, the process reacted only when it had to wait for the source.
+- A signal such as `SIGTERM` also ends a process that receives a migration while the source sends
+  data without a pause. Previously, the process reacted only when it had to wait for the source.
 - The SDKs start a `kiln` process directly after a kill of the previous process with the same
   socket, and so does `kiln start`. They wait for up to 500 ms until the host has closed the old
   socket. If another process still serves at the socket then, `launch` fails, even if this process
@@ -736,15 +736,15 @@ the release page on GitHub shows this text.
   simultaneous clients no longer delay its reaction to Ctrl-C.
 - Ctrl-C ends `kiln migrate` if the destination accepts the connection but does not answer.
   Previously, the command ignored the signal until the destination answered.
-- The progress line of a snapshot, a crash dump or a migration no longer delays the operation. With a
-  slow connection to a remote VM, the command could wait for up to 30 s before it began, and ignored
-  Ctrl-C during this time.
+- The progress line of a snapshot, a crash dump or a migration no longer delays the operation. With
+  a slow connection to a remote VM, the command could wait for up to 30 s before it began, and
+  ignored Ctrl-C during this time.
 - `kiln fork` keeps the new overlays of the VM if its process ends during the fork. Previously, the
   command could remove an overlay that contained the latest writes of the guest.
-- `kiln rm` removes the directory of a VM even if an earlier command could not finish a file in it, for
-  example because the file system of `/run` was full.
-- A fork of a VM whose memory server provides less than 2 MiB at once loads all missing memory first.
-  Previously, the VM and its children found zeros in place of the pages that had not arrived.
+- `kiln rm` removes the directory of a VM even if an earlier command could not finish a file in it,
+  for example because the file system of `/run` was full.
+- A fork of a VM whose memory server provides less than 2 MiB at once loads all missing memory
+  first. Previously, the VM and its children found zeros in place of the pages that had not arrived.
 - `kiln snapshot merge` omits a file `working-set` of more than 16 MiB, which no restore can use.
 - A restore fails if the file `memory` of the snapshot is truncated while Kiln reads it, and a VM
   stops if a file with its memory was truncated immediately before Kiln mapped it. Previously, the
@@ -756,8 +756,8 @@ the release page on GitHub shows this text.
   whichever memory the guest uses. Previously, it could wait for the end of the search.
 - `kiln snapshot merge` copies the state of the machine without parsing it. Previously, a very large
   state could need up to 100 times its size in memory.
-- A restore and `kiln snapshot merge` read the page map of each incremental snapshot once. Previously,
-  the time for these searches grew with the square of the memory size, and the restore of a guest with
-  much memory could take seconds longer.
-- An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at the
-  start of the process could leave it behind with the name of the VM.
+- A restore and `kiln snapshot merge` read the page map of each incremental snapshot once.
+  Previously, the time for these searches grew with the square of the memory size, and the restore
+  of a guest with much memory could take seconds longer.
+- An interrupted `kiln serve --detach` leaves no process that waits for a VM. Previously, Ctrl-C at
+  the start of the process could leave it behind with the name of the VM.

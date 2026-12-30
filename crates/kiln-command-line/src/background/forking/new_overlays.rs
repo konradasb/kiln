@@ -75,6 +75,9 @@ impl NewOverlays {
     /// Records in the spec of a VM which of these overlays it uses now, and removes the others.
     /// `now` is the spec that the VM process reports, if it responds. This method uses only the
     /// choice between the new and the old overlay from it. Returns whether the spec has changed.
+    ///
+    /// Without a response, an empty overlay remains, but is not recorded. The VM process could
+    /// still complete the fork and write to it.
     pub(super) fn settle(mut self, recorded: &mut VmSpec, now: Option<&VmSpec>) -> bool {
         let mut has_changed = false;
         for disk in &mut recorded.disks {
@@ -87,7 +90,15 @@ impl NewOverlays {
             let is_used = match now {
                 Some(now) => now.overlay.as_ref() == Some(new),
                 // The state is unknown. An overlay with data must not be lost.
-                None => fs::metadata(new).is_ok_and(|file| file.len() > 0),
+                None if fs::metadata(new).is_ok_and(|file| file.len() > 0) => true,
+                None => {
+                    log::warn!(
+                        "the VM did not say whether it uses {}, so Kiln keeps the file",
+                        new.display()
+                    );
+                    self.locations.remove(&id);
+                    continue;
+                }
             };
             if is_used {
                 disk.layers.extend(disk.overlay.replace(new.clone()));
@@ -163,6 +174,34 @@ mod tests {
             let error = NewOverlays::default().create(&spec, None, names);
             assert_eq!(error.unwrap_err().code, ErrorCode::OverlayNotUsable);
         }
+    }
+
+    #[test]
+    fn a_vm_that_does_not_respond_keeps_its_new_overlay() {
+        let name = format!("kiln-unsettled-overlays-{}", process::id());
+        let directory = env::temp_dir().join(name);
+        fs::create_dir(&directory).unwrap();
+        let mut parent = spec(&directory.join("web.overlay"));
+        let before = parent.clone();
+        let new = directory.join("web.overlay.1");
+        let settle = |parent: &mut VmSpec, content: &str| {
+            let mut own = NewOverlays::default();
+            own.create(parent, None, &mut OverlayNames::default())
+                .unwrap();
+            fs::write(&new, content).unwrap();
+            own.settle(parent, None)
+        };
+
+        // The VM can still switch to the empty one.
+        assert!(!settle(&mut parent, ""));
+        assert_eq!(parent, before);
+        assert!(new.exists());
+        fs::remove_file(&new).unwrap();
+
+        assert!(settle(&mut parent, "data"));
+        assert_eq!(parent.disks[0].overlay.as_ref(), Some(&new));
+        assert!(new.exists());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
