@@ -66,8 +66,9 @@ macOS](threat-model.md#vms-on-macos).
 ## Differences
 
 - **The clock of a guest is late after the Mac has slept,** because the counter of the guest stops
-  meanwhile. The [guest
-  agent](guest-agent.md#wall-clock-on-aarch64) then sets the clock.
+  meanwhile. The [guest agent](guest-agent.md#wall-clock-on-aarch64) does not notice this, because it
+  only corrects the clock after a jump of the counter. To set the clock from the real-time clock of
+  the VM, run `kiln exec one -- hwclock -s -u`.
 - **The host has pages of 16 KiB.** The balloon returns memory only if all four guest pages of a
   host page are free.
 - **A blocking `read` of a Unix socket can miss the end of the data,** in about 1 of 1000 cases in
