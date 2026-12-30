@@ -3,10 +3,10 @@
 use std::io::{Read, Write};
 use std::process::{ChildStdin, ChildStdout, Stdio};
 
-use kiln_lab_files::end_of;
+use kiln_lab_files::{end_of, wait_until};
 
 use crate::panics::events;
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// Sends a command of the remote protocol.
 fn send(debugger: &mut ChildStdin, body: &str) {
@@ -58,7 +58,7 @@ fn a_debugger_attaches_through_the_command() {
 
     send(&mut input, "vCont;c");
     let before = count(&user);
-    wait("the guest continues", || count(&user) > before);
+    wait_until("the guest continues", || count(&user) > before);
     input.write_all(&[3]).unwrap();
     let report = receive(&mut output);
     assert!(report.starts_with("T02"), "{report}");
@@ -68,7 +68,7 @@ fn a_debugger_attaches_through_the_command() {
     drop(input);
     assert!(end_of(&mut debugger).unwrap().success());
     let before = count(&user);
-    wait("the guest continues", || count(&user) > before);
+    wait_until("the guest continues", || count(&user) > before);
     // The list of events is complete when the VM has stopped.
     user.kiln(&["stop", "--force", "web"]);
     let expected = ["created", "started", "paused", "resumed", "stopped"];

@@ -9,13 +9,13 @@ use std::process::{self, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use kiln_lab_files::end_of;
+use kiln_lab_files::{end_of, wait_until};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
 
 use crate::kill;
 use crate::snapshots::wait_until_it_counts;
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// The options for a VM that supports fork.
 const FORKABLE: &str = "--set=lifecycle.forkable=true";
@@ -93,7 +93,7 @@ fn forked_vms_keep_their_disks_after_a_restart() {
     // A fork does not freeze an overlay without changes.
     let count = |name| user.kiln(&["logs", name]).matches("COUNT").count();
     let before = count("web");
-    wait("it writes again", || count("web") > before + 2);
+    wait_until("it writes again", || count("web") > before + 2);
     let directory = user.directory.to_str().unwrap();
     let temporary = [
         "fork",
@@ -130,7 +130,7 @@ fn forked_vms_keep_their_disks_after_a_restart() {
         user.kiln(&["stop", "--force", name]);
         user.kiln(&["start", name]);
         // In the previous boot, the guest of `web` printed that the disk was empty.
-        wait("the disk is as it was", || {
+        wait_until("the disk is as it was", || {
             let output = user.kiln(&["logs", name]);
             let found = output.lines().rfind(|line| line.starts_with("FOUND"));
             let number = found.and_then(|line| line.trim_start_matches("FOUND ").parse().ok());
@@ -160,7 +160,7 @@ fn a_running_vm_can_be_forked_again_after_a_merge_of_its_layers() {
     let count = || user.kiln(&["logs", "web"]).matches("COUNT").count();
     let write_and_fork = || {
         let before = count();
-        wait("it writes", || count() > before + 2);
+        wait_until("it writes", || count() > before + 2);
         let forked = user.try_kiln(&["fork", "--name=child", "web"]);
         if forked.code == Some(0) {
             user.kiln(&["rm", "--force", "child"]);
@@ -196,7 +196,7 @@ fn a_running_vm_can_be_forked_again_after_a_merge_of_its_layers() {
     };
     let written = last("COUNT ").unwrap();
     user.kiln(&["start", "web"]);
-    wait("the disk is as it was", || last("FOUND ") >= Some(written));
+    wait_until("the disk is as it was", || last("FOUND ") >= Some(written));
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
 }
@@ -220,7 +220,7 @@ fn a_running_vm_can_be_forked_again_after_a_merge_of_its_temporary_overlays() {
     };
     let write_and_fork = || {
         let before = last("COUNT ");
-        wait("it writes", || {
+        wait_until("it writes", || {
             last("COUNT ") > before.map(|count| count + 2)
         });
         let forked = user.try_kiln(&["fork", "--name=child", "web"]);
@@ -252,7 +252,7 @@ fn a_running_vm_can_be_forked_again_after_a_merge_of_its_temporary_overlays() {
     // The spec contains the writes until the last merge.
     user.kiln(&["stop", "--force", "web"]);
     user.kiln(&["start", "web"]);
-    wait("the disk has the merged layer", || {
+    wait_until("the disk has the merged layer", || {
         last("FOUND ") >= written
     });
     user.kiln(&["rm", "--force", "web"]);
@@ -276,7 +276,7 @@ fn children_have_separate_networks() {
         let address = user.inspect(name)["addresses"]["net0"].take();
         let address = address.as_str().unwrap().to_owned();
         let mut greeting = String::new();
-        wait("a greeting", || {
+        wait_until("a greeting", || {
             let stream = TcpStream::connect((&*address, 7000));
             stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
         });
@@ -356,7 +356,7 @@ fn children_of_several_requests_share_one_point_in_time() {
     let next = |name: &str| -> Option<u32> {
         user.kiln(&["resume", name]);
         let mut number = None;
-        wait("a number", || {
+        wait_until("a number", || {
             let output = user.kiln(&["logs", name]);
             // The last line can be incomplete.
             let mut lines = output
@@ -418,7 +418,7 @@ fn a_child_outlives_the_terminal_and_its_parent() {
     let output = user.directory.join("output");
     let parent = parent.stdout(File::create(&output).unwrap());
     let mut parent = parent.stderr(Stdio::null()).spawn().unwrap();
-    wait("it counts", || {
+    wait_until("it counts", || {
         let output = fs::read(&output).unwrap();
         String::from_utf8_lossy(&output).contains("COUNT 20\r\n")
     });
@@ -430,7 +430,7 @@ fn a_child_outlives_the_terminal_and_its_parent() {
     end_of(&mut parent).unwrap();
     let count = || user.kiln(&["logs", "web-1"]).matches("COUNT").count();
     let before = count();
-    wait("the child still counts", || count() > before + 2);
+    wait_until("the child still counts", || count() > before + 2);
     user.kiln(&["rm", "--force", "web-1", "web"]);
     user.expect_no_vms();
 }

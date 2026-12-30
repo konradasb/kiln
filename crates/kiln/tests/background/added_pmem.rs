@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::PathBuf;
 
+use kiln_lab_files::wait_until;
 use serde_json::{Value, json};
 
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// The option for a VM that supports hotplug.
 const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
@@ -38,7 +39,7 @@ fn image(user: &User, line: &str) -> (PathBuf, String) {
 
 /// Waits until the guest has printed this line. The kernel can print the script itself.
 fn wait_for_line(user: &User, name: &str, line: &str) {
-    wait(line, || {
+    wait_until(line, || {
         let log = user.kiln(&["logs", name]);
         log.lines().any(|other| other == line)
     });
@@ -55,7 +56,7 @@ fn reports(user: &User, name: &str) -> Vec<String> {
 
 /// Waits until the last report of the guest has these images.
 fn wait_for_images(user: &User, name: &str, images: &str) {
-    wait(images, || {
+    wait_until(images, || {
         reports(user, name)
             .last()
             .is_some_and(|last| last == images)
@@ -92,7 +93,7 @@ fn a_running_vm_gets_and_loses_a_pmem_device() {
     let before = reports(&user, "web").len();
     user.kiln(&["start", "web"]);
     // The log still contains the reports from before the restart.
-    wait("a report after the restart", || {
+    wait_until("a report after the restart", || {
         reports(&user, "web").len() > before
     });
     wait_for_images(&user, "web", "first");
@@ -114,7 +115,7 @@ fn a_running_vm_gets_and_loses_a_pmem_device() {
     user.kiln(&["snapshot", "restore", snapshot]);
     let add = ["device", "add", "web-1", &option(&first)];
     assert_eq!(user.kiln(&add), "pmem0\n");
-    wait("both images", || {
+    wait_until("both images", || {
         let reports = reports(&user, "web-1");
         let last = reports.last().map(String::as_str);
         matches!(last, Some("first second" | "second first"))

@@ -6,11 +6,12 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::process::Command;
 use std::time::Duration;
 
+use kiln_lab_files::wait_until;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 #[test]
 #[ignore = "needs a lab host"]
@@ -101,7 +102,7 @@ fn a_vm_can_use_a_running_passt() {
     let script = "while true; do busybox nc -l -p 7000 -e echo FROM-GUEST; done";
     let forkable = ["--set=lifecycle.forkable=true"];
     user.run_script_with(&["run", "--detach", &network], "web", script, &forkable);
-    wait("the guest answers", || answers(port));
+    wait_until("the guest answers", || answers(port));
 
     // passt has a single client, so a child gets a new passt process.
     user.kiln(&["fork", "web"]);
@@ -110,18 +111,18 @@ fn a_vm_can_use_a_running_passt() {
     assert_eq!(card("web-1")["backend"], "user");
     assert_eq!(card("web-1")["socket"], Value::Null);
     // `nc` does not listen for a moment after each connection.
-    wait("the parent still answers", || answers(port));
+    wait_until("the parent still answers", || answers(port));
 
     // A VM connects to the socket again when it starts. The test replaces passt, because versions
     // before 2025_09_11 crash if a connection to the published port arrives without a client.
     user.kiln(&["stop", "--force", "web"]);
     drop(passt);
-    wait("the port is free", || {
+    wait_until("the port is free", || {
         TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
     });
     let _passt = start_passt();
     user.kiln(&["start", "web"]);
-    wait("the guest answers again", || answers(port));
+    wait_until("the guest answers again", || answers(port));
 }
 
 /// A process that is killed on drop.
@@ -154,7 +155,7 @@ fn an_unprivileged_user_can_publish_a_port() {
     user.run_script_with(&["run", "--detach", &network], "web", script, &forkable);
     // passt accepts connections while the guest is still booting, and these connections hang.
     user.wait_for_output("web", "\nREADY");
-    wait("the guest answers", || answers(port));
+    wait_until("the guest answers", || answers(port));
 
     // The published port remains with the parent, and a child has no published port.
     user.kiln(&["fork", "web"]);
@@ -163,7 +164,7 @@ fn an_unprivileged_user_can_publish_a_port() {
     assert_eq!(card("web-1")["backend"], "user");
     assert_eq!(card("web-1")["ports"], Value::Null);
     // `nc` does not listen for a moment after each connection.
-    wait("the parent still answers", || answers(port));
+    wait_until("the parent still answers", || answers(port));
 
     // A child can publish other ports, also after a restart.
     let of_child = free_port();
@@ -171,19 +172,19 @@ fn an_unprivileged_user_can_publish_a_port() {
     user.kiln(&["fork", "web", &network]);
     let ports = json!([format!("{of_child}:7000")]);
     assert_eq!(card("web-2")["ports"], ports);
-    wait("the child answers", || answers(of_child));
+    wait_until("the child answers", || answers(of_child));
     user.kiln(&["rm", "--force", "web-2"]);
     let taken = format!("--net=net0=ports={port}:7000");
     user.expect_failure(&["fork", "web", &taken], 1, "KILN-E0415");
     // `nc` does not listen for a moment after each connection.
-    wait("the parent still answers", || answers(port));
+    wait_until("the parent still answers", || answers(port));
 
     // The network remains during a restart of the guest, and is removed with the VM.
     user.kiln(&["stop", "--force", "web"]);
     user.kiln(&["start", "web"]);
-    wait("the guest answers again", || answers(port));
+    wait_until("the guest answers again", || answers(port));
     user.kiln(&["rm", "--force", "web"]);
-    wait("the port is free", || {
+    wait_until("the port is free", || {
         TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
     });
 }

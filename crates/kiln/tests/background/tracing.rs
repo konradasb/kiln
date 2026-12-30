@@ -4,11 +4,11 @@ use std::fs;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::output_of;
+use kiln_lab_files::{output_of, wait_until};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
-use crate::user::{COUNT, Outcome, User, wait};
+use crate::user::{COUNT, Outcome, User};
 
 /// The trace of the caller.
 const TRACE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -66,7 +66,7 @@ impl TracedUser {
     /// Waits for the span with this name for which a condition is true.
     fn wait_for_span(&self, name: &str, is_wanted: impl Fn(&Value) -> bool) -> Value {
         let mut found = None;
-        wait(name, || {
+        wait_until(name, || {
             let mut spans = self.spans().into_iter();
             found = spans.find(|span| span["name"] == name && is_wanted(span));
             found.is_some()
@@ -217,7 +217,7 @@ fn a_missing_collector_does_not_delay_a_vm() {
     assert!(started.elapsed() < Duration::from_secs(60));
     let count = || user.kiln(&["logs", "web"]).matches("COUNT").count();
     let before = count();
-    wait("the guest continues", || count() > before + 2);
+    wait_until("the guest continues", || count() > before + 2);
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
 }
@@ -230,7 +230,7 @@ fn a_log_in_json_contains_the_name_of_the_vm() {
     let mut command = user.script_command(&how, "web", COUNT, &[]);
     command.stdout(Stdio::null()).stderr(Stdio::piped());
     let kiln = command.spawn().unwrap();
-    wait("the VM", || {
+    wait_until("the VM", || {
         user.list() == [("web".into(), "running".into())]
     });
     user.kiln(&["rm", "--force", "web"]);

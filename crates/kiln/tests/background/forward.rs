@@ -5,7 +5,9 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::process::{Child, ChildStderr, Stdio};
 use std::thread;
 
-use crate::user::{User, wait};
+use kiln_lab_files::wait_until;
+
+use crate::user::User;
 
 /// A guest script with servers on the loopback address: port 7001 returns the size of the data,
 /// port 7002 the data, and port 7003 sends without end. Without SYN cookies, a client
@@ -140,7 +142,7 @@ fn an_end_of_the_vm_is_not_the_end_of_the_data() {
     let error = reader.join().unwrap().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionReset);
     let mut end = None;
-    wait("the end of the command", || {
+    wait_until("the end of the command", || {
         end = forwarding.process.try_wait().unwrap();
         end.is_some()
     });

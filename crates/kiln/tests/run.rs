@@ -9,11 +9,12 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, mem, process, thread};
 
-use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
-
+use kiln_lab_files::{
+    end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::ioctl_fionread;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
@@ -104,10 +105,7 @@ fn a_created_fifo_receives_the_console_output() {
         "init=/bin/sh -- -c \"echo HELLO; busybox stty sane; busybox reboot -f\"",
     ]);
     let mut kiln = command.stdin(Stdio::null()).spawn().unwrap();
-    let deadline = Instant::now() + DEADLINE;
-    while !path.exists() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(1));
-    }
+    wait_until("the FIFO", || path.exists());
     let fifo = File::open(&path);
     let _ = fs::remove_file(&path);
     let mut output = String::new();
@@ -396,10 +394,7 @@ fn kiln_run_that_saves(name: &str) -> (Command, PathBuf) {
 fn a_signal_shuts_down_the_guest() {
     let (command, directory) = kiln_run_that_saves("signal");
     let session = Session::start(command);
-    let deadline = Instant::now() + DEADLINE;
-    while !directory.join("ready").exists() && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_until("the guest is ready", || directory.join("ready").exists());
     // Terminals and service managers send the signal to all processes of the group.
     kill_process_group(Pid::from_child(&session.kiln), Signal::TERM).unwrap();
     let (status, seen) = session.end();
@@ -420,12 +415,11 @@ fn a_closed_terminal_shuts_down_the_guest() {
     let mut kiln = command.spawn().unwrap();
     drop((command, programs));
     rustix::io::ioctl_fionbio(&person, true).unwrap();
-    let deadline = Instant::now() + DEADLINE;
-    while !directory.join("ready").exists() && Instant::now() < deadline {
+    wait_until("the guest is ready", || {
         // The guest blocks while the output buffer of the terminal is full.
         let _ = person.read(&mut [0; 4096]);
-        thread::sleep(Duration::from_millis(1));
-    }
+        directory.join("ready").exists()
+    });
     // From this point, Kiln cannot write to the terminal.
     drop(person);
     kill_process_group(Pid::from_child(&kiln), Signal::HUP).unwrap();
@@ -452,14 +446,7 @@ fn a_stopped_vm_can_keep_its_process() {
 
 /// Returns whether a process ends within a time limit.
 fn ends_within(kiln: &mut Child, limit: Duration) -> bool {
-    let started = Instant::now();
-    while started.elapsed() < limit {
-        if kiln.try_wait().unwrap().is_some() {
-            return true;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    false
+    is_met_within(limit, || kiln.try_wait().unwrap().is_some())
 }
 
 /// Starts a guest that prints more than a pipe holds, and then powers off. Returns the process and
@@ -517,17 +504,12 @@ fn a_signal_ends_a_vm_whose_output_and_messages_are_not_read() {
     command.stdout(output.try_clone().unwrap()).stderr(output);
     let mut kiln = command.stdin(Stdio::null()).spawn().unwrap();
     drop(command);
-    let deadline = Instant::now() + DEADLINE;
     let mut before = 0;
-    loop {
-        let size = ioctl_fionread(&unread).unwrap();
-        if size > 0 && size == before {
-            break;
-        }
-        assert!(Instant::now() < deadline, "the pipe is never full");
-        before = size;
+    wait_until("the pipe is full", || {
         thread::sleep(Duration::from_millis(500));
-    }
+        let size = ioctl_fionread(&unread).unwrap();
+        size > 0 && size == mem::replace(&mut before, size)
+    });
     kill_process(Pid::from_child(&kiln), Signal::TERM).unwrap();
     let has_ended = ends_within(&mut kiln, Duration::from_secs(10));
     let _ = kiln.kill();
@@ -572,15 +554,10 @@ impl Drop for Background {
 fn a_console_can_be_detached_and_attached() {
     let vm = Background::start();
     // Linux discards input that arrives before the shell opens the console.
-    let started = Instant::now();
-    loop {
-        let (printed, _) = printed(&run_program(&mut vm.kiln(&["logs", "web"])).unwrap(), 0);
-        if printed.contains("# ") {
-            break;
-        }
-        assert!(started.elapsed() < DEADLINE, "the shell does not answer");
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_until("the shell", || {
+        let logs = run_program(&mut vm.kiln(&["logs", "web"]));
+        printed(&logs.unwrap(), 0).0.contains("# ")
+    });
     for word in ["FIRST", "SECOND"] {
         let mut session = Session::start(vm.kiln(&["console", "web"]));
         session.wait_for("press Ctrl-] to detach");

@@ -4,9 +4,9 @@ use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::process::Command;
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
 
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// Returns a command of an unprivileged user with file descriptors that root has opened in a shell.
 fn command_with(user: &User, redirections: &str, arguments: &str) -> Command {
@@ -47,7 +47,7 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     let status = command_with(&user, &files, &arguments).status().unwrap();
     assert!(status.success());
     user.wait_for_output("web", "DONE");
-    wait("the disk is written", || {
+    wait_until("the disk is written", || {
         fs::read(&disk).unwrap().starts_with(b"written")
     });
 

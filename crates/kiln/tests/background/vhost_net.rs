@@ -6,11 +6,11 @@ use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 
-use kiln_lab_files::{earlier_releases, kiln_program};
+use kiln_lab_files::{earlier_releases, kiln_program, wait_until};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// The options for a VM with a network card on `tap0` that the host kernel serves.
 const VHOST: [&str; 4] = [
@@ -51,7 +51,7 @@ pub(crate) fn enter_with_taps(names: &[&str]) {
 /// Waits until the guest with this address greets, for which it has to send frames.
 fn wait_for_greeting(address: &str) {
     let mut greeting = String::new();
-    wait("a greeting", || {
+    wait_until("a greeting", || {
         let stream = TcpStream::connect((address, 7000));
         stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
     });

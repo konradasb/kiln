@@ -9,13 +9,13 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, run_program};
+use kiln_lab_files::{kiln_program, run_program, wait_until};
 use serde_json::Value;
 
-/// Maximum time to wait for any condition.
+/// The time limit for a response or an export.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// The trace of the caller.
@@ -134,14 +134,6 @@ fn new_directory() -> PathBuf {
     let directory = env::temp_dir().join(format!("kiln-tracing-{}-{number}", process::id()));
     fs::create_dir(&directory).unwrap();
     directory
-}
-
-fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + DEADLINE;
-    while !condition() {
-        assert!(Instant::now() < deadline, "not in time: {what}");
-        thread::sleep(Duration::from_millis(2));
-    }
 }
 
 /// Checks the span of a refused request to pause a VM that does not exist.

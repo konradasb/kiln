@@ -5,17 +5,13 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
 
 use serde_json::Value;
 
 use crate::kill;
-
-/// Maximum time to wait for any condition.
-const DEADLINE: Duration = Duration::from_secs(60);
 
 /// A guest script that only runs the agent, which finds the clock and the vCPUs in `/sys`.
 pub(crate) const AGENT: &str = "busybox mount -t devtmpfs none /dev; busybox mount -t proc none /proc; \
@@ -204,7 +200,7 @@ impl User {
             let id = &vm["process"]["id"];
             kill(id);
             let process = format!("/proc/{id}");
-            wait("the end of a process", || !Path::new(&process).exists());
+            wait_until("the end of a process", || !Path::new(&process).exists());
         }
         self.empty_runtime_directory();
     }
@@ -225,7 +221,7 @@ impl User {
 
     pub(crate) fn wait_for_state(&self, name: &str, state: &str) -> Value {
         let mut vm = Value::Null;
-        wait(state, || {
+        wait_until(state, || {
             vm = self.inspect(name);
             vm["state"] == state
         });
@@ -234,7 +230,7 @@ impl User {
 
     /// Waits until the guest has printed a text.
     pub(crate) fn wait_for_output(&self, name: &str, text: &str) {
-        wait(text, || self.kiln(&["logs", name]).contains(text));
+        wait_until(text, || self.kiln(&["logs", name]).contains(text));
     }
 
     /// Prints the state of a VM, its use of the CPUs, and the end of its log, which show why a test
@@ -278,15 +274,6 @@ impl User {
         assert_eq!(self.list(), []);
         let left = fs::read_dir(self.directory.join("kiln")).unwrap();
         assert_eq!(left.count(), 0);
-    }
-}
-
-/// Waits until a condition is true.
-pub(crate) fn wait(what: &str, mut condition: impl FnMut() -> bool) {
-    let started = Instant::now();
-    while !condition() {
-        assert!(started.elapsed() < DEADLINE, "not in time: {what}");
-        thread::sleep(Duration::from_millis(5));
     }
 }
 

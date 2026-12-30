@@ -4,10 +4,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use kiln_lab_files::wait_until;
 use kiln_vhost_user::{Service, TestBackEnd};
 use serde_json::{Value, json};
 
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// The options for a VM that supports the hotplug of vhost-user devices.
 const HOTPLUG: [&str; 2] = ["--set=lifecycle.hotplug=true", "--set=memory.shared=true"];
@@ -33,7 +34,7 @@ fn back_end(socket: &Path, line: &str) -> TestBackEnd {
 
 /// Waits until the last report of the guest contains these disks.
 fn wait_for_disks(user: &User, disks: &str) {
-    wait(disks, || {
+    wait_until(disks, || {
         let log = user.kiln(&["logs", "web"]);
         let mut reports = log.lines().filter_map(|line| line.strip_prefix("DISKS"));
         reports.next_back().is_some_and(|last| last.trim() == disks)

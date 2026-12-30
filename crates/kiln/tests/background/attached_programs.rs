@@ -5,13 +5,13 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{earlier_releases, end_of, output_of};
+use kiln_lab_files::{earlier_releases, end_of, output_of, wait_until};
 use serde_json::json;
 
 use crate::images::{IMAGE, import};
 use crate::interruptions::send;
 use crate::progress_line::open_terminal;
-use crate::user::{AGENT, Outcome, User, wait};
+use crate::user::{AGENT, Outcome, User};
 
 /// A program that prints a line for each line of its input.
 const ANSWER: &str = "while read line; do echo got $line; done; exit 3";
@@ -209,7 +209,7 @@ fn a_client_that_reads_nothing_does_not_stop_the_program() {
     user.kiln(&["exec", "web", "--", "busybox", "touch", "/go"]);
     // The next client can attach after the guest has closed the connection of the first one.
     let mut next = None;
-    wait("the end of the first connection", || {
+    wait_until("the end of the first connection", || {
         let mut client = Client::new(&user, "web");
         // A refused client receives no output.
         if client.line().is_empty() {

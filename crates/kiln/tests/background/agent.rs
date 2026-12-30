@@ -6,11 +6,11 @@ use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Stdio};
 
-use kiln_lab_files::{end_of, output_of};
+use kiln_lab_files::{end_of, output_of, wait_until};
 use nix::sched::{CloneFlags, unshare};
 
 use crate::kill;
-use crate::user::{Outcome, User, wait};
+use crate::user::{Outcome, User};
 
 /// A guest script that only runs the agent.
 const AGENT: &str = "busybox mount -t devtmpfs none /dev; busybox mkdir /dev/pts; \
@@ -75,7 +75,7 @@ fn a_forked_child_gets_a_new_host_name_and_new_addresses() {
     let address = user.inspect("web-1")["addresses"]["net0"].take();
     let address = address.as_str().unwrap();
     let mut greeting = String::new();
-    wait("a greeting", || {
+    wait_until("a greeting", || {
         let stream = TcpStream::connect((address, 7000));
         stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
     });
@@ -167,10 +167,10 @@ fn a_command_ends_with_its_client() {
     let sleeping = || script(&user, "ps | grep -c '[s]leep 777' || true");
     let mut child = user.command(&["exec", "web", "--", "sleep", "777"]);
     let mut child = child.spawn().unwrap();
-    wait("it sleeps", || sleeping() == "1\n");
+    wait_until("it sleeps", || sleeping() == "1\n");
     kill(&child.id().into());
     end_of(&mut child).unwrap();
-    wait("the command has ended", || sleeping() == "0\n");
+    wait_until("the command has ended", || sleeping() == "0\n");
 }
 
 #[test]

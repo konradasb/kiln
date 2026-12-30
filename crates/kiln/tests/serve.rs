@@ -8,15 +8,18 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
-use std::{env, fs, io, process, thread};
+use std::time::Duration;
+use std::{env, fs, io, process};
 
 use kiln_api::Feature;
-use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, output_of, run_program};
+use kiln_lab_files::{
+    end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, output_of, run_program,
+    wait_until,
+};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
-/// Maximum time to wait for any condition.
+/// The time limit for a response, an event or a state of the VM.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Returns the spec of a VM that runs a shell script from the root disk of the lab.
@@ -57,12 +60,8 @@ impl Served {
         let socket = directory.join("api");
         command.arg("serve").arg("--socket").arg(&socket);
         let kiln = command.stdin(Stdio::null()).spawn().unwrap();
-        let deadline = Instant::now() + DEADLINE;
         // The server accepts connections as soon as the socket exists.
-        while !socket.exists() {
-            assert!(Instant::now() < deadline, "the socket does not exist");
-            thread::sleep(Duration::from_millis(1));
-        }
+        wait_until("the socket", || socket.exists());
         let client = UnixStream::connect(&socket).unwrap();
         client.set_read_timeout(Some(DEADLINE)).unwrap();
         Self {
@@ -113,29 +112,23 @@ impl Served {
 
     /// Waits until the VM has this state, and returns the VM.
     fn wait_for_state(&mut self, state: &str) -> Value {
-        let deadline = Instant::now() + DEADLINE;
-        loop {
-            let (_, vm) = self.send("GET", "/v1/vms/web", "");
-            if vm["state"] == state {
-                return vm;
-            }
-            assert!(Instant::now() < deadline, "not {state}: {vm}");
-            thread::sleep(Duration::from_millis(5));
-        }
+        let mut vm = Value::Null;
+        let has_state = is_met_within(DEADLINE, || {
+            (_, vm) = self.send("GET", "/v1/vms/web", "");
+            vm["state"] == state
+        });
+        assert!(has_state, "not {state}: {vm}");
+        vm
     }
 
     /// Waits until the process has a thread with this name.
     fn wait_for_thread(&self, name: &str) {
-        let deadline = Instant::now() + DEADLINE;
         let threads = format!("/proc/{}/task", self.kiln.id());
         let has_name = |thread: io::Result<fs::DirEntry>| {
             let found = fs::read_to_string(thread.unwrap().path().join("comm"));
             found.is_ok_and(|found| found.trim_end() == name)
         };
-        while !fs::read_dir(&threads).unwrap().any(has_name) {
-            assert!(Instant::now() < deadline, "no thread {name}");
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(name, || fs::read_dir(&threads).unwrap().any(has_name));
     }
 
     /// Waits until the process exits by itself, and checks that it has removed its socket.
@@ -375,11 +368,9 @@ fn a_stopped_vm_frees_its_memory_and_starts_again() {
         let vm = served.wait_for_state("stopped");
         assert_eq!(vm["stop"], json!({ "reason": "rebooted" }));
         // The loader thread frees the memory with a short delay.
-        let deadline = Instant::now() + DEADLINE;
-        while private_memory_kib(served.kiln.id()) > 8 << 10 {
-            assert!(Instant::now() < deadline, "the memory is not freed");
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the memory is free", || {
+            private_memory_kib(served.kiln.id()) <= 8 << 10
+        });
     }
     assert_eq!(served.send("DELETE", "/v1/vms/web", "").0, 204);
     assert!(served.wait_for_end().success());

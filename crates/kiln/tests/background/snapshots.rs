@@ -3,12 +3,12 @@
 use std::fs::{self, File, OpenOptions};
 use std::process::Command;
 
-use kiln_lab_files::kiln_program;
+use kiln_lab_files::{kiln_program, wait_until};
 
 use serde_json::{Value, json};
 
 use crate::kill;
-use crate::user::{COUNT, Outcome, User, wait};
+use crate::user::{COUNT, Outcome, User};
 
 #[test]
 #[ignore = "needs a lab host"]
@@ -166,7 +166,7 @@ fn a_vm_moves_through_a_pipe() {
 
 /// Waits until the restored guest has continued to count.
 pub(crate) fn wait_until_it_counts(user: &User, name: &str) {
-    wait("it counts", || {
+    wait_until("it counts", || {
         user.kiln(&["logs", name]).matches("COUNT").count() > 10
     });
     let logs = user.kiln(&["logs", name]);
@@ -449,7 +449,7 @@ fn a_process_can_be_killed_while_its_guest_waits_for_memory() {
         let process = user.inspect("web")["process"]["id"].clone();
         kill(&process);
         let path = format!("/proc/{process}");
-        wait("the process has ended", || !fs::exists(&path).unwrap());
+        wait_until("the process has ended", || !fs::exists(&path).unwrap());
         user.kiln(&["rm", "web"]);
     }
     user.expect_no_vms();

@@ -5,11 +5,11 @@ use std::process::Child;
 use std::thread;
 use std::time::Duration;
 
-use kiln_lab_files::end_of;
+use kiln_lab_files::{end_of, wait_until};
 use rustix::io::ioctl_fionread;
 
 use crate::interruptions::send;
-use crate::user::{AGENT, User, wait};
+use crate::user::{AGENT, User};
 
 /// Runs a command that prints more than a pipe accepts. Returns its exit code after SIGTERM.
 fn terminate_blocked(user: &User, arguments: &[&str]) -> Option<i32> {
@@ -23,10 +23,10 @@ fn terminate_blocked(user: &User, arguments: &[&str]) -> Option<i32> {
         thread::sleep(Duration::from_millis(300));
         before > 0 && ioctl_fionread(&unread).unwrap() == before
     };
-    wait("the pipe is full", is_blocked);
+    wait_until("the pipe is full", is_blocked);
     assert!(is_running(&mut running));
     send("-TERM", &running);
-    wait("the end of the command", || !is_running(&mut running));
+    wait_until("the end of the command", || !is_running(&mut running));
     end_of(&mut running).unwrap().code()
 }
 

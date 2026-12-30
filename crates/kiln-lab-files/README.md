@@ -1,6 +1,6 @@
 # kiln-lab-files
 
-Paths of the guest images and programs on a lab host, and time limits for programs, for tests.
+Paths of the guest images and programs on a lab host, and time limits for programs and conditions, for tests.
 
 **Used by** the tests of `kiln`, `kiln-sdk`, `kiln-boot` and `kiln-vmm` · **Any host** · **No
 `unsafe`**

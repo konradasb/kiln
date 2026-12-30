@@ -7,12 +7,12 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use kiln_lab_files::end_of;
+use kiln_lab_files::{end_of, wait_until};
 use serde_json::Value;
 
 use crate::interruptions::send;
 use crate::kill;
-use crate::user::{COUNT, Outcome, User, wait};
+use crate::user::{COUNT, Outcome, User};
 
 /// The number of SIGTERM.
 const SIGTERM: i32 = 15;
@@ -110,11 +110,11 @@ fn replace_process(user: &User) -> Child {
     let directory = user.directory.join("kiln/web");
     let lock = File::options().append(true).open(directory.join("lock"));
     let lock = lock.unwrap();
-    wait("the end of the process", || lock.try_lock().is_ok());
+    wait_until("the end of the process", || lock.try_lock().is_ok());
     let socket = directory.join("api.sock");
     let mut serve = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
     let process = serve.stdin(lock).spawn().unwrap();
-    wait("the process listens", || {
+    wait_until("the process listens", || {
         std::os::unix::net::UnixStream::connect(&socket).is_ok()
     });
     process

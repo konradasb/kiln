@@ -3,10 +3,10 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use kiln_lab_files::{lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{lab_kernel, lab_root_disk, run_program, wait_until};
 use serde_json::Value;
 
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// Runs a guest without an init program, whose kernel halts after the panic.
 pub(crate) fn run(user: &User, flags: &[&str]) {
@@ -32,7 +32,7 @@ pub(crate) fn events(user: &User) -> Vec<String> {
 fn a_halted_guest_is_listed_as_panicked() {
     let user = User::new();
     run(&user, &[]);
-    wait("the panic is reported", || {
+    wait_until("the panic is reported", || {
         user.inspect("web")["panicked"] == true
     });
     let list = user.kiln(&["ps"]);
@@ -104,7 +104,7 @@ fn a_panic_of_a_background_vm_leaves_a_snapshot() {
 
     // The new process of the VM keeps the snapshot.
     user.kiln(&["start", "web"]);
-    wait("the VM panics again", || {
+    wait_until("the VM panics again", || {
         user.inspect("web")["stop"]["reason"] == "crashed"
     });
     assert_eq!(fs::read(format!("{snapshot}/state")).unwrap(), state);

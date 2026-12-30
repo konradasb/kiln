@@ -3,7 +3,9 @@
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::user::{AGENT, User, wait};
+use kiln_lab_files::wait_until;
+
+use crate::user::{AGENT, User};
 
 /// A time without execution. The uptime of an aarch64 guest includes only 10 s of it.
 const GAP: Duration = Duration::from_secs(16);
@@ -29,7 +31,7 @@ fn the_clock_is_correct_after_a_long_pause() {
     user.kiln(&["pause", "web"]);
     thread::sleep(GAP);
     user.kiln(&["resume", "web"]);
-    wait("the time of the host", || {
+    wait_until("the time of the host", || {
         seconds_behind(&user, "web") <= TOLERANCE_S
     });
 }

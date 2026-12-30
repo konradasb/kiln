@@ -3,7 +3,9 @@
 
 use std::fs::File;
 
-use crate::user::{AGENT, COUNT, User, wait};
+use kiln_lab_files::wait_until;
+
+use crate::user::{AGENT, COUNT, User};
 
 #[test]
 #[ignore = "needs a lab host"]
@@ -14,13 +16,13 @@ fn guest_memory_grows_and_shrinks() {
     // Before the driver is loaded, the guest has only its boot memory.
     user.kiln(&["resize", "web", "--memory=512MiB"]);
     assert_eq!(user.inspect("web")["spec"]["memory"]["size"], "512MiB");
-    wait("more memory", || {
+    wait_until("more memory", || {
         user.inspect("web")["memory"]["size"] == "512MiB"
     });
     let refused = ["resize", "web", "--memory=2GiB"];
     user.expect_failure(&refused, 2, "to 1GiB, in steps of 2MiB");
     user.kiln(&["resize", "web", "--memory=128MiB"]);
-    wait("less memory", || {
+    wait_until("less memory", || {
         user.inspect("web")["memory"]["size"] != "512MiB"
     });
     user.kiln(&["rm", "--force", "web"]);
@@ -47,7 +49,7 @@ fn the_number_of_vcpus_can_be_changed() {
     for count in [4, 2, 3] {
         user.kiln(&["resize", "web", &format!("--cpus={count}")]);
         assert_eq!(user.inspect("web")["spec"]["cpu"]["count"], count);
-        wait("the vCPUs", || {
+        wait_until("the vCPUs", || {
             user.inspect("web")["cpu"]["count"] == count && online() == count
         });
     }

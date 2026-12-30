@@ -4,11 +4,11 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
-use kiln_lab_files::host_device;
+use kiln_lab_files::{host_device, wait_until};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// The option for a VM that supports hotplug.
 const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
@@ -40,7 +40,7 @@ fn reports(user: &User) -> Vec<String> {
 /// Waits until the last report of the guest is this one.
 #[track_caller]
 fn wait_for_report(user: &User, report: &str) {
-    wait(report, || {
+    wait_until(report, || {
         reports(user).last().is_some_and(|last| last == report)
     });
 }
@@ -80,7 +80,7 @@ fn a_running_vm_gets_and_loses_devices() {
     user.kiln(&["start", "web"]);
     // The log still contains the reports from before the restart. A guest that is still booting can
     // miss a removal request.
-    wait("a report after the restart", || {
+    wait_until("a report after the restart", || {
         reports(&user).len() > before
     });
     wait_for_report(&user, "DISK FIRST NET /sys/class/net/eth0");
@@ -144,7 +144,7 @@ fn a_running_vm_gets_and_loses_a_pci_device_of_the_host() {
     user.kiln(&["stop", "--force", "web"]);
     let before = reports(&user).len();
     user.kiln(&["start", "web"]);
-    wait("a report after the restart", || {
+    wait_until("a report after the restart", || {
         reports(&user).len() > before
     });
     wait_for_report(&user, "DISK 1");
@@ -194,7 +194,7 @@ fn a_refused_device_leaves_no_files() {
     let remove = ["device", "rm", "web", "disk1", "--timeout=0"];
     user.expect_failure(&remove, 10, "KILN-E0908");
     user.kiln(&["resume", "web"]);
-    wait("the guest releases the disk", || {
+    wait_until("the guest releases the disk", || {
         ids(&user.inspect("web")["spec"]) == ["disk0"]
     });
 

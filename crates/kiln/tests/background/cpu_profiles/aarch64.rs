@@ -2,10 +2,11 @@
 
 use std::fs;
 
+use kiln_lab_files::wait_until;
 use serde_json::Value;
 
 use super::{expect_the_same_flags_later, flags, flags_and_count, profile_of_host};
-use crate::user::{User, wait};
+use crate::user::User;
 
 #[test]
 #[ignore = "needs a lab host"]
@@ -70,7 +71,7 @@ fn a_reboot_of_the_guest_preserves_the_profile() {
         let lines = logs.lines().filter(|line| line.starts_with("Features"));
         lines.map(str::to_owned).collect::<Vec<_>>()
     };
-    wait("three boots", || features().len() > 3);
+    wait_until("three boots", || features().len() > 3);
     let features = features();
     assert!(features[0].contains("crc32"), "{features:?}");
     // The output of the last boot can be incomplete.

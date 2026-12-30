@@ -3,10 +3,11 @@
 use std::fs;
 use std::io;
 
+use kiln_lab_files::wait_until;
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
-use crate::user::{Outcome, User, wait};
+use crate::user::{Outcome, User};
 
 /// A program that keeps a file up to date, and saves another one when it is stopped with the signal
 /// of the image.
@@ -279,7 +280,7 @@ fn a_migrated_vm_keeps_its_files_in_a_shared_store() {
     // The guest reads the file again from the disk after each start.
     at_destination(&["stop", "--force", "moved"]);
     at_destination(&["start", "moved"]);
-    wait("the file", || {
+    wait_until("the file", || {
         at_destination(&["logs", "moved"]).contains("FOUND kept\n")
     });
     at_destination(&["rm", "--force", "moved"]);

@@ -16,18 +16,19 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{host_device, kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{
+    host_device, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+};
 
 use kiln_sdk::spec::SpecOverrides;
 use kiln_sdk::{Client, CreateVm, SnapshotOptions};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
 
-/// Maximum time to wait for any condition.
-/// Guests under nested virtualization can take many seconds.
+/// The time limit for a response of the API.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// A user ID that is not in use on any host.
@@ -137,14 +138,6 @@ impl Drop for Jailed {
     fn drop(&mut self) {
         let _ = self.0.kill();
         self.0.wait().unwrap();
-    }
-}
-
-fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + DEADLINE;
-    while !condition() {
-        assert!(Instant::now() < deadline, "not in time: {what}");
-        thread::sleep(Duration::from_millis(2));
     }
 }
 

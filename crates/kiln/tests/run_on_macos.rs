@@ -18,15 +18,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, ptr, thread};
 
-use kiln_lab_files::{lab_kernel, lab_root_disk};
+use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, run_program, wait_until};
 use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
 /// The maximum time to wait for a guest.
 const DEADLINE: Duration = Duration::from_secs(60);
-
-/// The interval at which a test looks for the end of a process.
-const INTERVAL: Duration = Duration::from_millis(5);
 
 /// The entitlements that a program needs to create VMs.
 const ENTITLEMENTS: &str = concat!(
@@ -51,7 +48,7 @@ impl Host {
         fs::copy(env!("CARGO_BIN_EXE_kiln"), &program).unwrap();
         let mut sign = Command::new("codesign");
         sign.args(["--sign", "-", "--force", "--entitlements", ENTITLEMENTS]);
-        let signed = sign.arg(&program).output().unwrap();
+        let signed = run_program(sign.arg(&program)).unwrap();
         assert!(signed.status.success(), "{signed:?}");
         Self {
             directory,
@@ -80,7 +77,7 @@ impl Host {
 
     /// Returns the output of a successful command.
     fn output_of(&self, arguments: &[&str]) -> String {
-        let output = self.kiln(arguments).output().unwrap();
+        let output = run_program(&mut self.kiln(arguments)).unwrap();
         assert!(output.status.success(), "{arguments:?}: {output:?}");
         String::from_utf8(output.stdout).unwrap()
     }
@@ -89,7 +86,7 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         // A failed test can leave a background VM.
-        let _ = self.kiln(&["rm", "--force", "web"]).output();
+        let _ = run_program(&mut self.kiln(&["rm", "--force", "web"]));
     }
 }
 
@@ -138,14 +135,7 @@ impl Foreground {
 
     /// Waits for the end, and returns the exit code and the messages.
     fn end(mut self) -> (Option<i32>, String) {
-        let deadline = Instant::now() + DEADLINE;
-        let status = loop {
-            if let Some(status) = self.process.try_wait().unwrap() {
-                break status;
-            }
-            assert!(Instant::now() < deadline, "the process does not end");
-            thread::sleep(INTERVAL);
-        };
+        let status = end_of(&mut self.process).unwrap();
         let mut messages = String::new();
         let mut error = self.process.stderr.take().unwrap();
         error.read_to_string(&mut messages).unwrap();
@@ -199,16 +189,12 @@ fn remaining_files(directory: &Path) -> Vec<String> {
 #[ignore = "needs a Mac with the guest of the lab"]
 fn a_vm_runs_in_the_background() {
     let host = Host::new();
-    let started = host.run(&["--detach", "--name=web"]).output().unwrap();
+    let started = run_program(&mut host.run(&["--detach", "--name=web"])).unwrap();
     assert!(started.status.success(), "{started:?}");
-    let deadline = Instant::now() + DEADLINE;
-    while !host
-        .output_of(&["logs", "web"])
-        .contains("KILN-GUEST-BOOTED")
-    {
-        assert!(Instant::now() < deadline, "the guest does not boot");
-        thread::sleep(INTERVAL);
-    }
+    wait_until("the guest boots", || {
+        let log = host.output_of(&["logs", "web"]);
+        log.contains("KILN-GUEST-BOOTED")
+    });
     let state: Value = serde_json::from_str(&host.output_of(&["inspect", "web"])).unwrap();
     let process = state["process"]["id"].as_i64().unwrap();
     assert!(is_confined(process.try_into().unwrap()));
@@ -218,9 +204,9 @@ fn a_vm_runs_in_the_background() {
     assert!(host.output_of(&["ps"]).contains("running"));
 
     let mut save = host.kiln(&["snapshot", "create", "web", "snapshot"]);
-    let message = refusal(&save.output().unwrap());
+    let message = refusal(&run_program(&mut save).unwrap());
     assert!(message.contains("snapshots require Linux"), "{message}");
-    let message = refusal(&host.kiln(&["dump", "web", "dump"]).output().unwrap());
+    let message = refusal(&run_program(&mut host.kiln(&["dump", "web", "dump"])).unwrap());
     assert!(message.contains("crash dumps require Linux"), "{message}");
 
     host.output_of(&["rm", "--force", "web"]);
@@ -244,15 +230,6 @@ fn is_served(socket: &Path) -> bool {
     UnixStream::connect(socket).is_ok()
 }
 
-/// Waits until the process of a VM listens on its socket, or has ended.
-fn wait_until_served(socket: &Path, expected: bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while is_served(socket) != expected {
-        assert!(Instant::now() < deadline, "not {expected} in time");
-        thread::sleep(INTERVAL);
-    }
-}
-
 #[test]
 fn a_process_ends_with_the_command_that_has_started_it() {
     for variable in ["KILN_CREATOR", "KILN_PARENT"] {
@@ -263,10 +240,10 @@ fn a_process_ends_with_the_command_that_has_started_it() {
         parent.args(["-c", &script, env!("CARGO_BIN_EXE_kiln")]);
         let parent = parent.arg(&socket).stdin(Stdio::null());
         let mut parent = parent.stderr(Stdio::null()).spawn().unwrap();
-        wait_until_served(&socket, true);
+        wait_until("the process listens", || is_served(&socket));
         parent.kill().unwrap();
         parent.wait().unwrap();
-        wait_until_served(&socket, false);
+        wait_until("the process ends", || !is_served(&socket));
     }
 }
 
@@ -285,7 +262,7 @@ fn a_missing_feature_is_named() {
         (&["--detach", "--name=web", "alpine"], "container images"),
         (&["--detach", "--name=web", "--net"], "network cards"),
     ] {
-        let message = refusal(&host.run(arguments).output().unwrap());
+        let message = refusal(&run_program(&mut host.run(arguments)).unwrap());
         let expected = format!("{feature} require Linux");
         assert!(message.contains(&expected), "{arguments:?}: {message}");
     }

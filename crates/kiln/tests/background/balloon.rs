@@ -1,8 +1,9 @@
 //! Tests of memory reclaim.
 
+use kiln_lab_files::wait_until;
 use serde_json::Value;
 
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// Returns the JSON output of `kiln balloon`.
 pub(crate) fn balloon(user: &User, arguments: &[&str]) -> Value {
@@ -19,11 +20,11 @@ fn the_balloon_reclaims_memory_and_reports_statistics() {
         "web",
         COUNT,
     );
-    wait("the balloon", || {
+    wait_until("the balloon", || {
         balloon(&user, &[])["actual_size"] == "16MiB"
     });
     assert_eq!(balloon(&user, &["--size=32MiB"])["size"], "32MiB");
-    wait("a larger balloon", || {
+    wait_until("a larger balloon", || {
         balloon(&user, &[])["actual_size"] == "32MiB"
     });
     assert_eq!(user.inspect("web")["spec"]["balloon"]["size"], "32MiB");

@@ -5,8 +5,10 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use kiln_lab_files::wait_until;
+
 use crate::kill;
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// A guest script that writes a file in each round, and counts the rounds in memory.
 pub(crate) const WRITE_ROUNDS: &str = "busybox mount -t virtiofs share0 /mnt; i=0; exec 3>/mnt/open; \
@@ -28,7 +30,7 @@ pub(crate) fn wait_for_rounds(directory: &Path) {
         text.trim().parse::<u32>().unwrap_or(0)
     };
     let before = round();
-    wait("two more rounds", || round() > before + 1);
+    wait_until("two more rounds", || round() > before + 1);
 }
 
 #[test]
@@ -56,7 +58,7 @@ fn a_share_works_across_forks_and_snapshots() {
     fs::write(copied.join("open"), "").unwrap();
     let share = format!("--share=share0={path}");
     user.kiln(&["snapshot", "restore", snapshot, &share]);
-    wait("a write to the open file", || {
+    wait_until("a write to the open file", || {
         fs::metadata(copied.join("open")).unwrap().size() > 0
     });
     let nowhere = "--share=share0=/nowhere";

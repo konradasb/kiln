@@ -10,12 +10,12 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
-use kiln_lab_files::{end_of, run_program};
+use kiln_lab_files::{end_of, run_program, wait_until};
 use serde_json::json;
 
 use crate::migration::Process;
 use crate::snapshots::wait_until_it_counts;
-use crate::user::{COUNT, Storage, User, wait};
+use crate::user::{COUNT, Storage, User};
 
 /// The number of SIGTERM.
 const SIGTERM: i32 = 15;
@@ -55,7 +55,7 @@ fn start_large_vm(user: &User) {
 fn leaves_nothing(user: &User, arguments: &[&str], snapshot: &str) -> bool {
     let mut command = user.command(arguments);
     let mut running = command.stdout(Stdio::null()).spawn().unwrap();
-    wait("the snapshot has begun", || {
+    wait_until("the snapshot has begun", || {
         fs::exists(format!("{snapshot}/memory")).unwrap()
     });
     send("-TERM", &running);
@@ -82,7 +82,7 @@ fn an_interrupted_snapshot_leaves_no_files() {
     assert!(is_interrupted);
     assert_eq!(user.inspect("web")["state"], "running");
     let before = user.kiln(&["logs", "web"]);
-    wait("more output", || user.kiln(&["logs", "web"]) != before);
+    wait_until("more output", || user.kiln(&["logs", "web"]) != before);
 
     // The VM can be saved again, and the snapshot is complete.
     let snapshot = storage.at("later");
@@ -123,7 +123,7 @@ fn an_ignored_signal_does_not_interrupt_a_snapshot() {
     // A shell ignores SIGINT for the background jobs of a script in the same way.
     let mut creation = ignoring(&user, "INT", &["snapshot", "create", "web", &snapshot]);
     let mut creation = creation.stdout(Stdio::null()).spawn().unwrap();
-    wait("the snapshot has begun", || {
+    wait_until("the snapshot has begun", || {
         fs::exists(format!("{snapshot}/memory")).unwrap()
     });
     send("-INT", &creation);
@@ -143,7 +143,7 @@ fn a_guest_survives_an_ignored_signal() {
         &["serve", "--socket", socket.to_str().unwrap()],
     );
     let mut server = server.spawn().unwrap();
-    wait("the socket exists", || socket.exists());
+    wait_until("the socket exists", || socket.exists());
     send("-HUP", &server);
     // A process that receives the signal exits within this time.
     std::thread::sleep(std::time::Duration::from_millis(300));
@@ -170,7 +170,7 @@ fn an_interrupted_reception_leaves_no_files() {
     let sent = fs::read(&stream).unwrap();
     let mut input = reception.stdin.take().unwrap();
     input.write_all(&sent[..sent.len() / 2]).unwrap();
-    wait("the reception has begun", || fs::exists(&received).unwrap());
+    wait_until("the reception has begun", || fs::exists(&received).unwrap());
     send("-TERM", &reception);
     assert_eq!(end_of(&mut reception).unwrap().signal(), Some(SIGTERM));
     assert!(!fs::exists(&received).unwrap());
@@ -210,12 +210,12 @@ fn a_killed_restore_leaves_no_process() {
     let mut input = restore.stdin.take().unwrap();
     input.write_all(&half).unwrap();
     let socket = user.directory.join("kiln/web/api.sock");
-    wait("the process of the VM", || socket.exists());
+    wait_until("the process of the VM", || socket.exists());
     restore.kill().unwrap();
     end_of(&mut restore).unwrap();
     // The process would otherwise hold the name of the VM.
     let create = || user.script_command(&["create"], "web", COUNT, &[]);
-    wait("the name is free", || create().status().unwrap().success());
+    wait_until("the name is free", || create().status().unwrap().success());
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
 }
@@ -230,13 +230,13 @@ fn a_signal_ends_a_server_that_waits_for_a_stream() {
     assert!(made.success());
     let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
     let mut server = Process(server.spawn().unwrap());
-    wait("the socket", || socket.exists());
+    wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
     // This waits until the server has opened the stream, and then until it has read most of it.
     let mut input = File::options().write(true).open(&stream).unwrap();
     input.write_all(&half).unwrap();
     send("-TERM", &server.0);
-    wait("the end of the server", || {
+    wait_until("the end of the server", || {
         server.0.try_wait().unwrap().is_some()
     });
     assert!(!socket.exists());
@@ -251,15 +251,15 @@ fn a_signal_ends_a_server_that_waits_for_the_writer_of_a_stream() {
     assert!(made.success());
     let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
     let mut server = Process(server.spawn().unwrap());
-    wait("the socket", || socket.exists());
+    wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
     let files = format!("/proc/{}/fd", server.0.id());
-    wait("the server has opened the stream", || {
+    wait_until("the server has opened the stream", || {
         let mut files = fs::read_dir(&files).unwrap().map(Result::unwrap);
         files.any(|file| fs::read_link(file.path()).is_ok_and(|path| path == stream))
     });
     send("-TERM", &server.0);
-    wait("the end of the server", || {
+    wait_until("the end of the server", || {
         server.0.try_wait().unwrap().is_some()
     });
     assert!(!socket.exists());
@@ -282,7 +282,7 @@ fn an_interrupted_removal_leaves_no_failed_vm() {
         let mut removal = user.command(&[&["rm", "--force"], &names[..]].concat());
         let mut removal = removal.spawn().unwrap();
         // The signal arrives while one of the other VMs is being removed.
-        wait("the first VM is removed", || {
+        wait_until("the first VM is removed", || {
             !fs::exists(user.directory.join("kiln/a")).unwrap()
         });
         send("-TERM", &removal);

@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of};
+use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of, wait_until};
 
 use serde_json::Value;
 
@@ -50,7 +50,7 @@ mod upgrades;
 mod user;
 mod vhost_net;
 
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 
 /// A guest script that shuts down when the power button is pressed.
 const OBEY: &str = "exec 3</dev/input/event0; echo READY; \
@@ -90,7 +90,7 @@ fn a_background_vm_runs_and_restarts() {
     thread::sleep(Duration::from_millis(100));
     assert_eq!(user.kiln(&["logs", "web"]), before);
     user.kiln(&["resume", "web"]);
-    wait("more output", || user.kiln(&["logs", "web"]) != before);
+    wait_until("more output", || user.kiln(&["logs", "web"]) != before);
 
     user.expect_failure(&["rm", "web"], 5, "kiln stop web");
     user.kiln(&["stop", "--force", "web"]);
@@ -274,7 +274,7 @@ fn followed_logs_end_with_their_reader() {
     assert_eq!(followed.try_wait().unwrap(), None);
     // The guest prints nothing more.
     drop(output);
-    wait("the end of the command", || {
+    wait_until("the end of the command", || {
         followed.try_wait().unwrap().is_some()
     });
     user.kiln(&["rm", "--force", "web"]);
@@ -354,7 +354,7 @@ fn run_attached(user: &User, script: &str) -> Child {
     command.arg(format!("--extra-arguments=init=/bin/sh -- -c \"{script}\""));
     let kiln = command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let kiln = kiln.spawn().unwrap();
-    wait("the VM", || {
+    wait_until("the VM", || {
         user.list() == [("web".into(), "running".into())]
     });
     kiln

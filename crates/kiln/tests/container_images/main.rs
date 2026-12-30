@@ -10,17 +10,17 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, process, thread};
 
-use kiln_lab_files::{end_of, kiln_program, output_of, run_program};
+use kiln_lab_files::{end_of, kiln_program, output_of, run_program, wait_until};
 use kiln_oci_image::Digest;
 use kiln_oci_image::verification::{ArchiveWriter, Header, docker_archive};
 use nix::sys::signal::{SigHandler, Signal as NixSignal, signal};
 use rustix::process::Signal;
 use serde_json::Value;
 
-/// The maximum time to wait for any condition.
+/// The time limit for a message of another thread.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// A user with a store for images. Both are removed at the end of the test.
@@ -204,11 +204,7 @@ fn a_signal_ends_an_import_without_a_trace() {
         let mut import = user.command(&["import", "-"]);
         let mut import = import.stdin(Stdio::piped()).spawn().unwrap();
         let input = import.stdin.take().unwrap();
-        let started = Instant::now();
-        while !user.0.join("images/lock").exists() {
-            assert!(started.elapsed() < DEADLINE);
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the lock", || user.0.join("images/lock").exists());
         // The confined process now waits for the archive.
         thread::sleep(Duration::from_millis(200));
         let mut kill = Command::new("kill");
@@ -217,10 +213,9 @@ fn a_signal_ends_an_import_without_a_trace() {
         assert_eq!(end_of(&mut import).unwrap().signal(), Some(signal.as_raw()));
         assert_eq!(user.files(), [""; 0]);
         // Without readers, a write fails.
-        while (&input).write_all(b"content").is_ok() {
-            assert!(started.elapsed() < DEADLINE);
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("the end of the confined process", || {
+            (&input).write_all(b"content").is_err()
+        });
     }
 }
 

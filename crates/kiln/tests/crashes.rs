@@ -7,11 +7,11 @@
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program};
 
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -43,18 +43,6 @@ fn arguments(command: &str) -> Vec<String> {
     ]
 }
 
-/// Waits until a process exits. Returns `None` if it is still running after `limit`.
-fn exit_within(limit: Duration, process: &mut Child) -> Option<ExitStatus> {
-    let started = Instant::now();
-    loop {
-        let status = process.try_wait().unwrap();
-        if status.is_some() || started.elapsed() > limit {
-            return status;
-        }
-        thread::sleep(Duration::from_millis(1));
-    }
-}
-
 /// After about 100 ms, a VM has all devices and threads, and its guest prints output.
 #[test]
 #[ignore = "needs a lab host"]
@@ -78,7 +66,8 @@ fn a_fatal_signal_ends_kiln_during_startup_and_later() {
         // has a handler, from its own start until then, which ignores the first signal that another
         // process sends.
         let is_early = round < 20;
-        if is_early && exit_within(Duration::from_secs(1), &mut kiln).is_none() {
+        let has_exited = || kiln.try_wait().unwrap().is_some();
+        if is_early && !is_met_within(Duration::from_secs(1), has_exited) {
             kill_process(Pid::from_child(&kiln), Signal::SEGV).unwrap();
         }
         let status = end_of(&mut kiln).unwrap();

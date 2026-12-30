@@ -9,16 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, process, thread};
 
-use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program};
-
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
 use kiln_tls::{TestAuthority, TestIdentity};
 use serde_json::{Value, json};
 
-/// Maximum time to wait for any condition.
+/// The time limit for a response.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 fn kiln() -> Command {
@@ -62,11 +61,7 @@ impl Exposed {
         let socket = directory.join("api");
         let serve = kiln().arg("serve").arg("--socket").arg(&socket).spawn();
         let served = Process(serve.unwrap());
-        let deadline = Instant::now() + DEADLINE;
-        while !socket.exists() {
-            assert!(Instant::now() < deadline, "the socket does not exist");
-            thread::sleep(Duration::from_millis(1));
-        }
+        wait_until("the socket", || socket.exists());
         let authority = TestAuthority::default();
         let (gateway, address) = expose(&authority, &directory, &socket);
         Self {
@@ -126,12 +121,10 @@ impl Exposed {
 
     /// Waits until the VM has this state.
     fn wait_for_state(&self, state: &str) {
-        let deadline = Instant::now() + DEADLINE;
         let state = format!(r#""state":"{state}""#);
-        while !self.send("GET", "/v1/vms/web", "").contains(&state) {
-            assert!(Instant::now() < deadline, "the VM is never {state}");
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(&state, || {
+            self.send("GET", "/v1/vms/web", "").contains(&state)
+        });
     }
 }
 

@@ -13,6 +13,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
+use kiln_lab_files::wait_until;
 use kiln_sdk::Client;
 use serde_json::Value;
 
@@ -20,7 +21,7 @@ use crate::balloon::balloon;
 use crate::disk_server::serve;
 use crate::migration::wait_for_vm;
 use crate::shares::WRITE_ROUNDS;
-use crate::user::{COUNT, User, wait};
+use crate::user::{COUNT, User};
 use crate::vhost_net::enter_with_taps;
 
 /// A guest script that counts, and runs the guest agent.
@@ -59,7 +60,7 @@ const DEVICES: &[Device] = &[
         options: |_| vec!["--set=balloon.size=16MiB".to_owned()],
         change: |user| {
             balloon(user, &["--size=32MiB"]);
-            wait("a larger balloon", || {
+            wait_until("a larger balloon", || {
                 balloon(user, &[])["actual_size"] == "32MiB"
             });
         },
@@ -73,7 +74,7 @@ const DEVICES: &[Device] = &[
         },
         change: |user| {
             user.kiln(&["resize", "web", "--cpus=2", "--memory=256MiB"]);
-            wait("more memory", || {
+            wait_until("more memory", || {
                 user.inspect("web")["memory"]["size"] == "256MiB"
             });
         },
@@ -224,7 +225,7 @@ impl Subject<'_> {
                 self.user.wait_for_state(name, "running");
                 let output = || self.user.kiln(&["logs", name]);
                 let before = output();
-                wait("more output", || output() != before);
+                wait_until("more output", || output() != before);
             }
             StateAfter::IsPaused(name) => {
                 self.user.wait_for_state(name, "paused");

@@ -4,12 +4,12 @@
 use std::fs;
 use std::process::Stdio;
 
-use kiln_lab_files::end_of;
+use kiln_lab_files::{end_of, wait_until};
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
 use crate::kill;
-use crate::user::{COUNT, Outcome, User, wait};
+use crate::user::{COUNT, Outcome, User};
 
 /// Returns the name and the state of a stopped VM, as in [`User::list`].
 fn stopped(name: &str) -> (String, String) {
@@ -53,7 +53,7 @@ fn a_vm_in_the_foreground_does_not_return() {
     let user = User::new();
     let mut command = user.script_command(&["run"], "web", COUNT, &[]);
     let mut process = command.stdout(Stdio::null()).spawn().unwrap();
-    wait("the VM", || user.list().len() == 1);
+    wait_until("the VM", || user.list().len() == 1);
     process.kill().unwrap();
     end_of(&mut process).unwrap();
     user.empty_runtime_directory();
@@ -94,7 +94,7 @@ fn a_vm_without_its_runtime_directory_runs_only_once() {
         user.expect_failure(&[command, "web"], 3, &format!("kill {process}"));
     }
     kill(&process);
-    wait("the end of the process", || {
+    wait_until("the end of the process", || {
         user.try_kiln(&["start", "web"]).code == Some(0)
     });
     user.wait_for_output("web", "COUNT 3\r\n");

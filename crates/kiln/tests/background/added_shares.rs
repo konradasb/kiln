@@ -2,10 +2,11 @@
 
 use std::fs;
 
+use kiln_lab_files::wait_until;
 use serde_json::{Value, json};
 
 use crate::shares::{directory, wait_for_rounds};
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// The option for a VM that supports hotplug.
 const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
@@ -24,7 +25,7 @@ const READ: &str = "busybox mount -t devtmpfs none /dev; echo READY; \
 
 /// Waits until the guest has printed this line. The kernel can print the script itself.
 fn wait_for_line(user: &User, name: &str, line: &str) {
-    wait(line, || {
+    wait_until(line, || {
         let log = user.kiln(&["logs", name]);
         log.lines().any(|other| other == line)
     });

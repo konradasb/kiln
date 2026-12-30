@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::{end_of, lab_directory, lab_image_layer, lab_kernel, output_of};
+use kiln_lab_files::{end_of, lab_directory, lab_image_layer, lab_kernel, output_of, wait_until};
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, serve_image};
 use kiln_unified_kernel::files::efi_program;
@@ -14,7 +14,7 @@ use nix::unistd::Pid;
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
-use crate::user::{Outcome, User, wait};
+use crate::user::{Outcome, User};
 
 /// Runs a shell script in a new VM.
 fn run(user: &User, flags: &[&str], script: &str) -> Outcome {
@@ -305,7 +305,7 @@ fn the_vm_ends_with_a_killed_command() {
     send(&kiln, Signal::SIGKILL);
     end_of(&mut kiln).unwrap();
     let process = format!("/proc/{process}");
-    wait("the end of the VM", || {
+    wait_until("the end of the VM", || {
         !std::path::Path::new(&process).exists()
     });
     assert_eq!(vms_with_files(&user), 0);

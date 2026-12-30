@@ -6,9 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kiln_lab_files::{earlier_releases, kiln_program};
+use kiln_lab_files::{earlier_releases, kiln_program, wait_until};
 
-use crate::user::{User, wait};
+use crate::user::User;
 
 /// A guest script that counts continuously, and also runs the agent.
 const COUNT_WITH_AGENT: &str = "busybox mount -t devtmpfs none /dev; \
@@ -30,7 +30,7 @@ fn user_of(program: PathBuf) -> User {
 /// Waits until the guest has continued to count.
 fn wait_until_it_counts(user: &User) {
     let before = user.kiln(&["logs", "web"]);
-    wait("more output", || {
+    wait_until("more output", || {
         user.kiln(&["logs", "web"]).len() > before.len() + 100
     });
 }
@@ -68,7 +68,7 @@ fn replace_agent(user: &User, agent: &Path) {
     user.kiln(&["exec", "web", "--", "sh", "-c", replace]);
     let path = ["exec", "web", "--", "sh", "-c"];
     let path = [&path[..], &["busybox readlink /proc/$PPID/exe"]].concat();
-    wait("the other agent", || {
+    wait_until("the other agent", || {
         user.try_kiln(&path).output == "/tmp/agent\n"
     });
 }

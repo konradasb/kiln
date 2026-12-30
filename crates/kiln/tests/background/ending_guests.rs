@@ -7,10 +7,10 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
 
-use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of};
+use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of, wait_until};
 use rustix::process::{Pid, Signal, kill_process};
 
-use crate::user::{Storage, User, wait};
+use crate::user::{Storage, User};
 
 /// The vsock port on which init in the root filesystem of the lab accepts commands.
 const COMMAND_PORT: u32 = 1024;
@@ -18,7 +18,7 @@ const COMMAND_PORT: u32 = 1024;
 /// Runs a command in the guest, and returns its output and exit code.
 fn ask(socket: &Path, command: &str) -> String {
     let mut stream = None;
-    wait("init runs commands", || {
+    wait_until("init runs commands", || {
         let mut connection = BufReader::new(UnixStream::connect(socket).unwrap());
         writeln!(connection.get_ref(), "connect {COMMAND_PORT}").unwrap();
         let mut answer = String::new();
@@ -60,7 +60,7 @@ fn a_guest_shutdown_during_the_copy_does_not_fail_the_snapshot() {
     ]);
     let mut run = run.spawn().unwrap();
     let socket = Path::new(&socket);
-    wait("the VM exists", || UnixStream::connect(socket).is_ok());
+    wait_until("the VM exists", || UnixStream::connect(socket).is_ok());
     let filled = ask(socket, "busybox dd if=/dev/zero of=/dev/vdb bs=1M 2>&1");
     assert!(filled.contains("64+0 records out"), "{filled}");
     // The memory of a paused VM is copied in one step, and the VM cannot be resumed before the end
@@ -70,10 +70,10 @@ fn a_guest_shutdown_during_the_copy_does_not_fail_the_snapshot() {
     let creation = creation.stdout(Stdio::piped()).stderr(Stdio::piped());
     let creation = creation.spawn().unwrap();
     let memory = format!("{snapshot}/memory");
-    wait("the snapshot has begun", || {
+    wait_until("the snapshot has begun", || {
         fs::metadata(&memory).is_ok_and(|memory| memory.len() > 0)
     });
-    wait("the guest runs again", || {
+    wait_until("the guest runs again", || {
         user.try_kiln(&["resume", "web"]).code == Some(0)
     });
     let command = "(busybox usleep 10000; busybox poweroff -f) >/dev/null 2>&1 &";
@@ -114,7 +114,7 @@ fn a_guest_that_ignores_the_first_request_shuts_down() {
     run.args(["--set=lifecycle.shutdown_timeout_ms=30000"]);
     let run = run.stdout(Stdio::piped()).stderr(Stdio::piped());
     let run = run.spawn().unwrap();
-    wait("the guest starts", || {
+    wait_until("the guest starts", || {
         fs::read_to_string(&log).is_ok_and(|log| log.contains("Linux version"))
     });
     let process = Pid::from_child(&run);

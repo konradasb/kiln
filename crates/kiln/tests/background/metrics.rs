@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::Path;
 
+use kiln_lab_files::wait_until;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use crate::user::{COUNT, Storage, User, wait};
+use crate::user::{COUNT, Storage, User};
 use crate::{kill as kill_process, panics};
 
 /// Returns the value of a sample, which is a metric with its labels.
@@ -32,7 +33,7 @@ fn one_document_contains_the_metrics_of_all_vms() {
     user.run_script(&["create"], "other", COUNT);
     let read = r#"kiln_disk_bytes_total{vm="web",disk="disk0",operation="read"}"#;
     let mut first = String::new();
-    wait("16 MiB that the guest reads", || {
+    wait_until("16 MiB that the guest reads", || {
         first = user.kiln(&["metrics"]);
         number(&first, read) >= f64::from(16 << 20)
     });
@@ -56,7 +57,7 @@ fn one_document_contains_the_metrics_of_all_vms() {
 
     let busy = r#"kiln_vcpu_cpu_seconds_total{vm="web",vcpu="0"}"#;
     let process = r#"kiln_vm_cpu_seconds_total{vm="web"}"#;
-    wait("processor time and what the guest says", || {
+    wait_until("processor time and what the guest says", || {
         let now = user.kiln(&["metrics", "web"]);
         assert!(!now.contains("vm=\"other\""), "{now}");
         let time = number(&now, busy);
@@ -144,7 +145,7 @@ fn the_metrics_of_a_shared_directory_reveal_the_exit_of_its_server() {
     let sample = |name, label: &str| format!(r#"{name}{{vm="web",share="share0"{label}}}"#);
     let sent = sample("kiln_share_bytes_total", r#",direction="send""#);
     let mut document = String::new();
-    wait("2 MiB that the guest writes", || {
+    wait_until("2 MiB that the guest writes", || {
         document = user.kiln(&["metrics", "web"]);
         number(&document, &sent) >= f64::from(2 << 20)
     });
@@ -159,7 +160,7 @@ fn the_metrics_of_a_shared_directory_reveal_the_exit_of_its_server() {
     )
     .unwrap();
     // The guest does not use the directory any more, so no request encounters the exit.
-    wait("the exit of the file server", || {
+    wait_until("the exit of the file server", || {
         number(&user.kiln(&["metrics", "web"]), &running) < 0.5
     });
 }

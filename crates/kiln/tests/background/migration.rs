@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::thread;
 
-use kiln_lab_files::{end_of, lab_kernel, run_program};
+use kiln_lab_files::{end_of, lab_kernel, run_program, wait_until};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
-use crate::user::{AGENT, COUNT, User, wait};
+use crate::user::{AGENT, COUNT, User};
 
 /// A process that is killed on drop.
 pub(crate) struct Process(pub(crate) Child);
@@ -31,7 +31,7 @@ fn serve(user: &User, name: &str) -> (Process, PathBuf) {
     let socket = user.directory.join(name);
     let mut command = user.command(&["serve", "--socket"]);
     let process = Process(command.arg(&socket).spawn().unwrap());
-    wait("the socket", || socket.exists());
+    wait_until("the socket", || socket.exists());
     (process, socket)
 }
 
@@ -150,7 +150,7 @@ fn a_vm_arrives_as_a_background_vm() {
         user.kiln(&["exec", "moved", "--", "sh", "-c", read]),
         "kept\n"
     );
-    wait("the console log", || {
+    wait_until("the console log", || {
         user.kiln(&["logs", "moved"]).contains("printed")
     });
 
