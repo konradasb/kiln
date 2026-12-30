@@ -18,7 +18,7 @@ use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
 use crate::address_range::address_range;
-use crate::host::KNOWS_FILE_RANGES;
+use crate::host::{KNOWS_FILE_RANGES, PAGE_SIZE};
 use crate::{DataSearch, MemoryError, RamRange};
 pub use page_runs::PageRun;
 
@@ -27,6 +27,19 @@ const PAGE: usize = 4096;
 
 /// The size of a write, and therefore the maximum amount of work after a cancellation.
 const PIECE: usize = 1 << 20;
+
+/// [`PAGE_SIZE`] as a position in a file.
+const HOST_PAGE_SIZE: u64 = ByteSize::from_usize(PAGE_SIZE).as_u64();
+
+/// Whether a part of the memory consists of whole pages of the host.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostPages {
+    /// The part consists of whole pages.
+    Whole,
+    /// The part shares its pages with others. This is possible only on a host whose pages are
+    /// larger than 4 KiB.
+    Partial,
+}
 
 /// The place of the whole memory in a file.
 #[derive(Clone, Copy, Debug)]
@@ -186,7 +199,9 @@ impl GuestMemory {
     ///
     /// # Errors
     ///
-    /// Fails if a file cannot be read.
+    /// Fails if a file cannot be read, or if a part of the memory has been mapped from a file. On
+    /// macOS, the read of a file to its own mapping would never end, and would block every other
+    /// process that opens the file.
     pub fn read_data_of_whole_files<'files>(
         &self,
         parts: impl IntoIterator<Item = (&'files File, Range<u64>)>,
@@ -194,11 +209,42 @@ impl GuestMemory {
         let mut search = DataSearch::default();
         for (file, positions) in parts {
             for part in self.parts_in_regions(positions) {
+                if part.region.mapping.is_watched() {
+                    let source = io::Error::other("the memory is mapped from a file");
+                    return Err(not_read(part.region.range, source));
+                }
                 let read = part.region.read_data(&mut search, file, &part);
                 read.map_err(|source| not_read(part.region.range, source))?;
             }
         }
         Ok(())
+    }
+
+    /// Divides positions in the file into parts that consist of whole pages of the host, and the
+    /// rest. Only the former can be mapped.
+    pub fn split_at_host_pages(
+        &self,
+        positions: Range<u64>,
+    ) -> impl Iterator<Item = (HostPages, Range<u64>)> {
+        self.parts_in_regions(positions).flat_map(|part| {
+            let Range { start, end } = part.offsets;
+            let whole = whole_pages(start..end);
+            // The mapping needs an aligned position in the file too.
+            let is_aligned = part.position_of(0).is_multiple_of(HOST_PAGE_SIZE);
+            let whole = whole.filter(|_| is_aligned).unwrap_or(end..end);
+            let parts = [
+                (HostPages::Partial, start..whole.start),
+                (HostPages::Whole, whole.clone()),
+                (HostPages::Partial, whole.end..end),
+            ];
+            let parts = parts.into_iter().filter(|(_, offsets)| !offsets.is_empty());
+            parts.map(move |(pages, offsets)| {
+                (
+                    pages,
+                    part.position_of(offsets.start)..part.position_of(offsets.end),
+                )
+            })
+        })
     }
 
     /// Maps the content of the file at these positions, which must be page-aligned, in place of the
@@ -394,6 +440,13 @@ impl RegionPart<'_> {
         let offset = u64::try_from(offset).unwrap_or(u64::MAX);
         self.region_position.saturating_add(offset)
     }
+}
+
+/// Returns the whole pages of the host in a range of offsets, or `None` if it contains none.
+fn whole_pages(offsets: Range<usize>) -> Option<Range<usize>> {
+    let start = offsets.start.checked_next_multiple_of(PAGE_SIZE)?;
+    let end = offsets.end.checked_sub(offsets.end % PAGE_SIZE)?;
+    (start < end).then_some(start..end)
 }
 
 /// Returns the piece of a region that contains the byte at this offset, if there is one.

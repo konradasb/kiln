@@ -4,8 +4,8 @@ use std::fs::File;
 use std::ops::ControlFlow;
 
 use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_test_files::unlinked_file;
 use kiln_units::{ByteSize, GuestAddress};
-use rustix::fs::{MemfdFlags, memfd_create};
 
 /// Two ranges whose sizes are not multiples of a piece.
 const LAYOUT: [RamRange; 2] = [
@@ -40,7 +40,7 @@ pub(crate) fn file() -> File {
     for (address, value) in PAGES {
         saved.write(GuestAddress::new(address), &value).unwrap();
     }
-    let file = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
+    let file = unlinked_file(&[]);
     let outcome = saved.write_to_file(&file, |_| true).unwrap();
     assert_eq!(outcome, ControlFlow::Continue(()));
     file

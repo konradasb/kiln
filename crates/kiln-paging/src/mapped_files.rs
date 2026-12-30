@@ -1,6 +1,6 @@
 //! Memory mapped from the files of a snapshot and its parents.
 
-use kiln_memory::{GuestMemory, MemoryError};
+use kiln_memory::{GuestMemory, HostPages, MemoryError};
 use kiln_snapshot::MemoryChain;
 
 use crate::pieces::{joined, pieces_with_data, positions_of};
@@ -22,18 +22,31 @@ pub enum Mapped {
 /// between all guests. The memory must be all zeros and unused. Memory without data in the files
 /// does not change, and can consist of huge pages.
 ///
+/// Host pages with data of several files are read at once. This occurs only on macOS, whose pages
+/// have 16 KiB.
+///
 /// # Errors
 ///
-/// Fails if the files cannot be examined or mapped. Some of them can be mapped in this case.
+/// Fails if the files cannot be examined, read or mapped. The memory can then have parts of them.
 pub fn map_files(memory: &GuestMemory, files: &MemoryChain) -> Result<Mapped, MemoryError> {
     let ranges = joined(&pieces_with_data(memory, files)?);
     let positions = ranges.iter().map(|range| positions_of(memory, *range));
     let parts = positions.flat_map(|positions| files.parts(positions));
-    let parts: Vec<_> = parts.take(MAX_PARTS.saturating_add(1)).collect();
-    if parts.len() > MAX_PARTS {
-        return Ok(Mapped::TooManyParts);
-    }
+    let (mut mapped, mut read) = (Vec::new(), Vec::new());
     for (file, positions) in parts {
+        for (pages, positions) in memory.split_at_host_pages(positions) {
+            match pages {
+                HostPages::Whole => mapped.push((file, positions)),
+                HostPages::Partial => read.push((file, positions)),
+            }
+        }
+        if mapped.len() > MAX_PARTS {
+            return Ok(Mapped::TooManyParts);
+        }
+    }
+    // The memory accepts data only before the first mapping.
+    memory.read_data_of_whole_files(read)?;
+    for (file, positions) in mapped {
         memory.map_whole_file(file, positions)?;
     }
     for file in files.files() {
@@ -43,5 +56,4 @@ pub fn map_files(memory: &GuestMemory, files: &MemoryChain) -> Result<Mapped, Me
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests;

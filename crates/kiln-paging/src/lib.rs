@@ -19,7 +19,6 @@ mod lazy_memory;
 mod mapped_files;
 mod pieces;
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod saved_guest;
 mod served_memory;
 

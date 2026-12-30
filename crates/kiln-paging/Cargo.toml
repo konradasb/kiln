@@ -20,6 +20,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 kiln-memory-protocol = { workspace = true, features = ["server"] }
 proptest.workspace = true
 rustix = { workspace = true, features = ["fs"] }

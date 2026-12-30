@@ -1391,6 +1391,7 @@ dependencies = [
  "kiln-memory-protocol",
  "kiln-message-socket",
  "kiln-snapshot",
+ "kiln-test-files",
  "kiln-units",
  "log",
  "proptest",

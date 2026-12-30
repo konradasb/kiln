@@ -110,6 +110,22 @@ fn unread_pages_of_a_file_have_content() {
     }
 }
 
+/// The read would never end, and its process could not be killed.
+#[test]
+fn a_file_is_not_read_to_its_own_mapping() {
+    let file = file(&[4, 5]);
+    let memory = memory();
+    memory.map_whole_file(&file, 4 * PAGE..6 * PAGE).unwrap();
+    for _ in 0..2 {
+        let parts = [(&file, 0..memory.whole_file_size())];
+        let error = memory.read_data_of_whole_files(parts).unwrap_err();
+        assert!(matches!(error, MemoryError::File { .. }), "{error}");
+        // The host cannot replace the mapping, because the guest would not notice it.
+        memory.clear().unwrap();
+        memory.declare_whole();
+    }
+}
+
 #[test]
 fn memory_can_be_cleared_while_a_copy_exists() {
     let memory = memory();

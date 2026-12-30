@@ -50,8 +50,8 @@ pub use error::MemoryError;
 #[cfg(target_os = "macos")]
 pub use guest_memory::SentMemory;
 pub use guest_memory::{
-    AttachedFile, FileAccess, FilePlace, FileToAttach, GuestMemory, MemoryState, PageRun, Repair,
-    WrittenRange,
+    AttachedFile, FileAccess, FilePlace, FileToAttach, GuestMemory, HostPages, MemoryState,
+    PageRun, Repair, WrittenRange,
 };
 pub use host_range::HostRange;
 pub use io_buffers::IoBuffers;

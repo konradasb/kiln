@@ -3,8 +3,8 @@
 use std::fs::File;
 
 use kiln_snapshot::PageSet;
+use kiln_test_files::unlinked_file;
 use kiln_units::GuestAddress;
-use rustix::fs::{MemfdFlags, memfd_create};
 
 use super::*;
 use crate::saved_guest::{PAGES, file, memory, read};
@@ -14,7 +14,7 @@ use crate::saved_guest::{PAGES, file, memory, read};
 fn increment(pages: impl IntoIterator<Item = (u64, u64)>) -> (File, PageSet) {
     let size = memory().whole_file_size();
     let mut changed = PageSet::new(size / 4096);
-    let file = File::from(memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap());
+    let file = unlinked_file(&[]);
     file.set_len(size).unwrap();
     for (page, value) in pages {
         changed.insert(page);
@@ -47,7 +47,30 @@ fn each_page_is_mapped_from_the_newest_file() {
     memory.check_content().unwrap();
 }
 
+/// The host pages of a Mac have 16 KiB, so one of them can contain data of both files.
 #[test]
+fn separate_changes_of_all_sizes_are_restored() {
+    let pages = [0, 1, 2, 3, 5, 9, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24];
+    let size = memory().whole_file_size() / 4096;
+    // The last page of each region.
+    let pages = pages.into_iter().chain([2305, size - 1]);
+    let newer = increment(pages.clone().map(|page| (page, 100 + page)));
+    let older = increment((0..size).map(|page| (page, 5000 + page)));
+    let files = MemoryChain::new([newer, older], file());
+    let memory = memory();
+    assert_eq!(map_files(&memory, &files).unwrap(), Mapped::Whole);
+    let changed: Vec<_> = pages.collect();
+    for page in 0..size {
+        let expected = if changed.contains(&page) { 100 } else { 5000 } + page;
+        let range = memory.parts_of_whole_file(page * 4096..(page + 1) * 4096);
+        let address = range.map(|range| range.start.as_u64()).next().unwrap();
+        assert_eq!(read(&memory, address), expected, "page {page}");
+    }
+}
+
+/// On a Mac, these files have no whole page to map, so they are read.
+#[test]
+#[cfg(target_os = "linux")]
 fn files_that_alternate_too_often_are_not_mapped() {
     let memory = memory();
     let newer = increment((0..1200).map(|index| (index * 2, 1)));

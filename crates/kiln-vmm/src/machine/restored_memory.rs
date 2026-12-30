@@ -57,13 +57,13 @@ impl RestoredMemory {
         let memory = layout.allocate()?;
         memory.open_page_table();
         let load = layout.load(load);
-        let missing = match load {
+        let (memory, missing) = match load {
             MemoryLoad::Eager => {
                 read_all(&memory, &files)?;
                 layout.prefault(&memory)?;
-                None
+                (memory, None)
             }
-            MemoryLoad::Lazy => map_or_withhold(&memory, files)?,
+            MemoryLoad::Lazy => map_or_withhold(layout, memory, files)?,
         };
         let early_use = match working_set {
             Some(working_set) => EarlyUse::Recorded(working_set),
@@ -166,29 +166,32 @@ impl MissingMemory {
 }
 
 /// Maps the files as the guest memory, so that no page is missing. If this is not possible, returns
-/// the source for a lazy load.
+/// memory with this layout and the source for a lazy load. `memory` must be unused.
 fn map_or_withhold(
-    memory: &GuestMemory,
+    layout: &MemoryLayout,
+    mut memory: GuestMemory,
     files: MemoryChain,
-) -> Result<Option<LazyMemory>, MemoryError> {
-    match map_files(memory, &files) {
-        Ok(Mapped::Whole) => return Ok(None),
+) -> Result<(GuestMemory, Option<LazyMemory>), MemoryError> {
+    match map_files(&memory, &files) {
+        Ok(Mapped::Whole) => return Ok((memory, None)),
         Ok(Mapped::TooManyParts) => {
             log::info!("the memory in the snapshots is too fragmented for a mapping");
         }
         Err(error) => {
             log::info!("cannot map the memory in the snapshot, so it is read instead: {error}");
-            memory.clear()?;
-            memory.declare_whole();
+            // Some of the files can be mapped, and must not be read to their own mappings.
+            drop(memory);
+            memory = layout.allocate()?;
+            memory.open_page_table();
         }
     }
     let files = Arc::new(files);
-    match LazyMemory::new(memory, Arc::clone(&files)) {
-        Ok(missing) => Ok(Some(missing)),
+    match LazyMemory::new(&memory, Arc::clone(&files)) {
+        Ok(missing) => Ok((memory, Some(missing))),
         Err(error) => {
             log_reason_for_wait(&error);
-            read_all(memory, &files)?;
-            Ok(None)
+            read_all(&memory, &files)?;
+            Ok((memory, None))
         }
     }
 }

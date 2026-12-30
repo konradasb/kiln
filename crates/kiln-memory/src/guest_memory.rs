@@ -34,7 +34,7 @@ use file_sizes::FileSizes;
 pub use huge_pages::Repair;
 #[cfg(target_os = "macos")]
 pub use sent_copy::SentMemory;
-pub use whole_file::{FilePlace, PageRun};
+pub use whole_file::{FilePlace, HostPages, PageRun};
 
 /// The RAM of a guest. Clones refer to the same memory, so that each device and thread can own one.
 #[derive(Clone, Debug)]
