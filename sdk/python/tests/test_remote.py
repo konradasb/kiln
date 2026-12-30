@@ -248,9 +248,17 @@ class RemoteTest(EncryptedTest):
     def test_a_lost_host_is_a_lost_connection(self) -> None:
         # The kernel reports this after its keepalive probes, also without a time limit.
         lost = TimeoutError(errno.ETIMEDOUT, "Operation timed out")
+        receive = ssl.SSLSocket.recv
+
+        def receive_or_fail(connection: ssl.SSLSocket, *arguments: int) -> bytes:
+            # The fake host uses the same class.
+            if connection.server_side:
+                return receive(connection, *arguments)
+            raise lost
+
         client = self.remote_kiln(lambda _: b"")
         with (
-            mock.patch.object(ssl.SSLSocket, "recv", side_effect=lost),
+            mock.patch.object(ssl.SSLSocket, "recv", receive_or_fail),
             self.assertRaises(kiln.ConnectionLostError),
         ):
             client.vm("web")
