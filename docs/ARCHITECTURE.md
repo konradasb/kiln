@@ -200,7 +200,9 @@ are copied ([decision 0106](decisions/0106-disk-copy-during-guest-execution.md))
 
 A VM created as forkable can be forked while it runs, together with its process. `Vm::fork` brings
 the machine to rest, takes its state, and calls `fork(2)` once for each child
-([decision 0058](decisions/0058-a-forked-vm-is-a-forked-process.md)). The parent then resumes.
+([decision 0058](decisions/0058-a-forked-vm-is-a-forked-process.md)). The parent then resumes. On
+macOS, a separate process creates the children ([decision
+0267](decisions/0267-snapshots-on-macos.md#forks)).
 
 - Guest memory is private to its process, so Linux shares it between the parent and the children
   until one of them writes to it.

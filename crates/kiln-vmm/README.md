@@ -218,6 +218,12 @@ are safe. In a program with several threads, they return an error until the prog
 `allow_forks_with_threads`, which is `unsafe` for the same reason
 ([0232](../../docs/decisions/0232-forks-of-a-program-with-threads.md)).
 
+On macOS, a process that was forked from that of a VM cannot create a VM. Another process, the
+helper, therefore forks the children. The VM process forks the helper before it uses the hypervisor,
+and later sends it copy-on-write copies of the memory, the state and the files. A program must
+register the main function of the children with `set_main_of_children`
+([0267](../../docs/decisions/0267-snapshots-on-macos.md)).
+
 Children need new network devices, sockets and overlays. The client creates and passes these,
 because neither the parent nor a child can open files.
 
@@ -272,7 +278,7 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/machine/assembly.rs`, `board.rs`, `virtio_devices.rs`, `virtio_devices/`, `memory_devices.rs`, `shares.rs` | The creation of the devices, and their connection to the guest |
 | `src/machine/loader.rs`, `loader/`, `pager.rs`, `working_set.rs` | The threads that fill the guest memory, and the repair of huge pages after a fork |
 | `src/machine/live_copy.rs`, `saving.rs`, `memory_changes.rs` | The machine during a snapshot |
-| `src/machine/forking.rs` | The fork of a machine |
+| `src/machine/forking.rs`, `forking/` | The fork of a machine: `linux.rs` forks this process, and `macos.rs` uses a helper |
 | `src/machine/hotplug.rs`, `hotplug/`, `board/hotplug.rs`, `pmem_files.rs` | Devices that are added and removed while the VM runs |
 | `src/machine/processor_hotplug.rs` | vCPUs that the guest receives and releases while the VM runs |
 | `src/lifecycle/debugging.rs`, `debugging/`, `src/machine/debugging.rs` | The session of a debugger, and its access to the machine |

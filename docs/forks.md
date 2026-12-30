@@ -28,6 +28,8 @@ each clone starts with the result.
   write to a disk that the clones share.
 - A tap device for each child, if the network card uses one.
 
+On a Mac, forks have the same commands and API, but [take longer](macos.md#forks).
+
 ## Shared and separate state
 
 The parent and its children share all memory that none of them has written to since the fork. After
@@ -39,7 +41,7 @@ the fork they are independent: each can be paused, snapshotted, forked, stopped 
 | Disks | A new overlay. Data written before the fork is a layer that all of them read |
 | Network created by Kiln | A new network. The guest keeps its addresses, and the host reaches it at another address, listed in the VM's `addresses` |
 | Network card on a tap device | The device given with `--net net0=tap1,tap2`. With [`vhost`](networks.md#vhost-net), the host kernel serves the card of the child too, if the client of the fork can open `/dev/vhost-net` |
-| Userspace network | A new `passt` process, also if the parent uses a `socket`. The published ports remain with the parent. `--net net0=ports=8081:80,8082:80` publishes others, one for each child |
+| Userspace network | A new `passt` process, or gvproxy on macOS, also if the parent uses a `socket`. The published ports remain with the parent. `--net net0=ports=8081:80,8082:80` publishes others, one for each child |
 | Network connections | Broken. Those of the parent persist |
 | vsock | A new socket. The guest's connections are closed |
 | Shared directories | The same directory. [Nothing coordinates the writes](shared-directories.md#forks-and-snapshots) |
@@ -201,3 +203,4 @@ Decision records:
 - [0067](decisions/0067-who-makes-what-a-child-has.md): Creation of a child's resources
 - [0108](decisions/0108-fork-latency.md): Fork latency
 - [0167](decisions/0167-networks-for-forks-from-the-sdks.md): Networks for forks from the SDKs
+- [0267](decisions/0267-snapshots-on-macos.md): Snapshots and forks on macOS

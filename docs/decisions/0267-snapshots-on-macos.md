@@ -1,9 +1,10 @@
-# 0267: Snapshots on macOS
+# 0267: Snapshots and forks on macOS
 
 **Context.** VMs on a Mac had no snapshots, because the state of the interrupt controller is opaque,
 and because macOS has neither `userfaultfd` nor a record of the pages that a guest writes
-([0261](0261-hypervisor-independent-core.md)). The commands, the API and the files should be the
-same as on Linux, and the paths on Linux should not change.
+([0261](0261-hypervisor-independent-core.md)). They had no forks, because the Linux implementation
+forks the VM process ([0058](0058-a-forked-vm-is-a-forked-process.md)). The commands, the API and
+the files should be the same as on Linux, and the paths on Linux should not change.
 
 **State of the vCPUs.** The registers have the IDs of KVM, so the format of a snapshot does not
 change. A test on the framework reads every register that `hv_vcpu_get_sys_reg` knows, and fails if
@@ -43,17 +44,17 @@ with `hv_vm_unmap` and maps it again, which discards the page tables of the gues
 together took 36 ms. The guest then faults in its pages again. Its next write to all of them took
 381 ms, instead of 569 ms with protected pages (medians of 12 rounds in a C program, Apple M4).
 
-The other order of the files is a consequence: the disks are first,
-because the guest waits before it overwrites a sector that has not been copied, and the memory is
-second. On Linux, the live copy ([0107](0107-live-memory-copy-for-snapshots.md)) and the order remain.
+The other order of the files is a consequence: the disks are first, because the guest waits before
+it overwrites a sector that has not been copied, and the memory is second. On Linux, the live copy
+([0107](0107-live-memory-copy-for-snapshots.md)) and the order remain.
 
 A stream still pauses the guest until its end, as on Linux.
 
-**Memory after a restore.** `--load lazy` maps the file with `MAP_PRIVATE`, and `hv_vm_map` maps this
-memory into the guest. The guest reads pages of the page cache, and its writes go to private copies.
-A test compares the files of a snapshot before and after its guests have run. After a truncation of
-the file, a private mapping kept its old content on macOS 26.5, whereas the guest ends on Linux.
-Apple does not document this, so the files must still not change.
+**Memory after a restore.** `--load lazy` maps the file with `MAP_PRIVATE`, and `hv_vm_map` maps
+this memory into the guest. The guest reads pages of the page cache, and its writes go to private
+copies. A test compares the files of a snapshot before and after its guests have run. After a
+truncation of the file, a private mapping kept its old content on macOS 26.5, whereas the guest ends
+on Linux. Apple does not document this, so the files must still not change.
 
 **Confinement.** The sandbox profile does not change. The client opens the files, as on Linux, and
 the VM process receives descriptors. The profile permits reads, writes, truncations and
@@ -79,6 +80,71 @@ pause is the longest gap in the output of a guest that prints a line each 0.7 ms
 The time of a creation depends on the speed of the SSD at that moment. The time of a lazy restore
 grows with the file, because `mmap` with `MAP_PRIVATE` took 8 to 22 ms for the file of 2 GiB.
 
+## Forks
+
+**Problem.** On Linux, the VM process forks itself, and the child creates a new VM with the
+inherited memory. On macOS, `hv_vm_create` fails in such a child, because the library of
+Hypervisor.framework remembers the VM of the parent. `fork` also took 47 to 65 ms for a guest with
+512 MiB in use, because the kernel protects each page that the guest can write.
+
+**Candidates**, measured with C programs (Apple M4, macOS 26.5.1, guest pages of 4 KiB). The time is
+that of the memory alone:
+
+| Candidate | 512 MiB in use | 1.5 GiB in use | Result |
+|---|---:|---:|---|
+| `fork` of the VM process | 47 to 65 ms | 107 to 120 ms | the child cannot create a VM |
+| Guest memory in a shared file, `msync` and `clonefile` | 156 ms | 1123 ms | writes the memory to the disk |
+| Copy-on-write Mach memory entry for another process | 65 ms | 187 ms | works |
+| The same, after `hv_vm_unmap` and `hv_vm_map` | 15 ms | 36 ms | **chosen** |
+
+The values are medians of 12 to 25 rounds. The last row was measured with `mach_vm_remap`, which
+makes the same kind of copy.
+
+**Choice.** The process of a forkable VM forks a *helper* before it uses the framework for the first
+time. For `kiln fork`, the VM process does the following while the guest is paused:
+
+1. It discards the page tables of the guest, as for a snapshot.
+2. It creates a memory entry with `MAP_MEM_VM_COPY` for each region of the guest memory, and sends
+   the rights to the helper.
+3. It sends the machine state and the open files of each child over a Unix socket.
+
+The helper maps the copies, and forks once for each child. The child has never used the framework,
+so it creates a VM in the same way as a restore. It also starts a helper of its own, and can be
+forked too.
+
+- **Transfer of the rights.** A Unix socket cannot transfer Mach rights, and the sandbox denies the
+  registration of a service. The VM process and its helper therefore connect once through an
+  exception port, which a forked process inherits.
+- **Transfer of the files.** On macOS, `sendmsg` with files fails with `EMSGSIZE` if the buffer of
+  the receiver has too little space, and does not wait. The receiver therefore requests each part.
+- **Main function of a child.** On Linux, this is a closure of the VM process. The helper was forked
+  before the closure existed, so a program registers one function with `set_main_of_children`, and
+  each child receives a message for it.
+- **Confinement.** The helper installs the sandbox profile of the VM process at the same time as
+  this process. Only the profile of a forkable VM permits `fork`. The children inherit it.
+- **Lifetime.** The helper exits with its VM process, and at once if the VM is not forkable.
+  Children continue without both. If the helper is killed, the VM continues, and `kiln fork` fails.
+
+**Effect on other VMs.** The start of the helper has no measurable effect on the boot: a VM that is
+not forkable had booted after 74.9 ms with a helper, and after 74.8 ms without one (medians of 40
+runs each, 256 MiB, load average 2.7).
+
+**Measurements.** The same Mac, with a load average of 2 to 3. The guest filled a file in its
+memory, and then printed a line each 0.5 ms. The pause is the longest gap in this output, and the
+command is `kiln fork`. All values are medians.
+
+| Guest | First fork of a VM: pause | Command | Later forks: pause | Command |
+|---|---:|---:|---:|---:|
+| 512 MiB, nothing filled | 21 ms | 44 ms | 10 ms | 20 ms |
+| 512 MiB, 350 MiB filled | 40 ms | 61 ms | 8 ms | 15 ms |
+| 2 GiB, 1.5 GiB filled | 85 ms | 104 ms | 14 ms | 21 ms |
+| 512 MiB, nothing filled, ten children | not measured | not measured | 20 ms | 29 ms |
+
+The first fork was measured with 20 VMs for each guest, and the later ones with 25 forks of one VM,
+including its first. The discard of the page tables and the copy took 9.4 ms in the first fork of a
+guest with 256 MiB, and 0.4 ms in the following ones (single runs). The guest had accessed few pages
+since the previous fork, so its page tables were small.
+
 **Known limits.**
 
 - **The physical counter of the guest** (`CNTPCT_EL0`) has no offset in the framework, and jumps to
@@ -88,10 +154,10 @@ grows with the file, because `mmap` with `MAP_PRIVATE` took 8 to 22 ms for the f
 - **`F_FULLFSYNC` delays other writes to the same volume.** The console log of a guest waited for
   about 90 ms at the end of a snapshot of 1.6 GiB. The guest itself was not paused.
 
-**Other projects.** Firecracker and Cloud Hypervisor do not run on macOS. [QEMU][qemu]
-also stores the property list unchanged in its migration format. libkrun has no interface for
-snapshots. [smolvm][smolvm] copies the memory with `mach_vm_remap` too. Its documentation reports
-that a checkpoint of a Mac also continues on aarch64 Linux.
+**Other projects.** Firecracker and Cloud Hypervisor do not run on macOS, and cannot fork a running
+VM on Linux. [QEMU][qemu] also stores the property list unchanged in its migration format. libkrun
+has no interface for snapshots. [smolvm][smolvm] copies the memory with `mach_vm_remap` too. Its
+documentation reports that a checkpoint of a Mac also continues on aarch64 Linux.
 
 [qemu]: https://github.com/qemu/qemu/blob/master/hw/intc/arm_gicv3_hvf.c
 [smolvm]: https://github.com/smol-machines/smolvm/blob/main/docs/branching.md

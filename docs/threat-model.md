@@ -131,6 +131,11 @@ guest runs. An attacker who has taken over the process cannot open files, start 
 network, signal other processes or list them. The process can connect only to the Unix sockets in
 `vsock.host_ports`, and can remove only the VM's own files.
 
+The process of a VM with `lifecycle.forkable = true` can also create processes, which inherit the
+profile. A second process with the same profile, the helper, [creates the
+children](decisions/0267-snapshots-on-macos.md#forks). The helper has the memory of the guest only
+during a fork.
+
 The network card of a guest leads to [gvproxy](macos.md#networks), a separate process with the
 user's rights. A second sandbox profile permits it to use the network and the name service, and
 denies access to other files, programs and Unix sockets. An attacker who has taken over gvproxy can

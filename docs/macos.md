@@ -151,7 +151,14 @@ and files as on Linux. The differences are:
 A restored VM with `--net backend=user` gets a new gvproxy, and the guest keeps its addresses. While
 the original VM runs, publish other ports: `--net net0=ports=8081:80`.
 
-Decision [0267](decisions/0267-snapshots-on-macos.md) explains the design.
+## Forks
+
+[`kiln fork`](forks.md) clones a running VM whose spec has `lifecycle.forkable = true`. The commands
+and the API are the same as on Linux. The first fork of a VM paused a guest with 512 MiB for 21 ms,
+and one that used 1.5 GiB for 85 ms (Apple M4, medians of 20 VMs). Later forks
+paused the guests for 8 to 14 ms.
+
+Decision [0267](decisions/0267-snapshots-on-macos.md) explains the design of snapshots and forks.
 
 ## Missing features
 
@@ -159,7 +166,7 @@ A command or a spec that needs one of these features fails with an error that na
 
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
-- forks and live migration, and [some options of snapshots](#snapshots);
+- live migration, and [some options of snapshots](#snapshots);
 - vhost-user devices, disk servers and PCI devices of the host;
 - disks with direct I/O, reserved huge pages, and jails.
 
