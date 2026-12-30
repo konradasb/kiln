@@ -179,18 +179,18 @@ fn zeros_that_keep_their_storage_use_the_bandwidth() {
     let limits = RateLimits::new(limit, None);
     let image = Image::new();
     let mut guest = image.start_limited(ImageAccess::ReadWrite, FEATURE_FLUSH, limits);
-    let mut time_after = |kind, flags| {
+    // The flush waits for the bandwidth of the requests before it. A single one suffices, because
+    // the duration of a flush depends on the other users of the storage.
+    let mut time_after = |requests: &[(u32, u32)]| {
         let started = Instant::now();
-        clear(&mut guest, kind, 0, 256, flags);
+        for (kind, flags) in requests {
+            clear(&mut guest, *kind, 0, 256, *flags);
+        }
         ask(&mut guest, FLUSH, 0, 0, 0);
         started.elapsed()
     };
     // Each request covers 128 KiB, which is the data of 125 ms.
-    assert!(time_after(WRITE_ZEROES, 0) >= Duration::from_millis(100));
-    let started = Instant::now();
-    for _ in 0..8 {
-        time_after(DISCARD, 0);
-        time_after(WRITE_ZEROES, UNMAP);
-    }
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(time_after(&[(WRITE_ZEROES, 0)]) >= Duration::from_millis(100));
+    let others = [(DISCARD, 0), (WRITE_ZEROES, UNMAP)].repeat(8);
+    assert!(time_after(&others) < Duration::from_secs(1));
 }
