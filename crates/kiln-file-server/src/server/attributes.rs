@@ -47,7 +47,7 @@ impl Server {
     ) -> Result<(), Errno> {
         let request: fuse::SetAttributes = arguments.take()?;
         let is_set = |field| request.valid & field != 0;
-        let file = self.nodes.reference(node)?;
+        let file = self.file_to_change(node)?;
         if is_set(set::MODE) {
             self.set_mode(node, Mode::from_raw_mode(mode_from_guest(request.mode)))?;
         }
@@ -77,6 +77,26 @@ impl Server {
         let file = self.nodes.reference(node);
         match file.and_then(|file| file.attributes()) {
             Err(Errno::STALE) => fstat(self.handles.any_file_of(node).ok_or(Errno::STALE)?),
+            result => result,
+        }
+    }
+
+    /// Returns the reference for a change of the attributes. If the host has given the name of the
+    /// file to another one, this is the file that the guest still has open.
+    fn file_to_change(&mut self, node: u64) -> Result<Rc<FileReference>, Errno> {
+        let file = self.nodes.reference(node);
+        let is_valid = |file: &FileReference| {
+            if file.depends_on_name() {
+                file.attributes()?;
+            }
+            Ok(())
+        };
+        match file.and_then(|file| is_valid(&file).map(|()| file)) {
+            Err(Errno::STALE) => {
+                let open = self.handles.any_file_of(node).ok_or(Errno::STALE)?;
+                let open = open.try_clone().map_err(|_| Errno::MFILE)?;
+                Ok(Rc::new(FileReference::of_open_file(open)))
+            }
             result => result,
         }
     }

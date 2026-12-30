@@ -64,6 +64,30 @@ fn a_guest_changes_each_time_on_its_own() {
 }
 
 #[test]
+fn an_open_file_can_change_after_the_host_has_replaced_it() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, handle) = share.create("log", OFlags::RDWR, 0o644).unwrap();
+    share.write(handle, 0, OFlags::empty(), b"content").unwrap();
+    let old = fs::File::open(share.path("log")).unwrap();
+    fs::write(share.path("new"), "other").unwrap();
+    fs::rename(share.path("new"), share.path("log")).unwrap();
+    let request = fuse::SetAttributes {
+        valid: set::SIZE | set::HANDLE | set::MODIFIED | set::GROUP_ID,
+        handle,
+        size: 3,
+        modified: 2000,
+        group_id: getegid().as_raw(),
+        ..Default::default()
+    };
+    share.change(node, &request).unwrap();
+    let changed = old.metadata().unwrap();
+    assert_eq!((changed.len(), changed.mtime()), (3, 2000));
+    assert_eq!(fs::read(share.path("log")).unwrap(), b"other");
+    let modified = fs::metadata(share.path("log")).unwrap().mtime();
+    assert_ne!(modified, 2000);
+}
+
+#[test]
 fn a_file_without_read_permission_can_change() {
     let mut share = Share::new(Access::ReadWrite);
     let (node, _) = share.create("a", OFlags::RDWR, 0o644).unwrap();
