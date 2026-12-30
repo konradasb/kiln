@@ -3,7 +3,7 @@
 //! No request may be lost, repeated or left without a response. Each load therefore ends only after
 //! all responses, and verifies them.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::os::unix::net::UnixStream;
@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_error_codes::ErrorCode;
+use kiln_snapshot::MEMORY_FILE;
 use kiln_spec::{DiskSpec, NetworkSpec, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{Action, PausedMachine, Vm, VmState};
@@ -207,6 +208,9 @@ fn a_vm_continues_if_its_storage_does_not_respond_in_time() {
     vm.save(first.files()).unwrap();
     let error = outcome(&mut vm).unwrap_err();
     assert_eq!(error.code(), ErrorCode::DeviceStuck, "{error}");
+    // The copy of the memory was complete, and has filled the file.
+    let memory = fs::metadata(first.0.join(MEMORY_FILE)).unwrap();
+    assert_eq!(memory.len(), 0);
     // The rest of the guest continues to run, and so does the flush.
     assert_eq!(vm.state(), VmState::Running);
     assert_eq!(ask(&socket, "cat /tmp/end 2>/dev/null; true"), "\nexit 0\n");

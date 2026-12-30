@@ -175,7 +175,11 @@ impl Vm {
                 return;
             }
         };
+        let target = Arc::clone(live_copy.target());
         if let Err(error) = self.try_live_copy(live_copy, result) {
+            // The loader thread no longer writes to this target, and has cleared the files only
+            // after its own errors.
+            target.clear_after_error();
             self.snapshot_outcome = Some(Err(error));
         }
     }

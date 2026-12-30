@@ -67,7 +67,7 @@ impl MemoryPass {
     /// Copies the pages and the sectors. Returns their size in bytes. An error ends the snapshot.
     pub(crate) fn write(&self, events: &EventSender) -> Result<u64, SnapshotError> {
         let written = self.write_to_target(events);
-        written.inspect_err(|_| self.target.clear_files())
+        written.inspect_err(|_| self.target.clear_after_error())
     }
 
     /// Copies the pages. After an error, the target can have a part of them.

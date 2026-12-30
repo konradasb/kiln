@@ -179,7 +179,7 @@ impl SnapshotJob {
     ) -> Result<Written, SnapshotError> {
         let target = Arc::clone(&self.target);
         let written = self.write_to_target(events, joint_sync);
-        written.inspect_err(|_| target.clear_files())
+        written.inspect_err(|_| target.clear_after_error())
     }
 
     /// Writes the snapshot. After an error, the target can have a part of it.

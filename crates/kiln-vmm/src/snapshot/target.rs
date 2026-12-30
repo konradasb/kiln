@@ -98,13 +98,11 @@ impl SnapshotTarget {
         }
     }
 
-    /// Removes the content of the files after an error. An incomplete snapshot is useless, and may
-    /// have filled the disk.
-    pub(super) fn clear_files(&self) {
-        if let Self::Files(files) = self {
-            // The error of the snapshot is the more important one.
-            let _ = files.clear();
-        }
+    /// Like [`Self::clear`], but after the error of a snapshot. An incomplete snapshot is useless,
+    /// and may have filled the disk.
+    pub(crate) fn clear_after_error(&self) {
+        // The error of the snapshot is the more important one.
+        let _ = self.clear();
     }
 
     /// Returns whether this is the target of a crash dump, which is never restored.
@@ -165,7 +163,7 @@ impl SnapshotTarget {
         }
     }
 
-    /// Removes the content of all files. The target must not be a stream or a migration.
+    /// Removes the content of all files. A stream and a migration have none.
     pub(crate) fn clear(&self) -> Result<(), SnapshotError> {
         match self {
             Self::Files(files) => files.clear(),
@@ -250,4 +248,23 @@ fn check_stream(output: &File) -> Result<(), SnapshotError> {
     }
     let problem = "is not a pipe, a socket or a regular file";
     Err(SnapshotError::WrongFile { file, problem })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::{env, fs, process};
+
+    use super::*;
+
+    #[test]
+    fn a_failed_dump_leaves_an_empty_file() {
+        let path = env::temp_dir().join(format!("kiln-failed-dump-{}", process::id()));
+        let mut file = File::create(&path).unwrap();
+        file.write_all(b"the first pages").unwrap();
+        SnapshotTarget::from(DumpTarget::File(file)).clear_after_error();
+        let content = fs::read(&path);
+        fs::remove_file(path).unwrap();
+        assert_eq!(content.unwrap(), b"");
+    }
 }

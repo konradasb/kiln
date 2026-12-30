@@ -391,3 +391,5 @@ the release page on GitHub shows this text.
 - A request to add a device to a running VM fails if the VM stops while the device is connected,
   for example because the host can no longer read the memory of a restored VM. Previously, the
   request succeeded.
+- A crash dump or a snapshot that fails after the copy of the memory leaves empty files. Previously,
+  the files kept the copy, which could fill the disk.

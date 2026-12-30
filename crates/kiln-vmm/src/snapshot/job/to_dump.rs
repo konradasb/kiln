@@ -41,13 +41,7 @@ impl SnapshotJob {
         events: &EventSender,
     ) -> Result<SavedDump, SnapshotError> {
         let written = match target {
-            DumpTarget::File(file) => {
-                let written = self.write_dump_to_file(file, events);
-                written.inspect_err(|_| {
-                    // An incomplete dump is useless, and the first error is the more important one.
-                    let _ = file.set_len(0);
-                })
-            }
+            DumpTarget::File(file) => self.write_dump_to_file(file, events),
             DumpTarget::Stream { output, preamble } => {
                 self.write_dump_to_stream(output, preamble, events)
             }
