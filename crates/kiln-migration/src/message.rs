@@ -171,24 +171,32 @@ pub struct Refusal {
 const MAX_DETAIL_BYTES: usize = 3500;
 
 impl Refusal {
-    /// Returns the refusal with a description that fits into a reply. The end of a longer one is
-    /// replaced with an ellipsis.
-    pub(crate) fn shortened(mut self) -> Self {
-        let mut length = 0_usize;
-        let excess = self.detail.char_indices().find(|(_, character)| {
-            let in_json = match character {
-                '\0'..='\u{1f}' | '"' | '\\' => r"\u0000".len(),
-                character => character.len_utf8(),
-            };
-            length = length.saturating_add(in_json);
-            length > MAX_DETAIL_BYTES
-        });
-        if let Some((end, _)) = excess {
-            self.detail.truncate(end);
-            self.detail.push('…');
+    /// Returns the refusal with a description that fits into a reply.
+    pub(crate) fn shortened(self) -> Self {
+        Self {
+            detail: shorten(self.detail),
+            ..self
         }
-        self
     }
+}
+
+/// Returns a description that fits into a reply. The end of a longer one is replaced with an
+/// ellipsis.
+pub(crate) fn shorten(mut detail: String) -> String {
+    let mut length = 0_usize;
+    let excess = detail.char_indices().find(|(_, character)| {
+        let in_json = match character {
+            '\0'..='\u{1f}' | '"' | '\\' => r"\u0000".len(),
+            character => character.len_utf8(),
+        };
+        length = length.saturating_add(in_json);
+        length > MAX_DETAIL_BYTES
+    });
+    if let Some((end, _)) = excess {
+        detail.truncate(end);
+        detail.push('…');
+    }
+    detail
 }
 
 impl Display for Refusal {

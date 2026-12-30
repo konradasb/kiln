@@ -23,6 +23,7 @@ mod destination;
 mod message;
 mod source;
 
+use std::fmt::Display;
 use std::io;
 
 use kiln_error_codes::ErrorCode;
@@ -46,6 +47,10 @@ pub enum MigrationError {
     /// The other side does not speak the protocol.
     #[error("the other side does not send a VM: {0}")]
     NotAMigration(&'static str),
+    /// The outline of the VM is invalid. The parser does not distinguish an unknown field or value
+    /// from a value that exceeds a limit, so the message contains its description.
+    #[error("this version cannot receive the VM, whose source may be a later version of Kiln: {0}")]
+    InvalidOutline(String),
     /// The source has a later version of Kiln.
     #[error(
         "the source uses migration protocol {0}, but this version supports only \
@@ -61,12 +66,21 @@ pub enum MigrationError {
 }
 
 impl MigrationError {
+    /// Returns the error for an outline that the parser refuses. The description can contain text
+    /// from the source, so its length is limited.
+    #[must_use]
+    pub fn invalid_outline(error: &impl Display) -> Self {
+        Self::InvalidOutline(message::shorten(error.to_string()))
+    }
+
     /// Returns the error code.
     #[must_use]
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Connection(_) | Self::Damaged(_) => ErrorCode::MigrationInterrupted,
-            Self::NotAMigration(_) | Self::TooNew(_) => ErrorCode::MigrationNotSupported,
+            Self::NotAMigration(_) | Self::InvalidOutline(_) | Self::TooNew(_) => {
+                ErrorCode::MigrationNotSupported
+            }
             Self::Refused(_) => ErrorCode::MigrationRefused,
         }
     }

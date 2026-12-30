@@ -93,8 +93,7 @@ impl ArrivingVm {
         let outline: Outline = match serde_json::from_slice(&offer.outline) {
             Ok(outline) => outline,
             Err(error) => {
-                log::debug!("the outline of the VM is invalid: {error}");
-                let error = MigrationError::NotAMigration("its VM has features of a later version");
+                let error = MigrationError::invalid_outline(&error);
                 return Err(refused(connection, error.into()));
             }
         };
@@ -427,6 +426,8 @@ fn not_stored(id: &str, source: io::Error) -> RestoreError {
     }
 }
 
+#[cfg(test)]
+mod invalid_outlines;
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod tests;
