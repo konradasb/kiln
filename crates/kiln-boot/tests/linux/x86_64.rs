@@ -5,7 +5,8 @@ use std::io::Read;
 
 use kiln_boot::{BootSources, FirmwareTables, plan};
 use kiln_cpu::{CpuSettings, HostProcessor, OptionalFeatures};
-use kiln_hypervisor::{Hypervisor, Kvm};
+use kiln_hypervisor::Hypervisor;
+use kiln_kvm::Kvm;
 use kiln_lab_files::{lab_directory, lab_kernel};
 use kiln_memory::{Backing, GuestMemory, x86_64_layout};
 use kiln_test_files::unlinked_file;

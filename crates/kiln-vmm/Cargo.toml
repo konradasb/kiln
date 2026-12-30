@@ -61,6 +61,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 vmm-sys-util.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-kvm.workspace = true
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 kiln-cpu-caches.workspace = true

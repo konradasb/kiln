@@ -182,7 +182,7 @@ Firecracker's devices are on virtio-MMIO by default, and use lines of KVM's I/O 
 | `io_apic/redirection.rs` | the register pair of a pin, and its translation into a message |
 | `recording_controller.rs` | a replacement for KVM in tests (feature `recording`) |
 
-The MSI-X table itself is in `kiln-pci`, and the KVM calls are in `kiln-hypervisor`.
+The MSI-X table itself is in `kiln-pci`, and the KVM calls are in `kiln-kvm`.
 
 ## Tests
 

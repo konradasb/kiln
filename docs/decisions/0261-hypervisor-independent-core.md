@@ -14,9 +14,9 @@ separate.
 **Choice: the hypervisor.**
 
 1. **One crate for the interface, and one for each backend.** `kiln-hypervisor` keeps the traits and
-   the neutral types, and has no `unsafe` code. `kiln-kvm` and `kiln-hypervisor-framework` implement
-   the traits. One function in `kiln-vmm` opens the hypervisor of the host. All other code has a
-   `dyn Hypervisor`, `dyn Vm` or `dyn Vcpu`.
+   the neutral types, and has `unsafe` code only to read a counter. `kiln-kvm` and
+   `kiln-hypervisor-framework` implement the traits. One function in `kiln-vmm` opens the hypervisor
+   of the host. All other code has a `dyn Hypervisor`, `dyn Vm` or `dyn Vcpu`.
 2. **Dispatch stays dynamic.** The loop over the exits of a vCPU is inside `Vcpu::run`, so a dynamic
    call occurs only for an exit that reaches a device. On KVM, doorbells and the interrupts of vhost
    and VFIO never leave the kernel, and an interrupt of a Kiln device costs one dynamic call and one

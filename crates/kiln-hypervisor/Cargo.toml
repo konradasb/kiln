@@ -1,6 +1,6 @@
 [package]
 name = "kiln-hypervisor"
-description = "Hypervisor traits for VMs and vCPUs, and their KVM backend"
+description = "Hypervisor traits for VMs and vCPUs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,23 +15,14 @@ kiln-units.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
-# These build only on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
-kvm-bindings.workspace = true
-kvm-ioctls.workspace = true
-libc.workspace = true
-rustix = { workspace = true, features = ["param", "thread"] }
 vmm-sys-util.workspace = true
-zerocopy.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 kiln-event.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-rustix = { workspace = true, features = ["fs"] }
 
 [lints]
 workspace = true

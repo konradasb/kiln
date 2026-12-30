@@ -1,0 +1,30 @@
+[package]
+name = "kiln-kvm"
+description = "KVM backend of kiln-hypervisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The crate is empty on other systems. The dependencies build only on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-debugger.workspace = true
+kiln-hypervisor.workspace = true
+kiln-memory.workspace = true
+kiln-units.workspace = true
+kvm-bindings.workspace = true
+kvm-ioctls.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["param", "thread"] }
+thiserror.workspace = true
+vmm-sys-util.workspace = true
+zerocopy.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["fs"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

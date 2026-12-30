@@ -8,7 +8,8 @@ use kiln_device_tree::{
     Hardware, IdentityAddresses, InterruptControllerAddresses, InterruptingDevice,
     MessageController, PciAddresses, Platform, PowerButton,
 };
-use kiln_hypervisor::{GicAddresses, Hypervisor, Kvm, RegisterId, Vcpu, VcpuStart, Vm};
+use kiln_hypervisor::{GicAddresses, Hypervisor, RegisterId, Vcpu, VcpuStart, Vm};
+use kiln_kvm::Kvm;
 use kiln_lab_files::lab_kernel;
 use kiln_memory::{Backing, GuestMemory, RamRange, aarch64_layout};
 use kiln_units::{ByteSize, GuestAddress};

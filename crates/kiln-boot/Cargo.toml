@@ -28,6 +28,9 @@ kiln-test-files.workspace = true
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 proptest.workspace = true
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+kiln-kvm.workspace = true
+
 [target.'cfg(target_arch = "aarch64")'.dev-dependencies]
 kiln-bus.workspace = true
 kiln-compressed-kernel = { workspace = true, features = ["files"] }

@@ -7,9 +7,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use kiln_hypervisor::{
-    DescriptorTable, GeneralRegisters, Hypervisor, Kvm, Segment, SystemRegisters, Vcpu, Vm,
+    DescriptorTable, GeneralRegisters, Hypervisor, Segment, SystemRegisters, Vcpu, Vm,
 };
 use kiln_interrupts::{InterruptRouter, InterruptSignal, IoApic, IoApicState};
+use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_pci::{Msix, MsixState, Slot};
 use kiln_units::{ByteSize, GuestAddress};

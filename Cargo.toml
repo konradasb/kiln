@@ -58,6 +58,7 @@ kiln-image-formats = { path = "crates/kiln-image-formats" }
 kiln-image-store = { path = "crates/kiln-image-store" }
 kiln-interrupts = { path = "crates/kiln-interrupts" }
 kiln-jailer = { path = "crates/kiln-jailer" }
+kiln-kvm = { path = "crates/kiln-kvm" }
 kiln-lab-files = { path = "crates/kiln-lab-files" }
 kiln-memory = { path = "crates/kiln-memory" }
 kiln-memory-hotplug = { path = "crates/kiln-memory-hotplug" }

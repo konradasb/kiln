@@ -7,7 +7,8 @@ use std::os::unix::net::UnixStream;
 use std::thread;
 
 use kiln_error_codes::ErrorCode;
-use kiln_hypervisor::{Hypervisor, Kvm, Vcpu};
+use kiln_hypervisor::{Hypervisor, Vcpu};
+use kiln_kvm::Kvm;
 use kiln_migration::{DepartingVm, Offer};
 use serde_json::{Value, json};
 

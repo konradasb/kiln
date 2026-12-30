@@ -158,7 +158,8 @@ impl RegisterId {
 
     /// Returns whether the register describes the processor or the firmware, and is constant for a
     /// guest.
-    pub(crate) const fn describes_processor(self) -> bool {
+    #[must_use]
+    pub const fn describes_processor(self) -> bool {
         /// The bits of an ID that denote the group of the register (`KVM_REG_ARM_COPROC_MASK`).
         const GROUP: u64 = 0x0fff_0000;
 
@@ -207,7 +208,8 @@ impl FeatureRegister {
     }
 
     /// Returns the position of the register in the lists of KVM (`KVM_ARM_FEATURE_ID_RANGE_IDX`).
-    pub(crate) fn index(self) -> usize {
+    #[must_use]
+    pub fn index(self) -> usize {
         usize::from(self.crm << 3 | self.op2)
     }
 }

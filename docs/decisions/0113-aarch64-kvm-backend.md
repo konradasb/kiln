@@ -32,6 +32,6 @@
 **Not included.** [0162](0162-sve-in-aarch64-guests.md) adds the scalable vector extension (SVE).
 The state of the interrupt controller follows with snapshots.
 
-**Tests.** `crates/kiln-hypervisor/tests/aarch64_guests` runs minimal guests on KVM, on an Apple M4
+**Tests.** `crates/kiln-kvm/tests/aarch64_guests` runs minimal guests on KVM, on an Apple M4
 with nested virtualization. They cover device accesses, doorbells, PSCI, shared interrupts, an
 interrupt through the ITS, dirty tracking, and the restore of a vCPU in another VM.

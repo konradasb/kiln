@@ -8,7 +8,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use kiln_bus::{BusDevice, BusRange};
-use kiln_hypervisor::{GeneralRegisters, Hypervisor, Kvm, Vcpu, Vm};
+use kiln_hypervisor::{GeneralRegisters, Hypervisor, Vcpu, Vm};
+use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_vmm::{Devices, PausedVcpus, VcpuEvent, VcpuEventKind};

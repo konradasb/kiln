@@ -1,8 +1,8 @@
-//! Hypervisor traits for VMs and vCPUs, and their KVM backend.
+//! Hypervisor traits for VMs and vCPUs.
 //!
-//! The other crates use only the traits. A [`Hypervisor`] creates a [`Vm`], and a [`Vm`] creates
-//! each [`Vcpu`]. The traits use terms such as guest memory, doorbells and interrupts instead of
-//! KVM structures, so that other backends are possible.
+//! A [`Hypervisor`] creates a [`Vm`], and a [`Vm`] creates each [`Vcpu`]. The traits use terms such
+//! as guest memory, doorbells and interrupts instead of the structures of a hypervisor. The crates
+//! `kiln-kvm` and `kiln-hypervisor-framework` implement them.
 //!
 //! The traits are used as trait objects. The dynamic calls occur only after a vCPU has left the
 //! guest, which costs hundreds of times more than the call.
@@ -17,8 +17,6 @@ mod error;
 mod host_device_controller;
 mod hypervisor;
 mod interrupt_controller;
-#[cfg(target_os = "linux")]
-mod kvm;
 mod pluggable_memory_controller;
 mod read_only_memory_controller;
 mod signals;
@@ -46,8 +44,6 @@ pub use hypervisor::Hypervisor;
 pub use interrupt_controller::{InterruptController, InterruptLineController};
 #[cfg(target_os = "macos")]
 pub use kiln_event::Event;
-#[cfg(target_os = "linux")]
-pub use kvm::Kvm;
 pub use pluggable_memory_controller::PluggableMemoryController;
 pub use read_only_memory_controller::ReadOnlyMemoryController;
 pub use signals::{

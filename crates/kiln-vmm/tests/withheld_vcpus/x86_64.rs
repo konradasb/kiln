@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::thread::{sleep, yield_now};
 use std::time::{Duration, Instant};
 
-use kiln_hypervisor::{CpuidLeaf, GeneralRegisters, Hypervisor, Kvm, Vcpu, Vm};
+use kiln_hypervisor::{CpuidLeaf, GeneralRegisters, Hypervisor, Vcpu, Vm};
+use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, RamRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_vmm::{Devices, PausedVcpus};

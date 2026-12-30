@@ -343,7 +343,8 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-user-network` | Starts passt, which serves a network without privileges |
 | `kiln-event` | Events between threads, on Linux and macOS |
 | `kiln-event-loop` | The epoll loop of the workers and the control thread |
-| `kiln-hypervisor` | The traits for a VM and its vCPUs, and the KVM backend |
+| `kiln-hypervisor` | The traits for a VM and its vCPUs |
+| `kiln-kvm` | The backend for KVM |
 | `kiln-hypervisor-framework` | The backend for Hypervisor.framework of macOS, which `kiln` does not use yet |
 | `kiln-memory` | Guest RAM |
 | `kiln-spec` | The document that describes a VM |
@@ -359,7 +360,7 @@ not shipped. Neither is `fuzz/`, which has a target for everything that a guest 
 reach (decision 0025).
 The modules `proofs` contain proofs with Kani (decision 0223), and are not compiled otherwise.
 
-Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`,
+Unsafe code is confined to small modules of `kiln-memory`, `kiln-hypervisor`, `kiln-kvm`,
 `kiln-hypervisor-framework`, `kiln-event` (`kqueue`), `kiln-block` (disk I/O), `kiln-tap` and
 `kiln-vhost` (ioctls), `kiln-vhost-user` (event descriptors), `kiln-passthrough` (VFIO),
 `kiln-event-loop` (`epoll_wait`), `kiln-host-network` (a thread enters a new network), `kiln-fork`,

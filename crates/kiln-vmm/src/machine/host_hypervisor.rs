@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use kiln_hypervisor::{Hypervisor, HypervisorError, Kvm};
+use kiln_hypervisor::{Hypervisor, HypervisorError};
+use kiln_kvm::Kvm;
 
 /// Opens the hypervisor of this host.
 ///

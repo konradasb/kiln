@@ -678,6 +678,7 @@ dependencies = [
  "kiln-device-tree",
  "kiln-efi",
  "kiln-hypervisor",
+ "kiln-kvm",
  "kiln-lab-files",
  "kiln-memory",
  "kiln-test-files",
@@ -763,6 +764,7 @@ version = "1.0.1"
 dependencies = [
  "io-uring",
  "kiln-hypervisor",
+ "kiln-kvm",
  "kiln-memory",
  "kiln-test-files",
  "kiln-units",
@@ -811,6 +813,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-cpu-profile",
  "kiln-hypervisor",
+ "kiln-kvm",
  "serde",
  "thiserror",
 ]
@@ -1083,15 +1086,10 @@ dependencies = [
  "kiln-event",
  "kiln-memory",
  "kiln-units",
- "kvm-bindings",
- "kvm-ioctls",
- "libc",
- "rustix",
  "serde",
  "serde_json",
  "thiserror",
  "vmm-sys-util",
- "zerocopy",
 ]
 
 [[package]]
@@ -1188,6 +1186,24 @@ dependencies = [
  "nix",
  "rustix",
  "thiserror",
+]
+
+[[package]]
+name = "kiln-kvm"
+version = "1.0.1"
+dependencies = [
+ "kiln-debugger",
+ "kiln-hypervisor",
+ "kiln-memory",
+ "kiln-units",
+ "kvm-bindings",
+ "kvm-ioctls",
+ "libc",
+ "rustix",
+ "serde_json",
+ "thiserror",
+ "vmm-sys-util",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1755,6 +1771,7 @@ dependencies = [
  "kiln-image",
  "kiln-image-formats",
  "kiln-interrupts",
+ "kiln-kvm",
  "kiln-lab-files",
  "kiln-memory",
  "kiln-memory-hotplug",

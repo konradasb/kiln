@@ -7,8 +7,9 @@ use std::thread;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_hypervisor::{
-    DeviceAccess, GicAddresses, Hypervisor, Kvm, RegisterId, Vcpu, VcpuStart, VcpuStop,
+    DeviceAccess, GicAddresses, Hypervisor, RegisterId, Vcpu, VcpuStart, VcpuStop,
 };
+use kiln_kvm::Kvm;
 use kiln_memory::{Backing, GuestMemory, aarch64_layout};
 use kiln_units::{ByteSize, GuestAddress};
 
