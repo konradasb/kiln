@@ -260,6 +260,20 @@ fn the_next_guest_can_start_while_the_output_is_not_read() {
 }
 
 #[test]
+fn the_next_guest_does_not_receive_the_input_of_the_previous_one() {
+    let port = Port::new(None, null(), None);
+    let _first = port.try_attach(&[b'x'; 1000]).unwrap();
+    assert_eq!(port.read(1), b"x");
+    port.guest.rest().recv_timeout(DEADLINE).unwrap();
+    port.guest.work();
+    let _second = port.try_attach(b"y").unwrap();
+    // Without a reset, the serial port still holds up to 16 bytes.
+    let late = (0..1000).position(|_| port.read(1) == b"y").unwrap();
+    assert!(late <= 16, "{late} bytes are from the previous client");
+    port.end();
+}
+
+#[test]
 fn clients_share_the_console_and_can_detach() {
     let port = Port::new(None, null(), None);
     let mut first = port.try_attach(b"early").unwrap();

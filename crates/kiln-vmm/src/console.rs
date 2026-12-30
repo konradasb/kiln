@@ -381,6 +381,8 @@ impl Task for ConsoleTask {
         let at_rest = self.guest.duty().at_rest.take();
         if let Some(at_rest) = at_rest {
             self.write_last_output();
+            // The input was for the stopped guest. The next one could take it for a command.
+            self.waiting.clear();
             // The receiver no longer exists after the time limit, or if the next guest has started.
             let _ = at_rest.send(());
         }
