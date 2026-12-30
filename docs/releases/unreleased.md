@@ -601,3 +601,5 @@ the release page on GitHub shows this text.
   accept connections.
 - If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists, its
   process no longer remains in the background with the name of the VM.
+- SIGTERM, SIGINT and SIGHUP end `kiln serve` while it waits for the data of a snapshot stream or a
+  migration. Previously, a stalled stream prevented the end of the process.

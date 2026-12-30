@@ -14,7 +14,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::VmSpec;
 use kiln_vmm::{Action, ConsoleClient, DebuggerClient, SnapshotError, Urgency, Vm, VmState};
 
-use super::creation::{new_vm, restored_vm};
+use super::creation::{duplicate, new_vm, restored_vm};
 use super::documents::{document, working_set_document};
 use super::migration::migration_target;
 use super::reserved_directory::{fit_spec, record};
@@ -69,6 +69,7 @@ impl VmService for OneVm {
             preparations,
             reserved,
             dependence,
+            cancellation,
         } = self
         {
             let files = files.into_iter().collect();
@@ -80,7 +81,9 @@ impl VmService for OneVm {
                     new_vm(spec, preparations.take(), files, networks)?
                 }
                 VmOrigin::Snapshot(saved) => {
-                    restored_vm(saved, directory, preparations.take(), files, networks)?
+                    let cancellation = duplicate(cancellation)?;
+                    let groundwork = preparations.take();
+                    restored_vm(saved, directory, groundwork, files, networks, cancellation)?
                 }
             };
             record(directory, &vm)?;

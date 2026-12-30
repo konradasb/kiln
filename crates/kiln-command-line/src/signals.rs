@@ -8,7 +8,7 @@ mod kernel_queue;
 mod signal_descriptor;
 
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use nix::sys::signal::{SigSet, Signal};
@@ -82,6 +82,12 @@ impl EndSignals {
     /// Returns the next signal, if one has arrived.
     pub(crate) fn next(&self) -> Option<Signal> {
         self.0.next()
+    }
+
+    /// Returns another file that is readable when a signal has arrived.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn file(&self) -> io::Result<OwnedFd> {
+        self.0.as_fd().try_clone_to_owned()
     }
 }
 

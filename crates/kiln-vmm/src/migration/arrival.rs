@@ -10,6 +10,7 @@ use std::env::consts::ARCH;
 use std::fs::File;
 use std::io;
 use std::ops::Range;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use kiln_migration::{GuestState, MigrationError, MigrationSink, Refusal, TakenVm
 use kiln_snapshot::STATE_FILE;
 use kiln_spec::{HostResources, SavedClock, SpecError, SpecOverrides, VmSpec};
 
+use super::connection::Cancellation;
 use super::received_overlays::ReceivedOverlays;
 use super::{MigrationConnection, Outline};
 use crate::machine::{MemoryLayout, RestoredDisks, check_images};
@@ -44,6 +46,8 @@ pub struct ArrivingVm {
     counter_hz: Option<u64>,
     /// The changes of the host resources.
     overrides: SpecOverrides,
+    /// The cancellation, if the migration can be cancelled on this side.
+    cancellation: Option<Arc<Cancellation>>,
 }
 
 /// A VM that this process owns after its migration, but whose source does not know that yet.
@@ -66,10 +70,25 @@ impl ArrivingVm {
     ///
     /// Fails if the other side does not send a VM that this version can receive.
     pub fn receive(connection: File) -> Result<Self, RestoreError> {
-        // Nobody can cancel this side: the process of the VM does nothing else.
+        Self::receive_unless_cancelled(connection, None)
+    }
+
+    /// Like [`Self::receive`], but once the file `cancellation` is readable, this method and
+    /// [`Self::take`] no longer wait for the contents of the VM, and fail.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::receive`], and after a cancellation.
+    pub fn receive_unless_cancelled(
+        connection: File,
+        cancellation: Option<OwnedFd>,
+    ) -> Result<Self, RestoreError> {
         let is_wanted = Arc::new(AtomicBool::new(true));
         let connection = MigrationConnection::new(connection, is_wanted);
-        let connection = connection.map_err(MigrationError::from)?;
+        let cancellation = cancellation.map(|file| Arc::new(Cancellation::new(file)));
+        let connection = connection
+            .map_err(MigrationError::from)?
+            .cancelled_by(cancellation.clone());
         let (connection, offer) = Connection::receive(connection.clone(), connection)?;
         let outline: Outline = match serde_json::from_slice(&offer.outline) {
             Ok(outline) => outline,
@@ -91,6 +110,7 @@ impl ArrivingVm {
             outline,
             counter_hz: offer.counter_hz,
             overrides: SpecOverrides::default(),
+            cancellation,
         })
     }
 
@@ -132,6 +152,7 @@ impl ArrivingVm {
             outline,
             counter_hz,
             overrides,
+            cancellation,
         } = self;
         let contents = match Contents::prepare(&outline, &provisions.files) {
             Ok(contents) => contents,
@@ -154,6 +175,10 @@ impl ArrivingVm {
             Ok(filled) => filled,
             Err(error) => return Err(refused(connection, error)),
         };
+        // The source would not know whether the VM runs here, and would leave the guest paused.
+        if let Some(cancellation) = cancellation {
+            cancellation.end();
+        }
         let connection = connection.confirm()?;
         match contents.into_vm(&state, &overrides, provisions) {
             Ok((vm, overlays)) => Ok(ArrivedVm {

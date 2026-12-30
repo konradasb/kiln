@@ -3,6 +3,7 @@
 use std::env::consts::ARCH;
 use std::fs::File;
 use std::io::Read;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use kiln_paging::ServerSocket;
@@ -58,6 +59,20 @@ impl SavedVm {
     ///
     /// Fails like [`Self::open`], and if a file descriptor was not passed.
     pub fn open_passed(path: &Path, passed: &PassedFiles) -> Result<Self, RestoreError> {
+        Self::open_unless_cancelled(path, passed, None)
+    }
+
+    /// Like [`Self::open_passed`], but once the file `cancellation` is readable, this method and
+    /// [`Self::restore`] no longer wait for the data of a stream, and fail.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::open_passed`], and after a cancellation.
+    pub fn open_unless_cancelled(
+        path: &Path,
+        passed: &PassedFiles,
+        cancellation: Option<OwnedFd>,
+    ) -> Result<Self, RestoreError> {
         let duplicate = passed.duplicate(path).map_err(cannot_open(path))?;
         let has_directory = passed.replaced_in(path).next().is_some()
             || match &duplicate {
@@ -73,7 +88,7 @@ impl SavedVm {
             };
             (SavedDirectory::at(path), Some(file))
         };
-        let stream = stream.map(|file| SnapshotStream::open(StreamInput(file)));
+        let stream = stream.map(|file| SnapshotStream::open(StreamInput { file, cancellation }));
         let stream = stream.transpose()?;
         let (description, state) = if let Some(stream) = &stream {
             read_machine(stream.state(), path)?

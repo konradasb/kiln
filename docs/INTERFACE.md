@@ -311,7 +311,8 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 - **`SIGTERM` is graceful too**, as are `SIGINT` and `SIGHUP`. A process with a running VM presses
   the power button, and exits once the guest has shut down. It kills the VM on a second signal, on
   `SIGQUIT`, or after `lifecycle.shutdown_timeout_ms`. A paused VM is killed at once, because its
-  guest cannot react.
+  guest cannot react. A process without a VM exits at once, also while it waits for the data of a
+  snapshot stream or a migration.
 - **Both press the button again each second** until the guest has shut down. A guest that is still
   booting misses the first press. An API request presses the button once.
 - **Ignored signals** remain ignored, so a VM started by `nohup kiln run` keeps running after its

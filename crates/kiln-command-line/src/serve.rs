@@ -98,6 +98,9 @@ fn serve(socket: &Path) -> Result<(), Failure> {
         preparations,
         reserved,
         dependence,
+        cancellation: signals
+            .file()
+            .map_err(|error| host_failure("to receive signals", &error))?,
     };
     let turn = take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;
     // After a signal, the reason is known to the sender.

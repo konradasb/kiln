@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -29,8 +30,39 @@ pub(crate) struct MigrationConnection {
     socket: Arc<File>,
     /// Cleared when the migration is cancelled.
     is_wanted: Arc<AtomicBool>,
+    /// Another way to cancel the migration.
+    cancellation: Option<Arc<Cancellation>>,
     /// The maximum wait for the other side.
     patience: Duration,
+}
+
+/// The cancellation of a migration by a file.
+#[derive(Debug)]
+pub(super) struct Cancellation {
+    /// The file, which is readable once the migration is cancelled.
+    file: OwnedFd,
+    /// Whether the migration can no longer be cancelled.
+    is_too_late: AtomicBool,
+}
+
+impl Cancellation {
+    /// Returns the cancellation by this file.
+    pub(super) fn new(file: OwnedFd) -> Self {
+        Self {
+            file,
+            is_too_late: AtomicBool::new(false),
+        }
+    }
+
+    /// Ignores the file from now on.
+    pub(super) fn end(&self) {
+        self.is_too_late.store(true, Ordering::Release);
+    }
+
+    /// Returns the file, if the migration can still be cancelled.
+    fn file(&self) -> Option<&OwnedFd> {
+        (!self.is_too_late.load(Ordering::Acquire)).then_some(&self.file)
+    }
 }
 
 impl MigrationConnection {
@@ -44,8 +76,17 @@ impl MigrationConnection {
         Ok(Self {
             socket: Arc::new(socket),
             is_wanted,
+            cancellation: None,
             patience: PATIENCE,
         })
+    }
+
+    /// Also ends each wait for the other side after this cancellation.
+    pub(super) fn cancelled_by(self, cancellation: Option<Arc<Cancellation>>) -> Self {
+        Self {
+            cancellation,
+            ..self
+        }
     }
 
     /// Sends the content of all buffers, and removes them from the list.
@@ -96,6 +137,7 @@ impl MigrationConnection {
         events: PollFlags,
         mut transfer: impl FnMut(&File) -> io::Result<usize>,
     ) -> io::Result<usize> {
+        let cancelled = || io::Error::other("the migration was cancelled");
         let mut started = None;
         loop {
             match transfer(&self.socket) {
@@ -103,16 +145,21 @@ impl MigrationConnection {
                 result => return result,
             }
             if !self.is_wanted.load(Ordering::Acquire) {
-                return Err(io::Error::other("the migration was cancelled"));
+                return Err(cancelled());
             }
             if started.get_or_insert_with(Instant::now).elapsed() >= self.patience {
                 return Err(ErrorKind::TimedOut.into());
             }
-            let mut files = [PollFd::new(&*self.socket, events)];
+            let mut files = vec![PollFd::new(&*self.socket, events)];
+            let cancellation = self.cancellation.as_deref().and_then(Cancellation::file);
+            files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
             match poll(&mut files, Some(&CHECK_INTERVAL)) {
                 // The next attempt reports an error of the socket.
                 Ok(_) | Err(Errno::INTR) => {}
                 Err(error) => return Err(error.into()),
+            }
+            if files.iter().skip(1).any(|file| !file.revents().is_empty()) {
+                return Err(cancelled());
             }
         }
     }
@@ -136,7 +183,6 @@ impl Write for MigrationConnection {
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
     use super::*;
@@ -150,6 +196,27 @@ mod tests {
         connection.read_exact(&mut [0]).unwrap_err();
         // Nobody reads, so the write fills the buffer of the socket and then waits.
         connection.write_all(&vec![1; 4 << 20]).unwrap_err();
+    }
+
+    #[test]
+    fn a_readable_file_ends_a_wait() {
+        let (socket, _silent) = UnixStream::pair().unwrap();
+        let (cancellation, mut canceller) = UnixStream::pair().unwrap();
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        let socket = File::from(OwnedFd::from(socket));
+        let connection = MigrationConnection::new(socket, is_wanted).unwrap();
+        let cancellation = Arc::new(Cancellation::new(cancellation.into()));
+        let mut connection = connection.cancelled_by(Some(Arc::clone(&cancellation)));
+        canceller.write_all(&[1]).unwrap();
+        let error = connection.read_exact(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
+        let error = connection.write_all(&vec![1; 4 << 20]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
+
+        cancellation.end();
+        connection.patience = Duration::from_millis(100);
+        let error = connection.read_exact(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
     }
 
     #[test]

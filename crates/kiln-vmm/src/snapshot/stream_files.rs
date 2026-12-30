@@ -6,6 +6,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{OFlags, fcntl_getfl};
@@ -84,21 +85,44 @@ impl<F> Drop for StreamOutput<'_, F> {
     }
 }
 
-/// An input that waits for data in blocking and non-blocking mode.
+/// An input that waits for data in blocking and non-blocking mode, and fails after the cancellation
+/// of the restore.
 #[derive(Debug)]
-pub(super) struct StreamInput(pub(super) File);
+pub(super) struct StreamInput {
+    /// The open file.
+    pub(super) file: File,
+    /// A file that is readable after a cancellation.
+    pub(super) cancellation: Option<OwnedFd>,
+}
+
+impl StreamInput {
+    /// Waits until the file has data, has ended or has failed.
+    fn wait(&self) -> io::Result<()> {
+        loop {
+            let mut files = vec![PollFd::new(&self.file, PollFlags::IN)];
+            let cancellation = self.cancellation.iter();
+            files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
+            match poll(&mut files, None) {
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            if files.iter().skip(1).any(|file| !file.revents().is_empty()) {
+                return Err(io::Error::other("the restore was cancelled"));
+            }
+            return Ok(());
+        }
+    }
+}
 
 impl Read for StreamInput {
     fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
         loop {
-            match self.0.read(data) {
+            // A read of a file in blocking mode could not be cancelled.
+            self.wait()?;
+            match self.file.read(data) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 result => return result,
-            }
-            let mut files = [PollFd::new(&self.0, PollFlags::IN)];
-            match poll(&mut files, None) {
-                Ok(_) | Err(Errno::INTR) => {}
-                Err(error) => return Err(error.into()),
             }
         }
     }
@@ -107,7 +131,6 @@ impl Read for StreamInput {
 #[cfg(test)]
 mod tests {
     use std::io::pipe;
-    use std::os::fd::OwnedFd;
     use std::thread;
 
     use super::*;
@@ -125,6 +148,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cancellation_ends_a_blocked_read() {
+        let (reader, _silent) = pipe().unwrap();
+        let (cancellation, mut canceller) = pipe().unwrap();
+        let mut input = StreamInput {
+            file: File::from(OwnedFd::from(reader)),
+            cancellation: Some(cancellation.into()),
+        };
+        canceller.write_all(&[1]).unwrap();
+        let error = input.read(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+    }
+
+    #[test]
     fn a_non_blocking_pipe_transfers_all_data() {
         let (reader, writer) = pipe().unwrap();
         ioctl_fionbio(&reader, true).unwrap();
@@ -136,7 +172,10 @@ mod tests {
                 output.write_all(&sent).unwrap();
             });
             let mut received = Vec::new();
-            let mut input = StreamInput(File::from(OwnedFd::from(reader)));
+            let mut input = StreamInput {
+                file: File::from(OwnedFd::from(reader)),
+                cancellation: None,
+            };
             input.read_to_end(&mut received).unwrap();
             received
         });

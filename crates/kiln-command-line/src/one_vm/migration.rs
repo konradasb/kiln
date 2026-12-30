@@ -12,7 +12,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::OnStop;
 use kiln_vmm::{ArrivedVm, ArrivingVm, Groundwork, MigrationTarget, Provisions, Vm};
 
-use super::creation::terminal;
+use super::creation::{duplicate, terminal};
 use super::reserved_directory::{fit_overrides, record};
 use super::{OneVm, OwnPaths};
 use crate::control_thread::confine_control_thread;
@@ -48,13 +48,16 @@ impl OneVm {
             own_paths,
             preparations,
             reserved,
+            cancellation,
             ..
         } = self
         else {
             let detail = "this process already has another VM, and supports only one";
             return Err(Box::new(Problem::new(ErrorCode::VmExists, detail)));
         };
-        let arrived = match arrive(request, reserved.as_ref(), preparations.take(), source) {
+        let cancellation = duplicate(cancellation)?;
+        let groundwork = preparations.take();
+        let arrived = match arrive(request, reserved.as_ref(), groundwork, source, cancellation) {
             Ok(arrived) => arrived,
             Err(problem) => {
                 // The source has received the reason, and its client reports it.
@@ -81,17 +84,20 @@ impl OneVm {
     }
 }
 
-/// Accepts the connection, and receives the contents of the VM.
+/// Accepts the connection, and receives the contents of the VM. The wait for the source ends once
+/// `cancellation` is readable.
 fn arrive(
     request: ReceiveVm,
     reserved: Option<&Claim>,
     groundwork: Option<Groundwork>,
     mut source: UpgradedConnection,
+    cancellation: OwnedFd,
 ) -> Result<ArrivedVm, Box<Problem>> {
     let lost = |error| host_failure("to answer the source of a migration", &error);
     source.stream.write_all(&source.greeting).map_err(lost)?;
-    let mut arriving =
-        ArrivingVm::receive(OwnedFd::from(source.stream).into()).map_err(Failure::from)?;
+    let connection = OwnedFd::from(source.stream).into();
+    let arriving = ArrivingVm::receive_unless_cancelled(connection, Some(cancellation));
+    let mut arriving = arriving.map_err(Failure::from)?;
     let mut overrides = request.overrides;
     if let Err(failure) = fit_overrides(reserved, arriving.spec(), &mut overrides) {
         arriving.refuse(&failure.code.to_string(), &failure.detail);

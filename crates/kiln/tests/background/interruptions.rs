@@ -5,9 +5,13 @@
 
 use std::fs::{self, File};
 use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
 
+use serde_json::json;
+
+use crate::migration::Process;
 use crate::snapshots::wait_until_it_counts;
 use crate::user::{COUNT, Storage, User, wait};
 
@@ -203,6 +207,32 @@ fn a_killed_restore_leaves_no_process() {
     wait("the name is free", || create().status().unwrap().success());
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_signal_ends_a_server_that_waits_for_a_stream() {
+    let user = User::new();
+    let half = half_of_stream(&user);
+    let [socket, stream] = ["api.sock", "stream"].map(|name| user.directory.join(name));
+    let made = Command::new("mkfifo").arg(&stream).status().unwrap();
+    assert!(made.success());
+    let mut server = user.command(&["serve", "--socket", socket.to_str().unwrap()]);
+    let mut server = Process(server.spawn().unwrap());
+    wait("the socket", || socket.exists());
+    let body = json!({ "snapshot": { "path": stream } }).to_string();
+    let length = body.len();
+    let request = format!("POST /v1/vms HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}");
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.write_all(request.as_bytes()).unwrap();
+    // This waits until the server has opened the stream, and then until it has read most of it.
+    let mut input = File::options().write(true).open(&stream).unwrap();
+    input.write_all(&half).unwrap();
+    send("-TERM", &server.0);
+    wait("the end of the server", || {
+        server.0.try_wait().unwrap().is_some()
+    });
+    assert!(!socket.exists());
 }
 
 #[test]

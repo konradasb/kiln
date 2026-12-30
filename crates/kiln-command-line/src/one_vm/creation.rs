@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 
 use kiln_api::{NewNetwork, Problem};
 use kiln_spec::{OnStop, SerialOutput, VmSpec};
@@ -41,6 +41,12 @@ pub(super) fn terminal(spec: &VmSpec) -> Result<Option<ConsoleFiles>, Failure> {
     }
 }
 
+/// Duplicates the file that cancels a creation.
+pub(super) fn duplicate(cancellation: &OwnedFd) -> Result<OwnedFd, Failure> {
+    let duplicate = cancellation.try_clone();
+    duplicate.map_err(|error| host_failure("to duplicate a file descriptor", &error))
+}
+
 /// Creates a VM. Its devices and vCPUs follow after the response. `networks` contains the networks
 /// that the client has created, and refers to `files`.
 pub(super) fn new_vm(
@@ -66,20 +72,23 @@ pub(super) fn new_vm(
     .map_err(Failure::from)?)
 }
 
-/// Creates a paused VM from a snapshot. `networks` is like that of [`new_vm`].
+/// Creates a paused VM from a snapshot. `networks` is like that of [`new_vm`]. The wait for the
+/// data of a stream ends once `cancellation` is readable.
 pub(super) fn restored_vm(
     request: &kiln_api::SavedVm,
     reserved: Option<&Claim>,
     groundwork: Option<Groundwork>,
     files: PassedFiles,
     networks: BTreeMap<String, NewNetwork>,
+    cancellation: OwnedFd,
 ) -> Result<Vm, Box<Problem>> {
     let mut overrides = request.overrides.clone();
     // The saved value applied to the process of the saved VM. The clients of this process need the
     // VM to stay after its stop, to learn the reason.
     overrides.lifecycle.on_stop.get_or_insert(OnStop::Stay);
     let files = files.replacing(request.files.clone());
-    let saved = SavedVm::open_passed(&request.path, &files).map_err(Failure::from)?;
+    let saved = SavedVm::open_unless_cancelled(&request.path, &files, Some(cancellation));
+    let saved = saved.map_err(Failure::from)?;
     let mut saved = saved
         .with_parents(request.parents.clone())
         .with_disk_server(request.disk_server.clone());

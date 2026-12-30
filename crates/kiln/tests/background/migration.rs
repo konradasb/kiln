@@ -17,7 +17,7 @@ use crate::images::{IMAGE, import, vms_with_files};
 use crate::user::{AGENT, COUNT, User, wait};
 
 /// A process that is killed on drop.
-struct Process(Child);
+pub(crate) struct Process(pub(crate) Child);
 
 impl Drop for Process {
     fn drop(&mut self) {

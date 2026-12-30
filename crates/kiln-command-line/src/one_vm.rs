@@ -13,7 +13,7 @@ mod reserved_directory;
 mod service;
 mod snapshot_requests;
 
-use std::os::fd::BorrowedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use kiln_api::{Change, EventLog, Problem, VmOrigin};
@@ -45,6 +45,9 @@ pub(crate) enum OneVm {
         reserved: Option<Claim>,
         /// The dependence of this process on its parent.
         dependence: Option<Dependence>,
+        /// A file that is readable once a signal requests the end of the process. The creation of a
+        /// VM can wait for its source forever, and this thread meanwhile observes no signals.
+        cancellation: OwnedFd,
     },
     /// The VM exists.
     Present {
