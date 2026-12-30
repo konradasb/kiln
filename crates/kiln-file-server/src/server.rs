@@ -35,7 +35,7 @@ use arguments::Arguments;
 use directories::Detail;
 use handles::Handles;
 use nodes::Nodes;
-use reply::Reply;
+use reply::{Reply, frame_for_vmm};
 
 /// The maximum number of background requests that the guest has in flight.
 const MAX_BACKGROUND: u16 = 128;
@@ -118,14 +118,17 @@ impl Server {
                 }
                 FrameKind::Restore => {
                     let result = self.restore(&payload);
-                    self.reply.finish_with(&status_of(result))?
+                    // The state can be large, and no later payload is.
+                    payload = Vec::new();
+                    socket.write_all(&frame_for_vmm(&status_of(result))?)?;
+                    continue;
                 }
                 FrameKind::Save => {
                     let Some(client) = sockets.next() else {
                         continue;
                     };
                     let state = serde_json::to_vec(&self.save(capacity))?;
-                    reply_to(&client, self.reply.finish_with(&state)?);
+                    reply_to(&client, &frame_for_vmm(&state)?);
                     continue;
                 }
                 FrameKind::Fork => {
@@ -137,7 +140,7 @@ impl Server {
                     let result = socket_of_child.and_then(|socket| fork(self, &socket));
                     let result = result.map_err(|error| Errno::from_io_error(&error));
                     let result = result.map_err(|error| error.unwrap_or(Errno::IO));
-                    reply_to(&client, self.reply.finish_with(&status_of(result))?);
+                    reply_to(&client, &frame_for_vmm(&status_of(result))?);
                     continue;
                 }
             };

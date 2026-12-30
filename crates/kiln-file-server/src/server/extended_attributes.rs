@@ -138,6 +138,7 @@ impl Server {
             Err(error) => Err(error),
         }
     }
+
     /// Removes the capabilities that a guest has given to a program. Linux does this at each change
     /// of the content or the owner, and the guest relies on the server for it
     /// ([`HANDLE_KILL_PRIVILEGES`](fuse::capabilities::HANDLE_KILL_PRIVILEGES)).

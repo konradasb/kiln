@@ -128,19 +128,18 @@ impl Reply {
         self.push(&FrameReplyHeader::new(0, self.grant));
         self.frame()
     }
+}
 
-    /// Replaces the reply with a frame that has this payload, for the VMM.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the payload is too large.
-    pub(super) fn finish_with(&mut self, payload: &[u8]) -> Result<&[u8], Errno> {
-        let size = u32::try_from(payload.len()).map_err(|_| Errno::FBIG)?;
-        self.size = 0;
-        self.push(&FrameReplyHeader::new(size, None));
-        self.push_bytes(payload);
-        Ok(self.frame())
-    }
+/// Returns a frame with this payload for the VMM. The frame with a state can be large, so it does
+/// not use the buffer of the replies to the guest, which the server keeps.
+///
+/// # Errors
+///
+/// Fails if the payload is too large.
+pub(super) fn frame_for_vmm(payload: &[u8]) -> Result<Vec<u8>, Errno> {
+    let size = u32::try_from(payload.len()).map_err(|_| Errno::FBIG)?;
+    let header = FrameReplyHeader::new(size, None);
+    Ok([header.as_bytes(), payload].concat())
 }
 
 #[cfg(test)]
