@@ -300,15 +300,22 @@ pub enum MachineError {
     )]
     PrivateMemory,
     /// A device has not completed its requests in time.
-    #[error("the device in PCI slot {slot} did not complete its requests in time")]
+    #[error("the {} did not complete its requests in time", name_in_slot(.device.as_deref(), *.slot))]
     DeviceStuck {
         /// The PCI slot of the device.
         slot: u8,
+        /// The kind and the ID of the device, if the spec contains it.
+        device: Option<String>,
     },
     /// The host kernel does not return the queues of a network card with vhost-net, and may still
     /// access the guest memory.
-    #[error("vhost-net does not return the queues of a network card: {0}")]
-    VhostNotStopped(#[source] io::Error),
+    #[error("vhost-net does not return the queues of the network card `{card}`: {source}")]
+    VhostNotStopped {
+        /// The ID of the network card.
+        card: String,
+        /// The reason.
+        source: io::Error,
+    },
     /// A device cannot be connected to the guest.
     #[error(transparent)]
     Transport(#[from] TransportError),
@@ -331,4 +338,9 @@ impl MachineError {
     pub(crate) fn exhausted(what: &'static str) -> impl FnOnce(io::Error) -> Self {
         move |source| Self::Exhausted { what, source }
     }
+}
+
+/// Describes a device by its name, if it has one, and by its PCI slot, which the guest shows too.
+fn name_in_slot(device: Option<&str>, slot: u8) -> String {
+    format!("{} in PCI slot {slot}", device.unwrap_or("device"))
 }

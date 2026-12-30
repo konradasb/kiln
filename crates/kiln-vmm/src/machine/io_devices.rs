@@ -2,6 +2,7 @@
 
 mod back_end_states;
 
+use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,7 @@ use kiln_net::Network;
 use kiln_packet_filter::{PacketFilter, ResolvedAddress};
 use kiln_pmem::Pmem;
 use kiln_shared_directory::SharedDirectory;
+use kiln_spec::VmSpec;
 use kiln_vhost_user::{BackEndError, MemoryUpdate, VhostUser};
 use kiln_vsock::Vsock;
 
@@ -87,13 +89,14 @@ impl IoDevices {
     /// # Errors
     ///
     /// Fails if the host kernel continues to serve a card. It then serves the others again too.
-    fn suspend_vhost(&self) -> Result<(), MachineError> {
-        let results = self.networks.iter().map(|card| card.suspend_vhost());
+    fn suspend_vhost(&self, spec: &VmSpec) -> Result<(), MachineError> {
+        let cards = self.networks.iter().enumerate();
+        let results = cards.map(|(index, card)| {
+            let suspended = card.suspend_vhost();
+            suspended.map_err(|source| vhost_not_stopped(spec, index, source))
+        });
         let result = results.fold(Ok(()), Result::and);
-        result.map_err(|error| {
-            self.resume_vhost();
-            MachineError::VhostNotStopped(error)
-        })
+        result.inspect_err(|_| self.resume_vhost())
     }
 
     /// Ensures that the host kernel does not access the guest memory while the devices are at rest.
@@ -101,10 +104,12 @@ impl IoDevices {
     /// # Errors
     ///
     /// Fails if the kernel does not return the queues of a card.
-    pub(super) fn release_vhost(&self) -> Result<(), MachineError> {
-        let mut cards = self.networks.iter();
-        let released = cards.try_for_each(|card| card.release_vhost());
-        released.map_err(MachineError::VhostNotStopped)
+    pub(super) fn release_vhost(&self, spec: &VmSpec) -> Result<(), MachineError> {
+        let mut cards = self.networks.iter().enumerate();
+        cards.try_for_each(|(index, card)| {
+            let released = card.release_vhost();
+            released.map_err(|source| vhost_not_stopped(spec, index, source))
+        })
     }
 
     /// Lets the host kernel serve the network cards with vhost-net again.
@@ -136,8 +141,15 @@ impl IoDevices {
     /// Returns whether all back ends of vhost-user devices can log their writes to the guest
     /// memory.
     pub(crate) fn back_ends_can_log(&self) -> bool {
+        self.back_end_without_log().is_none()
+    }
+
+    /// Returns the ID of the first vhost-user device whose back end cannot log its writes to the
+    /// guest memory.
+    pub(crate) fn back_end_without_log(&self) -> Option<&str> {
         let mut back_ends = self.back_ends.iter();
-        back_ends.all(|device| device.can_log_writes())
+        let device = back_ends.find(|device| !device.can_log_writes())?;
+        Some(&device.settings().name)
     }
 
     /// Ensures that every write of a device to the guest memory is logged. Kiln then serves all
@@ -148,8 +160,8 @@ impl IoDevices {
     ///
     /// Fails if the host kernel continues to serve a card, or if a back end cannot log its writes
     /// or does not reply in time. Nothing is logged then.
-    pub(super) fn begin_write_logs(&self) -> Result<(), MachineError> {
-        self.suspend_vhost()?;
+    pub(super) fn begin_write_logs(&self, spec: &VmSpec) -> Result<(), MachineError> {
+        self.suspend_vhost(spec)?;
         let mut back_ends = self.back_ends.iter();
         let checked = back_ends.try_for_each(|device| {
             let checked = device.check_write_log();
@@ -206,6 +218,15 @@ impl IoDevices {
         for filter in self.networks.iter().filter_map(|network| network.filter()) {
             filter.end_pause(Instant::now());
         }
+    }
+}
+
+/// Returns the error for the network card with this index, which the host kernel still serves.
+fn vhost_not_stopped(spec: &VmSpec, index: usize, source: io::Error) -> MachineError {
+    let card = spec.networks.get(index).and_then(|card| card.id.clone());
+    MachineError::VhostNotStopped {
+        card: card.unwrap_or_default(),
+        source,
     }
 }
 

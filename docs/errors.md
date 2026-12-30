@@ -1428,8 +1428,9 @@ how far it gets.
 **A device does not quiesce**
 
 Before a VM can be saved, forked or rebooted, its devices must complete the guest's outstanding
-requests. One device did not do so within five seconds. The message names its PCI slot. In the guest,
-`lspci` lists the devices by their slots in hexadecimal digits: slot 10 is `00:0a.0`.
+requests. One device did not do so within five seconds. The message names the device by its ID in
+the spec, and by its PCI slot. In the guest, `lspci` lists the devices by their slots in hexadecimal
+digits: slot 10 is `00:0a.0`. Devices without an ID, such as the balloon, have only the slot.
 
 No snapshot or clone is created, and the VM continues to run. The guest was suspended for those five
 seconds. The exception is a guest that was about to reboot: it cannot continue, and its VM has
@@ -1439,7 +1440,7 @@ The most common cause is a disk whose storage does not respond, such as a file o
 network file system, or storage with much data to write when the guest requests a flush. Check
 `dmesg` for storage errors, and try again once the storage responds.
 
-If the message names vhost-net, the kernel of the host refused to stop serving a network card, and
+If the message names vhost-net, the kernel of the host refused to stop serving this network card, and
 may still write to the memory of the guest. The card does not work until the guest reboots or resets
 it. If a reboot fails too, start the VM again in a new process.
 

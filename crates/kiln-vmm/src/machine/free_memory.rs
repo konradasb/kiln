@@ -107,7 +107,7 @@ impl Parts {
             self.take_logged_pages()?;
             return Ok(());
         }
-        self.io_devices.begin_write_logs()?;
+        self.io_devices.begin_write_logs(&self.spec)?;
         let (vm, memory) = (&*self.board.vm, self.board.memory());
         memory.track_written_pages();
         let _ = memory.take_written_pages();

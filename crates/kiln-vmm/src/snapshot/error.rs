@@ -49,8 +49,10 @@ pub enum SnapshotError {
         problem: &'static str,
     },
     /// The overlay of a disk cannot be read for a migration.
-    #[error("cannot read the overlay of a disk: {source}")]
+    #[error("cannot read the overlay of the disk `{disk}`: {source}")]
     OverlayNotRead {
+        /// The ID of the disk.
+        disk: String,
         /// The reason.
         source: io::Error,
     },
@@ -108,9 +110,12 @@ pub enum SnapshotError {
         /// The reason.
         source: io::Error,
     },
-    /// The persistent overlay of a disk does not contain all writes of the guest.
-    #[error("cannot write the overlay of a disk: {source}")]
+    /// The persistent overlay of a disk, or the image of a pmem device, does not contain all writes
+    /// of the guest.
+    #[error("cannot write the last data of the {device}: {source}")]
     DiskNotWritten {
+        /// The kind and the ID of the device.
+        device: String,
         /// The reason.
         source: io::Error,
     },

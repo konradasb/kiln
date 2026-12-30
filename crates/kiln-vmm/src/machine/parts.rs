@@ -200,9 +200,9 @@ impl Parts {
         match self.board.reset() {
             // The device may be waiting for missing memory.
             Err(MachineError::DeviceStuck { .. }) if self.give_up_missing_memory() => {
-                self.board.reset()?;
+                self.board.reset().map_err(|error| self.with_name(error))?;
             }
-            result => result?,
+            result => result.map_err(|error| self.with_name(error))?,
         }
         self.memory_devices.reset()?;
         self.pager = None;
@@ -232,7 +232,7 @@ impl Parts {
         if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
             return;
         }
-        let written = self.board.rest().and_then(|_resting| self.write_disks());
+        let written = self.rest_devices().and_then(|_resting| self.write_disks());
         if let Err(error) = written {
             log::warn!("cannot write the last data of the guest to its overlays: {error}");
         }

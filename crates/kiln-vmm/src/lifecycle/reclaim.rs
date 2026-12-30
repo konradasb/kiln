@@ -33,8 +33,9 @@ impl Vm {
         if machine.parts().memory_devices().balloon().is_none() {
             return Err(GuestResourceError::NoBalloon);
         }
-        if !machine.parts().io_devices().back_ends_can_log() {
-            return Err(GuestResourceError::WritesOfBackEnd);
+        if let Some(device) = machine.parts().io_devices().back_end_without_log() {
+            let device = device.to_owned();
+            return Err(GuestResourceError::WritesOfBackEnd { device });
         }
         if self.unfinished_snapshot.is_some() {
             return Err(GuestResourceError::SnapshotInProgress);

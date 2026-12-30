@@ -174,6 +174,7 @@ impl Board {
             drop(pausing.cancel());
             MachineError::DeviceStuck {
                 slot: slot.number(),
+                device: None,
             }
         })?;
         self.pci.remove(slot);
@@ -228,6 +229,12 @@ impl Board {
             SlotDevice::Virtio(position) => self.transports.get(position).map(|(slot, _)| *slot),
             SlotDevice::Host(index) => self.slots_of_host_devices().nth(index),
         }
+    }
+
+    /// Returns the position of the virtio device in a slot, in the order of the spec.
+    pub(in crate::machine) fn position_in_slot(&self, slot: u8) -> Option<usize> {
+        let mut transports = self.transports.iter();
+        transports.position(|(other, _)| other.number() == slot)
     }
 
     /// Returns the hotplug registers.

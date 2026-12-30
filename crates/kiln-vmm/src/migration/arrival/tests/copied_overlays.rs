@@ -4,15 +4,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::{env, fs, process};
 
-use kiln_block::{
-    Block, Disk, DiskPass, IoMethod, OverlayOutline, ReceivedOverlayFile, RingSupply, WhenNew,
-};
+use kiln_block::{Block, Disk, IoMethod, OverlayOutline, ReceivedOverlayFile, RingSupply, WhenNew};
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
 
 use super::*;
-use crate::migration::{CopiedOverlay, OverlaySender};
+use crate::migration::{CopiedOverlay, OverlayPass, OverlaySender};
 
 /// The size of the disk in sectors.
 const SECTORS: u64 = 32 << 10;
@@ -59,7 +57,7 @@ impl Hosts {
     }
 
     /// Returns a pass over all sectors of an overlay.
-    fn pass_over(&self, name: &str) -> DiskPass {
+    fn pass_over(&self, name: &str) -> OverlayPass {
         let disk = self.base();
         let disk = disk.with_overlay(&self.file(name), &[], WhenNew::Refuse);
         let block = Block::new(
@@ -69,13 +67,16 @@ impl Hosts {
             Arc::new(RingSupply::until_confinement()),
             RateLimits::default(),
         );
-        block.unwrap().begin_transfer().unwrap().begin_pass()
+        OverlayPass {
+            disk: name.to_owned(),
+            sectors: block.unwrap().begin_transfer().unwrap().begin_pass(),
+        }
     }
 
     /// Returns all sectors of an overlay.
     fn sectors_of(&self, name: &str) -> Sectors {
         let mut sectors = Sectors::new();
-        let read = self.pass_over(name).read(
+        let read = self.pass_over(name).sectors.read(
             |_| true,
             |first, data| {
                 let chunks = (first..).zip(data.chunks(SECTOR));

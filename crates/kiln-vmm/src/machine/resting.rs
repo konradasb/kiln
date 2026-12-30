@@ -66,9 +66,9 @@ impl PausedMachine {
         let loaded = loaded.and_then(|()| self.parts.loader.wait_until_confined());
         let loaded = loaded.and_then(|()| self.parts.loader.wait_until_idle());
         let loaded = loaded.and_then(|()| Ok(self.vcpus.wait_until_started()?));
-        match loaded.and_then(|()| self.parts.board.rest()) {
+        match loaded.and_then(|()| self.parts.rest_devices()) {
             Ok(devices) => {
-                if let Err(error) = self.parts.io_devices.release_vhost() {
+                if let Err(error) = self.parts.io_devices.release_vhost(&self.parts.spec) {
                     self.parts.board.wake(devices);
                     return Err((Box::new(self), error));
                 }
@@ -226,7 +226,8 @@ impl RestingMachine {
             .load_back_ends(&spec, &back_end_states)?;
         // The devices write to the memory before they resume, and these writes must be tracked too.
         let snapshot = snapshot.filter(|_| spec.memory.track_changes);
-        let changes = snapshot.map(|id| track_changes(id, &assembly.io_devices, &assembly.board));
+        let changes =
+            snapshot.map(|id| track_changes(id, &spec, &assembly.io_devices, &assembly.board));
         let changes = changes.transpose()?;
         let devices = assembly
             .board
@@ -319,7 +320,12 @@ impl RestingMachine {
     pub(super) fn count_changes_since(&mut self, snapshot: SnapshotId) -> Result<(), MachineError> {
         // The previous changes are no longer valid, even if this method fails.
         self.parts.changes = None;
-        let changes = track_changes(snapshot, &self.parts.io_devices, &self.parts.board)?;
+        let changes = track_changes(
+            snapshot,
+            &self.parts.spec,
+            &self.parts.io_devices,
+            &self.parts.board,
+        )?;
         self.parts.changes = Some(changes);
         Ok(())
     }
@@ -428,10 +434,11 @@ fn start_servers(
 /// Tracks changes of the memory from now on. The snapshot must contain all current contents.
 fn track_changes(
     snapshot: SnapshotId,
+    spec: &VmSpec,
     io_devices: &IoDevices,
     board: &Board,
 ) -> Result<MemoryChanges, MachineError> {
-    io_devices.begin_write_logs()?;
+    io_devices.begin_write_logs(spec)?;
     Ok(MemoryChanges::since(snapshot, &*board.vm, board.memory())?)
 }
 

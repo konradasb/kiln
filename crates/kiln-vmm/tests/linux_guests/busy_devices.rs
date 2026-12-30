@@ -212,6 +212,8 @@ fn a_vm_continues_if_its_storage_does_not_respond_in_time() {
     vm.save(first.files()).unwrap();
     let error = outcome(&mut vm).unwrap_err();
     assert_eq!(error.code(), ErrorCode::DeviceStuck, "{error}");
+    let device = "the disk `disk1` in PCI slot ";
+    assert!(error.to_string().starts_with(device), "{error}");
     // The copy of the memory was complete, and has filled the file.
     let memory = fs::metadata(first.0.join(MEMORY_FILE)).unwrap();
     assert_eq!(memory.len(), 0);

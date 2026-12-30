@@ -13,6 +13,22 @@ use kiln_snapshot::{Run, runs};
 use super::MigrationConnection;
 use crate::SnapshotError;
 
+/// The sectors of an overlay in one pass over the disks.
+#[derive(Debug)]
+pub(crate) struct OverlayPass {
+    /// The ID of the disk.
+    pub(crate) disk: String,
+    /// The sectors.
+    pub(crate) sectors: DiskPass,
+}
+
+impl OverlayPass {
+    /// Returns the number of bytes to copy.
+    pub(crate) fn size(&self) -> u64 {
+        self.sectors.size()
+    }
+}
+
 /// The source of the sectors of one overlay.
 #[derive(Debug)]
 pub(crate) struct OverlaySender<'vm> {
@@ -45,7 +61,7 @@ impl<'vm> OverlaySender<'vm> {
     pub(crate) fn send(
         vm: &'vm mut DepartingVm<MigrationConnection, MigrationConnection>,
         disk: u32,
-        pass: &DiskPass,
+        pass: &OverlayPass,
         goes_on: impl FnMut(u64) -> bool,
     ) -> Result<ControlFlow<()>, SnapshotError> {
         let mut sender = Self {
@@ -56,7 +72,7 @@ impl<'vm> OverlaySender<'vm> {
             zeros: Parts::default(),
         };
         let mut failure = None;
-        let read = pass.read(goes_on, |first, data| {
+        let read = pass.sectors.read(goes_on, |first, data| {
             sender.add(first, data).map_err(|error| {
                 failure = Some(error);
                 io::ErrorKind::Other.into()
@@ -65,7 +81,10 @@ impl<'vm> OverlaySender<'vm> {
         if let Some(error) = failure {
             return Err(error.into());
         }
-        let read = read.map_err(|source| SnapshotError::OverlayNotRead { source })?;
+        let read = read.map_err(|source| SnapshotError::OverlayNotRead {
+            disk: pass.disk.clone(),
+            source,
+        })?;
         // The next pass can contain the same sectors, so nothing may remain.
         sender.send_content()?;
         sender.send_zeros()?;

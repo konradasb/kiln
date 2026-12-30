@@ -12,11 +12,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use kiln_block::DiskPass;
 use kiln_snapshot::{PAGE_SIZE, PageSet, SnapshotId};
 
 use super::overlay_copies::OverlayCopies;
 use super::{Parts, RunningMachine};
+use crate::migration::OverlayPass;
 use crate::snapshot::{MemoryPass, PassPages, SnapshotError, SnapshotTarget, random_snapshot_id};
 
 /// The number of remaining bytes at which the machine is paused. Copying them takes about one
@@ -138,7 +138,7 @@ impl LiveCopy {
     }
 
     /// Returns the last pass over the overlays. The machine must be at rest.
-    pub(super) fn last_overlay_passes(&mut self) -> Vec<DiskPass> {
+    pub(super) fn last_overlay_passes(&mut self) -> Vec<OverlayPass> {
         self.overlays.note_written();
         self.overlays.begin_pass()
     }

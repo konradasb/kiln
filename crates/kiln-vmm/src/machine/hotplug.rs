@@ -17,7 +17,7 @@ use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, ShareSpec, VmSpec};
 use kiln_vfio_files::HostDeviceFiles;
 use kiln_vhost_user::VhostUser;
 
-use super::board::{SlotDevice, SlotlessDevice};
+use super::board::{RestingDevice, SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
 use super::host_files::OpenNetwork;
 use super::loader::EndOfRequests;
@@ -278,7 +278,7 @@ impl Parts {
         self.io_devices.pmem.extend(devices.io_devices.pmem);
         // The host kernel and new back ends do not report their writes to an active log.
         if self.changes.is_some()
-            && let Err(error) = self.io_devices.begin_write_logs()
+            && let Err(error) = self.io_devices.begin_write_logs(&spec)
         {
             log::warn!("the changes since the last snapshot are no longer known: {error}");
             self.changes = None;
@@ -334,6 +334,7 @@ impl Parts {
                 }
             };
             if let Err(error) = self.board.unplug(position, deadline) {
+                let error = self.with_name(error);
                 log::warn!("a device that the guest has ejected stays: {error}");
                 return None;
             }
@@ -375,6 +376,40 @@ impl Parts {
         self.workers = mem::take(&mut devices.workers);
         self.io_devices.limiters = mem::take(&mut devices.io_devices.limiters);
         result.map(|()| devices)
+    }
+
+    /// Brings all virtio devices to rest, like [`Board::rest`](super::board::Board::rest).
+    pub(super) fn rest_devices(&mut self) -> Result<Vec<RestingDevice>, MachineError> {
+        self.board.rest().map_err(|error| self.with_name(error))
+    }
+
+    /// Adds the name of the device to the error of the board for a device that does not complete
+    /// its requests.
+    pub(super) fn with_name(&self, error: MachineError) -> MachineError {
+        match error {
+            MachineError::DeviceStuck { slot, device: None } => {
+                let position = self.board.position_in_slot(slot);
+                let device = position.and_then(|position| self.name_of(position));
+                MachineError::DeviceStuck { slot, device }
+            }
+            error => error,
+        }
+    }
+
+    /// Returns the kind and the ID of the virtio device at a position, if the spec contains it.
+    fn name_of(&self, position: usize) -> Option<String> {
+        let spec = &self.spec;
+        let (kind, id) = match self.removable_device(SlotDevice::Virtio(position))? {
+            RemovableDevice::Disk(index) => ("disk", &spec.disks.get(index)?.id),
+            RemovableDevice::Network(index) => ("network card", &spec.networks.get(index)?.id),
+            RemovableDevice::Share(index) => ("shared directory", &spec.shares.get(index)?.tag),
+            RemovableDevice::VhostUser(index) => {
+                ("vhost-user device", &spec.vhost_user.get(index)?.id)
+            }
+            RemovableDevice::Pmem(index) => ("pmem device", &spec.pmem.get(index)?.id),
+            RemovableDevice::Host(index) => ("host device", &spec.host_devices.get(index)?.id),
+        };
+        Some(format!("{kind} `{}`", id.as_deref()?))
     }
 
     /// Returns the kind and the index of a device, if it can be removed.

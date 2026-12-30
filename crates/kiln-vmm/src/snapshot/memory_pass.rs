@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use kiln_block::DiskPass;
 use kiln_memory::{FilePlace, GuestMemory, fill_small_gaps};
 use kiln_migration::DepartingVm;
 use kiln_snapshot::{PageSet, SnapshotId};
@@ -20,7 +19,7 @@ use super::job::{not_written, positions_of, size_of};
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
-use crate::migration::{MemorySender, MigrationConnection, OverlaySender, ZeroPages};
+use crate::migration::{MemorySender, MigrationConnection, OverlayPass, OverlaySender, ZeroPages};
 use crate::{MachineEvent, MigrationTarget};
 
 /// A pass over the memory, for a snapshot in files or a migration.
@@ -35,7 +34,7 @@ pub(crate) struct MemoryPass {
     /// The pages to copy.
     pub(crate) pages: PassPages,
     /// The sectors of the overlays to copy, in the order of the outline. Only a migration has them.
-    pub(crate) overlays: Vec<DiskPass>,
+    pub(crate) overlays: Vec<OverlayPass>,
     /// Cleared when the snapshot is cancelled.
     pub(crate) is_wanted: Arc<AtomicBool>,
 }
@@ -78,7 +77,7 @@ impl MemoryPass {
                 pages.ranges().map(positions_of).collect()
             }
         };
-        let overlays = self.overlays.iter().map(DiskPass::size);
+        let overlays = self.overlays.iter().map(OverlayPass::size);
         let size = overlays.fold(size_of(&parts), u64::saturating_add);
         let written = match (&*self.target, self.target.memory_file()) {
             (_, Some(place)) => self.write_to_file(place, parts, size, events)?,
@@ -164,7 +163,7 @@ impl MemoryPass {
         }
         let sync_started = Instant::now();
         vm.sync_sectors()?;
-        let sizes = self.overlays.iter().map(DiskPass::size);
+        let sizes = self.overlays.iter().map(OverlayPass::size);
         Ok(ControlFlow::Continue(Some(OverlayTimes {
             size: sizes.fold(0, u64::saturating_add),
             total: started.elapsed(),

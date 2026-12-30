@@ -55,8 +55,11 @@ pub enum GuestResourceError {
     },
     /// The back end of a vhost-user device cannot log its writes, and those to free memory would be
     /// lost.
-    #[error("the back end of a vhost-user device of the VM cannot log its memory writes")]
-    WritesOfBackEnd,
+    #[error("the back end of the vhost-user device `{device}` cannot log its memory writes")]
+    WritesOfBackEnd {
+        /// The ID of the device.
+        device: String,
+    },
     /// A snapshot is in progress, and the VM cannot be paused for another operation.
     #[error("a snapshot of the VM is in progress")]
     SnapshotInProgress,
@@ -78,7 +81,7 @@ impl GuestResourceError {
         match self {
             Self::NoBalloon => ErrorCode::NoBalloon,
             Self::MachineGone | Self::NotRunning { .. } => ErrorCode::StateNotAllowed,
-            Self::WritesOfBackEnd => ErrorCode::HiddenByBackEnd,
+            Self::WritesOfBackEnd { .. } => ErrorCode::HiddenByBackEnd,
             Self::SnapshotInProgress => ErrorCode::SnapshotInProgress,
             Self::DebuggerAttached => ErrorCode::DebuggerAttached,
             Self::Machine(error) => error.code(),

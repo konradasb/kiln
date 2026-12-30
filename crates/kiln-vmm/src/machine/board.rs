@@ -367,7 +367,7 @@ impl Board {
             };
             self.transports.push((slot, transport));
         }
-        Err(MachineError::DeviceStuck { slot })
+        Err(MachineError::DeviceStuck { slot, device: None })
     }
 
     /// Resets the board for a new guest. The vCPUs must be paused.

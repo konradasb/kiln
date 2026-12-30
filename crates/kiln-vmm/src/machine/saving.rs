@@ -22,8 +22,8 @@ use crate::VcpuActivity;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::MachineEvents;
 use crate::snapshot::{
-    CopiedDisk, FinishedLiveCopy, SavedContents, SnapshotError, SnapshotJob, SnapshotTarget,
-    random_snapshot_id,
+    CopiedDisk, FinishedLiveCopy, OtherDisk, SavedContents, SnapshotError, SnapshotJob,
+    SnapshotTarget, random_snapshot_id,
 };
 
 /// A machine that is paused until its snapshot contains the memory, or until the snapshot is
@@ -189,7 +189,10 @@ impl RestingMachine {
                 return Ok(None);
             }
             if !target.has_disk(spec) {
-                contents.other_disks.push(disk.disk_writer());
+                contents.other_disks.push(OtherDisk {
+                    name: format!("disk `{id}`"),
+                    writer: disk.disk_writer(),
+                });
                 return Ok(None);
             }
             let copy = disk.disk_copy(basis);
@@ -205,11 +208,16 @@ impl RestingMachine {
     }
 
     /// Returns the writers of the pmem devices, whose content is never in a snapshot.
-    fn pmem_writers(&self) -> Vec<DiskWriter> {
+    fn pmem_writers(&self) -> Vec<OtherDisk> {
         let devices = self.parts.io_devices.pmem.iter();
-        devices
-            .map(|device| DiskWriter::of_image(device.image()))
-            .collect()
+        let writers = devices.zip(&self.parts.spec.pmem).map(|(device, spec)| {
+            let id = spec.id.as_deref().unwrap_or_default();
+            OtherDisk {
+                name: format!("pmem device `{id}`"),
+                writer: DiskWriter::of_image(device.image()),
+            }
+        });
+        writers.collect()
     }
 
     /// Returns the known changes since the last snapshot, and the remaining pages of a live copy.

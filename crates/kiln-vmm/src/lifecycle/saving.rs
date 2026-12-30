@@ -591,7 +591,7 @@ impl Vm {
             Ok(machine) => Ok((machine, afterwards)),
             Err((
                 machine,
-                error @ (MachineError::DeviceStuck { .. } | MachineError::VhostNotStopped(_)),
+                error @ (MachineError::DeviceStuck { .. } | MachineError::VhostNotStopped { .. }),
             )) => {
                 self.phase = Phase::Paused(machine);
                 self.go_on(afterwards);

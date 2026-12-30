@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use kiln_block::{DiskCopy, DiskPass, DiskWriter, SavedPart};
+use kiln_block::{DiskCopy, DiskWriter, SavedPart};
 use kiln_memory::{GuestMemory, JointSync};
 use kiln_snapshot::{
     Checksum, Description, DiskContents, PAGE_SIZE, PageSet, SavedDisk, SnapshotId, write_state,
@@ -23,7 +23,7 @@ use rustix::rand::{GetRandomFlags, getrandom};
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
 use crate::events::EventSender;
-use crate::migration::SentVm;
+use crate::migration::{OverlayPass, SentVm};
 use crate::{MachineError, MachineEvent, MachineState};
 
 /// A snapshot to write.
@@ -80,6 +80,15 @@ pub struct SavedDump {
     pub kernel: Option<String>,
 }
 
+/// A disk or a pmem device whose content the snapshot does not contain.
+#[derive(Debug)]
+pub(crate) struct OtherDisk {
+    /// The kind and the ID of the device, for an error message.
+    pub(crate) name: String,
+    /// The writer of its files.
+    pub(crate) writer: DiskWriter,
+}
+
 /// The contents of a machine for a snapshot.
 #[derive(Debug)]
 pub(crate) struct SavedContents {
@@ -92,12 +101,12 @@ pub(crate) struct SavedContents {
     /// The live copy of the memory, if there is one.
     pub(crate) live_copy: Option<FinishedLiveCopy>,
     /// The remaining sectors of the overlays that a migration copies, in the order of the outline.
-    pub(crate) overlays: Vec<DiskPass>,
+    pub(crate) overlays: Vec<OverlayPass>,
     /// The disks in the snapshot.
     pub(crate) disks: Vec<CopiedDisk>,
     /// The other disks. All completed writes of the guest are written to their files, so that a
     /// copy of these files matches the snapshot.
-    pub(crate) other_disks: Vec<DiskWriter>,
+    pub(crate) other_disks: Vec<OtherDisk>,
 }
 
 /// A copy of the memory that was made while the guest was running.
@@ -193,8 +202,11 @@ impl SnapshotJob {
             return Ok(Written::Complete(Saved::Dump(dump)));
         }
         for disk in &self.contents.other_disks {
-            let written = disk.write(|| self.is_wanted());
-            written.map_err(|source| SnapshotError::DiskNotWritten { source })?;
+            let written = disk.writer.write(|| self.is_wanted());
+            written.map_err(|source| SnapshotError::DiskNotWritten {
+                device: disk.name.clone(),
+                source,
+            })?;
         }
         let changes = &self.contents.changes;
         let changed_pages = self.description.parent.map(|_| changes.to_bytes());
@@ -241,7 +253,7 @@ impl SnapshotJob {
     ) -> impl FnMut(u64) -> bool + use<'job> {
         let live_copy = self.contents.live_copy.as_ref();
         let copied = live_copy.map_or(0, |live_copy| live_copy.copied);
-        let overlays = self.contents.overlays.iter().map(DiskPass::size);
+        let overlays = self.contents.overlays.iter().map(OverlayPass::size);
         let disks = self.contents.disks.iter().map(|disk| disk.copy.size());
         let size = disks
             .chain(overlays)
