@@ -2,13 +2,14 @@
 
 use std::fs::File;
 use std::io;
+use std::ops::{ControlFlow, Range};
 use std::os::unix::fs::FileExt;
 
 use kiln_block::write_copies;
 use kiln_memory::{JointSync, begin_write_back, fill_small_gaps};
 use kiln_trace::try_in_span;
 
-use super::{CopiedDisk, SavedContents, SnapshotJob, not_written};
+use super::{CopiedDisk, MemoryView, SnapshotJob, not_written};
 use crate::events::EventSender;
 use crate::snapshot::{SnapshotError, SnapshotFile, SnapshotFiles};
 
@@ -40,31 +41,65 @@ impl SnapshotJob {
         written.map_err(not_written(SnapshotFile::State))
     }
 
-    /// Writes the memory or its changes, and then the disks. The guest runs during the copy of the
-    /// disks.
+    /// Writes the memory or its changes, and the disks. The guest runs during the copy of the
+    /// disks, and also during that of frozen memory.
     fn write_contents(
         &self,
         files: &SnapshotFiles,
         events: &EventSender,
     ) -> Result<(), SnapshotError> {
-        let SavedContents { memory, disks, .. } = &self.contents;
+        self.release_guest_of_frozen_memory(events)?;
         let parts = self.memory_parts();
         let mut may_continue = self.progress(&parts, events);
+        match self.contents.view {
+            MemoryView::Shared => {
+                self.write_memory(files, parts, &mut may_continue)?;
+                self.release_guest_of_shared_memory(events)?;
+                self.write_disks(files, &mut may_continue)?;
+            }
+            // The guest waits before it overwrites a sector that has not been copied yet, so the
+            // disks are first.
+            MemoryView::Frozen => {
+                self.write_disks(files, &mut may_continue)?;
+                self.write_memory(files, parts, &mut may_continue)?;
+            }
+        }
+        if may_continue(0) {
+            Ok(())
+        } else {
+            Err(SnapshotError::Interrupted)
+        }
+    }
+
+    /// Writes these parts of the memory.
+    fn write_memory(
+        &self,
+        files: &SnapshotFiles,
+        parts: Vec<Range<u64>>,
+        may_continue: &mut impl FnMut(u64) -> bool,
+    ) -> Result<(), SnapshotError> {
+        let memory = &self.contents.memory;
         let written = try_in_span("snapshot.write_memory", || {
             if self.contents.live_copy.is_some() {
-                let parts = memory.overwrite_parts_of_file(&files.memory, parts, &mut may_continue);
+                let parts = memory.overwrite_parts_of_file(&files.memory, parts, may_continue);
                 return parts.map_err(SnapshotError::from);
             }
             if files.incremental.is_some() {
                 fill_small_gaps(&files.memory, &parts)
                     .map_err(not_written(SnapshotFile::Memory))?;
             }
-            Ok(memory.write_parts_to_file(&files.memory, parts, &mut may_continue)?)
+            Ok(memory.write_parts_to_file(&files.memory, parts, may_continue)?)
         })?;
-        if written.is_break() {
-            return Err(SnapshotError::Interrupted);
-        }
-        self.release_guest(events)?;
+        all_of(written)
+    }
+
+    /// Writes the disks.
+    fn write_disks(
+        &self,
+        files: &SnapshotFiles,
+        may_continue: &mut impl FnMut(u64) -> bool,
+    ) -> Result<(), SnapshotError> {
+        let disks = &self.contents.disks;
         let failed = |id: &str| not_written(SnapshotFile::Disk(id.to_owned()));
         let copies = disks.iter().map(|CopiedDisk { id, copy }| {
             let file = files.disks.get(id).ok_or(io::ErrorKind::NotFound.into());
@@ -72,17 +107,21 @@ impl SnapshotJob {
         });
         let copies: Vec<_> = copies.collect::<Result<_, SnapshotError>>()?;
         let written = try_in_span("snapshot.write_disks", || {
-            write_copies(&copies, &mut may_continue)
+            write_copies(&copies, may_continue)
         });
         let written = written.map_err(|error| {
             let disk = disks.get(error.position);
             failed(disk.map_or("", |disk| &disk.id))(error.source)
         })?;
-        if written.is_continue() && may_continue(0) {
-            Ok(())
-        } else {
-            Err(SnapshotError::Interrupted)
-        }
+        all_of(written)
+    }
+}
+
+/// Returns an error if a cancellation has stopped a write.
+fn all_of(written: ControlFlow<()>) -> Result<(), SnapshotError> {
+    match written {
+        ControlFlow::Continue(()) => Ok(()),
+        ControlFlow::Break(()) => Err(SnapshotError::Interrupted),
     }
 }
 

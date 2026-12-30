@@ -23,7 +23,7 @@ use crate::VcpuActivity;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::MachineEvents;
 use crate::snapshot::{
-    CopiedDisk, FinishedLiveCopy, OtherDisk, SavedContents, SnapshotError, SnapshotJob,
+    CopiedDisk, FinishedLiveCopy, MemoryView, OtherDisk, SavedContents, SnapshotError, SnapshotJob,
     SnapshotTarget, random_snapshot_id,
 };
 
@@ -155,10 +155,11 @@ impl RestingMachine {
             None => OverlayCopies::begin(&self.parts, &target)?.begin_pass(),
         };
         let (changes, live_copy) = self.collect_changes(live_copy)?;
-        let memory = self.memory().clone();
+        let (memory, view) = self.memory_for(&target)?;
         let mut contents = SavedContents {
             state,
             memory,
+            view,
             changes,
             live_copy,
             overlays,
@@ -173,6 +174,22 @@ impl RestingMachine {
         };
         let job = SnapshotJob::new(id, target, contents, is_wanted);
         Ok((job, disks))
+    }
+
+    /// Returns the memory to write. Without a log of the writes of the guest, no live copy is
+    /// possible, and a frozen copy reduces the pause instead. The guest is paused during a stream
+    /// anyway, because of its disks.
+    fn memory_for(
+        &self,
+        target: &SnapshotTarget,
+    ) -> Result<(GuestMemory, MemoryView), MachineError> {
+        let memory = self.memory();
+        if target.memory_file().is_some()
+            && let Some(frozen) = memory.frozen_copy()?
+        {
+            return Ok((frozen, MemoryView::Frozen));
+        }
+        Ok((memory.clone(), MemoryView::Shared))
     }
 
     /// Adds the disks of the target to the contents, and the writers of the other disks.

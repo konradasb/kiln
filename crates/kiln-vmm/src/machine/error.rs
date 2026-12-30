@@ -71,6 +71,13 @@ pub enum MachineError {
         /// The feature.
         feature: HostFeature,
     },
+    /// The state is from another hypervisor, whose interrupt controller this one cannot continue.
+    #[cfg(target_arch = "aarch64")]
+    #[error("the snapshot requires a host with {system}")]
+    OtherHypervisor {
+        /// The operating system of the hypervisor.
+        system: &'static str,
+    },
     /// The saved state of the interrupt controller is invalid, or this host does not support it.
     #[cfg(target_arch = "aarch64")]
     #[error("cannot restore the interrupt controller: {0}")]

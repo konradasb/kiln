@@ -82,6 +82,16 @@ impl BoardState {
         }
     }
 
+    /// Succeeds, because only one hypervisor runs such machines.
+    #[expect(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        reason = "the method for aarch64 can fail, and has the same signature"
+    )]
+    pub(in crate::machine) fn check_hypervisor(&self) -> Result<(), MachineError> {
+        Ok(())
+    }
+
     /// Returns the size of the address in the BARs of the virtio devices, and of the PCI devices of
     /// the host without a [`Self::large_bar_window`]. `rust-hypervisor-firmware` can access only
     /// the first 4 GiB.

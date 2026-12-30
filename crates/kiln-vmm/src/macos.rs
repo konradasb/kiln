@@ -3,6 +3,7 @@
 
 mod alarm;
 mod kill_timer;
+mod passed_file;
 mod placement;
 
 use std::ffi::OsStr;
@@ -18,6 +19,7 @@ use rustix::termios::ttyname;
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
+pub(crate) use passed_file::type_and_size;
 pub(crate) use placement::Placement;
 
 use crate::machine::HostFeature;
@@ -29,9 +31,12 @@ pub(crate) type HostHypervisor = HypervisorFramework;
 /// Hypervisor.framework has this limit.
 pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = true;
 
-/// The features that this system lacks. Hypervisor.framework does not reveal the state of the
-/// interrupt controller in the format of a snapshot, and does not record changed memory. All other
-/// features depend on facilities of Linux.
+/// Whether the hypervisor saves the interrupt controller in a private format, instead of its
+/// registers.
+pub(crate) const HAS_OPAQUE_INTERRUPT_STATE: bool = true;
+
+/// The features that this system lacks. Hypervisor.framework does not record changed memory, which
+/// incremental snapshots and migrations need. All other features depend on facilities of Linux.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::HostNetworks,
     HostFeature::NetworkSockets,
@@ -42,8 +47,8 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::ReservedHugePages,
     HostFeature::ChangedMemory,
     HostFeature::Forks,
-    HostFeature::Snapshots,
-    HostFeature::CrashDumps,
+    HostFeature::Migrations,
+    HostFeature::MemoryServers,
 ];
 
 /// `O_RESOLVE_BENEATH`: no part of the path can lead out of the directory.

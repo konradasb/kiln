@@ -8,6 +8,7 @@ use super::super::stream_files::StreamOutput;
 use super::{CopiedDisk, SavedContents, SnapshotJob, not_written};
 use crate::events::EventSender;
 use crate::snapshot::{SnapshotError, SnapshotFile, StreamTarget};
+use crate::system;
 
 impl SnapshotJob {
     /// Writes the snapshot with this state and this set of changed pages. On return, the output has
@@ -75,7 +76,7 @@ impl SnapshotJob {
         stream.finish().map_err(failed)?;
         // Only a regular file can be synchronized. For a pipe, the reader is responsible.
         let output = &target.output;
-        if output.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        if system::type_and_size(output).is_ok_and(|(kind, _)| kind.is_file()) {
             output.sync_all().map_err(failed)?;
         }
         Ok(())

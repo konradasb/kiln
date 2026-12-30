@@ -1,6 +1,4 @@
 //! `kiln snapshot`: creates, restores and manages snapshots.
-//!
-//! Snapshots require Linux. On another system, the command can only save a remote VM.
 
 mod cpu_requirements;
 mod create;

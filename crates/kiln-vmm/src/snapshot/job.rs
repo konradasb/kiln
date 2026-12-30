@@ -28,9 +28,9 @@ use crate::{MachineError, MachineEvent, MachineState};
 
 /// A snapshot to write.
 ///
-/// The memory must not change before the event [`MachineEvent::SnapshotCaptured`], unless the
-/// snapshot has been cancelled. The guest can resume after that event. The guards of the disks
-/// delay writes of the guest to sectors that have not been copied yet.
+/// Unless it is frozen, the memory must not change before the event
+/// [`MachineEvent::SnapshotCaptured`] or a cancellation. The guest can resume after that event. The
+/// guards of the disks delay writes of the guest to sectors that have not been copied yet.
 #[derive(Debug)]
 pub(crate) struct SnapshotJob {
     /// The destination.
@@ -89,6 +89,15 @@ pub(crate) struct OtherDisk {
     pub(crate) writer: DiskWriter,
 }
 
+/// The relation between the memory of a snapshot and that of the guest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MemoryView {
+    /// The guest has the same memory, so it must not run before the memory is written.
+    Shared,
+    /// The memory is a copy that does not change, so the guest can run while it is written.
+    Frozen,
+}
+
 /// The contents of a machine for a snapshot.
 #[derive(Debug)]
 pub(crate) struct SavedContents {
@@ -96,6 +105,8 @@ pub(crate) struct SavedContents {
     pub(crate) state: MachineState,
     /// The guest memory.
     pub(crate) memory: GuestMemory,
+    /// The relation of this memory to that of the guest.
+    pub(crate) view: MemoryView,
     /// The changes of the memory since the parent, for an incremental snapshot.
     pub(crate) changes: PageSet,
     /// The live copy of the memory, if there is one.
@@ -268,8 +279,24 @@ impl SnapshotJob {
         }
     }
 
-    /// Reports that the guest can resume, unless the snapshot has been cancelled. All of the memory
-    /// must be written.
+    /// Reports that the guest can resume if the memory does not depend on the guest.
+    fn release_guest_of_frozen_memory(&self, events: &EventSender) -> Result<(), SnapshotError> {
+        match self.contents.view {
+            MemoryView::Shared => Ok(()),
+            MemoryView::Frozen => self.release_guest(events),
+        }
+    }
+
+    /// Reports that the guest can resume if the snapshot contains the memory of the guest itself,
+    /// all of which must be written.
+    fn release_guest_of_shared_memory(&self, events: &EventSender) -> Result<(), SnapshotError> {
+        match self.contents.view {
+            MemoryView::Shared => self.release_guest(events),
+            MemoryView::Frozen => Ok(()),
+        }
+    }
+
+    /// Reports that the guest can resume, unless the snapshot has been cancelled.
     fn release_guest(&self, events: &EventSender) -> Result<(), SnapshotError> {
         // The devices resume only after this event, or after the flag has been cleared. A loss of
         // memory is recorded before any thread can read zeros. If the snapshot is still wanted at

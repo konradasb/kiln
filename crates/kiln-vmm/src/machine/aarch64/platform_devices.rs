@@ -29,6 +29,7 @@ use crate::machine::MachineError;
 use crate::machine::interrupt_input::InterruptInput;
 use crate::machine::large_bar_window::LargeBarWindow;
 use crate::machine::state::VirtioState;
+use crate::system;
 
 /// The state of the devices on the board. The default is the state before the first boot.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -69,6 +70,24 @@ impl BoardState {
             large_bar_window,
             ..Self::default()
         }
+    }
+
+    /// Checks that the state is from the hypervisor of this system.
+    ///
+    /// # Errors
+    ///
+    /// Fails if another hypervisor has saved the interrupt controller.
+    pub(in crate::machine) fn check_hypervisor(&self) -> Result<(), MachineError> {
+        let Some(interrupts) = &self.interrupt_controller else {
+            return Ok(());
+        };
+        let is_opaque = interrupts.opaque.is_some();
+        if is_opaque == system::HAS_OPAQUE_INTERRUPT_STATE {
+            return Ok(());
+        }
+        Err(MachineError::OtherHypervisor {
+            system: if is_opaque { "macOS" } else { "Linux" },
+        })
     }
 
     /// Returns the size of the address in the BARs of the PCI devices.
@@ -351,5 +370,36 @@ impl PlatformDevices {
             controller.reset();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_error_codes::ErrorCode;
+
+    use super::*;
+
+    /// Returns the state of a board whose interrupt controller has been saved by one of the two
+    /// hypervisors.
+    fn state(is_opaque: bool) -> BoardState {
+        BoardState {
+            interrupt_controller: Some(InterruptControllerState {
+                opaque: is_opaque.then(|| [1].as_slice().into()),
+                ..InterruptControllerState::default()
+            }),
+            ..BoardState::default()
+        }
+    }
+
+    #[test]
+    fn a_state_of_another_hypervisor_is_refused() {
+        BoardState::default().check_hypervisor().unwrap();
+        state(system::HAS_OPAQUE_INTERRUPT_STATE)
+            .check_hypervisor()
+            .unwrap();
+        let other = state(!system::HAS_OPAQUE_INTERRUPT_STATE);
+        let error = other.check_hypervisor().unwrap_err();
+        assert_eq!(error.code(), ErrorCode::StateNotRestorable);
+        assert!(error.to_string().contains("requires a host with"));
     }
 }

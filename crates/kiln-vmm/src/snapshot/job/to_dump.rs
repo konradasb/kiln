@@ -65,6 +65,7 @@ impl SnapshotJob {
             file,
             start: MEMORY_POSITION,
         };
+        self.release_guest_of_frozen_memory(events)?;
         let parts = self.memory_parts();
         let mut may_continue = self.progress(&parts, events);
         let written = if self.contents.live_copy.is_some() {
@@ -75,7 +76,7 @@ impl SnapshotJob {
         if written.is_break() {
             return Err(SnapshotError::Interrupted);
         }
-        self.release_guest(events)?;
+        self.release_guest_of_shared_memory(events)?;
         // The kernel never changes its description, so the guest may already run.
         let note = find_kernel_note(memory, || self.is_wanted());
         let ranges: Vec<MemoryRange> = memory

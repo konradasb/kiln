@@ -9,8 +9,10 @@ use kiln_paging::{LazyMemory, Mapped, Progress, ServedMemory, ServerSocket, map_
 use kiln_snapshot::{MemoryChain, PAGE_SIZE, SnapshotId, WorkingSet};
 use kiln_spec::MemoryLoad;
 
+use super::host_support::HostFeature;
 use super::memory_layout::MemoryLayout;
 use super::working_set::EarlyUse;
+use crate::RestoreError;
 
 /// The reason for an unknown working set of a guest that was not restored.
 pub(crate) const NOT_RESTORED: &str = "the VM was not restored from a snapshot";
@@ -92,7 +94,8 @@ impl RestoredMemory {
     ///
     /// # Errors
     ///
-    /// Fails if the server does not provide the memory, or if the host cannot allocate it.
+    /// Fails if the server does not provide the memory, if the host cannot allocate it, or if the
+    /// operating system does not support such restores.
     pub(crate) fn from_server(
         layout: &MemoryLayout,
         snapshot: SnapshotId,
@@ -100,7 +103,8 @@ impl RestoredMemory {
         timeout: Duration,
         working_set: Option<WorkingSet>,
         load: MemoryLoad,
-    ) -> Result<Self, MemoryError> {
+    ) -> Result<Self, RestoreError> {
+        HostFeature::MemoryServers.require()?;
         let memory = layout.allocate()?;
         memory.open_page_table();
         let mut served = ServedMemory::connect(&memory, &snapshot.to_string(), socket, timeout)?;
@@ -235,7 +239,6 @@ mod tests {
     use kiln_units::{ByteSize, GuestAddress};
 
     use super::*;
-    use crate::RestoreError;
 
     #[test]
     fn a_file_that_is_truncated_during_the_load_is_an_error() {

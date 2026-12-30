@@ -129,12 +129,9 @@ impl Vm {
     /// the VM has stopped.
     pub fn save(&mut self, target: impl Into<SnapshotTarget>) -> Result<(), SnapshotError> {
         let target = target.into();
-        let feature = if target.is_dump() {
-            HostFeature::CrashDumps
-        } else {
-            HostFeature::Snapshots
-        };
-        feature.require()?;
+        if matches!(target, SnapshotTarget::Migration(_)) {
+            HostFeature::Migrations.require()?;
+        }
         target.check()?;
         target.check_disks(&self.spec.disks)?;
         if !target.is_dump() {

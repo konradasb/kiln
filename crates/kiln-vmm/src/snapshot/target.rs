@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 use std::fs::File;
-use std::os::unix::fs::FileTypeExt;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -13,7 +12,7 @@ use kiln_spec::DiskSpec;
 
 use super::files::check_empty;
 use super::{SnapshotError, SnapshotFile, SnapshotFiles};
-use crate::MigrationTarget;
+use crate::{MigrationTarget, system};
 
 /// The destination of a snapshot.
 #[derive(Debug)]
@@ -238,16 +237,18 @@ fn check_copied_overlays(
 
 /// Checks the type of the output for a stream, which must not be a terminal, for example.
 fn check_stream(output: &File) -> Result<(), SnapshotError> {
-    let file = SnapshotFile::Stream;
-    let kind = match output.metadata() {
-        Ok(metadata) => metadata.file_type(),
-        Err(source) => return Err(SnapshotError::NotWritten { file, source }),
-    };
+    let (kind, _) = system::type_and_size(output).map_err(|source| SnapshotError::NotWritten {
+        file: SnapshotFile::Stream,
+        source,
+    })?;
     if kind.is_fifo() || kind.is_socket() || kind.is_file() {
         return Ok(());
     }
     let problem = "is not a pipe, a socket or a regular file";
-    Err(SnapshotError::WrongFile { file, problem })
+    Err(SnapshotError::WrongFile {
+        file: SnapshotFile::Stream,
+        problem,
+    })
 }
 
 #[cfg(test)]

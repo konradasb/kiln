@@ -11,7 +11,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use kiln_kvm::Kvm;
-use rustix::fs::{FallocateFlags, Mode, OFlags, ResolveFlags, fallocate, openat2};
+use rustix::fs::{FallocateFlags, FileType, Mode, OFlags, ResolveFlags, fallocate, fstat, openat2};
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
 pub(crate) use kill_timer::KillTimer;
@@ -24,6 +24,11 @@ pub(crate) type HostHypervisor = Kvm;
 
 /// Whether a process can create a VM only after the end of its previous one. KVM has no such limit.
 pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = false;
+
+/// Whether the hypervisor saves the interrupt controller in a private format, instead of its
+/// registers.
+#[cfg(target_arch = "aarch64")]
+pub(crate) const HAS_OPAQUE_INTERRUPT_STATE: bool = false;
 
 /// The features that this system lacks.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[];
@@ -57,6 +62,13 @@ pub(crate) fn open_beneath(
 /// Returns whether a file has been opened only as a reference to its path, without any access.
 pub(crate) fn is_only_a_path(flags: OFlags) -> bool {
     flags.contains(OFlags::PATH)
+}
+
+/// Returns the type and the size of a file.
+pub(crate) fn type_and_size(file: &File) -> io::Result<(FileType, u64)> {
+    let status = fstat(file)?;
+    let size = u64::try_from(status.st_size).map_err(io::Error::other)?;
+    Ok((FileType::from_raw_mode(status.st_mode), size))
 }
 
 /// Returns the path with which this process can open a terminal again.

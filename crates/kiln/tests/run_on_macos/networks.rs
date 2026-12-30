@@ -13,13 +13,13 @@ use kiln_lab_files::{run_program, wait_until};
 use super::{Foreground, Host, refusal};
 
 /// The answer of the servers on the host.
-const FROM_HOST: &str = "an answer of the host";
+pub(super) const FROM_HOST: &str = "an answer of the host";
 
 /// The answer of the server in the guest.
-const FROM_GUEST: &str = "an answer of the guest";
+pub(super) const FROM_GUEST: &str = "an answer of the guest";
 
 /// Returns whether gvproxy is installed, and says so if it is not.
-fn has_gvproxy() -> bool {
+pub(super) fn has_gvproxy() -> bool {
     let path = env::var_os("PATH").unwrap_or_default();
     let is_installed = env::split_paths(&path).any(|place| place.join("gvproxy").is_file());
     if !is_installed {
@@ -29,7 +29,7 @@ fn has_gvproxy() -> bool {
 }
 
 /// Returns the address of this host on its network, or `None` if it has no network.
-fn address_of_host() -> Option<Ipv4Addr> {
+pub(super) fn address_of_host() -> Option<Ipv4Addr> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     // This sends nothing, and only selects a route.
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
@@ -40,13 +40,13 @@ fn address_of_host() -> Option<Ipv4Addr> {
 }
 
 /// A server for TCP and UDP on the same port of the host.
-struct Server {
-    port: u16,
+pub(super) struct Server {
+    pub(super) port: u16,
     requests: Arc<AtomicUsize>,
 }
 
 impl Server {
-    fn start(address: Ipv4Addr) -> Self {
+    pub(super) fn start(address: Ipv4Addr) -> Self {
         let listener = TcpListener::bind((address, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let datagrams = UdpSocket::bind((address, port)).unwrap();
@@ -75,13 +75,13 @@ impl Server {
 }
 
 /// Returns a port of the loopback interface that nothing uses.
-fn unused_port() -> u16 {
+pub(super) fn unused_port() -> u16 {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     listener.local_addr().unwrap().port()
 }
 
 /// Returns what the server at this address sends.
-fn answer_of(address: Ipv4Addr, port: u16) -> io::Result<String> {
+pub(super) fn answer_of(address: Ipv4Addr, port: u16) -> io::Result<String> {
     let mut connection = TcpStream::connect((address, port))?;
     connection.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut answer = String::new();
@@ -91,7 +91,7 @@ fn answer_of(address: Ipv4Addr, port: u16) -> io::Result<String> {
 
 /// Returns the command for a shell in the guest that sends a request to a server over TCP and UDP.
 /// The pipe hides the exit code, and the variable keeps the answer in one line.
-fn request(address: Ipv4Addr, port: u16) -> String {
+pub(super) fn request(address: Ipv4Addr, port: u16) -> String {
     format!(
         "busybox nc -w 2 {address} {port} </dev/null; \
          echo request | busybox nc -u -w 1 {address} {port}"
@@ -99,7 +99,7 @@ fn request(address: Ipv4Addr, port: u16) -> String {
 }
 
 /// Returns the command for a shell in the guest that starts a server on port 80.
-fn serve() -> String {
+pub(super) fn serve() -> String {
     format!("busybox nc -lk -p 80 -e busybox echo {FROM_GUEST} &")
 }
 

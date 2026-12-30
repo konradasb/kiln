@@ -8,6 +8,7 @@ use std::io;
 use kiln_snapshot::{CHANGED_PAGES_FILE, MEMORY_FILE, STATE_FILE, SavedDisk, SnapshotId};
 
 use super::SnapshotError;
+use crate::system;
 
 /// The files of a new snapshot, open for writing and empty.
 #[derive(Debug)]
@@ -76,10 +77,10 @@ pub(super) fn check_empty(name: SnapshotFile, file: &File) -> Result<(), Snapsho
 
 /// Returns the reason why a file is unsuitable for a snapshot or a merged layer, if there is one.
 pub(crate) fn problem_of(file: &File) -> io::Result<Option<&'static str>> {
-    let metadata = file.metadata()?;
-    Ok(if !metadata.is_file() {
+    let (kind, size) = system::type_and_size(file)?;
+    Ok(if !kind.is_file() {
         Some("is not a regular file")
-    } else if metadata.len() > 0 {
+    } else if size > 0 {
         Some("is not empty")
     } else {
         None

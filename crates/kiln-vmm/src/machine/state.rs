@@ -79,6 +79,7 @@ impl MachineState {
     ///
     /// Fails if the processor is not suitable, or if the hypervisor is not available.
     pub fn check_processor(&self) -> Result<(), MachineError> {
+        self.board.check_hypervisor()?;
         architecture::check_host(&self.vcpus, &self.clocks, &*open_hypervisor()?)
     }
 

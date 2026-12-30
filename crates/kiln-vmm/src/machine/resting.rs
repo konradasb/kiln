@@ -19,7 +19,6 @@ use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, Stopped
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
 use super::host_files::{DiskOrigin, HostFiles, Servers};
-use super::host_support::HostFeature;
 use super::hotplug::EjectedDisks;
 use super::loader::{BootFiles, LateFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
@@ -119,7 +118,7 @@ impl RestingMachine {
         clock: SavedClock,
         provisions: impl Into<Provisions>,
     ) -> Result<Self, MachineError> {
-        HostFeature::Snapshots.require()?;
+        state.board.check_hypervisor()?;
         state.spec.validate()?;
         let Provisions {
             terminal,

@@ -13,6 +13,7 @@
 mod images;
 mod networks;
 mod shares;
+mod snapshots;
 
 use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -93,8 +94,10 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        // A failed test can leave a background VM.
-        let _ = run_program(&mut self.kiln(&["rm", "--force", "web"]));
+        // A test can leave background VMs, and any of them can be missing.
+        for name in ["web", "one", "two", "three"] {
+            let _ = run_program(&mut self.kiln(&["rm", "--force", name]));
+        }
     }
 }
 
@@ -241,12 +244,6 @@ fn a_vm_runs_in_the_background() {
     assert!(host.output_of(&["ps"]).contains("paused"));
     host.output_of(&["resume", "web"]);
     assert!(host.output_of(&["ps"]).contains("running"));
-
-    let mut save = host.kiln(&["snapshot", "create", "web", "snapshot"]);
-    let message = refusal(&run_program(&mut save).unwrap());
-    assert!(message.contains("snapshots require Linux"), "{message}");
-    let message = refusal(&run_program(&mut host.kiln(&["dump", "web", "dump"])).unwrap());
-    assert!(message.contains("crash dumps require Linux"), "{message}");
 
     host.output_of(&["rm", "--force", "web"]);
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);

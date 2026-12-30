@@ -64,8 +64,9 @@ pub(crate) enum LiveCopyStep {
 impl RunningMachine {
     /// Starts to copy the memory while the guest is running. Returns `None` if this has no
     /// advantage: for a stream, or if little has changed since the parent snapshot. Also returns
-    /// `None` if the log would lack the writes of a device: a PCI device of the host, or a
-    /// vhost-user device whose back end cannot log them.
+    /// `None` if the hypervisor cannot log the writes of the guest, or if the log would lack the
+    /// writes of a device: a PCI device of the host, or a vhost-user device whose back end cannot
+    /// log them.
     ///
     /// The event [`MemoryCopied`](crate::MachineEvent::MemoryCopied) reports the end of each pass.
     ///
@@ -83,6 +84,9 @@ impl RunningMachine {
         }
         let is_migration = matches!(&**target, SnapshotTarget::Migration(_));
         if !is_migration && target.memory_file().is_none() {
+            return Ok(None);
+        }
+        if parts.board.vm.written_page_recorder().is_none() {
             return Ok(None);
         }
         if !parts.io_devices.back_ends_can_log() || !parts.spec.host_devices.is_empty() {
