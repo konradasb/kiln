@@ -89,16 +89,13 @@ fn start(
     starter.start_server(directory, access, ExtendedAttributes::Unsupported)
 }
 
-/// Checks that a server handles frames, and forks if the system supports forks of VMs.
+/// Checks that a server handles frames, and that it can fork itself for the child of a VM.
 #[track_caller]
 fn check(connection: &Connection) {
     connection.restore(None).unwrap();
     connection.save(ByteSize::ZERO).unwrap();
-    let fork = connection.fork_server();
-    assert_eq!(fork.is_ok(), cfg!(target_os = "linux"));
-    if let Ok(fork) = fork {
-        fork.save(ByteSize::ZERO).unwrap();
-    }
+    let fork = connection.fork_server().unwrap();
+    fork.save(ByteSize::ZERO).unwrap();
 }
 
 #[test]
