@@ -741,3 +741,6 @@ the release page on GitHub shows this text.
 - On macOS, `kiln exec`, `kiln forward`, `kiln relay`, `kiln debug` and the Rust SDK always notice
   the end of a connection to the guest. Previously, they could wait forever if it ended at the same
   moment as they began to read.
+- On macOS, the report of a crash in a library of the system names the library and the offset in it.
+  Previously, it contained a wrong offset in Kiln. A nearly full pipe as standard error no longer
+  keeps a crashed process from its end.

@@ -8,6 +8,7 @@
 #![expect(unsafe_code, reason = "crashes are not safe")]
 
 use std::alloc::System;
+use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, Read, Write, pipe};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -19,8 +20,8 @@ use std::{env, ptr, thread};
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_crash_report::{ReportingAllocator, report_crashes};
-use kiln_test_files::unlinked_file;
-use rustix::fs::{OFlags, fcntl_setfl};
+use kiln_test_files::{TestDirectory, unlinked_file};
+use rustix::fs::{CWD, Mode, OFlags, fcntl_setfl, mkfifoat};
 use rustix::process::{Pid, Signal, kill_process};
 
 /// As in the `kiln` binary, but with the allocator of the C library.
@@ -62,7 +63,9 @@ fn the_action_of_another_process() {
         "fill the stack" => || assert_ne!(depth(black_box(1)), 0),
         "read after the end of a file" => read_after_end_of_file,
         "run what is no instruction" => run_no_instruction,
+        "read nothing in a library" => read_nothing_in_library,
         "panic" => || panic!("as the test wants"),
+        "panic at length" => || panic!("{}", "long ".repeat(200)),
         "crash with locks" => || {
             let _locked = (io::stdout().lock(), io::stderr().lock());
             read_nothing();
@@ -97,6 +100,12 @@ fn the_action_of_another_process() {
 fn read_nothing() {
     // SAFETY: it is not, which is the point.
     unsafe { black_box(ptr::without_provenance::<u8>(0x10).read_volatile()) };
+}
+
+/// Crashes in the C library, which is a separate file on macOS and a part of the program on Linux.
+fn read_nothing_in_library() {
+    // SAFETY: it is not, which is the point.
+    unsafe { black_box(libc::strlen(black_box(ptr::without_provenance(0x10)))) };
 }
 
 /// Never returns, and has a frame for each call.
@@ -219,6 +228,18 @@ fn a_crash_is_told_and_ends_the_process_as_it_always_does() {
 }
 
 #[test]
+fn a_crash_in_a_library_names_the_library() {
+    let (status, error) = crash("read nothing in a library");
+    assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status}");
+    let place = if cfg!(target_os = "macos") {
+        " at libsystem_platform.dylib+0x"
+    } else {
+        " at kiln+0x"
+    };
+    assert!(error.contains(place), "{error}");
+}
+
+#[test]
 fn a_panic_ends_the_process_wherever_it_is() {
     for action in ["panic", "panic with locks"] {
         let (status, error) = crash(action);
@@ -263,6 +284,33 @@ fn a_full_pipe_does_not_block_the_report() {
         assert_eq!((status.code(), status.signal()), (code, signal), "{status}");
     }
     drop(reader);
+}
+
+/// macOS reports a pipe as writable if it has room for a part of a report.
+#[test]
+fn a_nearly_full_pipe_does_not_block_the_report() {
+    let directory = TestDirectory::new("crash-report");
+    let path = directory.join("fifo");
+    mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+    // This open for both directions waits for no other process.
+    let fifo = File::options().read(true).write(true).open(&path).unwrap();
+    let (reader, writer) = pipe().unwrap();
+    for (mut reader, mut writer) in [
+        (fifo.try_clone().unwrap(), fifo),
+        (OwnedFd::from(reader).into(), OwnedFd::from(writer).into()),
+    ] {
+        for free in [1, 511, 512, 700] {
+            fcntl_setfl(&writer, OFlags::NONBLOCK).unwrap();
+            for size in [4096, 1] {
+                while writer.write(&vec![b'.'; size]).is_ok() {}
+            }
+            fcntl_setfl(&writer, OFlags::empty()).unwrap();
+            reader.read_exact(&mut vec![0; free]).unwrap();
+            let output = writer.try_clone().unwrap().into();
+            let status = end_of(&mut start("panic at length", output));
+            assert_eq!(status.code(), Some(134), "{free} free bytes: {status}");
+        }
+    }
 }
 
 /// Whatever the thread was doing, and whichever lock it had.

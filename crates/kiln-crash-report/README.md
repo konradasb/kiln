@@ -21,6 +21,9 @@ error: Kiln crashed: SIGSEGV for the address 0x10, in the thread `worker` at kil
   more: kiln explain KILN-E0306
 ```
 
+On macOS, a crash in a library of the system names the library instead, such as
+`libsystem_platform.dylib+0x1b20`.
+
 ## Background: how a process crashes
 
 **Signals.** An invalid memory access makes the kernel send a signal, such as `SIGSEGV`, to the
@@ -108,6 +111,7 @@ overflow that its handler cannot report.
 | `lib.rs` | installation of the reports, and the panic hook |
 | `signals.rs` | the signal handler |
 | `signals/linux.rs`, `signals/macos.rs` | the calls that the handler may use |
+| `signals/macos/loaded_images.rs` | the program or the library of an address on macOS |
 | `failed_allocations.rs` | the wrapper of the allocator |
 | `message.rs` | the buffer for a message |
 
@@ -120,7 +124,7 @@ cargo test -p kiln --test crashes        # on a lab host, with a real VM
 
 - Each test crashes a separate process, in a thread with the seccomp filter of a device worker. The
   crashes cover faults, a stack overflow, panics and failed allocations, with and without locks.
-- One test makes standard error a full pipe.
+- One test makes standard error a full pipe, and one a nearly full pipe.
 - The tests of `kiln` send signals at 40 points while a VM starts and runs, and limit the memory of
   the process.
 

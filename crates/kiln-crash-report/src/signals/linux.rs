@@ -1,5 +1,6 @@
 //! The calls of Linux that a handler uses.
 
+use std::fmt::{self, Display, Formatter};
 use std::ptr;
 
 use libc::{c_int, siginfo_t, ucontext_t};
@@ -15,9 +16,23 @@ unsafe extern "C" {
     static __ehdr_start: u8;
 }
 
-/// Returns the address of the start of the program in memory.
-pub(super) fn start_of_program() -> usize {
-    (&raw const __ehdr_start).addr()
+/// Does nothing, because the place of a crash needs no preparation.
+pub(super) fn prepare() {}
+
+/// The place of an instruction, as an offset in the program, which contains all its libraries.
+pub(super) struct Place(usize);
+
+impl Place {
+    /// Returns the place of an address.
+    pub(super) fn of(address: usize) -> Self {
+        Self(address.wrapping_sub((&raw const __ehdr_start).addr()))
+    }
+}
+
+impl Display for Place {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "kiln+{:#x}", self.0)
+    }
 }
 
 /// Returns whether a process sent the signal.

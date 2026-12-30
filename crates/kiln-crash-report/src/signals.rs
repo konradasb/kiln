@@ -19,7 +19,7 @@ use crate::message::{Message, REPORT_THE_BUG};
 use linux as system;
 #[cfg(target_os = "macos")]
 use macos as system;
-use system::Registers;
+use system::{Place, Registers};
 pub(crate) use system::{thread_name, write};
 
 /// The handled signals and their names.
@@ -39,6 +39,7 @@ const NEAR_STACK: usize = 64 << 10;
 
 /// Installs [`on_crash`] as the handler of each signal.
 pub(crate) fn install() -> io::Result<()> {
+    system::prepare();
     let handler: extern "C" fn(c_int, *mut siginfo_t, *mut c_void) = on_crash;
     // SAFETY: a zeroed `sigaction` is valid: it has no handler, no flags and an empty mask.
     let mut action: sigaction = unsafe { std::mem::zeroed() };
@@ -96,8 +97,7 @@ extern "C" fn on_crash(signal: c_int, info: *mut siginfo_t, context: *mut c_void
         ));
     }
     message.add_thread(&thread_name());
-    let offset = instruction.wrapping_sub(system::start_of_program());
-    message.add(format_args!(" at kiln+{offset:#x}"));
+    message.add(format_args!(" at {}", Place::of(instruction)));
     write(message.finish(REPORT_THE_BUG));
     // The instruction faults again after the return, and the default action of the signal
     // terminates the process. The core dump then contains the unchanged state of the thread.
