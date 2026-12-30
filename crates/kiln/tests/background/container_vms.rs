@@ -1,6 +1,7 @@
 //! Tests of background VMs from container images.
 
 use std::fs;
+use std::io;
 
 use serde_json::json;
 
@@ -231,6 +232,24 @@ fn a_snapshot_without_all_its_files_is_not_created() {
     let merge = ["snapshot", "merge", &output, snapshot.to_str().unwrap()];
     user.expect_failure(&merge, 3, "to add the initramfs");
     assert!(!merged.exists());
+}
+
+/// Otherwise, a restore on another host would lack the initramfs, although the exit code was 0.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_is_complete_even_if_nobody_reads_its_id() {
+    let user = user_with_service();
+    user.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    user.wait_for_output("web", "READY\n");
+    let snapshot = user.directory.join("snapshot");
+    let mut create = user.command(&["snapshot", "create", "web", snapshot.to_str().unwrap()]);
+    let (reader, closed) = io::pipe().unwrap();
+    drop(reader);
+    assert!(create.stdout(closed).status().unwrap().success());
+    let original = user.directory.join("images/vms/web/initramfs.cpio");
+    let saved = fs::read(snapshot.join("initramfs")).unwrap();
+    assert_eq!(saved, fs::read(original).unwrap());
+    user.kiln(&["rm", "--force", "web"]);
 }
 
 /// Two hosts that share the image store, such as in a home directory on a network file system. A

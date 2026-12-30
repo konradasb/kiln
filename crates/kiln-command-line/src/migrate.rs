@@ -20,7 +20,7 @@ use crate::override_flags::OverrideFlags;
 use crate::remote_vm;
 use crate::removable::Removable;
 use crate::snapshot::ProgressLine;
-use crate::terminal_text::escape;
+use crate::terminal_text::escape_line;
 
 /// The arguments of `kiln migrate`.
 #[derive(Debug, Args)]
@@ -94,9 +94,10 @@ impl Migrate {
         // destination does not answer any more.
         let arrived = destination.vms().ok().and_then(only_one);
         let arrived = arrived.unwrap_or(migrated);
-        write_name(output, &arrived.name)?;
+        let printed = write_name(output, &arrived.name);
+        // The user must learn this even if nobody reads the name.
         removed.map_err(|failure| not_removed(vm.label(), &failure))?;
-        Ok(())
+        Ok(printed?)
     }
 
     /// Returns the client of the process at the destination.
@@ -128,7 +129,7 @@ impl Migrate {
 
 /// Writes the name of a VM, which comes from the process at the destination.
 fn write_name(output: &mut dyn Write, name: &str) -> io::Result<()> {
-    writeln!(output, "{}", escape(name))
+    writeln!(output, "{}", escape_line(name))
 }
 
 /// Returns the failure for a VM that has migrated, but whose files could not be removed.
@@ -159,7 +160,7 @@ mod tests {
     #[test]
     fn the_name_at_the_destination_cannot_control_the_terminal() {
         let mut output = Vec::new();
-        write_name(&mut output, "web\u{1b}[2J").unwrap();
-        assert_eq!(output, b"web\\u001b[2J\n");
+        write_name(&mut output, "web\u{1b}[2J\ndb").unwrap();
+        assert_eq!(output, b"web\\u001b[2J\\ndb\n");
     }
 }

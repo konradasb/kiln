@@ -16,7 +16,7 @@ use super::stream_file::{not_opened, open_stream};
 use crate::Error;
 use crate::failure::Failure;
 use crate::output_format::{Format, write_document};
-use crate::terminal_text::escape;
+use crate::terminal_text::escape_line;
 
 /// The arguments of `kiln snapshot inspect`.
 #[derive(Debug, Args)]
@@ -115,7 +115,7 @@ fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Res
     for (name, value) in lines {
         if let Some(value) = value {
             // A line feed in the value would look like the end of the line.
-            let value = escape(&value).replace('\n', "\\n");
+            let value = escape_line(&value);
             writeln!(output, "{name:25}  {value}")?;
         }
     }

@@ -103,12 +103,13 @@ impl Create {
             let progress = ProgressLine::show(&client);
             let snapshot = client.save(&self.directory, &options)?;
             drop(progress);
-            writeln!(output, "{}", snapshot.id)?;
+            // The snapshot must be complete even if nobody reads its ID.
+            let printed = writeln!(output, "{}", snapshot.id);
             #[cfg(target_os = "linux")]
             if let Some(initramfs) = initramfs {
                 initramfs.write_to(&self.directory)?;
             }
-            return Ok(());
+            return Ok(printed?);
         }
         let stream = io::stdout();
         if stream.is_terminal() {

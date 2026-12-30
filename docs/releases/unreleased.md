@@ -639,3 +639,6 @@ the release page on GitHub shows this text.
   of more than 64 KiB failed.
 - The log of a VM from a container image no longer contains `kiln-agent: a connection failed` after
   a client of the guest agent has closed its connection first.
+- If nobody reads the output of `kiln snapshot create`, the snapshot of a VM from a container image
+  still contains its initramfs. If nobody reads that of `kiln migrate`, the command still reports
+  that it could not remove the VM on this host.
