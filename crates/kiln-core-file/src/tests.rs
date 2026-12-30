@@ -82,6 +82,23 @@ fn a_debugger_finds_the_memory_and_the_registers() {
 }
 
 #[test]
+fn the_number_of_memory_ranges_is_limited() {
+    let range = MemoryRange {
+        address: 0,
+        size: 0,
+        position: 0,
+        content_size: 0,
+    };
+    let mut ranges = vec![range; MAX_RANGES];
+    let index = Index::new(&ranges, &[], None).unwrap();
+    // Readers of ELF files look elsewhere for the number if the field contains 0xffff.
+    let header = header(Machine::X86_64, &index);
+    assert_eq!(number::<2>(&header, 56), 0xfffe);
+    ranges.push(range);
+    assert_eq!(Index::new(&ranges, &[], None), None);
+}
+
+#[test]
 fn the_registers_of_x86_have_the_size_of_linux() {
     let index = Index::new(&[], &[Registers::X86_64([0; 27])], None).unwrap();
     assert_eq!(number::<4>(index.as_bytes(), 56 + 4), 336);
@@ -92,6 +109,7 @@ fn only_a_complete_description_of_a_kernel_is_found() {
     let name = b"VMCOREINFO\0";
     assert_eq!(kernel_note(&page(name, DESCRIPTION)), Some(DESCRIPTION));
     assert_eq!(kernel_note(&page(b"VMCOREINF0\0", DESCRIPTION)), None);
+    assert_eq!(kernel_note(&page(b"VMCOREINFO\0\0", DESCRIPTION)), None);
     assert_eq!(kernel_note(&page(name, b"PAGESIZE=4096\n")), None);
     assert_eq!(kernel_note(&page(name, DESCRIPTION)[..40]), None);
     assert_eq!(kernel_note(&[0; KERNEL_NOTE_SIZE]), None);
@@ -144,6 +162,11 @@ fn an_incomplete_file_is_detected() {
         assert_eq!(size.kernel_note(), Some(DESCRIPTION));
     }
     assert!(!ReceivedSize::default().is_complete());
+    let mut another_format = file;
+    another_format[0] = 0;
+    let mut size = ReceivedSize::default();
+    size.add(&another_format);
+    assert!(!size.is_complete());
 }
 
 proptest! {

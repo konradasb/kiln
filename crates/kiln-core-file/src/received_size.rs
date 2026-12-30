@@ -105,3 +105,25 @@ fn number(bytes: &[u8], offset: usize) -> Option<u64> {
     let bytes = bytes.get(offset..)?.first_chunk()?;
     Some(u64::from_le_bytes(*bytes))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_start_of_a_file_is_kept() {
+        let table_end = HEADER_SIZE + usize::from(SEGMENT_SIZE);
+        let mut index = vec![0; table_end];
+        index[..4].copy_from_slice(b"\x7fELF");
+        index[COUNT_OFFSET] = 1;
+        // The end of the notes is before the end of the table, or far beyond it.
+        for size in [0, 1_u64 << 40] {
+            let offset = HEADER_SIZE + SIZE_OFFSET;
+            index[offset..offset + 8].copy_from_slice(&size.to_le_bytes());
+            let mut received = ReceivedSize::default();
+            received.add(&index);
+            received.add(&[0; 4096]);
+            assert_eq!(received.start.len(), table_end, "{size}");
+        }
+    }
+}
