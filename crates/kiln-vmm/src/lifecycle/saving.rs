@@ -135,15 +135,17 @@ impl Vm {
             parts.describe_for(migration)?;
         }
         let target = Arc::new(target);
-        self.snapshot_trace = kiln_trace::current();
         if self.unfinished_snapshot.is_none()
             && let Phase::Running(machine) = &mut self.phase
             && let Some(live_copy) = machine.begin_live_copy(&target)?
         {
             self.unfinished_snapshot = Some(UnfinishedSnapshot::Memory(live_copy));
-            return Ok(());
+        } else {
+            self.halt_and_save(target, None)?;
         }
-        self.halt_and_save(target, None)
+        // After an error, another snapshot can be in progress, which has its own trace.
+        self.snapshot_trace = kiln_trace::current();
+        Ok(())
     }
 
     /// Checks that no device has state outside this process that a snapshot cannot contain.
@@ -562,3 +564,6 @@ impl Vm {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

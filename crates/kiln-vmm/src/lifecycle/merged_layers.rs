@@ -159,7 +159,6 @@ impl Vm {
             // The client of the previous snapshot must not receive the result of this merge.
             return Err(MergedLayerError::SnapshotInProgress);
         }
-        self.snapshot_trace = kiln_trace::current();
         let merge = self.with_disk_at_rest(id, |machine, position| {
             machine.begin_layer_merge(position, merged)
         })?;
@@ -170,6 +169,7 @@ impl Vm {
             return Err(MergedLayerError::Ended);
         }
         self.unfinished_snapshot = Some(UnfinishedSnapshot::Layers(merge));
+        self.snapshot_trace = kiln_trace::current();
         Ok(())
     }
 
