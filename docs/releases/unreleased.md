@@ -576,14 +576,14 @@ the release page on GitHub shows this text.
   within the events. Previously, the sequence ended as if the VM no longer existed.
 - In the Go SDK, `diskserver.Server.Log` receives the panics of `Source.Fetch`. Previously, only
   `slog.Default` received them.
-- Empty credentials for a registry, such as those of a script with unset variables, no longer prevent
-  the download of public images.
+- Empty credentials for a registry, such as those of a script with unset variables, no longer
+  prevent the download of public images.
 - `NO_PROXY` can contain an IPv6 address with brackets and a port, such as `[fd00::1]:5000`.
 - An OCI image can contain a sparse file without any data, with an empty `GNU.sparse.map`.
 - The conversion of an OCI image refuses an access control list with an unknown tag. Previously, the
   guest kernel denied all access to the file.
-- `kiln stop` gives each guest its whole time for the shutdown, even if the process of the VM is busy,
-  for example with a snapshot, when the command starts. Previously, this time counted, and the
+- `kiln stop` gives each guest its whole time for the shutdown, even if the process of the VM is
+  busy, for example with a snapshot, when the command starts. Previously, this time counted, and the
   command could kill the guest immediately after its request.
 - `kiln device rm` with several devices continues after a failure, and reports the failures of all
   devices. Previously, an unknown ID ended the command after it had requested the removal of the
@@ -597,10 +597,10 @@ the release page on GitHub shows this text.
   of the removal.
 - If a memory server ends while Kiln still reads its offers from a slow disk, the VM waits for the
   next server for the whole time limit. Previously, the VM could end at once.
-- `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does not
-  accept connections.
-- If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists, its
-  process no longer remains in the background with the name of the VM.
+- `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does
+  not accept connections.
+- If `kiln create`, `kiln run --detach` or `kiln snapshot restore` is killed before the VM exists,
+  its process no longer remains in the background with the name of the VM.
 - SIGTERM, SIGINT and SIGHUP end `kiln serve` while it waits for the data of a snapshot stream or a
   migration. Previously, a stalled stream prevented the end of the process.
 - The errors of a snapshot, a migration or a balloon name the disk, the network card or the other
