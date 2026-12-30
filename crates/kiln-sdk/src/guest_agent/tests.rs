@@ -167,6 +167,34 @@ fn a_client_learns_why_it_cannot_attach() {
 }
 
 #[test]
+fn a_guest_cannot_extend_the_time_limit_of_an_attachment() {
+    let limit = Duration::from_millis(200);
+    let socket = env::temp_dir().join(format!("kiln-sdk-slow-agent-{}", process::id()));
+    let listener = UnixListener::bind(&socket).unwrap();
+    let guest = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.write_all(b"connected\n").unwrap();
+        let mut answer = Vec::new();
+        FromGuest::Output(vec![b' '; 40])
+            .write(&mut answer)
+            .unwrap();
+        // The answer arrives byte by byte, until the client leaves.
+        for byte in answer {
+            if stream.write_all(&[byte]).is_err() {
+                break;
+            }
+            thread::sleep(limit / 8);
+        }
+    });
+    let agent = GuestAgent::new(&socket).with_timeout(limit);
+    let error = agent.attach_running(None).unwrap_err();
+    let is_timeout = matches!(error, AgentError::NotReached(VsockError::TimedOut));
+    assert!(is_timeout, "{error}");
+    fs::remove_file(socket).unwrap();
+    guest.join().unwrap();
+}
+
+#[test]
 fn copy_in_sends_the_files() {
     let directory = scratch("in");
     fs::write(directory.join("file"), "text").unwrap();

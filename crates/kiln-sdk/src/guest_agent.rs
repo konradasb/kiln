@@ -15,6 +15,7 @@ use kiln_file_copy::{CopyError, Destination, Piece};
 use kiln_units::ByteSize;
 use thiserror::Error;
 
+use crate::timed_stream::{Limits, TimedStream, deadline_after};
 use crate::vsock::{GuestVsock, VsockError};
 
 mod connection;
@@ -264,22 +265,21 @@ impl GuestAgent {
         terminal: Option<TerminalSize>,
     ) -> Result<(AttachedProgram, RunningCommand), AgentError> {
         let connection = self.open()?;
-        let limit = |timeout| {
-            let limited = connection.set_read_timeout(timeout);
-            limited.map_err(VsockError::Interrupted)
-        };
-        // A limit of zero is invalid.
-        limit(Some(self.timeout.max(Duration::from_millis(1))))?;
-        FromHost::Request(Request::AttachRunning { terminal }).write(&mut &connection)?;
-        let answer = FromGuest::read(&mut &connection).map_err(|error| match error {
-            ProtocolError::Interrupted(error) if error.kind() == ErrorKind::WouldBlock => {
+        let prepared = connection.set_nonblocking(true);
+        prepared.map_err(VsockError::Interrupted)?;
+        let limits = Limits::until(deadline_after(self.timeout));
+        let mut connection = TimedStream::new(connection, limits);
+        FromHost::Request(Request::AttachRunning { terminal }).write(&mut connection)?;
+        let answer = FromGuest::read(&mut connection).map_err(|error| match error {
+            ProtocolError::Interrupted(error) if error.kind() == ErrorKind::TimedOut => {
                 VsockError::TimedOut.into()
             }
             error => AgentError::from(error),
         })?;
         match answer {
             Some(FromGuest::Attached(program)) => {
-                limit(None)?;
+                let connection = connection.into_blocking();
+                let connection = connection.map_err(VsockError::Interrupted)?;
                 Ok((program, RunningCommand { connection }))
             }
             Some(FromGuest::Refused(refusal)) if refusal.reason == Reason::InvalidRequest => {

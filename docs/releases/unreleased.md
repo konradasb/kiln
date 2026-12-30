@@ -437,3 +437,5 @@ the release page on GitHub shows this text.
 - A restore with a busy memory server waits for the server also if the Kiln process is stopped and
   continued in the meantime, for example by a shell. Previously, it failed with "Interrupted system
   call".
+- `kiln attach` and the Rust SDK stop waiting at the time limit even if the guest agent sends its
+  answer byte by byte.
