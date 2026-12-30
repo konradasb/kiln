@@ -791,3 +791,5 @@ the release page on GitHub shows this text.
   the same process ID.
 - `lifecycle.panic_snapshot` replaces a snapshot whose process was killed while it was writing the
   file `state`. Previously, Kiln took it for a complete one, and saved no later panic.
+- A cancellation of a crash dump takes effect during the search for the version of the guest kernel,
+  whichever memory the guest uses. Previously, it could wait for the end of the search.

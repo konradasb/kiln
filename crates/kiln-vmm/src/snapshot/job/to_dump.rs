@@ -15,7 +15,7 @@ use kiln_core_file::{
     HEADER_SIZE, Index, KERNEL_NOTE_SIZE, KERNEL_NOTE_START, MAX_RANGES, MEMORY_POSITION,
     MemoryRange, header, kernel_note, kernel_release, may_be_kernel_note,
 };
-use kiln_memory::FilePlace;
+use kiln_memory::{FilePlace, GuestMemory};
 use kiln_snapshot::PAGE_SIZE;
 use kiln_units::ByteSize;
 
@@ -77,7 +77,7 @@ impl SnapshotJob {
         }
         self.release_guest(events)?;
         // The kernel never changes its description, so the guest may already run.
-        let note = self.find_kernel_note();
+        let note = find_kernel_note(memory, || self.is_wanted());
         let ranges: Vec<MemoryRange> = memory
             .usable_ranges()
             .filter_map(|range| {
@@ -111,7 +111,7 @@ impl SnapshotJob {
         events: &EventSender,
     ) -> Result<SavedDump, SnapshotError> {
         let memory = &self.contents.memory;
-        let note = self.find_kernel_note();
+        let note = find_kernel_note(memory, || self.is_wanted());
         let parts = joined(&self.memory_parts());
         let mut ranges = Vec::new();
         for part in &parts {
@@ -162,35 +162,38 @@ impl SnapshotJob {
         let index = Index::new(ranges, &registers, note);
         index.ok_or_else(|| failed(io::Error::other("the memory has too many separate parts")))
     }
+}
 
-    /// Searches the memory for the description of the Linux kernel, which debuggers need.
-    fn find_kernel_note(&self) -> Option<Vec<u8>> {
-        /// The size of the memory between two checks for a cancellation.
-        const PIECE: u64 = 256 << 20;
-        let memory = &self.contents.memory;
-        let mut page = vec![0; KERNEL_NOTE_SIZE];
-        let parts = memory.parts_with_content().into_iter();
-        for range in parts.flat_map(|part| memory.parts_of_whole_file(part)) {
-            let mut left = range.size.as_u64();
-            let mut address = range.start;
-            while left > 0 {
-                if address.as_u64().is_multiple_of(PIECE) && !self.is_wanted() {
-                    return None;
-                }
-                // The first bytes suffice for almost all pages.
-                let start: Option<[u8; KERNEL_NOTE_START]> = memory.read(address).ok();
-                if start.is_some_and(|start| may_be_kernel_note(&start))
-                    && memory.read_bytes(address, &mut page).is_ok()
-                    && let Some(note) = kernel_note(&page)
-                {
-                    return Some(note.to_vec());
-                }
-                address = address.checked_add(ByteSize::from_bytes(PAGE_SIZE))?;
-                left = left.saturating_sub(PAGE_SIZE);
+/// Searches the memory for the description of the Linux kernel, which debuggers need. Ends early
+/// once `is_wanted` returns false.
+fn find_kernel_note(memory: &GuestMemory, is_wanted: impl Fn() -> bool) -> Option<Vec<u8>> {
+    /// The number of pages between two checks for a cancellation: 256 MiB.
+    const PAGES_AT_ONCE: u64 = 1 << 16;
+    let mut page_count: u64 = 0;
+    let mut page = vec![0; KERNEL_NOTE_SIZE];
+    let parts = memory.parts_with_content().into_iter();
+    for range in parts.flat_map(|part| memory.parts_of_whole_file(part)) {
+        let mut left = range.size.as_u64();
+        let mut address = range.start;
+        while left > 0 {
+            // The guest determines which addresses have content, so the pages are counted.
+            if page_count.is_multiple_of(PAGES_AT_ONCE) && !is_wanted() {
+                return None;
             }
+            page_count = page_count.saturating_add(1);
+            // The first bytes suffice for almost all pages.
+            let start: Option<[u8; KERNEL_NOTE_START]> = memory.read(address).ok();
+            if start.is_some_and(|start| may_be_kernel_note(&start))
+                && memory.read_bytes(address, &mut page).is_ok()
+                && let Some(note) = kernel_note(&page)
+            {
+                return Some(note.to_vec());
+            }
+            address = address.checked_add(ByteSize::from_bytes(PAGE_SIZE))?;
+            left = left.saturating_sub(PAGE_SIZE);
         }
-        None
     }
+    None
 }
 
 /// Returns the end of the index in the file.
@@ -229,4 +232,31 @@ fn description(note: Option<&[u8]>) -> SavedDump {
 /// Returns the error for a failed write.
 fn failed(source: io::Error) -> SnapshotError {
     not_written(SnapshotFile::Dump)(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use kiln_memory::{Backing, RamRange};
+    use kiln_units::GuestAddress;
+
+    use super::*;
+
+    #[test]
+    fn the_search_for_the_kernel_can_be_cancelled_at_any_address() {
+        // The content starts at such an address if the guest has not used the pages before.
+        let ram = RamRange {
+            start: GuestAddress::new(1 << 20),
+            size: ByteSize::from_mib(2),
+        };
+        let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
+        memory.write(ram.start, &7_u64).unwrap();
+        let check_count = Cell::new(0);
+        let note = find_kernel_note(&memory, || {
+            check_count.set(check_count.get() + 1);
+            false
+        });
+        assert_eq!((note, check_count.get()), (None, 1));
+    }
 }
