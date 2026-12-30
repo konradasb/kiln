@@ -181,7 +181,9 @@ next table. Top-level fields of the VM, such as `name`, must come before the fir
 
 **A spec field has an invalid value**
 
-The error names the field and the allowed values.
+The error names the field and the allowed values. In a
+[change to a running VM](api.md#changes-to-a-running-vm), the ID of a device is part of the field
+name, so an unknown ID has this code too.
 
 Sizes need a binary unit, as in `"512MiB"`. The JSON Schema printed by `kiln config schema` has the
 rules for every field, and many editors can use it to check a spec as you write it.
@@ -286,6 +288,10 @@ The process exists, but it did not respond in time, did not exit, or sent a resp
 not recognise. It may be busy, stopped by a debugger or a signal, or running another version of
 Kiln. A guest that has escaped its VM could also cause this.
 
+The process serves at most 64 connections at once. Each attached console, each command that follows
+events and each `kiln logs --follow` uses one of them, and further commands wait. If there are that
+many, end some of them.
+
 Try again. If the problem persists, find the PID, recorded as `process.id` in the file `vm.json` in
 the VM's directory under `$XDG_RUNTIME_DIR/kiln` or `/run/kiln`. Kill the process with `kill -9`,
 then remove the VM with `kiln rm`.
@@ -347,8 +353,9 @@ end can map. Recreate the VM with `memory.shared = true` as well.
 
 **A device does not exist**
 
-The VM has no device of this kind with the ID in the request. The error lists the existing IDs. The
-guest may have released the device already, after an earlier request or by itself.
+A client removed a device or replaced the layers of a disk, and the VM has no device of this kind
+with the ID in the request. The error lists the existing IDs. The guest may have released the device
+already, after an earlier request or by itself.
 
 `kiln inspect` prints the devices of a VM. [The event stream](api.md#events) reports the devices
 that the guest has released.

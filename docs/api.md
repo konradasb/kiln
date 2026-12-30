@@ -100,7 +100,7 @@ example because the kernel halted.
 ## Changes to a running VM
 
 `PATCH` takes the field names of the spec, with devices keyed by their IDs. Fields that are not in
-the request stay as they are:
+the request stay as they are. An unknown ID is an invalid value (`KILN-E0205`):
 
 ```sh
 curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
