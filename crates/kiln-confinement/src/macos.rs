@@ -70,6 +70,8 @@ impl Confinement {
             ThreadKind::HotplugControl => Some(Profile::of_vm_with_hotplug()),
             ThreadKind::Gateway => Some(Profile::new()),
             ThreadKind::FileServer => Some(Profile::of_file_server()),
+            ThreadKind::ImageConverter => Some(Profile::without_paths()),
+            ThreadKind::ImageDownloader => Some(Profile::of_download()),
             _ => None,
         };
         Ok(Self { profile })

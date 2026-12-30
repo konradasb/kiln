@@ -36,6 +36,12 @@ const TERMINAL: &str = r#"(allow file-ioctl
     (require-all (regex #"^/dev/tty") (ioctl-command TIOCSETA TIOCSETAW TIOCSETAF)))
 "#;
 
+/// The additional rules for a download: TCP connections, and the service that resolves the names of
+/// hosts. The C library reaches this service over a socket.
+const DOWNLOADS: &str = r#"(allow network-outbound (remote tcp))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+"#;
+
 /// The files that a path in a rule stands for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Scope {
@@ -79,6 +85,17 @@ impl Profile {
     /// directories, and no paths.
     pub(super) fn of_file_server() -> Self {
         Self([MINIMUM, SYNCHRONIZATION].concat().into())
+    }
+
+    /// Returns a profile that denies everything except the minimum, for a process that uses only
+    /// open files.
+    pub(super) fn without_paths() -> Self {
+        Self(MINIMUM.into())
+    }
+
+    /// Returns the profile for a process that downloads to open files.
+    pub(super) fn of_download() -> Self {
+        Self([MINIMUM, PATHS, DOWNLOADS].concat().into())
     }
 
     /// Returns the text.
