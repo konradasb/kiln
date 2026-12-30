@@ -1,4 +1,4 @@
-//! Builds the files of a release: the programs, the client for macOS, a small example guest, the
+//! Builds the files of a release: the programs, also for macOS, a small example guest, the
 //! packages for Linux distributions and Homebrew, and the SDKs for Python and TypeScript. See
 //! decision 0077.
 
@@ -21,18 +21,18 @@ pub(crate) const RELEASE_DIRECTORY: &str = ".lab/release";
 /// The directory for the inputs of the packing script, relative to the workspace root.
 const PARTS_DIRECTORY: &str = ".lab/release-parts";
 
-/// The directory for the client for macOS, relative to the inputs of the packing script.
+/// The directory for the program for macOS, relative to the inputs of the packing script.
 const MACOS_PART: &str = "macos-aarch64";
 
 /// The directory for the source of the guest kernel, relative to the inputs of the packing script.
 const KERNEL_SOURCE_PART: &str = "kiln-kernel-source";
 
 /// Which files a release has in addition to those for each architecture.
-enum Extent<'client> {
-    /// The client for macOS at this path, and the source of the guest kernel.
+enum Extent<'program> {
+    /// The program for macOS at this path, and the source of the guest kernel.
     Complete {
         /// The program `kiln` for macOS.
-        macos_client: &'client Path,
+        macos_program: &'program Path,
     },
     /// None, for a test of the files for one architecture.
     OneArchitecture,
@@ -40,9 +40,9 @@ enum Extent<'client> {
 
 /// Builds all files of a release.
 pub(crate) fn pack_all() -> Result<(), Box<dyn Error>> {
-    let client = build::release_for_macos()?;
+    let program = build::release_for_macos()?;
     let extent = Extent::Complete {
-        macos_client: &client,
+        macos_program: &program,
     };
     pack(Architecture::value_variants(), &extent)
 }
@@ -53,7 +53,7 @@ pub(crate) fn pack_for(architecture: Architecture) -> Result<(), Box<dyn Error>>
 }
 
 /// Builds the parts for these architectures, and packs them in a container. The Homebrew formula
-/// requires both architectures and the client for macOS, and the packages require the architecture
+/// requires both architectures and the program for macOS, and the packages require the architecture
 /// of this machine.
 fn pack(architectures: &[Architecture], extent: &Extent<'_>) -> Result<(), Box<dyn Error>> {
     let root = process::workspace_root();
@@ -68,9 +68,9 @@ fn pack(architectures: &[Architecture], extent: &Extent<'_>) -> Result<(), Box<d
     for architecture in architectures {
         build_parts(*architecture, &parts.join(architecture.name()))?;
     }
-    if let Extent::Complete { macos_client } = extent {
+    if let Extent::Complete { macos_program } = extent {
         fs::create_dir(parts.join(MACOS_PART))?;
-        fs::copy(macos_client, parts.join(MACOS_PART).join("kiln"))?;
+        fs::copy(macos_program, parts.join(MACOS_PART).join("kiln"))?;
         copy_kernel_source(&parts.join(KERNEL_SOURCE_PART))?;
     }
     for file in ["LICENSE", "NOTICE"] {

@@ -22,6 +22,7 @@ mod guest;
 mod guides;
 mod host_kernels;
 mod kvm_tests;
+mod macos_signature;
 mod node_package;
 mod other_vmms;
 mod pinned_download;
@@ -82,10 +83,10 @@ enum Task {
         #[arg(long, value_enum, default_value_t = Architecture::X86_64)]
         architecture: Architecture,
     },
-    /// Build the files of a release: programs, client for macOS, example guest, packages and SDKs.
+    /// Build the files of a release: programs, also for macOS, example guest, packages and SDKs.
     #[command(alias = "release")]
     PackRelease {
-        /// Architecture of the files. The default is both, and the client for macOS.
+        /// Architecture of the files. The default is both, and the program for macOS.
         #[arg(long, value_enum)]
         architecture: Option<Architecture>,
     },
