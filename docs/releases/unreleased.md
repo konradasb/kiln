@@ -610,9 +610,9 @@ the release page on GitHub shows this text.
   the file was lost for the guest after a restore.
 - If `kiln fork` fails and the VM remains paused, the command reports both. Previously, it reported
   only the failure of the fork.
-- If `kiln snapshot create` cannot read the initramfs of a VM from a container image, it fails before
-  it creates the snapshot. Previously, the command removed the snapshot afterwards, although the VM
-  accepted only this snapshot as the parent of the next one.
+- If `kiln snapshot create` cannot read the initramfs of a VM from a container image, it fails
+  before it creates the snapshot. Previously, the command removed the snapshot afterwards, although
+  the VM accepted only this snapshot as the parent of the next one.
 - If the guest cannot run after `kiln snapshot restore`, the command removes the new VM. Previously,
   the VM remained and kept its name in use.
 - A guest that changes its hotplug memory during a migration, or reboots, can be migrated. The guest
