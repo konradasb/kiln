@@ -774,3 +774,6 @@ the release page on GitHub shows this text.
   of 17.6 s, and the merge 0.41 s instead of 17.7 s (Pentium J5040, Linux 6.12, median of 12 runs).
 - `kiln snapshot merge` fails if the file `memory` of a snapshot is truncated during the merge.
   Previously, the merged snapshot could contain zeros in place of the missing data.
+- A restore refuses a state with more than 256 devices of one kind, or with a too large `metadata`,
+  before the complete list is in memory. `kiln snapshot inspect` parses only the spec and the first
+  vCPU. Its output now also contains fields with default values that the saved spec lacks.

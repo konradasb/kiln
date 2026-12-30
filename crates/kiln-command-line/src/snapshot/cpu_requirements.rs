@@ -5,11 +5,12 @@
 //! itself compares the same properties (`kiln-cpu`).
 
 use std::collections::HashMap;
+use std::fmt::{self, Formatter};
 
 use kiln_cpu_profile::{CpuVendor, DetectedArmProcessor, DetectedProcessor, MainId};
 use kiln_units::HexBytes;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The index of the register `IA32_ARCH_CAPABILITIES`.
 const ARCH_CAPABILITIES: u32 = 0x10a;
@@ -42,7 +43,7 @@ pub(super) struct CpuRequirements {
 
 /// The part of a saved vCPU that describes its processor.
 #[derive(Debug, Deserialize)]
-struct SavedVcpu {
+pub(super) struct SavedVcpu {
     /// The CPUID leaves, on x86-64.
     #[serde(default)]
     cpuid: Vec<CpuidLeaf>,
@@ -97,13 +98,11 @@ struct ArmRegister {
 }
 
 impl CpuRequirements {
-    /// Reads the requirements from the machine state of a snapshot. Returns `None` if the state
-    /// does not describe a processor of this architecture. All vCPUs have the same features.
-    pub(super) fn read(architecture: &str, state: &mut Value) -> Option<Self> {
-        let vcpu = state.get_mut("vcpus")?.get_mut(0)?.take();
-        let vcpu: SavedVcpu = serde_json::from_value(vcpu).ok()?;
+    /// Returns the requirements of a guest with this vCPU. Returns `None` if the vCPU does not
+    /// describe a processor of this architecture.
+    pub(super) fn of(vcpu: &SavedVcpu, architecture: &str) -> Option<Self> {
         match architecture {
-            "x86_64" if !vcpu.cpuid.is_empty() => Some(Self::on_x86_64(&vcpu)),
+            "x86_64" if !vcpu.cpuid.is_empty() => Some(Self::on_x86_64(vcpu)),
             "aarch64" if !vcpu.state.registers.is_empty() => {
                 Some(Self::on_aarch64(&vcpu.state.registers))
             }
@@ -160,13 +159,44 @@ impl ArmRegister {
     }
 }
 
+/// Deserializes the first vCPU of a list, and skips the others.
+pub(super) fn first_vcpu<'de, D: Deserializer<'de>>(
+    vcpus: D,
+) -> Result<Option<SavedVcpu>, D::Error> {
+    vcpus.deserialize_seq(FirstVcpu)
+}
+
+/// Reads the first vCPU of a list.
+struct FirstVcpu;
+
+impl<'de> Visitor<'de> for FirstVcpu {
+    type Value = Option<SavedVcpu>;
+
+    fn expecting(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a list of vCPUs")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut vcpus: A) -> Result<Self::Value, A::Error> {
+        let first = vcpus.next_element()?;
+        while vcpus.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(first)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use kiln_cpu_profile::ArmIdRegister;
     use kiln_snapshot::read_state;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
+
+    /// Returns the requirements of a guest with these vCPUs.
+    fn requirements(architecture: &str, state: &Value) -> Option<CpuRequirements> {
+        let vcpus = state.get("vcpus").cloned().unwrap_or(json!([]));
+        let vcpu = first_vcpu(vcpus).unwrap()?;
+        CpuRequirements::of(&vcpu, architecture)
+    }
 
     #[test]
     fn the_snapshots_of_all_releases_name_their_features() {
@@ -183,8 +213,8 @@ mod tests {
             };
         }
         for (release, state) in [released!("0.2"), released!("0.3"), released!("1.0")] {
-            let (description, mut state) = read_state(state).unwrap();
-            let read = CpuRequirements::read(&description.architecture, &mut state).unwrap();
+            let (description, state) = read_state::<Value>(state).unwrap();
+            let read = requirements(&description.architecture, &state).unwrap();
             assert_eq!(read.vendor, Some(CpuVendor::Intel), "{release}");
             assert!((36..=52).contains(&read.address_bits), "{read:?}");
             for name in ["sha_ni", "xsave", "kvm_clocksource", "nx", "rdcl_no"] {
@@ -211,8 +241,7 @@ mod tests {
             json!({ "id": "0x6040000000100054", "value": "00".repeat(16) }),
         ];
         let vcpu = json!({ "state": { "run_state": "running", "registers": registers } });
-        let mut state = json!({ "vcpus": [vcpu] });
-        let read = CpuRequirements::read("aarch64", &mut state).unwrap();
+        let read = requirements("aarch64", &json!({ "vcpus": [vcpu] })).unwrap();
         assert_eq!(
             serde_json::to_value(&read).unwrap(),
             json!({ "midr": "0x413fd0c1", "address_bits": 48, "features": ["aes", "pmull"] })
@@ -227,10 +256,7 @@ mod tests {
             json!({ "vcpus": [{ "state": {} }] }),
         ] {
             for architecture in ["x86_64", "aarch64", "riscv64"] {
-                assert_eq!(
-                    CpuRequirements::read(architecture, &mut state.clone()),
-                    None
-                );
+                assert_eq!(requirements(architecture, &state), None);
             }
         }
     }

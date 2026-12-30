@@ -13,7 +13,9 @@ use crate::error::Step;
 use crate::host_resources::{HostPath, HostUse};
 use crate::overrides::is_default;
 use crate::paths::{self, PathField};
-use crate::{DiskServerSpec, LayerServerSpec, PublishedPort, RateLimitSpec, SpecError, schema};
+use crate::{
+    DiskServerSpec, LayerServerSpec, PublishedPort, RateLimitSpec, SpecError, entry_limits, schema,
+};
 
 /// A disk.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -256,7 +258,10 @@ pub struct VsockSpec {
     #[schemars(extend("x-kiln-host-resource" = [HostUse::LISTEN]))]
     pub socket: Option<PathBuf>,
     /// The host sockets that the guest can connect to, keyed by port.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        deserialize_with = "entry_limits::host_ports",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     #[schemars(extend("x-kiln-host-resource" = [HostUse::CONNECT]))]
     pub host_ports: BTreeMap<u32, PathBuf>,
 }

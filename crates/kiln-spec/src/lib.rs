@@ -18,6 +18,7 @@ mod devices;
 mod direct_io;
 mod disk_format;
 mod disk_server;
+mod entry_limits;
 mod error;
 mod host_device;
 mod host_resources;
@@ -48,6 +49,7 @@ pub use devices::{
     DiskFormat, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, VsockSpec,
 };
 pub use disk_server::{DiskServerSpec, OnDiskTimeout};
+pub use entry_limits::list_of_devices;
 pub use error::{SpecError, pointer_step};
 pub use host_device::HostDeviceSpec;
 pub use host_resources::{

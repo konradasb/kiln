@@ -93,6 +93,8 @@ announces one VM and sends another. The JSON Schema marks the same fields with t
 
 - **Invalid syntax:** the error contains the line and the column.
 - **Unknown field, missing field or invalid value:** the error contains the location of the field.
+- **Too many devices, or too large a metadata document:** parsing ends at the limit. The spec in an
+  untrusted snapshot could otherwise need almost 200 times the size of its text in memory.
 - **Relative path in an API request:** the request fails, because the VM process does not know the
   working directory of the client.
 - **Response of a newer Kiln version:** clients ignore unknown fields in responses, so older clients
@@ -119,6 +121,7 @@ contains an existing location.
 | [`src/vm.rs`](src/vm.rs) | `VmSpec`, the complete document |
 | `src/boot.rs`, `src/cpu.rs`, `src/memory.rs`, `src/balloon.rs`, `src/devices.rs`, `src/share.rs`, `src/rate_limit.rs`, `src/metadata.rs`, `src/published_port.rs` | the parts of the document |
 | [`src/validation.rs`](src/validation.rs) | checks of the complete document |
+| [`src/entry_limits.rs`](src/entry_limits.rs), [`src/metadata/limited_document.rs`](src/metadata/limited_document.rs) | limits that apply during the parsing |
 | [`src/reader.rs`](src/reader.rs), [`src/reader/tree.rs`](src/reader/tree.rs), [`src/error.rs`](src/error.rs) | the deserializer, the parsed JSON and the errors |
 | [`src/overrides.rs`](src/overrides.rs), [`src/overrides/devices.rs`](src/overrides/devices.rs) | changes to the spec in a restore |
 | `src/saved_memory.rs`, `src/saved_clock.rs` | options of a restore |

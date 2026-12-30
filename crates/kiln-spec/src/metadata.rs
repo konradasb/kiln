@@ -1,9 +1,13 @@
 //! The metadata document of a guest.
 
+mod limited_document;
+
 use kiln_units::ByteSize;
 use serde_json::{Map, Value};
 
 use crate::{NetworkSpec, SpecError};
+
+pub(crate) use limited_document::within_limit;
 
 /// The metadata document, which is any JSON object. The guest reads its values over HTTP, at paths
 /// such as `/latest/meta-data/hostname`.

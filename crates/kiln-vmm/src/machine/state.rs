@@ -3,10 +3,10 @@
 use kiln_core_file::Registers;
 use kiln_file_server::SavedFiles;
 use kiln_packet_filter::ResolvedAddress;
-use kiln_spec::VmSpec;
+use kiln_spec::{VmSpec, list_of_devices};
 use kiln_units::{GuestAddress, HexBytes};
 use kiln_virtio::PciTransportState;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::MachineError;
 use super::architecture::{self, BoardState, SavedClocks, SavedVcpu};
@@ -37,16 +37,28 @@ pub struct MachineState {
     pub(super) shares: Vec<SavedFiles>,
     /// The first guest address of each pmem device, in the order of the spec. Snapshots of Kiln 1.0
     /// lack the addresses, which followed from the sizes of the images then.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "pmem",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub(super) pmem: Vec<GuestAddress>,
     /// The addresses that each network card may reach because of the names that the guest has
     /// looked up, in the order of the spec. The list is empty if there are none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "resolved",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub(super) resolved: Vec<Vec<ResolvedAddress>>,
     /// The state of the back end of each vhost-user device, in the order of the spec. A device has
     /// none if its queues contain its whole state. The list is empty if no device has any. Kiln 1.0
     /// and earlier did not save VMs with such devices.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "vhost_user",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub(super) vhost_user: Vec<Option<HexBytes>>,
     /// The remaining time until the deadline of a VM that migrates, in milliseconds. A snapshot
     /// does not contain it, because the deadline of a restored VM counts from the restore.
@@ -74,6 +86,21 @@ impl MachineState {
     }
 }
 
+/// Deserializes [`MachineState::pmem`].
+fn pmem<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<GuestAddress>, D::Error> {
+    list_of_devices("pmem", source)
+}
+
+/// Deserializes [`MachineState::resolved`].
+fn resolved<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<Vec<ResolvedAddress>>, D::Error> {
+    list_of_devices("resolved", source)
+}
+
+/// Deserializes [`MachineState::vhost_user`].
+fn vhost_user<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<Option<HexBytes>>, D::Error> {
+    list_of_devices("vhost_user", source)
+}
+
 /// The state of a virtio device.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -82,4 +109,31 @@ pub(super) struct VirtioState {
     pub(super) slot: u8,
     /// The state of the transport.
     pub(super) transport: PciTransportState,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_with_an_entry_for_each_device_has_a_limit() {
+        for (field, entry) in [
+            ("pmem", "0"),
+            ("resolved", "[]"),
+            ("vhost_user", "null"),
+            ("vhost_user", r#""""#),
+        ] {
+            let refusal = |count: usize| {
+                let entries = vec![entry; count].join(",");
+                let state = format!(r#"{{ "{field}": [{entries}] }}"#);
+                let refused = serde_json::from_str::<MachineState>(&state);
+                refused.unwrap_err().to_string()
+            };
+            let problem = refusal(256);
+            assert!(problem.contains("missing field `spec`"), "{problem}");
+            let expected = format!("a VM can have at most 256 entries in `{field}`");
+            let problem = refusal(257);
+            assert!(problem.contains(&expected), "{problem}");
+        }
+    }
 }

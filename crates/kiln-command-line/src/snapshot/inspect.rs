@@ -8,10 +8,10 @@ use clap::Args;
 use kiln_api::Snapshot;
 use kiln_cpu_profile::CpuVendor;
 use kiln_snapshot::{Description, ReadError, STATE_FILE, SnapshotStream, read_state};
-use serde::Serialize;
-use serde_json::Value;
+use kiln_spec::VmSpec;
+use serde::{Deserialize, Serialize};
 
-use super::cpu_requirements::CpuRequirements;
+use super::cpu_requirements::{CpuRequirements, SavedVcpu, first_vcpu};
 use super::stream_file::{not_opened, open_stream};
 use crate::Error;
 use crate::failure::Failure;
@@ -46,7 +46,18 @@ struct InspectedSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     cpu: Option<CpuRequirements>,
     /// The spec of the VM.
-    spec: Value,
+    spec: VmSpec,
+}
+
+/// The parts of the machine state that this command reads. All other parts are skipped, because a
+/// tree of the complete state could need many times the size of the file in memory.
+#[derive(Debug, Deserialize)]
+pub(super) struct InspectedState {
+    /// The spec of the VM.
+    spec: VmSpec,
+    /// The processor of the first vCPU. All vCPUs have the same features.
+    #[serde(default, rename = "vcpus", deserialize_with = "first_vcpu")]
+    vcpu: Option<SavedVcpu>,
 }
 
 impl Inspect {
@@ -61,11 +72,13 @@ impl Inspect {
 
 impl InspectedSnapshot {
     /// Selects the values for the user from the state of a snapshot.
-    fn new(description: &Description, mut state: Value) -> Self {
+    fn new(description: &Description, state: InspectedState) -> Self {
+        let InspectedState { spec, vcpu } = state;
+        let cpu = vcpu.and_then(|vcpu| CpuRequirements::of(&vcpu, &description.architecture));
         Self {
             snapshot: Snapshot::from(description),
-            cpu: CpuRequirements::read(&description.architecture, &mut state),
-            spec: state["spec"].take(),
+            cpu,
+            spec,
         }
     }
 
@@ -123,7 +136,7 @@ fn write_lines(output: &mut dyn Write, inspected: &InspectedSnapshot) -> io::Res
 }
 
 /// Reads the state from a snapshot directory or stream.
-pub(super) fn read(snapshot: &Path) -> Result<(Description, Value), Failure> {
+pub(super) fn read(snapshot: &Path) -> Result<(Description, InspectedState), Failure> {
     if !snapshot.is_dir() {
         let stream = SnapshotStream::open(open_stream(snapshot)?)?;
         return read_state(stream.state()).map_err(|error| not_read(snapshot, &error));
@@ -144,6 +157,8 @@ fn not_read(path: &Path, error: &ReadError) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     /// The state of a snapshot of Kiln 1.0.
@@ -178,14 +193,53 @@ mod tests {
     }
 
     #[test]
+    fn the_states_of_all_releases_can_be_inspected() {
+        const RELEASES: [&[u8]; 6] = [
+            include_bytes!("../../../kiln-vmm/tests/snapshots/0.2/full/state"),
+            include_bytes!("../../../kiln-vmm/tests/snapshots/0.2/incremental/state"),
+            include_bytes!("../../../kiln-vmm/tests/snapshots/0.3/full/state"),
+            include_bytes!("../../../kiln-vmm/tests/snapshots/0.3/incremental/state"),
+            RELEASED,
+            include_bytes!("../../../kiln-vmm/tests/snapshots/1.0/incremental/state"),
+        ];
+        for file in RELEASES {
+            let (_, original) = read_state::<Value>(file).unwrap();
+            let (_, state) = read_state::<InspectedState>(file).unwrap();
+            assert!(state.vcpu.is_some());
+            // The output can have additional fields with their default values.
+            let spec = serde_json::to_value(&state.spec).unwrap();
+            for (name, saved) in original["spec"]["cpu"].as_object().unwrap() {
+                assert_eq!(&spec["cpu"][name], saved);
+            }
+            assert_eq!(spec["name"], original["spec"]["name"]);
+            assert_eq!(
+                spec["disks"][0]["path"],
+                original["spec"]["disks"][0]["path"]
+            );
+        }
+    }
+
+    #[test]
+    fn the_size_of_the_state_in_memory_is_limited() {
+        let entries = vec!["{}"; 300].join(",");
+        let state = format!(r#"{{ "spec": {{ "networks": [{entries}] }} }}"#);
+        let error = serde_json::from_str::<InspectedState>(&state).unwrap_err();
+        assert!(error.to_string().contains("`networks`"), "{error}");
+        // The other parts are not read.
+        let state = r#"{ "spec": {}, "vcpus": [{ "state": {} }, 1, [2]], "board": [{}] }"#;
+        let state: InspectedState = serde_json::from_str(state).unwrap();
+        assert!(state.vcpu.is_some());
+    }
+
+    #[test]
     fn control_characters_of_the_snapshot_are_escaped() {
-        let (description, _): (_, Value) = read_state(RELEASED).unwrap();
+        let (description, _): (_, InspectedState) = read_state(RELEASED).unwrap();
         let mut snapshot = Snapshot::from(&description);
         snapshot.kiln = "\u{1b}[31m1\n2".to_owned();
         let inspected = InspectedSnapshot {
             snapshot,
             cpu: None,
-            spec: Value::Null,
+            spec: VmSpec::default(),
         };
         let mut printed = Vec::new();
         write_lines(&mut printed, &inspected).unwrap();

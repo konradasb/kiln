@@ -16,7 +16,7 @@ use crate::reader::{UnknownFields, read_json, read_value};
 use crate::{
     BalloonSpec, BootSpec, CpuSpec, DeadlineSpec, DiskSpec, HostDeviceSpec, MemorySpec, Metadata,
     NetworkSpec, PmemSpec, RateLimitSpec, SerialSpec, ShareSpec, SpecError, VhostUserSpec,
-    VsockSpec, schema,
+    VsockSpec, entry_limits, metadata, schema,
 };
 
 /// The description of a virtual machine.
@@ -45,22 +45,38 @@ pub struct VmSpec {
     #[serde(default)]
     pub io: IoSpec,
     /// The disks. The first is `/dev/vda` in Linux.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "entry_limits::disks")]
     pub disks: Vec<DiskSpec>,
     /// The network cards.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "entry_limits::networks")]
     pub networks: Vec<NetworkSpec>,
     /// The shared host directories, which the guest mounts over virtio-fs.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "entry_limits::shares",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub shares: Vec<ShareSpec>,
     /// The virtio devices that other processes implement, over the vhost-user protocol.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "entry_limits::vhost_user",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub vhost_user: Vec<VhostUserSpec>,
     /// The images that the guest accesses as persistent memory, over virtio-pmem.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "entry_limits::pmem",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub pmem: Vec<PmemSpec>,
     /// The PCI devices of the host that the guest uses with its own drivers.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "entry_limits::host_devices",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub host_devices: Vec<HostDeviceSpec>,
     /// The vsock device, for connections between the guest and programs on the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,12 +88,20 @@ pub struct VmSpec {
     #[serde(default)]
     pub lifecycle: LifecycleSpec,
     /// Shared rate limits, keyed by the name that devices give in `rate_limit_group`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "entry_limits::rate_limits",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub rate_limits: BTreeMap<String, RateLimitSpec>,
     /// The document that the guest can read over HTTP at 169.254.169.254: any JSON object of at
     /// most 64 KiB. It can be empty, and be set while the VM runs. Without this, Kiln serves
     /// nothing at that address.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "metadata::within_limit",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub metadata: Option<Metadata>,
 }
 
