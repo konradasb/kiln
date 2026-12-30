@@ -3,9 +3,9 @@
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use rustix::io::ioctl_fionbio;
+use rustix::io::{Errno, ioctl_fionbio};
 use rustix::net::sockopt::{Timeout, set_socket_timeout, socket_domain, socket_type};
 use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, getpeername, socket_with,
@@ -27,8 +27,21 @@ pub fn connect(path: &Path, timeout: Duration) -> io::Result<OwnedFd> {
     let address = SocketAddrUnix::new(path)?;
     let (family, kind) = (AddressFamily::UNIX, SocketType::SEQPACKET);
     let socket = socket_with(family, kind, SocketFlags::CLOEXEC, None)?;
-    set_socket_timeout(&socket, Timeout::Send, Some(timeout))?;
-    rustix::net::connect(&socket, &address)?;
+    let started = Instant::now();
+    let mut rest = timeout;
+    loop {
+        set_socket_timeout(&socket, Timeout::Send, Some(rest))?;
+        match rustix::net::connect(&socket, &address) {
+            // A signal can end the wait, even one without a handler, such as `SIGCONT`. In contrast
+            // to TCP, the socket then has no pending connection, so another attempt is possible.
+            Err(Errno::INTR) => rest = timeout.saturating_sub(started.elapsed()),
+            result => break result?,
+        }
+        // The kernel treats a timeout of zero as unlimited.
+        if rest.is_zero() {
+            return Err(Errno::AGAIN.into());
+        }
+    }
     ioctl_fionbio(&socket, true)?;
     Ok(socket)
 }

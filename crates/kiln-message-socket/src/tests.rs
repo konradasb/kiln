@@ -2,8 +2,14 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::{env, fs, process, thread};
 
-use rustix::net::{AddressFamily, SocketFlags, SocketType, socket, socketpair};
+use libc::{SIGUSR1, c_int, c_void, siginfo_t};
+use rustix::net::{
+    AddressFamily, SocketAddrUnix, SocketFlags, SocketType, accept_with, bind, listen, socket,
+    socketpair,
+};
+use vmm_sys_util::signal::{Killable, register_signal_handler};
 
 use super::*;
 
@@ -113,6 +119,42 @@ fn only_a_connection_for_messages_is_adopted() {
     let path = Path::new("/nonexistent/socket");
     assert!(connect(path, Duration::from_secs(1)).is_err());
     assert!(connect_now(path).is_err());
+}
+
+/// A signal handler without effect.
+extern "C" fn ignore(_signal: c_int, _info: *mut siginfo_t, _context: *mut c_void) {}
+
+#[test]
+fn a_signal_does_not_end_the_wait_for_a_busy_program() {
+    const TIMEOUT: Duration = Duration::from_millis(200);
+    register_signal_handler(SIGUSR1, ignore).unwrap();
+    let path = env::temp_dir().join(format!("kiln-message-socket-busy-{}", process::id()));
+    let (family, kind) = (AddressFamily::UNIX, SocketType::SEQPACKET);
+    let listener = socket(family, kind, None).unwrap();
+    bind(&listener, &SocketAddrUnix::new(&path).unwrap()).unwrap();
+    // The queue has space for one connection.
+    listen(&listener, 0).unwrap();
+    let first = connect_now(&path).unwrap();
+
+    let connect_with_signals = |timeout| {
+        let path = path.clone();
+        let connecting = thread::spawn(move || connect(&path, timeout));
+        let started = Instant::now();
+        while !connecting.is_finished() {
+            connecting.kill(SIGUSR1).unwrap();
+            if started.elapsed() > TIMEOUT && timeout > TIMEOUT {
+                let _ = accept_with(&listener, SocketFlags::NONBLOCK);
+            }
+        }
+        (connecting.join().unwrap(), started.elapsed())
+    };
+    let (refused, elapsed) = connect_with_signals(TIMEOUT);
+    assert_eq!(refused.unwrap_err().kind(), ErrorKind::WouldBlock);
+    assert!(elapsed >= TIMEOUT, "{elapsed:?}");
+    let (accepted, _) = connect_with_signals(Duration::from_secs(60));
+    accepted.unwrap();
+    drop(first);
+    fs::remove_file(&path).unwrap();
 }
 
 #[test]

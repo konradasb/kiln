@@ -1196,10 +1196,12 @@ name = "kiln-message-socket"
 version = "1.0.1"
 dependencies = [
  "kiln-unix-socket",
+ "libc",
  "rustix",
  "serde",
  "serde_json",
  "thiserror",
+ "vmm-sys-util",
 ]
 
 [[package]]

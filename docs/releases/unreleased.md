@@ -434,3 +434,6 @@ the release page on GitHub shows this text.
   clock of the second host had passed the number in `Last-Event-ID`.
 - The API sends no body in the response to a `HEAD` request, and executes no request that follows one
   for a snapshot or crash dump as the response, because its end closes the connection.
+- A restore with a busy memory server waits for the server also if the Kiln process is stopped and
+  continued in the meantime, for example by a shell. Previously, it failed with "Interrupted system
+  call".
