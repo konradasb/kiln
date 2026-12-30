@@ -6,6 +6,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of, wait_until};
 use rustix::process::{Pid, Signal, kill_process};
@@ -15,11 +16,16 @@ use crate::user::{Storage, User};
 /// The vsock port on which init in the root filesystem of the lab accepts commands.
 const COMMAND_PORT: u32 = 1024;
 
+/// The time limit for each read from the guest.
+const READ_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// Runs a command in the guest, and returns its output and exit code.
 fn ask(socket: &Path, command: &str) -> String {
     let mut stream = None;
     wait_until("init runs commands", || {
-        let mut connection = BufReader::new(UnixStream::connect(socket).unwrap());
+        let connection = UnixStream::connect(socket).unwrap();
+        connection.set_read_timeout(Some(READ_TIMEOUT)).unwrap();
+        let mut connection = BufReader::new(connection);
         writeln!(connection.get_ref(), "connect {COMMAND_PORT}").unwrap();
         let mut answer = String::new();
         connection.read_line(&mut answer).unwrap();

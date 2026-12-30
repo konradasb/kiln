@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::process::Stdio;
 
+use kiln_lab_files::end_of;
 use serde_json::Value;
 
 use crate::snapshots::wait_until_it_counts;
@@ -84,7 +85,7 @@ fn a_host_can_check_a_snapshot_before_the_restore() {
     user.kiln(&["snapshot", "create", "web", &directory]);
     let mut creation = user.command(&["snapshot", "create", "web", "-"]);
     creation.stdout(File::create(&stream).unwrap());
-    assert!(creation.status().unwrap().success());
+    assert!(end_of(&mut creation.spawn().unwrap()).unwrap().success());
     user.kiln(&["rm", "--force", "web"]);
 
     for snapshot in [&directory, &stream] {
@@ -102,7 +103,11 @@ fn a_host_can_check_a_snapshot_before_the_restore() {
     }
     let mut check = user.command(&["cpu", "check", "-"]);
     check.stdin(File::open(&stream).unwrap());
-    assert!(check.stdout(Stdio::null()).status().unwrap().success());
+    assert!(
+        end_of(&mut check.stdout(Stdio::null()).spawn().unwrap())
+            .unwrap()
+            .success()
+    );
 
     user.expect_failure(&["cpu", "check", &path("absent")], 2, "KILN-E0207");
 }

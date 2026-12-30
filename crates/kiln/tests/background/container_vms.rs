@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 
-use kiln_lab_files::wait_until;
+use kiln_lab_files::{end_of, wait_until};
 use serde_json::json;
 
 use crate::images::{IMAGE, import, vms_with_files};
@@ -246,7 +246,11 @@ fn a_snapshot_is_complete_even_if_nobody_reads_its_id() {
     let mut create = user.command(&["snapshot", "create", "web", snapshot.to_str().unwrap()]);
     let (reader, closed) = io::pipe().unwrap();
     drop(reader);
-    assert!(create.stdout(closed).status().unwrap().success());
+    assert!(
+        end_of(&mut create.stdout(closed).spawn().unwrap())
+            .unwrap()
+            .success()
+    );
     let original = user.directory.join("images/vms/web/initramfs.cpio");
     let saved = fs::read(snapshot.join("initramfs")).unwrap();
     assert_eq!(saved, fs::read(original).unwrap());

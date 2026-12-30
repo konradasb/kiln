@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use kiln_lab_files::{RunningProgram, kiln_program, run_program, wait_until};
+use kiln_lab_files::{LimitedReader, RunningProgram, kiln_program, run_program, wait_until};
 use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
@@ -110,7 +110,7 @@ impl Served {
     fn end(mut self) -> String {
         self.kiln.kill().unwrap();
         let mut said = String::new();
-        let mut error = self.kiln.stderr.take().unwrap();
+        let mut error = LimitedReader::new(self.kiln.stderr.take().unwrap());
         error.read_to_string(&mut said).unwrap();
         let lines = said.split_inclusive('\n');
         lines.filter(|line| !line.contains("/dev/kvm")).collect()

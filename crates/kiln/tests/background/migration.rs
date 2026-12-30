@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
 
-use kiln_lab_files::{RunningProgram, end_of, lab_kernel, run_program, wait_until};
+use kiln_lab_files::{LimitedReader, RunningProgram, end_of, lab_kernel, run_program, wait_until};
 use kiln_sdk::spec::VmSpec;
 use kiln_sdk::{Client, CreateVm, MigrationOptions, VmState};
 use kiln_tls::TestAuthority;
@@ -36,7 +36,9 @@ fn expose(user: &User, authority: &TestAuthority, socket: &Path) -> (RunningProg
     let mut gateway = RunningProgram::start(command.stdout(Stdio::piped())).unwrap();
     let mut address = String::new();
     let output = gateway.stdout.take().unwrap();
-    BufReader::new(output).read_line(&mut address).unwrap();
+    BufReader::new(LimitedReader::new(output))
+        .read_line(&mut address)
+        .unwrap();
     (gateway, format!("https://{}", address.trim()))
 }
 
@@ -227,17 +229,24 @@ fn a_change_that_the_destination_would_miss_is_refused() {
     let source = Client::new(user.directory.join("kiln").join("web").join("api.sock"));
     let destination = user.directory.join("silent");
     let listener = UnixListener::bind(&destination).unwrap();
+    listener.set_nonblocking(true).unwrap();
     let deadline = r#"--set=lifecycle.deadline={"after_ms":3600000,"action":"pause"}"#;
     let change = ["update", "web", deadline];
     thread::scope(|scope| {
         let options = MigrationOptions::default();
         let migration =
             scope.spawn(move || source.migrate("web", &Client::new(destination), &options));
-        let (mut connection, _) = listener.accept().unwrap();
+        let mut accepted = None;
+        wait_until("the connection of the source", || {
+            accepted = listener.accept().ok();
+            accepted.is_some()
+        });
+        let (mut connection, _) = accepted.unwrap();
+        let mut reader = LimitedReader::new(connection.try_clone().unwrap());
         let mut request = Vec::new();
         while !request.ends_with(b"}") {
             let mut piece = [0; 1000];
-            let length = connection.read(&mut piece).unwrap();
+            let length = reader.read(&mut piece).unwrap();
             assert_ne!(length, 0, "incomplete request");
             request.extend(&piece[..length]);
         }
@@ -245,9 +254,9 @@ fn a_change_that_the_destination_would_miss_is_refused() {
                         Upgrade: kiln-migration\r\n\r\n";
         connection.write_all(response.as_bytes()).unwrap();
         // The guest is paused already, so its state is final when the source sends a message.
-        connection.read_exact(&mut [0]).unwrap();
+        reader.read_exact(&mut [0]).unwrap();
         user.expect_failure(&change, 1, "KILN-E0502");
-        drop(connection);
+        drop((connection, reader));
         migration.join().unwrap().unwrap_err();
     });
     // The guest stays here, and so does the change.

@@ -240,7 +240,11 @@ fn a_failed_removal_does_not_affect_the_others() {
     let other = User::new();
     let mut create = other.script_command(&["create"], "db", COUNT, &[]);
     let create = create.env("KILN_IMAGES", user.directory.join("images"));
-    assert!(create.stdout(Stdio::null()).status().unwrap().success());
+    assert!(
+        end_of(&mut create.stdout(Stdio::null()).spawn().unwrap())
+            .unwrap()
+            .success()
+    );
     let outcome = user.try_kiln(&["rm", "db", "web"]);
     assert_eq!(outcome.code, Some(5), "{outcome:?}");
     assert!(

@@ -160,7 +160,7 @@ fn an_interrupted_reception_leaves_no_files() {
     let stream = user.directory.join("stream");
     let mut creation = user.command(&["snapshot", "create", "web", "-"]);
     creation.stdout(File::create(&stream).unwrap());
-    assert!(creation.status().unwrap().success());
+    assert!(end_of(&mut creation.spawn().unwrap()).unwrap().success());
 
     let received = user.directory.join("received");
     let mut reception = user.command(&["snapshot", "receive", received.to_str().unwrap()]);
@@ -198,6 +198,15 @@ fn request_restore(socket: &Path, stream: &Path) -> UnixStream {
     client
 }
 
+/// Waits until a server has opened a stream.
+fn wait_until_opened(server: &Child, stream: &Path) {
+    let files = format!("/proc/{}/fd", server.id());
+    wait_until("the server has opened the stream", || {
+        let mut files = fs::read_dir(&files).unwrap().map(Result::unwrap);
+        files.any(|file| fs::read_link(file.path()).is_ok_and(|path| path == stream))
+    });
+}
+
 /// The other half of the stream never arrives, so the creation of the VM does not end.
 #[test]
 #[ignore = "needs a lab host"]
@@ -214,7 +223,9 @@ fn a_killed_restore_leaves_no_process() {
     end_of(&mut restore).unwrap();
     // The process would otherwise hold the name of the VM.
     let create = || user.script_command(&["create"], "web", COUNT, &[]);
-    wait_until("the name is free", || create().status().unwrap().success());
+    wait_until("the name is free", || {
+        end_of(&mut create().spawn().unwrap()).unwrap().success()
+    });
     user.kiln(&["rm", "--force", "web"]);
     user.expect_no_vms();
 }
@@ -231,7 +242,8 @@ fn a_signal_ends_a_server_that_waits_for_a_stream() {
     let mut server = RunningProgram::start(&mut server).unwrap();
     wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
-    // This waits until the server has opened the stream, and then until it has read most of it.
+    wait_until_opened(&server, &stream);
+    // The write returns when the server has read most of the stream.
     let mut input = File::options().write(true).open(&stream).unwrap();
     input.write_all(&half).unwrap();
     send("-TERM", &server);
@@ -252,11 +264,7 @@ fn a_signal_ends_a_server_that_waits_for_the_writer_of_a_stream() {
     let mut server = RunningProgram::start(&mut server).unwrap();
     wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
-    let files = format!("/proc/{}/fd", server.id());
-    wait_until("the server has opened the stream", || {
-        let mut files = fs::read_dir(&files).unwrap().map(Result::unwrap);
-        files.any(|file| fs::read_link(file.path()).is_ok_and(|path| path == stream))
-    });
+    wait_until_opened(&server, &stream);
     send("-TERM", &server);
     wait_until("the end of the server", || {
         server.try_wait().unwrap().is_some()

@@ -1224,6 +1224,9 @@ dependencies = [
 [[package]]
 name = "kiln-lab-files"
 version = "1.0.1"
+dependencies = [
+ "rustix",
+]
 
 [[package]]
 name = "kiln-memory"

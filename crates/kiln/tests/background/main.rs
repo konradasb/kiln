@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{end_of, lab_kernel, lab_root_disk, output_of, wait_until};
+use kiln_lab_files::{LimitedReader, end_of, lab_kernel, lab_root_disk, output_of, wait_until};
 
 use serde_json::Value;
 
@@ -242,7 +242,7 @@ fn followed_logs_end_with_a_killed_process() {
     user.run_script(&["run", "--detach"], "web", COUNT);
     let mut command = user.command(&["logs", "--follow", "web"]);
     let mut followed = command.stdout(Stdio::piped()).spawn().unwrap();
-    let mut output = BufReader::new(followed.stdout.take().unwrap());
+    let mut output = BufReader::new(LimitedReader::new(followed.stdout.take().unwrap()));
     let mut line = Vec::new();
     while !line.starts_with(b"COUNT 3") {
         line.clear();
@@ -268,7 +268,7 @@ fn followed_logs_end_with_their_reader() {
     user.wait_for_output("web", "READY\r\n");
     let mut command = user.command(&["logs", "--follow", "web"]);
     let mut followed = command.stdout(Stdio::piped()).spawn().unwrap();
-    let mut output = followed.stdout.take().unwrap();
+    let mut output = LimitedReader::new(followed.stdout.take().unwrap());
     output.read_exact(&mut [0]).unwrap();
     thread::sleep(Duration::from_millis(300));
     assert_eq!(followed.try_wait().unwrap(), None);
@@ -383,7 +383,7 @@ fn a_foreground_vm_accepts_other_commands() {
 fn kiln_stop_shuts_down_a_foreground_vm() {
     let user = User::new();
     let mut kiln = run_attached(&user, OBEY);
-    let mut output = BufReader::new(kiln.stdout.take().unwrap());
+    let mut output = BufReader::new(LimitedReader::new(kiln.stdout.take().unwrap()));
     let mut line = Vec::new();
     while line != b"READY\r\n" {
         line.clear();

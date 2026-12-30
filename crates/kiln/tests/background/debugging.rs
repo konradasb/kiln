@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::process::{ChildStdin, ChildStdout, Stdio};
 
-use kiln_lab_files::{end_of, wait_until};
+use kiln_lab_files::{LimitedReader, end_of, wait_until};
 
 use crate::panics::events;
 use crate::user::{COUNT, User};
@@ -15,7 +15,7 @@ fn send(debugger: &mut ChildStdin, body: &str) {
 }
 
 /// Receives a packet, after an acknowledgement if one is due.
-fn receive(debugger: &mut ChildStdout) -> String {
+fn receive(debugger: &mut LimitedReader<ChildStdout>) -> String {
     let mut packet = String::new();
     let mut byte = [0];
     while !packet.ends_with('#') {
@@ -45,7 +45,7 @@ fn a_debugger_attaches_through_the_command() {
     let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut debugger = command.spawn().unwrap();
     let mut input = debugger.stdin.take().unwrap();
-    let mut output = debugger.stdout.take().unwrap();
+    let mut output = LimitedReader::new(debugger.stdout.take().unwrap());
     send(&mut input, "?");
     let report = receive(&mut output);
     assert!(report.starts_with("T05thread:1;"), "{report}");

@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::process::Command;
 
-use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
+use kiln_lab_files::{end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until};
 
 use crate::user::{COUNT, User};
 
@@ -44,8 +44,8 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     assert!(error.contains("KILN-E0416"), "{error}");
     assert_eq!(user.list(), []);
 
-    let status = command_with(&user, &files, &arguments).status().unwrap();
-    assert!(status.success());
+    let mut kiln = command_with(&user, &files, &arguments).spawn().unwrap();
+    assert!(end_of(&mut kiln).unwrap().success());
     user.wait_for_output("web", "DONE");
     wait_until("the disk is written", || {
         fs::read(&disk).unwrap().starts_with(b"written")
@@ -54,8 +54,8 @@ fn an_unprivileged_user_runs_a_vm_with_passed_files() {
     // A new process requires the files again. Without them, the state of the VM does not change.
     user.kiln(&["stop", "--force", "web"]);
     user.expect_failure(&["start", "web"], 1, "file descriptor 5 was not passed");
-    let status = command_with(&user, &files, "start web").status().unwrap();
-    assert!(status.success());
+    let mut kiln = command_with(&user, &files, "start web").spawn().unwrap();
+    assert!(end_of(&mut kiln).unwrap().success());
     user.wait_for_state("web", "running");
     user.kiln(&["rm", "--force", "web"]);
 
@@ -100,7 +100,10 @@ fn a_disk_keeps_its_layers_in_a_passed_snapshot() {
         command.arg("-c");
         command.arg(format!("exec {program} {arguments} 5<{snapshot}"));
         user.select_directories(&mut command);
-        assert!(command.status().unwrap().success(), "{arguments}");
+        assert!(
+            end_of(&mut command.spawn().unwrap()).unwrap().success(),
+            "{arguments}"
+        );
     };
     with_snapshot(&format!(
         "snapshot restore --disk=disk1=overlay={second} /dev/fd/5"
@@ -141,8 +144,8 @@ fn an_unprivileged_user_restores_a_snapshot_of_root() {
     let error = String::from_utf8(output.unwrap().stderr).unwrap();
     assert!(error.contains("KILN-E0416"), "{error}");
     assert_eq!(user.list(), []);
-    let status = command_with(&user, &files, &restore).status().unwrap();
-    assert!(status.success());
+    let mut kiln = command_with(&user, &files, &restore).spawn().unwrap();
+    assert!(end_of(&mut kiln).unwrap().success());
     user.wait_for_output("web", "COUNT");
     user.kiln(&["rm", "--force", "web"]);
 }

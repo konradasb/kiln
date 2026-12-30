@@ -1,19 +1,25 @@
-//! Paths of the guest images and programs on a lab host, and time limits for
-//! programs and conditions, for tests.
+//! Paths of the guest images and programs on a lab host, and time limits and
+//! terminals for programs, for tests.
 //!
 //! The kernel and the root file system have different names on each architecture. The tests use the
 //! functions of this crate, and are the same on all architectures.
 #![forbid(unsafe_code)]
 
 mod conditions;
+mod limited_reader;
 mod programs;
+#[cfg(target_os = "linux")]
+mod terminal;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 pub use conditions::{is_met_within, wait_until};
+pub use limited_reader::LimitedReader;
 pub use programs::{RunningProgram, end_of, output_of, run_program};
+#[cfg(target_os = "linux")]
+pub use terminal::open_terminal;
 
 /// Returns the directory of all files for the tests.
 ///

@@ -5,12 +5,13 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{earlier_releases, end_of, output_of, wait_until};
+use kiln_lab_files::{
+    LimitedReader, earlier_releases, end_of, open_terminal, output_of, wait_until,
+};
 use serde_json::json;
 
 use crate::images::{IMAGE, import};
 use crate::interruptions::send;
-use crate::progress_line::open_terminal;
 use crate::user::{AGENT, Outcome, User};
 
 /// A program that prints a line for each line of its input.
@@ -38,7 +39,7 @@ fn run(user: &User, flags: &[&str], script: &str) {
 struct Client {
     kiln: Child,
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    output: BufReader<LimitedReader<ChildStdout>>,
 }
 
 impl Client {
@@ -49,7 +50,7 @@ impl Client {
         let mut kiln = command.stderr(Stdio::piped()).spawn().unwrap();
         Self {
             input: kiln.stdin.take().unwrap(),
-            output: BufReader::new(kiln.stdout.take().unwrap()),
+            output: BufReader::new(LimitedReader::new(kiln.stdout.take().unwrap())),
             kiln,
         }
     }
@@ -65,7 +66,7 @@ impl Client {
     fn detach(mut self) {
         send("-TERM", &self.kiln);
         let mut error = String::new();
-        let mut errors = self.kiln.stderr.take().unwrap();
+        let mut errors = LimitedReader::new(self.kiln.stderr.take().unwrap());
         errors.read_to_string(&mut error).unwrap();
         assert_eq!(end_of(&mut self.kiln).unwrap().code(), Some(0), "{error}");
         assert!(error.starts_with("detached from the program"), "{error}");
@@ -130,7 +131,7 @@ fn a_program_without_input_reads_its_end() {
 
 /// Runs `kiln attach` on a new terminal. `use_it` types and reads.
 fn on_terminal(mut command: Command, use_it: impl FnOnce(&mut fs::File)) -> i32 {
-    let (mut person, programs) = open_terminal();
+    let (mut person, programs) = open_terminal().unwrap();
     let end = || Stdio::from(programs.try_clone().unwrap());
     command.stdin(end()).stdout(end()).stderr(end());
     let mut kiln = command.spawn().unwrap();
@@ -139,11 +140,12 @@ fn on_terminal(mut command: Command, use_it: impl FnOnce(&mut fs::File)) -> i32 
 }
 
 /// Reads from a terminal until its output contains a text.
-fn read_until(person: &mut fs::File, text: &str) {
+fn read_until(person: &fs::File, text: &str) {
+    let mut reader = LimitedReader::new(person);
     let mut seen = Vec::new();
     let mut byte = [0];
     while !String::from_utf8_lossy(&seen).contains(text) {
-        assert_eq!(person.read(&mut byte).unwrap(), 1);
+        assert_eq!(reader.read(&mut byte).unwrap(), 1);
         seen.extend(byte);
     }
 }

@@ -5,6 +5,7 @@
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, ErrorKind, PipeReader, Read, Write, pipe};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -12,14 +13,13 @@ use std::time::Duration;
 use std::{mem, thread};
 
 use kiln_lab_files::{
-    RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program,
-    wait_until,
+    LimitedReader, RunningProgram, end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk,
+    open_terminal, run_program, wait_until,
 };
 use kiln_test_files::TestDirectory;
-use rustix::fs::{Mode, OFlags};
+use rustix::fs::OFlags;
 use rustix::io::ioctl_fionread;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, tcgetattr};
 
 /// Maximum time to wait for guest output.
@@ -107,7 +107,11 @@ fn a_created_fifo_receives_the_console_output() {
     let mut kiln = command.stdin(Stdio::null()).spawn().unwrap();
     wait_until("the FIFO", || path.exists());
     let mut output = String::new();
-    let mut fifo = File::open(&path).unwrap();
+    // Without this flag, the test would wait here for a process that never opens the FIFO.
+    let is_nonblocking = OFlags::NONBLOCK.bits().try_into().unwrap();
+    let mut options = File::options();
+    let fifo = options.read(true).custom_flags(is_nonblocking).open(&path);
+    let mut fifo = LimitedReader::new(fifo.unwrap());
     fifo.read_to_string(&mut output).unwrap();
     assert!(end_of(&mut kiln).unwrap().success());
     assert!(output.starts_with("[    0.000000] "), "{output}");
@@ -229,21 +233,9 @@ struct Session {
     seen: String,
 }
 
-/// Opens a terminal, and returns the controlling side and the side for programs.
-fn open_terminal() -> (File, OwnedFd) {
-    let person = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC);
-    let person = person.unwrap();
-    grantpt(&person).unwrap();
-    unlockpt(&person).unwrap();
-    let name = ptsname(&person, Vec::new()).unwrap();
-    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
-    let programs = rustix::fs::open(name, flags, Mode::empty()).unwrap();
-    (person.into(), programs)
-}
-
 impl Session {
     fn start(mut command: Command) -> Self {
-        let (person, programs) = open_terminal();
+        let (person, programs) = open_terminal().unwrap();
         let end = || Stdio::from(programs.try_clone().unwrap());
         command.stdin(end()).stdout(end()).stderr(end());
         let kiln = RunningProgram::start(&mut command).unwrap();
@@ -392,7 +384,7 @@ fn a_signal_shuts_down_the_guest() {
 #[ignore = "needs a lab host"]
 fn a_closed_terminal_shuts_down_the_guest() {
     let (mut command, directory) = kiln_run_that_saves("closed");
-    let (mut person, programs) = open_terminal();
+    let (mut person, programs) = open_terminal().unwrap();
     let end = || Stdio::from(programs.try_clone().unwrap());
     command.stdin(end()).stdout(end()).stderr(end());
     let mut kiln = command.spawn().unwrap();
@@ -444,7 +436,7 @@ fn stopped_guest_with_unread_output() -> (Child, PipeReader) {
     let mut kiln = command.stderr(Stdio::piped()).spawn().unwrap();
     // The process has the last copies of the pipe.
     drop(command);
-    let mut messages = BufReader::new(kiln.stderr.take().unwrap()).lines();
+    let mut messages = BufReader::new(LimitedReader::new(kiln.stderr.take().unwrap())).lines();
     let warning = messages.next().unwrap().unwrap();
     assert!(warning.contains("not written in time"), "{warning}");
     // The warning precedes the end of the VM.
@@ -455,9 +447,11 @@ fn stopped_guest_with_unread_output() -> (Child, PipeReader) {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_slow_reader_receives_all_output_of_a_stopped_guest() {
-    let (mut kiln, mut output) = stopped_guest_with_unread_output();
+    let (mut kiln, output) = stopped_guest_with_unread_output();
     let mut seen = String::new();
-    output.read_to_string(&mut seen).unwrap();
+    LimitedReader::new(output)
+        .read_to_string(&mut seen)
+        .unwrap();
     assert!(end_of(&mut kiln).unwrap().success());
     assert!(seen.contains("\n99999\r\n100000\r\n"), "{seen}");
 }

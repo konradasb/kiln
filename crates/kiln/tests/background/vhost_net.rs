@@ -1,15 +1,14 @@
 //! Tests of network cards that the host kernel serves.
 
 use std::fs;
-use std::io::Read;
-use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::Command;
 
-use kiln_lab_files::{earlier_releases, kiln_program, wait_until};
+use kiln_lab_files::{earlier_releases, kiln_program};
 use nix::sched::{CloneFlags, unshare};
 use serde_json::Value;
 
+use crate::networks::greeting;
 use crate::user::User;
 
 /// The options for a VM with a network card on `tap0` that the host kernel serves.
@@ -48,16 +47,6 @@ pub(crate) fn enter_with_taps(names: &[&str]) {
     }
 }
 
-/// Waits until the guest with this address greets, for which it has to send frames.
-fn wait_for_greeting(address: &str) {
-    let mut greeting = String::new();
-    wait_until("a greeting", || {
-        let stream = TcpStream::connect((address, 7000));
-        stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
-    });
-    assert_eq!(greeting, "HELLO\n");
-}
-
 /// Returns the number of connections of a VM process to vhost-net. A process closes a file that it
 /// cannot connect.
 fn connections(vm: &Value) -> usize {
@@ -82,7 +71,7 @@ fn the_kernel_serves_a_child_and_an_added_card() {
     let how = [&VHOST[..], &["--set=lifecycle.hotplug=true"]].concat();
     user.run_script(&how, "web", GREET);
     user.wait_for_output("web", "\nREADY");
-    wait_for_greeting("10.200.0.2");
+    assert_eq!(greeting("10.200.0.2"), "HELLO\n");
 
     assert_eq!(user.kiln(&["fork", "--net=net0=tap1", "web"]), "web-1\n");
     let [parent, child] = ["web", "web-1"].map(|name| user.inspect(name));
@@ -92,7 +81,7 @@ fn the_kernel_serves_a_child_and_an_added_card() {
     // The child has the address of its parent, so the host can reach only one of them.
     ip(&format!("address del {HOST} dev tap0"));
     ip(&format!("address add {HOST} dev tap1"));
-    wait_for_greeting("10.200.0.2");
+    assert_eq!(greeting("10.200.0.2"), "HELLO\n");
 
     let add = ["device", "add", "web", "--net=tap=tap2,vhost=true"];
     assert_eq!(user.kiln(&add), "net1\n");
@@ -102,7 +91,7 @@ fn the_kernel_serves_a_child_and_an_added_card() {
         (2, vec![true, true])
     );
     ip("address add 10.201.0.1/24 dev tap2");
-    wait_for_greeting("10.201.0.2");
+    assert_eq!(greeting("10.201.0.2"), "HELLO\n");
     user.kiln(&["rm", "--force", "web", "web-1"]);
     user.expect_no_vms();
 }
@@ -117,12 +106,12 @@ fn a_vm_of_an_earlier_release_can_be_forked() {
         let mut user = User::with_program(release.join("kiln"));
         user.run_script(&VHOST, "web", GREET);
         user.wait_for_output("web", "\nREADY");
-        wait_for_greeting("10.200.0.2");
+        assert_eq!(greeting("10.200.0.2"), "HELLO\n");
         user.program = kiln_program();
         user.kiln(&["fork", "--net=net0=tap1", "web"]);
         ip(&format!("address del {HOST} dev tap0"));
         ip(&format!("address add {HOST} dev tap1"));
-        wait_for_greeting("10.200.0.2");
+        assert_eq!(greeting("10.200.0.2"), "HELLO\n");
         // Every release whose API has files for vhost-net also serves the child with them.
         let child = user.inspect("web-1");
         let expected = usize::from(served_by_kernel(&child)[0]);

@@ -8,10 +8,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The time limit for a program. The slowest one waits for a guest that prints 75 kB. This takes
-/// 17 s with nested virtualization, and several times as long during other tests. The limit is
-/// shorter than that of a test binary in `lab/test-scripts/run-tests.sh`.
-const LIMIT: Duration = Duration::from_secs(180);
+/// The time limit for a program, and for each read from one. The slowest program waits for a guest
+/// that prints 75 kB. This takes 17 s with nested virtualization, and several times as long during
+/// other tests. The limit is shorter than that of a test binary in
+/// `lab/test-scripts/run-tests.sh`.
+pub(crate) const LIMIT: Duration = Duration::from_secs(180);
 
 /// The time between two checks whether a program has exited.
 const INTERVAL: Duration = Duration::from_millis(5);

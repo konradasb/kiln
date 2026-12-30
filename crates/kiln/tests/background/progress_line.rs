@@ -1,28 +1,12 @@
 //! Tests of the progress of a snapshot on a terminal.
 
-use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::OwnedFd;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::end_of;
-use rustix::fs::{Mode, OFlags};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use kiln_lab_files::{LimitedReader, end_of, open_terminal};
 
 use crate::user::{COUNT, User};
-
-/// Opens a terminal, and returns the controlling side and the side for programs.
-pub(crate) fn open_terminal() -> (File, OwnedFd) {
-    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
-    let person = openpt(flags).unwrap();
-    grantpt(&person).unwrap();
-    unlockpt(&person).unwrap();
-    let name = ptsname(&person, Vec::new()).unwrap();
-    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
-    let programs = rustix::fs::open(name, flags, Mode::empty()).unwrap();
-    (person.into(), programs)
-}
 
 #[test]
 #[ignore = "needs a lab host"]
@@ -36,8 +20,9 @@ fn a_slow_snapshot_shows_its_progress() {
     let earlier = user.directory.join("earlier");
     user.kiln(&["snapshot", "create", "web", earlier.to_str().unwrap()]);
 
-    let (mut person, programs) = open_terminal();
-    let (mut stream, output) = io::pipe().unwrap();
+    let (person, programs) = open_terminal().unwrap();
+    let (stream, output) = io::pipe().unwrap();
+    let mut stream = LimitedReader::new(stream);
     let mut creation = user.command(&["snapshot", "create", "web", "-"]);
     creation.stdout(output).stderr(programs);
     let mut running = creation.spawn().unwrap();
@@ -62,7 +47,7 @@ fn a_slow_snapshot_shows_its_progress() {
 
     // The other side of the terminal is closed, so the read ends with an error.
     let mut shown = Vec::new();
-    let _ = person.read_to_end(&mut shown);
+    let _ = LimitedReader::new(person).read_to_end(&mut shown);
     let shown = String::from_utf8(shown).unwrap();
     let (lines, id) = shown.trim_end().rsplit_once('\r').unwrap();
     assert!(lines.contains("% of "), "{shown:?}");

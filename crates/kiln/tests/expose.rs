@@ -13,7 +13,8 @@ use std::time::Duration;
 use std::{fs, thread};
 
 use kiln_lab_files::{
-    RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+    LimitedReader, RunningProgram, end_of, kiln_program, lab_kernel, lab_root_disk, run_program,
+    wait_until,
 };
 use kiln_sdk::{ByteSize, Client, ClientCredentials, SnapshotOptions, VmState};
 use kiln_test_files::TestDirectory;
@@ -131,7 +132,9 @@ fn expose(
     let mut gateway = RunningProgram::start(command.stdout(Stdio::piped())).unwrap();
     let mut address = String::new();
     let output = gateway.stdout.take().unwrap();
-    BufReader::new(output).read_line(&mut address).unwrap();
+    BufReader::new(LimitedReader::new(output))
+        .read_line(&mut address)
+        .unwrap();
     let address = address.trim().parse().unwrap();
     (gateway, address)
 }

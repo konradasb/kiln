@@ -5,7 +5,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
-use kiln_lab_files::{end_of, lab_directory, lab_image_layer, lab_kernel, output_of, wait_until};
+use kiln_lab_files::{
+    LimitedReader, end_of, lab_directory, lab_image_layer, lab_kernel, output_of, wait_until,
+};
 use kiln_oci_image::verification::MemoryImage;
 use kiln_registry::verification::{TestRegistry, serve_image};
 use kiln_unified_kernel::files::efi_program;
@@ -235,10 +237,14 @@ fn orphans_are_reaped() {
 }
 
 /// Starts a script, and waits until it has printed `READY`.
-fn start(user: &User, flags: &[&str], script: &str) -> (Child, BufReader<ChildStdout>) {
+fn start(
+    user: &User,
+    flags: &[&str],
+    script: &str,
+) -> (Child, BufReader<LimitedReader<ChildStdout>>) {
     let mut command = user.command(&[&["run"], flags, &[IMAGE, "sh", "-c", script]].concat());
     let mut kiln = command.stdout(Stdio::piped()).spawn().unwrap();
-    let mut output = BufReader::new(kiln.stdout.take().unwrap());
+    let mut output = BufReader::new(LimitedReader::new(kiln.stdout.take().unwrap()));
     let mut line = String::new();
     output.read_line(&mut line).unwrap();
     assert_eq!(line, "READY\n");

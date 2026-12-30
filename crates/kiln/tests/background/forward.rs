@@ -5,7 +5,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::process::{ChildStderr, Stdio};
 use std::thread;
 
-use kiln_lab_files::{RunningProgram, wait_until};
+use kiln_lab_files::{LimitedReader, RunningProgram, wait_until};
 
 use crate::user::User;
 
@@ -44,7 +44,7 @@ impl Forwarding {
         let mut command = user.command(&arguments);
         let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut process = RunningProgram::start(command).unwrap();
-        let lines = BufReader::new(process.stdout.take().unwrap()).lines();
+        let lines = BufReader::new(LimitedReader::new(process.stdout.take().unwrap())).lines();
         let addresses = lines.take(ports.len()).map(|line| {
             let line = line.unwrap();
             line.split_once(" -> ").unwrap().0.parse().unwrap()
@@ -58,8 +58,8 @@ impl Forwarding {
         TcpStream::connect(self.addresses[index]).unwrap()
     }
 
-    fn errors(&mut self) -> BufReader<ChildStderr> {
-        BufReader::new(self.process.stderr.take().unwrap())
+    fn errors(&mut self) -> BufReader<LimitedReader<ChildStderr>> {
+        BufReader::new(LimitedReader::new(self.process.stderr.take().unwrap()))
     }
 }
 
@@ -71,7 +71,8 @@ fn exchange(stream: &TcpStream, input: &[u8]) -> Vec<u8> {
             { stream }.write_all(input).unwrap();
             stream.shutdown(Shutdown::Write).unwrap();
         });
-        { stream }.read_to_end(&mut response).unwrap();
+        let mut reader = LimitedReader::new(stream);
+        reader.read_to_end(&mut response).unwrap();
     });
     response
 }
@@ -105,7 +106,9 @@ fn a_client_waits_for_a_server() {
     // The time limit does not include the boot.
     user.kiln(&["exec", "--wait=60", "web", "--", "true"]);
     let mut forwarding = Forwarding::start(&user, "--wait=1", &[7010]);
-    let error = forwarding.connect(0).read(&mut [0]).unwrap_err();
+    let error = LimitedReader::new(forwarding.connect(0))
+        .read(&mut [0])
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionReset);
     let mut warning = String::new();
     forwarding.errors().read_line(&mut warning).unwrap();
@@ -123,7 +126,7 @@ fn a_client_waits_for_a_server() {
 fn an_end_of_the_vm_is_not_the_end_of_the_data() {
     let user = user_with_servers();
     let mut forwarding = Forwarding::start(&user, "--wait=60", &[7003]);
-    let mut stream = forwarding.connect(0);
+    let mut stream = LimitedReader::new(forwarding.connect(0));
     let mut line = [0; 2];
     stream.read_exact(&mut line).unwrap();
     assert_eq!(&line, b"y\n");

@@ -19,7 +19,8 @@ use std::time::Duration;
 use std::{fs, process, thread};
 
 use kiln_lab_files::{
-    RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk, run_program, wait_until,
+    LimitedReader, RunningProgram, host_device, kiln_program, lab_kernel, lab_root_disk,
+    run_program, wait_until,
 };
 use kiln_test_files::{TestDirectory, unused_path};
 
@@ -125,7 +126,8 @@ impl Jailed {
     fn end(mut self) -> String {
         self.0.kill().unwrap();
         let mut said = String::new();
-        if let Some(mut error) = self.0.stderr.take() {
+        if let Some(error) = self.0.stderr.take() {
+            let mut error = LimitedReader::new(error);
             error.read_to_string(&mut said).unwrap();
         }
         said

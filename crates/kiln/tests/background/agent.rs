@@ -1,8 +1,7 @@
 //! Tests of `kiln exec` and `kiln cp` with the guest agent.
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Stdio};
 
@@ -10,6 +9,7 @@ use kiln_lab_files::{end_of, output_of, wait_until};
 use nix::sched::{CloneFlags, unshare};
 
 use crate::kill;
+use crate::networks::greeting;
 use crate::user::{Outcome, User};
 
 /// A guest script that only runs the agent.
@@ -73,13 +73,7 @@ fn a_forked_child_gets_a_new_host_name_and_new_addresses() {
 
     // The host can also reach the child at its new address.
     let address = user.inspect("web-1")["addresses"]["net0"].take();
-    let address = address.as_str().unwrap();
-    let mut greeting = String::new();
-    wait_until("a greeting", || {
-        let stream = TcpStream::connect((address, 7000));
-        stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
-    });
-    assert_eq!(greeting, "web-1\n");
+    assert_eq!(greeting(address.as_str().unwrap()), "web-1\n");
 }
 
 #[test]
@@ -106,7 +100,10 @@ fn exec_preserves_streams_and_exit_codes() {
     // The disk of the user is full.
     let mut full = user.command(&["exec", "web", "--", "echo", "output"]);
     full.stdout(File::create("/dev/full").unwrap());
-    assert_eq!(full.status().unwrap().code(), Some(125));
+    assert_eq!(
+        end_of(&mut full.spawn().unwrap()).unwrap().code(),
+        Some(125)
+    );
 
     user.expect_failure(&["exec", "web", "--", "nothing"], 125, "KILN-E0905");
     user.expect_failure(&["exec", "web", "--", "/etc"], 125, "KILN-E0905");

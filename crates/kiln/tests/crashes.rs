@@ -3,13 +3,14 @@
 //! type of crash.
 #![cfg(target_os = "linux")]
 
-use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{fs, thread};
 
-use kiln_lab_files::{end_of, is_met_within, kiln_program, lab_kernel, lab_root_disk, run_program};
+use kiln_lab_files::{
+    is_met_within, kiln_program, lab_kernel, lab_root_disk, output_of, run_program,
+};
 use kiln_test_files::TestDirectory;
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -53,10 +54,8 @@ fn a_fatal_signal_ends_kiln_during_startup_and_later() {
         if is_early && !is_met_within(Duration::from_secs(1), has_exited) {
             kill_process(Pid::from_child(&kiln), Signal::SEGV).unwrap();
         }
-        let status = end_of(&mut kiln).unwrap();
-        let mut error = String::new();
-        let mut stream = kiln.stderr.take().unwrap();
-        stream.read_to_string(&mut error).unwrap();
+        let output = output_of(kiln).unwrap();
+        let (status, error) = (output.status, String::from_utf8(output.stderr).unwrap());
         if status.signal() == Some(11) && is_early {
             assert_eq!(error, "");
             continue;
@@ -123,11 +122,9 @@ fn a_vm_continues_when_its_output_file_reaches_the_size_limit() {
         // 64 blocks of 512 or 1024 bytes, depending on the shell.
         kiln.args(["-c", "ulimit -f 64; exec \"$@\"", "sh"]);
         kiln.args(&guest).args(serial).stdin(Stdio::null());
-        let mut kiln = kiln.stdout(output).stderr(Stdio::piped()).spawn().unwrap();
-        let status = end_of(&mut kiln).unwrap();
-        let mut error = String::new();
-        let mut stream = kiln.stderr.take().unwrap();
-        stream.read_to_string(&mut error).unwrap();
+        let kiln = kiln.stdout(output).stderr(Stdio::piped()).spawn().unwrap();
+        let output = output_of(kiln).unwrap();
+        let (status, error) = (output.status, String::from_utf8(output.stderr).unwrap());
         println!("{status}: {error}");
         assert_eq!(status.code(), Some(0), "{status}: {error}");
         assert!(!error.contains("crashed"), "{error}");

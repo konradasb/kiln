@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::process::Command;
 use std::time::Duration;
 
-use kiln_lab_files::wait_until;
+use kiln_lab_files::{LimitedReader, wait_until};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
@@ -65,6 +65,17 @@ fn the_metadata_can_change() {
 fn free_port() -> u16 {
     let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     free.local_addr().unwrap().port()
+}
+
+/// Waits until a guest greets TCP clients on port 7000, and returns its greeting.
+pub(crate) fn greeting(address: &str) -> String {
+    let mut text = String::new();
+    wait_until("a greeting", || {
+        text.clear();
+        let stream = TcpStream::connect((address, 7000));
+        stream.is_ok_and(|stream| LimitedReader::new(stream).read_to_string(&mut text).is_ok())
+    });
+    text
 }
 
 /// Returns whether a guest answers on a port of the loopback address of the host.

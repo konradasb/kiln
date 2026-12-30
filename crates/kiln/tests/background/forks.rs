@@ -1,8 +1,6 @@
 //! Tests of live fork through the command line.
 
 use std::fs::{self, File};
-use std::io::Read;
-use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{self, Stdio};
@@ -14,6 +12,7 @@ use nix::sched::{CloneFlags, unshare};
 use serde_json::{Value, json};
 
 use crate::kill;
+use crate::networks::greeting;
 use crate::snapshots::wait_until_it_counts;
 use crate::user::{COUNT, User};
 
@@ -275,12 +274,7 @@ fn children_have_separate_networks() {
     for name in ["web", "web-1", "web-2"] {
         let address = user.inspect(name)["addresses"]["net0"].take();
         let address = address.as_str().unwrap().to_owned();
-        let mut greeting = String::new();
-        wait_until("a greeting", || {
-            let stream = TcpStream::connect((&*address, 7000));
-            stream.is_ok_and(|mut stream| stream.read_to_string(&mut greeting).is_ok())
-        });
-        assert_eq!(greeting, "HELLO\n", "{name}");
+        assert_eq!(greeting(&address), "HELLO\n", "{name}");
         addresses.push(address);
     }
     addresses.sort();

@@ -1,6 +1,7 @@
 # kiln-lab-files
 
-Paths of the guest images and programs on a lab host, and time limits for programs and conditions, for tests.
+Paths of the guest images and programs on a lab host, and time limits and terminals for programs,
+for tests.
 
 **Used by** the tests of `kiln`, `kiln-sdk`, `kiln-boot` and `kiln-vmm` · **Any host** · **No
 `unsafe`**
@@ -28,6 +29,9 @@ test uses it.
 `run_program`, `end_of` and `output_of` wait for a program, and kill it after 180 s. With `wait`
 and `output` of the standard library, a test of a program that never exits would hang, and prevent
 the other tests of its binary.
+
+`LimitedReader` limits each read from a program, a terminal or a guest to 180 s, for tests that need
+the data while the program still runs. `open_terminal` opens a terminal for a program.
 
 [`crates/xtask/src/architecture.rs`](../xtask/src/architecture.rs) has the same file names for the
 build of the images.

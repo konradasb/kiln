@@ -11,7 +11,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kiln_lab_files::wait_until;
 use kiln_sdk::Client;
@@ -215,7 +215,8 @@ struct Subject<'user> {
 impl Subject<'_> {
     /// Returns a client of the process of the VM.
     fn client(&self) -> Client {
-        Client::new(self.user.directory.join("kiln/web/api.sock"))
+        let client = Client::new(self.user.directory.join("kiln/web/api.sock"));
+        client.with_timeout(Duration::from_secs(180))
     }
 
     /// Checks that the VM still exists in this state.

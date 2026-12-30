@@ -18,7 +18,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fs, ptr, thread};
 
-use kiln_lab_files::{RunningProgram, end_of, lab_kernel, lab_root_disk, run_program, wait_until};
+use kiln_lab_files::{
+    LimitedReader, RunningProgram, end_of, lab_kernel, lab_root_disk, run_program, wait_until,
+};
 use kiln_test_files::TestDirectory;
 use serde_json::Value;
 
@@ -137,7 +139,7 @@ impl Foreground {
     fn end(mut self) -> (Option<i32>, String) {
         let status = end_of(&mut self.process).unwrap();
         let mut messages = String::new();
-        let mut error = self.process.stderr.take().unwrap();
+        let mut error = LimitedReader::new(self.process.stderr.take().unwrap());
         error.read_to_string(&mut messages).unwrap();
         (status.code(), messages)
     }

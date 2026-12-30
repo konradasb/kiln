@@ -1,12 +1,15 @@
 [package]
 name = "kiln-lab-files"
-description = "Paths of the guest images and programs on a lab host, and time limits for programs and conditions, for tests"
+description = "Paths of the guest images and programs on a lab host, and time limits and terminals for programs, for tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+rustix = { workspace = true, features = ["event", "fs", "pty"] }
 
 [lints]
 workspace = true
