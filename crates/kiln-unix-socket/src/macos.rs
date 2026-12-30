@@ -10,6 +10,7 @@ use std::path::Path;
 use nix::sys::socket::getsockopt;
 use nix::sys::socket::sockopt::LocalPeerPid;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{Mode, OFlags, open};
 use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
 use rustix::net::sockopt::{set_socket_nosigpipe, socket_type};
 use rustix::net::{
@@ -101,7 +102,14 @@ pub(crate) fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
     Pid::from_raw(getsockopt(stream, LocalPeerPid).ok()?)
 }
 
-/// Always fails, because file descriptors are passed to Kiln only on Linux.
-pub(crate) fn duplicate_descriptor(_number: u32) -> io::Result<OwnedFd> {
-    Err(ErrorKind::Unsupported.into())
+/// Duplicates a file descriptor of this process.
+pub(crate) fn duplicate_descriptor(number: u32) -> io::Result<OwnedFd> {
+    // Creating a `BorrowedFd` from a number requires `unsafe`. Here, the kernel validates the
+    // number. An open of this path duplicates the descriptor, unless the request exceeds its mode.
+    let path = format!("/dev/fd/{number}");
+    let open_as = |mode| open(&path, mode | OFlags::CLOEXEC, Mode::empty());
+    let file = open_as(OFlags::RDWR)
+        .or_else(|_| open_as(OFlags::RDONLY))
+        .or_else(|_| open_as(OFlags::WRONLY))?;
+    Ok(file)
 }

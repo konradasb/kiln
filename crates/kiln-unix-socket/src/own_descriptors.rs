@@ -9,18 +9,17 @@ use crate::system;
 ///
 /// # Errors
 ///
-/// Fails if the descriptor is not open, or the process has too many open files. It always fails on
-/// macOS, because file descriptors are passed to Kiln only on Linux.
+/// Fails if the descriptor is not open, or the process has too many open files.
 pub fn duplicate_descriptor(number: u32) -> io::Result<OwnedFd> {
     system::duplicate_descriptor(number)
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests {
     use std::fs::File;
     use std::io::{Read, Write, pipe};
     use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
 
     use super::*;
 
@@ -34,6 +33,25 @@ mod tests {
         let mut content = String::new();
         reader.read_to_string(&mut content).unwrap();
         assert_eq!(content, "kiln");
+    }
+
+    #[test]
+    fn sockets_and_directories_have_duplicates() {
+        let (socket, mut other) = UnixStream::pair().unwrap();
+        let number = u32::try_from(socket.as_raw_fd()).unwrap();
+        let duplicate = UnixStream::from(duplicate_descriptor(number).unwrap());
+        (&duplicate).write_all(b"kiln").unwrap();
+        other.write_all(b"back").unwrap();
+        let mut content = [0; 4];
+        other.read_exact(&mut content).unwrap();
+        assert_eq!(&content, b"kiln");
+        (&duplicate).read_exact(&mut content).unwrap();
+        assert_eq!(&content, b"back");
+
+        let directory = File::open("/").unwrap();
+        let number = u32::try_from(directory.as_raw_fd()).unwrap();
+        let duplicate = File::from(duplicate_descriptor(number).unwrap());
+        assert!(duplicate.metadata().unwrap().is_dir());
     }
 
     #[test]
