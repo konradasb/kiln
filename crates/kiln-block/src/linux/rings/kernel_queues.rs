@@ -419,3 +419,61 @@ fn check(result: c_long) -> io::Result<c_long> {
     }
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
+
+    use super::*;
+
+    /// A change of the description of a valid ring.
+    type Change = fn(&mut RingDescription);
+
+    /// Maps a file in place of a ring, with 4 requests at 0x40 and 4 results at 0x80.
+    fn map_with(change: Change) -> io::Result<KernelQueues> {
+        let mut description = RingDescription {
+            submission_count: 4,
+            completion_count: 4,
+            features: HAS_ONE_MAPPING,
+            submission: SubmissionLayout {
+                head: 0,
+                tail: 4,
+                indices: 0x40,
+                ..SubmissionLayout::default()
+            },
+            completion: CompletionLayout {
+                head: 8,
+                tail: 12,
+                entries: 0x80,
+                ..CompletionLayout::default()
+            },
+            ..RingDescription::default()
+        };
+        change(&mut description);
+        let file = memfd_create("ring", MemfdFlags::CLOEXEC)?;
+        ftruncate(&file, 0x1000)?;
+        KernelQueues::map(file, description)
+    }
+
+    #[test]
+    fn positions_outside_the_queues_are_refused() {
+        map_with(|_| {}).unwrap();
+        let changes: [Change; 9] = [
+            |description| description.features = 0,
+            |description| description.submission_count = 3,
+            |description| description.completion_count = 0,
+            // The end of the results.
+            |description| description.submission.head = 0x80 + 4 * 16,
+            |description| description.completion.tail = u32::MAX - 3,
+            // Positions between two words.
+            |description| description.submission.tail = 2,
+            |description| description.completion.head = 9,
+            |description| description.submission.indices = 0x42,
+            |description| description.completion.entries = 0x84,
+        ];
+        for change in changes {
+            let error = map_with(change).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidData, "{error}");
+        }
+    }
+}

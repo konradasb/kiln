@@ -301,6 +301,41 @@ fn a_disk_grows_only_by_whole_blocks() {
 }
 
 #[test]
+fn a_passed_layer_must_bypass_the_page_cache_too() {
+    let Some(image) = direct_image(IoMethod::IoUring) else {
+        return;
+    };
+    let mut guest = start(open_overlaid(&image, Blocks::Queried), IoMethod::IoUring);
+    write(&mut guest, 1, 0xaa);
+    let queues = guest.stop();
+    let frozen = guest.device.freeze_overlay(new_overlay(&image, "second"));
+    settler_of(frozen.unwrap()).run().unwrap();
+    drop((queues, guest));
+
+    let open_with = |flags: OFlags| {
+        let mut options = File::options();
+        options.read(true).custom_flags(flags.bits().cast_signed());
+        let layer = LayerFile::Open {
+            path: "/dev/fd/5".into(),
+            file: Arc::new(options.open(image.overlay()).unwrap()),
+        };
+        let base = open(&image, ImageAccess::ReadOnly, Blocks::Queried).unwrap();
+        base.with_overlay(&image.new_overlay("second"), &[layer], WhenNew::Refuse)
+    };
+    let error = open_with(OFlags::empty()).unwrap_err();
+    let DiskError::Layer { source, .. } = &error else {
+        panic!("{error}");
+    };
+    let is_expected = matches!(
+        **source,
+        DiskError::Image(ImageError::DirectIo(AlignmentError::NotDirect))
+    );
+    assert!(is_expected, "{error}");
+    let mut guest = start(open_with(OFlags::DIRECT).unwrap(), IoMethod::IoUring);
+    assert!(read_all(&mut guest)[SECTOR..2 * SECTOR] == [0xaa; SECTOR]);
+}
+
+#[test]
 fn a_fork_requires_an_overlay_without_the_page_cache() {
     let Some(image) = direct_image(IoMethod::IoUring) else {
         return;

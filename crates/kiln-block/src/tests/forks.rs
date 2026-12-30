@@ -379,6 +379,26 @@ fn a_merged_layer_replaces_the_lowest_layers_of_a_used_disk() {
 }
 
 #[test]
+fn an_overlay_in_use_is_not_a_layer() {
+    let image = Image::new();
+    let _guest = image.start_overlaid(FEATURE_FLUSH);
+    let passed = LayerFile::Open {
+        path: "/dev/fd/5".into(),
+        file: Arc::new(File::open(image.overlay()).unwrap()),
+    };
+    for layer in [image.overlay().into(), passed] {
+        let base = image.open(ImageAccess::ReadOnly).unwrap();
+        let disk = base.with_overlay(&image.new_overlay("second"), &[layer], WhenNew::Create);
+        let error = disk.unwrap_err();
+        let DiskError::Layer { source, .. } = &error else {
+            panic!("{error}");
+        };
+        let is_expected = matches!(**source, DiskError::Image(ImageError::InUse));
+        assert!(is_expected, "{error}");
+    }
+}
+
+#[test]
 fn a_layer_can_be_an_open_file() {
     let image = Image::new();
     let mut guest = image.start_overlaid(FEATURE_FLUSH);

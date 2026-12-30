@@ -37,6 +37,7 @@ io-uring.workspace = true
 
 [dev-dependencies]
 kiln-disk-protocol = { workspace = true, features = ["server"] }
+kiln-event-loop = { workspace = true, features = ["stepped"] }
 kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
