@@ -120,7 +120,7 @@ func (a *Agent) Command(program string, arguments ...string) *Cmd {
 // Run runs the command and waits until it has ended. The error is an
 // [*ExitError] if the command was unsuccessful, and an [*AgentError] if it
 // could not be started. If the context ends, all processes of the command are
-// killed.
+// killed, except those that have created a session of their own.
 func (c *Cmd) Run(ctx context.Context) error {
 	if err := c.Start(ctx); err != nil {
 		return err

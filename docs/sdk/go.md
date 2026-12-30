@@ -1491,7 +1491,7 @@ Resize changes the size of the terminal.
 func (c *Cmd) Run(ctx context.Context) error
 ```
 
-Run runs the command and waits until it has ended. The error is an [\*ExitError](#kiln.ExitError) if the command was unsuccessful, and an [\*AgentError](#kiln.AgentError) if it could not be started. If the context ends, all processes of the command are killed.
+Run runs the command and waits until it has ended. The error is an [\*ExitError](#kiln.ExitError) if the command was unsuccessful, and an [\*AgentError](#kiln.AgentError) if it could not be started. If the context ends, all processes of the command are killed, except those that have created a session of their own.
 
 <a name="kiln.Cmd.Signal"></a>
 #### func (\*Cmd) Signal

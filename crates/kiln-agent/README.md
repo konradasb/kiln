@@ -105,6 +105,7 @@ separate arguments, and never to a shell.
 
 - **The command does not exist, or is not executable:** the host receives an error with a category.
 - **The host disconnects:** all processes of the command receive `SIGTERM`, and `SIGKILL` after 5 s.
+  A process that has created its own session keeps running.
 - **A command leaves background processes:** the operation ends with the first process. Later output
   of the others is lost.
 - **No server listens on the TCP port:** the agent refuses the connection immediately. The host
