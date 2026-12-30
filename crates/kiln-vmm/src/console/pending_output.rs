@@ -3,7 +3,8 @@
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Write};
 use std::os::fd::AsFd;
-use std::time::Instant;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
@@ -12,6 +13,9 @@ use super::loss_note;
 
 /// The capacity of the buffer in bytes.
 const CAPACITY: usize = 256 << 10;
+
+/// The time until the next attempt to send to a file that accepted nothing.
+const RETRY_INTERVAL: Duration = Duration::from_millis(5);
 
 /// Output that the receiver has not read yet. If the buffer is full, the oldest output is dropped.
 #[derive(Debug)]
@@ -53,6 +57,11 @@ impl PendingOutput {
         self.first.is_empty() && self.output.is_empty()
     }
 
+    /// Returns the number of bytes in the buffer.
+    fn size(&self) -> usize {
+        self.first.len().saturating_add(self.output.len())
+    }
+
     /// Sends as much as possible. The file must be non-blocking.
     pub(super) fn send(&mut self, mut to: impl Write) -> io::Result<()> {
         while !self.is_empty() {
@@ -77,14 +86,20 @@ impl PendingOutput {
         Ok(())
     }
 
-    /// Sends the remaining output, until the deadline.
+    /// Sends the remaining output, until the deadline. After it, the file receives only what it
+    /// accepts at once.
     pub(super) fn finish<File: AsFd>(&mut self, to: &File, deadline: Instant)
     where
         for<'file> &'file File: Write,
     {
         while !self.is_empty() && has_room(to, deadline) {
-            if self.send(to).is_err() {
+            let size = self.size();
+            if self.send(to).is_err() || Instant::now() >= deadline {
                 break;
+            }
+            if self.size() == size {
+                // macOS can report that a FIFO has room, and still refuse to accept data.
+                thread::sleep(RETRY_INTERVAL);
             }
         }
     }
@@ -100,5 +115,42 @@ fn has_room(file: &impl AsFd, deadline: Instant) -> bool {
             Err(Errno::INTR) => {}
             Err(_) => return false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::os::fd::BorrowedFd;
+
+    use super::*;
+
+    /// A file that is always reported as writable, but accepts nothing.
+    struct Refusing(File);
+
+    impl AsFd for Refusing {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            self.0.as_fd()
+        }
+    }
+
+    impl Write for &Refusing {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(ErrorKind::WouldBlock.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_deadline_applies_to_a_writable_file_that_accepts_nothing() {
+        let file = Refusing(File::options().write(true).open("/dev/null").unwrap());
+        let mut pending = PendingOutput::after(b"greeting".to_vec());
+        let started = Instant::now();
+        pending.finish(&file, started + Duration::from_millis(20));
+        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert!(!pending.is_empty());
     }
 }
