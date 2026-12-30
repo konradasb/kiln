@@ -633,5 +633,5 @@ the release page on GitHub shows this text.
   code was 0.
 - `kiln ps` and `kiln events` print a newline in a name or a message from the process of a VM as
   `\n`.
-- A host receives the last input of a client of the Rust SDK that closes a console or a connection to
-  a remote guest, even if the guest still sends output. Previously, this input could be lost.
+- A host receives the last input of a client of the Rust SDK that closes a console or a connection
+  to a remote guest, even if the guest still sends output. Previously, this input could be lost.
