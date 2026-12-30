@@ -218,8 +218,9 @@ fn known_clients_keep_their_places() {
     };
     let mut pairs: Vec<_> = (0..MAX_CONNECTIONS).map(connect).collect();
     let mut next = fixture.client();
-    // It is not even greeted.
-    next.sock.set_nonblocking(true).unwrap();
+    // The gateway does not answer it. An accepted client gets the answer much sooner.
+    let pause = Duration::from_millis(200);
+    next.sock.set_read_timeout(Some(pause)).unwrap();
     let refusal = next.write_all(b"2").unwrap_err();
     assert_eq!(refusal.kind(), ErrorKind::WouldBlock);
     for (client, vm) in &mut pairs {
@@ -229,11 +230,20 @@ fn known_clients_keep_their_places() {
     // A client that has all data of the VM can be replaced, although it is still connected.
     let (_ended, vm) = pairs.pop().unwrap();
     drop(vm);
-    next.sock.set_nonblocking(false).unwrap();
+    next.sock.set_read_timeout(Some(PATIENCE)).unwrap();
     next.write_all(b"2").unwrap();
     assert_eq!(read_exactly(&mut fixture.accept(), 1), b"2");
     // No connection outlives the process that has it.
     drop(pairs);
+    fixture.finish();
+}
+
+#[test]
+fn an_unreachable_client_is_detected() {
+    let fixture = Fixture::with(|gateway| {
+        // The connections inherit the option.
+        assert!(rustix::net::sockopt::socket_keepalive(&gateway.listener).unwrap());
+    });
     fixture.finish();
 }
 
