@@ -9,6 +9,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/konradasb/kiln/sdk/go/internal/limitedlog"
 )
 
 // pause is the delay before another accept, if the host lacks resources for a
@@ -51,8 +53,8 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 		log = slog.Default()
 	}
 	// Many failures of one kind do not hide those of another.
-	limited := func(message string) *limitedLog {
-		return &limitedLog{write: func(failure string, omitted int) {
+	limited := func(message string) *limitedlog.Log[string] {
+		return &limitedlog.Log[string]{Write: func(failure string, omitted int) {
 			if omitted == 0 {
 				log.Error(message, "error", failure)
 			} else {
@@ -63,9 +65,9 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 	refusals, failures := limited(a.Failure), limited(a.Failure)
 	// These are the connections that the host had no resources to accept.
 	shortfalls := limited("cannot accept the connection of a VM")
-	defer refusals.close()
-	defer failures.close()
-	defer shortfalls.close()
+	defer refusals.Close()
+	defer failures.Close()
+	defer shortfalls.Close()
 	processes := processes{limit: a.Limit}
 	var connections sync.WaitGroup
 	defer connections.Wait()
@@ -82,7 +84,7 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 			}
 			return nil
 		case slices.ContainsFunc(shortages, func(shortage syscall.Errno) bool { return errors.Is(err, shortage) }):
-			shortfalls.add(err.Error())
+			shortfalls.Add(err.Error())
 			time.Sleep(pause)
 		case err != nil:
 			listener.Close()
@@ -90,21 +92,21 @@ func (a Acceptor) Accept(ctx context.Context, listener *net.UnixListener) error 
 		default:
 			process, err := peerOf(connection)
 			if err != nil {
-				failures.add(err.Error())
+				failures.Add(err.Error())
 				connection.Close()
 				continue
 			}
 			if !processes.enter(process) {
 				// The buffer of a new connection has space for this message.
 				_, _ = connection.Write([]byte(refusal))
-				refusals.add(tooMany)
+				refusals.Add(tooMany)
 				connection.Close()
 				continue
 			}
 			connections.Go(func() {
 				defer processes.leave(process)
 				if err := a.Serve(ctx, connection); err != nil {
-					failures.add(Shorten(err))
+					failures.Add(Shorten(err))
 				}
 			})
 		}

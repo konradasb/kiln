@@ -1,4 +1,4 @@
-package messagesocket
+package limitedlog
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 func TestALoopOfFailuresWritesOneMessagePerInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var written []string
-		log := limitedLog{write: func(failure string, omitted int) {
+		log := Log[string]{Write: func(failure string, omitted int) {
 			written = append(written, fmt.Sprintf("%s, %d omitted", failure, omitted))
 		}}
 		expect := func(expected ...string) {
@@ -26,27 +26,27 @@ func TestALoopOfFailuresWritesOneMessagePerInterval(t *testing.T) {
 			written = nil
 		}
 		for number := range 1001 {
-			log.add(fmt.Sprintf("number %d", number))
+			log.Add(fmt.Sprintf("number %d", number))
 		}
 		expect("number 0, 0 omitted")
-		time.Sleep(logInterval)
+		time.Sleep(Interval)
 		expect("number 1000, 1000 omitted")
-		log.add("later")
+		log.Add("later")
 		expect()
-		time.Sleep(logInterval)
+		time.Sleep(Interval)
 		expect("later, 1 omitted")
 
 		// Without an error in an interval, the next one is logged at once.
-		time.Sleep(logInterval)
+		time.Sleep(Interval)
 		expect()
-		log.add("next")
+		log.Add("next")
 		expect("next, 0 omitted")
 
 		// The end of the server does not wait for the interval.
-		log.add("last")
-		log.close()
+		log.Add("last")
+		log.Close()
 		expect("last, 1 omitted")
-		time.Sleep(logInterval)
+		time.Sleep(Interval)
 		expect()
 	})
 }

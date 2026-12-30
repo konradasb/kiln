@@ -5,7 +5,12 @@ package callback
 import (
 	"errors"
 	"log/slog"
+	"runtime"
 	"runtime/debug"
+	"strings"
+	"sync"
+
+	"github.com/konradasb/kiln/sdk/go/internal/limitedlog"
 )
 
 // ErrPanic is the result of a function that has panicked. It contains no
@@ -14,6 +19,9 @@ var ErrPanic = errors.New("a function of the server panicked")
 
 // Call calls a function. If it panics, Call logs the panic and returns ErrPanic.
 // A nil log means [slog.Default].
+//
+// A VM can repeat the request that causes a panic. The rate of the messages is
+// therefore limited for each line of code that panics.
 func Call[Result any](log *slog.Logger, function func() (Result, error)) (result Result, err error) {
 	defer func() {
 		value := recover()
@@ -23,8 +31,64 @@ func Call[Result any](log *slog.Logger, function func() (Result, error)) (result
 		if log == nil {
 			log = slog.Default()
 		}
-		log.Error(ErrPanic.Error(), "panic", value, "stack", string(debug.Stack()))
+		logOf(panickingLine()).Add(failure{log: log, value: value, stack: string(debug.Stack())})
 		err = ErrPanic
 	}()
 	return function()
+}
+
+// failure is a panic.
+type failure struct {
+	log   *slog.Logger
+	value any
+	stack string
+}
+
+// write logs a panic.
+func (f failure) write(omitted int) {
+	details := []any{"panic", f.value, "stack", f.stack}
+	if omitted > 0 {
+		details = append(details, "omitted", omitted)
+	}
+	f.log.Error(ErrPanic.Error(), details...)
+}
+
+// line is a line of source code.
+type line struct {
+	file   string
+	number int
+}
+
+// logs contains a [*limitedlog.Log] for each [line] that has panicked. Their
+// number is limited by the size of the program.
+var logs sync.Map
+
+// logOf returns the log for the panics of a line.
+func logOf(place line) *limitedlog.Log[failure] {
+	log, isKnown := logs.Load(place)
+	if !isKnown {
+		log, _ = logs.LoadOrStore(place, &limitedlog.Log[failure]{Write: failure.write})
+	}
+	return log.(*limitedlog.Log[failure])
+}
+
+// panickingLine returns the line that caused the current panic. A deferred
+// function must call it.
+func panickingLine() line {
+	const maxDepth = 32
+	callers := make([]uintptr, maxDepth)
+	frames := runtime.CallersFrames(callers[:runtime.Callers(1, callers)])
+	isPanic := false
+	for {
+		frame, hasMore := frames.Next()
+		isRuntime := strings.HasPrefix(frame.Function, "runtime.")
+		if isPanic && !isRuntime {
+			return line{file: frame.File, number: frame.Line}
+		}
+		// The functions of the runtime follow the deferred functions.
+		isPanic = isPanic || isRuntime
+		if !hasMore {
+			return line{}
+		}
+	}
 }
