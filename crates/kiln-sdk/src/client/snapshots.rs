@@ -21,7 +21,7 @@ use kiln_snapshot::{
 };
 
 use super::Client;
-use super::requests::{path_of, read, to_json};
+use super::requests::{check_file_count, path_of, read, to_json};
 use crate::exchange::CLOSE;
 use crate::{Error, SnapshotOptions};
 use streamed_response::StreamedResponse;
@@ -67,9 +67,9 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Fails if the VM does not exist, if it is neither running nor paused, or if the directory
-    /// exists or cannot be created. An incremental snapshot also fails if the VM has not tracked
-    /// the changes since its parent.
+    /// Fails if the VM does not exist, if it is neither running nor paused, if it lacks a disk in
+    /// `options`, or if the directory exists or cannot be created. An incremental snapshot also
+    /// fails if the VM has not tracked the changes since its parent.
     pub fn create_snapshot(
         &self,
         name: &str,
@@ -84,6 +84,7 @@ impl Client {
         names.extend(options.parent.iter().map(|_| CHANGED_PAGES_FILE.to_owned()));
         let first_disk = names.len();
         names.extend(disks.iter().map(|id| SavedDisk::file_name(id)));
+        check_file_count(names.len())?;
         let directory = SnapshotDirectory::create(directory, &names)?;
         let files: Vec<_> = directory.files().map(AsFd::as_fd).collect();
         let request = CreateSnapshot {
@@ -178,7 +179,13 @@ impl Client {
 
     /// Returns the IDs of the disks to include in a snapshot.
     fn disks_to_save(&self, name: &str, options: &SnapshotOptions) -> Result<Vec<String>, Error> {
-        let disks = self.vm(name)?.spec.disks.into_iter();
+        let disks = self.vm(name)?.spec.disks;
+        if let Some(id) = options.disks.unknown_in(&disks) {
+            return Err(Error::InvalidRequest(format!(
+                "the VM has no disk `{id}` with an overlay"
+            )));
+        }
+        let disks = disks.into_iter();
         let disks = disks.filter(|disk| options.disks.include(disk));
         Ok(disks.filter_map(|disk| disk.id).collect())
     }

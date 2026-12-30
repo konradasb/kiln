@@ -24,11 +24,25 @@ pub enum SnapshotDisks {
     /// All disks with an overlay. The snapshot can then be restored while the original VM continues
     /// to run. A restored VM needs new overlays for these disks.
     WithOverlay,
-    /// Disks with a temporary overlay, and the disks with an overlay that have these IDs.
+    /// Disks with a temporary overlay, and the disks with these IDs, each of which must have an
+    /// overlay.
     Named(Vec<String>),
 }
 
 impl SnapshotDisks {
+    /// Returns the first of the IDs that no disk with an overlay has. Its content would be missing
+    /// from the snapshot.
+    pub(crate) fn unknown_in(&self, disks: &[DiskSpec]) -> Option<&str> {
+        let Self::Named(ids) = self else {
+            return None;
+        };
+        let is_unknown = |id: &&String| {
+            let mut disks = disks.iter();
+            !disks.any(|disk| disk.id.as_ref() == Some(id) && disk.has_overlay())
+        };
+        ids.iter().find(is_unknown).map(String::as_str)
+    }
+
     /// Returns whether the snapshot includes a disk.
     pub(crate) fn include(&self, disk: &DiskSpec) -> bool {
         match self {
@@ -36,7 +50,7 @@ impl SnapshotDisks {
             Self::WithOverlay => disk.has_overlay(),
             Self::Named(ids) => {
                 let is_named = disk.id.as_ref().is_some_and(|id| ids.contains(id));
-                disk.temporary_overlay.is_some() || (is_named && disk.has_overlay())
+                disk.temporary_overlay.is_some() || is_named
             }
         }
     }

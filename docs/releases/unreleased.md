@@ -567,3 +567,5 @@ the release page on GitHub shows this text.
   `Client::wait_for_share_removal` also apply if the process of the VM does not respond.
 - In the Rust SDK, a lost connection to a host that has disappeared is an `Error::Interrupted`.
   Previously, it was an `Error::TimedOut`, also without a time limit.
+- In the Rust SDK, a snapshot with `SnapshotDisks::Named` fails if the VM has no disk with one of
+  the IDs, or if this disk has no overlay. Previously, the snapshot silently lacked the disk.

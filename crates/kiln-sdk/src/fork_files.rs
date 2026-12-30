@@ -17,6 +17,7 @@ use std::process;
 use kiln_api::{NewNetwork, NewOverlay};
 use kiln_direct_io::PageCache;
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
+use kiln_unix_socket::MAX_PASSED_FILES;
 
 use crate::disk_file::{create, open, page_cache_of};
 use crate::{Client, Error, OverlayLocation};
@@ -66,13 +67,24 @@ pub fn open_tap(name: &str, queues: u32) -> Result<NewNetwork<OwnedFd>, Error> {
 ///
 /// # Errors
 ///
-/// Fails if the host has no vhost-net, or refuses access to it.
+/// Fails if the host has no vhost-net, or refuses access to it, or if a request has no room for the
+/// files.
 pub fn open_vhost(queues: u32) -> Result<Vec<OwnedFd>, Error> {
+    open_repeatedly(Path::new(VHOST_NET), queues).map_err(Error::Vhost)
+}
+
+/// Opens a file for reading and writing this many times. The number can come from the process of a
+/// VM, and must not use up the files of this program.
+fn open_repeatedly(path: &Path, count: u32) -> io::Result<Vec<OwnedFd>> {
+    if usize::try_from(count).is_ok_and(|count| count > MAX_PASSED_FILES) {
+        let reason = format!("{count} queue pairs have more files than a request");
+        return Err(io::Error::new(ErrorKind::InvalidInput, reason));
+    }
     let open = |_| {
-        let file = OpenOptions::new().read(true).write(true).open(VHOST_NET);
-        file.map(OwnedFd::from).map_err(Error::Vhost)
+        let file = OpenOptions::new().read(true).write(true).open(path);
+        file.map(OwnedFd::from)
     };
-    (0..queues).map(open).collect()
+    (0..count).map(open).collect()
 }
 
 /// Returns the spec of a parent for [`open_vhost_of_child`]. `client` is that of its process. If
@@ -284,5 +296,23 @@ fn without_number(path: &Path) -> PathBuf {
         path.with_extension("")
     } else {
         path.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_of_queues_is_limited() {
+        let path = Path::new("/dev/null");
+        for count in [0, 1, 3] {
+            let files = open_repeatedly(path, count).unwrap();
+            assert_eq!(files.len(), usize::try_from(count).unwrap());
+        }
+        for count in [254, u32::MAX] {
+            let error = open_repeatedly(path, count).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        }
     }
 }

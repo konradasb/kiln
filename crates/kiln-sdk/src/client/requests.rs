@@ -5,6 +5,7 @@ use std::os::fd::BorrowedFd;
 
 use kiln_api::Vm;
 use kiln_spec::UnknownFields;
+use kiln_unix_socket::MAX_PASSED_FILES;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -118,6 +119,17 @@ impl Client {
         }
         Err(error_in(&response))
     }
+}
+
+/// Checks that this number of open files fits into a request. Called before the files are created,
+/// because the number can come from the process of a VM.
+pub(super) fn check_file_count(count: usize) -> Result<(), Error> {
+    if count <= MAX_PASSED_FILES {
+        return Ok(());
+    }
+    Err(Error::InvalidRequest(format!(
+        "{count} open files exceed the limit of {MAX_PASSED_FILES}"
+    )))
 }
 
 /// Returns the error in the response to a request that failed.

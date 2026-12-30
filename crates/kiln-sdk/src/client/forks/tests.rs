@@ -10,7 +10,7 @@ use std::{fs, io, thread};
 use kiln_api::{CreateVm, NewChild, NewNetwork, SnapshotFormats, Version, VmOrigin};
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
-use kiln_unix_socket::receive_with_files;
+use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files};
 use serde::Serialize;
 
 use super::*;

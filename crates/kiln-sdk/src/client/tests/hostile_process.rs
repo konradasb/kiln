@@ -1,6 +1,9 @@
 //! Tests with a process that a guest has compromised, or that no longer responds.
 
+use kiln_unix_socket::MAX_PASSED_FILES;
+
 use super::*;
+use crate::ForkOptions;
 
 /// The time limit of a request that must not need it.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -51,4 +54,29 @@ fn an_unexpected_kind_of_response_is_refused() {
         assert!(matches!(error, Error::InvalidResponse(_)), "{error}");
     }
     server.join().unwrap();
+}
+
+#[test]
+fn too_many_disks_are_refused_before_their_files_are_created() {
+    let served = Served::start();
+    let client = &served.client;
+    let disk = DiskSpec {
+        temporary_overlay: Some("/nothing".into()),
+        ..DiskSpec::new("/disk")
+    };
+    let mut spec = VmSpec {
+        name: Some("web".to_owned()),
+        disks: vec![disk; MAX_PASSED_FILES],
+        ..VmSpec::default()
+    };
+    spec.name_devices();
+    client.create(&CreateVm::new(spec).started()).unwrap();
+    // The first attempt to create a file would fail.
+    let directory = Path::new("/nothing/snapshot");
+    let saved = client.create_snapshot("web", directory, &SnapshotOptions::default());
+    let error = saved.unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error}");
+    let forked = client.fork("web", Vec::new(), &ForkOptions::default());
+    let error = forked.unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error}");
 }

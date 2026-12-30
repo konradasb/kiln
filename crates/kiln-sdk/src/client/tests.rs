@@ -570,7 +570,7 @@ fn a_snapshot_is_a_private_directory() {
     let client = &served.client;
     let directory = socket().with_extension("snapshot");
     let options = SnapshotOptions::default();
-    let save = |options| client.create_snapshot("web", &directory, options);
+    let save = |options: &SnapshotOptions| client.create_snapshot("web", &directory, options);
     let error = save(&options).unwrap_err();
     assert_eq!(error.code(), Some(ErrorCode::VmNotFound));
     assert!(!directory.exists());
@@ -600,6 +600,20 @@ fn a_snapshot_is_a_private_directory() {
     assert_eq!(disks()[..2], both);
     assert_eq!(disks()[2], None);
     fs::remove_dir_all(&directory).unwrap();
+
+    let named = |id: &str| SnapshotOptions {
+        disks: SnapshotDisks::Named(vec![id.to_owned()]),
+        ..SnapshotOptions::default()
+    };
+    save(&named("disk0")).unwrap();
+    assert_eq!(disks()[..2], both);
+    fs::remove_dir_all(&directory).unwrap();
+    // The first disk has no overlay, and the second one does not exist.
+    for id in ["disk2", "disk3"] {
+        let error = save(&named(id)).unwrap_err();
+        assert!(error.to_string().contains(id), "{error}");
+        assert!(!directory.exists());
+    }
 }
 
 #[test]

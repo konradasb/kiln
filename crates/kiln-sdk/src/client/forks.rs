@@ -7,10 +7,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use kiln_api::{CreateForks, ForkedChild, Forks, PassedFile};
-use kiln_unix_socket::MAX_PASSED_FILES;
 
 use super::Client;
-use super::requests::{path_of, read, to_json};
+use super::requests::{check_file_count, path_of, read, to_json};
 use crate::endpoint::Endpoint;
 use crate::fork_files::{OverlayNames, without_unaccepted_vhost};
 use crate::{Child, ChildState, ChildVm, Error, ForkOptions, ForkedVms};
@@ -45,8 +44,8 @@ impl Client {
     /// the backend of the parent's network is `automatic` or `user`, create another one for each
     /// child with [`create_networks`](crate::create_networks).
     ///
-    /// A request has room for [`MAX_PASSED_FILES`] files, enough for 60 children with two sockets
-    /// and an overlay each. A tap device needs one more for each queue pair, or two with `vhost`.
+    /// A request has room for [`MAX_PASSED_FILES`](crate::MAX_PASSED_FILES) files, enough for 60
+    /// children with two sockets and an overlay each. A tap device needs one more for each queue pair, or two with `vhost`.
     /// For more children, [pause](Self::pause) the VM and fork it several times.
     ///
     /// # Errors
@@ -65,6 +64,10 @@ impl Client {
             return Err(Error::FilesNotSent);
         }
         let spec = without_unaccepted_vhost(self, self.vm(name)?.spec)?;
+        // The parent and each child get two files for each overlay.
+        let overlays = spec.disks.iter().filter(|disk| disk.has_overlay()).count();
+        let vms = children.len().saturating_add(1);
+        check_file_count(overlays.saturating_mul(2).saturating_mul(vms))?;
         let mut names = OverlayNames::default();
         let mut of_parent = CreatedFiles::default();
         let mut request = CreateForks {
@@ -210,12 +213,7 @@ impl Client {
                 fd: files.len().saturating_sub(1),
             })
         })?;
-        if files.len() > MAX_PASSED_FILES {
-            let count = files.len();
-            return Err(Error::InvalidRequest(format!(
-                "{count} open files exceed the limit of {MAX_PASSED_FILES}"
-            )));
-        }
+        check_file_count(files.len())?;
         let files: Vec<_> = files.iter().map(AsFd::as_fd).collect();
         let path = format!("{}/forks", path_of(name));
         let response = self.send_with_files("POST", &path, &to_json(&request)?, &files)?;
