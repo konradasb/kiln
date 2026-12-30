@@ -361,13 +361,13 @@ impl ServedQueue {
         result: &io::Result<u32>,
         disk: &Disk,
     ) -> Result<(), QueueError> {
+        let Some(outcome) = outcome_of(&step, result) else {
+            return self.submit_step(step);
+        };
         if let Err(error) = result {
-            if is_temporary(error) {
-                return self.submit_step(step);
-            }
             log::warn!("cannot write the overlay of disk {}: {error}", disk.id());
         }
-        self.record_outcome(outcome_of(&step, result));
+        self.record_outcome(outcome);
         Ok(())
     }
 
@@ -418,19 +418,37 @@ impl ServedQueue {
     }
 }
 
-/// Returns the outcome of a completed step.
-pub(super) fn outcome_of(step: &Step, result: &io::Result<u32>) -> StepOutcome {
+/// Returns the outcome of a completed step. There is none after a temporary error, which is not one
+/// of the storage: the step must be repeated, or its commit given up.
+pub(super) fn outcome_of(step: &Step, result: &io::Result<u32>) -> Option<StepOutcome> {
     let is_done = match (step, result) {
         (Step::Sync, Ok(_)) => true,
         // A short write occurs only if the storage is full.
         (Step::WritePage { page, .. }, Ok(count)) => {
             usize::try_from(*count) == Ok(size_of_val(&**page))
         }
+        (_, Err(error)) if is_temporary(error) => return None,
         (_, Err(_)) => false,
     };
-    if is_done {
+    Some(if is_done {
         StepOutcome::Done
     } else {
         StepOutcome::Failed
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use rustix::io::Errno;
+
+    use super::*;
+
+    #[test]
+    fn a_temporary_error_is_no_failure_of_the_storage() {
+        let outcome_after = |error: Errno| outcome_of(&Step::Sync, &Err(error.into()));
+        assert_eq!(outcome_after(Errno::INTR), None);
+        assert_eq!(outcome_after(Errno::AGAIN), None);
+        assert_eq!(outcome_after(Errno::IO), Some(StepOutcome::Failed));
+        assert_eq!(outcome_of(&Step::Sync, &Ok(0)), Some(StepOutcome::Done));
     }
 }

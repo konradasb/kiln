@@ -233,7 +233,10 @@ impl BlockTask {
             match (work, &mut queue.overlaid) {
                 (Work::Request(request), Some(overlaid)) => overlaid.note_failure(&request),
                 (Work::Step(step), Some(overlaid)) => {
-                    overlaid.end_step(outcome_of(&step, &result));
+                    // Without an outcome, the end of the queue gives the commit up.
+                    if let Some(outcome) = outcome_of(&step, &result) {
+                        overlaid.end_step(outcome);
+                    }
                 }
                 (Work::EarlierSync, _) => queue.end_earlier_sync(&result, &self.storage.disk),
                 _ => {}
