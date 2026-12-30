@@ -229,14 +229,15 @@ fn remove_abandoned(path: &Path) -> Result<(), ListenError> {
     if !is_socket {
         return Ok(());
     }
-    let in_use = || ListenError::InUse {
-        path: path.to_owned(),
+    let removed = match is_abandoned(path) {
+        Ok(true) => remove_if_still_abandoned(path),
+        Ok(false) => Err(ErrorKind::AddrInUse.into()),
+        Err(error) => Err(error),
     };
-    if !is_abandoned(path) {
-        return Err(in_use());
-    }
-    remove_if_still_abandoned(path).map_err(|source| match source.kind() {
-        ErrorKind::AddrInUse => in_use(),
+    removed.map_err(|source| match source.kind() {
+        ErrorKind::AddrInUse => ListenError::InUse {
+            path: path.to_owned(),
+        },
         _ => ListenError::Refused {
             path: path.to_owned(),
             source,
@@ -259,26 +260,29 @@ fn remove_if_still_abandoned(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         result => result?,
     }
-    let is_in_use = !is_abandoned(moved);
-    if is_in_use {
+    let is_abandoned = is_abandoned(moved);
+    if !matches!(is_abandoned, Ok(true)) {
         fs::hard_link(moved, path)?;
     }
     fs::remove_file(moved)?;
-    if is_in_use {
-        return Err(ErrorKind::AddrInUse.into());
+    if is_abandoned? {
+        Ok(())
+    } else {
+        Err(ErrorKind::AddrInUse.into())
     }
-    Ok(())
 }
 
 /// Returns whether no process listens on a socket, or the socket is gone. It does not wait for a
 /// process that listens but accepts no connections. The type of the socket does not matter, because
 /// Linux checks first whether a process has it open.
-fn is_abandoned(path: &Path) -> bool {
-    let attempt = || {
-        let socket = non_blocking_socket(SocketType::STREAM)?;
-        connect(&socket, &SocketAddrUnix::new(path)?)
-    };
-    matches!(attempt(), Err(Errno::CONNREFUSED | Errno::NOENT))
+///
+/// # Errors
+///
+/// Fails if this process cannot create a socket for the check.
+fn is_abandoned(path: &Path) -> io::Result<bool> {
+    let socket = non_blocking_socket(SocketType::STREAM)?;
+    let connected = connect(&socket, &SocketAddrUnix::new(path)?);
+    Ok(matches!(connected, Err(Errno::CONNREFUSED | Errno::NOENT)))
 }
 
 #[cfg(test)]

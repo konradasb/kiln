@@ -668,3 +668,5 @@ the release page on GitHub shows this text.
   on the source. Previously, the source could wait for 10 s more while the guest was paused.
 - If the trace exporter ends or is too slow, the log of the VM contains a warning after 1, 2, 4, 8
   and so on lost spans. Previously, it contained a warning for each of them.
+- If Kiln cannot replace the socket of a killed process because it has no free file descriptor, the
+  error says so. Previously, the error was that another process is listening on the socket.
