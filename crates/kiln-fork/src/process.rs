@@ -67,8 +67,25 @@ pub unsafe fn fork(kept: &[RawFd], child: impl FnOnce() -> u8) -> io::Result<Pid
 ///
 /// Fails if the kernel rejects the change.
 pub fn forget_children() -> io::Result<()> {
-    // SAFETY: ignoring a signal installs no handler.
-    let previous = unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) };
+    set_end_of_child(libc::SIG_IGN)
+}
+
+/// Makes the kernel keep the exit code of each child until this process has waited for the child.
+/// This is the default, but a process inherits the opposite setting from a program that has called
+/// [`forget_children`] or the equivalent. Without exit codes, a wait for a child fails, and another
+/// process can receive the ID of the child before the wait.
+///
+/// # Errors
+///
+/// Fails if the kernel rejects the change.
+pub fn remember_children() -> io::Result<()> {
+    set_end_of_child(libc::SIG_DFL)
+}
+
+/// Sets the disposition of the signal for the end of a child, which is `SIG_IGN` or `SIG_DFL`.
+fn set_end_of_child(disposition: libc::sighandler_t) -> io::Result<()> {
+    // SAFETY: neither of the two values installs a handler.
+    let previous = unsafe { libc::signal(libc::SIGCHLD, disposition) };
     if previous == libc::SIG_ERR {
         return Err(io::Error::last_os_error());
     }

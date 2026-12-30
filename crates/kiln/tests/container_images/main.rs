@@ -6,7 +6,7 @@ mod pulls;
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -16,6 +16,7 @@ use std::{env, process, thread};
 use kiln_lab_files::kiln_program;
 use kiln_oci_image::Digest;
 use kiln_oci_image::verification::{ArchiveWriter, Header, docker_archive};
+use nix::sys::signal::{SigHandler, Signal as NixSignal, signal};
 use rustix::process::Signal;
 use serde_json::Value;
 
@@ -220,4 +221,22 @@ fn a_signal_ends_an_import_without_a_trace() {
             thread::sleep(Duration::from_millis(5));
         }
     }
+}
+
+/// A program that ignores the end of its children passes this setting on to `kiln`.
+#[test]
+#[ignore = "needs a lab host"]
+#[expect(unsafe_code, reason = "a function before `exec` is unsafe")]
+fn a_parent_that_ignores_its_children_can_import_an_image() {
+    let user = User::new();
+    user.write_archive("one.tar", "app:1", b"one");
+    let mut command = user.command(&["import", "one.tar"]);
+    let ignore_children = || {
+        // SAFETY: ignoring a signal installs no handler.
+        unsafe { signal(NixSignal::SIGCHLD, SigHandler::SigIgn) }?;
+        Ok(())
+    };
+    // SAFETY: the function only makes a system call, which is allowed after a fork.
+    unsafe { command.pre_exec(ignore_children) };
+    assert_eq!(text(&command.output().unwrap()), "app:1\n");
 }

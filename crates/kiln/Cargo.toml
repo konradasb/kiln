@@ -27,7 +27,7 @@ kiln-sdk = { workspace = true, features = ["tls"] }
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-vhost-user = { workspace = true, features = ["back-end"] }
-nix = { workspace = true, features = ["sched"] }
+nix = { workspace = true, features = ["sched", "signal"] }
 rustix = { workspace = true, features = ["fs", "process", "pty", "thread"] }
 serde_json.workspace = true
 

@@ -57,7 +57,8 @@ sequenceDiagram
   closes all others with one `close_range` call for each gap in the list.
 - **The locks of the standard streams** are taken before the fork, so no other thread can hold them.
 - **A panic** in the child ends the child with exit code 101. It does not unwind into the caller.
-- **`forget_children`** tells the kernel to remove children as soon as they exit.
+- **`forget_children`** tells the kernel to remove children as soon as they exit. Other programs
+  inherit this setting through `exec`, so `kiln` starts with `remember_children`, which undoes it.
 
 **The caller's part.** The function is `unsafe`, because the caller has to guarantee two things: the
 child uses no file outside the list, and it takes no lock that another thread can hold. `kiln-vmm`
@@ -107,7 +108,7 @@ restore from a snapshot on disk, in a new process.
 | File | Contents |
 |---|---|
 | `lib.rs` | exports |
-| `process.rs` | `fork` and `forget_children` |
+| `process.rs` | `fork`, `forget_children` and `remember_children` |
 | `open_files.rs` | `SharedOpenFiles`: the division of a server's open files among the VMs of a family |
 | `threads.rs` | `check_threads` and `allow_forks_with_threads` |
 
@@ -123,6 +124,7 @@ cargo test -p kiln-fork    # on Linux
 - A child with 20 inherited pipes has only the two that it was given, and its writes to memory do
   not reach the parent.
 - A panic in the child does not reach the parent.
+- After `forget_children`, a wait for a child fails until `remember_children`.
 - `check_threads` fails in a process with two threads until the program has allowed forks, and
   succeeds in a child, which has one thread.
 - A branch can use half of the open files of a server, and a second one half of the rest.

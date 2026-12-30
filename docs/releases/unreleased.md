@@ -553,3 +553,5 @@ the release page on GitHub shows this text.
 - A compressed aarch64 kernel that consists of several gzip or Zstandard files in a row is refused.
   Previously, the guest received only the first part of its kernel.
 - The decoder for Zstandard accepts compressed Huffman weights of the maximum size of 127 bytes.
+- `kiln` works if its parent process ignores `SIGCHLD`. Previously, commands that start passt or
+  convert an image failed in this case with "No child processes".

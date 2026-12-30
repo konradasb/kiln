@@ -372,6 +372,12 @@ pub unsafe fn run() -> ExitCode {
     if let Err(error) = crash_report {
         log::warn!("cannot install the crash report: {error}");
     }
+    // The parent of this process can have ignored the end of its own children, which is inherited.
+    // The commands need the exit codes of passt, of the image converters and of other programs.
+    #[cfg(target_os = "linux")]
+    if let Err(error) = kiln_vmm::remember_children() {
+        log::warn!("cannot wait for child processes: {error}");
+    }
     // SAFETY: the caller guarantees that the allocator supports forks. The logger does, because it
     // locks standard error before its state.
     #[cfg(target_os = "linux")]
