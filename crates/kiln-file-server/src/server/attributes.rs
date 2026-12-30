@@ -18,6 +18,9 @@ use crate::fuse::{self, GET_BY_HANDLE, set};
 /// other guests are visible after this time.
 pub(super) const VALID: u64 = 1;
 
+/// The number that refers to no user and to no group.
+const NO_ID: u32 = u32::MAX;
+
 impl Server {
     /// `FUSE_GETATTR`
     pub(super) fn get_attributes(
@@ -46,8 +49,9 @@ impl Server {
         if is_set(set::MODE) {
             self.set_mode(node, Mode::from_raw_mode(request.mode))?;
         }
-        let owner = is_set(set::USER_ID).then(|| Uid::from_raw(request.user_id));
-        let group = is_set(set::GROUP_ID).then(|| Gid::from_raw(request.group_id));
+        let owner = is_set(set::USER_ID).then(|| user(request.user_id));
+        let group = is_set(set::GROUP_ID).then(|| group(request.group_id));
+        let (owner, group) = (owner.transpose()?, group.transpose()?);
         if owner.is_some() || group.is_some() {
             self.set_owner(node, &file, owner, group)?;
         }
@@ -117,6 +121,30 @@ impl Server {
         });
         Ok(())
     }
+}
+
+/// Returns the user with this number.
+///
+/// # Errors
+///
+/// Fails if the number is that of no user. `chown` would then not change the owner.
+pub(super) fn user(number: u32) -> Result<Uid, Errno> {
+    if number == NO_ID {
+        return Err(Errno::INVAL);
+    }
+    Ok(Uid::from_raw(number))
+}
+
+/// Returns the group with this number.
+///
+/// # Errors
+///
+/// Fails if the number is that of no group.
+pub(super) fn group(number: u32) -> Result<Gid, Errno> {
+    if number == NO_ID {
+        return Err(Errno::INVAL);
+    }
+    Ok(Gid::from_raw(number))
 }
 
 /// Checks that a mode for a file that is not a directory has neither the set-user-ID nor the

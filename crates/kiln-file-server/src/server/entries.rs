@@ -9,11 +9,10 @@ use rustix::fs::{
     readlinkat_raw, renameat_with, symlinkat, unlinkat,
 };
 use rustix::io::Errno;
-use rustix::process::{Gid, Uid};
 
 use super::Server;
 use super::arguments::Arguments;
-use super::attributes::{VALID, check_file_mode, of_host};
+use super::attributes::{VALID, check_file_mode, group, of_host, user};
 use super::names::check_name;
 use crate::fuse::{self, RequestHeader};
 
@@ -260,12 +259,12 @@ impl Server {
         }
         // New files in a set-group-ID directory have the group of the directory.
         let mode = Mode::from_raw_mode(fstat(directory)?.st_mode);
-        let group = (!mode.contains(Mode::SGID)).then(|| Gid::from_raw(caller.group_id));
+        let group = (!mode.contains(Mode::SGID)).then(|| group(caller.group_id));
         rustix::fs::chownat(
             directory,
             name,
-            Some(Uid::from_raw(caller.user_id)),
-            group,
+            Some(user(caller.user_id)?),
+            group.transpose()?,
             AtFlags::SYMLINK_NOFOLLOW,
         )
     }

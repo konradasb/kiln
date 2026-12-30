@@ -77,6 +77,21 @@ fn a_file_without_read_permission_can_change() {
     }
 }
 
+#[test]
+fn the_number_of_no_user_is_refused() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, _) = share.create("a", OFlags::RDWR, 0o644).unwrap();
+    for valid in [set::USER_ID, set::GROUP_ID] {
+        let request = fuse::SetAttributes {
+            valid,
+            user_id: u32::MAX,
+            group_id: u32::MAX,
+            ..Default::default()
+        };
+        assert_eq!(share.change(node, &request), Err(Errno::INVAL));
+    }
+}
+
 /// Returns a request that changes the mode.
 fn mode(mode: u32) -> fuse::SetAttributes {
     fuse::SetAttributes {
