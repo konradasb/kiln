@@ -119,7 +119,8 @@ curl --unix-socket vm.sock -X PATCH http://kiln/v1/vms/web --json '{
 | `metadata` | Replaces the [metadata](metadata.md) document |
 | `lifecycle.deadline` | Extends, replaces or removes the [deadline](deadlines.md#changing-a-deadline), also if the VM is stopped |
 
-The spec of the VM contains the new values from then on, including in snapshots.
+The spec of the VM contains the new values from then on, including in snapshots. The current
+size of a disk is not part of the spec, but in the field `disks` of the VM.
 
 ## Events
 
@@ -143,7 +144,7 @@ receives only the events after that one.
 | `rebooted` | The guest rebooted, and the VM continues | |
 | `shutdown-requested` | The guest was asked to shut down | |
 | `deadline-passed` | The [deadline](deadlines.md) of the VM passed. If the VM was running, `paused` or `stopped` follows | |
-| `stopped` | The VM stopped | `stop`, with the `reason`, and a `problem` for a failure |
+| `stopped` | The VM stopped | `stop`, with the `reason`, a `problem` for a failure, and the `exit_code` of the program of a container image |
 | `memory-restored` | All memory of a restored VM is present | |
 | `memory-resized` | The guest has reached the requested memory size | `size` |
 | `vcpus-resized` | The guest has the requested number of vCPUs | `count` |

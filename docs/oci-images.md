@@ -238,7 +238,8 @@ If one of the first six is missing, the guest ends with an error that names the 
 | [KILN-E1111](errors.md#kiln-e1111) | The server does not behave like a registry |
 | [KILN-E0911](errors.md#kiln-e0911) | The program cannot start |
 
-A failed or cancelled download leaves no files.
+A failed or cancelled download adds no image. Kiln keeps the incomplete layers for the [next
+attempt](#registries).
 
 ## Limits
 
@@ -246,7 +247,6 @@ A failed or cancelled download leaves no files.
   supported.
 - **Registries that require a certificate of the client** are not supported.
 - **A registry on a loopback address** is always used without TLS.
-- **A cancelled download starts again** with the next command.
 - **`systemd` as the program of an image** does not work, because it must be process 1. Use the disk
   of a [distribution](guest-distributions.md).
 - **Images with a common base** share no storage and no memory, because each one is a disk of its

@@ -143,9 +143,9 @@ These rules apply to every field, now and in the future:
   default, and `kiln inspect` shows the chosen values.
 - **An unknown field is an error** that names the nearest known field. A typo never produces a
   subtly misconfigured VM.
-- **A quantity has a unit:** `"512MiB"`, `"100ms"`. A bare number is rejected, because one reader
-  would take it as bytes and another as MiB. Sizes use binary units, and `MB` is rejected with a
-  hint.
+- **A size has a unit:** `"512MiB"`. A bare number is rejected, because one reader would take it as
+  bytes and another as MiB. Sizes use binary units, and `MB` is rejected with a hint. A duration is an
+  integer, and the name of its field ends with the unit: `shutdown_timeout_ms = 10000`.
 - **A relative path is relative to the file that contains it.** A path given in a flag is relative
   to the current directory. The API accepts only absolute paths.
 - **An open file can be used wherever a path can:** `/dev/fd/5` as a `path`, `overlay`, `kernel`,
@@ -339,9 +339,9 @@ $ kiln run -f vm.toml --memory 2GiB --disk path=data.img,read_only=true
 | 1 | Failure |
 | 2 | The command line, the spec or the request is invalid |
 | 3 | The host does not support the operation; see `kiln doctor` |
-| 4 | No such VM, device, snapshot or container image, or the prefix of a name is ambiguous |
+| 4 | No such VM, device or container image, or the prefix of a name is ambiguous |
 | 5 | The VM's state does not allow the operation, or a VM uses the container image |
-| 10 | For `run`: the guest crashed |
+| 10 | The guest crashed, or did not release or complete something in time: the errors `KILN-E0901` to `KILN-E0903`, `KILN-E0907` and `KILN-E0908` |
 | 125 | For `exec`, `attach` and `run IMAGE`: Kiln failed. Any other code is that of the command in the guest, or 0 after `attach` was detached |
 | 126, 127 | For `run IMAGE`: the program cannot be executed, or does not exist |
 | 134 | Kiln itself crashed, and standard error shows where |

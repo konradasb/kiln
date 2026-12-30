@@ -37,8 +37,8 @@ output of `kiln inspect` and a snapshot all use the same field names:
 | Flag | `--memory 1GiB`, or `--set memory.size=1GiB` |
 | API | `{ "memory": { "size": "1GiB" } }` |
 
-Only `boot.kernel` is required. An unknown field is an error. [VM spec](INTERFACE.md#the-spec) has a
-complete example and the rules.
+Only `boot.kernel` or [`boot.firmware`](firmware.md) is required. An unknown field is an error.
+[VM spec](INTERFACE.md#the-spec) has a complete example and the rules.
 
 Some fields can change while the VM runs, with `kiln update`, `kiln resize` or
 [`PATCH /v1/vms/{vm}`](api.md#changes-to-a-running-vm). [Hotplug](hotplug.md) adds and removes devices.
