@@ -21,7 +21,7 @@ var ErrPanic = errors.New("a function of the server panicked")
 // A nil log means [slog.Default].
 //
 // A VM can repeat the request that causes a panic. The rate of the messages is
-// therefore limited for each line of code that panics.
+// therefore limited for each log and line of code that panics.
 func Call[Result any](log *slog.Logger, function func() (Result, error)) (result Result, err error) {
 	defer func() {
 		value := recover()
@@ -31,7 +31,8 @@ func Call[Result any](log *slog.Logger, function func() (Result, error)) (result
 		if log == nil {
 			log = slog.Default()
 		}
-		logOf(panickingLine()).Add(failure{log: log, value: value, stack: string(debug.Stack())})
+		limitedLog(source{log: log, line: panickingLine()}).
+			Add(failure{log: log, value: value, stack: string(debug.Stack())})
 		err = ErrPanic
 	}()
 	return function()
@@ -59,17 +60,25 @@ type line struct {
 	number int
 }
 
-// logs contains a [*limitedlog.Log] for each [line] that has panicked. Their
-// number is limited by the size of the program.
+// source identifies the panics whose messages have a common limit. A process can
+// have several servers, each with its own log.
+type source struct {
+	log  *slog.Logger
+	line line
+}
+
+// logs contains a [*limitedlog.Log] for each [source] that has recently panicked.
 var logs sync.Map
 
-// logOf returns the log for the panics of a line.
-func logOf(place line) *limitedlog.Log[failure] {
-	log, isKnown := logs.Load(place)
+// limitedLog returns the log for the panics of a source.
+func limitedLog(from source) *limitedlog.Log[failure] {
+	limited, isKnown := logs.Load(from)
 	if !isKnown {
-		log, _ = logs.LoadOrStore(place, &limitedlog.Log[failure]{Write: failure.write})
+		created := &limitedlog.Log[failure]{Write: failure.write}
+		created.Idle = func() { logs.CompareAndDelete(from, created) }
+		limited, _ = logs.LoadOrStore(from, created)
 	}
-	return log.(*limitedlog.Log[failure])
+	return limited.(*limitedlog.Log[failure])
 }
 
 // panickingLine returns the line that caused the current panic. A deferred

@@ -21,7 +21,10 @@ type Log[Failure any] struct {
 	// were omitted since the last message, including this one. It is zero for a
 	// failure that is logged at once.
 	Write func(failure Failure, omitted int)
-	mu    sync.Mutex
+	// Idle is called after an interval without a failure, if it is not nil. The log
+	// then has no state that a new one would lack. Idle must not call its methods.
+	Idle func()
+	mu   sync.Mutex
 	// timer ends the current interval. It is nil if there was no message in the
 	// last one.
 	timer *time.Timer
@@ -52,6 +55,9 @@ func (l *Log[Failure]) endInterval() {
 	}
 	if l.omitted == 0 {
 		l.timer = nil
+		if l.Idle != nil {
+			l.Idle()
+		}
 		return
 	}
 	l.writeOmitted()

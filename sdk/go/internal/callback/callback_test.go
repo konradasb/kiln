@@ -81,6 +81,38 @@ func TestALoopOfPanicsWritesOneMessagePerInterval(t *testing.T) {
 	})
 }
 
+func TestEachServerLogsItsOwnPanics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fail := func() (int, error) { panic("no such key") }
+		var written [2]messages
+		var servers []*slog.Logger
+		for index := range written {
+			servers = append(servers, slog.New(slog.NewTextHandler(&written[index], nil)))
+		}
+		for range 3 {
+			for _, server := range servers {
+				_, _ = Call(server, fail)
+			}
+		}
+		for _, omitted := range []string{"no such key", "omitted=2"} {
+			for index := range written {
+				if text := written[index].take(); strings.Count(text, omitted) != 1 {
+					t.Errorf("server %d has not logged %q once: %s", index, omitted, text)
+				}
+			}
+			time.Sleep(limitedlog.Interval + time.Second)
+			synctest.Wait()
+		}
+		// The first interval without a panic ends the limit.
+		time.Sleep(limitedlog.Interval)
+		synctest.Wait()
+		logs.Range(func(_, _ any) bool {
+			t.Error("the log of a server is still in memory")
+			return false
+		})
+	})
+}
+
 func TestTheResultIsReturned(t *testing.T) {
 	if result, err := Call(nil, func() (int, error) { return 7, nil }); result != 7 || err != nil {
 		t.Errorf("got %d and the error %v", result, err)

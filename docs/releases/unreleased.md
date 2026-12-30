@@ -723,3 +723,6 @@ the release page on GitHub shows this text.
   `RecursionError`.
 - The end of the context ends `CreateNetworks` of the Go SDK, also if a process that the `kiln`
   program has started survives it.
+- Each disk server and memory server of the Go SDK logs the panics of its own functions. Previously,
+  with several servers in a process, the panics of one could be missing from its log and counted in
+  that of another.
