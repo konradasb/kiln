@@ -664,3 +664,5 @@ the release page on GitHub shows this text.
   that comes later needs `serial.output = "fifo"`.
 - A request of the Rust SDK with more than 253 open files fails with an error that names the limit.
   Previously, the error of some requests was a lost connection.
+- If the connection of a migration stalls, the migration fails after 10 s, and the guest continues
+  on the source. Previously, the source could wait for 10 s more while the guest was paused.

@@ -1,16 +1,17 @@
 //! Tests of both sides over a pair of sockets.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::ops::Range;
 use std::os::unix::net::UnixStream;
 use std::thread;
 
-use kiln_snapshot::RecordReader;
+use kiln_snapshot::{RecordReader, RecordWriter};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::*;
+use crate::message::Reply;
 
 /// The size of the memory in these tests.
 const MEMORY_BYTES: usize = 1 << 20;
@@ -320,6 +321,32 @@ fn a_source_learns_why_the_destination_gave_up() {
         ),
         "{error}"
     );
+}
+
+#[test]
+fn a_failure_to_send_is_only_explained_by_a_closed_connection() {
+    let mut replies = Vec::new();
+    let mut destination = RecordWriter::<_, ()>::new(&mut replies);
+    for reply in [Reply::Accepted {}, Reply::Failed(refusal())] {
+        destination.write_record(&reply).unwrap();
+    }
+    destination.flush().unwrap();
+    drop(destination);
+    for (kind, is_explained) in [
+        (ErrorKind::BrokenPipe, true),
+        (ErrorKind::ConnectionReset, true),
+        // The destination may be silent for long, and the guest may be paused.
+        (ErrorKind::WouldBlock, false),
+        (ErrorKind::TimedOut, false),
+        (ErrorKind::OutOfMemory, false),
+    ] {
+        let mut vm = DepartingVm::offer(&replies[..], Vec::new(), &offer(b"{}")).unwrap();
+        let sent = vm.send_memory(&[positions(&(0..1))], |_| Err(kind.into()));
+        match sent.unwrap_err() {
+            MigrationError::Refused(_) => assert!(is_explained, "{kind}"),
+            error => assert!(!is_explained, "{kind}: {error}"),
+        }
+    }
 }
 
 #[test]

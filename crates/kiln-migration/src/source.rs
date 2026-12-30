@@ -1,6 +1,6 @@
 //! The side of the source, which sends the VM.
 
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::ops::Range;
 
 use kiln_snapshot::{RecordReader, RecordWriter, Run, runs};
@@ -212,12 +212,20 @@ impl<R: Read, W: Write> DepartingVm<R, W> {
     }
 
     /// Replaces a failure to send with the reason that the destination has given, if there is one.
-    /// The destination closes the connection after a refusal, so this does not wait for long.
+    ///
+    /// The destination closes the connection after a refusal. After any other failure, such as an
+    /// exceeded time limit, a reply would not explain the failure, and the wait for a reply could
+    /// extend the pause of the guest.
     fn explained(&mut self, sent: io::Result<()>) -> Result<(), MigrationError> {
-        sent.map_err(|error| match self.replies.read_record() {
-            Ok(Reply::Failed(refusal)) => MigrationError::Refused(refusal),
-            _ => error.into(),
-        })
+        let Err(error) = sent else {
+            return Ok(());
+        };
+        if is_closed_by_destination(&error)
+            && let Ok(Reply::Failed(refusal)) = self.replies.read_record()
+        {
+            return Err(MigrationError::Refused(refusal));
+        }
+        Err(error.into())
     }
 
     /// Waits for the next reply.
@@ -243,6 +251,14 @@ impl<R: Read, W: Write> SentVm<R, W> {
             Err(error) => Handover::Unknown(error),
         }
     }
+}
+
+/// Returns whether a message could not be sent because the destination has closed the connection.
+fn is_closed_by_destination(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+    )
 }
 
 /// Returns the error for a reply that does not belong here.
