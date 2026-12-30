@@ -571,3 +571,7 @@ the release page on GitHub shows this text.
   the IDs, or if this disk has no overlay. Previously, the snapshot silently lacked the disk.
 - In the Rust SDK, `create_networks` no longer waits forever if the program prints more than 64 KiB
   of messages.
+- In the Go SDK, `Client.Events` returns `ErrInterrupted` if the connection to a gateway breaks off
+  within the events. Previously, the sequence ended as if the VM no longer existed.
+- In the Go SDK, `diskserver.Server.Log` receives the panics of `Source.Fetch`. Previously, only
+  `slog.Default` received them.

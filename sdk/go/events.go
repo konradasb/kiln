@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"iter"
 	"net/http"
 	"strconv"
@@ -223,7 +222,7 @@ func (c *Client) Events(ctx context.Context, name string, after uint64) iter.Seq
 			yield(Event{}, context.Cause(ctx))
 		case errors.Is(err, bufio.ErrTooLong):
 			yield(Event{}, fmt.Errorf("%w: %w", ErrInvalidResponse, err))
-		case err != nil && !errors.Is(err, io.ErrUnexpectedEOF):
+		case err != nil:
 			yield(Event{}, fmt.Errorf("%w: %w", ErrInterrupted, err))
 		}
 	}

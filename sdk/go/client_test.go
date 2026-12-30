@@ -158,6 +158,21 @@ func TestAnIncompleteEventIsTheEndOfTheEvents(t *testing.T) {
 	}
 }
 
+func TestAnIncompleteChunkInterruptsTheEvents(t *testing.T) {
+	socket := serveConnections(t, func(conn *net.UnixConn) {
+		if _, ok := readFakeRequest(t, conn); ok {
+			io.WriteString(conn, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n: a\n\r\n")
+		}
+	})
+	var last error
+	for _, err := range NewClient(socket).Events(t.Context(), "web", 0) {
+		last = err
+	}
+	if !errors.Is(last, ErrInterrupted) {
+		t.Errorf("got %v", last)
+	}
+}
+
 func TestEventsEndWithTheConnection(t *testing.T) {
 	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
 		return 200, ": hello\n\n" +
