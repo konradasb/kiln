@@ -330,6 +330,43 @@ fn skip_name(message: &[u8], mut position: usize) -> Option<usize> {
     }
 }
 
+/// Requests an address by DHCP, and returns the offered one.
+fn offered_address(wire: &mut Wire) -> Ipv4Addr {
+    let mut request = vec![0; 236];
+    // A request over Ethernet with this transaction, and an answer to the broadcast address.
+    request[..8].copy_from_slice(&[1, 1, 6, 0, 1, 2, 3, 4]);
+    request[10] = 0x80;
+    request[28..34].copy_from_slice(&GUEST_MAC);
+    // The magic cookie, the message type `DISCOVER`, and the end of the options.
+    request.extend([99, 130, 83, 99, 53, 1, 1, 255]);
+    let mut frame = wire.ipv4_udp(
+        Ipv4Addr::UNSPECIFIED,
+        Ipv4Addr::BROADCAST,
+        (68, 67),
+        &request,
+    );
+    frame[..6].fill(0xff);
+    wire.send(&frame);
+    while let Some(frame) = wire.receive() {
+        // The DHCP message follows the Ethernet, IPv4 and UDP headers.
+        let message = frame.get(42..).unwrap_or_default();
+        if message.starts_with(&[2, 1, 6]) && message.get(4..8) == Some(&[1, 2, 3, 4]) {
+            return Ipv4Addr::from(*message[16..].first_chunk::<4>().unwrap());
+        }
+    }
+    panic!("gvproxy did not answer the DHCP request");
+}
+
+#[test]
+#[ignore = "needs gvproxy in PATH"]
+fn a_guest_with_dhcp_receives_the_address_of_the_published_ports() {
+    if !has_gvproxy() {
+        return;
+    }
+    let mut wire = Wire::start();
+    assert_eq!(offered_address(&mut wire), guest_ip());
+}
+
 /// Resolves a name through the DNS server of gvproxy and returns the addresses in its answer. The
 /// parser walks the question and the answer records, so it reports only real address records.
 fn resolve(wire: &mut Wire, name: &str, ipv6: bool) -> Vec<IpAddr> {

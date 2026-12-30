@@ -54,6 +54,9 @@ const PORT_IN_USE: &str = "address already in use";
 /// The message of a process without another error when its input ends.
 const NO_ERROR: &str = "cannot read size from socket: EOF";
 
+/// The reason for a failure without any message.
+const NO_MESSAGE: &str = "it ended without a message";
+
 /// The beginning of the last message of gvproxy.
 const LAST_MESSAGE: &str = "gvproxy exiting: ";
 
@@ -65,7 +68,7 @@ const STACK_SIZE: usize = 64 << 10;
 
 /// Returns whether gvproxy may start if Kiln tries again. `reason` is that of the failure.
 pub(crate) fn is_temporary(reason: &str) -> bool {
-    reason.contains(PORT_IN_USE) || reason.contains(NO_ERROR)
+    reason.contains(PORT_IN_USE) || reason == NO_MESSAGE
 }
 
 /// Starts gvproxy once.
@@ -161,6 +164,10 @@ fn error_in(messages: &str) -> UserNetworkError {
     }
     let last = messages.rsplit_once(LAST_MESSAGE).map(|(_, last)| last);
     let reason = last.map_or(messages, |last| last.trim_end().trim_end_matches('"'));
+    // The first start failed, but not the second.
+    if reason.is_empty() || reason.contains(NO_ERROR) {
+        return UserNetworkError::Refused(NO_MESSAGE.to_owned());
+    }
     let lines: Vec<_> = reason.lines().map(str::trim).collect();
     UserNetworkError::Refused(lines.join("; "))
 }
@@ -188,6 +195,18 @@ mod tests {
             "gvproxy failed to start: sandbox-exec: sandbox_apply: Operation not permitted"
         );
         assert!(!is_temporary(&error.to_string()));
+    }
+
+    #[test]
+    fn a_failure_without_a_message_has_a_reason() {
+        let end_of_input = format!("level=error msg=\"{LAST_MESSAGE}{NO_ERROR}\"\n");
+        for messages in ["", &end_of_input] {
+            let UserNetworkError::Refused(reason) = error_in(messages) else {
+                panic!("{messages}");
+            };
+            assert_eq!(reason, NO_MESSAGE);
+            assert!(is_temporary(&reason));
+        }
     }
 
     #[test]
