@@ -1,6 +1,7 @@
 //! Tests of spans. All tests of this process share one recorder.
 
 use std::thread;
+use std::time::Duration;
 
 use super::*;
 use crate::{MAX_RECORD_SIZE, recorded_spans};
@@ -23,7 +24,7 @@ fn operations_are_children_of_the_request() {
         let other = thread::spawn(move || {
             assert_eq!(current(), None);
             let _entered = enter(context);
-            in_span("other thread", || {});
+            in_span("other thread", || thread::sleep(Duration::from_millis(2)));
         });
         other.join().unwrap();
         try_in_span("inner", || Err::<(), _>("reason"))
@@ -47,7 +48,8 @@ fn operations_are_children_of_the_request() {
     assert_eq!(inner.status, Some(Status::ERROR));
     assert_eq!(outer.status, None);
     assert!(request.start_time_unix_nano <= outer.start_time_unix_nano);
-    assert!(inner.end_time_unix_nano >= inner.start_time_unix_nano);
+    let duration = other.end_time_unix_nano.0 - other.start_time_unix_nano.0;
+    assert!(duration >= 2_000_000, "{duration}");
 }
 
 #[test]
@@ -100,6 +102,7 @@ fn a_span_has_the_encoding_of_otlp() {
     let document = r#"{"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","parentSpanId":"00f067aa0ba902b8","name":"POST /v1/vms","kind":2,"startTimeUnixNano":"1798050795832000000","endTimeUnixNano":"1798050795833000000","attributes":[{"key":"http.request.method","value":{"stringValue":"POST"}}],"status":{"code":2}}"#;
     let span: SpanRecord = serde_json::from_str(document).unwrap();
     assert_eq!(span.kind, SpanKind::Server);
+    assert_eq!(span.status, Some(Status::ERROR));
     assert_eq!(serde_json::to_string(&span).unwrap(), document);
     for (part, other) in [
         ("\"kind\":2", "\"kind\":9"),

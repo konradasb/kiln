@@ -105,6 +105,9 @@ mod tests {
             size: ByteSize::from_kib(4),
         };
         assert_eq!(counter.total(), expected);
+        let mut sum = expected;
+        sum.include(expected);
+        assert_eq!((sum.count, sum.size), (4, ByteSize::from_kib(8)));
     }
 
     #[test]

@@ -89,10 +89,16 @@ fn a_collector_can_listen_on_a_unix_socket() {
 
 #[test]
 fn only_a_temporary_failure_leads_to_a_repetition() {
-    let busy = "HTTP/1.1 503 Service Unavailable\r\n\r\n";
-    let (url, requests) = collector(&[busy, "HTTP/1.1 200 OK\r\n\r\n"]);
-    destination(&url).deliver(b"{}").unwrap();
-    assert_eq!(requests.iter().count(), 2);
+    for response in [
+        "HTTP/1.1 503 Service Unavailable\r\n\r\n",
+        "HTTP/1.1 504 Gateway Timeout\r\n\r\n",
+        // The collector closes the connection within the response.
+        "HTTP/1.1 200",
+    ] {
+        let (url, requests) = collector(&[response, "HTTP/1.1 200 OK\r\n\r\n"]);
+        destination(&url).deliver(b"{}").unwrap();
+        assert_eq!(requests.iter().count(), 2, "{response}");
+    }
 
     for (response, message) in [
         ("HTTP/1.1 400 Bad Request\r\n\r\n", "status 400"),
