@@ -50,11 +50,12 @@ export function jailArguments(jail: Jail): string[] {
   const { controlGroup, controlGroupLimits, networkNamespace, openFiles, fileSize } = jail;
   const user = jail.group === undefined ? `${jail.user}` : `${jail.user}:${jail.group}`;
   const limits = Object.entries(controlGroupLimits ?? {});
+  // A path that begins with a hyphen would be an option if it were an argument of its own.
   return [
-    ...["jail", "--root", jail.root, "--user", user],
-    ...["--socket", jail.socket ?? "/run/api.sock"],
-    ...(networkNamespace === undefined ? [] : ["--network-namespace", networkNamespace]),
-    ...(controlGroup === undefined ? [] : ["--cgroup", controlGroup]),
+    ...["jail", `--root=${jail.root}`, "--user", user],
+    `--socket=${jail.socket ?? "/run/api.sock"}`,
+    ...(networkNamespace === undefined ? [] : [`--network-namespace=${networkNamespace}`]),
+    ...(controlGroup === undefined ? [] : [`--cgroup=${controlGroup}`]),
     ...limits.flatMap(([file, limit]) => ["--cgroup-limit", `${file}=${limit}`]),
     ...(openFiles === undefined ? [] : ["--open-files", String(openFiles)]),
     ...(fileSize === undefined ? [] : ["--file-size", fileSize]),

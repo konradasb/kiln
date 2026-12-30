@@ -22,7 +22,7 @@ if sys.argv[1] == "fail":
 if sys.argv[1] == "sleep":
     import time; time.sleep(60)
 listener = socket.socket(socket.AF_UNIX)
-listener.bind(sys.argv[-1])
+listener.bind(sys.argv[-1].removeprefix("--socket="))
 listener.listen()
 while not listener.accept()[0].recv(1):
     pass
@@ -392,6 +392,11 @@ class LaunchTest(FakeTest):
         with self.assertRaisesRegex(kiln.LaunchError, "in time$"):
             self.launch("sleep", patience=0.1, stdout=subprocess.DEVNULL)
 
+    def test_a_socket_can_begin_with_a_hyphen(self) -> None:
+        command = [sys.executable, "-c", "import sys; sys.exit(' '.join(sys.argv[1:]))"]
+        with self.assertRaisesRegex(kiln.LaunchError, "serve --socket=-web.sock$"):
+            kiln.launch("-web.sock", command=command)
+
 
 class JailTest(unittest.TestCase):
     def test_a_jail_is_converted_to_arguments(self) -> None:
@@ -407,13 +412,13 @@ class JailTest(unittest.TestCase):
             file_size="10GiB",
         )
         expected = (
-            "jail --root /srv/web --user 1000:36 --socket /api.sock "
-            "--network-namespace /run/netns/web --cgroup kiln/web "
+            "jail --root=/srv/web --user 1000:36 --socket=/api.sock "
+            "--network-namespace=/run/netns/web --cgroup=kiln/web "
             "--cgroup-limit memory.max=1G --cgroup-limit pids.max=64 "
             "--open-files 512 --file-size 10GiB"
         )
         self.assertEqual(" ".join(jail.arguments()), expected)
-        expected = "jail --root /srv/web --user 1000 --socket /run/api.sock"
+        expected = "jail --root=/srv/web --user 1000 --socket=/run/api.sock"
         self.assertEqual(" ".join(kiln.Jail(root="/srv/web", user=1000).arguments()), expected)
 
     def test_a_path_in_a_jail_is_below_its_root(self) -> None:

@@ -13,15 +13,15 @@ func TestAJailIsArguments(t *testing.T) {
 		OpenFiles:          512, FileSize: 10 * GiB,
 	}
 	want := []string{
-		"jail", "--root", "/srv/web", "--user", "1000:36", "--socket", "/api.sock",
-		"--network-namespace", "/run/netns/web", "--cgroup", "kiln/web",
+		"jail", "--root=/srv/web", "--user", "1000:36", "--socket=/api.sock",
+		"--network-namespace=/run/netns/web", "--cgroup=kiln/web",
 		"--cgroup-limit", "memory.max=1G", "--cgroup-limit", "pids.max=64",
 		"--open-files", "512", "--file-size", "10GiB",
 	}
 	if got := jail.arguments(); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
-	want = []string{"jail", "--root", "/srv/web", "--user", "1000", "--socket", "/run/api.sock"}
+	want = []string{"jail", "--root=/srv/web", "--user", "1000", "--socket=/run/api.sock"}
 	if got := (Jail{Root: "/srv/web", User: 1000}).arguments(); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}

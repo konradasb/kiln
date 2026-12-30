@@ -1,5 +1,6 @@
 //! Start of a `kiln` process.
 
+use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
@@ -53,7 +54,10 @@ pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, Laun
             socket: socket.to_owned(),
         });
     }
-    command.arg("serve").arg("--socket").arg(socket);
+    // A path that begins with a hyphen would be an option if it were an argument of its own.
+    let mut option = OsString::from("--socket=");
+    option.push(socket);
+    command.arg("serve").arg(option);
     let process = command.spawn();
     let mut process = process.map_err(|source| LaunchError::NotStarted {
         program: command.get_program().into(),
@@ -109,5 +113,13 @@ mod tests {
         let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
         assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
         fs::remove_file(socket).unwrap();
+    }
+
+    #[test]
+    fn a_socket_can_begin_with_a_hyphen() {
+        let mut command = Command::new("/nothing");
+        let error = launch(&mut command, Path::new("-web.sock")).unwrap_err();
+        assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");
+        assert!(command.get_args().eq(["serve", "--socket=-web.sock"]));
     }
 }

@@ -50,7 +50,7 @@ type Process struct {
 // The context applies only to the start. The process ends when its VM is
 // deleted, and survives the end of this program.
 func Launch(ctx context.Context, command *exec.Cmd, socket string) (*Process, error) {
-	return launch(ctx, command, []string{"serve", "--socket", socket}, socket)
+	return launch(ctx, command, []string{"serve", "--socket=" + socket}, socket)
 }
 
 // launch starts Kiln with arguments that make it serve an API socket.

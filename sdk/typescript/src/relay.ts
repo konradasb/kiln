@@ -130,7 +130,7 @@ export async function openRelay(
     return ["--pass", `tap=${file.tap}${queues}`];
   });
   const [program = "kiln", ...leading] = command;
-  const child = spawn(program, [...leading, "relay", "--socket", socket, ...passed], {
+  const child = spawn(program, [...leading, "relay", `--socket=${socket}`, ...passed], {
     stdio: ["pipe", "pipe", "pipe", ...descriptors],
   });
   let startError: Error | undefined;

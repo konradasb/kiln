@@ -80,18 +80,19 @@ func (j Jail) socket() string {
 	return j.Socket
 }
 
-// arguments returns the command-line arguments for the jail.
+// arguments returns the command-line arguments for the jail. A path that begins
+// with a hyphen would be an option if it were an argument of its own.
 func (j Jail) arguments() []string {
 	user := strconv.Itoa(j.User)
 	if j.Group != 0 {
 		user += ":" + strconv.Itoa(j.Group)
 	}
-	arguments := []string{"jail", "--root", j.Root, "--user", user, "--socket", j.socket()}
+	arguments := []string{"jail", "--root=" + j.Root, "--user", user, "--socket=" + j.socket()}
 	if j.NetworkNamespace != "" {
-		arguments = append(arguments, "--network-namespace", j.NetworkNamespace)
+		arguments = append(arguments, "--network-namespace="+j.NetworkNamespace)
 	}
 	if j.ControlGroup != "" {
-		arguments = append(arguments, "--cgroup", j.ControlGroup)
+		arguments = append(arguments, "--cgroup="+j.ControlGroup)
 	}
 	for _, file := range slices.Sorted(maps.Keys(j.ControlGroupLimits)) {
 		arguments = append(arguments, "--cgroup-limit", file+"="+j.ControlGroupLimits[file])

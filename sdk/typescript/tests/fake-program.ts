@@ -8,7 +8,8 @@
 import { existsSync, writeSync } from "node:fs";
 import { connect, createServer } from "node:net";
 
-const [command, , socket = "", ...rest] = process.argv.slice(2);
+const [command, option = "", ...rest] = process.argv.slice(2);
+const socket = option.slice("--socket=".length);
 
 /** The longest life of the process. An aborted test leaves no process behind for long. */
 const LIFETIME_MS = 60_000;

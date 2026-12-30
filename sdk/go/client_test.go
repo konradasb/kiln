@@ -336,7 +336,8 @@ func TestByteSizesAreText(t *testing.T) {
 func TestMain(m *testing.M) {
 	switch os.Getenv("KILN_FAKE") {
 	case "serve":
-		listener, err := net.Listen("unix", os.Args[len(os.Args)-1])
+		socket, _ := strings.CutPrefix(os.Args[len(os.Args)-1], "--socket=")
+		listener, err := net.Listen("unix", socket)
 		if err != nil {
 			panic(err)
 		}
@@ -383,6 +384,16 @@ func TestLaunchReturnsOnceKilnServes(t *testing.T) {
 	var exit *exec.ExitError
 	if err := process.Exited(t.Context()); !errors.As(err, &exit) || exit.ExitCode() != 3 {
 		t.Error(err)
+	}
+}
+
+func TestASocketCanBeginWithAHyphen(t *testing.T) {
+	command := exec.Command("/nothing")
+	if _, err := Launch(t.Context(), command, "-web.sock"); err == nil {
+		t.Error("the program does not exist")
+	}
+	if want := []string{"/nothing", "serve", "--socket=-web.sock"}; !slices.Equal(command.Args, want) {
+		t.Errorf("got %q", command.Args)
 	}
 }
 

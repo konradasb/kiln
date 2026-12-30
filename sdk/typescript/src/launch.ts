@@ -80,7 +80,7 @@ export class Process extends Client {
  * ```
  */
 export function launch(socket: string, options: LaunchOptions = {}): Promise<Process> {
-  return start(["serve", "--socket", socket], socket, options);
+  return start(["serve", `--socket=${socket}`], socket, options);
 }
 
 /**

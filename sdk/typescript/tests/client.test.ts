@@ -469,6 +469,11 @@ describe("launch", () => {
     await assert.rejects(attempt(["/no/kiln"]), LaunchError);
     await mkdir(join(directory, "api.sock"));
   });
+
+  test("a socket can begin with a hyphen", async () => {
+    const command = ["/bin/sh", "-c", 'echo "$@" >&2; exit 1', "sh"];
+    await assert.rejects(launch("-web.sock", { command }), /serve --socket=-web\.sock$/);
+  });
 });
 
 test("a jail is converted to arguments", () => {
@@ -485,15 +490,15 @@ test("a jail is converted to arguments", () => {
   };
   assert.equal(
     jailArguments(jail).join(" "),
-    "jail --root /srv/web --user 1000:36 --socket /api.sock " +
-      "--network-namespace /run/netns/web --cgroup kiln/web " +
+    "jail --root=/srv/web --user 1000:36 --socket=/api.sock " +
+      "--network-namespace=/run/netns/web --cgroup=kiln/web " +
       "--cgroup-limit memory.max=1G --cgroup-limit pids.max=64 " +
       "--open-files 512 --file-size 10GiB",
   );
   const small: Jail = { root: "/srv/web", user: 1000 };
   assert.equal(
     jailArguments(small).join(" "),
-    "jail --root /srv/web --user 1000 --socket /run/api.sock",
+    "jail --root=/srv/web --user 1000 --socket=/run/api.sock",
   );
   for (const [path, expected] of [
     ["/run/api.sock", "/srv/web/run/api.sock"],

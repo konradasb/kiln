@@ -101,13 +101,14 @@ class Jail:
 
     def arguments(self) -> list[str]:
         """Returns the command-line arguments for the jail."""
+        # A path that begins with a hyphen would be an option if it were an argument of its own.
         user = str(self.user) if self.group is None else f"{self.user}:{self.group}"
-        arguments = ["jail", "--root", os.fspath(self.root), "--user", user]
-        arguments += ["--socket", self.socket]
+        arguments = ["jail", f"--root={os.fspath(self.root)}", "--user", user]
+        arguments += [f"--socket={self.socket}"]
         if self.network_namespace is not None:
-            arguments += ["--network-namespace", os.fspath(self.network_namespace)]
+            arguments += [f"--network-namespace={os.fspath(self.network_namespace)}"]
         if self.control_group is not None:
-            arguments += ["--cgroup", self.control_group]
+            arguments += [f"--cgroup={self.control_group}"]
         for file, limit in self.control_group_limits.items():
             arguments += ["--cgroup-limit", f"{file}={limit}"]
         if self.open_files is not None:
@@ -140,7 +141,7 @@ def launch(
 
     """
     path = os.fspath(socket)
-    arguments = [*command, "serve", "--socket", path]
+    arguments = [*command, "serve", f"--socket={path}"]
     return _launch(arguments, path, patience=patience, timeout=timeout, options=options)
 
 

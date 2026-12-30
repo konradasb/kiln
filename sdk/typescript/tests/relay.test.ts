@@ -28,7 +28,7 @@ test("a response survives a write to a relay that has ended", async () => {
 });
 
 test("the name of a tap device can contain a comma", async () => {
-  const program = ["/bin/sh", "-c", 'read request; echo "$5" "$7" "$9"', "sh"];
+  const program = ["/bin/sh", "-c", 'read request; echo "$4" "$6" "$8"', "sh"];
   const files = [
     { tap: "tap0", queues: 1 },
     { tap: "a,queues=4", queues: 1 },
@@ -41,12 +41,19 @@ test("the name of a tap device can contain a comma", async () => {
   assert.equal(await relay.end(), undefined);
 });
 
+test("a socket can begin with a hyphen", async () => {
+  const program = ["/bin/sh", "-c", 'echo "$@"', "sh"];
+  const relay = await openRelay("-web.sock", program, []);
+  assert.equal((await relay.stream.toArray()).join(""), "relay --socket=-web.sock\n");
+  assert.equal(await relay.end(), undefined);
+});
+
 test("new networks are described before the response", async () => {
   const line = '[{"device":{"fd":0},"mtu":1500},{"device":{"fd":3},"mtu":9000}]';
   const program = [
     "/bin/sh",
     "-c",
-    `echo '${line}'; read request; echo "$request" "$5" "$7"`,
+    `echo '${line}'; read request; echo "$request" "$4" "$6"`,
     "sh",
   ];
   const mtus: number[] = [];
