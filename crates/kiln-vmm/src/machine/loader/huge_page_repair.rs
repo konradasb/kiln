@@ -64,6 +64,11 @@ impl HugePageRepair {
         self.next_step
     }
 
+    /// Returns whether the time of the next step has come. A suspended repair is never due.
+    pub(super) fn is_due(&self, now: Instant) -> bool {
+        self.next_step.is_some_and(|time| time <= now)
+    }
+
     /// Performs no more steps. The pieces are kept for the repair after the fork.
     pub(super) fn suspend(&mut self) {
         self.next_step = None;
@@ -92,5 +97,21 @@ impl HugePageRepair {
         self.delay = (self.delay * 2).min(LONGEST_DELAY);
         self.next_step = Some(ended + self.delay);
         Some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_suspended_repair_is_never_due() {
+        let pieces = vec![GuestAddress::new(0)];
+        let mut repair = HugePageRepair::after_fork(pieces, None).unwrap();
+        let later = Instant::now() + LONGEST_DELAY;
+        assert!(!repair.is_due(Instant::now()));
+        assert!(repair.is_due(later));
+        repair.suspend();
+        assert!(!repair.is_due(later));
     }
 }

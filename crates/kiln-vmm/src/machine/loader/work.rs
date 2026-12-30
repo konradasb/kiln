@@ -165,7 +165,7 @@ impl Work {
                 if start.take_if(|start| is_last || start.end <= now).is_some() {
                     release_program_memory();
                 }
-                if let Some(due) = repair.take_if(|repair| repair.next_step() <= Some(now)) {
+                if let Some(due) = repair.take_if(|repair| repair.is_due(now)) {
                     repair = due.step(&self.memory);
                 }
             }

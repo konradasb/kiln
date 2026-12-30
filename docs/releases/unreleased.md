@@ -393,3 +393,4 @@ the release page on GitHub shows this text.
   request succeeded.
 - A crash dump or a snapshot that fails after the copy of the memory leaves empty files. Previously,
   the files kept the copy, which could fill the disk.
+- The repair of huge pages after a fork no longer continues during the next fork.
