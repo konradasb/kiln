@@ -139,6 +139,9 @@ class ClientTest(FakeTest):
         client = self.kiln(lambda _: (200, b"kiln_vm_vcpus 2\n"))
         self.assertEqual(client.metrics(), "kiln_vm_vcpus 2\n")
         self.assertEqual(self.requests[0].line, "GET /v1/metrics")
+        client = self.kiln(lambda _: (200, b"\xff"))
+        with self.assertRaises(kiln.InvalidResponseError):
+            client.metrics()
 
     def test_a_name_is_one_part_of_the_path(self) -> None:
         client = self.kiln(lambda _: (404, NOT_FOUND))

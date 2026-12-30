@@ -716,3 +716,8 @@ the release page on GitHub shows this text.
 - The Rust SDK and the commands always report why Kiln refused a connection to a port of a guest.
   Previously, the error could be a broken pipe if Kiln refused it before it had read the request.
 - The TypeScript SDK and `kiln relay` accept the name of a tap device that contains `,queues=`.
+- `Client.events` of the Python SDK raises an `InvalidResponseError` for an invalid chunk of the
+  response. Previously, the events ended without an error, as if the VM had been deleted.
+- The Python SDK raises its own errors for metrics that are not valid UTF-8 and, with Python 3.11,
+  for a deeply nested header of a snapshot. Previously, it raised a `UnicodeDecodeError` and a
+  `RecursionError`.

@@ -113,7 +113,7 @@ def read_id(directory: "str | os.PathLike[str]") -> str:
         header = json.loads(line)
         if header["kiln_snapshot"] and isinstance(header["id"], str):
             return str(header["id"])
-    except (ValueError, LookupError, TypeError):
+    except (ValueError, LookupError, TypeError, RecursionError):
         pass
     raise KilnError(f"{path} is not the state of a snapshot")
 

@@ -202,17 +202,22 @@ def relay_connection(encrypted: ssl.SSLSocket) -> socket.socket:
 
     The user of a console waits for it together with other files, and reads and writes it from
     different threads. A TLS connection supports neither, so a thread relays the bytes. The relay
-    ends with the connection, or once the user has closed the socket or its writing half.
+    ends with the connection, or once the user has closed the socket or its writing half. An error
+    closes the connection.
     """
-    user, relay_end = socket.socketpair()
     try:
-        relay = threading.Thread(
-            target=_relay, args=(encrypted, relay_end), name="kiln-relay", daemon=True
-        )
-        relay.start()
+        user, relay_end = socket.socketpair()
+        try:
+            relay = threading.Thread(
+                target=_relay, args=(encrypted, relay_end), name="kiln-relay", daemon=True
+            )
+            relay.start()
+        except BaseException:
+            user.close()
+            relay_end.close()
+            raise
     except BaseException:
-        user.close()
-        relay_end.close()
+        encrypted.close()
         raise
     return user
 

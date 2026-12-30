@@ -67,7 +67,7 @@ class TokenTest(EncryptedTest):
 
     def test_an_invalid_size_of_a_chunk_is_an_error(self) -> None:
         head = b"HTTP/1.1 200 X\r\nTransfer-Encoding: chunked\r\n\r\n"
-        sizes = [b"-1", b"-5", b"F" * 17]
+        sizes = [b"-1", b"-5", b"F" * 17, b"x", b"0x1", b"1_0", b""]
         answers: list[Answer] = [head + size + b"\r\n{}" for size in sizes for _ in range(3)]
         client = self.gateway_client(lambda _: answers.pop(0))
         for size in sizes:

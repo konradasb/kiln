@@ -155,9 +155,11 @@ class SnapshotTest(FakeTest):
         with self.assertRaises(kiln.ProblemError):
             client.record_working_set("web", self.directory)
         self.assertEqual(self.names(), ["state", "working-set"])
-        state.write_text("{}\n")
-        with self.assertRaisesRegex(kiln.KilnError, "is not the state of a snapshot"):
-            client.record_working_set("web", self.directory)
+        # The parser of Python 3.11 has a limit for the depth of a document.
+        for content in ("{}\n", "[" * 4000):
+            state.write_text(content)
+            with self.assertRaisesRegex(kiln.KilnError, "is not the state of a snapshot"):
+                client.record_working_set("web", self.directory)
 
 
 class DeviceTest(FakeTest):

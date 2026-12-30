@@ -5,6 +5,7 @@ import errno
 import http
 import http.client
 import io
+import re
 import socket
 import ssl
 import sys
@@ -33,6 +34,10 @@ MAX_PASSED_FILES = 253
 """The maximum number of open files in a request."""
 
 _BUSY_INTERVAL = 0.001
+
+_MAX_CHUNK_LINE_SIZE = 4 << 10
+_CHUNK_LINE = re.compile(rb"([0-9A-Fa-f]+)[ \t]*(?:;.*)?\r?\n")
+"""The size of a chunk, and extensions, which have no meaning here."""
 
 _ENDED_BY_PEER = (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN)
 """The errors of a write to a connection that the peer has closed. macOS has all three."""
@@ -217,8 +222,15 @@ class _Response(http.client.HTTPResponse):
     """A response of a peer that is not trusted."""
 
     def _read_next_chunk_size(self) -> int:
-        # The superclass accepts negative sizes, and reads without a limit if the size is -1.
-        size: int = super()._read_next_chunk_size()  # type: ignore[misc]
+        # The superclass accepts every number that int() accepts. With -1, it reads without a limit.
+        # With text, readline() returns nothing, as at the end of the response.
+        line = self.fp.readline(_MAX_CHUNK_LINE_SIZE)
+        if not line.endswith(b"\n") and len(line) < _MAX_CHUNK_LINE_SIZE:
+            self._close_conn()  # type: ignore[attr-defined]
+            # The superclass reports this as an incomplete response.
+            raise ValueError("the connection ended early")
+        match = _CHUNK_LINE.fullmatch(line)
+        size = int(match[1], 16) if match else -1
         if not 0 <= size <= sys.maxsize:
             raise InvalidResponseError("a chunk of the response has an invalid size")
         return size

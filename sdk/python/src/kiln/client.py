@@ -346,7 +346,11 @@ class Client:
         https://github.com/konradasb/kiln/blob/main/docs/metrics.md describes them.
         """
         with self._connect() as connection:
-            return read_body(connection.request("GET", "/v1/metrics", {}, b"", ())).decode()
+            content = read_body(connection.request("GET", "/v1/metrics", {}, b"", ()))
+        try:
+            return content.decode()
+        except UnicodeDecodeError as error:
+            raise InvalidResponseError(f"the metrics are not text: {error}") from error
 
     def events(self, name: str, *, after: int = 0, timeout: float | None = None) -> Iterator[Event]:
         """Returns the past events of a VM, followed by new ones as they occur.

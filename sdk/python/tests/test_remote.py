@@ -17,7 +17,7 @@ from fakes import LARGE_SPEC, NOT_FOUND, Answer, Request, refuse_early, vm_docum
 
 import kiln
 from kiln import _dumps
-from kiln._remote import RemoteHost
+from kiln._remote import RemoteHost, relay_connection
 from kiln._snapshot_stream import store
 
 STATE = {
@@ -270,6 +270,16 @@ class RemoteTest(EncryptedTest):
             self.assertRaises(kiln.ConnectionLostError),
         ):
             client.vm("web")
+
+    def test_a_connection_without_a_relay_is_closed(self) -> None:
+        encrypted = mock.create_autospec(ssl.SSLSocket, instance=True)
+        failure = RuntimeError("can't start new thread")
+        with (
+            mock.patch.object(threading.Thread, "start", side_effect=failure),
+            self.assertRaises(RuntimeError),
+        ):
+            relay_connection(encrypted)
+        encrypted.close.assert_called_once_with()
 
     def test_a_host_that_does_not_answer_is_not_connected(self) -> None:
         # The kernel has a time limit for a connection, also if the request has none.
