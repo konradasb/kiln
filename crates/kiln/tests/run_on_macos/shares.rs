@@ -17,7 +17,7 @@ const SHELL: &str = "--extra-arguments=init=/bin/sh rw";
 const HOTPLUG: &str = "--set=lifecycle.hotplug=true";
 
 /// Creates a directory for the guest, and returns its path and the argument for the command line.
-fn shared_directory(host: &Host) -> (PathBuf, String) {
+pub(super) fn shared_directory(host: &Host) -> (PathBuf, String) {
     let path = host.directory.join("shared");
     fs::create_dir(&path).unwrap();
     let argument = format!("--share={}", path.display());
@@ -41,7 +41,7 @@ fn power_off(host: &Host, mut vm: Foreground) {
 }
 
 /// Returns the processes that execute the program of this test.
-fn processes(host: &Host) -> Vec<u32> {
+pub(super) fn processes(host: &Host) -> Vec<u32> {
     let program = host.directory.join("kiln");
     let mut find = Command::new("pgrep");
     let found = run_program(find.arg("-f").arg(program)).unwrap();

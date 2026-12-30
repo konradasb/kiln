@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::vec::IntoIter;
 
 use kiln_block::{Disk, DiskParts, RingSupply};
-use kiln_file_server::Connection;
+use kiln_file_server::{Connection, ServerStarter};
 use kiln_hypervisor::Hypervisor;
 use kiln_image::{Image, WhenInUse};
 use kiln_memory::GuestMemory;
@@ -101,15 +101,20 @@ fn create_vm(
         message: _,
         console,
         disks,
+        has_starter,
         has_vsock,
         boot_file_count,
         ..
     } = description;
     let console = console.map(|console| open_console(console, files.next()?));
+    let sockets = Sockets {
+        has_starter,
+        has_vsock,
+    };
     let host_files = HostFiles {
         console: console.transpose()?,
         panic_target: None,
-        devices: devices(&state.spec, disks.into_iter().zip(layers), has_vsock, files)?,
+        devices: devices(&state.spec, disks.into_iter().zip(layers), sockets, files)?,
         groundwork: Groundwork::for_child(Arc::clone(&hypervisor)),
     };
     let images = &host_files.devices.pmem;
@@ -152,11 +157,20 @@ fn open_console(
     })
 }
 
+/// The optional sockets of a child.
+#[derive(Clone, Copy, Debug)]
+struct Sockets {
+    /// Whether the child has a connection to the starter of file servers.
+    has_starter: bool,
+    /// Whether the child has a vsock device.
+    has_vsock: bool,
+}
+
 /// Returns the files of the devices, in the order in which [`Parcel::pack`] has added them.
 fn devices(
     spec: &VmSpec,
     disks: impl Iterator<Item = (kiln_block::DiskDescription, Vec<u8>)>,
-    has_vsock: bool,
+    sockets: Sockets,
     files: &mut Files,
 ) -> Result<DeviceFiles, MachineError> {
     let exhausted = || MachineError::exhausted("to use a file of the parent");
@@ -182,9 +196,12 @@ fn devices(
         shares: files.for_each(&spec.shares, |_, file| {
             Connection::new(file.into()).map_err(exhausted())
         })?,
-        // The child cannot start file servers for directories that are added to it.
-        starter: None,
-        vsock: has_vsock
+        starter: sockets
+            .has_starter
+            .then(|| ServerStarter::from_socket(files.next()?.into()).map_err(exhausted()))
+            .transpose()?,
+        vsock: sockets
+            .has_vsock
             .then(|| {
                 let listener = UnixListener::from(files.next()?);
                 VsockSocket::from_listener(listener).map_err(exhausted())

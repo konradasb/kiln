@@ -27,8 +27,8 @@ pub(super) struct Parcel {
     /// The layers of each disk.
     pub(super) layers: Vec<Vec<u8>>,
     /// The files, in this order: the standard files of the parent, the console, the disks, the
-    /// networks, the shared directories, the vsock socket, the images of the pmem devices, the
-    /// boot files, and the files for the main function.
+    /// networks, the shared directories, the starter of file servers, the vsock socket, the images
+    /// of the pmem devices, the boot files, and the files for the main function.
     pub(super) files: Vec<OwnedFd>,
 }
 
@@ -45,6 +45,8 @@ pub(super) struct Description {
     pub(super) disks: Vec<DiskDescription>,
     /// The size of the layers of each disk, in bytes.
     layer_sizes: Vec<usize>,
+    /// Whether the child can start file servers for directories that are added to it.
+    pub(super) has_starter: bool,
     /// Whether the child has a vsock device.
     pub(super) has_vsock: bool,
     /// The number of boot files, or zero if the guest cannot reboot.
@@ -107,6 +109,7 @@ impl Parcel {
         let others = networks
             .flat_map(|network| network.link.files())
             .chain(devices.shares.iter().map(AsFd::as_fd))
+            .chain(devices.starter.iter().map(AsFd::as_fd))
             .chain(devices.vsock.iter().map(AsFd::as_fd))
             .chain(devices.pmem.iter().map(|image| image.file().as_fd()));
         files.extend(duplicates(others.collect())?);
@@ -121,6 +124,7 @@ impl Parcel {
                 console,
                 disks: descriptions,
                 layer_sizes: layers.iter().map(Vec::len).collect(),
+                has_starter: devices.starter.is_some(),
                 has_vsock: devices.vsock.is_some(),
                 boot_file_count,
             },

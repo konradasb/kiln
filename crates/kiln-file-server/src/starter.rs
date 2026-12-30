@@ -120,6 +120,17 @@ impl ServerStarter {
         })
     }
 
+    /// Returns the connection with this socket, which comes from the
+    /// [descriptor](Self::as_fd) of another connection.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the system does not report how it can confine a server.
+    pub fn from_socket(socket: UnixStream) -> io::Result<Self> {
+        let barrier = Barrier::of_this_process()?;
+        Ok(Self { socket, barrier })
+    }
+
     /// Starts a file server for an open directory. The caller must then call
     /// [`Connection::restore`]. The caller can be confined.
     ///

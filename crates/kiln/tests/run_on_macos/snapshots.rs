@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::networks::{FROM_GUEST, FROM_HOST, Server, answer_of, has_gvproxy, request, serve};
 use super::networks::{address_of_host, unused_port};
+use super::shares::shared_directory;
 use super::{Foreground, Host, refusal};
 
 /// The kernel parameters for a guest that runs only a shell.
@@ -399,6 +400,38 @@ fn an_unusable_snapshot_is_refused() {
         assert!(message.contains("KILN-E05"), "{message}");
     }
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
+}
+
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn a_restored_guest_uses_its_shared_directory() {
+    let host = Host::new();
+    let (shared, share) = shared_directory(&host);
+    host.start_shell("web", &["--set=lifecycle.hotplug=true", &share]);
+    host.wait_for("web", "Run /bin/sh as init process");
+    let mut shell = host.console("web");
+    shell.enter(
+        "busybox mount -t virtiofs share0 /mnt; echo before >/mnt/file; exec 5</mnt/file; \
+         echo mounted $((0+1))",
+    );
+    host.wait_for("web", "mounted 1");
+    host.output_of(&["snapshot", "create", "web", "snapshot"]);
+    host.output_of(&["rm", "--force", "web"]);
+    for (name, load) in [("one", "--load=lazy"), ("two", "--load=eager")] {
+        let name_option = format!("--name={name}");
+        host.output_of(&["snapshot", "restore", &name_option, load, "snapshot"]);
+        let mut shell = host.console(name);
+        shell.enter(&format!(
+            "echo {name} >/mnt/of-{name}; echo the file has $(busybox cat <&5)"
+        ));
+        host.wait_for(name, "the file has before");
+        let content = fs::read_to_string(shared.join(format!("of-{name}"))).unwrap();
+        assert_eq!(content.trim(), name);
+        // The host can add a directory to the restored VM.
+        let id = host.output_of(&["device", "add", name, &share]);
+        assert_eq!(id.trim(), "share1");
+        host.output_of(&["rm", "--force", name]);
+    }
 }
 
 #[test]

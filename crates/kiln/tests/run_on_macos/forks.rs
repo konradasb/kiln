@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::networks::{FROM_GUEST, FROM_HOST, Server, answer_of, has_gvproxy, request, serve};
 use super::networks::{address_of_host, unused_port};
+use super::shares::{processes, shared_directory};
 use super::snapshots::{COMPARE, COUNT, FILL, assert_consecutive};
 use super::{Host, is_confined, refusal};
 
@@ -259,6 +260,55 @@ fn a_guest_with_many_devices_is_forked() {
     for name in ["web-1", "web-2"] {
         host.output_of(&["rm", "--force", name]);
     }
+}
+
+/// The guest keeps its open files in a shared directory, and the host can add another directory to
+/// each child.
+#[test]
+#[ignore = "needs a Mac with the guest of the lab"]
+fn children_use_shared_directories() {
+    let host = Host::new();
+    let (shared, share) = shared_directory(&host);
+    let added = host.directory.join("added");
+    fs::create_dir(&added).unwrap();
+    fs::write(added.join("greeting"), "greetings\n").unwrap();
+    host.start_forkable(&["--set=lifecycle.hotplug=true", &share]);
+    host.ask(
+        "web",
+        "busybox mount -t virtiofs share0 /mnt; exec 5>>/mnt/open; echo mounted $((0+1))",
+        "mounted 1",
+    );
+    host.output_of(&["fork", "--name=one", "--name=two", "web"]);
+    // The children do not need the file server of their parent.
+    host.output_of(&["rm", "--force", "web"]);
+    for name in ["one", "two"] {
+        let write = format!("echo {name} >&5; echo {name} >/mnt/of-{name}; echo wrote $((0+1))");
+        host.ask(name, &write, "wrote 1");
+        let content = fs::read_to_string(shared.join(format!("of-{name}"))).unwrap();
+        assert_eq!(content.trim(), name);
+        // Nothing coordinates the writes of the children to the same file.
+        let open = fs::read_to_string(shared.join("open")).unwrap();
+        assert!(open.ends_with(&format!("{name}\n")), "{open}");
+    }
+
+    for name in ["one", "two"] {
+        let share = format!("--share=path={},read_only=true", added.display());
+        let id = host.output_of(&["device", "add", name, &share]);
+        let mount = format!(
+            "busybox mkdir -p /tmp/added; until busybox mount -t virtiofs {} /tmp/added; do \
+             busybox usleep 50000; done; echo the host sends $(busybox cat /tmp/added/greeting)",
+            id.trim()
+        );
+        host.ask(name, &mount, "the host sends greetings");
+        host.ask(
+            name,
+            "echo x >/tmp/added/x || echo refused $((0+1))",
+            "refused 1",
+        );
+        host.output_of(&["rm", "--force", name]);
+    }
+    assert!(!added.join("x").exists());
+    wait_until("all processes exit", || processes(&host).is_empty());
 }
 
 #[test]
