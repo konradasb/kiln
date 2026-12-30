@@ -21,7 +21,6 @@ kiln-units.workspace = true
 log.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
 [dev-dependencies]
 kiln-interrupts = { workspace = true, features = ["recording"] }

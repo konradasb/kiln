@@ -608,7 +608,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -1391,7 +1390,6 @@ dependencies = [
  "proptest",
  "serde",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1706,7 +1704,6 @@ dependencies = [
 name = "kiln-virtio"
 version = "1.0.1"
 dependencies = [
- "kiln-bus",
  "kiln-event-loop",
  "kiln-hypervisor",
  "kiln-interrupts",

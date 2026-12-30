@@ -19,7 +19,6 @@ thiserror.workspace = true
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 io-uring.workspace = true
 proptest.workspace = true
-rustix.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dev-dependencies]
 kiln-hypervisor.workspace = true

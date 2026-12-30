@@ -13,7 +13,6 @@ publish.workspace = true
 driver = []
 
 [dependencies]
-kiln-bus.workspace = true
 kiln-event-loop.workspace = true
 kiln-hypervisor.workspace = true
 kiln-interrupts.workspace = true

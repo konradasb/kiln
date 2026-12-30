@@ -3,7 +3,7 @@
 virtio core: virtqueues, device model and PCI transport.
 
 **Used by** all virtio devices of Kiln and by `kiln-vmm` · **Uses** `kiln-pci`, `kiln-hypervisor`,
-`kiln-memory`, `kiln-interrupts`, `kiln-event-loop`, `kiln-bus`, `kiln-units` · **Linux only** ·
+`kiln-memory`, `kiln-interrupts`, `kiln-event-loop`, `kiln-units` · **Linux only** ·
 **No `unsafe`**
 
 ## The problem
