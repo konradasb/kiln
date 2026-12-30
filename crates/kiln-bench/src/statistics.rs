@@ -18,6 +18,11 @@ pub(crate) struct MedianEstimate {
 /// The minimum number of samples for a 95% confidence interval.
 pub(crate) const FEWEST_SAMPLES: usize = 6;
 
+/// The maximum number of samples for an interval. The probability that all samples are on one side
+/// of the median is 0.5 to the power of this number. Above about 1,000, it is too small for an
+/// `f64`, and the calculation of the interval would not end.
+pub(crate) const MOST_SAMPLES: u32 = 1000;
+
 impl MedianEstimate {
     /// Estimates the median of the population of `samples`, or returns `None` for fewer than
     /// [`FEWEST_SAMPLES`].
@@ -26,6 +31,8 @@ impl MedianEstimate {
     /// binomial distribution, regardless of the distribution of the samples. The method therefore
     /// makes no assumption about their shape. Latencies are skewed and have outliers, for which an
     /// interval around the mean would be wrong.
+    ///
+    /// There must be at most [`MOST_SAMPLES`].
     pub(crate) fn from_samples(samples: &[f64]) -> Option<Self> {
         if samples.len() < FEWEST_SAMPLES {
             return None;
@@ -105,6 +112,7 @@ mod tests {
             (10, 2.0, 9.0),
             (30, 10.0, 21.0),
             (50, 18.0, 33.0),
+            (MOST_SAMPLES, 469.0, 532.0),
         ] {
             let estimate = MedianEstimate::from_samples(&one_to(count)).unwrap();
             assert_eq!(

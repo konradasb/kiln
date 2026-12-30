@@ -62,6 +62,7 @@ use crate::guest::Launcher;
 use crate::metric::Metric;
 use crate::processors::{ConstantClock, PROCESSORS};
 use crate::report::{MetricResult, Report};
+use crate::statistics::MOST_SAMPLES;
 use crate::vmm::{Artifacts, Vmm};
 
 /// Benchmark Kiln, Firecracker and Cloud Hypervisor on this host.
@@ -75,7 +76,8 @@ struct Arguments {
     #[arg(long)]
     output: PathBuf,
     /// Number of runs of each VMM for each metric.
-    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, default_value_t = 30,
+          value_parser = clap::value_parser!(u32).range(1..=i64::from(MOST_SAMPLES)))]
     runs: u32,
     /// Metrics to measure. The default is all metrics except the longest ones.
     #[arg(long, value_enum, value_delimiter = ',', default_values_t = Metric::DEFAULT)]
@@ -192,6 +194,15 @@ fn measure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_number_of_runs_is_limited() {
+        let parse = |runs| Arguments::try_parse_from(["", "--output", "results", "--runs", runs]);
+        assert_eq!(parse("1000").unwrap().runs, MOST_SAMPLES);
+        for runs in ["0", "1001"] {
+            assert!(parse(runs).is_err(), "{runs}");
+        }
+    }
 
     #[test]
     fn a_metric_with_many_vms_needs_many_cpus() {
