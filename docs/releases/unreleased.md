@@ -780,3 +780,5 @@ the release page on GitHub shows this text.
   command could remove an overlay that contained the latest writes of the guest.
 - `kiln rm` removes the directory of a VM even if an earlier command could not finish a file in it, for
   example because the file system of `/run` was full.
+- A fork of a VM whose memory server provides less than 2 MiB at once loads all missing memory first.
+  Previously, the VM and its children found zeros in place of the pages that had not arrived.

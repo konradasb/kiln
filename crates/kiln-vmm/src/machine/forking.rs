@@ -9,6 +9,7 @@
 #![expect(unsafe_code, reason = "a fork is unsafe")]
 
 mod child_networks;
+mod missing_memory;
 
 use std::fs::File;
 use std::io;
@@ -24,7 +25,6 @@ use kiln_random::random_bytes;
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{Metadata, OnStop, SavedClock, SerialOutput, SerialSpec, VmSpec};
 use kiln_trace::Span;
-use kiln_units::ByteSize;
 use kiln_vsock::{GuestCid, VsockSocket};
 use rustix::process::Pid;
 use rustix::stdio::{dup2_stdin, dup2_stdout};
@@ -42,10 +42,6 @@ use crate::{RestoredMemory, Vm};
 use child_networks::connect_to_vhost;
 
 pub use child_networks::ChildNetwork;
-
-/// The maximum size of the memory that a single page fault loads. Reading one byte of each piece of
-/// this size loads all of the memory.
-const PIECE: ByteSize = ByteSize::from_mib(2);
 
 /// The main function of a child process. It receives the VM and the inherited files, and returns
 /// the exit code of the process. Only the calling thread exists in the child. The function may use
@@ -212,14 +208,7 @@ impl RestingMachine {
     /// in place of missing pages.
     fn complete_memory(&mut self) -> Result<(), MemoryError> {
         if self.parts.pager.is_some() {
-            for range in self.memory().usable_ranges() {
-                let mut piece = Some(range.start);
-                let end = range.start.checked_add(range.size);
-                while let Some(start) = piece.filter(|start| Some(*start) < end) {
-                    self.memory().read_bytes(start, &mut [0])?;
-                    piece = start.checked_add(PIECE);
-                }
-            }
+            missing_memory::load(self.memory())?;
             // The pager has no more work. This drop waits for its threads.
             self.parts.pager = None;
             self.memory().check_content()?;
