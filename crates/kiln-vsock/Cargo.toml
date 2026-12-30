@@ -13,11 +13,12 @@ kiln-event.workspace = true
 kiln-event-loop.workspace = true
 kiln-memory.workspace = true
 kiln-metrics.workspace = true
+kiln-random.workspace = true
 kiln-units.workspace = true
 kiln-unix-socket.workspace = true
 kiln-virtio.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "net", "rand"] }
+rustix = { workspace = true, features = ["event", "net"] }
 thiserror.workspace = true
 zerocopy.workspace = true
 

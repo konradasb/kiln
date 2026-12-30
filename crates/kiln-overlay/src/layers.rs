@@ -13,6 +13,7 @@ use std::io;
 use std::ops::Range;
 use std::sync::Arc;
 
+use kiln_random::random_bytes;
 use zerocopy::IntoBytes;
 
 use crate::OverlayError;
@@ -34,25 +35,8 @@ impl ContentId {
 
     /// Returns a new random ID.
     pub(crate) fn random() -> io::Result<Self> {
-        let mut id = [0; 16];
-        fill_with_random(&mut id)?;
-        Ok(Self(id))
+        random_bytes().map(Self)
     }
-}
-
-/// Fills a buffer with random bytes. The system call works without opening a file, which a confined
-/// thread cannot do.
-#[cfg(target_os = "linux")]
-fn fill_with_random(bytes: &mut [u8]) -> io::Result<()> {
-    // The kernel never returns fewer bytes for a request of up to 256 bytes.
-    rustix::rand::getrandom(bytes, rustix::rand::GetRandomFlags::empty())?;
-    Ok(())
-}
-
-/// Fills a buffer with random bytes.
-#[cfg(not(target_os = "linux"))]
-fn fill_with_random(bytes: &mut [u8]) -> io::Result<()> {
-    io::Read::read_exact(&mut File::open("/dev/urandom")?, bytes)
 }
 
 /// A frozen overlay.

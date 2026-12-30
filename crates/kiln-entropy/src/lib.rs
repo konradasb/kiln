@@ -4,16 +4,16 @@
 //! forked needs them most, because its own random number generator is in the same state as that of
 //! its siblings.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 use std::sync::Arc;
 
 use kiln_event_loop::Worker;
 use kiln_memory::GuestMemory;
+use kiln_random::fill_now;
 use kiln_units::ByteSize;
 use kiln_virtio::{Chain, Device, DeviceKind, QueueError, Session, SessionRunner};
-use rustix::rand::{GetRandomFlags, getrandom};
 
 /// The maximum number of requests in flight. Linux uses one.
 const QUEUE_SIZE: u16 = 64;
@@ -65,9 +65,12 @@ fn answer(memory: &GuestMemory, chain: &Chain) -> Result<u32, QueueError> {
     let mut bytes = [0; MAX_ANSWER_SIZE];
     let wanted = chain.writable().size().as_usize().min(bytes.len());
     let bytes = bytes.get_mut(..wanted).unwrap_or_default();
-    // The call returns all requested bytes, except shortly after the boot of the host.
-    let count = getrandom(&mut *bytes, GetRandomFlags::NONBLOCK).unwrap_or(0);
-    let mut rest = bytes.get(..count).unwrap_or_default();
+    // This fails only shortly after the boot of the host. The guest then receives no bytes.
+    let mut rest: &[u8] = match fill_now(bytes) {
+        Ok(()) => bytes,
+        Err(_) => &[],
+    };
+    let count = rest.len();
     let mut writable = chain.writable();
     for part in writable.take(ByteSize::from_usize(count))?.parts() {
         // The parts have `count` bytes in total, so the split always succeeds.

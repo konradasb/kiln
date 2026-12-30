@@ -10,7 +10,8 @@ publish.workspace = true
 
 [dependencies]
 kiln-direct-io.workspace = true
-rustix = { workspace = true, features = ["fs", "rand"] }
+kiln-random.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
 zerocopy.workspace = true
 

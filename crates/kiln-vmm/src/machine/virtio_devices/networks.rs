@@ -5,8 +5,8 @@ use std::sync::Arc;
 use kiln_event_loop::Worker;
 use kiln_net::{Link, MacAddress, Network, NetworkLimits, NetworkSettings};
 use kiln_packet_filter::{Destination, PacketFilter, Surroundings};
+use kiln_random::random_bytes;
 use kiln_spec::{NetworkSpec, VhostUserType, VmSpec};
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use super::{DeviceAssembly, DeviceSubject};
 use crate::machine::MachineError;
@@ -108,8 +108,6 @@ fn filter_for(spec: &NetworkSpec, surroundings: Surroundings) -> PacketFilter {
 
 /// Returns a random MAC address, which is very likely unique.
 pub(super) fn random_address() -> Result<MacAddress, MachineError> {
-    let mut random = [0; 6];
-    getrandom(&mut random, GetRandomFlags::empty())
-        .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+    let random = random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
     Ok(MacAddress::locally_administered(random))
 }

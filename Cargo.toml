@@ -77,6 +77,7 @@ kiln-passthrough = { path = "crates/kiln-passthrough" }
 kiln-pci = { path = "crates/kiln-pci" }
 kiln-pmem = { path = "crates/kiln-pmem" }
 kiln-program-memory = { path = "crates/kiln-program-memory" }
+kiln-random = { path = "crates/kiln-random" }
 kiln-rate-limit = { path = "crates/kiln-rate-limit" }
 kiln-registry = { path = "crates/kiln-registry" }
 kiln-sdk = { path = "crates/kiln-sdk" }

@@ -341,6 +341,7 @@ dependencies are deliberate: no device knows which hypervisor it runs on, and no
 | `kiln-passthrough` | Gives a guest control of a PCI device of the host, with VFIO and the IOMMU |
 | `kiln-trace-exporter` | OTLP exporter for trace spans, in a confined process |
 | `kiln-user-network` | Starts passt, which serves a network without privileges |
+| `kiln-random` | Random bytes from the kernel |
 | `kiln-event` | Events between threads, on Linux and macOS |
 | `kiln-event-loop` | The event loop of the workers, with epoll or `kqueue` |
 | `kiln-hypervisor` | The traits for a VM and its vCPUs |

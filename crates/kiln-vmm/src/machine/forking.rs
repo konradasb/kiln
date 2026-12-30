@@ -20,13 +20,13 @@ use std::sync::Arc;
 use kiln_block::{DiskError, FreezeOutcome, NewOverlay, Settler};
 use kiln_file_server::ServerStarter;
 use kiln_memory::MemoryError;
+use kiln_random::random_bytes;
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{Metadata, OnStop, SavedClock, SerialOutput, SerialSpec, VmSpec};
 use kiln_trace::Span;
 use kiln_units::ByteSize;
 use kiln_vsock::{GuestCid, VsockSocket};
 use rustix::process::Pid;
-use rustix::rand::{GetRandomFlags, getrandom};
 use rustix::stdio::{dup2_stdin, dup2_stdout};
 
 use super::host_files::{DeviceFiles, HostFiles};
@@ -412,9 +412,8 @@ fn serial_of(console: Option<&ConsoleFiles>, of_parent: &SerialSpec) -> SerialSp
 /// Returns a random CID, which is very likely unique.
 fn random_cid() -> Result<GuestCid, MachineError> {
     loop {
-        let mut random = [0; 4];
-        getrandom(&mut random, GetRandomFlags::empty())
-            .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+        let random =
+            random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
         // Only four values are invalid.
         if let Ok(cid) = GuestCid::new(u32::from_ne_bytes(random)) {
             return Ok(cid);

@@ -617,10 +617,10 @@ dependencies = [
  "kiln-event",
  "kiln-event-loop",
  "kiln-memory",
+ "kiln-random",
  "kiln-units",
  "kiln-virtio",
  "log",
- "rustix",
  "zerocopy",
 ]
 
@@ -654,6 +654,7 @@ dependencies = [
  "kiln-message-socket",
  "kiln-metrics",
  "kiln-overlay",
+ "kiln-random",
  "kiln-rate-limit",
  "kiln-served-image",
  "kiln-test-files",
@@ -932,9 +933,9 @@ version = "1.0.1"
 dependencies = [
  "kiln-event-loop",
  "kiln-memory",
+ "kiln-random",
  "kiln-units",
  "kiln-virtio",
- "rustix",
 ]
 
 [[package]]
@@ -1268,8 +1269,8 @@ version = "1.0.1"
 dependencies = [
  "httparse",
  "kiln-packet-headers",
+ "kiln-random",
  "proptest",
- "rustix",
  "serde_json",
 ]
 
@@ -1340,6 +1341,7 @@ name = "kiln-overlay"
 version = "1.0.1"
 dependencies = [
  "kiln-direct-io",
+ "kiln-random",
  "kiln-test-files",
  "proptest",
  "rustix",
@@ -1436,6 +1438,14 @@ name = "kiln-program-memory"
 version = "1.0.1"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "kiln-random"
+version = "1.0.1"
+dependencies = [
+ "libc",
+ "rustix",
 ]
 
 [[package]]
@@ -1621,6 +1631,7 @@ dependencies = [
 name = "kiln-trace"
 version = "1.0.1"
 dependencies = [
+ "kiln-random",
  "log",
  "proptest",
  "rustix",
@@ -1791,6 +1802,7 @@ dependencies = [
  "kiln-pci",
  "kiln-pmem",
  "kiln-program-memory",
+ "kiln-random",
  "kiln-rate-limit",
  "kiln-shared-directory",
  "kiln-snapshot",
@@ -1826,6 +1838,7 @@ dependencies = [
  "kiln-event-loop",
  "kiln-memory",
  "kiln-metrics",
+ "kiln-random",
  "kiln-test-files",
  "kiln-units",
  "kiln-unix-socket",

@@ -9,9 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+kiln-random.workspace = true
 httparse.workspace = true
 kiln-packet-headers.workspace = true
-rustix = { workspace = true, features = ["rand"] }
 serde_json.workspace = true
 
 [dev-dependencies]

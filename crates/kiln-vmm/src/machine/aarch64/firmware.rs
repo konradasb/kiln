@@ -15,9 +15,9 @@ use kiln_hypervisor::{GicAddresses, Hypervisor, MessageController, vcpu_affinity
 use kiln_identity::Identity;
 use kiln_memory::GuestMemory;
 use kiln_pci::{ConfigurationMemory, PciBus};
+use kiln_random::random_bytes;
 use kiln_spec::VmSpec;
 use kiln_units::{ByteSize, GuestAddress};
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use super::addresses::{
     CLOCK, EFI_CLOCK, IDENTITY_INTERRUPT, INTERRUPT_CONTROLLER, PANIC_DEVICE, POWER_BUTTON,
@@ -66,10 +66,7 @@ impl Firmware {
         memory: &GuestMemory,
         vcpu_count: u32,
     ) -> Result<PreparedGuest<'file>, MachineError> {
-        let mut seed = [0; 32];
-        // The kernel never returns fewer bytes for a request this small.
-        getrandom(&mut seed, GetRandomFlags::empty())
-            .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+        let seed = random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
         let ram: Vec<_> = memory.boot_ranges().collect();
         let hardware = match self {
             Self::DeviceTree(platform) => Hardware::DeviceTree {

@@ -14,8 +14,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use io_uring::IoUring;
 use kiln_confinement::{Confinement, ConfinementError};
+use kiln_random::random_bytes;
 use kiln_unix_socket::send_with_files;
-use rustix::rand::{GetRandomFlags, getrandom};
 use zerocopy::IntoBytes;
 
 use crate::disk_ring;
@@ -226,9 +226,7 @@ fn request_once(
 ) -> io::Result<(OwnedFd, RingDescription)> {
     let (mut answer, sender) = UnixStream::pair()?;
     // Other VMs with the same server must not be able to guess the token.
-    let mut token = [0; size_of::<u64>()];
-    getrandom(&mut token, GetRandomFlags::empty())?;
-    let token = u64::from_ne_bytes(token);
+    let token = u64::from_ne_bytes(random_bytes()?);
     let message = Message::Ring { token, size };
     let files: Vec<_> = [sender.as_fd()].iter().chain(files).copied().collect();
     send(server, message, &files)?;

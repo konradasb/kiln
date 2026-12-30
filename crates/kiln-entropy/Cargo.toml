@@ -11,9 +11,9 @@ publish.workspace = true
 [dependencies]
 kiln-event-loop.workspace = true
 kiln-memory.workspace = true
+kiln-random.workspace = true
 kiln-units.workspace = true
 kiln-virtio.workspace = true
-rustix = { workspace = true, features = ["rand"] }
 
 [dev-dependencies]
 kiln-virtio = { workspace = true, features = ["driver"] }

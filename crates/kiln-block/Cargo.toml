@@ -20,6 +20,7 @@ kiln-memory.workspace = true
 kiln-message-socket.workspace = true
 kiln-metrics.workspace = true
 kiln-overlay.workspace = true
+kiln-random.workspace = true
 kiln-rate-limit.workspace = true
 kiln-served-image.workspace = true
 kiln-units.workspace = true

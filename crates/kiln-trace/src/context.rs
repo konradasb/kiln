@@ -3,10 +3,9 @@
 use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU64, NonZeroU128};
 
+use kiln_random::random_bytes;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-use crate::random::random_bytes;
 
 /// The length of a `traceparent` of version 0.
 const LENGTH: usize = 55;
@@ -37,7 +36,7 @@ pub struct TraceContext {
 impl TraceId {
     /// Returns a random ID, or `None` if the host cannot provide random numbers.
     pub(crate) fn random() -> Option<Self> {
-        NonZeroU128::new(u128::from_ne_bytes(random_bytes()?)).map(Self)
+        NonZeroU128::new(u128::from_ne_bytes(random_bytes().ok()?)).map(Self)
     }
 
     /// Parses the hexadecimal form.
@@ -50,7 +49,7 @@ impl TraceId {
 impl SpanId {
     /// Returns a random ID, or `None` if the host cannot provide random numbers.
     pub(crate) fn random() -> Option<Self> {
-        NonZeroU64::new(u64::from_ne_bytes(random_bytes()?)).map(Self)
+        NonZeroU64::new(u64::from_ne_bytes(random_bytes().ok()?)).map(Self)
     }
 
     /// Parses the hexadecimal form.

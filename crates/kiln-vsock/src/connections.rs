@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use kiln_event_loop::{Source, Sources, Token};
 use kiln_memory::{GuestMemory, IoBuffers};
+use kiln_random::fill_now;
 use kiln_units::ByteSize;
 use kiln_unix_socket::connect_now;
 use kiln_virtio::{Chain, QueueError};
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use crate::VsockSettings;
 use crate::activity::VsockCounters;
@@ -88,7 +88,7 @@ impl Connections {
     pub(crate) fn after_restore(counters: Arc<VsockCounters>) -> Self {
         let mut count = [0; 4];
         // Without a random number, a few connections may fail, which is acceptable.
-        let _ = getrandom(&mut count, GetRandomFlags::NONBLOCK);
+        let _ = fill_now(&mut count);
         Self {
             host_port_count: u32::from_ne_bytes(count),
             ..Self::new(counters)

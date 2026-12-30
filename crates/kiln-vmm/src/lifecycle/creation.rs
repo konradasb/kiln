@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+use kiln_random::random_bytes;
 use kiln_spec::{SavedClock, VmSpec};
 use kiln_trace::try_in_span;
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use super::deadline::Deadline;
 use super::panic_reaction::PanicReaction;
@@ -142,8 +142,6 @@ fn with_names(mut spec: VmSpec) -> Result<VmSpec, MachineError> {
 ///
 /// Fails if the host cannot provide random numbers.
 pub fn random_name() -> Result<String, MachineError> {
-    let mut random = [0; 4];
-    getrandom(&mut random, GetRandomFlags::empty())
-        .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+    let random = random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
     Ok(format!("vm-{:08x}", u32::from_ne_bytes(random)))
 }

@@ -12,7 +12,7 @@
 //! All state that a guest can create is bounded. When a limit is reached, a new entry replaces the
 //! oldest.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod answer;

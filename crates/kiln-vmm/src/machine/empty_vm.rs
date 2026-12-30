@@ -11,7 +11,7 @@ use kiln_hypervisor::{Hypervisor, Vcpu, Vm};
 use kiln_identity::{Identity, IdentitySeed};
 use kiln_memory::GuestMemory;
 use kiln_pci::{PciBus, Slot};
-use rustix::rand::{GetRandomFlags, getrandom};
+use kiln_random::random_bytes;
 
 use super::MachineError;
 
@@ -126,9 +126,6 @@ impl VmParts {
 
 /// Returns a new random seed.
 fn identity_seed() -> Result<IdentitySeed, MachineError> {
-    let mut random = [0; IdentitySeed::SIZE];
-    // The kernel never returns fewer bytes for a request this small.
-    getrandom(&mut random, GetRandomFlags::empty())
-        .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+    let random = random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
     Ok(IdentitySeed::from_random(random))
 }

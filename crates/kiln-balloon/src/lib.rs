@@ -14,7 +14,7 @@
 //! None of this limits the guest. A malicious guest can use all of its memory and report arbitrary
 //! statistics.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod hinting;
@@ -29,9 +29,9 @@ use std::time::Duration;
 
 use kiln_event_loop::Worker;
 use kiln_memory::RamRange;
+use kiln_random::random_bytes;
 use kiln_units::ByteSize;
 use kiln_virtio::{Device, DeviceKind, DriverSignal, Session, SessionRunner};
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use hinting::HintingRuns;
 use registers::Registers;
@@ -164,9 +164,7 @@ impl Balloon {
     pub fn hint_free_memory(&self, timeout: Duration) -> io::Result<Vec<RamRange>> {
         // A restored or forked guest ignores a repeated command ID, and this process does not know
         // the last one. A random ID avoids a repetition.
-        let mut random = [0; 4];
-        getrandom(&mut random, GetRandomFlags::empty())?;
-        let command = u32::from_ne_bytes(random).max(hinting::FIRST_RUN);
+        let command = u32::from_ne_bytes(random_bytes()?).max(hinting::FIRST_RUN);
         if !self.has_hinting_driver() {
             return Ok(Vec::new());
         }

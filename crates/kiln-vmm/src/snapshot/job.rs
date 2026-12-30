@@ -14,11 +14,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use kiln_block::{DiskCopy, DiskWriter, SavedPart};
 use kiln_memory::{GuestMemory, JointSync};
+use kiln_random::random_bytes;
 use kiln_snapshot::{
     Checksum, Description, DiskContents, PAGE_SIZE, PageSet, SavedDisk, SnapshotId, write_state,
 };
 use kiln_units::rfc3339;
-use rustix::rand::{GetRandomFlags, getrandom};
 
 use super::progress::ProgressCount;
 use super::{SnapshotError, SnapshotFile, SnapshotTarget};
@@ -293,9 +293,7 @@ impl SnapshotJob {
 ///
 /// Fails if the host cannot provide random numbers.
 pub(crate) fn random_snapshot_id() -> Result<SnapshotId, MachineError> {
-    let mut id = [0; 16];
-    getrandom(&mut id, GetRandomFlags::empty())
-        .map_err(|error| MachineError::exhausted("to provide random numbers")(error.into()))?;
+    let id = random_bytes().map_err(MachineError::exhausted("to provide random numbers"))?;
     Ok(SnapshotId::from_random(id))
 }
 

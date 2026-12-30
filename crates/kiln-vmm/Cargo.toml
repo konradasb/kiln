@@ -25,6 +25,7 @@ kiln-event-loop.workspace = true
 kiln-file-server.workspace = true
 kiln-fork.workspace = true
 kiln-host-network.workspace = true
+kiln-random.workspace = true
 kiln-user-network.workspace = true
 kiln-hypervisor.workspace = true
 kiln-identity.workspace = true
@@ -56,7 +57,7 @@ kiln-virtio.workspace = true
 kiln-vsock.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process", "rand", "stdio", "termios", "time"] }
+rustix = { workspace = true, features = ["event", "fs", "process", "stdio", "termios", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

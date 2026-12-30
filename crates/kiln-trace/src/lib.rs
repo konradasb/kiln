@@ -12,7 +12,6 @@
 #![forbid(unsafe_code)]
 
 mod context;
-mod random;
 mod record;
 mod recorder;
 mod span;

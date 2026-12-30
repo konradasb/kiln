@@ -4,10 +4,10 @@
 //! fetch a URL usually controls neither the method nor the headers of the request.
 
 use std::collections::VecDeque;
+use std::io;
 use std::time::{Duration, Instant};
 
-use rustix::io::Errno;
-use rustix::rand::{GetRandomFlags, getrandom};
+use kiln_random::random_bytes;
 
 /// The maximum number of tokens. Many programs request a new token for each request.
 const MAX_TOKENS: usize = 1024;
@@ -27,10 +27,8 @@ struct Token {
 
 impl Tokens {
     /// Issues a token with this lifetime. At the limit, the oldest token becomes invalid.
-    pub(crate) fn issue(&mut self, lifetime: Duration, now: Instant) -> Result<String, Errno> {
-        let mut random = [0; 16];
-        getrandom(&mut random, GetRandomFlags::empty())?;
-        let value = u128::from_ne_bytes(random);
+    pub(crate) fn issue(&mut self, lifetime: Duration, now: Instant) -> io::Result<String> {
+        let value = u128::from_ne_bytes(random_bytes()?);
         self.0.retain(|token| now < token.end);
         if self.0.len() >= MAX_TOKENS {
             self.0.pop_front();
