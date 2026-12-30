@@ -3,14 +3,16 @@
 //! Such a process has the directory of its future VM from the start, so commands on this host can
 //! use the name of the VM as soon as the VM exists.
 
-use std::os::unix::net::UnixStream;
+use std::io::ErrorKind;
 
 use kiln_error_codes::ErrorCode;
+use kiln_unix_socket::connect_now;
 use rustix::io::Errno;
 use rustix::net::sockopt::socket_peercred;
 use rustix::process::{Pid, Signal, kill_process};
 
 use super::BackgroundVm;
+use crate::diagnostics::tell;
 use crate::failure::{Failure, host_failure};
 use crate::runtime_directory::RuntimeDirectory;
 
@@ -35,12 +37,16 @@ impl BackgroundVm {
         Ok(Self::new(claim.keep()))
     }
 
-    /// Returns the processes of the current user that wait for a VM.
+    /// Returns the processes of the current user that wait for a VM. A process that accepts no
+    /// connection is skipped with a warning.
     pub(crate) fn all_waiting() -> Result<Vec<WaitingProcess>, Failure> {
         let directories = RuntimeDirectory::of_user().waiting()?;
         let vms = directories.into_iter().map(Self::new);
         let processes = vms.filter_map(|vm| {
-            let id = vm.process()?;
+            let id = vm.process().unwrap_or_else(|failure| {
+                tell(format_args!("warning: {}", failure.detail));
+                None
+            })?;
             let name = vm.directory.name().to_owned();
             Some(WaitingProcess { name, id })
         });
@@ -69,7 +75,7 @@ impl BackgroundVm {
 
     /// Kills the process that waits for the VM. If the VM is just arriving, it stays on its source.
     pub(super) fn end_waiting_process(&self) -> Result<(), Failure> {
-        match self.process().map(|id| kill_process(id, Signal::KILL)) {
+        match self.process()?.map(|id| kill_process(id, Signal::KILL)) {
             None | Some(Ok(()) | Err(Errno::SRCH)) => Ok(()),
             Some(Err(error)) => Err(host_failure("to end a process", &error.into())),
         }
@@ -78,7 +84,7 @@ impl BackgroundVm {
     /// Kills the process of a VM directory if it has no VM. A command was then killed after it had
     /// started the process, and before it created the VM.
     pub(super) fn end_unused_process(&self) -> Result<(), Failure> {
-        match self.process() {
+        match self.process()? {
             // After a fork, the ID is that of the command that created the socket. Another process
             // can have the same ID now.
             Some(id) if !self.directory.is_locked_by(id) => Err(Failure {
@@ -95,9 +101,24 @@ impl BackgroundVm {
 
     /// Returns the ID of the process that serves the socket, if there is one. In contrast to an ID
     /// in a file, this one cannot belong to another program.
-    fn process(&self) -> Option<Pid> {
-        let connection = UnixStream::connect(self.directory.api_socket()).ok()?;
-        let process = socket_peercred(connection).ok()?;
-        Some(process.pid)
+    ///
+    /// Fails if the process has not accepted its previous connections. A blocking connection would
+    /// wait for it without a limit.
+    pub(crate) fn process(&self) -> Result<Option<Pid>, Failure> {
+        let connection = match connect_now(&self.directory.api_socket()) {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                return Err(Failure {
+                    code: ErrorCode::ProcessNotAnswering,
+                    detail: format!(
+                        "the process of `{}` does not accept connections",
+                        self.directory.name()
+                    ),
+                    fix: None,
+                });
+            }
+            Err(_) => return Ok(None),
+        };
+        Ok(socket_peercred(connection).ok().map(|process| process.pid))
     }
 }

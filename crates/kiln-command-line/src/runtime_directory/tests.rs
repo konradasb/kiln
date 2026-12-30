@@ -4,6 +4,7 @@ mod exclusion;
 mod restoration;
 
 use std::collections::BTreeMap;
+use std::os::unix::net::UnixListener;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
@@ -49,6 +50,21 @@ impl Drop for Scratch {
         // The directory does not exist before the first VM.
         let _ = fs::remove_dir_all(&self.0.path);
     }
+}
+
+#[test]
+fn a_busy_process_does_not_block_the_commands() {
+    let scratch = Scratch::new();
+    let claim = scratch.0.vm("web").claim().unwrap();
+    let vm = BackgroundVm::new(claim.directory().clone());
+    assert_eq!(vm.process().unwrap(), None);
+    let socket = claim.directory().api_socket();
+    let listener = UnixListener::bind(&socket).unwrap();
+    rustix::net::listen(&listener, 0).unwrap();
+    // This connection fills the accept queue.
+    assert_eq!(vm.process().unwrap(), Some(rustix::process::getpid()));
+    let failure = vm.process().unwrap_err();
+    assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
 }
 
 #[test]

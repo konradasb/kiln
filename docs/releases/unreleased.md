@@ -597,3 +597,5 @@ the release page on GitHub shows this text.
   of the removal.
 - If a memory server ends while Kiln still reads its offers from a slow disk, the VM waits for the
   next server for the whole time limit. Previously, the VM could end at once.
+- `kiln ps` and `kiln rm` no longer wait forever for a process of `kiln serve --detach` that does not
+  accept connections.
