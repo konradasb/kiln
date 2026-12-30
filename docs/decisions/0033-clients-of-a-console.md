@@ -29,3 +29,15 @@ of the original open file would also affect the user's shell, which shares the f
 **Known limit.** Kiln writes to a pipe in blocking mode, because output for a program should wait
 rather than be dropped. Attached clients stall while the pipe is full. The same applies to a terminal
 that Kiln may not open, for example after `su`.
+
+**No other thread waits for a blocked console.** A pager such as `less` stops reading for as long as
+its user likes. The thread that serves the API and receives the signals therefore waits at most one
+second for the last output of a stopped guest. The following cases differ after this time:
+
+- **A `kiln run` whose guest has stopped by itself** removes the VM, and then waits for the reader,
+  as any other program in a pipeline does. SIGTERM, SIGINT, SIGHUP or SIGQUIT ends this wait.
+- **A `kiln run` whose VM was killed** exits. So does a `kiln serve` that has no VM any more. The
+  output that the reader has not accepted is lost.
+- **A process that keeps its VM** continues to write. If the guest starts again, the same task of
+  the console thread writes the output of both guests in order. A new thread or task for each start
+  would mix the two, and would remain for as long as the reader is stalled.

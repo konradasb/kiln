@@ -5,6 +5,7 @@
 //! block others.
 
 use std::io::{self, ErrorKind, Read};
+use std::mem;
 use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -86,7 +87,7 @@ impl Entrance {
 
     /// Removes and returns the waiting clients.
     fn take(&self) -> Vec<ConsoleClient> {
-        std::mem::take(&mut self.visitors().arrived)
+        mem::take(&mut self.visitors().arrived)
     }
 
     /// Reduces the number of clients after some have detached.
@@ -167,11 +168,12 @@ impl Clients {
     }
 
     /// Sends the remaining output until the deadline, and then detaches all clients.
-    pub(super) fn finish(mut self, deadline: Instant, entrance: &Entrance) {
-        for client in &mut self.present {
+    pub(super) fn finish(&mut self, deadline: Instant, entrance: &Entrance) {
+        let mut clients = mem::take(&mut self.present);
+        for client in &mut clients {
             client.output.finish(&*client.stream, deadline);
         }
-        entrance.leave(self.present.len());
+        entrance.leave(clients.len());
     }
 
     /// Calls a function for each client, and detaches the clients for which it returns false.

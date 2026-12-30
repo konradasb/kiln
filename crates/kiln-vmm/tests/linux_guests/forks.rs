@@ -95,6 +95,7 @@ fn output_to(file: OwnedFd) -> ConsoleFiles {
         input: None,
         output: ConsoleOutput::file(File::from(file), None).unwrap(),
         end_key: None,
+        written: None,
     }
 }
 

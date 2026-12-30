@@ -81,7 +81,7 @@ pub(crate) fn error_output() -> Result<File, Failure> {
 }
 
 /// Duplicates a descriptor.
-fn duplicate(file: impl AsFd) -> Result<File, Failure> {
+pub(crate) fn duplicate(file: impl AsFd) -> Result<File, Failure> {
     let file = file.as_fd().try_clone_to_owned();
     file.map(File::from)
         .map_err(|error| host_failure("to use the terminal", &error))

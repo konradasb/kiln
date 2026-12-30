@@ -24,6 +24,7 @@ fn standard_output(keep: Option<ByteSize>) -> io::Result<ConsoleFiles> {
         input: None,
         output: ConsoleOutput::file(output, keep)?,
         end_key: None,
+        written: None,
     })
 }
 

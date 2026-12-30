@@ -27,6 +27,9 @@ The reference lists the [fields of the serial port](vm.schema.json#serial).
   output.
 - **The guest never blocks on the console.** If a reader is too slow, Kiln drops the oldest output
   that it has not read yet, and the guest keeps running.
+- **`kiln run` in a pipeline** waits at its end until the reader has accepted all output of the
+  guest. A signal, such as SIGTERM, ends this wait. If the VM is killed, `kiln run` waits at most
+  one second.
 - **A FIFO can have no reader.** A program can open it before or after the VM starts, close it and
   reopen it.
 - **The guest cannot fill the host with output.** The `console.log` of a background VM keeps the

@@ -5,6 +5,7 @@
 //! Other commands can access the VM through its runtime directory and its API.
 
 use std::io::Write;
+use std::os::fd::OwnedFd;
 
 use clap::Args;
 use kiln_api::{Server, StopReason};
@@ -12,6 +13,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::{OnStop, SerialOutput, VmSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{ConsoleFiles, ConsoleOutput, Provisions, Vm};
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd};
 
 use crate::Error;
 use crate::background::BackgroundVm;
@@ -25,8 +27,8 @@ use crate::inherited_files::duplicates;
 use crate::one_vm::{OneVm, document};
 use crate::open_file_limit::raise_open_file_limit;
 use crate::runtime_directory::{Claim, RuntimeDirectory};
-use crate::signals::EndSignals;
-use crate::terminal::{self, Terminal};
+use crate::signals::{EndSignals, wait};
+use crate::terminal::{self, Terminal, duplicate};
 use crate::version;
 use crate::vm_description::{VmDescription, complete};
 
@@ -167,9 +169,12 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         SerialOutput::File | SerialOutput::Fifo | SerialOutput::None => None,
     };
     let keep = spec.serial.keep;
+    let written = eventfd(0, EventfdFlags::CLOEXEC);
+    let written = written.map_err(|error| host_failure("to observe the console", &error.into()))?;
     let console = terminal
         .as_ref()
-        .map(|terminal| console_files(terminal, keep));
+        .map(|terminal| console_files(terminal, keep, &written));
+    let has_console = console.is_some();
     let console = console.transpose()?;
     let files = duplicates(&spec.descriptors())?;
     let provisions = Provisions {
@@ -184,35 +189,69 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
     let mut vm = OneVm::of(vm);
     vm.start()?;
     trace.end();
-    let turn = take_turns_until(OneVm::is_over, &signals, server.as_mut(), &mut vm)?;
+    let mut turn = take_turns_until(OneVm::is_over, &signals, server.as_mut(), &mut vm)?;
     // The guest has stopped, so the terminal is restored for the user.
     drop(terminal);
     if turn == Turn::Done && !vm.is_finished() {
         tell(format_args!(
             "the VM has stopped; press Ctrl-C or run `kiln rm` to remove it"
         ));
-        take_turns_until(OneVm::is_finished, &signals, server.as_mut(), &mut vm)?;
+        turn = take_turns_until(OneVm::is_finished, &signals, server.as_mut(), &mut vm)?;
     }
-    match vm.conclude()? {
-        Some(StopReason::Killed) | None => tell(format_args!("the VM was killed")),
-        Some(StopReason::Deadline) => {
+    let result = vm.conclude();
+    match &result {
+        Ok(Some(StopReason::Killed) | None) => tell(format_args!("the VM was killed")),
+        Ok(Some(StopReason::Deadline)) => {
             tell(format_args!(
                 "the VM was killed, because its deadline has passed"
             ));
         }
-        Some(_) => {}
+        Ok(Some(_)) | Err(_) => {}
     }
-    Ok(())
+    let has_ended_by_itself = turn == Turn::Done
+        && !matches!(
+            result,
+            Ok(None | Some(StopReason::Killed | StopReason::Deadline))
+        );
+    // The VM no longer exists for other commands, whatever the reader of the console does.
+    drop(vm);
+    drop(server);
+    drop(claim);
+    if has_console && has_ended_by_itself {
+        wait_for_last_output(&written, &signals)?;
+    }
+    result.map(drop)
+}
+
+/// Waits until the reader of the console has accepted all output. This can take any time, for
+/// example with a pager as the reader, so a signal ends the wait.
+fn wait_for_last_output(written: &OwnedFd, signals: &EndSignals) -> Result<(), Failure> {
+    loop {
+        let mut files = [
+            PollFd::new(written, PollFlags::IN),
+            PollFd::new(signals, PollFlags::IN),
+        ];
+        wait(&mut files, None)?;
+        let [written, _] = files;
+        if !written.revents().is_empty() || signals.next().is_some() {
+            return Ok(());
+        }
+    }
 }
 
 /// Returns the console files of a guest. If standard output is a file, `keep` is the size of the
-/// newest output to keep.
-fn console_files(terminal: &Terminal, keep: Option<ByteSize>) -> Result<ConsoleFiles, Failure> {
+/// newest output to keep. `written` is signalled after the last write.
+fn console_files(
+    terminal: &Terminal,
+    keep: Option<ByteSize>,
+    written: &OwnedFd,
+) -> Result<ConsoleFiles, Failure> {
     let output = ConsoleOutput::standard(terminal::output()?, keep);
     Ok(ConsoleFiles {
         input: Some(terminal::input()?),
         output: output.map_err(|error| host_failure("to use the terminal", &error))?,
         end_key: terminal.end_key(),
+        written: Some(duplicate(written)?.into()),
     })
 }
 

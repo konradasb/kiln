@@ -12,8 +12,10 @@ mod pending_output;
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
-use std::sync::Arc;
+use std::mem;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_devices::{OutputBuffer, Serial, SerialPeer};
@@ -68,6 +70,9 @@ pub struct ConsoleFiles {
     /// The input byte that requests the end of the VM, if any. The guest does not receive this
     /// byte.
     pub end_key: Option<u8>,
+    /// The event file descriptor to signal after the last write, if the caller waits for it. This
+    /// can be long after the end of the VM, if the reader of a pipe is slow.
+    pub written: Option<OwnedFd>,
 }
 
 impl ConsoleFiles {
@@ -75,15 +80,6 @@ impl ConsoleFiles {
     pub(crate) fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let input = self.input.iter().map(AsFd::as_fd);
         input.chain([self.output.as_fd()])
-    }
-
-    /// Returns a duplicate that refers to the same open files.
-    pub(crate) fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self {
-            input: self.input.as_ref().map(File::try_clone).transpose()?,
-            output: self.output.try_clone()?,
-            end_key: self.end_key,
-        })
     }
 }
 
@@ -95,8 +91,24 @@ pub(crate) struct GuestSide {
     output: OutputBuffer,
     /// The clients that wait for admission.
     entrance: Entrance,
+    /// Whether the task works.
+    duty: Mutex<Duty>,
     /// Wakes up the task.
     event: Arc<EventFd>,
+}
+
+/// Whether the console task works, as requested by the control thread.
+///
+/// The task may be blocked in a write for any time, so the control thread never waits for it
+/// without a limit. A guest can therefore start while the last output of the previous one is still
+/// being written. The task is the same for all guests of a VM, which preserves the order of their
+/// output.
+#[derive(Debug, Default)]
+struct Duty {
+    /// Whether the task rests until the next start of a guest.
+    is_resting: bool,
+    /// Receives a message when the output of the stopped guest has been written.
+    at_rest: Option<Sender<()>>,
 }
 
 impl GuestSide {
@@ -105,6 +117,7 @@ impl GuestSide {
         Ok(Self {
             output: OutputBuffer::new(OUTPUT_CAPACITY),
             entrance: Entrance::default(),
+            duty: Mutex::default(),
             event: Arc::new(EventFd::new(EFD_NONBLOCK)?),
         })
     }
@@ -114,6 +127,31 @@ impl GuestSide {
         self.entrance.arrive(client)?;
         self.wake();
         Ok(())
+    }
+
+    /// Asks the task to write the remaining output, to detach all clients, and to rest. The
+    /// returned channel then receives a message.
+    #[must_use = "the task continues to write for some time"]
+    pub(crate) fn rest(&self) -> Receiver<()> {
+        let (sender, is_done) = channel();
+        *self.duty() = Duty {
+            is_resting: true,
+            at_rest: Some(sender),
+        };
+        self.wake();
+        is_done
+    }
+
+    /// Ends the rest of the task. If the task has not begun to rest, its clients stay attached.
+    pub(crate) fn work(&self) {
+        *self.duty() = Duty::default();
+        self.wake();
+    }
+
+    /// Returns whether the task works. No thread panics while it holds the lock, so a poisoned
+    /// lock is valid.
+    fn duty(&self) -> MutexGuard<'_, Duty> {
+        self.duty.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Wakes up the task.
@@ -161,8 +199,10 @@ pub(crate) struct ConsoleTask {
     input: Option<InputFile>,
     /// Input for which the guest had no space.
     waiting: Vec<u8>,
-    /// The output file, until a write fails.
-    output: Option<OutputWriter>,
+    /// The output file.
+    output: OutputWriter,
+    /// Whether a write has failed. The output of the current guest is then dropped.
+    has_failed: bool,
     /// The rate limits for output. Excess output stays in the buffer, which drops the oldest bytes.
     limits: RateLimits,
     /// The attached clients.
@@ -171,6 +211,8 @@ pub(crate) struct ConsoleTask {
     end_key: Option<u8>,
     /// The receiver of that request.
     events: EventSender,
+    /// The event to signal after the last write, if any.
+    written: Option<OwnedFd>,
 }
 
 /// An input file.
@@ -236,11 +278,13 @@ impl ConsoleTask {
             guest,
             input: input.transpose()?,
             waiting: Vec::new(),
-            output: Some(OutputWriter::new(files.output, sources, OUTPUT)?),
+            output: OutputWriter::new(files.output, sources, OUTPUT)?,
+            has_failed: false,
             limits,
             clients: Clients::new(sources.clone(), CLIENTS),
             end_key: files.end_key,
             events,
+            written: files.written,
         })
     }
 
@@ -261,14 +305,25 @@ impl ConsoleTask {
         // Clients come first, because they never block this thread.
         let entrance = &self.guest.entrance;
         self.clients.print(taken.lost, &taken.bytes, entrance);
-        let Some(output) = &mut self.output else {
-            return size;
-        };
-        if let Err(error) = output.print(taken.lost, &taken.bytes) {
+        if !self.has_failed
+            && let Err(error) = self.output.print(taken.lost, &taken.bytes)
+        {
             log::warn!("cannot write the console output, which is dropped from now on: {error}");
-            self.output = None;
+            self.has_failed = true;
         }
         size
+    }
+
+    /// Writes the output of a stopped guest, and detaches all clients.
+    fn write_last_output(&mut self) {
+        // The last lines are the most important ones, so the rate limits do not apply to them.
+        self.clients.admit(&self.guest.entrance);
+        self.write_output();
+        let deadline = Instant::now() + LAST_OUTPUT_DEADLINE;
+        self.clients.finish(deadline, &self.guest.entrance);
+        if !mem::take(&mut self.has_failed) {
+            self.output.finish(deadline);
+        }
     }
 
     /// Passes input to the guest. Returns whether there was any input, because there may be more in
@@ -323,6 +378,15 @@ impl Task for ConsoleTask {
     type Output = ();
 
     fn run(&mut self, _wakeup: Wakeup) -> Progress {
+        let at_rest = self.guest.duty().at_rest.take();
+        if let Some(at_rest) = at_rest {
+            self.write_last_output();
+            // The receiver no longer exists after the time limit, or if the next guest has started.
+            let _ = at_rest.send(());
+        }
+        if self.guest.duty().is_resting {
+            return Progress::Waiting;
+        }
         self.clients.admit(&self.guest.entrance);
         let output = self.write_limited_output();
         let has_more = (0..READS_AT_ONCE).all(|_| self.move_input());
@@ -330,13 +394,10 @@ impl Task for ConsoleTask {
     }
 
     fn finish(mut self) {
-        // The last lines are the most important ones, so the rate limits do not apply to them.
-        self.clients.admit(&self.guest.entrance);
-        self.write_output();
-        let deadline = Instant::now() + LAST_OUTPUT_DEADLINE;
-        self.clients.finish(deadline, &self.guest.entrance);
-        if let Some(output) = self.output {
-            output.finish(deadline);
+        self.write_last_output();
+        if let Some(written) = self.written {
+            // This write fails only if the counter overflows.
+            let _ = rustix::io::write(&written, &1_u64.to_ne_bytes());
         }
     }
 }

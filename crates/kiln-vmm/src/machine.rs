@@ -333,7 +333,7 @@ impl StoppedMachine {
         // These are events of the previous guest, such as a second reset.
         while self.parts.events.take().is_some() {}
         if let Some(console) = &mut self.parts.console {
-            console.start()?;
+            console.start();
         }
         self.parts.boot(self.vcpus)
     }

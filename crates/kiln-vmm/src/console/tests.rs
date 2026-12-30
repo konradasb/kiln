@@ -64,6 +64,7 @@ impl Port {
             input,
             output,
             end_key,
+            written: None,
         };
         let (sender, events) = machine_events().unwrap();
         let guest = Arc::new(GuestSide::new().unwrap());
@@ -229,6 +230,33 @@ fn a_guest_never_waits_for_the_console() {
     // The pipe has no reader any more, so the rest is dropped.
     drop(printed);
     ending.recv_timeout(DEADLINE).unwrap();
+}
+
+#[test]
+fn the_next_guest_can_start_while_the_output_is_not_read() {
+    let (mut printed, output) = pipe().unwrap();
+    let port = Port::new(None, writer(output), None);
+    let size = OUTPUT_CAPACITY / 2;
+    port.print(&vec![b'x'; size]);
+    // More guests than one stop and start without an effect on each other.
+    for name in [b"second", b"third."] {
+        let is_done = port.guest.rest().recv_timeout(Duration::from_millis(20));
+        assert_eq!(is_done, Err(RecvTimeoutError::Timeout));
+        port.guest.work();
+        port.print(name);
+    }
+    let mut seen = vec![0; size + 12];
+    printed.read_exact(&mut seen).unwrap();
+    assert!(seen[..size].iter().all(|byte| *byte == b'x'));
+    assert_eq!(&seen[size..], b"secondthird.");
+    // The task also works for the last guest.
+    let mut client = port.attach();
+    port.print(b"end");
+    assert_eq!(read_text(&mut client, 3), "end");
+    port.guest.rest().recv_timeout(DEADLINE).unwrap();
+    // Clients detach when the guest stops.
+    assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+    port.end();
 }
 
 #[test]

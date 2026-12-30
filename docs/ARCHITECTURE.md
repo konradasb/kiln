@@ -42,7 +42,7 @@ of the VM process needs the network ([decision 0189](decisions/0189-opentelemetr
 | Loader | 1 | Loads the guest's boot images, or prefetches the working set of a restored guest, and releases resources needed only during startup | The files it reads |
 | Pager | 1, if the VM was restored lazily | Reads each part of guest memory on first access | The snapshot it reads. Any other thread may wait for the pager, so it waits for none of them |
 | Device client | 1 per vhost-user device | Passes the queues of the device to its back end, and connects again after a restart of the back end | A message to the back end, for up to 10 s |
-| Console | 1, if there is a console | Moves data between the serial port and a terminal, pipe or file, and any attached clients | That file |
+| Console | 1, if there is a console | Moves data between the serial port and a terminal, pipe or file, and any attached clients | That file. The control thread waits for the console at most 1 s |
 
 Other devices do not own threads. A device hands each of its queues to a worker as a task, and the
 assignment of queues to workers is configurable. With a single worker, Kiln is as small as

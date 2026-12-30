@@ -42,7 +42,7 @@ pub struct Worker {
     commands: Arc<Commands>,
     /// The identifier of the most recent task.
     last_task: AtomicU64,
-    /// The thread, or `None` for a stepped worker.
+    /// The thread, or `None` for a stepped or detached worker.
     thread: Option<JoinHandle<()>>,
     /// The event loop of a stepped worker.
     #[cfg(any(test, feature = "stepped"))]
@@ -203,6 +203,13 @@ impl Worker {
             },
             output,
         })
+    }
+
+    /// Lets the drop of the worker end the thread without waiting for it. This is for a thread that
+    /// a blocking system call may delay forever. The thread ends after this call, or with the
+    /// process.
+    pub fn detach(&mut self) {
+        self.thread = None;
     }
 }
 

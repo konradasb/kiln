@@ -76,6 +76,7 @@ pub(crate) fn run_spec(mut spec: VmSpec, answer: Option<Answer>) -> String {
         input: Some(File::from(OwnedFd::from(input))),
         output: ConsoleOutput::file(File::from(OwnedFd::from(output)), None).unwrap(),
         end_key: None,
+        written: None,
     };
     let reading = thread::spawn(move || {
         let mut answer = answer;

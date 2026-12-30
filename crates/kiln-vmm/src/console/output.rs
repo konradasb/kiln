@@ -114,15 +114,6 @@ impl ConsoleOutput {
             Place::File(_) | Place::NonBlocking(_) => None,
         }
     }
-
-    /// Returns a duplicate that refers to the same open file.
-    pub(super) fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self(match &self.0 {
-            Place::File(file) => Place::File(file.try_clone()?),
-            Place::Shortened(file) => Place::Shortened(file.try_clone()?),
-            Place::NonBlocking(file) => Place::NonBlocking(file.try_clone()?),
-        }))
-    }
 }
 
 /// The writer of the console output.
@@ -168,9 +159,9 @@ impl OutputWriter {
     }
 
     /// Writes the remaining output, until the deadline.
-    pub(super) fn finish(self, deadline: Instant) {
-        if let Self::NonBlocking { file, mut pending } = self {
-            pending.finish(&*file, deadline);
+    pub(super) fn finish(&mut self, deadline: Instant) {
+        if let Self::NonBlocking { file, pending } = self {
+            pending.finish(&**file, deadline);
         }
     }
 }
@@ -213,16 +204,6 @@ impl ShortenedFile {
         let end = shortened.file.metadata()?.len();
         shortened.make_hole(end, BLOCK_SIZE)?;
         Ok(shortened)
-    }
-
-    /// Returns a duplicate that refers to the same open file. Its first hole covers the existing
-    /// one again, which is harmless.
-    fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self {
-            file: self.file.try_clone()?,
-            keep: self.keep,
-            hole_end: self.hole_end,
-        })
     }
 
     /// Writes output. Removes the oldest output when the size of the data exceeds the limit by a
