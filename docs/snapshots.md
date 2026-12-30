@@ -515,4 +515,4 @@ Decision records:
 - [0229](decisions/0229-memory-server-restarts.md): Restarts of memory servers
 - [0236](decisions/0236-disk-layers-from-a-disk-server.md): Disk layers from a disk server
 - [0239](decisions/0239-snapshots-at-a-guest-panic.md): Snapshots at a guest panic
-- [0267](decisions/0267-snapshots-on-macos.md): Snapshots and forks on macOS
+- [0267](decisions/0267-snapshots-on-macos.md): Snapshots, migration and forks on macOS

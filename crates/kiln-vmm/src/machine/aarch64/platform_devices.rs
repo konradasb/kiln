@@ -26,10 +26,10 @@ use super::addresses::{
 use crate::Devices;
 use crate::events::EventSender;
 use crate::machine::MachineError;
+use crate::machine::host_support::check_interrupt_state;
 use crate::machine::interrupt_input::InterruptInput;
 use crate::machine::large_bar_window::LargeBarWindow;
 use crate::machine::state::VirtioState;
-use crate::system;
 
 /// The state of the devices on the board. The default is the state before the first boot.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -81,13 +81,7 @@ impl BoardState {
         let Some(interrupts) = &self.interrupt_controller else {
             return Ok(());
         };
-        let is_opaque = interrupts.opaque.is_some();
-        if is_opaque == system::HAS_OPAQUE_INTERRUPT_STATE {
-            return Ok(());
-        }
-        Err(MachineError::OtherHypervisor {
-            system: if is_opaque { "macOS" } else { "Linux" },
-        })
+        check_interrupt_state(interrupts.opaque.is_some())
     }
 
     /// Returns the size of the address in the BARs of the PCI devices.
@@ -378,6 +372,7 @@ mod tests {
     use kiln_error_codes::ErrorCode;
 
     use super::*;
+    use crate::system;
 
     /// Returns the state of a board whose interrupt controller has been saved by one of the two
     /// hypervisors.

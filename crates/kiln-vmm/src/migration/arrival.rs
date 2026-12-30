@@ -24,7 +24,7 @@ use kiln_spec::{HostResources, SavedClock, SpecError, SpecOverrides, VmSpec};
 use super::connection::Cancellation;
 use super::received_overlays::ReceivedOverlays;
 use super::{MigrationConnection, Outline};
-use crate::machine::{HostFeature, MemoryLayout, RestoredDisks, check_images};
+use crate::machine::{MemoryLayout, RestoredDisks, check_images, check_interrupt_state};
 use crate::snapshot::{TemporaryFile, read_machine};
 use crate::{
     Action, ActionError, Groundwork, MachineError, PassedFiles, Provisions, RestoreError,
@@ -104,7 +104,7 @@ impl ArrivingVm {
                 RestoreError::OtherArchitecture { architecture },
             ));
         }
-        if let Err(error) = HostFeature::Migrations.require() {
+        if let Err(error) = check_interrupt_state(outline.has_opaque_interrupt_state) {
             return Err(refused(connection, error.into()));
         }
         Ok(Self {

@@ -169,13 +169,26 @@ paused the guests for 8 to 14 ms.
 
 Decision [0267](decisions/0267-snapshots-on-macos.md) explains the design of snapshots and forks.
 
+## Live migration
+
+[`kiln migrate`](migration.md) moves a running VM to another process or another Mac. A Mac and a
+Linux host cannot exchange VMs: the destination refuses the VM with `KILN-E0520` before any memory
+is copied. The commands are the same as on Linux, except for these points:
+
+- **Published ports.** The destination starts its own gvproxy while the VM still runs on the source.
+  On the same Mac, publish other ports: `kiln migrate --net net0=ports=8081:80 web web2`.
+- **Network connections end** at the destination, because they belong to the gvproxy of the source.
+
+Between two processes of one Mac, a guest with 512 MiB and 200 MiB of random data moved in 95 ms,
+and was paused for 12 ms (Apple M4, medians of 10 migrations).
+
 ## Missing features
 
 A command or a spec that needs one of these features fails with an error that names it:
 
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
-- live migration, and [some options of snapshots](#snapshots);
+- [some options of snapshots](#snapshots);
 - vhost-user devices, disk servers and PCI devices of the host;
 - disks with direct I/O, reserved huge pages, and jails.
 

@@ -101,7 +101,7 @@ VMs and the API of each VM. The following fail with an error:
 
 - snapshots, crash dumps, forks and migration, because the state of the interrupt controller is
   opaque and needs an addition to the snapshot format. Since [0267](0267-snapshots-on-macos.md),
-  snapshots, crash dumps and forks work;
+  all of them work;
 - network cards, because taps, `passt` and vhost exist only on Linux;
 - shared directories, PCI devices of the host, `userfaultfd`, huge pages, CPU pinning, the jail and
   container images;

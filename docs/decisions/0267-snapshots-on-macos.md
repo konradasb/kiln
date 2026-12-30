@@ -1,4 +1,4 @@
-# 0267: Snapshots and forks on macOS
+# 0267: Snapshots, migration and forks on macOS
 
 **Context.** VMs on a Mac had no snapshots, because the state of the interrupt controller is opaque,
 and because macOS has neither `userfaultfd` nor a record of the pages that a guest writes
@@ -65,8 +65,8 @@ synchronizations of open files, but it denies `fstat` for a file that is open on
 then derives the type and the size from seeks.
 
 **Not supported.** Memory servers need `userfaultfd`. The working set of a VM cannot be recorded,
-because macOS does not report the pages that a guest has read. Live migration is not implemented.
-All of these fail with an error that names Linux.
+because macOS does not report the pages that a guest has read. Both fail with an error that names
+Linux.
 
 **Measurements.** Apple M4 with 16 GiB, macOS 26.5.1, internal SSD, guest with 1 vCPU, 25 runs each,
 while other programs used the Mac (load average 4 to 5). The time is that of the whole command. The
@@ -135,6 +135,30 @@ pause is the longest gap in this output. All values are medians of 10 VMs.
 A guest wrote 128 MiB to a file in its memory in 144 ms directly after a snapshot, and in 86 ms
 without the record. The difference is 1.8 µs for each page. Later writes to the same pages took 14
 to 15 ms in both cases.
+
+## Live migration
+
+With the record of written pages, a migration works as on Linux
+([0175](0175-live-migration-by-precopy.md)): the memory is copied in passes while the guest runs,
+and only the last pages during the pause.
+
+- **Between systems.** The state of the interrupt controller has another format on each system, but
+  arrives after the memory. The outline of a VM on macOS therefore has the new field
+  `has_opaque_interrupt_state`, and the destination refuses the wrong format before the copy. Linux
+  omits the field, so its outline does not change. Kiln 1.0 does not know the field, and refuses the
+  outline too.
+- **Unix sockets.** macOS gives them buffers of 8 KiB. With 256 KiB, a migration within one Mac took
+  102 ms instead of 450 ms (medians of 3 and 2 runs). TCP adjusts its buffers itself, so Kiln does
+  not change them.
+
+A guest with 512 MiB wrote a time stamp to its kernel log each 0.3 ms or more, and moved between two
+processes of the same Mac (Apple M4, load average 3, medians of 10 migrations). The pause is the
+longest gap between two time stamps. The second longest gap was 5 to 7 ms.
+
+| Guest | `kiln migrate` | Pause |
+|---|---:|---:|
+| 200 MiB of random data | 95 ms | 12 ms |
+| The same, while a process writes 64 MiB repeatedly | 108 ms | 13 ms |
 
 ## Forks
 

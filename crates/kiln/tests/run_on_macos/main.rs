@@ -13,6 +13,7 @@
 mod forks;
 mod images;
 mod incremental_snapshots;
+mod migration;
 mod networks;
 mod shares;
 mod snapshots;

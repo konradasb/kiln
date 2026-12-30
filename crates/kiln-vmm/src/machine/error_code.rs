@@ -49,10 +49,9 @@ impl MachineError {
             #[cfg(target_arch = "aarch64")]
             Self::NotOnAarch64 { .. } => ErrorCode::InvalidValue,
             Self::NotOnThisSystem { .. } => ErrorCode::InvalidValue,
+            Self::OtherHypervisor { .. } => ErrorCode::StateNotRestorable,
             #[cfg(target_arch = "aarch64")]
-            Self::OtherHypervisor { .. } | Self::InterruptController(_) => {
-                ErrorCode::StateNotRestorable
-            }
+            Self::InterruptController(_) => ErrorCode::StateNotRestorable,
             Self::OpenBootFile { .. } | Self::BootFilesGone => ErrorCode::KernelNotRead,
             Self::Memory(MemoryError::Lost { cause }) if is_of_server(cause) => {
                 ErrorCode::MemoryNotServed

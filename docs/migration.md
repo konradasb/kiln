@@ -25,6 +25,7 @@ web
   frequency must support TSC scaling, as most server processors do. An aarch64 destination must have
   the same counter frequency.
 - **The same or a later version of Kiln** on the destination.
+- **The same operating system.** A VM cannot move between Linux and [macOS](macos.md#live-migration).
 - **No [PCI devices of the host](pci-passthrough.md).** Kiln does not see their writes to the guest
   memory.
 - **For [vhost-user devices](vhost-user.md), a back end on both hosts.** The back end on the source

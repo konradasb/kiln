@@ -1,12 +1,14 @@
 //! The description of a VM that precedes its memory.
 
 use std::env::consts::ARCH;
+use std::ops::Not;
 
 use kiln_block::OverlayOutline;
 use kiln_spec::{DiskSpec, VmSpec};
 use serde::{Deserialize, Serialize};
 
 use crate::machine::{GrownMemory, ProcessorDescription};
+use crate::system;
 
 /// Everything that the destination needs to check its host and to allocate the memory.
 #[derive(Debug, Deserialize, Serialize)]
@@ -28,6 +30,11 @@ pub(crate) struct Outline {
     /// Kiln 1.0 refuses an outline with this field, because it does not know the messages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) copied_overlays: Vec<CopiedOverlay>,
+    /// Whether the state of the interrupt controller will be in the private format of macOS, which
+    /// only a Mac can continue. Older versions, which run VMs only on Linux, refuse an outline with
+    /// this field.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub(crate) has_opaque_interrupt_state: bool,
 }
 
 /// An overlay whose contents the source sends.
@@ -81,6 +88,7 @@ impl Outline {
             processor,
             memory,
             copied_overlays,
+            has_opaque_interrupt_state: system::HAS_OPAQUE_INTERRUPT_STATE,
         }
     }
 

@@ -12,6 +12,8 @@ use kiln_units::ByteSize;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, ioctl_fionbio};
 
+use crate::system;
+
 /// The maximum wait for the other side. The guest may be paused meanwhile, and a lost host does not
 /// close its connections.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -87,6 +89,9 @@ impl MigrationConnection {
     /// Fails if the host refuses the change.
     pub(crate) fn new(socket: File, is_wanted: Arc<AtomicBool>) -> io::Result<Self> {
         ioctl_fionbio(&socket, true)?;
+        if let Err(error) = system::prepare_for_transfer(&socket) {
+            log::debug!("the migration has small socket buffers: {error}");
+        }
         Ok(Self {
             socket: Arc::new(socket),
             is_wanted,

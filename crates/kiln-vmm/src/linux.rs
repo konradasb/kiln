@@ -29,8 +29,13 @@ pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = false;
 
 /// Whether the hypervisor saves the interrupt controller in a private format, instead of its
 /// registers.
-#[cfg(target_arch = "aarch64")]
 pub(crate) const HAS_OPAQUE_INTERRUPT_STATE: bool = false;
+
+/// Does nothing, because the buffers of Linux are large enough for the contents of a VM.
+#[expect(clippy::unnecessary_wraps, reason = "the call can fail on macOS")]
+pub(crate) fn prepare_for_transfer(_socket: impl AsFd) -> io::Result<()> {
+    Ok(())
+}
 
 /// The features that this system lacks.
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[];

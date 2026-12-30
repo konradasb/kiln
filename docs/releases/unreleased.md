@@ -22,8 +22,8 @@ the release page on GitHub shows this text.
   Hypervisor.framework. A sandbox profile confines the process of the VM. With gvproxy 0.9.0 or
   later, `--net backend=user` gives a guest access to the internet and publishes its ports, without
   root. `--share` shares directories of the Mac, and `kiln run IMAGE` starts container images for
-  arm64. Snapshots, incremental snapshots, restores, forks and crash dumps work as on Linux. Other
-  kinds of network, and live migration, require Linux. See [VMs on a
+  arm64. Snapshots, incremental snapshots, restores, live migration, forks and crash dumps work as
+  on Linux. Other kinds of network require Linux. See [VMs on a
   Mac](https://github.com/konradasb/kiln/blob/main/docs/macos.md).
 - `kiln kernel decompress` writes the uncompressed kernel of an aarch64 distribution to a new file,
   on any host. A VM boots faster from this file, because Kiln decompresses a compressed kernel at

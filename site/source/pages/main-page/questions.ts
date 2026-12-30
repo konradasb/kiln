@@ -79,7 +79,10 @@ function questions(pause: (vmm: Vmm) => string): readonly Question[] {
           "docs/operations.md",
           "`kiln doctor` checks the host, and says how to fix what is missing.",
         ],
-        ["docs/FEATURES.md", "without live migration | no (#2845) | no | works |"],
+        [
+          "docs/FEATURES.md",
+          "macOS on Apple Silicon as the host](macos.md) | no (#2845) | no | works |",
+        ],
         ["docs/macos.md", "macOS 26 or later."],
       ],
     },

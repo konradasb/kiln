@@ -58,7 +58,7 @@ kiln-virtio.workspace = true
 kiln-vsock.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "process", "stdio", "termios", "time"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "stdio", "termios", "time"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true

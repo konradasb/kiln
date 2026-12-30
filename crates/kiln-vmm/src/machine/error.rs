@@ -72,8 +72,7 @@ pub enum MachineError {
         feature: HostFeature,
     },
     /// The state is from another hypervisor, whose interrupt controller this one cannot continue.
-    #[cfg(target_arch = "aarch64")]
-    #[error("the snapshot requires a host with {system}")]
+    #[error("the state of the VM requires a host with {system}")]
     OtherHypervisor {
         /// The operating system of the hypervisor.
         system: &'static str,

@@ -203,4 +203,4 @@ Decision records:
 - [0067](decisions/0067-who-makes-what-a-child-has.md): Creation of a child's resources
 - [0108](decisions/0108-fork-latency.md): Fork latency
 - [0167](decisions/0167-networks-for-forks-from-the-sdks.md): Networks for forks from the SDKs
-- [0267](decisions/0267-snapshots-on-macos.md): Snapshots and forks on macOS
+- [0267](decisions/0267-snapshots-on-macos.md): Snapshots, migration and forks on macOS

@@ -10,9 +10,7 @@ use super::panic_reaction::PanicReaction;
 use super::rest::{Released, Restless};
 use super::{Action, ActionError, Phase, Vm};
 use crate::MachineEvent;
-use crate::machine::{
-    BackgroundSnapshot, HostFeature, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine,
-};
+use crate::machine::{BackgroundSnapshot, LayerMerge, LiveCopy, LiveCopyStep, SavingMachine};
 use crate::snapshot::{Saved, SnapshotError, SnapshotProgress, SnapshotTarget};
 
 /// A VM that is paused for a snapshot.
@@ -129,9 +127,6 @@ impl Vm {
     /// the VM has stopped.
     pub fn save(&mut self, target: impl Into<SnapshotTarget>) -> Result<(), SnapshotError> {
         let target = target.into();
-        if matches!(target, SnapshotTarget::Migration(_)) {
-            HostFeature::Migrations.require()?;
-        }
         target.check()?;
         target.check_disks(&self.spec.disks)?;
         if !target.is_dump() {

@@ -28,8 +28,6 @@ pub enum HostFeature {
     DirectIo,
     /// Huge pages that the administrator has reserved.
     ReservedHugePages,
-    /// Migrations of a running VM to another host.
-    Migrations,
     /// Restores whose memory arrives from a server.
     MemoryServers,
 }
@@ -60,7 +58,6 @@ impl Display for HostFeature {
             Self::DiskServers => "disk servers",
             Self::DirectIo => "disks with direct I/O",
             Self::ReservedHugePages => "reserved huge pages",
-            Self::Migrations => "migrations",
             Self::MemoryServers => "memory servers",
         })
     }
@@ -69,6 +66,21 @@ impl Display for HostFeature {
 /// Checks that the operating system offers all features that a spec uses.
 pub(super) fn check_spec(spec: &VmSpec) -> Result<(), MachineError> {
     used_features(spec).try_for_each(HostFeature::require)
+}
+
+/// Checks that the hypervisor of this system can continue an interrupt controller whose state is in
+/// a private format, or is not.
+///
+/// # Errors
+///
+/// Fails if the state is from the hypervisor of another system.
+pub(crate) fn check_interrupt_state(is_opaque: bool) -> Result<(), MachineError> {
+    if is_opaque == system::HAS_OPAQUE_INTERRUPT_STATE {
+        return Ok(());
+    }
+    Err(MachineError::OtherHypervisor {
+        system: if is_opaque { "macOS" } else { "Linux" },
+    })
 }
 
 /// Returns the features that a spec uses.

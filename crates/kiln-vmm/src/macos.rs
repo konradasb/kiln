@@ -17,6 +17,8 @@ use kiln_hypervisor_framework::HypervisorFramework;
 use nix::errno::Errno;
 use nix::sys::select::{FD_SETSIZE, FdSet, select};
 use rustix::fs::{Mode, OFlags, openat};
+use rustix::net::sockopt::{set_socket_recv_buffer_size, set_socket_send_buffer_size};
+use rustix::net::{AddressFamily, getsockname};
 use rustix::termios::ttyname;
 
 pub(crate) use alarm::{alarm_at, time_since_boot};
@@ -46,9 +48,27 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::DiskServers,
     HostFeature::DirectIo,
     HostFeature::ReservedHugePages,
-    HostFeature::Migrations,
     HostFeature::MemoryServers,
 ];
+
+/// The size of the buffers of a Unix socket that transfers the contents of a VM. Larger buffers are
+/// not faster.
+const TRANSFER_BUFFER_SIZE: usize = 256 << 10;
+
+/// Enlarges the buffers of a Unix socket for large amounts of data. macOS gives them 8 KiB, which
+/// limits a transfer to a tenth of the possible speed. TCP adjusts its buffers itself, unless a
+/// program sets their size.
+///
+/// # Errors
+///
+/// Fails if the file is not a socket, or if the host refuses the size.
+pub(crate) fn prepare_for_transfer(socket: impl AsFd) -> io::Result<()> {
+    if getsockname(&socket)?.address_family() == AddressFamily::UNIX {
+        set_socket_send_buffer_size(&socket, TRANSFER_BUFFER_SIZE)?;
+        set_socket_recv_buffer_size(&socket, TRANSFER_BUFFER_SIZE)?;
+    }
+    Ok(())
+}
 
 /// `O_RESOLVE_BENEATH`: no part of the path can lead out of the directory.
 const RESOLVE_BENEATH: OFlags = OFlags::from_bits_retain(0x1000);
