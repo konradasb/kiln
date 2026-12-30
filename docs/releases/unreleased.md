@@ -582,3 +582,6 @@ the release page on GitHub shows this text.
 - An OCI image can contain a sparse file without any data, with an empty `GNU.sparse.map`.
 - The conversion of an OCI image refuses an access control list with an unknown tag. Previously, the
   guest kernel denied all access to the file.
+- `kiln stop` gives each guest its whole time for the shutdown, even if the process of the VM is busy,
+  for example with a snapshot, when the command starts. Previously, this time counted, and the
+  command could kill the guest immediately after its request.
