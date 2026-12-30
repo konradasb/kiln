@@ -298,13 +298,18 @@ fn a_task_that_pauses_can_be_woken_by_another_thread() {
 }
 
 /// A task that is blocked until the test sends a message or closes the channel.
-struct Blocked(Receiver<()>);
+struct Blocked {
+    /// Receives a message immediately before the task blocks.
+    started: Sender<()>,
+    message: Receiver<()>,
+}
 
 impl Task for Blocked {
     type Output = ();
 
     fn run(&mut self, _wakeup: Wakeup) -> Progress {
-        let _ = self.0.recv();
+        let _ = self.started.send(());
+        let _ = self.message.recv();
         Progress::Waiting
     }
 
@@ -315,7 +320,10 @@ impl Task for Blocked {
 fn the_drop_of_a_detached_worker_does_not_wait() {
     let mut worker = Worker::start("test").unwrap();
     let (sender, message) = channel();
-    let task = worker.run(|_| Ok(Blocked(message))).unwrap();
+    let (started, start) = channel();
+    let task = worker.run(|_| Ok(Blocked { started, message })).unwrap();
+    // A task that is stopped earlier never runs.
+    start.recv_timeout(DEADLINE).unwrap();
     let end = task.stop();
     let result = end.recv_timeout(Duration::from_millis(20));
     assert_eq!(result, Err(RecvTimeoutError::Timeout));
