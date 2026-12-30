@@ -4,6 +4,8 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rustix::io::Errno;
+
 use crate::record::SpanRecord;
 
 /// The recorder of this process, if recording is on. The children of a forked VM use the same
@@ -16,6 +18,20 @@ struct Recorder {
     socket: OwnedFd,
     /// The number of spans that did not fit into the socket.
     dropped: AtomicU64,
+}
+
+impl Recorder {
+    /// Sends the document of a span. If the exporter does not accept it, returns the number of lost
+    /// spans and the reason.
+    fn send(&self, document: &[u8]) -> Result<(), (u64, Errno)> {
+        // `write` is permitted for every confined thread, in contrast to `send`. The kernel accepts
+        // a packet completely or not at all.
+        let sent = rustix::io::write(&self.socket, document);
+        sent.map(drop).map_err(|error| {
+            let dropped = self.dropped.fetch_add(1, Ordering::Relaxed);
+            (dropped.saturating_add(1), error)
+        })
+    }
 }
 
 /// Turns recording on. Each completed span is sent to the socket as a JSON document of at most
@@ -43,7 +59,8 @@ pub fn recording_socket() -> Option<BorrowedFd<'static>> {
     RECORDER.get().map(|recorder| recorder.socket.as_fd())
 }
 
-/// Sends a completed span to the exporter. Drops and counts it if the exporter is too slow.
+/// Sends a completed span to the exporter. Drops and counts it if the exporter is too slow or has
+/// ended.
 pub(crate) fn record(span: &SpanRecord) {
     let Some(recorder) = RECORDER.get() else {
         return;
@@ -52,11 +69,36 @@ pub(crate) fn record(span: &SpanRecord) {
     let Ok(document) = serde_json::to_vec(span) else {
         return;
     };
-    // `write` is permitted for every confined thread, in contrast to `send`. The kernel accepts a
-    // packet completely or not at all.
-    if let Err(error) = rustix::io::write(&recorder.socket, &document) {
-        let dropped = recorder.dropped.fetch_add(1, Ordering::Relaxed);
-        let dropped = dropped.saturating_add(1);
-        log::warn!("the trace exporter does not accept a span, {dropped} are lost: {error}");
+    if let Err((dropped, error)) = recorder.send(&document)
+        && is_reported(dropped)
+    {
+        log::warn!("the trace exporter does not accept spans, {dropped} are lost: {error}");
+    }
+}
+
+/// Returns whether the loss of this many spans is worth a warning. An exporter that has ended loses
+/// all later spans, so a warning for each of them would fill the log.
+fn is_reported(dropped: u64) -> bool {
+    dropped.is_power_of_two()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixDatagram;
+
+    use super::*;
+
+    #[test]
+    fn warnings_about_lost_spans_become_rare() {
+        let (socket, exporter) = UnixDatagram::pair().unwrap();
+        let recorder = Recorder {
+            socket: socket.into(),
+            dropped: AtomicU64::new(0),
+        };
+        recorder.send(b"{}").unwrap();
+        drop(exporter);
+        let losses = (0..1000).map(|_| recorder.send(b"{}").unwrap_err().0);
+        let reported: Vec<_> = losses.filter(|dropped| is_reported(*dropped)).collect();
+        assert_eq!(reported, [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]);
     }
 }

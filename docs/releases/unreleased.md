@@ -666,3 +666,5 @@ the release page on GitHub shows this text.
   Previously, the error of some requests was a lost connection.
 - If the connection of a migration stalls, the migration fails after 10 s, and the guest continues
   on the source. Previously, the source could wait for 10 s more while the guest was paused.
+- If the trace exporter ends or is too slow, the log of the VM contains a warning after 1, 2, 4, 8
+  and so on lost spans. Previously, it contained a warning for each of them.
