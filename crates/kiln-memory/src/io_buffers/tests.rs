@@ -219,6 +219,18 @@ fn removed_buffers_are_not_used() {
 }
 
 #[test]
+fn a_cleared_list_can_be_filled_again() {
+    let mut buffers = IoBuffers::new(memory());
+    for address in 0..3 {
+        add(&mut buffers, address, 1).unwrap();
+    }
+    buffers.remove_front(1);
+    buffers.clear();
+    add(&mut buffers, 3, 1).unwrap();
+    assert_eq!(buffers.size(), ByteSize::from_bytes(1));
+}
+
+#[test]
 fn a_partial_transfer_can_continue() {
     let (near, far) = UnixDatagram::pair().unwrap();
     let memory = memory();
