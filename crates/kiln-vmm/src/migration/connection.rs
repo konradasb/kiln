@@ -63,6 +63,20 @@ impl Cancellation {
     fn file(&self) -> Option<&OwnedFd> {
         (!self.is_too_late.load(Ordering::Acquire)).then_some(&self.file)
     }
+
+    /// Returns whether the migration is cancelled, without a wait.
+    fn is_requested(&self) -> io::Result<bool> {
+        let Some(file) = self.file() else {
+            return Ok(false);
+        };
+        let mut files = [PollFd::new(file, PollFlags::IN)];
+        match poll(&mut files, Some(&Timespec::default())) {
+            Ok(count) => Ok(count > 0),
+            // The next read checks the file again.
+            Err(Errno::INTR) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 impl MigrationConnection {
@@ -81,7 +95,8 @@ impl MigrationConnection {
         })
     }
 
-    /// Also ends each wait for the other side after this cancellation.
+    /// Also ends each read, and each wait for the other side, after this cancellation. A write
+    /// without a wait still succeeds, so that the other side can learn the reason.
     pub(super) fn cancelled_by(self, cancellation: Option<Arc<Cancellation>>) -> Self {
         Self {
             cancellation,
@@ -138,6 +153,13 @@ impl MigrationConnection {
         mut transfer: impl FnMut(&File) -> io::Result<usize>,
     ) -> io::Result<usize> {
         let cancelled = || io::Error::other("the migration was cancelled");
+        // A source that always has data would never cause a wait.
+        if events == PollFlags::IN
+            && let Some(cancellation) = &self.cancellation
+            && cancellation.is_requested()?
+        {
+            return Err(cancelled());
+        }
         let mut started = None;
         loop {
             match transfer(&self.socket) {
@@ -220,6 +242,28 @@ mod tests {
         connection.patience = Duration::from_millis(100);
         let error = connection.read_exact(&mut [0]).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn a_readable_file_ends_the_transfer_from_a_fast_source() {
+        let (socket, mut source) = UnixStream::pair().unwrap();
+        let (cancellation, mut canceller) = UnixStream::pair().unwrap();
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        let socket = File::from(OwnedFd::from(socket));
+        let connection = MigrationConnection::new(socket, is_wanted).unwrap();
+        let cancellation = Arc::new(Cancellation::new(cancellation.into()));
+        let mut connection = connection.cancelled_by(Some(Arc::clone(&cancellation)));
+        // The connection always has data, so no read has to wait.
+        source.write_all(&[1; 3]).unwrap();
+        connection.read_exact(&mut [0]).unwrap();
+        canceller.write_all(&[1]).unwrap();
+        let error = connection.read_exact(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
+        // The source still receives the reason.
+        connection.write_all(&[1]).unwrap();
+
+        cancellation.end();
+        connection.read_exact(&mut [0]).unwrap();
     }
 
     #[test]

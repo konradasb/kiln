@@ -761,3 +761,5 @@ the release page on GitHub shows this text.
   snapshot.
 - A restore from a memory server accepts a snapshot whose working set exceeds the guest memory.
   Previously, the hints to the server could need so much memory that the process ended.
+- A signal such as `SIGTERM` also ends a process that receives a migration while the source sends data
+  without a pause. Previously, the process reacted only when it had to wait for the source.
