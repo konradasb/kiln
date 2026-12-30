@@ -263,7 +263,7 @@ cargo xtask test              # includes the tests that need KVM
 cargo xtask test --on mac               # the tests for aarch64, with KVM, on a Mac
 ```
 
-- The tests in `tests/real_mode_guests.rs` run minimal guests that consist of a few instructions.
+- The tests in `tests/real_mode_guests` run minimal guests that consist of a few instructions.
   They check each trait on KVM, for example the restore of a vCPU in another VM.
 - The tests in `tests/aarch64_guests` do the same for aarch64, including interrupts through the ITS
   and the restore of a pending interrupt.
