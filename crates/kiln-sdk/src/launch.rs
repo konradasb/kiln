@@ -17,6 +17,14 @@ const READY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Interval between two readiness checks.
 const INTERVAL: Duration = Duration::from_micros(500);
 
+/// Time limit for a killed process to release the socket. The kernel closes the files of such a
+/// process one after another. A `kiln` process waits for the same time for its socket.
+const RELEASE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Interval between two checks whether the socket was released. Each one is a connection that a
+/// running process has to accept.
+const RELEASE_INTERVAL: Duration = Duration::from_millis(20);
+
 /// Error of the start of a `kiln` process.
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -49,11 +57,7 @@ pub enum LaunchError {
 /// Starts Kiln, and returns once the process serves at the socket.
 pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, LaunchError> {
     // Without this check, an existing server would be mistaken for the new process.
-    if serves(socket) {
-        return Err(LaunchError::SocketInUse {
-            socket: socket.to_owned(),
-        });
-    }
+    wait_until_it_is_free(socket)?;
     // A path that begins with a hyphen would be an option if it were an argument of its own.
     let mut option = OsString::from("--socket=");
     option.push(socket);
@@ -70,6 +74,20 @@ pub(crate) fn launch(command: &mut Command, socket: &Path) -> Result<Child, Laun
         let _ = process.wait();
     }
     served.map(|()| process)
+}
+
+/// Waits until no process serves at the socket, for a limited time.
+fn wait_until_it_is_free(socket: &Path) -> Result<(), LaunchError> {
+    let started = Instant::now();
+    while serves(socket) {
+        if started.elapsed() >= RELEASE_TIMEOUT {
+            return Err(LaunchError::SocketInUse {
+                socket: socket.to_owned(),
+            });
+        }
+        thread::sleep(RELEASE_INTERVAL);
+    }
+    Ok(())
 }
 
 /// Waits until a process serves at the socket.
@@ -105,13 +123,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_busy_process_is_not_waited_for() {
+    fn a_busy_process_uses_its_socket() {
         let socket = env::temp_dir().join(format!("kiln-sdk-launch-{}", process::id()));
         let listener = UnixListener::bind(&socket).unwrap();
         rustix::net::listen(&listener, 0).unwrap();
         let _waiting: Vec<_> = iter::from_fn(|| connect_now(&socket).ok()).collect();
         let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
         assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
+        fs::remove_file(socket).unwrap();
+    }
+
+    #[test]
+    fn a_socket_that_is_released_soon_can_be_used() {
+        let socket = env::temp_dir().join(format!("kiln-sdk-released-{}", process::id()));
+        let listener = UnixListener::bind(&socket).unwrap();
+        let end = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            drop(listener);
+        });
+        let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
+        assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");
+        end.join().unwrap();
         fs::remove_file(socket).unwrap();
     }
 

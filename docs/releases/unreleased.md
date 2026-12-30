@@ -763,5 +763,9 @@ the release page on GitHub shows this text.
   Previously, the hints to the server could need so much memory that the process ended.
 - A signal such as `SIGTERM` also ends a process that receives a migration while the source sends data
   without a pause. Previously, the process reacted only when it had to wait for the source.
+- The SDKs start a `kiln` process directly after a kill of the previous process with the same socket.
+  They wait for up to 500 ms until the host has closed the old socket. Previously, `Client::launch`,
+  `Launch` and `launch` could fail because another process served at the socket, and so could `kiln
+  start`.
 - The Go and Python SDKs wait for up to 500 ms for a tap device in use, like Kiln. Previously, they
   waited only 100 ms.

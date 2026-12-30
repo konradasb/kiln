@@ -17,6 +17,18 @@ const INTERVAL_MS = 1;
 const DEFAULT_PATIENCE_MS = 10_000;
 const MAX_LAST_WORDS = 4 << 10;
 
+/**
+ * How long a killed process may take to release its socket. The kernel closes the files of such a
+ * process one after another, so Kiln waits for the same time.
+ */
+const RELEASE_PATIENCE_MS = 500;
+
+/**
+ * The interval between two checks whether the socket was released. Each one is a connection that a
+ * running process has to accept.
+ */
+const RELEASE_INTERVAL_MS = 20;
+
 /** The options of {@link launch} and {@link launchInJail}. */
 export interface LaunchOptions extends ClientOptions {
   /** How long the start may take, in milliseconds. The default is 10 s, and a few ms are normal. */
@@ -75,6 +87,9 @@ export class Process extends Client {
 /**
  * Starts a Kiln process with an API socket, and waits until it accepts connections.
  *
+ * If another process listens on the socket, this waits for up to 500 ms, because a killed process can
+ * release its socket late. Then it throws a {@link LaunchError}.
+ *
  * ```ts
  * await using vmm = await launch("/run/web.sock");
  * ```
@@ -98,9 +113,7 @@ async function start(
   options: LaunchOptions,
 ): Promise<Process> {
   // The existing process would be mistaken for the new process.
-  if (await serves(socket)) {
-    throw new LaunchError(`another process already listens on ${socket}`);
-  }
+  await untilItIsFree(socket);
   const [program = "kiln", ...leading] = options.command ?? ["kiln"];
   // A pipe would break when this program ends before Kiln does.
   const messages = await openUnnamedFile();
@@ -125,6 +138,17 @@ async function start(
     return new Process(socket, process, options);
   } finally {
     await messages.close();
+  }
+}
+
+/** Waits until no process listens on a socket, for a limited time. */
+async function untilItIsFree(socket: string): Promise<void> {
+  const deadline = performance.now() + RELEASE_PATIENCE_MS;
+  while (await serves(socket)) {
+    if (performance.now() >= deadline) {
+      throw new LaunchError(`another process already listens on ${socket}`);
+    }
+    await sleep(RELEASE_INTERVAL_MS);
   }
 }
 

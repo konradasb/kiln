@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { type StdioOptions, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile } from "node:fs/promises";
-import type { Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { describe, test } from "node:test";
@@ -450,6 +450,16 @@ describe("launch", () => {
     };
     await assert.rejects(fill(), { code: "EAGAIN" });
     await assert.rejects(launch(socket), /another process already listens/);
+  });
+
+  test("launch waits for the socket of a killed process", async (t) => {
+    const socket = join(await newDirectory(t), "api.sock");
+    // In contrast to a killed process, this server also removes its socket.
+    const server = createServer((connection) => connection.destroy());
+    server.listen(socket);
+    await once(server, "listening");
+    setTimeout(() => server.close(), 100);
+    await assert.rejects(launch(socket, { command: [...FAKE_PROGRAM, "fail"] }), /no KVM$/);
   });
 
   test("launch reports the error", async (t) => {

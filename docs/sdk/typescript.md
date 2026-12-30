@@ -3764,6 +3764,9 @@ not respond. The signal does not apply to the established connection. For a VM o
 
 Starts a Kiln process with an API socket, and waits until it accepts connections.
 
+If another process listens on the socket, this waits for up to 500 ms, because a killed process can
+release its socket late. Then it throws a [LaunchError](#launcherror).
+
 ```ts
 await using vmm = await launch("/run/web.sock");
 ```

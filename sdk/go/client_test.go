@@ -387,6 +387,20 @@ func TestLaunchReturnsOnceKilnServes(t *testing.T) {
 	}
 }
 
+func TestLaunchWaitsForTheSocketOfAKilledProcess(t *testing.T) {
+	socket := filepath.Join(scratch(t), "api.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	time.AfterFunc(100*time.Millisecond, func() { listener.Close() })
+	_, err = Launch(t.Context(), exec.Command("/nothing"), socket)
+	if err == nil || errors.Is(err, ErrSocketInUse) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestASocketCanBeginWithAHyphen(t *testing.T) {
 	command := exec.Command("/nothing")
 	if _, err := Launch(t.Context(), command, "-web.sock"); err == nil {

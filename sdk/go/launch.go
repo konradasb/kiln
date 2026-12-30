@@ -21,6 +21,13 @@ const (
 	// launchInterval is the interval between attempts to connect.
 	launchInterval = 500 * time.Microsecond
 
+	// releasePatience is the time limit for a killed process to release its
+	// socket, and releaseInterval the time between two checks. Each check is a
+	// connection that a running process has to accept. The kernel closes the files
+	// of a killed process one after another, so Kiln waits for the same time.
+	releasePatience = 500 * time.Millisecond
+	releaseInterval = 20 * time.Millisecond
+
 	// maxLastWords is the maximum size of the process output in an error.
 	maxLastWords = 4 << 10
 )
@@ -47,6 +54,9 @@ type Process struct {
 // unless the spec says otherwise. If Stderr is not set, an error of Launch
 // contains the messages of Kiln.
 //
+// If another process listens on the socket, Launch waits for up to 500 ms, because
+// a killed process can release its socket late. Then it returns [ErrSocketInUse].
+//
 // The context applies only to the start. The process ends when its VM is
 // deleted, and survives the end of this program.
 func Launch(ctx context.Context, command *exec.Cmd, socket string) (*Process, error) {
@@ -61,8 +71,8 @@ func launch(
 		return nil, fmt.Errorf("kiln: cannot start Kiln: %w", context.Cause(ctx))
 	}
 	// Otherwise the existing process would be mistaken for the new one.
-	if serves(socket) {
-		return nil, fmt.Errorf("%w: %s", ErrSocketInUse, socket)
+	if err := waitUntilFree(ctx, socket); err != nil {
+		return nil, err
 	}
 	var messages *os.File
 	if command.Stderr == nil {
@@ -89,6 +99,22 @@ func launch(
 		return nil, fmt.Errorf("kiln: Kiln did not start: %w%s", err, lastWords(messages))
 	}
 	return process, nil
+}
+
+// waitUntilFree waits until no process listens on a socket, for a limited time.
+func waitUntilFree(ctx context.Context, socket string) error {
+	started := time.Now()
+	for serves(socket) {
+		if time.Since(started) >= releasePatience {
+			return fmt.Errorf("%w: %s", ErrSocketInUse, socket)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("kiln: cannot start Kiln: %w", context.Cause(ctx))
+		case <-time.After(releaseInterval):
+		}
+	}
+	return nil
 }
 
 // waitUntilItServes waits until clients can connect.

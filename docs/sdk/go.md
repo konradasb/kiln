@@ -3671,6 +3671,8 @@ Launch starts a Kiln process with an API socket, and waits until it accepts conn
 
 The command contains the program, such as exec.Command("kiln"), and optional process attributes, such as files, environment variables or a user. Launch adds the arguments. The standard output receives the output of the guest, unless the spec says otherwise. If Stderr is not set, an error of Launch contains the messages of Kiln.
 
+If another process listens on the socket, Launch waits for up to 500 ms, because a killed process can release its socket late. Then it returns [ErrSocketInUse](#kiln.ErrSocketInUse).
+
 The context applies only to the start. The process ends when its VM is deleted, and survives the end of this program.
 
 <a name="kiln.LaunchInJail"></a>

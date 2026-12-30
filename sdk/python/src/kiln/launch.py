@@ -17,6 +17,14 @@ from .errors import LaunchError
 _INTERVAL = 0.0005
 _MAX_LAST_WORDS = 4 << 10
 
+_RELEASE_PATIENCE = 0.5
+"""The time limit in seconds for a killed process to release its socket. The kernel closes the files
+of such a process one after another, so Kiln waits for the same time."""
+
+_RELEASE_INTERVAL = 0.02
+"""The time in seconds between two checks whether the socket was released. Each one is a connection
+that a running process has to accept."""
+
 
 class Process(Client):
     """A Kiln process that this program has started, together with a client for its API.
@@ -130,6 +138,9 @@ def launch(
 
     The standard output receives the output of the guest, unless the spec says otherwise.
 
+    If another process listens on the socket, this waits for up to 500 ms, because a killed process
+    can release its socket late. Then it raises a :class:`kiln.LaunchError`.
+
     Args:
         socket: The path of the API socket, which Kiln creates.
         command: The program, and arguments that precede those of this function.
@@ -180,8 +191,7 @@ def _launch(
     options: dict[str, Any],
 ) -> Process:
     # Otherwise the existing process would be mistaken for the new one.
-    if _serves(path):
-        raise LaunchError(f"another process already listens on {path}")
+    _wait_until_it_is_free(path)
     # A pipe would break when this program ends before Kiln does.
     with tempfile.TemporaryFile() as messages:
         options.setdefault("stderr", messages)
@@ -197,6 +207,15 @@ def _launch(
                 raise LaunchError(f"{error}{_last_words(messages)}") from None
             raise
     return Process(path, process, timeout=timeout)
+
+
+def _wait_until_it_is_free(path: str) -> None:
+    deadline = Deadline(_RELEASE_PATIENCE)
+    while _serves(path):
+        try:
+            deadline.sleep(_RELEASE_INTERVAL)
+        except TimeoutError:
+            raise LaunchError(f"another process already listens on {path}") from None
 
 
 def _wait_until_it_serves(

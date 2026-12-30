@@ -232,7 +232,7 @@ impl Client {
     /// # Errors
     ///
     /// Fails if the program cannot be started or does not become ready, or if another process
-    /// already serves at the socket.
+    /// serves at the socket. A killed process has 500 ms to release it.
     pub fn launch(command: &mut Command, socket: &Path) -> Result<(Self, Child), LaunchError> {
         let process = launch(command, socket)?;
         Ok((Self::new(socket), process))

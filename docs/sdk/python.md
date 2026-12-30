@@ -242,6 +242,9 @@ Starts a Kiln process with an API socket, and waits until it accepts connections
 
 The standard output receives the output of the guest, unless the spec says otherwise.
 
+If another process listens on the socket, this waits for up to 500 ms, because a killed process
+can release its socket late. Then it raises a [`LaunchError`](#LaunchError).
+
 Parameters:
 
 - `socket`: The path of the API socket, which Kiln creates.

@@ -386,6 +386,16 @@ class LaunchTest(FakeTest):
             with self.assertRaisesRegex(kiln.LaunchError, "another process already listens"):
                 self.launch("fail")
 
+    def test_launch_waits_for_the_socket_of_a_killed_process(self) -> None:
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(self.directory / "api.sock"))
+            listener.listen()
+            end = threading.Timer(0.1, listener.close)
+            end.start()
+            with self.assertRaisesRegex(kiln.LaunchError, "no KVM$"):
+                self.launch("fail")
+            end.join()
+
     def test_launch_reports_the_error(self) -> None:
         with self.assertRaisesRegex(kiln.LaunchError, "ended with code 1: error: no KVM$"):
             self.launch("fail")
