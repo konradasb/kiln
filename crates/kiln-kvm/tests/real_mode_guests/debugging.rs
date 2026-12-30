@@ -4,7 +4,7 @@ use kiln_debugger::{Access as Watched, Exception, HardwareBreakpoint, Motion, Tr
 use kiln_hypervisor::{Debugging, VcpuStop};
 use kiln_units::GuestAddress;
 
-use super::{Access, CODE, END, Guest, Recorder};
+use crate::guest::{Access, CODE, END, Guest, Recorder};
 
 /// The number of the exception that a breakpoint instruction causes.
 const BREAKPOINT: u32 = 3;
