@@ -111,6 +111,26 @@ fn each_layer_of_a_file_is_removed() {
 }
 
 #[test]
+fn only_an_aarch64_kernel_is_converted_to_an_image() {
+    let image = image();
+    let convert = |content: &[u8], limit| {
+        let file = unlinked_file(content);
+        let kernel = find(&file).unwrap().unwrap();
+        kernel.to_image(ByteSize::from_usize(limit))
+    };
+    for file in [image.clone(), gzip(&image)] {
+        assert!(convert(&file, image.len()).unwrap() == image);
+        let error = convert(&file, image.len() - 1).unwrap_err();
+        assert!(matches!(error, DecodeError::TooLarge { .. }), "{error}");
+    }
+    // The second one ends within the magic number.
+    for other in [&[0; 100][..], &image[..58]] {
+        let error = convert(&gzip(other), image.len()).unwrap_err();
+        assert!(matches!(error, DecodeError::Invalid { .. }), "{error}");
+    }
+}
+
+#[test]
 fn layers_in_another_order_are_unknown() {
     let nested = unified_kernel_image(&unified_kernel_image(&image()));
     assert!(decode(&nested, NO_LIMIT).unwrap().is_none());
@@ -239,13 +259,42 @@ fn several_compressed_files_in_a_row_are_refused() {
 #[test]
 fn optional_fields_of_gzip_are_skipped() {
     let content = gzip(&image());
-    let mut file = content[..10].to_vec();
-    file[3] = 0b1_1111;
-    file.extend(b"\x03\0abcImage\0comment\0\x12\x34");
-    file.extend(&content[10..]);
-    assert!(decode(&file, NO_LIMIT).unwrap().unwrap() == image());
-    file[3] |= 1 << 5;
-    assert!(error(&file).contains("corrupt"));
+    let with_fields = |flags: u8, fields: &[u8]| {
+        let mut file = [&content[..10], fields, &content[10..]].concat();
+        file[3] = flags;
+        file
+    };
+    for (flags, fields) in [
+        // The flag for a text has no field.
+        (1, &b""[..]),
+        (1 << 1, b"\x12\x34"),
+        (1 << 2, b"\x03\0abc"),
+        (1 << 3, b"Image\0"),
+        (1 << 4, b"comment\0"),
+        (0b1_1111, b"\x03\0abcImage\0comment\0\x12\x34"),
+    ] {
+        let file = with_fields(flags, fields);
+        assert!(decode(&file, NO_LIMIT).unwrap().unwrap() == image());
+    }
+    assert!(error(&with_fields(1 << 5, b"")).contains("corrupt"));
+}
+
+#[test]
+fn the_literals_of_a_block_have_at_most_128_kib() {
+    let with_literals = |count: u32| {
+        // A compressed block of 5 bytes: the number of literals, their only value, and no
+        // sequences.
+        let [low, middle, high, _] = (count << 4 | 0b1101).to_le_bytes();
+        let block = [5 << 3 | 0b101, 0, 0, low, middle, high, b'a', 0];
+        let mut frame = zstandard(&[]);
+        frame.truncate(frame.len() - 3);
+        frame.extend(block);
+        frame.resize(HEADER_SIZE, 0);
+        frame
+    };
+    let decoded = decode(&with_literals(128 << 10), NO_LIMIT);
+    assert!(decoded.unwrap().unwrap() == vec![b'a'; 128 << 10]);
+    assert!(error(&with_literals((128 << 10) + 1)).contains("corrupt"));
 }
 
 proptest! {

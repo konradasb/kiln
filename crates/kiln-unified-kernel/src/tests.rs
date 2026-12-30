@@ -1,5 +1,7 @@
 //! Tests with complete files.
 
+use std::io::Read;
+
 use kiln_test_files::unlinked_file;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -18,7 +20,11 @@ fn parse(content: &[u8]) -> Result<Option<Contents>, UnifiedKernelError> {
     };
     let bytes = |part: FilePart<'_>| {
         let start = usize::try_from(part.position()).unwrap();
-        content[start..start + part.size().as_usize()].to_vec()
+        let expected = &content[start..start + part.size().as_usize()];
+        let mut bytes = Vec::new();
+        part.reader().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected);
+        bytes
     };
     let initramfs = image.initramfs().map(bytes);
     Ok(Some((bytes(image.kernel()), initramfs, image.arguments()?)))
@@ -59,6 +65,29 @@ fn the_initramfs_and_the_command_line_are_optional() {
         let contents = parse(&file).unwrap().unwrap();
         assert_eq!(contents, (b"kernel".to_vec(), None, None));
     }
+}
+
+#[test]
+fn an_empty_section_has_no_command_line() {
+    for (section, expected) in [(&b"quiet"[..], true), (b"", false)] {
+        let sections = [(".linux", &b"kernel"[..]), (".cmdline", section)];
+        let file = unlinked_file(&efi_program(b"MZ", &sections));
+        let image = UnifiedKernel::find(FilePart::whole(&file).unwrap());
+        assert_eq!(image.unwrap().unwrap().has_arguments(), expected);
+    }
+}
+
+#[test]
+fn the_section_table_is_after_the_optional_header() {
+    let mut file = unified_kernel_image(b"kernel");
+    // The table has two entries of 40 bytes, and padding follows it.
+    file.splice(88..88, [0xff; 8]);
+    file.drain(176..184);
+    file[84] = 8;
+    assert_eq!(parse(&file).unwrap().unwrap().0, b"kernel");
+    // The header also contains the number of entries, and the kernel is the second one.
+    file[70] = 1;
+    assert_eq!(parse(&file).unwrap(), None);
 }
 
 #[test]
