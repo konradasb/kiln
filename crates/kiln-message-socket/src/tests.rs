@@ -5,6 +5,7 @@ use std::path::Path;
 use std::{env, fs, process, thread};
 
 use libc::{SIGUSR1, c_int, c_void, siginfo_t};
+use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, accept, bind, listen, socket,
     socket_with, socketpair,
@@ -76,6 +77,41 @@ fn messages_wait_for_space_in_the_socket() {
 }
 
 #[test]
+fn a_slow_program_gets_all_messages_within_the_time() {
+    let (mut socket, other) = pair();
+    let mut sent = 0;
+    while socket.unsent().next().is_none() {
+        socket.queue("message".to_owned());
+        sent += 1;
+        socket.flush().unwrap();
+    }
+    let receiver = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        let receive = || receive_with_files(&other, &mut [0; 64], &mut Vec::new());
+        for _ in 0..sent {
+            receive().unwrap();
+        }
+    });
+    socket.flush_within(Duration::from_secs(60));
+    assert_eq!(socket.unsent().count(), 0);
+    receiver.join().unwrap();
+}
+
+#[test]
+fn a_wait_for_a_message_ends_with_the_message_the_connection_or_the_time() {
+    let (socket, other) = pair();
+    let time = Duration::from_millis(20);
+    let started = Instant::now();
+    assert!(!socket.wait_within(time).unwrap());
+    assert!(started.elapsed() >= time);
+    send(&other, b"\"message\"", &[]);
+    assert!(socket.wait_within(Duration::ZERO).unwrap());
+    let (socket, other) = pair();
+    drop(other);
+    assert!(socket.wait_within(Duration::from_secs(60)).unwrap());
+}
+
+#[test]
 fn a_message_is_sent_with_a_file_or_not_at_all() {
     let (socket, other) = pair();
     let null = File::open("/dev/null").unwrap();
@@ -135,6 +171,8 @@ fn a_signal_does_not_end_the_wait_for_a_busy_program() {
     // The queue has space for one connection.
     listen(&listener, 0).unwrap();
     let first = connect_now(&path).unwrap();
+    let refused = connect(&path, Duration::from_millis(20)).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::WouldBlock);
 
     let connect_with_signals = |timeout| {
         let path = path.clone();
@@ -152,7 +190,9 @@ fn a_signal_does_not_end_the_wait_for_a_busy_program() {
     assert_eq!(refused.unwrap_err().kind(), ErrorKind::WouldBlock);
     assert!(elapsed >= TIMEOUT, "{elapsed:?}");
     let (accepted, _) = connect_with_signals(Duration::from_secs(60));
-    accepted.unwrap();
+    // The program must not block this process later.
+    let flags = fcntl_getfl(accepted.unwrap()).unwrap();
+    assert!(flags.contains(OFlags::NONBLOCK));
     drop(first);
     fs::remove_file(&path).unwrap();
 }

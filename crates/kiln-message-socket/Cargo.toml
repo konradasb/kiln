@@ -21,6 +21,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true, features = ["derive"] }
 vmm-sys-util.workspace = true
 
