@@ -18,6 +18,7 @@ use super::address_limit::AddressLimit;
 use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, StoppedClocks};
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
+use super::forking::require_helper;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::hotplug::EjectedDisks;
 use super::loader::{BootFiles, LateFiles, Loader, Start};
@@ -126,7 +127,8 @@ impl RestingMachine {
             files: passed,
             networks,
         } = provisions.into();
-        let mut groundwork = groundwork.map_or_else(Groundwork::at_once, Ok)?;
+        let mut groundwork = groundwork.map_or_else(|| Groundwork::at_once(&state.spec), Ok)?;
+        require_helper(&state.spec)?;
         let host = groundwork.take_host_processor()?;
         architecture::check_saved(&mut state.vcpus, &host)?;
         disks.list_in(&mut state.spec);

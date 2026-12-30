@@ -30,7 +30,6 @@ pub(super) fn is_there(feature: Feature, _hypervisor: &dyn Hypervisor) -> bool {
             | Feature::Debugger
             | Feature::WorkingSet
             | Feature::MemoryServer
-            | Feature::Fork
             | Feature::PathRules
             | Feature::Jail
     )

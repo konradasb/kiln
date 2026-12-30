@@ -121,13 +121,39 @@ impl BootFiles {
         hypervisor: &dyn Hypervisor,
     ) -> Result<Self, MachineError> {
         let first_program = FirstProgram::open(&spec.boot, passed)?;
+        let initramfs = spec.boot.initramfs.as_deref();
+        let initramfs = initramfs.map(|path| open(path, passed)).transpose()?;
+        Self::with(spec, first_program, initramfs, large_bars, hypervisor)
+    }
+
+    /// Returns the boot files of a spec like [`Self::open`]. The files are those that
+    /// [`Self::files`] returns.
+    #[cfg(target_os = "macos")]
+    pub(in crate::machine) fn from_files(
+        spec: &VmSpec,
+        first_program: File,
+        initramfs: Option<File>,
+        large_bars: Option<LargeBarWindow>,
+        hypervisor: &dyn Hypervisor,
+    ) -> Result<Self, MachineError> {
+        let first_program = if spec.boot.firmware.is_some() {
+            FirstProgram::Firmware(first_program)
+        } else {
+            FirstProgram::Kernel(first_program)
+        };
+        Self::with(spec, first_program, initramfs, large_bars, hypervisor)
+    }
+
+    /// Returns the boot files of a spec, which are open.
+    fn with(
+        spec: &VmSpec,
+        first_program: FirstProgram,
+        initramfs: Option<File>,
+        large_bars: Option<LargeBarWindow>,
+        hypervisor: &dyn Hypervisor,
+    ) -> Result<Self, MachineError> {
         Ok(Self {
-            initramfs: spec
-                .boot
-                .initramfs
-                .as_deref()
-                .map(|path| open(path, passed))
-                .transpose()?,
+            initramfs,
             arguments: first_program.arguments(spec)?,
             first_program,
             firmware: Firmware::new(spec, large_bars.map(LargeBarWindow::addresses), hypervisor),

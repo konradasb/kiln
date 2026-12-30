@@ -48,7 +48,6 @@ pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::DirectIo,
     HostFeature::ReservedHugePages,
     HostFeature::ChangedMemory,
-    HostFeature::Forks,
     HostFeature::Migrations,
     HostFeature::MemoryServers,
 ];

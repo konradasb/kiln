@@ -10,6 +10,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+mod forks;
 mod images;
 mod networks;
 mod shares;
@@ -287,8 +288,6 @@ fn a_process_ends_with_the_command_that_has_started_it() {
 #[ignore = "needs a Mac with the guest of the lab"]
 fn a_missing_feature_is_named() {
     let host = Host::new();
-    let spec = host.directory.join("forkable.toml");
-    fs::write(spec, "[lifecycle]\nforkable = true\n").unwrap();
     for (arguments, feature) in [
         (
             &["--net"][..],
@@ -299,7 +298,6 @@ fn a_missing_feature_is_named() {
             "network cards with a `socket`",
         ),
         (&["--disk=path=x,direct_io=true"], "disks with direct I/O"),
-        (&["-f", "forkable.toml"], "forks"),
         (
             &["--detach", "--name=web", "--net=tap0"],
             "network cards with the backend `automatic` or `tap`",

@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::mem;
 use std::net::Ipv4Addr;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 use std::sync::Arc;
@@ -299,6 +300,7 @@ impl HostFiles {
     }
 
     /// Returns the file descriptors that a child keeps.
+    #[cfg(target_os = "linux")]
     pub(super) fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let console = self.console.iter().flat_map(ConsoleFiles::files);
         console
@@ -337,6 +339,7 @@ impl DeviceFiles {
     }
 
     /// Returns all file descriptors.
+    #[cfg(target_os = "linux")]
     fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
         let disks = self.disks.iter().flat_map(Disk::files);
         let links = self

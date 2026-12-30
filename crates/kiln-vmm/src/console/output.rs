@@ -44,7 +44,7 @@ impl ConsoleOutput {
     /// Fails if the file system of the file does not support holes.
     pub fn file(file: File, keep: Option<ByteSize>) -> io::Result<Self> {
         Ok(Self(match keep {
-            Some(keep) if file.metadata()?.is_file() => {
+            Some(keep) if system::type_and_size(&file)?.0.is_file() => {
                 Place::Shortened(ShortenedFile::new(file, keep)?)
             }
             _ => Place::File(file),
@@ -202,7 +202,7 @@ impl ShortenedFile {
         };
         // Punches a hole after the end of the file, which removes no data. This detects a file
         // system without support for holes at the start.
-        let end = shortened.file.metadata()?.len();
+        let (_, end) = system::type_and_size(&shortened.file)?;
         shortened.make_hole(end, BLOCK_SIZE)?;
         Ok(shortened)
     }

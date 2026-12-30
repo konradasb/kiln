@@ -30,6 +30,7 @@ use crate::failure::Failure;
 use crate::parent_process::Dependence;
 use crate::runtime_directory::Claim;
 use documents::{change_between, reason_document};
+pub(crate) use forking::prepare_children;
 
 /// The single VM of a process.
 #[derive(Debug)]

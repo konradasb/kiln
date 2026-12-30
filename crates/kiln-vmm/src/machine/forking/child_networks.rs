@@ -89,16 +89,3 @@ impl ChildNetwork {
         }
     }
 }
-
-/// Connects the network cards of a child to vhost-net. The connections belong to the calling
-/// process, which must therefore be that of the child. If the host refuses a connection, for
-/// example because of a limit on the number of threads, Kiln serves the card.
-pub(super) fn connect_to_vhost(cards: &mut [NetworkSpec], networks: &mut [OpenNetwork]) {
-    for (card, network) in cards.iter_mut().zip(networks) {
-        if let Err(error) = network.connect_to_vhost() {
-            let id = card.id.as_deref().unwrap_or_default();
-            log::warn!("Kiln serves the network card `{id}` itself: {error}");
-            card.vhost = false;
-        }
-    }
-}

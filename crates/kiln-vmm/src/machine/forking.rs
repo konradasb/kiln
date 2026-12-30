@@ -1,19 +1,27 @@
 //! Forking of a machine into child processes.
 //!
-//! The guest memory is a private mapping, so parent and children share it copy-on-write without any
-//! preparation. All other parts are created again in the child, from the machine state and from
-//! inherited files: KVM does not allow a process to use the VM of another process, and the threads
-//! of the parent do not exist in the child.
+//! Parent and children share the guest memory copy-on-write. All other parts are created again in
+//! the child, from the machine state and from files of the parent: neither KVM nor
+//! Hypervisor.framework allows a process to use the VM of another process, and the threads of the
+//! parent do not exist in the child.
+//!
+//! The modules `linux` and `macos` create the processes. On Linux, each child is a fork of the VM
+//! process, and inherits the memory and the files. On macOS, another process creates the children,
+//! and receives both.
 //!
 //! The machine is at rest during the fork, so no thread can leave incomplete data to the child.
 #![expect(unsafe_code, reason = "a fork is unsafe")]
 
 mod child_networks;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod missing_memory;
 
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,8 +31,7 @@ use kiln_file_server::ServerStarter;
 use kiln_memory::MemoryError;
 use kiln_random::random_bytes;
 use kiln_shared_directory::SharedDirectory;
-use kiln_spec::{Metadata, OnStop, SavedClock, SerialOutput, SerialSpec, VmSpec};
-use kiln_trace::Span;
+use kiln_spec::{Metadata, OnStop, SerialOutput, SerialSpec, VmSpec};
 use kiln_vsock::{GuestCid, VsockSocket};
 use rustix::process::Pid;
 use rustix::stdio::{dup2_stdin, dup2_stdout};
@@ -32,23 +39,34 @@ use rustix::stdio::{dup2_stdin, dup2_stdout};
 use super::host_files::{DeviceFiles, HostFiles};
 use super::pmem_files::error_of_pmem;
 use super::provisions::Groundwork;
-use super::resting::Origin;
 use super::shares;
 use super::virtio_devices::{error_of_disk, error_of_overlay, put_overlay};
 use super::{MachineError, MachineState, RestingMachine};
 use crate::console::ConsoleFiles;
 use crate::lifecycle::replace_lowest_layers;
-use crate::{RestoredMemory, Vm};
-use child_networks::connect_to_vhost;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 pub use child_networks::ChildNetwork;
+pub use system::ChildMain;
+pub(crate) use system::confine_with_helper;
+#[cfg(target_os = "macos")]
+pub use system::{MainOfChildren, set_main_of_children};
+pub(super) use system::{require_helper, start_helper};
 
-/// The main function of a child process. It receives the VM and the inherited files, and returns
-/// the exit code of the process. Only the calling thread exists in the child. The function may use
-/// memory of the parent, but no other files of the parent, because they are closed. The function
-/// must not wait for a thread of the parent, or for a lock that such a thread can hold. The current
-/// trace is that of the fork, until the function leaves it with [`kiln_trace::enter`].
-pub type ChildMain<'a> = Box<dyn FnOnce(Result<Vm, MachineError>, Vec<OwnedFd>) -> u8 + 'a>;
+/// A child whose process does not exist yet.
+struct PreparedChild<'a> {
+    /// The state, with the spec of the child.
+    state: MachineState,
+    /// The files of the machine.
+    files: HostFiles,
+    /// The files for the main function.
+    own_files: Vec<OwnedFd>,
+    /// The main function.
+    run: ChildMain<'a>,
+}
 
 /// The description of a child.
 pub struct Child<'a> {
@@ -70,7 +88,8 @@ pub struct Child<'a> {
     /// Additional files of the child process, which are passed to `run`. All other files except the
     /// standard ones are closed in the child.
     pub files: Vec<OwnedFd>,
-    /// The main function, which receives the paused VM or the error.
+    /// The main function, which receives the paused VM or the error. On macOS, this is the message
+    /// for the main function of all children.
     pub run: ChildMain<'a>,
 }
 
@@ -101,7 +120,7 @@ impl RestingMachine {
     ///
     /// # Safety
     ///
-    /// The requirements are those of [`Vm::fork`].
+    /// The requirements are those of [`Vm::fork`](crate::Vm::fork).
     pub(crate) unsafe fn fork(
         &mut self,
         children: Vec<Child<'_>>,
@@ -134,74 +153,20 @@ impl RestingMachine {
                 files.devices.vsock =
                     Some(socket.map_err(MachineError::exhausted("to use the vsock socket"))?);
             }
-            Ok((state, files, child.files, child.run))
+            Ok(PreparedChild {
+                state,
+                files,
+                own_files: child.files,
+                run: child.run,
+            })
         });
         let children: Vec<_> = children.collect::<Result<_, MachineError>>()?;
         self.parts.loader.begin_fork()?;
         let huge_pages = self.memory().huge_pages();
-        let forks = children.into_iter();
-        let forks = forks
-            // SAFETY: the caller guarantees the same.
-            .map(|(state, files, own_files, run)| unsafe {
-                self.fork_once(state, files, own_files, run)
-            })
-            .collect();
+        // SAFETY: the caller guarantees the same.
+        let forks = unsafe { system::fork_all(self, children) };
         self.parts.loader.end_fork(huge_pages);
-        Ok(forks)
-    }
-
-    /// Forks this process for one child.
-    ///
-    /// # Safety
-    ///
-    /// The requirements are those of [`Vm::fork`].
-    unsafe fn fork_once(
-        &self,
-        state: MachineState,
-        files: HostFiles,
-        own_files: Vec<OwnedFd>,
-        run: ChildMain<'_>,
-    ) -> io::Result<Pid> {
-        let boot_files = self.parts.loader.files();
-        let mut kept: Vec<_> = own_files.iter().map(AsFd::as_fd).collect();
-        kept.extend(files.files());
-        kept.extend(kiln_trace::recording_socket());
-        kept.extend(boot_files.into_iter().flat_map(|files| files.files()));
-        // File descriptors keep their numbers in the child.
-        let mut kept: Vec<_> = kept.iter().map(AsRawFd::as_raw_fd).collect();
-        kept.extend(self.memory().descriptors_to_check());
-        let main = || {
-            let mut span = Span::child("vm.create_child");
-            span.set(
-                "kiln.vm.name",
-                state.spec.name.as_deref().unwrap_or_default(),
-            );
-            let vm = {
-                let _entered = span.enter();
-                let (mut state, mut files) = (state, files);
-                connect_to_vhost(&mut state.spec.networks, &mut files.devices.networks);
-                let machine = RestingMachine::from_origin(Origin {
-                    state,
-                    memory: RestoredMemory::from(self.memory().clone()),
-                    clock: SavedClock::CatchUp,
-                    files,
-                    boot_files: boot_files.map(Arc::clone),
-                    start: None,
-                });
-                machine.and_then(|machine| Vm::from_resting(machine, None))
-            };
-            if vm.is_err() {
-                span.fail();
-            }
-            drop(span);
-            run(vm, own_files)
-        };
-        // SAFETY: The new machine uses only the state, the guest memory and the files in `kept`,
-        // and the caller guarantees the same for `run`. No other thread is changing any of these,
-        // because all threads are waiting, except the console thread, which does not access them.
-        // The console thread may be allocating memory, but the caller guarantees that the allocator
-        // supports forks, and that no thread starts or ends.
-        unsafe { kiln_fork::fork(&kept, main) }
+        forks
     }
 
     /// Loads all missing pages of the guest memory. The child has no pager, so it would read zeros

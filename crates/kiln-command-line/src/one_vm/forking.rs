@@ -1,10 +1,16 @@
 //! Forks in the VM process, and the process of a child.
 //!
-//! A child is a copy of this process with the same seccomp filter, so it cannot open files. All its
+//! A child has the same seccomp filter or sandbox as this process, so it cannot open files. All its
 //! resources come from the client that requested the fork: the API socket, the standard files and
 //! the files of its devices. The child serves its VM like any other process. It removes no paths at
 //! its end, because the client has created them.
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
@@ -22,18 +28,25 @@ use kiln_vmm::{
 };
 use rustix::process::setsid;
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
+use serde::{Deserialize, Serialize};
 
 use super::{OneVm, document};
 use crate::control_thread::take_turns_until;
 use crate::diagnostics::{limit_waits, report};
 use crate::failure::{Failure, host_failure};
 use crate::signals::EndSignals;
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+
+pub(crate) use system::prepare_children;
 
 /// The exit code of a failed child. No process waits for it, so the cause is in its log.
 const FAILED: u8 = 1;
 
 /// A standard file of a process.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 enum StandardFile {
     /// Standard input.
     Input,
@@ -44,13 +57,14 @@ enum StandardFile {
 }
 
 /// The work of a child process.
+#[derive(Debug, Deserialize, Serialize)]
 struct ChildPlan<'a> {
     /// The standard files that the passed files replace. The listener precedes them.
     standard: Vec<StandardFile>,
     /// Whether the VM runs immediately.
     start: bool,
     /// The version document for the clients of the child.
-    version: &'a Version,
+    version: Cow<'a, Version>,
 }
 
 impl OneVm {
@@ -153,8 +167,9 @@ fn child<'a>(
     let plan = ChildPlan {
         standard,
         start,
-        version,
+        version: Cow::Borrowed(version),
     };
+    let run = system::main_for(plan);
     Ok(Child {
         name: new.name,
         console,
@@ -165,17 +180,7 @@ fn child<'a>(
         metadata: new.metadata,
         overlays: overlays(new.disks, parent, place)?,
         files,
-        run: Box::new(move |vm, files| {
-            let result = plan.carry_out(vm, files);
-            log::logger().flush();
-            match result {
-                Ok(()) => 0,
-                Err(failure) => {
-                    report(&failure);
-                    FAILED
-                }
-            }
-        }),
+        run: run.map_err(|error| host_failure("to start a child", &error))?,
     })
 }
 
@@ -342,6 +347,19 @@ fn refuse_others<T>(
 }
 
 impl ChildPlan<'_> {
+    /// Carries out the plan, and returns the exit code of the process.
+    fn exit_code(self, vm: Result<Vm, MachineError>, files: Vec<OwnedFd>) -> u8 {
+        let result = self.carry_out(vm, files);
+        log::logger().flush();
+        match result {
+            Ok(()) => 0,
+            Err(failure) => {
+                report(&failure);
+                FAILED
+            }
+        }
+    }
+
     /// Serves the VM of a child until its deletion or a signal.
     fn carry_out(self, vm: Result<Vm, MachineError>, files: Vec<OwnedFd>) -> Result<(), Failure> {
         let mut files = files.into_iter();
@@ -368,7 +386,7 @@ impl ChildPlan<'_> {
         }
         // Later operations do not belong to the fork.
         let _entered = kiln_trace::enter(None);
-        let server = Server::with_listener(listener.into(), self.version.clone());
+        let server = Server::with_listener(listener.into(), self.version.into_owned());
         let mut server = server.map_err(|error| host_failure("to use the API socket", &error))?;
         take_turns_until(OneVm::is_finished, &signals, Some(&mut server), &mut vm)?;
         Ok(())

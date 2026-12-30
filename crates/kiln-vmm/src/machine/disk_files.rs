@@ -105,7 +105,7 @@ fn access_to_image(spec: &DiskSpec) -> ImageAccess {
 }
 
 /// Returns the format of the image, unless it is raw.
-fn format_of(spec: &DiskSpec) -> Option<ImageFormat> {
+pub(super) fn format_of(spec: &DiskSpec) -> Option<ImageFormat> {
     match spec.format {
         DiskFormat::Raw => None,
         DiskFormat::Qcow2 => Some(ImageFormat::Qcow2),

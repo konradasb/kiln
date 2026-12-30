@@ -40,6 +40,7 @@ use kiln_spec::VmSpec;
 use kiln_trace::TraceContext;
 use kiln_units::ByteSize;
 
+use crate::machine::confine_with_helper;
 use crate::{
     AttachError, ConsoleClient, MachineEvents, PausedMachine, PlannedMachine, RunningMachine,
     Saved, SnapshotError, SnapshotProgress, StoppedMachine,
@@ -140,10 +141,11 @@ impl Vm {
     ///
     /// Fails if the kernel rejects the confinement.
     pub fn confine(&self, confinement: &Confinement) -> Result<(), ConfinementError> {
-        match self.parts() {
+        let confine = || match self.parts() {
             Some(parts) => parts.io_devices().rings.confine(confinement),
             None => confinement.apply(),
-        }
+        };
+        confine_with_helper(&self.spec, confinement, confine)
     }
 
     /// Replaces the spec. The machine has its own copy for snapshots and children, so both copies

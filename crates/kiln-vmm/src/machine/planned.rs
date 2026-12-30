@@ -24,6 +24,7 @@ use super::assembly::Assembly;
 use super::board::Board;
 use super::disk_files::warn_about_format;
 use super::empty_vm::EmptyVm;
+use super::forking::require_helper;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
 use super::hotplug::EjectedDisks;
 use super::large_bar_window::LargeBarWindow;
@@ -90,8 +91,9 @@ impl PlannedMachine {
             groundwork
         } else {
             prepare_open_files();
-            Groundwork::at_once()?
+            Groundwork::at_once(spec)?
         };
+        require_helper(spec)?;
         let (sender, events) = groundwork.take_events()?;
         // This forks the process, which must happen before the allocation of the guest memory.
         let servers = Servers::start(spec, &passed)?;

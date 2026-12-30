@@ -326,6 +326,7 @@ pub unsafe fn run() -> ExitCode {
     unsafe {
         kiln_vmm::allow_forks_with_threads();
     };
+    one_vm::prepare_children();
     // SAFETY: the caller guarantees that this process had no other threads, and the code above
     // starts none.
     let mut trace = unsafe { CommandTrace::begin(&arguments.command) };

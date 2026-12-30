@@ -122,7 +122,7 @@ fn file_to_attach<'image>(
 }
 
 /// Returns the access to the image that the spec requests.
-fn access_to_image(spec: &PmemSpec) -> ImageAccess {
+pub(super) fn access_to_image(spec: &PmemSpec) -> ImageAccess {
     if spec.read_only {
         ImageAccess::ReadOnly
     } else {

@@ -56,6 +56,8 @@ pub use machine::{
     Provisions, RestingMachine, RestoredDisks, RestoredMemory, RunningMachine, Urgency,
     new_host_network, open_hypervisor, platform,
 };
+#[cfg(target_os = "macos")]
+pub use machine::{MainOfChildren, set_main_of_children};
 use machine::{PlannedMachine, StoppedMachine};
 pub use migration::{ArrivedVm, ArrivingVm, MigrationTarget};
 pub use snapshot::{

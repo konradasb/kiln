@@ -16,24 +16,24 @@ use super::networks::{address_of_host, unused_port};
 use super::{Foreground, Host, refusal};
 
 /// The kernel parameters for a guest that runs only a shell.
-const SHELL: &str = "--extra-arguments=init=/bin/sh rw";
+pub(super) const SHELL: &str = "--extra-arguments=init=/bin/sh rw";
 
 /// A command for the shell that writes increasing numbers to the console and to the disk.
-const COUNT: &str = "i=0; while true; do i=$((i+1)); echo $i >/count; echo count $i; \
+pub(super) const COUNT: &str = "i=0; while true; do i=$((i+1)); echo $i >/count; echo count $i; \
                      busybox sleep 0.05; done &";
 
 /// A command for the shell that fills 32 MiB of memory with random data, and prints its checksum.
-const FILL: &str = "busybox mount -t tmpfs none /mnt; \
+pub(super) const FILL: &str = "busybox mount -t tmpfs none /mnt; \
                     busybox dd if=/dev/urandom of=/mnt/data bs=1M count=32; \
                     sum=$(busybox md5sum </mnt/data); echo filled: ${sum%% *}";
 
 /// A command for the shell that compares the data with the checksum in a variable.
-const COMPARE: &str =
+pub(super) const COMPARE: &str =
     "test \"$sum\" = \"$(busybox md5sum </mnt/data)\" && echo memory is $((1))ntact";
 
 impl Host {
     /// Starts a background VM whose guest runs a shell.
-    fn start_shell(&self, name: &str, arguments: &[&str]) {
+    pub(super) fn start_shell(&self, name: &str, arguments: &[&str]) {
         let name = format!("--name={name}");
         let all = [&["--detach", &name, SHELL], arguments].concat();
         let started = run_program(&mut self.run(&all)).unwrap();
@@ -41,17 +41,17 @@ impl Host {
     }
 
     /// Attaches to the console of a VM.
-    fn console(&self, name: &str) -> Foreground {
+    pub(super) fn console(&self, name: &str) -> Foreground {
         Foreground::start_with(self.kiln(&["console", name]), Stdio::piped())
     }
 
     /// Waits until the console log of a VM contains this text.
-    fn wait_for(&self, name: &str, text: &str) {
+    pub(super) fn wait_for(&self, name: &str, text: &str) {
         wait_until(text, || self.output_of(&["logs", name]).contains(text));
     }
 
     /// Returns the numbers that the guest has counted.
-    fn counted(&self, name: &str) -> Vec<u64> {
+    pub(super) fn counted(&self, name: &str) -> Vec<u64> {
         let log = self.output_of(&["logs", name]);
         // The last line can be incomplete, and the first one can follow the prompt of the shell.
         let lines = log
@@ -63,7 +63,7 @@ impl Host {
     }
 
     /// Waits until the guest has counted this far.
-    fn wait_for_count(&self, name: &str, count: u64) {
+    pub(super) fn wait_for_count(&self, name: &str, count: u64) {
         wait_until("the guest counts", || {
             self.counted(name).last().is_some_and(|last| *last >= count)
         });
@@ -84,7 +84,7 @@ impl Host {
 }
 
 /// Asserts that a guest has counted without a gap.
-fn assert_consecutive(counted: &[u64]) {
+pub(super) fn assert_consecutive(counted: &[u64]) {
     let has_gap = counted.windows(2).any(|pair| pair[1] != pair[0] + 1);
     assert!(!has_gap && !counted.is_empty(), "{counted:?}");
 }

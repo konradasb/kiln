@@ -16,6 +16,7 @@ use kiln_event_loop::StartingWorker;
 use kiln_host_network::HostNetwork;
 use kiln_hypervisor::Hypervisor;
 use kiln_memory::GuestMemory;
+use kiln_spec::VmSpec;
 use kiln_thread::{IdleThread, thread};
 use kiln_vsock::UnboundSocket;
 
@@ -23,6 +24,7 @@ use super::MachineError;
 use super::architecture::{HostProcessor, ProcessorDescription, check_counter, check_described};
 use super::connected_console::console_worker;
 use super::empty_vm::EmptyVm;
+use super::forking::start_helper;
 use super::host_hypervisor::open_hypervisor;
 use super::passed_files::PassedFiles;
 use super::workers::first_worker;
@@ -127,6 +129,7 @@ impl Groundwork {
     /// thread. The first use of the VM reports other errors.
     pub fn ahead() -> Result<Self, MachineError> {
         prepare_open_files();
+        start_helper();
         let hypervisor = open_hypervisor()?;
         let creation = thread("vm").spawn({
             let hypervisor = Arc::clone(&hypervisor);
@@ -209,12 +212,15 @@ impl Groundwork {
         Ok(())
     }
 
-    /// Creates only the VM, for immediate use.
+    /// Creates only the VM, for immediate use with this spec.
     ///
     /// # Errors
     ///
     /// Fails if the hypervisor is missing, inaccessible or too old.
-    pub(super) fn at_once() -> Result<Self, MachineError> {
+    pub(super) fn at_once(spec: &VmSpec) -> Result<Self, MachineError> {
+        if spec.lifecycle.forkable {
+            start_helper();
+        }
         let hypervisor = open_hypervisor()?;
         let vm = Some(AdvanceVm::Ready(EmptyVm::new(&*hypervisor)?));
         Ok(Self {

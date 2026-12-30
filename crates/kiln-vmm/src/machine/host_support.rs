@@ -30,8 +30,6 @@ pub enum HostFeature {
     ReservedHugePages,
     /// The record of the memory that a guest has changed.
     ChangedMemory,
-    /// Forks of a running VM.
-    Forks,
     /// Migrations of a running VM to another host.
     Migrations,
     /// Restores whose memory arrives from a server.
@@ -65,7 +63,6 @@ impl Display for HostFeature {
             Self::DirectIo => "disks with direct I/O",
             Self::ReservedHugePages => "reserved huge pages",
             Self::ChangedMemory => "incremental snapshots",
-            Self::Forks => "forks",
             Self::Migrations => "migrations",
             Self::MemoryServers => "memory servers",
         })
@@ -79,7 +76,6 @@ pub(super) fn check_spec(spec: &VmSpec) -> Result<(), MachineError> {
 
 /// Returns the features that a spec uses.
 fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
-    let lifecycle = &spec.lifecycle;
     let has_servers = |disk: &DiskSpec| disk.server.is_some() || disk.layer_server.is_some();
     let has_host_network = |card: &NetworkSpec| card.backend != NetworkBackend::User;
     let reserves = matches!(
@@ -104,7 +100,6 @@ fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
         ),
         (HostFeature::ReservedHugePages, reserves),
         (HostFeature::ChangedMemory, spec.memory.track_changes),
-        (HostFeature::Forks, lifecycle.forkable),
     ]
     .into_iter()
     .filter_map(|(feature, is_used)| is_used.then_some(feature))
@@ -137,7 +132,6 @@ mod tests {
             HostFeature::DirectIo,
             HostFeature::ReservedHugePages,
             HostFeature::ChangedMemory,
-            HostFeature::Forks,
         ];
         assert!(used_features(&spec).eq(expected));
     }
