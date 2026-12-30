@@ -10,7 +10,7 @@ use kiln_api::{NewNetwork, PassedFile, Problem};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 use kiln_vmm::{ChildNetwork, HostNetwork, PassedFiles};
 
-use super::forking::{network, problem_at};
+use super::forking::network;
 
 /// Returns the networks for the cards of a VM, by the ID of the card. The devices in the spec have
 /// IDs, and `files` contains the open files that `networks` refers to.
@@ -21,7 +21,8 @@ pub(super) fn passed_networks(
 ) -> Result<BTreeMap<String, HostNetwork>, Box<Problem>> {
     let networks = networks.into_iter().map(|(id, new)| {
         let network = passed_network(new, &id, spec, files);
-        let network = network.map_err(|detail| problem_at(&format!("/networks/{id}"), &detail))?;
+        let network =
+            network.map_err(|detail| Problem::invalid_value(format!("/networks/{id}"), detail))?;
         Ok((id, network))
     });
     networks.collect()

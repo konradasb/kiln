@@ -15,7 +15,7 @@ use kiln_vmm::{
 
 use super::OneVm;
 use super::documents::document;
-use super::forking::{network, problem_at};
+use super::forking::network;
 use crate::failure::Failure;
 
 impl OneVm {
@@ -120,7 +120,7 @@ impl OneVm {
             vhost,
         };
         let network = network(resources, card.backend);
-        let network = network.map_err(|detail| problem_at("/network", &detail))?;
+        let network = network.map_err(|detail| Problem::invalid_value("/network", detail))?;
         self.change_devices(|vm| vm.add_network(card, network))?;
         self.named(name).map(document).map(Creation::New)
     }

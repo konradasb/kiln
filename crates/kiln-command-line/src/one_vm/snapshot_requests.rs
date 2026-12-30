@@ -6,7 +6,6 @@
 use std::fs::File;
 
 use kiln_api::Problem;
-use kiln_error_codes::ErrorCode;
 use kiln_snapshot::SnapshotId;
 use kiln_vmm::{DumpTarget, IncrementalFiles, Saved, SnapshotFiles, SnapshotTarget, StreamTarget};
 
@@ -69,10 +68,6 @@ fn incremental_files(
 
 /// Parses the ID of a snapshot at `pointer` in the request.
 pub(super) fn snapshot_id(text: &str, pointer: &str) -> Result<SnapshotId, Box<Problem>> {
-    text.parse().map_err(|error: &str| {
-        Box::new(Problem {
-            pointer: Some(pointer.to_owned()),
-            ..Problem::new(ErrorCode::InvalidValue, error.to_owned())
-        })
-    })
+    text.parse()
+        .map_err(|error: &str| Problem::invalid_value(pointer, error))
 }

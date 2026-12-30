@@ -183,10 +183,16 @@ pub(crate) fn pointer_to<'steps>(steps: impl IntoIterator<Item = &'steps Step>) 
     let steps = steps.into_iter();
     steps
         .map(|step| match step {
-            Step::Field(name) => format!("/{}", name.replace('~', "~0").replace('/', "~1")),
+            Step::Field(name) => format!("/{}", pointer_step(name)),
             Step::Entry(position) => format!("/{position}"),
         })
         .collect()
+}
+
+/// Escapes the name of a field for use in a JSON Pointer.
+#[must_use]
+pub fn pointer_step(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
 }
 
 /// Returns the most similar known name, if one is sufficiently similar.

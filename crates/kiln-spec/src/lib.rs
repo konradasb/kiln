@@ -48,7 +48,7 @@ pub use devices::{
     DiskFormat, DiskSpec, NetworkBackend, NetworkSpec, SerialOutput, SerialSpec, VsockSpec,
 };
 pub use disk_server::{DiskServerSpec, OnDiskTimeout};
-pub use error::SpecError;
+pub use error::{SpecError, pointer_step};
 pub use host_device::HostDeviceSpec;
 pub use host_resources::{
     HostAccess, HostResource, HostResourceKind, HostResources, HostUse, SpecPart,

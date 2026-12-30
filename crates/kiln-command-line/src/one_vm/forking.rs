@@ -15,7 +15,6 @@ use kiln_api::{
     CreateForks, ForkedChild, Forks, HostProcess, NewChild, NewNetwork, NewVsock, Problem, Server,
     Version,
 };
-use kiln_error_codes::ErrorCode;
 use kiln_spec::{NetworkBackend, NetworkSpec, OnStop, SerialOutput, SerialSpec, VmSpec};
 use kiln_vmm::{
     Action, Child, ChildNetwork, ChildVsock, ConsoleFiles, ConsoleOutput, ForkError, FrameStream,
@@ -76,7 +75,10 @@ impl OneVm {
             .map(|new| new.name.clone())
             .collect();
         if names.is_empty() {
-            return Err(problem_at("/children", "at least one child is required"));
+            return Err(Problem::invalid_value(
+                "/children",
+                "at least one child is required",
+            ));
         }
         let start = request.start;
         let children = request.children.into_iter().enumerate();
@@ -225,7 +227,8 @@ fn child_vsock(new: NewVsock<OwnedFd>, place: &str) -> Result<ChildVsock, Box<Pr
     Ok(ChildVsock {
         listener: UnixListener::from(new.listener),
         path: new.socket,
-        guest_cid: guest_cid.map_err(|error| problem_at(&pointer, &error.to_string()))?,
+        guest_cid: guest_cid
+            .map_err(|error| Problem::invalid_value(&pointer, error.to_string()))?,
     })
 }
 
@@ -241,9 +244,11 @@ fn networks(
         .filter_map(|card| Some((card.id.as_deref()?, card.backend)));
     let networks = cards.map(|(id, backend)| {
         let new = new.remove(id);
-        let new =
-            new.ok_or_else(|| problem_at(&place, &format!("the network card `{id}` is missing")))?;
-        network(new, backend).map_err(|detail| problem_at(&format!("{place}/{id}"), &detail))
+        let new = new.ok_or_else(|| {
+            Problem::invalid_value(&place, format!("the network card `{id}` is missing"))
+        })?;
+        network(new, backend)
+            .map_err(|detail| Problem::invalid_value(format!("{place}/{id}"), detail))
     });
     let networks = networks.collect::<Result<_, _>>()?;
     refuse_others(&new, &place, "a network card with the ID")?;
@@ -303,10 +308,7 @@ fn overlays(
     let overlays = disks.filter_map(|disk| disk.id.as_deref()).map(|id| {
         let new = new.remove(id);
         let new = new.ok_or_else(|| {
-            problem_at(
-                &place,
-                &format!("the overlay of the disk `{id}` is missing"),
-            )
+            Problem::invalid_value(&place, format!("the overlay of the disk `{id}` is missing"))
         })?;
         let place = format!("{place}/{id}");
         let location = match (new.overlay, new.temporary_overlay) {
@@ -314,11 +316,11 @@ fn overlays(
             (None, Some(directory)) => OverlayLocation::Temporary(directory),
             _ => {
                 let detail = "exactly one of `overlay` and `temporary_overlay` is required";
-                return Err(problem_at(&place, detail));
+                return Err(Problem::invalid_value(&place, detail));
             }
         };
         NewOverlay::from_files(location, new.writable.into(), new.readable.into())
-            .map_err(|error| problem_at(&place, &error.to_string()))
+            .map_err(|error| Problem::invalid_value(&place, error.to_string()))
     });
     let overlays = overlays.collect::<Result<_, _>>()?;
     refuse_others(&new, &place, "a disk with an overlay and the ID")?;
@@ -332,18 +334,10 @@ fn refuse_others<T>(
     device: &str,
 ) -> Result<(), Box<Problem>> {
     others.keys().next().map_or(Ok(()), |id| {
-        Err(problem_at(
+        Err(Problem::invalid_value(
             place,
-            &format!("the VM does not have {device} `{id}`"),
+            format!("the VM does not have {device} `{id}`"),
         ))
-    })
-}
-
-/// Returns the problem of a value at `pointer` in the request.
-pub(super) fn problem_at(pointer: &str, detail: &str) -> Box<Problem> {
-    Box::new(Problem {
-        pointer: Some(pointer.to_owned()),
-        ..Problem::new(ErrorCode::InvalidValue, detail)
     })
 }
 

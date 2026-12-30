@@ -51,6 +51,15 @@ impl Problem {
         Box::new(Self::new(ErrorCode::VmNotFound, detail))
     }
 
+    /// Returns the problem of an invalid value at `pointer` in the request.
+    #[must_use]
+    pub fn invalid_value(pointer: impl Into<String>, detail: impl Into<String>) -> Box<Self> {
+        Box::new(Self {
+            pointer: Some(pointer.into()),
+            ..Self::new(ErrorCode::InvalidValue, detail)
+        })
+    }
+
     /// Sets the fix.
     #[must_use]
     pub fn with_fix(self, fix: Option<String>) -> Self {

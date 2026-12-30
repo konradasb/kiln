@@ -7,12 +7,11 @@ use std::os::unix::net::UnixStream;
 
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::Description;
-use kiln_spec::size_schema;
+use kiln_spec::{pointer_step, size_schema};
 use kiln_units::ByteSize;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::forks::pointer_step;
 use crate::http::Response;
 use crate::routes::SnapshotResponse;
 use crate::{Dump, LayerCounts, PassedFile, PassedFiles, Problem};

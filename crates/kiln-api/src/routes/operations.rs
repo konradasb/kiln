@@ -180,10 +180,7 @@ fn require_absolute(path: &Path, pointer: impl FnOnce() -> String) -> Result<(),
         return Ok(());
     }
     let detail = format!("the path {} must be absolute", path.display());
-    Err(Box::new(Problem {
-        pointer: Some(pointer()),
-        ..Problem::new(ErrorCode::InvalidValue, detail)
-    }))
+    Err(Problem::invalid_value(pointer(), detail))
 }
 
 /// Checks that all paths in a request to restore a VM are absolute, and that its open files replace

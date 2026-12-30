@@ -7,7 +7,7 @@ use kiln_api::{
     ReclaimedMemory, SerialUpdate, UpdateVm,
 };
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{DeadlineSpec, RateLimitSpec};
+use kiln_spec::{DeadlineSpec, RateLimitSpec, pointer_step};
 use kiln_vmm::{
     GuestResourceError, GuestStatistics, LimitError, Limited, MachineError, MetadataError,
     NewSizes, Vm,
@@ -190,7 +190,7 @@ struct Pointer(String);
 impl Pointer {
     /// Returns the JSON pointer to a field with this path.
     fn new<const COUNT: usize>(names: [&str; COUNT]) -> Self {
-        let names = names.map(|name| name.replace('~', "~0").replace('/', "~1"));
+        let names = names.map(pointer_step);
         Self(format!("/{}", names.join("/")))
     }
 }

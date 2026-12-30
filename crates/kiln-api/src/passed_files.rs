@@ -5,7 +5,6 @@
 
 use std::os::fd::OwnedFd;
 
-use kiln_error_codes::ErrorCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -46,11 +45,8 @@ impl PassedFiles {
                 );
                 let fix = "send the open files with the first bytes of the request, as an SDK \
                            or the program `kiln` does";
-                let problem = Problem::new(ErrorCode::InvalidValue, detail);
-                Box::new(Problem {
-                    pointer: Some(pointer.to_owned()),
-                    ..problem.with_fix(Some(fix.to_owned()))
-                })
+                let problem = Problem::invalid_value(pointer, detail);
+                Box::new(problem.with_fix(Some(fix.to_owned())))
             })
     }
 }

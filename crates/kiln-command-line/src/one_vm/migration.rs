@@ -27,13 +27,8 @@ pub(super) fn migration_target(
     let target = MigrationTarget::new(target.connection, target.max_pause);
     let target = target.map(|target| target.copying_overlays(copied));
     target.map_err(|error| {
-        Box::new(Problem {
-            pointer: Some("/connection/fd".to_owned()),
-            ..Problem::new(
-                ErrorCode::InvalidValue,
-                format!("cannot use the connection: {error}"),
-            )
-        })
+        let detail = format!("cannot use the connection: {error}");
+        Problem::invalid_value("/connection/fd", detail)
     })
 }
 

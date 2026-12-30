@@ -10,7 +10,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-use kiln_spec::{Metadata, PublishedPort, size_schema};
+use kiln_spec::{Metadata, PublishedPort, pointer_step, size_schema};
 use kiln_units::ByteSize;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -419,11 +419,6 @@ fn map_overlays<F, G, E>(
         Ok((id, overlay))
     });
     overlays.collect()
-}
-
-/// Escapes an ID for use in a JSON Pointer.
-pub(crate) fn pointer_step(id: &str) -> String {
-    id.replace('~', "~0").replace('/', "~1")
 }
 
 #[cfg(test)]

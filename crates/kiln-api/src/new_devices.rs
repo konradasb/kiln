@@ -10,7 +10,6 @@ use std::net::Ipv4Addr;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 
-use kiln_error_codes::ErrorCode;
 use kiln_spec::{DiskSpec, HostDeviceSpec, NetworkSpec, PmemSpec, ShareSpec, VhostUserSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -218,11 +217,11 @@ impl AddDisk {
         checked.map_err(|error| Box::new(Problem::of_spec(&error, "/disk")))?;
         if self.disk.has_overlay() != self.overlay.is_some() {
             let detail = "`overlay` is required if and only if the disk has an overlay";
-            return Err(problem_at("/overlay", detail));
+            return Err(Problem::invalid_value("/overlay", detail));
         }
         if self.disk.server.is_some() != self.server_directory.is_some() {
             let detail = "`server_directory` is required if and only if the disk has a `server`";
-            return Err(problem_at("/server_directory", detail));
+            return Err(Problem::invalid_value("/server_directory", detail));
         }
         let mut passed = PassedFiles::new(passed);
         self.try_map_files(|file, pointer| passed.take(file, pointer))
@@ -428,19 +427,11 @@ fn set_id(field: &mut Option<String>, id: &str, pointer: &str) -> Result<(), Box
     match field {
         Some(other) if other != id => {
             let detail = format!("the path of the request has the ID `{id}`, not `{other}`");
-            Err(problem_at(pointer, &detail))
+            Err(Problem::invalid_value(pointer, detail))
         }
         _ => {
             *field = Some(id.to_owned());
             Ok(())
         }
     }
-}
-
-/// Returns the problem of a value at `pointer` in the request.
-fn problem_at(pointer: &str, detail: &str) -> Box<Problem> {
-    Box::new(Problem {
-        pointer: Some(pointer.to_owned()),
-        ..Problem::new(ErrorCode::InvalidValue, detail)
-    })
 }

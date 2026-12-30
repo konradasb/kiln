@@ -6,13 +6,11 @@
 
 use std::path::Path;
 
-use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{CHANGED_PAGES_FILE, MEMORY_FILE, STATE_FILE, SavedDisk, WORKING_SET_FILE};
-use kiln_spec::descriptor_in;
+use kiln_spec::{descriptor_in, pointer_step};
 
 use super::SavedVm;
 use crate::Problem;
-use crate::forks::pointer_step;
 
 impl SavedVm {
     /// Checks that each entry of `files` replaces a file of one of the snapshots by an open file.
@@ -29,10 +27,10 @@ impl SavedVm {
             };
             let detail = format!("`{}` {problem}", path.display());
             let pointer = pointer_step(&path.to_string_lossy());
-            return Err(Box::new(Problem {
-                pointer: Some(format!("/snapshot/files/{pointer}")),
-                ..Problem::new(ErrorCode::InvalidValue, detail)
-            }));
+            return Err(Problem::invalid_value(
+                format!("/snapshot/files/{pointer}"),
+                detail,
+            ));
         }
         Ok(())
     }
@@ -63,6 +61,7 @@ fn is_file_of_snapshot(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kiln_error_codes::ErrorCode;
     use serde_json::json;
 
     use super::*;
