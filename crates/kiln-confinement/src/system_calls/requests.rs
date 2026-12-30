@@ -101,6 +101,9 @@ const TRAP_RECEIVE: u32 = 0xc050_2100;
 /// `SECCOMP_IOCTL_NOTIF_SEND`: answers a trapped system call.
 const TRAP_ANSWER: u32 = 0xc018_2101;
 
+/// `SECCOMP_IOCTL_NOTIF_ID_VALID`: checks that the thread of a trapped system call still waits.
+const TRAP_CHECK: u32 = 0x4008_2102;
+
 /// `SECCOMP_IOCTL_NOTIF_ADDFD`: gives a file to the thread of a trapped system call.
 const TRAP_ADD_FILE: u32 = 0x4018_2103;
 
@@ -160,7 +163,7 @@ pub(super) fn of(kind: ThreadKind) -> Vec<u32> {
             USERFAULTFD_ZEROPAGE,
             USERFAULTFD_UNREGISTER,
         ],
-        ThreadKind::RingServer => vec![TRAP_RECEIVE, TRAP_ADD_FILE, TRAP_ANSWER],
+        ThreadKind::RingServer => vec![TRAP_CHECK, TRAP_RECEIVE, TRAP_ADD_FILE, TRAP_ANSWER],
         ThreadKind::Gateway | ThreadKind::ImageDownloader => vec![SET_NON_BLOCKING],
         ThreadKind::FileServer
         | ThreadKind::FileServerStarter

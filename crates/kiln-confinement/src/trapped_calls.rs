@@ -77,6 +77,15 @@ impl TrapListener {
         Ok(Self(unsafe { OwnedFd::from_raw_fd(listener) }))
     }
 
+    /// Returns whether the file is a listener. Another process may have sent a different file.
+    #[must_use]
+    pub fn is_genuine(&self) -> bool {
+        // The IDs of the kernel begin with a random number, so this one very likely has no call.
+        let mut id = 0_u64;
+        let checked = self.request_uninterrupted(libc::SECCOMP_IOCTL_NOTIF_ID_VALID, &raw mut id);
+        checked.map_or_else(|error| error.kind() == ErrorKind::NotFound, |_| true)
+    }
+
     /// Waits for the next call. Returns `None` if its thread has ended in the meantime, or if the
     /// wait was interrupted.
     ///

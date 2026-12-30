@@ -293,8 +293,10 @@ impl Server {
     /// Waits for messages or a system call, and handles them.
     fn serve_once(&mut self) -> io::Result<()> {
         let calls = self.receive_messages(None)?;
-        // No thread has the filter any more, which the kernel would report without end.
-        if calls.intersects(PollFlags::HUP | PollFlags::ERR) {
+        // No thread has the filter any more, which the kernel would report without end. In
+        // contrast, `ERR` only means that the kernel has interrupted its own wait for the lock of
+        // the filter.
+        if calls.contains(PollFlags::HUP) {
             self.listener = None;
         }
         if calls.contains(PollFlags::IN)
@@ -315,8 +317,7 @@ impl Server {
         Ok(())
     }
 
-    /// Receives a system call, and closes a listener that fails. On a host without `io_uring`, no
-    /// VM has sent one, so the server accepts any file as a listener. The other VMs still need the
+    /// Receives a system call, and closes a listener that fails. The other VMs still need the
     /// server for connections.
     fn receive_call(&mut self) -> Option<TrappedCall> {
         let received = self.listener.as_ref()?.receive();
@@ -394,7 +395,7 @@ impl Server {
         match (message, files.next()) {
             // A second listener would come from a thread that the guest has taken over.
             (Message::Listener, Some(file)) if self.listener.is_none() => {
-                self.listener = Some(file.into());
+                self.listener = Some(TrapListener::from(file)).filter(TrapListener::is_genuine);
             }
             (Message::Connection, Some(socket)) => self.connect(socket, index),
             (Message::Ring { token, size }, Some(answer)) => {

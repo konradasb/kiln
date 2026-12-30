@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Write;
+use std::io::{Write, pipe};
 
 use kiln_unix_socket::send_with_files;
 
@@ -127,12 +127,24 @@ fn a_file_that_is_no_listener_does_not_end_the_server() {
     let (mut server, client) = server();
     let other = connect(&client);
     // This file is always readable, like a listener with a call.
-    send_file(&client, Message::Listener, File::open("/dev/null").unwrap());
+    let file = || File::open("/dev/null").unwrap();
+    send_file(&client, Message::Listener, file());
     receive_all(&mut server);
-    assert!(server.listener.is_some());
+    assert!(server.listener.is_none());
+    server.listener = Some(OwnedFd::from(file()).into());
     server.serve_once().unwrap();
     assert!(server.listener.is_none());
     assert!(is_served(&mut server, &other, 1));
+}
+
+#[test]
+fn an_interrupted_poll_does_not_end_the_listener() {
+    let (mut server, _client) = server();
+    // `poll` reports `ERR` for this file, as for a listener after an interruption.
+    let (_, writer) = pipe().unwrap();
+    server.listener = Some(OwnedFd::from(writer).into());
+    server.serve_once().unwrap();
+    assert!(server.listener.is_some());
 }
 
 #[test]
