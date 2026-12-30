@@ -200,10 +200,13 @@ fn the_api_can_create_a_vm_from_the_spec_of_an_image() {
 
 #[test]
 #[ignore = "needs a lab host"]
-fn a_snapshot_without_all_its_files_is_removed() {
+fn a_snapshot_without_all_its_files_is_not_created() {
     let user = user_with_service();
-    user.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    let tracked = "--set=memory.track_changes=true";
+    user.kiln(&["run", "--detach", tracked, "--name=web", IMAGE]);
     user.wait_for_output("web", "READY\n");
+    let first = user.directory.join("first");
+    user.kiln(&["snapshot", "create", "web", first.to_str().unwrap()]);
     // The command cannot read this initramfs. The guest no longer needs it.
     let initramfs = user.directory.join("images/vms/web/initramfs.cpio");
     fs::remove_file(&initramfs).unwrap();
@@ -213,6 +216,10 @@ fn a_snapshot_without_all_its_files_is_removed() {
     user.expect_failure(&create, 3, "to add the initramfs");
     assert!(!snapshot.exists());
     fs::remove_dir(&initramfs).unwrap();
+    // The last snapshot of the VM is still the first one.
+    let second = user.directory.join("second");
+    let [first, second] = [&first, &second].map(|path| path.to_str().unwrap());
+    user.kiln(&["snapshot", "create", "--parent", first, "web", second]);
     user.kiln(&create);
     user.kiln(&["rm", "--force", "web"]);
 

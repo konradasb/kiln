@@ -32,7 +32,7 @@ use crate::vm_description::complete;
 pub(crate) use attached::run_attached;
 pub(crate) use boot_files::BootFiles;
 use main_program::ProgramFlags;
-pub(crate) use snapshot_files::{RestoredFiles, copy_saved_initramfs, save_initramfs};
+pub(crate) use snapshot_files::{InitramfsCopy, RestoredFiles, copy_saved_initramfs};
 pub(crate) use vm_files::VmFiles;
 
 /// The ID of the root disk in the spec.

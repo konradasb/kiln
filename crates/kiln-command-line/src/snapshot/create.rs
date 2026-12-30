@@ -12,8 +12,6 @@ use kiln_snapshot::SnapshotId;
 
 use super::inspect::read;
 use super::progress_line::ProgressLine;
-#[cfg(target_os = "linux")]
-use super::remove_incomplete;
 use super::stream_file::STANDARD_STREAM;
 #[cfg(target_os = "linux")]
 use super::stream_file::enlarge_pipe;
@@ -21,7 +19,7 @@ use crate::Error;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 #[cfg(target_os = "linux")]
-use crate::image_vm::{VmFiles, save_initramfs};
+use crate::image_vm::{InitramfsCopy, VmFiles};
 use crate::named_vm::NamedVm;
 
 /// The arguments of `kiln snapshot create`.
@@ -94,17 +92,22 @@ impl Create {
             },
         };
         if self.directory != Path::new(STANDARD_STREAM) {
+            // A failure after the snapshot would be too late: it is already the last one of the VM.
+            #[cfg(target_os = "linux")]
+            let initramfs = match (&vm, &store) {
+                (NamedVm::Background(_), Some(store)) => InitramfsCopy::read(&spec, store)?,
+                _ => None,
+            };
             let signals = DeferredSignals::block()?;
             let client = vm.client().cancelled_by(signals.file()?);
             let progress = ProgressLine::show(&client);
             let snapshot = client.save(&self.directory, &options)?;
             drop(progress);
-            #[cfg(target_os = "linux")]
-            if let (NamedVm::Background(_), Some(store)) = (&vm, &store) {
-                save_initramfs(&spec, store, &self.directory)
-                    .inspect_err(|_| remove_incomplete(&self.directory))?;
-            }
             writeln!(output, "{}", snapshot.id)?;
+            #[cfg(target_os = "linux")]
+            if let Some(initramfs) = initramfs {
+                initramfs.write_to(&self.directory)?;
+            }
             return Ok(());
         }
         let stream = io::stdout();

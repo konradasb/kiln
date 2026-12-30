@@ -10,7 +10,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::iter;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kiln_image_store::ImageStore;
 use kiln_spec::{SpecOverrides, VmSpec};
@@ -107,31 +107,65 @@ impl RestoredFiles {
     }
 }
 
-/// Adds the initramfs of a VM from an image in `store` to the new snapshot in `directory`.
-pub(crate) fn save_initramfs(
-    spec: &VmSpec,
-    store: &ImageStore,
-    directory: &Path,
-) -> Result<(), Failure> {
-    let Some(original) = VmFiles::initramfs_in(spec, store) else {
-        return Ok(());
-    };
-    copy(original, directory)
+/// The initramfs of a VM from an image, for its next snapshot.
+#[derive(Debug)]
+pub(crate) struct InitramfsCopy {
+    /// The path of the original.
+    original: PathBuf,
+    /// The content.
+    content: Vec<u8>,
+}
+
+impl InitramfsCopy {
+    /// Reads the initramfs of a VM from an image in `store`. Returns `None` if the VM has none, or
+    /// if the file no longer exists.
+    pub(crate) fn read(spec: &VmSpec, store: &ImageStore) -> Result<Option<Self>, Failure> {
+        let Some(original) = VmFiles::initramfs_in(spec, store) else {
+            return Ok(None);
+        };
+        let content = read_if_present(original).map_err(|error| not_added(&error))?;
+        Ok(content.map(|content| Self {
+            original: original.to_owned(),
+            content,
+        }))
+    }
+
+    /// Adds the initramfs to the new snapshot in `directory`. The snapshot must remain after a
+    /// failure, because the next incremental one can only have this parent.
+    pub(crate) fn write_to(&self, directory: &Path) -> Result<(), Failure> {
+        let path = directory.join(SAVED_INITRAMFS);
+        write_private(&path, &self.content).map_err(|error| Failure {
+            fix: Some(format!(
+                "the rest of the snapshot is complete, so copy {} to {}",
+                self.original.display(),
+                path.display()
+            )),
+            ..not_added(&error)
+        })
+    }
 }
 
 /// Adds the initramfs in the snapshot `from`, if there is one, to the merged snapshot in `to`.
 pub(crate) fn copy_saved_initramfs(from: &Path, to: &Path) -> Result<(), Failure> {
-    copy(&from.join(SAVED_INITRAMFS), to)
+    let content = read_if_present(&from.join(SAVED_INITRAMFS));
+    let copied = content.and_then(|content| match content {
+        Some(content) => write_private(&to.join(SAVED_INITRAMFS), &content),
+        None => Ok(()),
+    });
+    copied.map_err(|error| not_added(&error))
 }
 
-/// Copies an initramfs, if it exists, to the directory of a snapshot.
-fn copy(source: &Path, directory: &Path) -> Result<(), Failure> {
-    let copied = match read(source) {
-        Ok(content) => write_private(&directory.join(SAVED_INITRAMFS), &content),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    };
-    copied.map_err(|error| host_failure("to add the initramfs to the snapshot", &error))
+/// Returns the failure for a snapshot that lacks its initramfs.
+fn not_added(error: &io::Error) -> Failure {
+    host_failure("to add the initramfs to the snapshot", error)
+}
+
+/// Reads an initramfs, if it exists.
+fn read_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        content => content.map(Some),
+    }
 }
 
 /// Reads an initramfs. A snapshot is untrusted. A symbolic link in it could otherwise lead to a
@@ -155,7 +189,6 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
-    use std::path::PathBuf;
 
     use kiln_spec::DiskSpec;
 
@@ -296,6 +329,30 @@ mod tests {
         let mut overrides = SpecOverrides::default();
         assert!(plan(&[], None, &mut overrides).is_none());
         assert_eq!(overrides, SpecOverrides::default());
+    }
+
+    #[test]
+    fn an_initramfs_that_cannot_be_added_leaves_the_snapshot() {
+        let directory = directory("not-added");
+        let store = ImageStore::new(directory.join("images"));
+        let spec = spec(store.clone());
+        assert!(InitramfsCopy::read(&spec, &store).unwrap().is_none());
+        let files = VmFiles::of(store.clone(), "web");
+        files.write(Some(b"agent")).unwrap();
+        let copy = InitramfsCopy::read(&spec, &store).unwrap().unwrap();
+        fs::create_dir(directory.join(SAVED_INITRAMFS)).unwrap();
+        let failure = copy.write_to(&directory).unwrap_err();
+        let fix = failure.fix.unwrap();
+        for path in [files.initramfs(), directory.join(SAVED_INITRAMFS)] {
+            assert!(fix.contains(path.to_str().unwrap()), "{fix}");
+        }
+        assert!(directory.exists());
+
+        // The command fails before the snapshot if it cannot read the file.
+        fs::remove_file(files.initramfs()).unwrap();
+        fs::create_dir(files.initramfs()).unwrap();
+        assert!(InitramfsCopy::read(&spec, &store).is_err());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
