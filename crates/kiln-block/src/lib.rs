@@ -57,7 +57,7 @@ use linux as system;
 use macos as system;
 
 use std::fs::File;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use activity::DiskCounters;
@@ -132,6 +132,8 @@ pub struct Block {
     /// Wakes the task of each queue when a read from a disk server can continue. Without a server,
     /// there is no event. The events exist early for the same reason.
     fetch_events: Vec<Arc<Event>>,
+    /// Whether the current session may drop the reads that wait for a disk server when it stops.
+    is_abandoned: Arc<AtomicBool>,
     /// The capacity that the driver has last been told of. It reads the capacity before it
     /// activates the device.
     announced_sectors: AtomicU64,
@@ -180,6 +182,7 @@ impl Block {
             counters: (0..queue_count).map(|_| Arc::default()).collect(),
             commit_wakeups: events(wakeup_count)?,
             fetch_events: events(fetch_event_count)?,
+            is_abandoned: Arc::default(),
             signal: Mutex::new(None),
         })
     }
@@ -450,6 +453,7 @@ impl Device for Block {
         *self.signal.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(Arc::clone(&session.signal));
         self.announce_size();
+        self.is_abandoned.store(false, Ordering::Release);
         let storage = self.storage();
         let count = session.queues.len();
         let overlaid = storage.disk.overlay().filter(|_| count > 0);
@@ -473,9 +477,10 @@ impl Device for Block {
                 overlaid: overlaid.next(),
                 claims: claims.next(),
                 formatted: FormattedReads::new(&storage),
-                fetching: fetching
-                    .next()
-                    .map(|event| Fetching::new(&storage.disk, Arc::clone(event))),
+                fetching: fetching.next().map(|event| {
+                    let is_abandoned = Arc::clone(&self.is_abandoned);
+                    Fetching::new(&storage.disk, Arc::clone(event), is_abandoned)
+                }),
                 counters: counters.next().map_or_default(Arc::clone),
             };
             let (storage, limits) = (Arc::clone(&storage), self.limits.clone());
@@ -486,6 +491,15 @@ impl Device for Block {
         // disk would otherwise stay unusable after a reset by the driver.
         if let Some((file, started)) = storage.disk.overlay().zip(started) {
             started.put_back(file);
+        }
+    }
+
+    /// Drops the reads that wait for a disk server. The host completes all other requests.
+    fn abandon_requests(&self) {
+        self.is_abandoned.store(true, Ordering::Release);
+        // The tasks may be stopping already.
+        for event in &self.fetch_events {
+            event.signal();
         }
     }
 

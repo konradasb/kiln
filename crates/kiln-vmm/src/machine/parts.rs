@@ -239,6 +239,7 @@ impl Parts {
         if self.spec.disks.iter().all(|disk| disk.overlay.is_none()) {
             return;
         }
+        self.board.abandon_requests();
         let written = self.rest_devices().and_then(|_resting| self.write_disks());
         if let Err(error) = written {
             log::warn!("cannot write the last data of the guest to its overlays: {error}");

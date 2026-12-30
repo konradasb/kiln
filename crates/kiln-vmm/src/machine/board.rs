@@ -370,6 +370,14 @@ impl Board {
         Err(MachineError::DeviceStuck { slot, device: None })
     }
 
+    /// Allows the devices to drop the requests that they cannot complete at present. The guest must
+    /// not continue.
+    pub(super) fn abandon_requests(&self) {
+        for (_, transport) in &self.transports {
+            transport.abandon_requests();
+        }
+    }
+
     /// Resets the board for a new guest. The vCPUs must be paused.
     ///
     /// The devices first complete the requests of the previous guest. Only those that a device
@@ -382,9 +390,7 @@ impl Board {
     /// unusable.
     pub(super) fn reset(&mut self) -> Result<(), MachineError> {
         self.host_devices.stop()?;
-        for (_, transport) in &self.transports {
-            transport.abandon_requests();
-        }
+        self.abandon_requests();
         for RestingDevice { slot, transport } in self.rest()? {
             self.pci.remove(slot);
             self.connect_unused(slot, transport.into_device())?;

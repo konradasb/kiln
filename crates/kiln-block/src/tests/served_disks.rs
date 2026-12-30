@@ -239,6 +239,37 @@ fn a_stopping_device_completes_its_reads_first() {
 }
 
 #[test]
+fn a_reset_does_not_wait_for_the_server() {
+    // The reset can begin while the device is stopping already.
+    for is_stopping in [false, true] {
+        let (mut server, disk) = Server::start(IoMethod::IoUring, DEADLINE, OnTimeout::FailRead);
+        let overlay = server.image.overlay();
+        let disk = disk.with_overlay(&overlay, &[], WhenNew::Create).unwrap();
+        let mut guest = start(disk, IoMethod::IoUring, 1);
+        write(&mut guest, 1, 0xaa);
+        begin_read(&mut guest, 0, 0, PIECE_SECTORS, 512);
+        assert_eq!(server.wanted(), pieces(1, 1));
+        let queues = if is_stopping {
+            let mut stopping = guest.device.stop();
+            assert!(stopping.wait(Duration::from_millis(50)).is_none());
+            guest.device.abandon_requests();
+            stopping.wait(DEADLINE).unwrap()
+        } else {
+            guest.device.abandon_requests();
+            guest.device.stop().wait(DEADLINE).unwrap()
+        };
+        // The new session is that of another driver, whose reads wait again.
+        guest.resume(queues);
+        begin_read(&mut guest, 0, 1, 2 * PIECE_SECTORS, 512);
+        assert_eq!(server.wanted(), pieces(2, 1));
+        server.provide(pieces(1, 2));
+        guest.answers(0, 1);
+        assert_eq!(result(&guest, 1, 512), (DONE, vec![16]));
+        assert_eq!(result(&guest, 0, 0).0, 0xff);
+    }
+}
+
+#[test]
 fn a_fork_has_its_own_connection() {
     let (mut server, disk) = Server::start(IoMethod::IoUring, DEADLINE, OnTimeout::FailRead);
     let parent = start(disk, IoMethod::IoUring, 1);

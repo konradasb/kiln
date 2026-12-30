@@ -2,6 +2,7 @@
 
 use std::mem;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use kiln_event::Event;
 use kiln_served_image::{Outcome, ServedImage, Want};
@@ -19,17 +20,20 @@ pub(crate) struct Fetching {
     event: Arc<Event>,
     /// The waiting reads.
     waiting: Vec<(Request, Arc<Want>)>,
+    /// Whether the driver no longer waits for the reads.
+    is_abandoned: Arc<AtomicBool>,
 }
 
 impl Fetching {
     /// Returns the state for a queue of this disk, without waiting reads.
-    pub(crate) fn new(disk: &Disk, event: Arc<Event>) -> Self {
+    pub(crate) fn new(disk: &Disk, event: Arc<Event>, is_abandoned: Arc<AtomicBool>) -> Self {
         let images = disk.servers();
         let images = images.map(|(file, image)| (file, Arc::clone(image)));
         Self {
             images: images.collect(),
             event,
             waiting: Vec::new(),
+            is_abandoned,
         }
     }
 
@@ -70,6 +74,13 @@ impl Fetching {
     /// Drops the waiting reads, which are never completed.
     pub(crate) fn give_up(&mut self) {
         self.waiting.clear();
+    }
+
+    /// Drops the waiting reads if the driver has abandoned them. The task must be stopping.
+    pub(crate) fn drop_abandoned(&mut self) {
+        if self.is_abandoned.load(Ordering::Acquire) {
+            self.give_up();
+        }
     }
 
     /// Returns whether no read waits.

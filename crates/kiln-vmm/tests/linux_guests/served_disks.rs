@@ -144,11 +144,15 @@ fn a_silent_disk_server_stops_the_vm() {
     });
     let mut vm = start(missing);
     let _client = client.join().unwrap();
-    wait_until_stopped(&mut vm);
-    assert_eq!(vm.state(), VmState::Stopped);
-    let stop = vm.stop_cause().unwrap();
-    assert_eq!(stop.reason, StopReason::Failed);
-    let error = stop.error.as_ref().unwrap();
-    assert_eq!(error.code(), ErrorCode::DiskNotServed, "{error}");
-    assert!(error.to_string().contains("within 500ms"), "{error}");
+    // The waiting read does not prevent the next start, whose reads wait in turn.
+    for _ in 0..2 {
+        wait_until_stopped(&mut vm);
+        assert_eq!(vm.state(), VmState::Stopped);
+        let stop = vm.stop_cause().unwrap();
+        assert_eq!(stop.reason, StopReason::Failed);
+        let error = stop.error.as_ref().unwrap();
+        assert_eq!(error.code(), ErrorCode::DiskNotServed, "{error}");
+        assert!(error.to_string().contains("within 500ms"), "{error}");
+        vm.act(Action::Start).unwrap();
+    }
 }

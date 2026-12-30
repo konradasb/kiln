@@ -66,8 +66,10 @@ queue depth 32 (file: 174,489). These are medians of 3 runs of 2 s with `fio` an
 
 **Limits.**
 
-- *A snapshot, a fork or a reboot waits for the unfinished reads.* It fails after 5 s, as for any
-  other device that does not complete its requests.
+- *A snapshot or a fork waits for the unfinished reads.* It fails after 5 s, as for any other device
+  that does not complete its requests. A reboot, the end of the VM and a reset by the driver drop
+  these reads, because no guest waits for them any more. Otherwise, a VM would end without the writes
+  of its overlays that the guest has not flushed.
 - *A disk with a server cannot be added to a running VM.* The confined thread that adds the device
   also serves the clients of the VM, and must not wait for the server. Since
   [0228](0228-hotplug-of-served-disks.md), the client waits instead.

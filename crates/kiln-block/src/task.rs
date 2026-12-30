@@ -221,6 +221,13 @@ impl BlockTask {
         Ok(progress)
     }
 
+    /// Drops the reads that wait for a disk server, if the driver has abandoned them.
+    fn drop_abandoned(&mut self) {
+        if let Some(fetching) = &mut self.queue.fetching {
+            fetching.drop_abandoned();
+        }
+    }
+
     /// Discards completed requests without a response. More work remains if the kernel has not
     /// accepted all requests.
     fn discard(&mut self) -> Progress {
@@ -281,8 +288,10 @@ impl Task for BlockTask {
     type Output = Vec<ActiveQueue>;
 
     fn run(&mut self, _wakeup: Wakeup) -> Progress {
-        if self.phase == Phase::Broken {
-            return self.discard();
+        match self.phase {
+            Phase::Broken => return self.discard(),
+            Phase::Stopping => self.drop_abandoned(),
+            Phase::Serving => {}
         }
         self.serve().unwrap_or_else(|error| {
             log::warn!(
@@ -298,6 +307,7 @@ impl Task for BlockTask {
     fn begin_stop(&mut self) {
         if self.phase == Phase::Serving {
             self.phase = Phase::Stopping;
+            self.drop_abandoned();
         }
     }
 
