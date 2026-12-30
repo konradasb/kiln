@@ -78,14 +78,18 @@ export interface Relay {
 /** Returns the numbers of the descriptors of a file that has several, one for each queue. */
 export function queueDescriptors(first: number, queues: number): { fd: number }[] {
   // The number can come from the process of a VM, and must not use up the memory of this program.
-  if (queues > MAX_PASSED_FILES) {
-    throw tooManyFiles(first + queues);
-  }
+  checkFileCount(first + queues);
   return Array.from({ length: queues }, (_, queue) => ({ fd: first + queue }));
 }
 
-function tooManyFiles(count: number): RangeError {
-  return new RangeError(`the request has ${count} files, and at most ${MAX_PASSED_FILES} fit`);
+/**
+ * Fails if a request has no room for this number of files. The number can come from the process of
+ * a VM, so it is checked before the files are created.
+ */
+export function checkFileCount(count: number): void {
+  if (count > MAX_PASSED_FILES) {
+    throw new RangeError(`the request has ${count} files, and at most ${MAX_PASSED_FILES} fit`);
+  }
 }
 
 /** Starts a relay to a socket, and waits until it has created all networks. */
@@ -95,10 +99,7 @@ export async function openRelay(
   files: readonly PassedFile[],
   signal?: AbortSignal,
 ): Promise<Relay> {
-  const count = descriptorCount(files);
-  if (count > MAX_PASSED_FILES) {
-    throw tooManyFiles(count);
-  }
+  checkFileCount(descriptorCount(files));
   const descriptors: (number | Socket)[] = [];
   const passed = files.flatMap((file) => {
     if ("descriptor" in file || "socket" in file) {

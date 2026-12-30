@@ -123,6 +123,10 @@ func (c *Client) Snapshot(
 		})
 	}
 
+	// Each disk has a file, and so have the state and the memory.
+	if err := checkFileCount(2 + len(disks)); err != nil {
+		return nil, fmt.Errorf("kiln: cannot save the VM: %w", err)
+	}
 	files, err := newSnapshotDirectory(directory)
 	if err != nil {
 		return nil, err

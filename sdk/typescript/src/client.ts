@@ -70,7 +70,7 @@ import { connectToPort, type GuestVsock, INTERVAL_MS, REMOTE_INTERVAL_MS } from 
 import { connectToDestination } from "./migration.js";
 import { directFlag, freeId, hasDevice, hasShare, NewDevice } from "./new-device.js";
 import { addNetworks } from "./passed-networks.js";
-import type { PassedFile } from "./relay.js";
+import { checkFileCount, type PassedFile } from "./relay.js";
 import {
   type Credentials,
   type RemoteHost,
@@ -483,6 +483,8 @@ export class Client {
       }
     }
     const disks = disksToSave(await this.vm(name, options), options.withDisks ?? false);
+    // Each disk has a file, and so have the state and the memory.
+    checkFileCount(2 + disks.length);
     const created = await NewSnapshot.create(directory, disks, options.changesSince);
     try {
       const request: HttpRequest = {

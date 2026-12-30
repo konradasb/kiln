@@ -14,7 +14,7 @@ from typing import Any, Protocol, TypeVar
 from urllib.parse import quote
 
 from . import _dumps, _snapshot_stream, _snapshots
-from ._connection import Connection, Deadline, read_body, read_document
+from ._connection import Connection, Deadline, check_file_count, read_body, read_document
 from ._descriptors import descriptors
 from ._devices import NewDevice, direct_flag, free_id, has_device, has_share
 from ._documents import from_json, to_json
@@ -517,6 +517,8 @@ class Client:
             with self._connect() as connection:
                 response = self._request_stream(connection, name, changes_since, disks)
                 return _snapshot_stream.store(response, directory)
+        # Each disk has a file, and so have the state and the memory.
+        check_file_count(2 + len(disks))
         with _snapshots.NewSnapshot(directory, disks, changes_since) as new:
             snapshot = self._post(_path(name, "snapshots"), Snapshot, new.request, new.files)
             new.keep()

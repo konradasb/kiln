@@ -205,6 +205,18 @@ func (r *resources) network(card Network, network ChildNetwork) (newNetwork, err
 	return r.passed.addNetwork(network, 0), nil
 }
 
+// countOverlayFiles returns the number of files for the new overlays of a VM and its
+// children. Each overlay is opened twice.
+func countOverlayFiles(disks []Disk, children int) int {
+	count := 0
+	for _, disk := range disks {
+		if disk.hasOverlay() {
+			count += 2 * (1 + children)
+		}
+	}
+	return count
+}
+
 // overlays creates a new overlay for each disk that has one, as specified by
 // the caller or of the same kind as before.
 func (r *resources) overlays(

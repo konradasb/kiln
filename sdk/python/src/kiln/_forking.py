@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import _models as models
+from ._connection import check_file_count
 from ._devices import direct_flag, make_temporary_overlay
 from ._tap import open_tap
 from ._vhost import open_vhost
@@ -50,6 +51,9 @@ class Forking:
         self._made: list[str] = []
         self.files: list[int] = []
         """The files that are sent with the request."""
+        # The VM and each child get two files for each overlay.
+        with_overlay = [disk for disk in vm.spec.disks if disk.overlay or disk.temporary_overlay]
+        check_file_count(2 * len(with_overlay) * (1 + len(children)))
         try:
             self.request = models.CreateForks(
                 disks=self._overlays(overlays),

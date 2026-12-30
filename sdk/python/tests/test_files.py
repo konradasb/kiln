@@ -91,6 +91,15 @@ class SnapshotTest(FakeTest):
                 self.kiln(respond).snapshot("web", self.directory / "snapshot")
             self.assertEqual(self.names(), [])
 
+    def test_too_many_disks_are_refused_before_their_files_are_created(self) -> None:
+        disk = {"id": "disk0", "path": "/root", "temporary_overlay": "/nothing"}
+        client = self.kiln(lambda _: (200, vm_document([disk] * 253)))
+        # The first attempt to create a file would fail.
+        with self.assertRaisesRegex(ValueError, "the maximum is 253"):
+            client.snapshot("web", "/nothing/snapshot")
+        with self.assertRaisesRegex(ValueError, "the maximum is 253"):
+            client.fork("web", [])
+
     def test_an_interrupted_snapshot_leaves_no_files(self) -> None:
         is_over = threading.Event()
         client_thread = threading.get_ident()

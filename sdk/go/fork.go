@@ -244,6 +244,9 @@ func (c *Client) Fork(
 	if err := c.omitUnacceptedVhost(ctx, &vm.Spec); err != nil {
 		return nil, err
 	}
+	if err := checkFileCount(countOverlayFiles(vm.Spec.Disks, len(children))); err != nil {
+		return nil, fmt.Errorf("kiln: cannot fork the VM: %w", err)
+	}
 
 	var making resources
 	defer making.closeFiles()

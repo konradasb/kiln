@@ -33,6 +33,15 @@ MAX_PASSED_FILES = 253
 _BUSY_INTERVAL = 0.001
 
 
+def check_file_count(count: int) -> None:
+    """Fails if a request has no room for this number of files.
+
+    The number can come from the process of a VM, so it is checked before the files are created.
+    """
+    if count > MAX_PASSED_FILES:
+        raise ValueError(f"the request has {count} files, but the maximum is {MAX_PASSED_FILES}")
+
+
 class Deadline:
     """The end of an optional time limit."""
 
@@ -148,10 +157,7 @@ class Connection:
         self, method: str, path: str, headers: dict[str, str], body: bytes, files: Sequence[int]
     ) -> http.client.HTTPResponse:
         """Sends a request, and returns the response. An error response raises an exception."""
-        if len(files) > MAX_PASSED_FILES:
-            raise ValueError(
-                f"the request has {len(files)} files, but the maximum is {MAX_PASSED_FILES}"
-            )
+        check_file_count(len(files))
         headers = {
             **self._headers,
             "Content-Type": "application/json",

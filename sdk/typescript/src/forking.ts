@@ -22,7 +22,7 @@ import type {
 import { InvalidResponseError, KilnError, ProblemError } from "./errors.js";
 import type { Child, ChildNetwork, Forks, Overlay } from "./forks.js";
 import { directFlag, NEW_FILE } from "./new-device.js";
-import { descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
+import { checkFileCount, descriptorCount, type PassedFile, queueDescriptors } from "./relay.js";
 import { mtuOf } from "./tap.js";
 import { openVhost } from "./vhost.js";
 
@@ -57,6 +57,11 @@ export class Forking {
 
   /** Creates the files for a fork. */
   static async prepare(plan: ForkPlan): Promise<Forking> {
+    // The VM and each child get two files for each overlay.
+    const withOverlay = (plan.vm.spec.disks ?? []).filter(
+      ({ overlay, temporary_overlay }) => overlay || temporary_overlay,
+    );
+    checkFileCount(2 * withOverlay.length * (1 + plan.children.length));
     const forking = new Forking(plan);
     try {
       const disks = await forking.#newOverlays(plan.overlays);

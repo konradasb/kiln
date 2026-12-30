@@ -92,6 +92,16 @@ func do[T any](ctx context.Context, c *Client, r request) (*T, error) {
 	return answer, nil
 }
 
+// checkFileCount fails if this number of open files does not fit into a request.
+// The number can come from the process of a VM, so it is checked before the files
+// are created.
+func checkFileCount(count int) error {
+	if count > maxPassedFiles {
+		return fmt.Errorf("the request has %d files, and no more than %d fit into one", count, maxPassedFiles)
+	}
+	return nil
+}
+
 // send sends a request over its own connection, and returns the response. An
 // error response becomes an error.
 //
@@ -99,9 +109,8 @@ func do[T any](ctx context.Context, c *Client, r request) (*T, error) {
 // closed in the meantime, and it would be unknown whether the request can be
 // repeated.
 func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
-	if count := len(r.descriptors) + len(r.files); count > maxPassedFiles {
-		return nil, fmt.Errorf("kiln: the request has %d files, and no more than %d fit into one",
-			count, maxPassedFiles)
+	if err := checkFileCount(len(r.descriptors) + len(r.files)); err != nil {
+		return nil, fmt.Errorf("kiln: %w", err)
 	}
 	if c.remote != nil && len(r.descriptors)+len(r.files) > 0 {
 		return nil, errFilesNotSent

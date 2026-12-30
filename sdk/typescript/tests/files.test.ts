@@ -80,6 +80,14 @@ describe("snapshots", () => {
     await assert.rejects(stream.toArray());
   });
 
+  test("too many disks are refused before their files are created", async (t) => {
+    const disk = { id: "disk0", path: "/root", temporary_overlay: "/nothing" };
+    const { client } = await fakeKiln(t, () => [200, vmDocument(Array(253).fill(disk))]);
+    // The first attempt to create a file would fail.
+    await assert.rejects(client.snapshot("web", "/nothing/snapshot"), /at most 253 fit/);
+    await assert.rejects(client.fork("web", []), /at most 253 fit/);
+  });
+
   test("a failed snapshot leaves no files", async (t) => {
     const directory = await newDirectory(t);
     const astray = [{ id: "a/../../b", path: "/a", temporary_overlay: "/tmp" }];

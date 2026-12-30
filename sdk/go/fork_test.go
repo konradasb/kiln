@@ -26,6 +26,20 @@ func forkable(
 	})
 }
 
+func TestTooManyDisksAreRefusedBeforeTheirFilesAreCreated(t *testing.T) {
+	disk := `{"id":"disk0","path":"/root","temporary_overlay":"/nothing"}`
+	disks := "[" + strings.Repeat(disk+",", maxPassedFiles-1) + disk + "]"
+	client, _ := fakeKiln(t, func(fakeRequest) (int, string) { return 200, vmDocument(disks) })
+	// The first attempt to create a file would fail.
+	_, saved := client.Snapshot(t.Context(), "web", "/nothing/snapshot")
+	_, forked := client.Fork(t.Context(), "web", nil)
+	for _, err := range []error{saved, forked} {
+		if err == nil || !strings.Contains(err.Error(), "no more than 253") {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
 func TestAForkGetsSocketsAndOverlays(t *testing.T) {
 	directory := scratch(t)
 	client, requests := forkable(t, directory, 201, `{"vm":THE_VM,"children":[
