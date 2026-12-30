@@ -94,7 +94,7 @@ forks before the process has a second thread.
 | [`src/allocator.rs`](src/allocator.rs) | the global allocator |
 | `tests/run/` | foreground VMs and the terminal |
 | `tests/background/` | background VMs: lifecycle, snapshots, forks, networks, guest agent, upgrades from earlier releases |
-| `tests/run_on_macos/` | VMs on a Mac, their networks, and the errors for features that require Linux |
+| `tests/run_on_macos/` | VMs on a Mac, their networks and shared directories, and the errors for features that require Linux |
 | `tests/serve.rs`, `tests/expose.rs` | the API, locally and over TLS |
 | `tests/jail` | the restrictions of a jailed process |
 | `tests/crashes.rs` | fatal signals and failed allocations |

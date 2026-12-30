@@ -11,6 +11,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod networks;
+mod shares;
 
 use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -299,7 +300,6 @@ fn a_missing_feature_is_named() {
             &["--net=backend=user,socket=x"],
             "network cards with a `socket`",
         ),
-        (&["--share=."], "shared directories"),
         (&["--disk=path=x,direct_io=true"], "disks with direct I/O"),
         (&["-f", "forkable.toml"], "forks"),
         (&["alpine"], "container images"),

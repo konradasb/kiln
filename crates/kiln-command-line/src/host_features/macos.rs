@@ -18,9 +18,6 @@ pub(super) fn is_there(feature: Feature, _hypervisor: &dyn Hypervisor) -> bool {
             | Feature::PassedNetwork
             | Feature::NetworkQueues
             | Feature::NetworkVhost
-            | Feature::SharedDirectory
-            | Feature::ShareExtendedAttributes
-            | Feature::ShareHotplug
             | Feature::VhostUser
             | Feature::VhostUserHotplug
             | Feature::HostDevice

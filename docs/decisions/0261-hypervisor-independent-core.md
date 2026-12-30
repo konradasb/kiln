@@ -64,6 +64,7 @@ separate.
 | Guest memory | `kiln-memory` | `mmap`, `memfd`, huge pages, `userfaultfd` | `mmap`, unlinked files |
 | Userspace networks | `kiln-user-network` | passt | gvproxy ([0264](0264-userspace-networking-on-macos.md)) |
 | Disk I/O | `kiln-block` | `io_uring`, or a worker for each queue | a worker for each queue ([0128](0128-disk-io-without-io_uring.md)) |
+| Shared directories | `kiln-file-server` | `O_PATH`, Landlock | names with inodes, a sandbox profile ([0265](0265-shared-directories-on-macos.md)) |
 | Confinement | `kiln-confinement` | seccomp, Landlock, capabilities | a sandbox profile for the process |
 
 An event must wake its worker for each signal, although no task reads its `eventfd`. A `kqueue`

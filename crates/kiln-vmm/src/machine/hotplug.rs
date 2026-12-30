@@ -20,7 +20,6 @@ use kiln_vhost_user::VhostUser;
 use super::board::{RestingDevice, SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
 use super::host_files::OpenNetwork;
-use super::host_support::HostFeature;
 use super::loader::EndOfRequests;
 use super::shares::start_added_server;
 use super::virtio_devices::{DeviceAssembly, VirtioDevices};
@@ -189,7 +188,6 @@ impl Parts {
         share: ShareSpec,
         directory: &OwnedFd,
     ) -> Result<UnpluggedDevice, MachineError> {
-        HostFeature::SharedDirectories.require()?;
         let starter = self.io_devices.starter.as_ref();
         let starter = starter.ok_or(MachineError::NotHotpluggable)?;
         let server = start_added_server(&share, directory, starter)?;

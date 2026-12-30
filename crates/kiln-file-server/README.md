@@ -4,8 +4,9 @@ FUSE server for host directories, in a confined process: executes the file opera
 that has mounted a shared directory.
 
 **Used by** `kiln-shared-directory` (the virtio-fs device) and `kiln-vmm` · **Uses** `kiln-fork`,
-`kiln-confinement`, `kiln-unix-socket` · **Linux only** · **`unsafe` only for the fork**
-(`process.rs`)
+`kiln-confinement`, `kiln-unix-socket` · **Works on** Linux, and with other means on
+[macOS](#macos) · **`unsafe` only for the fork** (`process.rs`) **and for system calls of macOS**
+(`macos/system_calls.rs`)
 
 ## The problem
 
@@ -208,6 +209,30 @@ sequenceDiagram
 The server has one thread and handles one frame at a time, so the copy is always consistent. Parent
 and child have the same files open and use the same directory.
 
+## macOS
+
+The server, its messages and its nodes are the same as on Linux. The modules `linux` and `macos`
+contain the system calls, under common names, and `lib.rs` selects one of them as `system`.
+
+| | Linux | macOS |
+|---|---|---|
+| Barrier around the process | `chroot`, Landlock, seccomp | a [sandbox profile](../kiln-confinement/README.md#macos) |
+| A file that the guest knows, but has not opened | a descriptor with `O_PATH` | the open directory, the name, and a comparison of the inode before each use |
+| Error numbers, flags and names of attributes | those of FUSE | converted, because FUSE uses those of Linux |
+| Position in a listing | from the file system | the number of the entry, because `readdir` has no stable position |
+| `fsync` | `fsync` | `F_FULLFSYNC`, because `fsync` leaves the data in the cache of the drive |
+| Space for a file | `fallocate` | `F_PREALLOCATE` after the end, and `F_PUNCHHOLE` for whole blocks |
+| Maximum of open files | 16,384 references | 4,096 references, and 16,384 files in total |
+
+- **Two names can be one node.** APFS ignores the case and the Unicode form of names. The server
+  recognises this by the inode, as for hard links.
+- **A socket in a message stays open in the sender** until the receiver confirms it. Otherwise, the
+  kernel of macOS can disconnect the socket when another process closes one. The starter confirms
+  each message with one byte.
+- **A server does not fork**, because VMs on macOS have no forks. Its profile denies it.
+- **The starter has no profile**, because a process can install only one, and its children inherit
+  it.
+
 ## How it fails
 
 - **The guest sends an invalid request**: it gets an error number, such as `EINVAL`. Names that
@@ -260,13 +285,16 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | `frame.rs` | frame and reply headers, and size limits |
 | `frame_reader.rs` | `FrameReader`, which receives the requests with few system calls |
 | `open_file.rs` | the interface for transfers without the server: `FileUse`, `FileGrant` and the replies |
+| `linux.rs`, `linux/` | the system calls on Linux: references to files, listings, error numbers and the confinement of the process |
+| `macos.rs`, `macos/` | the same on macOS, and the allocation of space |
+| `directory_entries.rs` | the interface for the entries of a listing |
 | `fuse.rs`, `fuse/` | the FUSE protocol of Linux: operations, requests and replies |
 | `saved.rs` | `SavedFiles`, the state in a snapshot |
 | `server.rs` | the loop, and the dispatch of requests |
 | `server/nodes.rs`, `server/handles.rs` | the files that the guest knows, and those that it has open |
 | `server/nodes/changed_names.rs` | the names of nodes after a creation, a rename or a removal |
 | `server/nodes/state.rs`, `server/nodes/restored_names.rs` | the nodes in a snapshot, and the restored ones without a known inode |
-| `server/nodes/identity.rs` | the inode number and creation time that identify a file in a snapshot |
+| `linux/identity.rs`, `macos/identity.rs` | the inode number and creation time that identify a file in a snapshot |
 | `server/entries.rs`, `server/attributes.rs`, `server/content.rs`, `server/directories.rs` | the operations |
 | `server/extended_attributes.rs`, `server/attribute_names.rs` | extended attributes, and their names on the host |
 | `server/arguments.rs`, `server/names.rs`, `server/reply.rs` | parsing of requests, checks of names, and assembly of replies |
@@ -274,7 +302,7 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 ## Tests
 
 ```bash
-cargo test -p kiln-file-server     # on Linux
+cargo test -p kiln-file-server     # on Linux or macOS
 ```
 
 - Unit tests send FUSE requests to a server in the same process, including hostile names, links and
@@ -285,12 +313,14 @@ cargo test -p kiln-file-server     # on Linux
 - The fuzz target `fuzz/src/file_server.rs` sends arbitrary requests, moves the state between
   servers, and checks that no file outside the directory changes.
 - Tests with real guests are in `crates/kiln-vmm/tests/linux_guests/shares.rs`, and those of
-  confined VM processes in `crates/kiln/tests/`.
+  confined VM processes in `crates/kiln/tests/`. Those on macOS are in
+  `crates/kiln/tests/run_on_macos/shares.rs`.
 
 ## Design decisions
 
 - [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): servers for directories that
   are added to a running VM
+- [0265](../../docs/decisions/0265-shared-directories-on-macos.md): shared directories on macOS
 - [0099](../../docs/decisions/0099-shared-host-directories.md): shared host directories without
   vhost-user
 - [0148](../../docs/decisions/0148-direct-access-to-shared-files.md): open files for the device

@@ -18,8 +18,6 @@ pub enum HostFeature {
     HostNetworks,
     /// Network cards that connect to a running userspace network stack.
     NetworkSockets,
-    /// Directories of the host, whose servers are confined processes.
-    SharedDirectories,
     /// Devices in other processes.
     VhostUserDevices,
     /// PCI devices of the host.
@@ -61,7 +59,6 @@ impl Display for HostFeature {
         formatter.write_str(match self {
             Self::HostNetworks => "network cards with the backend `automatic` or `tap`",
             Self::NetworkSockets => "network cards with a `socket`",
-            Self::SharedDirectories => "shared directories",
             Self::VhostUserDevices => "vhost-user devices",
             Self::HostDevices => "PCI devices of the host",
             Self::DiskServers => "disk servers",
@@ -98,7 +95,6 @@ fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
             HostFeature::NetworkSockets,
             spec.networks.iter().any(|card| card.socket.is_some()),
         ),
-        (HostFeature::SharedDirectories, !spec.shares.is_empty()),
         (HostFeature::VhostUserDevices, !spec.vhost_user.is_empty()),
         (HostFeature::HostDevices, !spec.host_devices.is_empty()),
         (HostFeature::DiskServers, spec.disks.iter().any(has_servers)),
@@ -118,8 +114,6 @@ fn used_features(spec: &VmSpec) -> impl Iterator<Item = HostFeature> {
 
 #[cfg(test)]
 mod tests {
-    use kiln_spec::ShareSpec;
-
     use super::*;
 
     #[test]
@@ -137,18 +131,11 @@ mod tests {
         spec.networks.push(NetworkSpec::default());
         spec.disks[0].direct_io = true;
         spec.memory.huge_pages = HugePages::Reserved2Mib;
-        spec.shares.push(ShareSpec {
-            tag: None,
-            path: "directory".into(),
-            read_only: true,
-            extended_attributes: false,
-        });
         spec.lifecycle.forkable = true;
         spec.lifecycle.panic_dump = Some("dump".into());
         let expected = [
             HostFeature::HostNetworks,
             HostFeature::NetworkSockets,
-            HostFeature::SharedDirectories,
             HostFeature::DirectIo,
             HostFeature::ReservedHugePages,
             HostFeature::Forks,

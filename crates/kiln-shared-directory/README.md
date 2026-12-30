@@ -4,7 +4,8 @@ virtio-fs device for shared host directories: carries FUSE requests between the 
 file server.
 
 **Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-file-server`, `kiln-event-loop`,
-`kiln-metrics`, `kiln-unix-socket`, `kiln-confinement` · **Linux only** · **No `unsafe`**
+`kiln-metrics`, `kiln-unix-socket`, `kiln-confinement` · **Works on** Linux and macOS ·
+**No `unsafe`**
 
 ## The problem
 
@@ -94,7 +95,7 @@ speed.
 ## Tests
 
 ```bash
-cargo test -p kiln-shared-directory     # on Linux
+cargo test -p kiln-shared-directory     # on Linux or macOS
 ```
 
 - Unit tests use a driver without a guest, and a file server that the test controls.

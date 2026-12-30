@@ -38,6 +38,8 @@ directories](hotplug.md#adding-a-shared-directory) while the VM runs.
 - **The host needs** Landlock, or Kiln must run as root. Without both, a guest that takes over the
   file server could open other files of the user. `kiln doctor` reports whether the host has
   Landlock. No other program, no shared guest memory and no privileges are necessary.
+- **On a Mac**, a sandbox profile takes the place of Landlock, and some [details
+  differ](macos.md#shared-directories).
 
 ## Behaviour
 
@@ -173,3 +175,4 @@ Decision records:
 - [0237](decisions/0237-hotplug-of-shared-directories.md): Hotplug of shared directories
 - [0258](decisions/0258-metadata-requests-of-shared-directories.md): Metadata requests of shared
   directories
+- [0265](decisions/0265-shared-directories-on-macos.md): Shared directories on macOS

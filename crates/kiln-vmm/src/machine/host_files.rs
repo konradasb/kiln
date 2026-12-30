@@ -26,7 +26,6 @@ use kiln_vsock::{UnboundSocket, VsockSocket};
 
 use super::connected_console::{console_worker, open_console};
 use super::disk_files::open_disk;
-use super::host_support::HostFeature;
 use super::panic_target::open_panic_target;
 use super::passed_files::PassedFiles;
 use super::pmem_files::open_pmem;
@@ -90,7 +89,7 @@ pub(super) struct Servers {
     /// The file servers of the shared directories, in the order of the spec.
     pub(super) files: Vec<Connection>,
     /// The starter of the file servers of directories that are added to the running VM, if it
-    /// supports hotplug and the host supports shared directories.
+    /// supports hotplug.
     pub(super) starter: Option<ServerStarter>,
     /// The source of the `io_uring` instances of the disks, and of new connections to the disk
     /// servers of disks that were added to the running VM.
@@ -115,8 +114,7 @@ impl Servers {
         } else {
             RingSupply::until_confinement()
         };
-        let can_share = HostFeature::SharedDirectories.is_available();
-        let starter = (spec.lifecycle.hotplug && can_share).then(ServerStarter::start);
+        let starter = spec.lifecycle.hotplug.then(ServerStarter::start);
         let starter = starter.transpose();
         Ok(Self {
             files: shares::start_servers(spec, passed)?,

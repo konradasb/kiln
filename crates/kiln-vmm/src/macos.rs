@@ -35,7 +35,6 @@ pub(crate) const HAS_ONE_VM_PER_PROCESS: bool = true;
 pub(crate) const MISSING_FEATURES: &[HostFeature] = &[
     HostFeature::HostNetworks,
     HostFeature::NetworkSockets,
-    HostFeature::SharedDirectories,
     HostFeature::VhostUserDevices,
     HostFeature::HostDevices,
     HostFeature::DiskServers,

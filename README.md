@@ -445,7 +445,7 @@ lists the tests behind each of Kiln's features.
 | Reset through ACPI | ✓ | — | ✓ |
 | Userspace I/O APIC | ✓ | — | ✓ |
 | MSI-X | ✓ | ✓ | ✓ |
-| [macOS on Apple Silicon as the host](docs/macos.md), without shared directories, snapshots and forks | ✓ | — | — |
+| [macOS on Apple Silicon as the host](docs/macos.md), without snapshots and forks | ✓ | — | — |
 | [CPU templates and profiles](docs/cpu-profiles.md) | ✓ | ✓ | experimental |
 | aarch64 guests | ✓ | ✓ | ✓ |
 | Scalable vectors (SVE) for aarch64 guests | ✓ | with a custom template | ✓ |

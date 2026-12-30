@@ -218,7 +218,7 @@ The Kiln column has one of these values:
 | Userspace I/O APIC | no | yes | works | A guest on KVM | Intel |
 | MSI-X | yes | yes | works | A guest on KVM | Intel |
 | riscv64 | no (#5227) | experimental (#6978) | not planned | | |
-| [macOS on Apple Silicon as the host](macos.md), without shared directories, snapshots and forks | no (#2845) | no | works | Linux guests with one and two vCPUs boot, use their disks, are paused and restarted; a compromised VM process can neither open files, nor start programs, nor use the network; a guest reaches a server of its network and answers on a published port, but does not reach the loopback interface of the host; missing features are refused by name | Apple M4 |
+| [macOS on Apple Silicon as the host](macos.md), without snapshots and forks | no (#2845) | no | works | Linux guests with one and two vCPUs boot, use their disks, are paused and restarted; a compromised VM process can neither open files, nor start programs, nor use the network; a guest reaches a server of its network and answers on a published port, but does not reach the loopback interface of the host; a guest and the host change files in a shared directory, and links do not lead out of it; missing features are refused by name | Apple M4 |
 | Persistent UEFI variables, and Secure Boot | no | no (#8430) | deferred | | |
 | Boot order for the firmware | no | no (#8192) | deferred | | |
 | Configurable guest TSC rate | only on restore | no (#9447) | deferred | | |

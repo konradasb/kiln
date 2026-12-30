@@ -138,6 +138,13 @@ therefore connect to services on 127.0.0.1, which the guest itself cannot. gvpro
 that publishes ports, which the guest can reach. A random token, which Kiln does not keep, protects
 it ([0264](decisions/0264-userspace-networking-on-macos.md)).
 
+The server of a [shared directory](macos.md#shared-directories) is a separate process, as on Linux.
+Its sandbox profile permits access only to the files below the path of the directory, and neither
+networks nor other programs. In a VM with `lifecycle.hotplug`, the process that starts the servers
+of added directories has no profile, because its servers could not install theirs. This process has
+no contact with the guest. It accepts only an open directory and a socket from the VM process
+([0265](decisions/0265-shared-directories-on-macos.md)).
+
 Two other risks are higher than on Linux:
 
 - **The kernel of the host.** The attacker can use most system calls, and a call that the profile
@@ -327,8 +334,9 @@ handled by a separate process for each directory
 ([0099](decisions/0099-shared-host-directories.md)):
 
 - **The process can access only that directory.** Landlock enforces this, and `chroot` too if Kiln
-  runs as root. If the host supports neither, Kiln refuses the VM. The process has no
-  access to guest memory, the VM's disks or the network, and a system call filter of its own.
+  runs as root. If the host supports neither, Kiln refuses the VM. On [macOS](#vms-on-macos), a
+  sandbox profile replaces both. The process has no access to guest memory, the VM's disks or the
+  network, and on Linux a system call filter of its own.
 - **The VM process receives only the regular files that the guest has opened**, with the same access
   mode, and transfers their content itself. It cannot open files
   ([0148](decisions/0148-direct-access-to-shared-files.md)).

@@ -84,13 +84,40 @@ $ kiln run --net backend=user,ports=8080:80 --kernel guest/vmlinux --disk path=g
 
 Decision [0264](decisions/0264-userspace-networking-on-macos.md) explains the choice of gvproxy.
 
+## Shared directories
+
+`--share` gives a guest access to a directory of the Mac, as on Linux:
+
+```console
+$ kiln run --share src --kernel guest/vmlinux --disk path=guest/rootfs.ext4
+```
+
+The guest mounts it with `mount -t virtiofs share0 /mnt`. The page on [shared
+directories](shared-directories.md) describes the options and the behaviour. The following differs
+on a Mac:
+
+- **Names that differ only in case are one file,** as for every program on the Mac, unless the
+  volume is case-sensitive. The same applies to different Unicode forms of a name. A source tree
+  with both `Makefile` and `makefile` needs a disk, or a case-sensitive volume.
+- **The guest cannot create sockets and device nodes** in the directory. The upper directory of an
+  overlay file system needs a disk. FIFOs work.
+- **`fsync` takes about 4 ms,** because it waits for the drive. This slows down programs that
+  call it often, such as databases and package managers.
+- **The guest does not see the extended attributes of macOS,** such as the quarantine mark.
+- **macOS can ask for permission** when Kiln opens `Desktop`, `Documents`, `Downloads` or a network
+  volume.
+- **Do not move the directory while the VM runs.** The guest loses its access to it.
+
+A guest reads a file from the page cache of the Mac at 7,330 MiB/s, and writes at 1,780 MiB/s with
+an `fsync` at the end. It creates 6,900 small files per second ([conditions of the
+measurement](decisions/0265-shared-directories-on-macos.md)).
+
 ## Missing features
 
 A command or a spec that needs one of these features fails with an error that names it:
 
 - network cards on tap devices, automatic networks (`--net` without a value), and network cards with
   several queue pairs, `vhost` or a `socket`. Use `--net backend=user`;
-- shared directories. `kiln cp` copies files;
 - container images as root file systems;
 - snapshots, forks, live migration and crash dumps;
 - vhost-user devices, disk servers and PCI devices of the host;
@@ -102,7 +129,8 @@ Decision [0261](decisions/0261-hypervisor-independent-core.md) explains the reas
 
 The process of a VM has a sandbox profile, which denies access to other files, programs and
 networks. gvproxy runs outside this process, with a profile of its own that permits network
-connections, but no access to other files and programs. The protection is weaker than that of Linux
+connections, but no access to other files and programs. A shared directory has a process of its own
+too, which can access only this directory. The protection is weaker than that of Linux
 with a jail: see [VMs on macOS](threat-model.md#vms-on-macos).
 
 ## Differences
