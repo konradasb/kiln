@@ -5,6 +5,7 @@ use std::net::Shutdown;
 use std::thread;
 
 use clap::Args;
+use kiln_unix_socket::BlockingReader;
 
 use crate::Error;
 use crate::diagnostics::tell;
@@ -45,7 +46,7 @@ impl Debug {
                 self.name
             ));
         }
-        let mut connection = vm.client().debugger()?;
+        let connection = vm.client().debugger()?;
         let commands = connection.try_clone();
         let commands =
             commands.map_err(|error| host_failure("to duplicate a file descriptor", &error))?;
@@ -55,6 +56,7 @@ impl Debug {
             let _ = io::copy(&mut io::stdin(), &mut &commands);
             let _ = commands.shutdown(Shutdown::Write);
         });
+        let mut connection = BlockingReader(&connection);
         let mut piece = [0; PIECE_SIZE];
         loop {
             let size = match connection.read(&mut piece) {

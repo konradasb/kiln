@@ -17,7 +17,7 @@ use clap::Args;
 use kiln_sdk::Error as ClientError;
 use kiln_sdk::device_files::{connect_to_disk_server, open_vhost_user};
 use kiln_spec::{DiskServerSpec, DiskSpec, NetworkSpec, VhostUserSpec, descriptor_in};
-use kiln_unix_socket::{SocketPath, listen, send_with_files};
+use kiln_unix_socket::{BlockingReader, SocketPath, listen, send_with_files};
 use kiln_vmm::{MachineError, Tap, TapError};
 
 use crate::Error;
@@ -208,7 +208,7 @@ impl Relay {
     pub(crate) fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let files = PassedFiles::open(&self.files)?;
         let connection = UnixStream::connect(&self.socket);
-        let mut connection = connection.map_err(|source| {
+        let connection = connection.map_err(|source| {
             Failure::from(ClientError::NotConnected {
                 socket: self.socket.clone(),
                 source,
@@ -231,6 +231,7 @@ impl Relay {
         }
         // The input can stay open after the response, so this process does not wait for the thread.
         thread::spawn(move || io::copy(&mut input, &mut &sender));
+        let mut connection = BlockingReader(&connection);
         loop {
             let size = read_some(&mut connection, &mut piece)?;
             let received = piece.get(..size).unwrap_or_default();

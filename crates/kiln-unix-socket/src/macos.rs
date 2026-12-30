@@ -1,7 +1,7 @@
 //! Sockets of macOS.
 
 use std::fs::{Permissions, set_permissions};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use nix::sys::socket::getsockopt;
 use nix::sys::socket::sockopt::LocalPeerPid;
-use rustix::event::PollFlags;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
 use rustix::net::sockopt::{set_socket_nosigpipe, socket_type};
 use rustix::net::{
@@ -36,6 +36,18 @@ pub(crate) fn has_finished(stream: &UnixStream) -> bool {
 /// Returns whether both directions are closed.
 pub(crate) fn has_hung_up(stream: &UnixStream) -> bool {
     has_finished(stream) && has_event(stream, PollFlags::OUT, PollFlags::HUP)
+}
+
+/// Waits until a socket has data or has ended, or until its read timeout.
+pub(crate) fn wait_for_data(stream: &UnixStream) -> io::Result<()> {
+    // `poll` refuses a timeout of more than 24 days, which is equivalent to none.
+    let timeout = stream.read_timeout()?;
+    let timeout = timeout.filter(|timeout| i32::try_from(timeout.as_millis()).is_ok());
+    let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout).ok());
+    match poll(&mut [PollFd::new(stream, PollFlags::IN)], timeout.as_ref())? {
+        0 => Err(ErrorKind::WouldBlock.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Creates a Unix socket of this type.
@@ -86,5 +98,5 @@ pub(crate) fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
 
 /// Always fails, because file descriptors are passed to Kiln only on Linux.
 pub(crate) fn duplicate_descriptor(_number: u32) -> io::Result<OwnedFd> {
-    Err(io::ErrorKind::Unsupported.into())
+    Err(ErrorKind::Unsupported.into())
 }

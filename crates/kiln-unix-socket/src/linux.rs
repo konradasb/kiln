@@ -32,6 +32,11 @@ pub(crate) fn has_hung_up(stream: &UnixStream) -> bool {
     has_event(stream, PollFlags::HUP, PollFlags::HUP)
 }
 
+/// Does nothing, because a `read` of this system waits reliably.
+pub(crate) fn wait_for_data(_stream: &UnixStream) -> io::Result<()> {
+    Ok(())
+}
+
 /// Creates a Unix socket of this type with one system call.
 pub(crate) fn new_socket(kind: SocketType, when_busy: WhenBusy) -> Result<OwnedFd, Errno> {
     let flags = match when_busy {

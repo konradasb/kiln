@@ -5,6 +5,7 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 
 use kiln_agent_protocol::{Control, Ending, FromGuest, FromHost, MAX_CONTENT_SIZE, ProtocolError};
+use kiln_unix_socket::BlockingReader;
 
 use super::AgentError;
 use crate::timed_stream::is_closed_by_peer;
@@ -38,13 +39,15 @@ impl RunningCommand {
     ///
     /// Fails if the command could not be started, or if the connection breaks.
     pub fn next_event(&self) -> Result<CommandEvent, AgentError> {
-        Ok(match FromGuest::read(&mut &self.connection)? {
-            Some(FromGuest::Output(bytes)) => CommandEvent::Output(bytes),
-            Some(FromGuest::ErrorOutput(bytes)) => CommandEvent::ErrorOutput(bytes),
-            Some(FromGuest::Ended(ending)) => CommandEvent::Ended(ending),
-            Some(FromGuest::Refused(refusal)) => return Err(AgentError::Refused(refusal)),
-            _ => return Err(AgentError::UnexpectedMessage),
-        })
+        Ok(
+            match FromGuest::read(&mut BlockingReader(&self.connection))? {
+                Some(FromGuest::Output(bytes)) => CommandEvent::Output(bytes),
+                Some(FromGuest::ErrorOutput(bytes)) => CommandEvent::ErrorOutput(bytes),
+                Some(FromGuest::Ended(ending)) => CommandEvent::Ended(ending),
+                Some(FromGuest::Refused(refusal)) => return Err(AgentError::Refused(refusal)),
+                _ => return Err(AgentError::UnexpectedMessage),
+            },
+        )
     }
 
     /// Writes to the standard input of the command. An empty input has no effect.

@@ -738,3 +738,6 @@ the release page on GitHub shows this text.
   create` without `nohup` removes its incomplete snapshot if the terminal is closed.
 - On macOS, `kiln snapshot receive` notices the end of an incomplete stream from a FIFO. Previously,
   it waited forever.
+- On macOS, `kiln exec`, `kiln forward`, `kiln relay`, `kiln debug` and the Rust SDK always notice
+  the end of a connection to the guest. Previously, they could wait forever if it ended at the same
+  moment as they began to read.

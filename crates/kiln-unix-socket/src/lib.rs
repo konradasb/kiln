@@ -5,6 +5,7 @@
 //! open files over their connection.
 #![forbid(unsafe_code)]
 
+mod blocking_reader;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(target_os = "linux"))]
@@ -32,6 +33,7 @@ use rustix::io::Errno;
 use rustix::net::{SocketAddrUnix, SocketType, bind, connect};
 use thiserror::Error;
 
+pub use blocking_reader::BlockingReader;
 pub use messages::{ReceivedMessage, receive_message};
 pub use own_descriptors::duplicate_descriptor;
 pub use passed_files::{

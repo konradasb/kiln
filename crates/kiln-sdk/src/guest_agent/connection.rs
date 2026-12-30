@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use kiln_agent_protocol::{
     FromGuest, FromHost, MAX_CONTENT_SIZE, MessageReader, PORT, ProtocolError, Reason, Request,
 };
+use kiln_unix_socket::BlockingReader;
 
 use super::{AgentError, GuestAgent};
 use crate::timed_stream::{Limits, TimedStream, deadline_after};
@@ -223,7 +224,7 @@ impl Drop for GuestConnection {
 
 impl Incoming {
     /// Reads data of the server. Returns zero after its end.
-    fn read(&mut self, mut stream: &UnixStream, buffer: &mut [u8]) -> io::Result<usize> {
+    fn read(&mut self, mut stream: impl Read, buffer: &mut [u8]) -> io::Result<usize> {
         while !buffer.is_empty() && !self.has_ended && self.consumed == self.content.len() {
             match self.reader.read(&mut stream).map_err(into_io_error)? {
                 Some(FromGuest::Output(content)) => {
@@ -305,7 +306,7 @@ impl Outgoing {
 
 impl Read for &GuestConnection {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        lock(&self.incoming).read(&self.stream, buffer)
+        lock(&self.incoming).read(BlockingReader(&self.stream), buffer)
     }
 }
 

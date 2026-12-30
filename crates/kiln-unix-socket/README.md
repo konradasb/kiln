@@ -76,6 +76,7 @@ files. Linux limits a message to 253 files.
 |---|---|
 | `lib.rs` | `listen`, `listen_for_packets`, `connect_now`, `is_temporary`, `UnboundSocket` for a socket that is created in advance, and `SocketPath`, which removes the path on drop |
 | `passed_files.rs` | sending and receiving open files |
+| `blocking_reader.rs` | `BlockingReader`: blocking reads that notice the end of a connection on macOS |
 | `messages.rs` | `receive_message`: messages of a fixed size with files, for the servers that all VMs of a family share |
 | `own_descriptors.rs` | access to inherited file descriptors by number |
 | `peer.rs` | whether the program at the other end has finished or closed the connection, and its process ID |
