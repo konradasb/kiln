@@ -10,11 +10,12 @@ use super::content::Content;
 use super::file_sizes::FileSizes;
 use super::{GuestMemory, Region, Shared};
 use crate::MemoryError;
+use crate::plugged_blocks::PluggedBlocks;
 
 impl GuestMemory {
     /// Returns memory with the current content, in which later writes to this memory do not appear.
     /// The guest must not run during the call. Each page is copied when either memory first
-    /// changes it. The copy has no attached files, and all of its hotplugged memory is accessible.
+    /// changes it. The copy has no attached files.
     ///
     /// Returns `None` if the host does not support such a copy, or if the memory is in a file.
     ///
@@ -40,7 +41,7 @@ impl GuestMemory {
                 range: region.range,
                 mapping,
                 written: OnceLock::new(),
-                plugged: None,
+                plugged: region.plugged.as_ref().map(PluggedBlocks::frozen_copy),
             });
         }
         let copy = Self {

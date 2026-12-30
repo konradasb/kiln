@@ -63,6 +63,16 @@ impl PluggedBlocks {
         }
     }
 
+    /// Returns a copy with the current state, which later changes do not affect.
+    pub(crate) fn frozen_copy(&self) -> Self {
+        let blocks = self.blocks.iter();
+        let blocks = blocks.map(|block| AtomicBool::new(block.load(Ordering::Relaxed)));
+        Self {
+            offset_bits: self.offset_bits,
+            blocks: blocks.collect(),
+        }
+    }
+
     /// Returns the block size.
     pub(crate) fn block_size(&self) -> ByteSize {
         ByteSize::from_bytes(1 << self.offset_bits)

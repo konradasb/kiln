@@ -4,7 +4,7 @@ use kiln_test_files::unlinked_file;
 use kiln_units::{ByteSize, GuestAddress};
 
 use super::*;
-use crate::{Backing, RamRange};
+use crate::{Backing, PluggableRange, RamRange};
 
 /// The page size of the host.
 const PAGE: u64 = 16384;
@@ -130,6 +130,25 @@ fn cleared_memory_has_no_content_of_a_file() {
     memory.clear().unwrap();
     memory.declare_whole();
     assert_eq!([4, 5].map(|index| read(&memory, index)), [0, 0]);
+}
+
+#[test]
+fn a_copy_has_the_plugged_blocks_of_its_time() {
+    const BLOCK: u64 = 2 << 20;
+    let blocks = |first: u64, count: u64| RamRange {
+        start: GuestAddress::new((2 << 32) + first * BLOCK),
+        size: ByteSize::from_bytes(count * BLOCK),
+    };
+    let pluggable = PluggableRange {
+        range: blocks(0, 4),
+        block_size: ByteSize::from_bytes(BLOCK),
+    };
+    let memory = GuestMemory::with_pluggable(&LAYOUT, Some(pluggable), Backing::Private).unwrap();
+    memory.plug(blocks(1, 1)).unwrap();
+    let copy = memory.frozen_copy().unwrap().unwrap();
+    memory.plug(blocks(2, 1)).unwrap();
+    let usable: Vec<_> = copy.usable_ranges().collect();
+    assert_eq!(usable, [LAYOUT[0], blocks(1, 1)]);
 }
 
 #[test]
