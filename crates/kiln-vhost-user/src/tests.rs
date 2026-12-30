@@ -256,6 +256,22 @@ fn a_new_size_reaches_the_guest() {
 }
 
 #[test]
+fn a_new_size_of_a_stopped_disk_reaches_the_guest() {
+    let path = socket("resize-at-rest");
+    let back_end = TestBackEnd::start(&path, disk(), FEATURES);
+    let device = start(path, DeviceKind::Block);
+    let queues = device.stop();
+    let generation = device.configuration_generation();
+    // The front end receives this while it waits for the first reply after the stop.
+    back_end.resize(2 * DISK_SIZE);
+    device.resume(queues);
+    wait_until(|| device.configuration_generation() != generation);
+    let mut capacity = [0; 8];
+    device.device.read_configuration(0, &mut capacity);
+    assert_eq!(u64::from_le_bytes(capacity), 2 * SECTOR_COUNT);
+}
+
+#[test]
 fn a_stop_completes_the_requests_in_flight() {
     let path = socket("stop");
     let back_end = TestBackEnd::start(&path, disk(), FEATURES);

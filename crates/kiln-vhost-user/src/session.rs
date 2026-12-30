@@ -319,6 +319,14 @@ impl SessionTask {
         Ok(progress)
     }
 
+    /// Returns whether the registers have to be read again. The back end can report a change while
+    /// the task waits for a reply. The socket does not wake up the task again in this case.
+    fn progress_of_changes(&self) -> Progress {
+        let back_end = self.back_end.as_ref();
+        let has_change = back_end.is_some_and(|back_end| back_end.connection.has_change());
+        Progress::with(has_change && self.phase == Phase::Serving)
+    }
+
     /// Executes a bounded number of commands of the driver. The driver does not wait for a lost
     /// back end, because the next one starts with the selected queue pairs.
     fn serve_commands(&mut self) -> Progress {
@@ -466,7 +474,8 @@ impl Task for SessionTask {
             self.come_to_rest();
             return progress;
         }
-        progress.and(self.serve_commands())
+        let of_commands = self.serve_commands();
+        progress.and(of_commands).and(self.progress_of_changes())
     }
 
     fn begin_stop(&mut self) {

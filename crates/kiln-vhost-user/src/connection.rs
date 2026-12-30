@@ -202,14 +202,25 @@ impl Connection {
         std::mem::take(&mut self.is_changed)
     }
 
+    /// Returns whether the next call of [`Self::take_change`] returns `true`.
+    pub(crate) fn has_change(&self) -> bool {
+        self.is_changed
+    }
+
     /// Answers the pending requests of the back end, up to [`MAX_REQUESTS`]. Returns whether there
     /// may be more.
     pub(crate) fn answer_requests(&mut self) -> Progress {
+        self.answer_requests_until(self.deadline())
+    }
+
+    /// Like [`Self::answer_requests`], but with this time limit for all requests together. A back
+    /// end can send each request byte by byte.
+    fn answer_requests_until(&mut self, deadline: Instant) -> Progress {
         for _ in 0..MAX_REQUESTS {
             let Some(socket) = self.requests.clone() else {
                 return Progress::Waiting;
             };
-            match self.answer_request(&socket) {
+            match self.answer_request(&socket, deadline) {
                 Ok(true) => {}
                 Ok(false) => return Progress::Waiting,
                 Err(error) => {
@@ -222,7 +233,11 @@ impl Connection {
     }
 
     /// Answers one request of the back end. Returns `false` if there is none.
-    fn answer_request(&mut self, socket: &UnixStream) -> Result<bool, BackEndError> {
+    fn answer_request(
+        &mut self,
+        socket: &UnixStream,
+        deadline: Instant,
+    ) -> Result<bool, BackEndError> {
         let mut byte = [0];
         match rustix::net::recv(socket, &mut byte, rustix::net::RecvFlags::PEEK) {
             Ok((0, _)) => {
@@ -234,7 +249,6 @@ impl Connection {
             Err(error) if is_transient(&error.into()) => return Ok(false),
             Err(error) => return Err(BackEndError::Connection(error.into())),
         }
-        let deadline = self.deadline();
         let message = receive(socket, deadline, "a request", |_| Ok(()))?;
         let request = message.header.request;
         let is_known = request == CONFIGURATION_CHANGED;
@@ -313,7 +327,7 @@ impl Connection {
             if socket || !requests {
                 break;
             }
-            self.answer_requests();
+            self.answer_requests_until(deadline);
         }
         Ok(())
     }

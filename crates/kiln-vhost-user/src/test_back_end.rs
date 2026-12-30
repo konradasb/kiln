@@ -222,18 +222,20 @@ impl TestBackEnd {
         *self.controls.state_fault.lock().unwrap() = fault;
     }
 
-    /// Changes the size of the disk, and notifies the front end.
+    /// Changes the size of the disk, and notifies the front end, which must be connected.
     ///
     /// # Panics
     ///
-    /// Panics if the device is not a disk.
+    /// Panics if the device is not a disk, or after a timeout.
     pub fn resize(&self, size: usize) {
         let Service::Disk(content) = &self.controls.service else {
             unreachable!("only a disk has a size");
         };
         content.lock().unwrap().resize(size, 0);
         set_capacity(&mut self.controls.registers.lock().unwrap(), size);
-        self.controls.is_changed.store(true, Ordering::SeqCst);
+        let is_changed = &self.controls.is_changed;
+        is_changed.store(true, Ordering::SeqCst);
+        wait_until(|| !is_changed.load(Ordering::SeqCst));
     }
 }
 

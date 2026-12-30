@@ -367,3 +367,5 @@ the release page on GitHub shows this text.
   prevented all further connections.
 - A file in a shared directory remains open in a restored VM if the guest had removed one of its hard
   links and then renamed another one. Previously, the guest received `ESTALE`.
+- A change of the registers of a vhost-user device, such as the size of a disk, reaches the guest
+  also if the back end reports the change while the VM is paused or the driver starts the device.

@@ -141,8 +141,8 @@ back end is lost, the worker stores the selection for the next one, so the drive
 | None of these | nowhere: the device sets `DEVICE_NEEDS_RESET`, because a request could be lost or executed twice |
 
 **Added devices.** The process of a running VM may not connect to a socket. For a device that a
-client adds, `VhostUser::connect` receives the open connection of the client, and the whole
-handshake has a time limit of 5 s. For a later connection, the process that also creates the
+client adds, `VhostUser::with_passed_back_end` receives the open connection of the client, and the
+whole handshake has a time limit of 5 s. For a later connection, the process that also creates the
 [`io_uring` instances of disks](../kiln-block/README.md) connects by the name of the socket in its
 open directory.
 

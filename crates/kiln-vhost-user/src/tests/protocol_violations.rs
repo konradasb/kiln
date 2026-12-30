@@ -227,3 +227,24 @@ fn a_flood_of_requests_does_not_extend_the_time_limit() {
     flood.join().unwrap();
     reader.join().unwrap();
 }
+
+#[test]
+fn slow_requests_do_not_extend_the_time_limit() {
+    let (mut connection, other) = connected();
+    let mut requests = request_socket(&mut connection, &other);
+    let request = Header::of_request(CONFIGURATION_CHANGED, Answer::NotNeeded, 0);
+    let (start, end) = request.as_bytes().split_at(4);
+    let end_and_start = [end, start].concat();
+    requests.write_all(start).unwrap();
+    let slow = thread::spawn(move || {
+        while requests.write_all(&end_and_start).is_ok() {
+            thread::sleep(TIME_LIMIT * 3 / 5);
+        }
+    });
+    let start = Instant::now();
+    let error = connection.ask(Request::Features, &[]).unwrap_err();
+    assert!(matches!(error, BackEndError::Timeout { .. }), "{error}");
+    assert!(start.elapsed() < 20 * TIME_LIMIT);
+    drop(connection);
+    slow.join().unwrap();
+}
