@@ -147,12 +147,25 @@ fn the_starter_checks_the_flags_too() {
             let (mut near, far) = UnixStream::pair().unwrap();
             let files = [directory.as_fd(), far.as_fd()];
             send_with_files(starter, &WRITABLE, &files).unwrap();
+            // A sender must wait for the starter to acknowledge the message before it closes the
+            // passed socket, or macOS can lose the socket. This also keeps the acknowledgements in
+            // step with the requests, as every method of a `ServerStarter` does.
+            wait_for_acknowledgement(starter);
             drop(far);
             // The starter closes the socket, and no server has it.
             assert_eq!(near.read(&mut [0]).unwrap(), 0);
         }
         check(&start(starter, &writable, Access::ReadWrite).unwrap());
     });
+}
+
+/// Waits for the starter to acknowledge a message, as a `ServerStarter` does before it closes a
+/// passed socket. The starter sends one byte for each message on macOS, and nothing on Linux.
+fn wait_for_acknowledgement(starter: &ServerStarter) {
+    #[cfg(target_os = "macos")]
+    assert_eq!(rustix::io::read(starter.as_fd(), &mut [0; 1]).unwrap(), 1);
+    #[cfg(not(target_os = "macos"))]
+    let _ = starter;
 }
 
 #[test]
@@ -163,6 +176,7 @@ fn a_child_uses_the_starter_after_an_invalid_message_of_its_parent() {
         let child = starter.for_child().unwrap();
         // A message without files has no effect, and an unknown one ends the connection.
         send_with_files(starter, &WRITABLE, &[]).unwrap();
+        wait_for_acknowledgement(starter);
         check(&start(starter, &readable, Access::ReadOnly).unwrap());
         send_with_files(starter, &[7; 3], &[]).unwrap();
         check(&start(&child, &readable, Access::ReadOnly).unwrap());
