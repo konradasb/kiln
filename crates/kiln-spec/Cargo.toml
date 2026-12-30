@@ -15,7 +15,7 @@ kiln-packet-filter.workspace = true
 kiln-units.workspace = true
 schemars.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 strsim.workspace = true
 toml.workspace = true
 

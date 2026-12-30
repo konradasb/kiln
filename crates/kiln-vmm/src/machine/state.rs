@@ -3,7 +3,7 @@
 use kiln_core_file::Registers;
 use kiln_file_server::SavedFiles;
 use kiln_packet_filter::ResolvedAddress;
-use kiln_spec::{VmSpec, list_of_devices};
+use kiln_spec::{VmSpec, list_of_devices, saved_spec};
 use kiln_units::{GuestAddress, HexBytes};
 use kiln_virtio::PciTransportState;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -22,6 +22,7 @@ use super::memory_layout::GrownMemory;
 pub struct MachineState {
     /// The spec, including all generated values. The host resources of the devices may be changed
     /// before a restore.
+    #[serde(deserialize_with = "saved_spec")]
     pub spec: VmSpec,
     /// The vCPUs, by index.
     pub(super) vcpus: Vec<SavedVcpu>,
@@ -33,7 +34,11 @@ pub struct MachineState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) memory: Option<GrownMemory>,
     /// The open files of the guest in each shared directory, in the order of the spec.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "shares",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub(super) shares: Vec<SavedFiles>,
     /// The first guest address of each pmem device, in the order of the spec. Snapshots of Kiln 1.0
     /// lack the addresses, which followed from the sizes of the images then.
@@ -86,6 +91,11 @@ impl MachineState {
     }
 }
 
+/// Deserializes [`MachineState::shares`].
+fn shares<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<SavedFiles>, D::Error> {
+    list_of_devices("shares", source)
+}
+
 /// Deserializes [`MachineState::pmem`].
 fn pmem<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<GuestAddress>, D::Error> {
     list_of_devices("pmem", source)
@@ -117,7 +127,9 @@ mod tests {
 
     #[test]
     fn a_list_with_an_entry_for_each_device_has_a_limit() {
+        let share = r#"{ "next_node": 1, "next_handle": 0, "nodes": [], "handles": [] }"#;
         for (field, entry) in [
+            ("shares", share),
             ("pmem", "0"),
             ("resolved", "[]"),
             ("vhost_user", "null"),

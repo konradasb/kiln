@@ -8,7 +8,7 @@ use clap::Args;
 use kiln_api::Snapshot;
 use kiln_cpu_profile::CpuVendor;
 use kiln_snapshot::{Description, ReadError, STATE_FILE, SnapshotStream, read_state};
-use kiln_spec::VmSpec;
+use kiln_spec::{VmSpec, saved_spec};
 use serde::{Deserialize, Serialize};
 
 use super::cpu_requirements::{CpuRequirements, SavedVcpu, first_vcpu};
@@ -54,6 +54,7 @@ struct InspectedSnapshot {
 #[derive(Debug, Deserialize)]
 pub(super) struct InspectedState {
     /// The spec of the VM.
+    #[serde(deserialize_with = "saved_spec")]
     spec: VmSpec,
     /// The processor of the first vCPU. All vCPUs have the same features.
     #[serde(default, rename = "vcpus", deserialize_with = "first_vcpu")]
@@ -225,6 +226,9 @@ mod tests {
         let state = format!(r#"{{ "spec": {{ "networks": [{entries}] }} }}"#);
         let error = serde_json::from_str::<InspectedState>(&state).unwrap_err();
         assert!(error.to_string().contains("`networks`"), "{error}");
+        let state = format!(r#"{{ "spec": {{ {} }} }}"#, " ".repeat(16 << 20));
+        let error = serde_json::from_str::<InspectedState>(&state).unwrap_err();
+        assert!(error.to_string().contains("`spec` is 16MiB"), "{error}");
         // The other parts are not read.
         let state = r#"{ "spec": {}, "vcpus": [{ "state": {} }, 1, [2]], "board": [{}] }"#;
         let state: InspectedState = serde_json::from_str(state).unwrap();

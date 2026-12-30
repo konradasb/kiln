@@ -59,8 +59,9 @@ the restore request.
 the other files are on disk. Until then, `state` may exist but contain only zeros. A snapshot
 interrupted by a crash has no valid `state`.
 
-The first line has at most 4 KiB, and the second one at most 256 MiB. A restore refuses a state with
-more than 256 devices of one kind, or with more than 64 KiB of `metadata`, while it parses the line.
+The first line has at most 4 KiB, and the second one at most 256 MiB. While a restore parses the
+state, it refuses more than 256 devices of one kind, more than 64 KiB of `metadata`, and a `spec`
+with more than 16 MiB of text.
 
 ## `memory`
 
