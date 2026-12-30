@@ -2,8 +2,8 @@
 
 PCI bus: configuration space, BARs and MSI-X.
 
-**Used by** `kiln-virtio`, `kiln-vmm` · **Uses** `kiln-bus`, `kiln-hypervisor`, `kiln-interrupts`,
-`kiln-memory`, `kiln-units` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-virtio`, `kiln-passthrough`, `kiln-vmm` · **Uses** `kiln-bus`, `kiln-hypervisor`,
+`kiln-interrupts`, `kiln-memory`, `kiln-units` · **Linux only** · **No `unsafe`**
 
 ## The problem
 

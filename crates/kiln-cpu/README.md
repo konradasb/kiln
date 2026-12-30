@@ -2,8 +2,7 @@
 
 Features and feature registers of vCPUs: CPUID and MSRs on x86-64, and `ID_AA64*_EL1` on aarch64.
 
-**Used by** `kiln-vmm`, `kiln-boot`, `kiln-command-line` · **Linux only** · **No
-`unsafe`**
+**Used by** `kiln-vmm`, `kiln-command-line` · **Linux only** · **No `unsafe`**
 
 ## The problem
 

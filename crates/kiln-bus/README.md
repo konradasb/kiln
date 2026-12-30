@@ -3,8 +3,8 @@
 Dispatch of guest MMIO and port I/O to devices.
 
 **Used by** `kiln-pci`, `kiln-devices`, `kiln-interrupts`, `kiln-vmm`, `kiln-acpi`,
-`kiln-device-tree`, `kiln-efi`, `kiln-identity`, `kiln-passthrough`, `kiln-virtio` · **Any operating
-system** · **No `unsafe`**
+`kiln-device-tree`, `kiln-efi`, `kiln-identity`, `kiln-passthrough` · **Any operating system** · **No
+`unsafe`**
 
 ## The problem
 
