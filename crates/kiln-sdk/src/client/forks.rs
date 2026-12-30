@@ -45,8 +45,9 @@ impl Client {
     /// child with [`create_networks`](crate::create_networks).
     ///
     /// A request has room for [`MAX_PASSED_FILES`](crate::MAX_PASSED_FILES) files, enough for 60
-    /// children with two sockets and an overlay each. A tap device needs one more for each queue pair, or two with `vhost`.
-    /// For more children, [pause](Self::pause) the VM and fork it several times.
+    /// children with two sockets and an overlay each. A tap device needs one more for each queue
+    /// pair, or two with `vhost`. For more children, [pause](Self::pause) the VM and fork it
+    /// several times.
     ///
     /// # Errors
     ///
