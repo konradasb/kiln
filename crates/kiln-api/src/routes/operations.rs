@@ -171,6 +171,13 @@ fn arrival(body: &[u8]) -> Result<ReceiveVm, Box<Problem>> {
     let request: ReceiveVm = read(body)?;
     let paths = request.overrides.require_absolute_paths();
     paths.map_err(|error| Box::new(Problem::of_spec(&error, "/overrides")))?;
+    // The VM would otherwise be refused only after the copy of its memory.
+    if let Some(number) = request.overrides.descriptors().first() {
+        let detail = format!("a migration cannot use the open file /dev/fd/{number}");
+        let problem = Problem::new(ErrorCode::DescriptorNotPassed, detail);
+        let fix = "use a path at the destination";
+        return Err(Box::new(problem.with_fix(Some(fix.to_owned()))));
+    }
     Ok(request)
 }
 

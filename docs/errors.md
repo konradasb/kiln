@@ -690,6 +690,7 @@ kiln run --disk path=/dev/fd/5 -f vm.toml 5<>rootfs.ext4
   directory that was passed as descriptor 5. Replace all layers of the disk, for example with
   `--disk disk0=layers=/snapshots/web/disk-root`.
 - **`kiln snapshot restore --file`** needs every file that it names.
+- **`kiln migrate`** cannot pass open files. Use a path at the destination.
 - **An API client** sends each open file once with the first bytes of the request, in ascending
   order of the numbers. The SDKs do that.
 

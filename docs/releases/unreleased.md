@@ -745,3 +745,5 @@ the release page on GitHub shows this text.
   previous process. Previously, it could fail with the error `another VM uses it`.
 - The SDKs accept the path of an API socket or of a jail that begins with a hyphen, such as
   `-web.sock`. Previously, `kiln` refused it as an unknown option.
+- `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously, the
+  migration failed only after the copy of the guest memory.

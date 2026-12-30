@@ -38,10 +38,12 @@ fn a_process_without_a_vm_receives_one() {
 fn an_invalid_request_keeps_the_protocol() {
     let service = &mut SimulatedService::default();
     let relative = r#"{"overrides":{"vsock":{"socket":"web.vsock"}}}"#;
+    let descriptor = r#"{"overrides":{"vsock":{"socket":"/dev/fd/5"}}}"#;
     for (headers, body, expected) in [
         ("", "{}", "426"),
         (UPGRADE, r#"{"name":"web"}"#, "422"),
         (UPGRADE, relative, "/overrides/vsock/socket"),
+        (UPGRADE, descriptor, "KILN-E0416"),
     ] {
         let answer = ask_to_receive(service, headers, body);
         assert!(answer.contains(expected), "{answer}");

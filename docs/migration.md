@@ -74,7 +74,7 @@ list that VM, and commands use its URL.
   contents of a `temporary_overlay`, which are copied entirely during the pause.
 - **Host resources can differ.** By default, the VM uses the same paths and tap devices as before.
   `--net`, `--vsock` and the other flags of [`kiln snapshot restore`](snapshots.md#restore) replace
-  them.
+  them. Open files such as `/dev/fd/5` are not possible.
 - **A paused VM** arrives paused.
 - **A [deadline](deadlines.md#copies-of-a-vm)** keeps its remaining time.
 - **On the same host**, the name of the process replaces the URL. After
