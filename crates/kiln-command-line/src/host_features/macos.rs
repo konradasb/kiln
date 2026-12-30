@@ -25,12 +25,8 @@ pub(super) fn is_there(feature: Feature, _hypervisor: &dyn Hypervisor) -> bool {
             | Feature::NestedVirtualization
             | Feature::HyperV
             | Feature::HugePages
-            | Feature::Snapshot
             | Feature::IncrementalSnapshot
-            | Feature::SnapshotDisks
             | Feature::SnapshotDiskServer
-            | Feature::SnapshotStream
-            | Feature::PanicSnapshot
             | Feature::Debugger
             | Feature::WorkingSet
             | Feature::MemoryServer

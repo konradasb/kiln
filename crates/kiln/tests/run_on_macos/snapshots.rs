@@ -9,6 +9,8 @@ use std::{fs, thread};
 
 use kiln_lab_files::{run_program, wait_until};
 
+use serde_json::Value;
+
 use super::networks::{FROM_GUEST, FROM_HOST, Server, answer_of, has_gvproxy, request, serve};
 use super::networks::{address_of_host, unused_port};
 use super::{Foreground, Host, refusal};
@@ -201,6 +203,26 @@ fn timers_and_clocks_continue_after_a_restore() {
         .unwrap();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     assert!(now.as_secs().abs_diff(guest) <= 3, "{guest} is not {now:?}");
+}
+
+#[test]
+#[ignore = "needs a Mac with macOS 26"]
+fn the_version_lists_the_kinds_of_snapshots() {
+    let host = Host::new();
+    let version = host.output_of(&["version", "--output=json"]);
+    let version: Value = serde_json::from_str(&version).unwrap();
+    let features = version["features"].as_array().unwrap();
+    for feature in [
+        "snapshot",
+        "snapshot.disks",
+        "snapshot.stream",
+        "snapshot.panic",
+    ] {
+        assert!(features.contains(&feature.into()), "{feature}");
+    }
+    for feature in ["snapshot.incremental", "snapshot.memory-server"] {
+        assert!(!features.contains(&feature.into()), "{feature}");
+    }
 }
 
 #[test]
