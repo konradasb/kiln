@@ -527,3 +527,5 @@ the release page on GitHub shows this text.
   interrupted or the directory contains a link with the name of the temporary file.
 - `kiln migrate` escapes control characters in the name of the VM that the destination reports, like
   the other commands.
+- An invalid or withdrawn message of one VM no longer stops the processes that create rings and
+  file servers for all of its forks.

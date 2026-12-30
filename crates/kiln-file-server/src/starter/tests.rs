@@ -65,6 +65,17 @@ fn messages_survive_their_conversion() {
 }
 
 #[test]
+fn the_starter_does_not_wait_for_a_message_that_has_disappeared() {
+    let (mut starter, client, _processes) = starter(100);
+    // The VM has received its message itself, after the starter has noticed the message.
+    starter.receive_from(0);
+    assert_eq!(starter.clients.len(), 1);
+    request(&client);
+    serve_all(&mut starter);
+    assert_eq!(starter.servers.len(), 1);
+}
+
+#[test]
 fn a_vm_cannot_use_up_the_servers_of_others() {
     let (mut starter, client, processes) = starter(100);
     let greedy = connect(&client);
