@@ -82,6 +82,9 @@ impl Vm {
             MachineEvent::LoadFailed { source } => {
                 self.end(StopReason::Failed, Some(source.into()));
             }
+            // A reboot replaces the memory. It can overlap with the loss, and then precedes the
+            // event.
+            MachineEvent::MemoryLost { .. } if self.is_memory_whole() => {}
             MachineEvent::MemoryLost { source } => {
                 let error = MachineError::Memory(MemoryError::Lost { cause: source });
                 self.end(StopReason::Failed, Some(error));
@@ -105,6 +108,13 @@ impl Vm {
                 self.end(StopReason::Failed, Some(error));
             }
         }
+    }
+
+    /// Returns whether no memory of the guest is lost. The sender of [`MachineEvent::MemoryLost`]
+    /// records the loss in the memory first.
+    fn is_memory_whole(&self) -> bool {
+        self.memory()
+            .is_some_and(|memory| memory.check_content().is_ok())
     }
 
     /// Defers the reaction to an event with which the guest stops its machine, if a snapshot, the
@@ -230,3 +240,6 @@ impl Vm {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

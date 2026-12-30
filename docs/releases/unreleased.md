@@ -786,3 +786,10 @@ the release page on GitHub shows this text.
 - After a reboot, the guest always starts with only its first vCPU. Previously, another vCPU could
   run code of the previous guest at once, if that guest had started it within about 0.1 ms after the
   start of the VM.
+- A VM whose guest waits for a disk server that does not respond stops, reboots and starts again
+  without a delay. Previously, the VM lost the writes to its overlays that the guest had not flushed,
+  and `kiln start` failed.
+- A loss of the memory of a restored guest during its reboot no longer stops the VM, because the next
+  guest does not need this memory.
+- `kiln ps` and `kiln inspect` no longer show the exit code of an earlier boot for a guest that powers
+  off before it starts its vsock driver.
