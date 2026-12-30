@@ -27,6 +27,20 @@ test("a response survives a write to a relay that has ended", async () => {
   assert.equal(await relay.end(), undefined);
 });
 
+test("the name of a tap device can contain a comma", async () => {
+  const program = ["/bin/sh", "-c", 'read request; echo "$5" "$7" "$9"', "sh"];
+  const files = [
+    { tap: "tap0", queues: 1 },
+    { tap: "a,queues=4", queues: 1 },
+    { tap: "a,queues=4", queues: 2 },
+  ];
+  const relay = await openRelay("/unused", program, files);
+  relay.stream.write("request\n");
+  const expected = "tap=tap0 tap=a,queues=4,queues=1 tap=a,queues=4,queues=2\n";
+  assert.equal((await relay.stream.toArray()).join(""), expected);
+  assert.equal(await relay.end(), undefined);
+});
+
 test("new networks are described before the response", async () => {
   const line = '[{"device":{"fd":0},"mtu":1500},{"device":{"fd":3},"mtu":9000}]';
   const program = [

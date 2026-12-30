@@ -715,3 +715,4 @@ the release page on GitHub shows this text.
   Previously, the error could be a lost connection.
 - The Rust SDK and the commands always report why Kiln refused a connection to a port of a guest.
   Previously, the error could be a broken pipe if Kiln refused it before it had read the request.
+- The TypeScript SDK and `kiln relay` accept the name of a tap device that contains `,queues=`.

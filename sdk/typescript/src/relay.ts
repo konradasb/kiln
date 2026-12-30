@@ -118,7 +118,9 @@ export async function openRelay(
     if ("vhostUser" in file) {
       return ["--pass", `vhost-user=${JSON.stringify(file.vhostUser)}`];
     }
-    const queues = file.queues > 1 ? `,queues=${file.queues}` : "";
+    // A comma in the name would otherwise begin the number of queues.
+    const hasNumber = file.queues > 1 || file.tap.includes(",");
+    const queues = hasNumber ? `,queues=${file.queues}` : "";
     return ["--pass", `tap=${file.tap}${queues}`];
   });
   const [program = "kiln", ...leading] = command;

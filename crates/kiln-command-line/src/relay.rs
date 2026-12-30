@@ -123,7 +123,8 @@ fn parse_source(text: &str) -> Result<FileSource, String> {
 
 /// Parses the name of a tap device, with an optional number of queues.
 fn parse_tap(text: &str) -> Result<FileSource, String> {
-    let (name, queue_count) = match text.split_once(",queues=") {
+    // The name itself can contain such a text, but the number is always the last part.
+    let (name, queue_count) = match text.rsplit_once(",queues=") {
         Some((name, count)) => {
             let count = count.parse::<NonZero<u8>>();
             let count = count.map_err(|_| "expected a number of queues from 1 to 255")?;
@@ -300,6 +301,17 @@ mod tests {
             ),
             ("tap=tap0", tap(1)),
             ("tap=tap0,queues=4", tap(4)),
+            (
+                "tap=a,queues=4,queues=1",
+                FileSource::Tap {
+                    name: "a,queues=4".to_owned(),
+                    queue_count: 1,
+                },
+            ),
+            (
+                "listen=/run/a,queues=4",
+                FileSource::Listener("/run/a,queues=4".into()),
+            ),
             (r#"network={"backend": "user"}"#, FileSource::Network(user)),
             (
                 r#"served={"path": "/run/disks.sock", "server": {"image": "web"}}"#,
