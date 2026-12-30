@@ -14,6 +14,7 @@ use crate::machine::architecture::Firmware;
 use crate::machine::large_bar_window::LargeBarWindow;
 use crate::machine::memory_layout::prefault;
 use crate::machine::passed_files::PassedFiles;
+use crate::regular_files::open_with_positions;
 
 /// The boot files, and the parameters of the kernel.
 pub(in crate::machine) struct BootFiles {
@@ -204,7 +205,7 @@ pub(super) fn withhold<'file>(
 fn open(path: &Path, passed: &PassedFiles) -> Result<File, MachineError> {
     let file = passed.duplicate(path).and_then(|file| match file {
         Some(file) => Ok(file.into()),
-        None => File::open(path),
+        None => open_with_positions(path),
     });
     file.map_err(|source| MachineError::OpenBootFile {
         path: path.to_owned(),

@@ -5,16 +5,16 @@
 
 mod snapshot_files;
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 
 use kiln_spec::VmSpec;
-use rustix::fs::{OFlags, fcntl_getfl};
+use rustix::fs::{Mode, OFlags, fcntl_getfl};
 
 use super::{MachineError, Parts, PassedFiles};
+use crate::regular_files::open_for_output;
 use crate::snapshot::{DumpTarget, SnapshotError, SnapshotFile, SnapshotTarget};
 use snapshot_files::{has_snapshot, open_snapshot_files};
 
@@ -53,11 +53,9 @@ fn open_dump(path: &Path, passed: &PassedFiles) -> io::Result<File> {
     let file = if let Some(file) = passed.duplicate(path)? {
         file.into()
     } else {
-        let mut options = OpenOptions::new();
-        // The previous dump remains until the next panic.
-        options.write(true).create(true).truncate(false);
-        // The dump contains all secrets in the memory of the guest.
-        options.mode(0o600).open(path)?
+        // The dump contains all secrets in the memory of the guest. The previous dump remains until
+        // the next panic.
+        open_for_output(path, OFlags::empty(), Mode::RUSR | Mode::WUSR)?
     };
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("it is not a regular file"));

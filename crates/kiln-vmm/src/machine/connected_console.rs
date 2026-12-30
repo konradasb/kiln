@@ -1,6 +1,5 @@
 //! The console of a machine, as configured in the spec.
 
-use std::fs::OpenOptions;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +11,7 @@ use kiln_event_loop::{RunningTask, StartingWorker, Worker};
 use kiln_rate_limit::{RateLimit, RateLimits};
 use kiln_spec::{SerialOutput, SerialSpec};
 use kiln_units::ByteSize;
+use rustix::fs::{Mode, OFlags};
 
 use super::MachineError;
 use super::board::Board;
@@ -21,6 +21,7 @@ use crate::console::{
     NoPeer,
 };
 use crate::events::EventSender;
+use crate::regular_files::open_for_output;
 
 /// The time limit for writing the last output.
 const LAST_OUTPUT_DEADLINE: Duration = Duration::from_secs(1);
@@ -172,7 +173,7 @@ fn output_file(
 ) -> io::Result<ConsoleOutput> {
     let file = match passed.duplicate(path)? {
         Some(file) => file.into(),
-        None => OpenOptions::new().create(true).append(true).open(path)?,
+        None => open_for_output(path, OFlags::APPEND, Mode::from_raw_mode(0o666))?,
     };
     ConsoleOutput::file(file, keep)
 }
