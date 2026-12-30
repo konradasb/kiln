@@ -94,7 +94,8 @@ fn a_client_receives_the_output_and_the_exit_code() {
     // The log contains the output for the clients too.
     let vm = user.wait_for_state("web", "stopped");
     assert_eq!(vm["stop"]["exit_code"], 7);
-    assert!(user.kiln(&["logs", "web"]).ends_with("tick\nerror\n"));
+    let log = user.kiln(&["logs", "web"]);
+    assert!(log.ends_with("tick\nerror\n"), "{log}");
     user.expect_failure(&["attach", "web"], 125, "kiln start web");
 }
 
