@@ -7,14 +7,12 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, RawFd};
 
+use kiln_ioctl::{ioctl, ioctl_with_mut_ref, ioctl_with_ptr, ioctl_with_ref, ioctl_with_val};
 use kiln_memory::{DeviceMemory, HostRange};
 use kiln_units::GuestAddress;
 use libc::c_ulong;
-use vmm_sys_util::ioctl::{
-    ioctl, ioctl_with_mut_ref, ioctl_with_ptr, ioctl_with_ref, ioctl_with_val,
-};
 
-use super::{check, size_of_request};
+use super::size_of_request;
 
 /// `VFIO_GET_API_VERSION`: reads the version of the interface, which has always been 0.
 const GET_API_VERSION: c_ulong = 0x3b64;
@@ -214,14 +212,14 @@ fn address_of(memory: &HostRange<'_>) -> u64 {
 /// Selects the IOMMU of a container. The container must contain a group.
 pub(crate) fn select_iommu(container: &File) -> io::Result<()> {
     // SAFETY: the request has no argument.
-    let version = check(unsafe { ioctl(container, GET_API_VERSION) })?;
+    let version = unsafe { ioctl(container, GET_API_VERSION) }?;
     // SAFETY: the argument is a number.
-    let is_supported = check(unsafe { ioctl_with_val(container, CHECK_EXTENSION, TYPE1_V2) })?;
+    let is_supported = unsafe { ioctl_with_val(container, CHECK_EXTENSION, TYPE1_V2) }?;
     if version != 0 || is_supported == 0 {
         return Err(io::ErrorKind::Unsupported.into());
     }
     // SAFETY: the argument is a number.
-    check(unsafe { ioctl_with_val(container, SET_IOMMU, TYPE1_V2) })?;
+    unsafe { ioctl_with_val(container, SET_IOMMU, TYPE1_V2) }?;
     Ok(())
 }
 
@@ -232,7 +230,7 @@ pub(crate) fn is_group_viable(group: &File) -> io::Result<bool> {
         flags: 0,
     };
     // SAFETY: the kernel writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(group, GROUP_GET_STATUS, &mut status) })?;
+    unsafe { ioctl_with_mut_ref(group, GROUP_GET_STATUS, &mut status) }?;
     Ok(status.flags & GROUP_VIABLE != 0)
 }
 
@@ -240,7 +238,7 @@ pub(crate) fn is_group_viable(group: &File) -> io::Result<bool> {
 pub(crate) fn add_group(group: &File, container: &File) -> io::Result<()> {
     let container = container.as_raw_fd();
     // SAFETY: the kernel reads one integer.
-    check(unsafe { ioctl_with_ref(group, GROUP_SET_CONTAINER, &container) })?;
+    unsafe { ioctl_with_ref(group, GROUP_SET_CONTAINER, &container) }?;
     Ok(())
 }
 
@@ -248,7 +246,7 @@ pub(crate) fn add_group(group: &File, container: &File) -> io::Result<()> {
 /// mappings with the last group.
 pub(crate) fn remove_group(group: &File) -> io::Result<()> {
     // SAFETY: the request has no argument.
-    check(unsafe { ioctl(group, GROUP_UNSET_CONTAINER) })?;
+    unsafe { ioctl(group, GROUP_UNSET_CONTAINER) }?;
     Ok(())
 }
 
@@ -256,7 +254,7 @@ pub(crate) fn remove_group(group: &File) -> io::Result<()> {
 pub(crate) fn open_device(group: &File, name: &str) -> io::Result<File> {
     let name = CString::new(name)?;
     // SAFETY: the kernel reads a string that ends with a zero.
-    let device = check(unsafe { ioctl_with_ptr(group, GROUP_GET_DEVICE_FD, name.as_ptr()) })?;
+    let device = unsafe { ioctl_with_ptr(group, GROUP_GET_DEVICE_FD, name.as_ptr()) }?;
     // SAFETY: the kernel has just opened this descriptor for the caller.
     Ok(unsafe { File::from_raw_fd(device) })
 }
@@ -272,7 +270,7 @@ pub(crate) fn map(container: &File, start: GuestAddress, memory: &HostRange<'_>)
     };
     // SAFETY: the kernel reads one structure of this type. The devices write to guest memory, to
     // which no references exist, and the kernel keeps its pages until they are unmapped.
-    check(unsafe { ioctl_with_ref(container, IOMMU_MAP_DMA, &request) })?;
+    unsafe { ioctl_with_ref(container, IOMMU_MAP_DMA, &request) }?;
     Ok(())
 }
 
@@ -293,7 +291,7 @@ pub(crate) fn map_registers(
     // SAFETY: the kernel reads one structure of this type. It reads the physical addresses from the
     // mapping, and does not refer to the mapping afterwards. Kiln never accesses the registers
     // through this mapping.
-    check(unsafe { ioctl_with_ref(container, IOMMU_MAP_DMA, &request) })?;
+    unsafe { ioctl_with_ref(container, IOMMU_MAP_DMA, &request) }?;
     Ok(())
 }
 
@@ -306,7 +304,7 @@ pub(crate) fn unmap(container: &File, start: GuestAddress, length: u64) -> io::R
         length,
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(container, IOMMU_UNMAP_DMA, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(container, IOMMU_UNMAP_DMA, &mut request) }?;
     Ok(())
 }
 
@@ -319,7 +317,7 @@ pub(crate) fn bind(device: &File, iommufd: &File) -> io::Result<()> {
         device: 0,
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(device, DEVICE_BIND_IOMMUFD, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(device, DEVICE_BIND_IOMMUFD, &mut request) }?;
     Ok(())
 }
 
@@ -330,7 +328,7 @@ pub(crate) fn allocate_space(iommufd: &File) -> io::Result<u32> {
         ..AllocateRequest::default()
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(iommufd, IOAS_ALLOC, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(iommufd, IOAS_ALLOC, &mut request) }?;
     Ok(request.space)
 }
 
@@ -342,7 +340,7 @@ pub(crate) fn enter_space(device: &File, space: u32) -> io::Result<()> {
         space,
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(device, DEVICE_ATTACH_IOMMUFD_PT, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(device, DEVICE_ATTACH_IOMMUFD_PT, &mut request) }?;
     Ok(())
 }
 
@@ -364,7 +362,7 @@ pub(crate) fn map_in_space(
     };
     // SAFETY: the kernel reads and writes one structure of this type. For the memory, the same
     // applies as in `map`.
-    check(unsafe { ioctl_with_mut_ref(iommufd, IOAS_MAP, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(iommufd, IOAS_MAP, &mut request) }?;
     Ok(())
 }
 
@@ -386,7 +384,7 @@ pub(crate) fn map_buffer_in_space(
         device_address: start.as_u64(),
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(iommufd, IOAS_MAP_FILE, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(iommufd, IOAS_MAP_FILE, &mut request) }?;
     Ok(())
 }
 
@@ -404,6 +402,6 @@ pub(crate) fn unmap_in_space(
         length,
     };
     // SAFETY: the kernel reads and writes one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(iommufd, IOAS_UNMAP, &mut request) })?;
+    unsafe { ioctl_with_mut_ref(iommufd, IOAS_UNMAP, &mut request) }?;
     Ok(())
 }

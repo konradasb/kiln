@@ -482,4 +482,5 @@ fn error_after(undone: Result<(), HypervisorError>, source: HypervisorError) -> 
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

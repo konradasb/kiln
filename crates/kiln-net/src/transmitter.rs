@@ -377,4 +377,5 @@ fn ask(
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

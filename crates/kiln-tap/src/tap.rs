@@ -8,14 +8,17 @@ use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use kiln_error_codes::ErrorCode;
-use libc::{TUN_F_CSUM, TUN_F_TSO_ECN, TUN_F_TSO4, TUN_F_TSO6, TUN_F_USO4, TUN_F_USO6, c_uint};
+use libc::c_uint;
 use rustix::io::ioctl_fionbio;
-use rustix::net::{AddressFamily, SocketType, netdevice, socket};
+use rustix::net::{AddressFamily, SocketType, socket};
 use thiserror::Error;
 
+mod flags;
 #[expect(unsafe_code, reason = "a tap device is set up by ioctls")]
 mod requests;
 
+pub use flags::{TUN_F_CSUM, TUN_F_TSO_ECN, TUN_F_TSO4, TUN_F_TSO6};
+use flags::{TUN_F_USO4, TUN_F_USO6};
 use requests::{Attachment, InterfaceQueues, QueueState};
 
 /// The file from which tap devices are opened.
@@ -186,7 +189,7 @@ impl Tap {
             // search for a module of that name, which takes 8 ms.
             Origin::New => Some(queue_count > 1),
             // `TUNSETIFF` creates a missing device, which would then be connected to nothing.
-            Origin::Existing if netdevice::name_to_index(&any_socket, name).is_err() => {
+            Origin::Existing if !requests::exists(&any_socket, bytes) => {
                 return Err(TapError::NotFound { name: owned() });
             }
             Origin::Existing => match requests::read_queues(&any_socket, bytes) {
@@ -473,4 +476,5 @@ fn open_by_trial(
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

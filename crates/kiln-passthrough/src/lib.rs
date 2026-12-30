@@ -5,7 +5,7 @@
 //! control of the device, and the IOMMU restricts the device to the memory of the guest. Kiln
 //! filters the configuration space, maps the registers into the guest, and connects the interrupts
 //! with KVM. It takes no part in the transfer of data.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod bar_space;
@@ -16,6 +16,7 @@ mod function;
 mod host_function;
 mod interrupts;
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod model;
 mod pin_interrupt;
 mod requests;

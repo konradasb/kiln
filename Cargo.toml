@@ -52,11 +52,13 @@ kiln-file-server = { path = "crates/kiln-file-server" }
 kiln-fork = { path = "crates/kiln-fork" }
 kiln-host-network = { path = "crates/kiln-host-network" }
 kiln-hypervisor = { path = "crates/kiln-hypervisor" }
+kiln-hypervisor-framework = { path = "crates/kiln-hypervisor-framework" }
 kiln-identity = { path = "crates/kiln-identity" }
 kiln-image = { path = "crates/kiln-image" }
 kiln-image-formats = { path = "crates/kiln-image-formats" }
 kiln-image-store = { path = "crates/kiln-image-store" }
 kiln-interrupts = { path = "crates/kiln-interrupts" }
+kiln-ioctl = { path = "crates/kiln-ioctl" }
 kiln-jailer = { path = "crates/kiln-jailer" }
 kiln-kvm = { path = "crates/kiln-kvm" }
 kiln-lab-files = { path = "crates/kiln-lab-files" }

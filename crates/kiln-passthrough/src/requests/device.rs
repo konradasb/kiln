@@ -8,13 +8,11 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 
 use kiln_event::Event;
+use kiln_ioctl::{ioctl, ioctl_with_mut_ptr, ioctl_with_mut_ref, ioctl_with_ptr, ioctl_with_ref};
 use libc::c_ulong;
-use vmm_sys_util::ioctl::{
-    ioctl, ioctl_with_mut_ptr, ioctl_with_mut_ref, ioctl_with_ptr, ioctl_with_ref,
-};
 use zerocopy::{FromBytes, IntoBytes};
 
-use super::{check, size_of_request};
+use super::size_of_request;
 
 /// `VFIO_DEVICE_GET_INFO`: reads the properties of a device.
 const DEVICE_GET_INFO: c_ulong = 0x3b6b;
@@ -135,7 +133,7 @@ pub(crate) fn device_info(device: &File) -> io::Result<DeviceInfo> {
         ..DeviceInfo::default()
     };
     // SAFETY: the kernel writes at most one structure of this type.
-    check(unsafe { ioctl_with_mut_ref(device, DEVICE_GET_INFO, &mut info) })?;
+    unsafe { ioctl_with_mut_ref(device, DEVICE_GET_INFO, &mut info) }?;
     Ok(info)
 }
 
@@ -153,7 +151,7 @@ pub(crate) fn region_info(device: &File, index: u32) -> io::Result<RegionAnswer>
     let start = words.as_mut_ptr();
     // SAFETY: the kernel reads and writes at most as many bytes as the size in the request, which
     // is that of the buffer. The buffer has the alignment of the structure.
-    check(unsafe { ioctl_with_mut_ptr(device, DEVICE_GET_REGION_INFO, start) })?;
+    unsafe { ioctl_with_mut_ptr(device, DEVICE_GET_REGION_INFO, start) }?;
     let bytes = words.as_bytes().to_vec();
     let (raw, _) = RawRegion::read_from_prefix(&bytes)
         .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
@@ -184,7 +182,7 @@ pub(crate) fn dma_buffer(device: &File, region: u32, range: &Range<u64>) -> io::
         length: range.end.saturating_sub(range.start),
     };
     // SAFETY: the kernel reads one structure of this type.
-    let buffer = check(unsafe { ioctl_with_ref(device, DEVICE_FEATURE, &request) })?;
+    let buffer = unsafe { ioctl_with_ref(device, DEVICE_FEATURE, &request) }?;
     // SAFETY: the kernel has just opened this descriptor for the caller.
     Ok(unsafe { OwnedFd::from_raw_fd(buffer) })
 }
@@ -206,7 +204,7 @@ pub(crate) fn set_interrupts(device: &File, kind: u32, events: &[Arc<Event>]) ->
     request.extend(descriptors.map(i32::cast_unsigned));
     // SAFETY: the kernel reads as many bytes as the size in the request, which is that of the
     // vector.
-    check(unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) })?;
+    unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) }?;
     Ok(())
 }
 
@@ -215,13 +213,13 @@ pub(crate) fn unmask(device: &File, kind: u32) -> io::Result<()> {
     let request: [u32; 5] = [20, UNMASK_INTERRUPT, kind, 0, 1];
     // SAFETY: the kernel reads as many bytes as the size in the request, which is that of the
     // array.
-    check(unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) })?;
+    unsafe { ioctl_with_ptr(device, DEVICE_SET_IRQS, request.as_ptr()) }?;
     Ok(())
 }
 
 /// Resets a device.
 pub(crate) fn reset(device: &File) -> io::Result<()> {
     // SAFETY: the request has no argument.
-    check(unsafe { ioctl(device, DEVICE_RESET) })?;
+    unsafe { ioctl(device, DEVICE_RESET) }?;
     Ok(())
 }

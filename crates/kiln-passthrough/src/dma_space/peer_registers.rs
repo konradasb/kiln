@@ -110,6 +110,7 @@ impl KernelSpace {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::fs::File;
     use std::os::fd::AsFd;

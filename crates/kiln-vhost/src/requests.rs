@@ -5,8 +5,8 @@ use std::fs::File;
 use std::io;
 use std::os::fd::RawFd;
 
-use libc::{c_int, c_ulong};
-use vmm_sys_util::ioctl::{ioctl, ioctl_with_mut_ref, ioctl_with_ref};
+use kiln_ioctl::{ioctl, ioctl_with_mut_ref, ioctl_with_ref};
+use libc::c_ulong;
 
 /// `VHOST_GET_FEATURES`: reads the supported virtio features.
 const GET_FEATURES: c_ulong = 0x8008_af00;
@@ -175,7 +175,7 @@ pub(crate) fn set_owner(file: &File) -> io::Result<()> {
     let mut repetitions = 0..MAX_REPETITIONS;
     loop {
         // SAFETY: The request has no argument, and does not access memory of this process.
-        match check(unsafe { ioctl(file, SET_OWNER) }) {
+        match unsafe { ioctl(file, SET_OWNER) }.map(drop) {
             // Linux cannot create the thread while the caller has a pending signal. Since version
             // 6.4, it reports every failure to create the thread as a lack of memory. The signal is
             // no longer pending when the request returns.
@@ -190,14 +190,14 @@ pub(crate) fn set_owner(file: &File) -> io::Result<()> {
 pub(crate) fn features(file: &File) -> io::Result<u64> {
     let mut features = 0_u64;
     // SAFETY: The kernel writes a `u64`, for which the reference is valid.
-    check(unsafe { ioctl_with_mut_ref(file, GET_FEATURES, &mut features) })?;
+    unsafe { ioctl_with_mut_ref(file, GET_FEATURES, &mut features) }?;
     Ok(features)
 }
 
 /// Sets the virtio features that the guest accepted.
 pub(crate) fn set_features(file: &File, features: u64) -> io::Result<()> {
     // SAFETY: The kernel reads a `u64`, for which the reference is valid.
-    check(unsafe { ioctl_with_ref(file, SET_FEATURES, &features) })
+    unsafe { ioctl_with_ref(file, SET_FEATURES, &features) }.map(drop)
 }
 
 /// Sets the memory of the guest.
@@ -205,26 +205,26 @@ pub(crate) fn set_memory(file: &File, table: &MemoryTable) -> io::Result<()> {
     // SAFETY: The kernel reads the header and `count` regions, all of which are in the table. The
     // kernel accesses the regions like a system call of this process. `VhostNet` keeps them mapped
     // until the driver has other memory or the file is closed.
-    check(unsafe { ioctl_with_ref(file, SET_MEMORY, table) })
+    unsafe { ioctl_with_ref(file, SET_MEMORY, table) }.map(drop)
 }
 
 /// Sets the size of a queue.
 pub(crate) fn set_size(file: &File, size: RingState) -> io::Result<()> {
     // SAFETY: The kernel reads a `struct vhost_vring_state`, for which the reference is valid.
-    check(unsafe { ioctl_with_ref(file, SET_SIZE, &size) })
+    unsafe { ioctl_with_ref(file, SET_SIZE, &size) }.map(drop)
 }
 
 /// Sets the time in microseconds for which the driver polls a queue and its tap device before it
 /// sleeps.
 pub(crate) fn set_polling_time(file: &File, time_us: RingState) -> io::Result<()> {
     // SAFETY: The kernel reads a `struct vhost_vring_state`, for which the reference is valid.
-    check(unsafe { ioctl_with_ref(file, SET_POLLING_TIME, &time_us) })
+    unsafe { ioctl_with_ref(file, SET_POLLING_TIME, &time_us) }.map(drop)
 }
 
 /// Sets the position of the next chain in a queue.
 pub(crate) fn set_position(file: &File, position: RingState) -> io::Result<()> {
     // SAFETY: The kernel reads a `struct vhost_vring_state`, for which the reference is valid.
-    check(unsafe { ioctl_with_ref(file, SET_POSITION, &position) })
+    unsafe { ioctl_with_ref(file, SET_POSITION, &position) }.map(drop)
 }
 
 /// Reads the position of the next chain in a queue.
@@ -232,7 +232,7 @@ pub(crate) fn position(file: &File, index: u32) -> io::Result<u32> {
     let mut state = RingState { index, number: 0 };
     // SAFETY: The kernel reads and writes a `struct vhost_vring_state`, for which the reference is
     // valid.
-    check(unsafe { ioctl_with_mut_ref(file, GET_POSITION, &mut state) })?;
+    unsafe { ioctl_with_mut_ref(file, GET_POSITION, &mut state) }?;
     Ok(state.number)
 }
 
@@ -241,7 +241,7 @@ pub(crate) fn set_addresses(file: &File, addresses: &RingAddresses) -> io::Resul
     // SAFETY: The kernel reads a `struct vhost_vring_addr`, for which the reference is valid. The
     // kernel accesses the queue like a system call of this process. The queue is in the guest
     // memory, which `VhostNet` keeps mapped until the file is closed.
-    check(unsafe { ioctl_with_ref(file, SET_ADDRESSES, addresses) })
+    unsafe { ioctl_with_ref(file, SET_ADDRESSES, addresses) }.map(drop)
 }
 
 /// Sets the event for notifications by the guest.
@@ -268,24 +268,18 @@ pub(crate) fn set_backend(file: &File, tap: RingFile) -> io::Result<()> {
 fn set_file(file: &File, request: c_ulong, argument: RingFile) -> io::Result<()> {
     // SAFETY: Each of these requests reads a `struct vhost_vring_file`, for which the reference is
     // valid. The kernel takes its own reference to the file.
-    check(unsafe { ioctl_with_ref(file, request, &argument) })
-}
-
-/// Converts the result of a request.
-fn check(result: c_int) -> io::Result<()> {
-    if result < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    unsafe { ioctl_with_ref(file, request, &argument) }.map(drop)
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
+
+    use libc::c_int;
 
     use super::*;
 

@@ -239,6 +239,7 @@ fn bytes_at<const COUNT: usize>(bytes: &[u8], offset: usize) -> Option<[u8; COUN
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use super::*;
 

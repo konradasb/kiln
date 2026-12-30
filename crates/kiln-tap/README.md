@@ -114,7 +114,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 |---|---|
 | `lib.rs` | the public API |
 | `tap.rs` | `Tap` and its errors |
-| `tap/requests.rs` | the ioctls |
+| `tap/requests.rs`, `tap/flags.rs` | the ioctls, and their flags |
 
 ## Tests
 

@@ -308,4 +308,5 @@ fn is_temporary(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

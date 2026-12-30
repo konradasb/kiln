@@ -349,4 +349,5 @@ fn word(space: &[u8], offset: usize) -> u32 {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

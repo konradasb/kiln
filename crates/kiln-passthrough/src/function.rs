@@ -365,4 +365,5 @@ fn place_bars(configuration: &mut GuestConfiguration, space: &mut BarSpace) -> R
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

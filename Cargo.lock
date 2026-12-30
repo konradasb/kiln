@@ -1179,6 +1179,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-ioctl"
+version = "1.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "kiln-jailer"
 version = "1.0.1"
 dependencies = [
@@ -1389,6 +1396,7 @@ dependencies = [
  "kiln-event",
  "kiln-hypervisor",
  "kiln-interrupts",
+ "kiln-ioctl",
  "kiln-memory",
  "kiln-pci",
  "kiln-units",
@@ -1398,7 +1406,6 @@ dependencies = [
  "proptest",
  "rustix",
  "thiserror",
- "vmm-sys-util",
  "zerocopy",
 ]
 
@@ -1577,11 +1584,11 @@ name = "kiln-tap"
 version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
+ "kiln-ioctl",
  "libc",
  "log",
  "rustix",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]
@@ -1710,13 +1717,13 @@ name = "kiln-vhost"
 version = "1.0.1"
 dependencies = [
  "kiln-event",
+ "kiln-ioctl",
  "kiln-memory",
  "kiln-units",
  "kiln-virtio",
  "libc",
  "rustix",
  "thiserror",
- "vmm-sys-util",
 ]
 
 [[package]]

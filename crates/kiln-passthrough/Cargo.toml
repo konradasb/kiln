@@ -8,12 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 kiln-bus.workspace = true
 kiln-error-codes.workspace = true
 kiln-event.workspace = true
 kiln-hypervisor.workspace = true
 kiln-interrupts.workspace = true
+kiln-ioctl.workspace = true
 kiln-memory.workspace = true
 kiln-pci.workspace = true
 kiln-units.workspace = true
@@ -22,10 +23,9 @@ libc.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 zerocopy.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 kiln-interrupts = { workspace = true, features = ["recording"] }
 proptest.workspace = true
 

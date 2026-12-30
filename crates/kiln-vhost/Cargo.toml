@@ -12,16 +12,16 @@ publish.workspace = true
 # Drivers that refuse all requests or only some of them, for tests.
 simulation = []
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 kiln-event.workspace = true
+kiln-ioctl.workspace = true
 kiln-memory.workspace = true
 kiln-virtio.workspace = true
 libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 kiln-units.workspace = true
 
 [lints]

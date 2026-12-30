@@ -5,8 +5,8 @@
 //! received frames. The tap device is then configured with this selection, and the host does all
 //! other work before it passes on a frame.
 
-use kiln_tap::UDP_SEGMENTATION;
-use libc::{TUN_F_CSUM, TUN_F_TSO_ECN, TUN_F_TSO4, TUN_F_TSO6, c_uint};
+use kiln_tap::{TUN_F_CSUM, TUN_F_TSO_ECN, TUN_F_TSO4, TUN_F_TSO6, UDP_SEGMENTATION};
+use libc::c_uint;
 
 /// `VIRTIO_NET_F_CSUM`: the device accepts frames without a checksum.
 const DEVICE_CHECKSUM: u64 = 1 << 0;

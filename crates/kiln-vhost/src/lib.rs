@@ -8,7 +8,7 @@
 //! has written, and cannot check that memory is present before the driver reads it. A pair can be
 //! passed to the driver and taken back at any time, so the caller takes it back when either
 //! matters.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![deny(unsafe_code)]
 #![warn(clippy::arithmetic_side_effects)]
 
@@ -121,7 +121,7 @@ pub struct VhostNet {
 /// it by its addresses in this process, so it must stay mapped.
 #[derive(Debug)]
 #[cfg_attr(
-    not(test),
+    not(all(test, target_os = "linux")),
     expect(dead_code, reason = "the files only keep their mappings alive")
 )]
 struct ServedMemory {
@@ -312,6 +312,7 @@ fn table_of(memory: &GuestMemory, files: &[AttachedFile]) -> io::Result<Box<Memo
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::os::fd::AsFd;
 

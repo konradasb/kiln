@@ -5,7 +5,7 @@
 //! offloads. Packets of up to 64 KiB then cross the device unsegmented and without a checksum. A
 //! packet that does not leave the host needs neither segmentation nor a checksum at all.
 #![forbid(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
 mod activity;
@@ -20,8 +20,10 @@ mod task;
 mod transmitter;
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod test_queue;
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;
 
 use std::io;

@@ -12,15 +12,15 @@ publish.workspace = true
 # A datagram socket in place of a tap device, for tests without a network.
 socket = []
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[dependencies]
 kiln-error-codes.workspace = true
+kiln-ioctl.workspace = true
 libc.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["net"] }
 thiserror.workspace = true
-vmm-sys-util.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[dev-dependencies]
 rustix = { workspace = true, features = ["thread"] }
 
 [lints]

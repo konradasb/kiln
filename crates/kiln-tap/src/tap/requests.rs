@@ -5,11 +5,13 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::ptr;
 
-use libc::{
+use kiln_ioctl::{ioctl_with_mut_ref, ioctl_with_ref, ioctl_with_val};
+use libc::{c_int, c_uint, c_ulong};
+
+use super::flags::{
     IFF_ATTACH_QUEUE, IFF_DETACH_QUEUE, IFF_MULTI_QUEUE, IFF_NO_PI, IFF_TAP, IFF_TUN_EXCL,
-    IFF_VNET_HDR, c_int, c_uint, c_ulong,
+    IFF_VNET_HDR,
 };
-use vmm_sys_util::ioctl::{ioctl_with_mut_ref, ioctl_with_ref, ioctl_with_val};
 
 /// The size in bytes of the virtio header in front of each frame.
 const HEADER_SIZE: c_int = 12;
@@ -33,6 +35,9 @@ const SET_HEADER_SIZE: c_ulong = 0x4004_54d8;
 
 /// `TUNGETIFF`: reads the name and the flags of the device that a file is attached to.
 const GET_DEVICE: c_ulong = 0x8004_54d2;
+
+/// `SIOCGIFINDEX`: reads the number of a network interface.
+const GET_INDEX: c_ulong = 0x8933;
 
 /// `SIOCGIFMTU`: reads the MTU of a network interface.
 const GET_MTU: c_ulong = 0x8921;
@@ -192,8 +197,7 @@ pub(super) fn attach(file: &File, name: [u8; NAME_SIZE], attachment: Attachment)
     };
     // SAFETY: The file is open. The ioctl reads and writes a `struct ifreq`, and `InterfaceRequest`
     // has the same size and layout.
-    let result = unsafe { ioctl_with_mut_ref(file, ATTACH, &mut interface) };
-    check(result)
+    unsafe { ioctl_with_mut_ref(file, ATTACH, &mut interface) }.map(drop)
 }
 
 /// Attaches a queue of a device with several queues, or detaches it.
@@ -212,7 +216,7 @@ pub(super) fn set_queue(file: impl AsFd, state: QueueState) -> io::Result<()> {
     // SAFETY: The file is open. The ioctl reads a `struct ifreq`, and `InterfaceRequest` has the
     // same size and layout.
     let result = unsafe { ioctl_with_ref(&file.as_fd(), SET_QUEUE, &interface) };
-    check(result)
+    result.map(drop)
 }
 
 /// Returns the queues of a network interface. The kernel accepts any socket for this request.
@@ -230,8 +234,8 @@ pub(super) fn read_queues(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> Interf
     // same size and layout. It writes a `struct ethtool_channels` to `channels`, which has the
     // layout of `Channels`, and which no other reference uses during the call.
     let result = unsafe { ioctl_with_mut_ref(any_socket, ETHTOOL, &mut request) };
-    match check(result) {
-        Ok(()) if channels.combined_limit == MAX_TAP_QUEUES => InterfaceQueues::Several {
+    match result {
+        Ok(_) if channels.combined_limit == MAX_TAP_QUEUES => InterfaceQueues::Several {
             attached: channels.combined_count,
         },
         Err(error) if error.raw_os_error() == Some(libc::EOPNOTSUPP) => InterfaceQueues::Unknown,
@@ -256,7 +260,7 @@ pub(super) fn has_link(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> bool {
     // same size and layout. It writes a `struct ethtool_value` to `link`, which has the layout of
     // `SingleValue`, and which no other reference uses during the call.
     let result = unsafe { ioctl_with_mut_ref(any_socket, ETHTOOL, &mut request) };
-    check(result).is_ok() && link.value != 0
+    result.is_ok() && link.value != 0
 }
 
 /// Returns the name of the device that a file is attached to, and whether its frames have the
@@ -270,9 +274,22 @@ pub(super) fn read_device(file: &File) -> io::Result<([u8; NAME_SIZE], bool)> {
     // SAFETY: The file is open. The ioctl writes a `struct ifreq`, and `InterfaceRequest` has the
     // same size and layout.
     let result = unsafe { ioctl_with_mut_ref(file, GET_DEVICE, &mut interface) };
-    check(result)?;
+    result?;
     let needed = u16::try_from(REQUIRED_FLAGS).map_err(io::Error::other)?;
     Ok((interface.name, interface.flags & needed == needed))
+}
+
+/// Returns whether a network interface exists. The kernel accepts any socket for this request.
+pub(super) fn exists(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> bool {
+    // The kernel writes the number of the interface in place of the flags.
+    let mut interface = InterfaceRequest {
+        name,
+        flags: 0,
+        _unused: [0; 22],
+    };
+    // SAFETY: The socket is open. The ioctl reads and writes a `struct ifreq`, and
+    // `InterfaceRequest` has the same size and layout.
+    unsafe { ioctl_with_mut_ref(any_socket, GET_INDEX, &mut interface) }.is_ok()
 }
 
 /// Returns the MTU of a network interface in bytes. The kernel accepts any socket for this request.
@@ -285,7 +302,7 @@ pub(super) fn read_mtu(any_socket: &OwnedFd, name: [u8; NAME_SIZE]) -> io::Resul
     // SAFETY: The socket is open. The ioctl reads and writes a `struct ifreq`, and `MtuRequest` has
     // the same size and layout.
     let result = unsafe { ioctl_with_mut_ref(any_socket, GET_MTU, &mut request) };
-    check(result)?;
+    result?;
     u16::try_from(request.mtu).map_err(io::Error::other)
 }
 
@@ -301,7 +318,7 @@ pub(super) fn read_mac_address(file: impl AsFd, name: [u8; NAME_SIZE]) -> io::Re
     // SAFETY: The file is open. The ioctl reads and writes a `struct ifreq`, and
     // `MacAddressRequest` has the same size and layout.
     let result = unsafe { ioctl_with_mut_ref(&file.as_fd(), GET_MAC_ADDRESS, &mut request) };
-    check(result)?;
+    result?;
     Ok(request.mac_address)
 }
 
@@ -309,27 +326,19 @@ pub(super) fn read_mac_address(file: impl AsFd, name: [u8; NAME_SIZE]) -> io::Re
 pub(super) fn set_header_size(file: &File) -> io::Result<()> {
     // SAFETY: The file is open, and the ioctl reads a `c_int`.
     let result = unsafe { ioctl_with_ref(file, SET_HEADER_SIZE, &HEADER_SIZE) };
-    check(result)
-}
-
-/// Returns the error of a system call if the call failed.
-fn check(result: c_int) -> io::Result<()> {
-    if result < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    result.map(drop)
 }
 
 /// Sets the offloads (`TUN_F_*`) of a device.
 pub(super) fn set_offloads(file: &File, flags: c_uint) -> io::Result<()> {
     // SAFETY: The file is open, and the ioctl takes an integer.
     let result = unsafe { ioctl_with_val(file, SET_OFFLOADS, c_ulong::from(flags)) };
-    check(result)
+    result.map(drop)
 }
 
 /// Sets the MTU of a network interface in bytes. The kernel accepts any socket for this request.
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 pub(super) fn set_mtu(any_socket: &OwnedFd, name: [u8; NAME_SIZE], mtu: u16) -> io::Result<()> {
     /// `SIOCSIFMTU`: sets the MTU of a network interface.
     const SET_MTU: c_ulong = 0x8922;
@@ -341,10 +350,11 @@ pub(super) fn set_mtu(any_socket: &OwnedFd, name: [u8; NAME_SIZE], mtu: u16) -> 
     // SAFETY: The socket is open. The ioctl reads a `struct ifreq`, and `MtuRequest` has the same
     // size and layout.
     let result = unsafe { ioctl_with_ref(any_socket, SET_MTU, &request) };
-    check(result)
+    result.map(drop)
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use super::*;
 

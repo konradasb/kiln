@@ -30,6 +30,7 @@ impl SimulatedDriver {
 
     /// Returns the guest addresses of the regions of the memory.
     #[cfg(test)]
+    #[cfg(target_os = "linux")]
     pub(crate) fn regions(&self) -> Vec<u64> {
         self.regions
             .lock()
