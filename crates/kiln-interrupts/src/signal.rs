@@ -30,23 +30,30 @@ impl InterruptSignal {
     /// # Errors
     ///
     /// Fails if the VM has no free interrupt line, if the process has no free file descriptor, or
-    /// if the hypervisor refuses.
+    /// if the hypervisor refuses. All interrupts are unchanged then, so that a device in this
+    /// process can still raise them.
     pub fn use_events<'a>(
-        signals: impl IntoIterator<Item = &'a Self, IntoIter: Clone>,
+        signals: impl IntoIterator<Item = &'a Self>,
     ) -> Result<(), InterruptError> {
         let signals = signals.into_iter();
-        let mut routes = Vec::new();
-        for signal in signals.clone() {
-            routes.extend(signal.0.use_event()?);
-        }
-        let Some(first) = signals.clone().next() else {
+        let new: Vec<_> = signals.filter(|signal| signal.event().is_none()).collect();
+        Self::create_events(&new)
+            .inspect_err(|_| new.iter().for_each(|signal| signal.0.remove_event()))
+    }
+
+    /// Creates an event for each of these interrupts, and connects it.
+    fn create_events(signals: &[&Self]) -> Result<(), InterruptError> {
+        let Some(first) = signals.first() else {
             return Ok(());
         };
-        first.0.router().route(routes)?;
+        let mut routes = Vec::new();
         for signal in signals {
-            signal.0.connect_event()?;
+            routes.extend(signal.0.use_event()?);
         }
-        Ok(())
+        first.0.router().route(routes)?;
+        signals
+            .iter()
+            .try_for_each(|signal| signal.0.connect_event())
     }
 
     /// Returns the event that raises the interrupt when it is signalled, or `None` if

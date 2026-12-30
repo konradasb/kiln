@@ -134,6 +134,24 @@ impl Line {
         Ok(route)
     }
 
+    /// Removes the event, which no back end uses yet. The line then raises its interrupts itself.
+    pub(crate) fn remove_event(&self) {
+        let mut state = self.state();
+        let Some(event) = state.event.take() else {
+            return;
+        };
+        if event.is_connected
+            && let Err(error) = self.router.disconnect(event.gsi, &event.event)
+        {
+            log::error!("cannot remove the event of an interrupt: {error}");
+            state.event = Some(event);
+            return;
+        }
+        self.router.release_line(event.gsi);
+        state.is_pending = event.event.read().is_ok();
+        self.deliver_pending(&mut state);
+    }
+
     /// Lets the hypervisor watch the event, if the line has an event and a message.
     pub(crate) fn connect_event(&self) -> Result<(), InterruptError> {
         let mut state = self.state();

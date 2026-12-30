@@ -98,6 +98,28 @@ fn lines_are_handed_out_once_until_they_are_given_back() {
 }
 
 #[test]
+fn interrupts_work_without_events_if_one_cannot_be_created() {
+    let (router, controller) = fixture();
+    for line in INTERRUPT_PINS..LINE_COUNT - 1 {
+        assert_eq!(router.take_line().unwrap(), Gsi(line));
+    }
+    let interrupts = [(); 2].map(|()| Interrupt::new(&router));
+    let signals = interrupts.each_ref().map(Interrupt::signal);
+    interrupts[0].connect(message(1)).unwrap();
+    signals[1].raise();
+    // The host has a line for only one of them.
+    for _ in 0..2 {
+        let result = InterruptSignal::use_events(&signals);
+        assert!(matches!(result, Err(InterruptError::NoLineLeft)));
+    }
+    assert!(signals.iter().all(|signal| signal.event().is_none()));
+    signals[0].raise();
+    interrupts[1].connect(message(2)).unwrap();
+    assert_eq!(controller.take_interrupts(), [message(1), message(2)]);
+    InterruptSignal::use_events(&signals[..1]).unwrap();
+}
+
+#[test]
 fn a_pin_has_no_message() {
     let (router, controller) = fixture();
     router.postpone_connections();

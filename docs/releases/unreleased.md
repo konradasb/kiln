@@ -471,3 +471,6 @@ the release page on GitHub shows this text.
 - A VM that was restored and then stayed paused for more than an hour can still reach the addresses
   of permitted names that it had looked up before the snapshot. Previously, it had to look up the
   names again. An address that has expired before a pause is no longer permitted after the pause.
+- A network card with vhost-net works if the process has too many open files when the driver starts.
+  Previously, the guest could receive no interrupts from the card, although Kiln served the card
+  itself.
