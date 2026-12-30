@@ -756,3 +756,5 @@ the release page on GitHub shows this text.
   Previously, they reported that its process no longer exists.
 - On macOS, a VM never waits for a program that has stopped reading its log from standard error.
   Previously, a long message could block the VM process, although it drops messages after 500 ms.
+- On macOS, `kiln logs` prints a log on a file system without holes, such as HFS+. Previously, it
+  failed with the error `Inappropriate ioctl for device`.

@@ -34,10 +34,10 @@ impl LogFile {
     pub(crate) fn print_more(&mut self, output: &mut dyn Write) -> io::Result<u64> {
         let mut bytes = vec![0; READ_SIZE];
         let mut gone = 0_u64;
-        while let Some(start) = self.next_data()? {
+        while let Some(start) = self.next_data() {
             let count = self.file.read_at(&mut bytes, start)?;
             // The range may have become a hole during the read.
-            if self.next_data()?.is_some_and(|data| data != start) {
+            if self.next_data().is_some_and(|data| data != start) {
                 continue;
             }
             if count == 0 {
@@ -52,28 +52,35 @@ impl LogFile {
     }
 
     /// Returns the position of the next unread data, if there is any.
-    fn next_data(&self) -> io::Result<Option<u64>> {
+    fn next_data(&self) -> Option<u64> {
         match seek(&self.file, SeekFrom::Data(self.position)) {
-            Ok(start) => Ok(Some(start)),
-            Err(Errno::NXIO) => Ok(None),
-            // The file system does not support holes.
-            Err(Errno::INVAL) => Ok(Some(self.position)),
-            Err(error) => Err(error.into()),
+            Ok(start) => Some(start),
+            Err(Errno::NXIO) => None,
+            // The file system does not support holes. Each one returns an error of its own, such as
+            // `ENOTTY` for HFS+. If the file is unusable, the next read fails too.
+            Err(_) => Some(self.position),
         }
     }
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests {
-    use std::{env, fs, process};
-
-    use rustix::fs::{FallocateFlags, fallocate};
-
     use super::*;
 
+    /// On macOS, this device refuses the search for data, as HFS+ does.
     #[test]
+    fn a_file_system_without_holes_is_supported() {
+        let mut log = LogFile::open(Path::new("/dev/null")).unwrap();
+        assert_eq!(log.print_more(&mut Vec::new()).unwrap(), 0);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
     fn discarded_output_is_counted_and_not_printed() {
+        use std::{env, fs, process};
+
+        use rustix::fs::{FallocateFlags, fallocate};
+
         let path = env::temp_dir().join(format!("kiln-log-{}", process::id()));
         let printed: Vec<u8> = (1..=250).cycle().take(300_000).collect();
         fs::write(&path, &printed).unwrap();

@@ -71,6 +71,8 @@ macOS](threat-model.md#vms-on-macos).
   the VM, run `kiln exec one -- hwclock -s -u`.
 - **The host has pages of 16 KiB.** The balloon returns memory only if all four guest pages of a
   host page are free.
+- **An overlay needs a file system with sparse files,** such as APFS. HFS+, which older external
+  drives use, reserves the space for the whole disk.
 - **A blocking `read` of a Unix socket can miss the end of the data,** in about 1 of 1000 cases in
   which it begins while the other program shuts down its sending side. This is an error of macOS. A
   program that connects to the [socket of a vsock device](vsock.md) should call `poll` before each
