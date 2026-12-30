@@ -71,7 +71,8 @@ impl Client {
     /// no large ranges of zeros.
     ///
     /// Kiln sets `output` to non-blocking mode while it writes, which affects every process that
-    /// shares the open file.
+    /// shares the open file. For a VM on another host, the client writes the data itself and does
+    /// not change the mode.
     ///
     /// # Errors
     ///

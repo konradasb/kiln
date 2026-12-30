@@ -105,6 +105,7 @@ impl Client {
         body: &[u8],
         files: &[BorrowedFd<'_>],
     ) -> Result<Response, Error> {
+        check_file_count(files.len())?;
         let request = Request {
             method,
             path,
@@ -121,8 +122,8 @@ impl Client {
     }
 }
 
-/// Checks that this number of open files fits into a request. Called before the files are created,
-/// because the number can come from the process of a VM.
+/// Checks that this number of open files fits into a request. A request that creates files calls
+/// this before, because the number can come from the process of a VM.
 pub(super) fn check_file_count(count: usize) -> Result<(), Error> {
     if count <= MAX_PASSED_FILES {
         return Ok(());

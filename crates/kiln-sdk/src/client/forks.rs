@@ -214,7 +214,6 @@ impl Client {
                 fd: files.len().saturating_sub(1),
             })
         })?;
-        check_file_count(files.len())?;
         let files: Vec<_> = files.iter().map(AsFd::as_fd).collect();
         let path = format!("{}/forks", path_of(name));
         let response = self.send_with_files("POST", &path, &to_json(&request)?, &files)?;

@@ -165,8 +165,7 @@ impl Client {
     /// and never reads from it.
     ///
     /// A cancelled snapshot leaves no files, and the VM resumes at once if it was paused for the
-    /// snapshot. The effect of other requests is unknown, as after a timeout. The resolution of a
-    /// host name cannot be cancelled.
+    /// snapshot. The effect of other requests is unknown, as after a timeout.
     ///
     /// ```no_run
     /// use std::io::pipe;

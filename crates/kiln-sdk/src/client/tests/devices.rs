@@ -1,5 +1,7 @@
 //! Tests of the addition and removal of devices.
 
+use kiln_unix_socket::MAX_PASSED_FILES;
+
 use super::*;
 
 #[test]
@@ -169,6 +171,28 @@ fn an_open_network_can_be_added_and_removed() {
     assert_eq!(id, "lan");
     client.remove_network("web", "lan").unwrap();
     client.wait_for_removal("web", "lan", LONG).unwrap();
+}
+
+#[test]
+fn a_network_with_too_many_queues_is_not_sent() {
+    let file = OwnedFd::from(fs::File::open("/dev/null").unwrap());
+    let queue = || file.try_clone().unwrap();
+    let request = AddNetwork {
+        network: NetworkSpec {
+            id: Some("lan".to_owned()),
+            ..NetworkSpec::default()
+        },
+        device: queue(),
+        other_queues: iter::repeat_with(queue).take(MAX_PASSED_FILES).collect(),
+        mtu: 1500,
+        rules: None,
+        address: None,
+        vhost: Vec::new(),
+    };
+    // No server listens there, and the request is not sent.
+    let error = Client::new("/none").add_network_with_files("web", request);
+    let error = error.unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error}");
 }
 
 #[test]
