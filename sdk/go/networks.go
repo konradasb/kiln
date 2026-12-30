@@ -14,10 +14,17 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
-// maxPiece is the size of a single read from the program that creates networks.
-const maxPiece = 16 << 10
+const (
+	// maxPiece is the size of a single read from the program that creates networks.
+	maxPiece = 16 << 10
+
+	// lastMessagesDelay is the time for the last messages of the program after it has
+	// ended.
+	lastMessagesDelay = time.Second
+)
 
 // CreateNetworks creates networks for a network card with the backend
 // [NetworkAutomatic] or [NetworkUser], for example one for each child of a
@@ -62,6 +69,9 @@ func CreateNetworks(
 	if command.Stderr == nil {
 		command.Stderr = &messages
 	}
+	if command.WaitDelay == 0 {
+		command.WaitDelay = lastMessagesDelay
+	}
 	command.Args = append(command.Args,
 		"network", "create", "--count", strconv.Itoa(count), string(document))
 	if err := command.Start(); err != nil {
@@ -69,14 +79,18 @@ func CreateNetworks(
 	}
 	// The program has a copy. Without this, the read would not end.
 	far.Close()
-	stop := context.AfterFunc(ctx, func() { _ = command.Process.Kill() })
+	stop := context.AfterFunc(ctx, func() {
+		_ = command.Process.Kill()
+		// A process that the program has started can have copies of its files.
+		_ = near.SetReadDeadline(time.Unix(1, 0))
+	})
 	defer stop()
 	line, files, received := receiveFiles(near)
 	networks, err := newNetworks(line, files)
 	switch ended := command.Wait(); {
 	case ctx.Err() != nil:
 		err = fmt.Errorf("kiln: cannot create networks: %w", context.Cause(ctx))
-	case ended != nil:
+	case ended != nil && !errors.Is(ended, exec.ErrWaitDelay):
 		err = fmt.Errorf("kiln: cannot create networks: %w: %s",
 			ended, strings.TrimSpace(messages.String()))
 	case received != nil:

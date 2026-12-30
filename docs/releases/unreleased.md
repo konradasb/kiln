@@ -721,3 +721,5 @@ the release page on GitHub shows this text.
 - The Python SDK raises its own errors for metrics that are not valid UTF-8 and, with Python 3.11,
   for a deeply nested header of a snapshot. Previously, it raised a `UnicodeDecodeError` and a
   `RecursionError`.
+- The end of the context ends `CreateNetworks` of the Go SDK, also if a process that the `kiln`
+  program has started survives it.

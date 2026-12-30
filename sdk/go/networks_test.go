@@ -6,10 +6,12 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // sendNetworks plays the role of "kiln network create". It sends two networks,
@@ -76,5 +78,20 @@ func TestAFailureToCreateNetworksIsReported(t *testing.T) {
 	cancel()
 	if _, err := CreateNetworks(ctx, fakeCommand("networks"), card, 1); !errors.Is(err, context.Canceled) {
 		t.Error(err)
+	}
+}
+
+func TestAProcessThatSurvivesDoesNotExceedTheContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	// The second process has the socket and the standard error too, and is not killed.
+	command := exec.Command("/bin/sh", "-c", "sleep 8 & wait")
+	started := time.Now()
+	_, err := CreateNetworks(ctx, command, Network{Backend: NetworkAutomatic}, 1)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Error(err)
+	}
+	if elapsed := time.Since(started); elapsed > 4*time.Second {
+		t.Errorf("the call took %s", elapsed)
 	}
 }
