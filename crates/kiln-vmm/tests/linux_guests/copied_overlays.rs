@@ -15,6 +15,7 @@ use kiln_spec::VmSpec;
 use kiln_vmm::{Action, MigrationTarget, RestoreError, StopReason, Vm, VmState};
 use serde_json::{Value, json};
 
+use crate::hotplug::EJECT;
 use crate::migration::{LONG_PAUSE, connection, moved, receive, slow_connection};
 use crate::overlays::{serving, start};
 use crate::saved_disks::{DISK, change, content, restore, save};
@@ -193,6 +194,30 @@ fn a_paused_guest_moves_with_its_overlay() {
     assert_eq!(destination.state(), VmState::Paused);
     destination.act(Action::Resume).unwrap();
     assert_eq!(content(&files.at("second")), "earlier");
+}
+
+/// The destination knows the disks from the start of the migration.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_moves_with_a_disk_that_it_releases_in_the_meantime() {
+    let files = Files::new("released");
+    let mut spec = files.spec("first");
+    spec.lifecycle.hotplug = true;
+    let mut source = start(spec);
+    let (target, connection) = connection(LONG_PAUSE);
+    let mut destination = thread::scope(|scope| {
+        let destination = scope.spawn(|| receive(connection, files.moved("second")));
+        source.save(copying(target)).unwrap();
+        // This thread processes the event of the guest only during the next call.
+        assert_eq!(ask(&files.at("first"), EJECT), "\nexit 0\n");
+        outcome(&mut source).unwrap();
+        destination.join().unwrap().unwrap()
+    });
+    assert_eq!(source.stop_cause().unwrap().reason, StopReason::Migrated);
+    assert_eq!(destination.spec().disks.len(), 2);
+    destination.take_events();
+    assert_eq!(destination.spec().disks.len(), 1);
+    assert_eq!(destination.state(), VmState::Running);
 }
 
 #[test]

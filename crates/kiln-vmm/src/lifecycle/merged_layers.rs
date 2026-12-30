@@ -16,7 +16,7 @@ use kiln_error_codes::ErrorCode;
 use kiln_spec::DiskSpec;
 use thiserror::Error;
 
-use super::saving::{Restless, UnfinishedSnapshot};
+use super::saving::{Released, Restless, UnfinishedSnapshot};
 use super::{Phase, Vm, VmState};
 use crate::machine::code_of_disk_error;
 use crate::snapshot::{SnapshotError, problem_of};
@@ -210,18 +210,26 @@ impl Vm {
         if !self.spec.lifecycle.forkable {
             return Err(MergedLayerError::NotForkable);
         }
-        let position = self.disk_ids().position(|known| known == id);
-        let position = position.ok_or_else(|| MergedLayerError::NoDisk {
-            id: id.to_owned(),
-            known: super::list_of_ids(self.disk_ids()),
-        })?;
-        let (mut machine, afterwards) = self.come_to_rest()?;
-        let result = work(&mut machine, position);
+        self.position_of_disk(id)?;
+        let (mut machine, afterwards) = self.come_to_rest(Released::Removed)?;
+        // The guest may have released a disk immediately before the pause, which changes the
+        // positions.
+        let position = self.position_of_disk(id);
+        let result = position.map(|position| work(&mut machine, position));
         let machine = machine.wake();
         self.spec.disks.clone_from(&machine.spec().disks);
         self.phase = Phase::Paused(Box::new(machine));
         self.go_on(afterwards);
-        Ok(result)
+        result
+    }
+
+    /// Returns the position of a disk in the spec.
+    fn position_of_disk(&self, id: &str) -> Result<usize, MergedLayerError> {
+        let position = self.disk_ids().position(|known| known == id);
+        position.ok_or_else(|| MergedLayerError::NoDisk {
+            id: id.to_owned(),
+            known: super::list_of_ids(self.disk_ids()),
+        })
     }
 }
 

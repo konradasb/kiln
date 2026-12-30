@@ -4,19 +4,22 @@ use std::fs::{self, File};
 use std::io::pipe;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_confinement::ThreadKind;
 use kiln_error_codes::ErrorCode;
-use kiln_spec::{MemoryLoad, SavedClock, SpecOverrides};
+use kiln_spec::{DiskSpec, MemoryLoad, SavedClock, SpecOverrides};
 use kiln_vmm::{
-    Action, Child, ChildVsock, LayerCounts, MergedLayer, NewOverlay, Saved, SavedVm, merge_layers,
+    Action, Child, ChildVsock, LayerCounts, MergedLayer, NewOverlay, Saved, SavedVm, Vm, VmState,
+    merge_layers,
 };
 use serde_json::json;
 
 use crate::confined_vm::ConfinedVm;
 use crate::forks::{child, confine, end, no_console};
+use crate::hotplug::EJECT;
 use crate::overlays::{READ, empty_disk, serving, start, write};
 use crate::own_process::{fork, has_run_alone};
 use crate::snapshots::{Directory, save_paused};
@@ -32,7 +35,12 @@ fn change(socket: &Path, text: &str) {
 }
 
 fn content(socket: &Path) -> String {
-    ask(socket, READ).replace("\nexit 0\n", "")
+    content_of(socket, "vdb")
+}
+
+/// Returns the first letters of a disk of the guest.
+fn content_of(socket: &Path, disk: &str) -> String {
+    ask(socket, &READ.replace("vdb", disk)).replace("\nexit 0\n", "")
 }
 
 #[test]
@@ -344,4 +352,109 @@ fn a_running_guest_keeps_its_disk_with_a_merged_temporary_overlay() {
     assert_eq!(content(&socket), "changed");
     assert_eq!(content(&at("child.sock")), "earlier");
     end(children, end_writer);
+}
+
+/// Returns a VM that supports hotplug and forks, and whose second and third disks have overlays. The
+/// third disk starts with "content".
+fn with_two_overlays(directory: &Directory, base: &Path) -> ConfinedVm {
+    let at = |name: &str| directory.0.join(name);
+    let mut spec = serving(base, &at("second"), &at("vsock"));
+    spec.disks.push(DiskSpec {
+        overlay: Some(at("third")),
+        ..DiskSpec::new(base)
+    });
+    spec.lifecycle.forkable = true;
+    spec.lifecycle.hotplug = true;
+    let vm = ConfinedVm::new(start(spec), ThreadKind::ForkingControl);
+    let answer = ask(&at("vsock"), &write("content").replace("vdb", "vdc"));
+    assert!(answer.ends_with("exit 0\n"), "{answer}");
+    vm
+}
+
+/// Lets the guest release its second disk, and then calls a function in the thread of the VM, which
+/// has not processed the event of the guest yet.
+fn call_after_release<R: Send + 'static>(
+    vm: &ConfinedVm,
+    socket: &Path,
+    call: impl FnOnce(&mut Vm) -> R + Send + 'static,
+) -> R {
+    thread::scope(|scope| {
+        let (sender, is_released) = channel();
+        // No thread may end during a fork, so this one ends after the call.
+        let (end, is_over) = channel::<()>();
+        scope.spawn(move || {
+            assert_eq!(ask(socket, EJECT), "\nexit 0\n");
+            sender.send(()).unwrap();
+            let _ = is_over.recv();
+        });
+        let result = vm.call(move |vm| {
+            is_released.recv().unwrap();
+            call(vm)
+        });
+        drop(end);
+        result
+    })
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_merged_layer_is_for_the_disk_with_this_id() {
+    if has_run_alone() {
+        return;
+    }
+    let base = empty_disk("shifted-base");
+    let directory = Directory::new("shifted-disks");
+    let at = |name: &str| directory.0.join(name);
+    let vm = with_two_overlays(&directory, base.path());
+    let overlays = ["of-second", "of-third"].map(|name| NewOverlay::create(&at(name)).unwrap());
+    let forked = vm.call(move |vm| fork(vm, Vec::new(), overlays.into()));
+    // The settler exits by itself.
+    let settler = forked.unwrap().settler;
+    end(settler.into_iter().collect(), pipe().unwrap().1);
+
+    merge_layers(&[at("third")], &at("merged"), || true).unwrap();
+    let (path, file) = (at("merged"), File::open(at("merged")).unwrap());
+    let merged = MergedLayer {
+        count: 1,
+        path,
+        file,
+    };
+    let layers = call_after_release(&vm, &at("vsock"), |vm| {
+        vm.use_merged_layer("disk2", merged).unwrap();
+        let mut disks = vm.spec().disks.iter();
+        let disk = disks.find(|disk| disk.id.as_deref() == Some("disk2"));
+        disk.unwrap().layers.clone()
+    });
+    assert_eq!(layers, [at("merged")]);
+    vm.wait_for_disks(&["disk0", "disk2"]);
+    assert_eq!(content_of(&at("vsock"), "vdc"), "content");
+}
+
+/// Otherwise, the overlay for the released disk would become that of the next one.
+#[test]
+#[ignore = "needs a lab host"]
+fn a_fork_needs_the_overlays_of_the_current_disks() {
+    if has_run_alone() {
+        return;
+    }
+    let base = empty_disk("released-base");
+    let directory = Directory::new("released-disks");
+    let at = |name: &str| directory.0.join(name);
+    let vm = with_two_overlays(&directory, base.path());
+    let overlays = ["of-second", "of-third"].map(|name| NewOverlay::create(&at(name)).unwrap());
+    let refused = call_after_release(&vm, &at("vsock"), |vm| {
+        let forked = fork(vm, Vec::new(), overlays.into());
+        (forked.map_err(|error| error.code()), vm.state())
+    });
+    assert_eq!(refused.0.unwrap_err(), ErrorCode::InvalidValue);
+    assert_eq!(refused.1, VmState::Running);
+    assert_eq!(vm.disks(), ["disk0", "disk2"]);
+
+    let overlay = NewOverlay::create(&at("new")).unwrap();
+    let forked = vm.call(move |vm| fork(vm, Vec::new(), vec![overlay]));
+    end(
+        forked.unwrap().settler.into_iter().collect(),
+        pipe().unwrap().1,
+    );
+    assert_eq!(content_of(&at("vsock"), "vdc"), "content");
 }

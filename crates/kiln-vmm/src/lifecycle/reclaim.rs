@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kiln_units::ByteSize;
 
-use super::saving::Restless;
+use super::saving::{Released, Restless};
 use super::{GuestResourceError, Phase, StopReason, Vm};
 use crate::machine::{HintedMemory, Parts};
 
@@ -55,13 +55,15 @@ impl Vm {
 
     /// Pauses the machine, and discards the reported memory.
     fn discard(&mut self, hinted: HintedMemory) -> Result<ByteSize, GuestResourceError> {
-        let (mut machine, afterwards) = self.come_to_rest().map_err(|error| match error {
-            Restless::State(state) => GuestResourceError::NotRunning { state },
-            Restless::Unchanged(error) => GuestResourceError::Machine(error),
-            Restless::Saving => GuestResourceError::SnapshotInProgress,
-            Restless::Debugged => GuestResourceError::DebuggerAttached,
-            Restless::Ended => GuestResourceError::MachineGone,
-        })?;
+        let (mut machine, afterwards) =
+            self.come_to_rest(Released::Removed)
+                .map_err(|error| match error {
+                    Restless::State(state) => GuestResourceError::NotRunning { state },
+                    Restless::Unchanged(error) => GuestResourceError::Machine(error),
+                    Restless::Saving => GuestResourceError::SnapshotInProgress,
+                    Restless::Debugged => GuestResourceError::DebuggerAttached,
+                    Restless::Ended => GuestResourceError::MachineGone,
+                })?;
         let result = machine.discard(hinted);
         self.phase = Phase::Paused(Box::new(machine.wake()));
         self.go_on(afterwards);

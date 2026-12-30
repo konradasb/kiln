@@ -11,7 +11,7 @@ use kiln_trace::try_in_span;
 use rustix::process::Pid;
 use thiserror::Error;
 
-use super::saving::Restless;
+use super::saving::{Released, Restless};
 use super::{Phase, Vm, VmState};
 use crate::machine::{settle, settle_in_the_background};
 use crate::{Child, ChildNetwork, MachineError};
@@ -235,20 +235,26 @@ impl Vm {
         if let Some(device) = unshareable_device(&self.spec) {
             return Err(ForkError::Device { device });
         }
-        for child in &children {
-            fits(child, &self.spec)?;
-        }
-        check_overlays(self.name(), &overlays, &self.spec)?;
+        self.check_resources(&children, &overlays)?;
         if self.has_passed_deadline() {
             return Err(ForkError::DeadlinePassed);
         }
-        let (mut machine, afterwards) = self.come_to_rest().map_err(|error| match error {
-            Restless::State(state) => ForkError::NothingToFork { state },
-            Restless::Saving => ForkError::SnapshotInProgress,
-            Restless::Debugged => ForkError::DebuggerAttached,
-            Restless::Unchanged(error) => ForkError::Machine(error),
-            Restless::Ended => ForkError::Ended,
-        })?;
+        let (mut machine, afterwards) =
+            self.come_to_rest(Released::Removed)
+                .map_err(|error| match error {
+                    Restless::State(state) => ForkError::NothingToFork { state },
+                    Restless::Saving => ForkError::SnapshotInProgress,
+                    Restless::Debugged => ForkError::DebuggerAttached,
+                    Restless::Unchanged(error) => ForkError::Machine(error),
+                    Restless::Ended => ForkError::Ended,
+                })?;
+        // The guest may have released devices immediately before the pause. The resources would then
+        // belong to other devices.
+        if let Err(error) = self.check_resources(&children, &overlays) {
+            self.phase = Phase::Paused(Box::new(machine.wake()));
+            self.go_on(afterwards);
+            return Err(error);
+        }
         let mut settlers = Vec::new();
         let was_restoring = matches!(machine.memory().state(), MemoryState::Restoring { .. });
         // SAFETY: the caller guarantees the same.
@@ -272,6 +278,18 @@ impl Vm {
                 Err(error.into())
             }
         }
+    }
+
+    /// Checks that the children and this VM have a resource for each of its devices, and no others.
+    fn check_resources(
+        &self,
+        children: &[Child<'_>],
+        overlays: &[NewOverlay],
+    ) -> Result<(), ForkError> {
+        for child in children {
+            fits(child, &self.spec)?;
+        }
+        check_overlays(self.name(), overlays, &self.spec)
     }
 }
 

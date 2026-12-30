@@ -74,6 +74,15 @@ pub(super) enum Afterwards {
     StayPaused,
 }
 
+/// What happens to the devices that the guest has released before a pause.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Released {
+    /// They are removed.
+    Removed,
+    /// They stay until the end of the snapshot.
+    Kept,
+}
+
 /// The reason why a machine cannot be brought to rest.
 pub(super) enum Restless {
     /// The VM is neither running nor paused.
@@ -228,7 +237,12 @@ impl Vm {
         let capture = Span::child("snapshot.capture");
         let rest = {
             let _entered = capture.enter();
-            self.come_to_rest()
+            // The passes of a live copy have used the devices, and a destination knows them.
+            let released = match live_copy {
+                Some(_) => Released::Kept,
+                None => Released::Removed,
+            };
+            self.come_to_rest(released)
         };
         let (machine, afterwards) = rest.map_err(|error| match error {
             Restless::State(state) => SnapshotError::NothingToSave { state },
@@ -512,7 +526,13 @@ impl Vm {
 
     /// Brings the machine to rest, and returns it with the intended state of the VM afterwards. The
     /// VM has no machine until the caller returns it.
-    pub(super) fn come_to_rest(&mut self) -> Result<(RestingMachine, Afterwards), Restless> {
+    ///
+    /// The guest may have released devices or rebooted immediately before the pause. The caller must
+    /// therefore check again what it knows about the devices.
+    pub(super) fn come_to_rest(
+        &mut self,
+        released: Released,
+    ) -> Result<(RestingMachine, Afterwards), Restless> {
         if self.unfinished_snapshot.is_some() {
             return Err(Restless::Saving);
         }
@@ -533,7 +553,10 @@ impl Vm {
         // On failure the VM has stopped, which the match below detects.
         let _ = self.act(Action::Pause);
         // The guest may have powered off immediately before the pause.
-        self.take_events();
+        self.process_events();
+        if released == Released::Removed {
+            self.remove_ejected();
+        }
         let machine = match self.take_phase() {
             Phase::Paused(machine) => machine,
             // The guest panicked immediately before the pause.

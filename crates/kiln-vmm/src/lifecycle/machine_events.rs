@@ -14,6 +14,14 @@ use crate::{MachineError, MachineEvent, MachineEvents, PausedMachine};
 impl Vm {
     /// Processes all pending machine events, and halts the VM if its deadline has passed.
     pub fn take_events(&mut self) {
+        self.process_events();
+        // A snapshot may have postponed the removal of a device.
+        self.remove_ejected();
+        self.stop_for_debugger();
+    }
+
+    /// Does the same as [`Self::take_events`], but keeps the devices that the guest has released.
+    pub(super) fn process_events(&mut self) {
         self.meet_deadline();
         while let Some(event) = self.events().and_then(MachineEvents::take) {
             self.take_event(event);
@@ -24,9 +32,6 @@ impl Vm {
             self.end(StopReason::Failed, Some(error.into()));
         }
         self.check_files();
-        // A snapshot may have postponed the removal of a device.
-        self.remove_ejected();
-        self.stop_for_debugger();
     }
 
     /// Returns whether the guest kernel has panicked since the last call.

@@ -543,3 +543,6 @@ the release page on GitHub shows this text.
 - `kiln disk merge --vm` for a stopped VM fails and removes the new file if another command has
   merged the same layers or removed the disk in the meantime. Previously, it reported success and
   left an unused file.
+- If the guest releases a disk or a network card at the start of a fork or of the replacement of
+  merged layers, Kiln assigns the files to the correct devices, or refuses the fork. A migration that
+  copies the overlay of such a disk succeeds.

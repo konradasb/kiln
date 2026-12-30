@@ -78,7 +78,7 @@ impl ConfinedVm {
 
     /// Waits until the spec contains exactly these disks.
     #[track_caller]
-    fn wait_for_disks(&self, expected: &[&str]) {
+    pub(crate) fn wait_for_disks(&self, expected: &[&str]) {
         let deadline = Instant::now() + PATIENCE;
         while self.disks() != expected {
             assert!(Instant::now() < deadline, "{:?}", self.disks());
@@ -149,6 +149,11 @@ pub(crate) fn first_line(disk: &str) -> String {
 
 /// Lists the disks of the guest except the first one.
 pub(crate) const LIST_DISKS: &str = "cd /sys/block; for disk in vd[b-z]; do echo $disk; done";
+
+/// Ejects the second disk of the guest without a request of the host. The path of a disk contains the
+/// address of its device, such as `0000:00:05.0`.
+pub(crate) const EJECT: &str = "slot=$(busybox readlink -f /sys/block/vdb | \
+    busybox sed 's/.*0000:00:\\(..\\)[.].*/\\1/'); echo 0 >/sys/bus/pci/slots/$((0x$slot))/power";
 
 /// The output of [`LIST_DISKS`] without such a disk.
 pub(crate) const NO_DISKS: &str = "vd[b-z]\n";
@@ -252,10 +257,7 @@ fn a_guest_can_eject_a_device_itself() {
     wait_for(&socket, LIST_DISKS, NO_DISKS);
     vm.add_disk("extra", &disk).unwrap();
     wait_for(&socket, &first_line("vdb"), "FIRST");
-    // The path of the disk contains the address of its device, such as `0000:00:05.0`.
-    let eject = "slot=$(busybox readlink -f /sys/block/vdb | busybox sed 's/.*0000:00:\\(..\\)[.].*/\\1/'); \
-                 echo 0 >/sys/bus/pci/slots/$((0x$slot))/power";
-    let output = ask(&socket, eject);
+    let output = ask(&socket, EJECT);
     assert_eq!(output, "\nexit 0\n");
     vm.wait_for_disks(&["disk0"]);
     // The host can use the file for the next disk.
