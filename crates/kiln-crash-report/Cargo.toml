@@ -15,7 +15,7 @@ libc.workspace = true
 [dev-dependencies]
 kiln-confinement.workspace = true
 kiln-test-files.workspace = true
-rustix = { workspace = true, features = ["fs", "process"] }
+rustix = { workspace = true, features = ["fs", "process", "pty"] }
 
 [lints]
 workspace = true

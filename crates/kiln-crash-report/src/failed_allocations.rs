@@ -74,3 +74,49 @@ fn end_after_failure(size: usize) -> ! {
     signals::write(message.finish(ADVICE));
     signals::end(ENDED_BY_ABORT)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::alloc::System;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    /// An allocator that counts the bytes in use.
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    // SAFETY: every call goes to the allocator of the system with the same arguments. The methods
+    // without an implementation call these two.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            self.0.fetch_add(layout.size(), Ordering::Relaxed);
+            // SAFETY: the caller upholds the contract.
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, memory: *mut u8, layout: Layout) {
+            self.0.fetch_sub(layout.size(), Ordering::Relaxed);
+            // SAFETY: the caller upholds the contract.
+            unsafe { System.dealloc(memory, layout) }
+        }
+    }
+
+    #[test]
+    fn freed_memory_returns_to_the_inner_allocator() {
+        let allocator = ReportingAllocator(Counting::default());
+        let small = Layout::from_size_align(100, 8).unwrap();
+        let large = Layout::from_size_align(200, 8).unwrap();
+        let in_use = || allocator.0.0.load(Ordering::Relaxed);
+        // SAFETY: the sizes are not zero, and each pointer is freed once, with its last layout.
+        unsafe {
+            let memory = allocator.alloc(small);
+            let zeros = allocator.alloc_zeroed(small);
+            let memory = allocator.realloc(memory, small, large.size());
+            assert_eq!(in_use(), 300);
+            allocator.dealloc(memory, large);
+            allocator.dealloc(zeros, small);
+        }
+        assert_eq!(in_use(), 0);
+    }
+}

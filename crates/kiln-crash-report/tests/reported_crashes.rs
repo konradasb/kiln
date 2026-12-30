@@ -313,6 +313,28 @@ fn a_nearly_full_pipe_does_not_block_the_report() {
     }
 }
 
+/// Not every terminal supports a write that never blocks.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_receives_the_report() {
+    use rustix::fs::open;
+    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+
+    let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&controller).unwrap();
+    unlockpt(&controller).unwrap();
+    let path = ptsname(&controller, Vec::new()).unwrap();
+    let flags = OFlags::RDWR | OFlags::NOCTTY;
+    let terminal = open(path.as_c_str(), flags, Mode::empty()).unwrap();
+    let status = end_of(&mut start("panic", terminal.into()));
+    assert_eq!(status.code(), Some(134), "{status}");
+    // The report is smaller than the buffer of a terminal, so one read returns all of it.
+    let mut report = [0; 4096];
+    let size = File::from(controller).read(&mut report).unwrap();
+    let report = String::from_utf8_lossy(&report[..size]);
+    assert!(report.starts_with("error: Kiln crashed: as the test wants"));
+}
+
 /// Whatever the thread was doing, and whichever lock it had.
 #[test]
 fn a_signal_at_any_moment_ends_the_process() {
