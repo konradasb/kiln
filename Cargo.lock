@@ -944,6 +944,7 @@ name = "kiln-event-loop"
 version = "1.0.1"
 dependencies = [
  "kiln-confinement",
+ "kiln-event",
  "kiln-thread",
  "libc",
  "log",

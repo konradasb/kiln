@@ -3,7 +3,7 @@
 Edge-triggered epoll event loop for device threads.
 
 **Used by** all device crates and `kiln-vmm` · **Uses** `kiln-confinement`, `kiln-thread` · **Linux
-only** · `unsafe` for one system call
+only**, with a queue for macOS that no worker uses yet · `unsafe` for system calls
 
 ## The problem
 
@@ -125,6 +125,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 |---|---|
 | `task.rs` | the trait `Task`, the reason for a run, and its result |
 | `sources.rs` | registration of files with epoll |
+| `kernel_queue.rs` | registration and wait on macOS, with `kqueue` (`unsafe`); not connected to the worker yet |
 | `worker.rs` | the thread, and the handles to running and stopping tasks |
 | `worker/event_loop.rs` | the loop itself |
 | `worker/epoll_wait.rs` | the system call that waits for events (`unsafe`) |
@@ -133,7 +134,7 @@ This table describes Firecracker 1.19.0 and Cloud Hypervisor 55.0.
 ## Tests
 
 ```bash
-cargo test -p kiln-event-loop     # on Linux
+cargo test -p kiln-event-loop     # on a Mac, only the kernel queue
 ```
 
 - Unit tests run tasks that report each wakeup. They cover fairness, pauses, both phases of a stop
