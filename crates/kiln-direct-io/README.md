@@ -92,6 +92,7 @@ prevents simultaneous writes to different parts of the same block.
 | File | Contents |
 |---|---|
 | `alignment.rs`, `alignment/open_file.rs` | the alignment, and its query from an open file |
+| `alignment/absent.rs` | the error on systems without `O_DIRECT` |
 | `transfer.rs` | the division of requests into transfers |
 | `block_claims.rs` | the order of writes to the same block |
 | `aligned_buffer.rs` | aligned memory, and reads and writes of metadata |

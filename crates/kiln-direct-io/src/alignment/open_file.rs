@@ -14,11 +14,6 @@ const TMPFS: u32 = 0x0102_1994;
 /// The flag of an open for direct I/O.
 pub(super) const DIRECT_FLAG: i32 = OFlags::DIRECT.bits().cast_signed();
 
-/// Checks that a file that is open with `O_DIRECT` supports direct I/O.
-pub(super) fn check_support(file: &File) -> Result<(), AlignmentError> {
-    Alignment::of(file).map(drop)
-}
-
 /// Returns whether a file is open with `O_DIRECT`.
 pub(super) fn is_direct(file: &File) -> bool {
     // The call only fails for a closed file.

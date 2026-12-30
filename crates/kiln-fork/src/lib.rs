@@ -13,9 +13,10 @@
 //! A server process that is forked from a VM also serves the forks of the VM. [`SharedOpenFiles`]
 //! divides its open files among them.
 #![deny(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod open_files;
+#[cfg_attr(not(target_os = "linux"), path = "process/absent.rs")]
 #[expect(unsafe_code, reason = "no safe library provides these functions")]
 mod process;
 mod threads;

@@ -8,9 +8,11 @@ use thiserror::Error;
 
 #[cfg(target_os = "linux")]
 mod open_file;
+#[cfg(not(target_os = "linux"))]
+#[path = "alignment/absent.rs"]
+mod open_file;
 
-#[cfg(target_os = "linux")]
-use open_file::{DIRECT_FLAG, check_support, is_direct};
+use open_file::{DIRECT_FLAG, is_direct};
 
 /// The use of the page cache of the host for the files of a disk.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -59,7 +61,7 @@ impl PageCache {
     pub fn check(self, file: &File) -> Result<(), AlignmentError> {
         match self {
             Self::Used => Ok(()),
-            Self::Bypassed => check_support(file),
+            Self::Bypassed => Alignment::of(file).map(drop),
         }
     }
 }
@@ -147,22 +149,6 @@ impl Alignment {
     pub fn divides(self, size: u64) -> bool {
         size.is_multiple_of(self.block.into())
     }
-}
-
-/// Returns false. Only Linux has `O_DIRECT`, and VMs run only there.
-#[cfg(not(target_os = "linux"))]
-fn is_direct(_file: &File) -> bool {
-    false
-}
-
-/// No flag, because only Linux has `O_DIRECT`.
-#[cfg(not(target_os = "linux"))]
-const DIRECT_FLAG: i32 = 0;
-
-/// Returns an error, because only Linux has `O_DIRECT`.
-#[cfg(not(target_os = "linux"))]
-fn check_support(_file: &File) -> Result<(), AlignmentError> {
-    Err(AlignmentError::NotSupported)
 }
 
 #[cfg(test)]

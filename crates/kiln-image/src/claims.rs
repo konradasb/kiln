@@ -1,10 +1,9 @@
 //! Locks that prevent two VMs from writing to the same image.
 
-use std::fs::{File, OpenOptions, TryLockError};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::fs::{File, TryLockError};
+use std::os::unix::fs::MetadataExt;
+use std::thread;
 use std::time::{Duration, Instant};
-use std::{io, thread};
 
 use crate::{ImageAccess, ImageError};
 
@@ -21,17 +20,6 @@ pub enum WhenInUse {
     Wait,
     /// Fail at once. A confined thread may not sleep.
     Refuse,
-}
-
-/// Claims a block device exclusively. A file lock applies to an inode, and a device can have many
-/// device nodes. This claim applies to the device itself, and conflicts with a mount on the host.
-pub(crate) fn claim(path: &Path) -> Result<File, ImageError> {
-    let mut options = OpenOptions::new();
-    let claim = options.read(true).custom_flags(libc::O_EXCL).open(path);
-    claim.map_err(|error| match error.kind() {
-        io::ErrorKind::ResourceBusy => ImageError::InUse,
-        _ => ImageError::Open(error),
-    })
 }
 
 /// Locks a file: exclusively for a writer, and shared for readers. The lock belongs to the open

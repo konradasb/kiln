@@ -13,7 +13,8 @@ use kiln_direct_io::{Alignment, AlignmentError, PageCache};
 use kiln_units::ByteSize;
 use rustix::fs::{OFlags, fcntl_getfl};
 
-use crate::claims::{check_same, claim, lock, once_free};
+use crate::claims::{check_same, lock, once_free};
+use crate::system::{check_block_devices, claim, is_location};
 use crate::{ImageError, WhenInUse};
 
 /// The access of a guest to an image.
@@ -59,6 +60,7 @@ impl ImagePlace {
         if kind.is_file() {
             Ok(Self::File)
         } else if kind.is_block_device() {
+            check_block_devices()?;
             Ok(Self::BlockDevice)
         } else {
             Err(ImageError::WrongFileType)
@@ -149,7 +151,7 @@ impl Image {
         let is_fit = match flags & OFlags::ACCMODE {
             // Linux ignores the position of a write to a file in append mode.
             OFlags::RDWR => !is_writable || !flags.contains(OFlags::APPEND),
-            OFlags::RDONLY => !is_writable && !flags.contains(OFlags::PATH),
+            OFlags::RDONLY => !is_writable && !is_location(flags),
             _ => false,
         };
         if !is_fit {

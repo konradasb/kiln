@@ -8,7 +8,7 @@
 //! A thread of its own maintains the connection, so a server that stops responding delays only the
 //! reads of missing pieces. The guest keeps running without a server until such a read exceeds the
 //! timeout.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
 
@@ -318,4 +318,5 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

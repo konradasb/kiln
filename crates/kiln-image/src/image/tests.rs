@@ -164,6 +164,7 @@ fn open_directly(size: usize, access: ImageAccess) -> Option<Result<Image, Image
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_image_bypasses_the_page_cache_on_request() {
     let scratch = Scratch::new();

@@ -9,7 +9,7 @@ use std::time::Instant;
 use kiln_disk_protocol::{Failure, KilnMessage, Pieces, ServerMessage, VERSION};
 use kiln_image::ImageError;
 use kiln_message_socket::{MessageError, MessageSocket, connect};
-use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
+use rustix::fs::{Dev, FileType, OFlags, fcntl_getfl, fstat};
 
 use crate::{ServerError, ServerSettings};
 
@@ -18,7 +18,7 @@ pub(crate) type Connection = MessageSocket<KilnMessage, ServerMessage>;
 
 /// The identity of a file: its device number and its inode number.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FileIdentity(u64, u64);
+pub(crate) struct FileIdentity(Dev, u64);
 
 /// The content of `welcome`.
 #[derive(Debug)]

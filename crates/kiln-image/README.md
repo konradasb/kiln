@@ -2,7 +2,7 @@
 
 Locked image files and block devices for the disks and pmem devices of a VM.
 
-**Used by** `kiln-block`, `kiln-vmm`, `kiln-pmem`, `kiln-served-image` · **Linux only** · **No
+**Used by** `kiln-block`, `kiln-vmm`, `kiln-pmem`, `kiln-served-image` · **Linux and macOS** · **No
 `unsafe`**
 
 ## The problem
@@ -63,5 +63,5 @@ but not those of its pmem devices.
 | `claims.rs` | locks, claims and the wait for them |
 | `error.rs` | the errors |
 
-**Tests.** `cargo test -p kiln-image`, on Linux. The tests of block devices are in
+**Tests.** `cargo test -p kiln-image`. The tests of block devices are in
 `crates/kiln-vmm/tests`, because they require privileges.
