@@ -7,6 +7,8 @@ use kiln_units::ByteSize;
 use proptest::prelude::*;
 
 use super::*;
+use crate::BootSources;
+use crate::x86_64::{FirmwareTables, PARAMETERS, Processors};
 
 /// Loads a file into a guest with 32 MiB of memory. Returns the entry point and the end address.
 fn load_bytes(content: &[u8]) -> Result<(Entry, GuestAddress), BootError> {
@@ -89,6 +91,44 @@ fn an_elf_file_without_notes_uses_the_linux_protocol() {
         entry,
         Entry::Linux { address, header: None } if address == GuestAddress::new(0x10_0000)
     ));
+}
+
+#[test]
+fn a_kernel_finds_the_firmware_tables() {
+    let file = unlinked_file(&elf(0x10_0000, &[0xf4], 0x1000));
+    let sources = BootSources {
+        kernel: &file,
+        initramfs: None,
+        arguments: "",
+    };
+    let root = GuestAddress::new(0xe_0000);
+    let all = FirmwareTables {
+        acpi_root: Some(root),
+        processors: Some(Processors {
+            count: 2,
+            io_apic: 0xfec0_0000,
+            io_apic_pins: 24,
+        }),
+        reset: None,
+    };
+    for (tables, expected) in [
+        (all, (true, root.as_u64())),
+        (FirmwareTables::default(), (false, 0)),
+    ] {
+        let layout = x86_64_layout(ByteSize::from_mib(32));
+        let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
+        let plan = crate::plan(&memory, &sources).unwrap();
+        plan.write(&memory, &tables).unwrap();
+        // Linux first searches 1 KiB for the pointer to the MP table, in steps of 16 bytes.
+        let mut start = [0; 1024];
+        memory
+            .read_bytes(GuestAddress::default(), &mut start)
+            .unwrap();
+        let has_table = start.chunks(16).any(|bytes| bytes.starts_with(b"_MP_"));
+        // The field `acpi_rsdp_addr` of the zero page.
+        let field = GuestAddress::new(PARAMETERS.as_u64() + 0x70);
+        assert_eq!((has_table, memory.read(field).unwrap()), expected);
+    }
 }
 
 #[test]

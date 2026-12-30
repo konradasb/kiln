@@ -320,6 +320,8 @@ mod tests {
         assert_eq!(parts(&[0, 200, 900], 100), [(200, 4)]);
         assert_eq!(parts(&[100, 608], 100), [(100, 4), (608, 4)]);
         assert_eq!(parts(&[0], 100), []);
+        // The image and the file end in the same hole.
+        assert_eq!(parts(&[600], 512), [(600, 4)]);
     }
 
     proptest! {
