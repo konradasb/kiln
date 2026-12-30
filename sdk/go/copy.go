@@ -161,7 +161,8 @@ func sendEntry(conn net.Conn, path string, names []string, entry fs.DirEntry) er
 	if err != nil {
 		return fmt.Errorf("kiln: %w", err)
 	}
-	if !utf8.ValidString(path) {
+	// The names above the copy are irrelevant.
+	if !utf8.ValidString(strings.Join(names, "")) {
 		return fmt.Errorf("kiln: the name of %q is not valid UTF-8", path)
 	}
 	sent := copiedEntry{Path: names, Mode: uint32(info.Mode().Perm())}
@@ -172,6 +173,9 @@ func sendEntry(conn net.Conn, path string, names []string, entry fs.DirEntry) er
 		sent.Kind = entryLink
 		if sent.Target, err = os.Readlink(path); err != nil {
 			return fmt.Errorf("kiln: %w", err)
+		}
+		if !utf8.ValidString(sent.Target) {
+			return fmt.Errorf("kiln: the target of the link %q is not valid UTF-8", path)
 		}
 	case 0:
 		sent.Kind = entryFile

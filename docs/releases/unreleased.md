@@ -484,3 +484,13 @@ the release page on GitHub shows this text.
   ones. Previously, such processes could delay the end of the VM without a limit.
 - A container image whose `/etc`, `/run` or `/tmp` is a link to a missing directory starts.
   Previously, its guest did not boot.
+- In the Go SDK, `Cmd.Wait` returns an error if a read of `Cmd.Stdin` failed and the command was
+  successful otherwise, like the package `os/exec`. Previously, the command silently received an
+  incomplete input.
+- In the Go SDK, `ResizeMemory`, `ResizeVCPUs` and the functions that remove a device return if the
+  VM no longer stores the event that they wait for. Previously, they waited until the end of their
+  context.
+- In the Go SDK, `CopyIn` accepts a directory below one whose name is not valid UTF-8. It refuses a
+  link whose target is not valid UTF-8. Previously, the guest received a different target.
+- The disk server and the memory server of the Go SDK limit the rate of log messages about a
+  function that panics.
