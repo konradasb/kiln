@@ -102,6 +102,11 @@ fn exec_preserves_streams_and_exit_codes() {
     let killed = user.try_kiln(&["exec", "web", "--", "sh", "-c", "kill -9 $$"]);
     assert_eq!(killed.code, Some(137));
 
+    // The disk of the user is full.
+    let mut full = user.command(&["exec", "web", "--", "echo", "output"]);
+    full.stdout(File::create("/dev/full").unwrap());
+    assert_eq!(full.status().unwrap().code(), Some(125));
+
     user.expect_failure(&["exec", "web", "--", "nothing"], 125, "KILN-E0905");
     user.expect_failure(&["exec", "web", "--", "/etc"], 125, "KILN-E0905");
     user.expect_failure(

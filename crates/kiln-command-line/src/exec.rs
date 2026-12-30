@@ -4,7 +4,7 @@ pub(crate) mod session;
 
 use std::collections::BTreeMap;
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io::{self, ErrorKind, IsTerminal};
 use std::time::Duration;
 
 use clap::{Args, ValueEnum};
@@ -152,9 +152,10 @@ impl Exec {
         let command = agent
             .start(&self.guest_command(streams))
             .map_err(Failure::from)?;
-        let _terminal = streams.open_terminal()?;
+        // From now on, a signal does not end this process before the terminal is restored.
         let signals = EndSignals::block();
         let signals = signals.map_err(|error| host_failure("to receive signals", &error))?;
+        let _terminal = streams.open_terminal()?;
         Session::new(
             command,
             streams.input,
@@ -197,12 +198,17 @@ pub(crate) fn result_of(ending: Ending) -> Result<(), Error> {
 
 /// Changes the exit code of a failure of Kiln, which could otherwise be that of the command.
 pub(crate) fn distinguished(error: Error) -> Error {
-    match error {
-        Error::Failure(failure) => Error::NotExecuted {
-            failure,
-            exit_code: NOT_EXECUTED,
-        },
-        other => other,
+    let failure = match error {
+        Error::Failure(failure) => failure,
+        // The end of the reader is no failure.
+        Error::Output(error) if error.kind() != ErrorKind::BrokenPipe => {
+            host_failure("to write the output", &error)
+        }
+        other => return other,
+    };
+    Error::NotExecuted {
+        failure,
+        exit_code: NOT_EXECUTED,
     }
 }
 
@@ -213,6 +219,23 @@ pub(crate) const NOT_EXECUTED: u8 = 125;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_failure_of_kiln_has_its_own_exit_code() {
+        let output = |kind: ErrorKind| distinguished(Error::Output(kind.into()));
+        for error in [
+            output(ErrorKind::StorageFull),
+            distinguished(host_failure("to start a thread", &ErrorKind::OutOfMemory.into()).into()),
+        ] {
+            assert!(
+                matches!(error, Error::NotExecuted { exit_code: 125, .. }),
+                "{error:?}"
+            );
+        }
+        assert!(matches!(output(ErrorKind::BrokenPipe), Error::Output(_)));
+        let exited = distinguished(Error::Exited(1));
+        assert!(matches!(exited, Error::Exited(1)));
+    }
 
     #[test]
     fn a_variable_requires_a_name() {
