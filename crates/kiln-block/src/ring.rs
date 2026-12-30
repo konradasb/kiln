@@ -14,6 +14,7 @@
 
 mod bounce;
 mod direct_requests;
+mod operation;
 
 use std::collections::VecDeque;
 use std::io;
@@ -23,14 +24,12 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Instant;
 
-use io_uring::types::FsyncFlags;
-use io_uring::{opcode, squeue};
+use io_uring::squeue;
 use kiln_direct_io::BlockClaim;
-use kiln_memory::{GuestMemory, IoBuffers, MemoryError};
+use kiln_memory::{GuestMemory, IoBuffers};
 use kiln_overlay::MapPage;
 use kiln_units::ByteSize;
-use kiln_virtio::{Buffers, QueueError};
-use zerocopy::IntoBytes;
+use kiln_virtio::QueueError;
 
 use crate::block_order::QueueClaims;
 use crate::disk_ring::DiskFile;
@@ -42,6 +41,7 @@ use crate::storage::Storage;
 use crate::system_calls::{execute, step_of};
 use bounce::Bounce;
 use direct_requests::DirectRequests;
+pub(crate) use operation::{Clearing, Operation};
 
 /// The maximum number of bytes that the worker copies itself in one turn. It takes less than a
 /// millisecond, so that other tasks of the worker are not delayed.
@@ -51,76 +51,6 @@ const COPIED_AT_ONCE: ByteSize = ByteSize::from_mib(1);
 /// one thread. The second read keeps this thread busy when the first completes.
 const SHARED_IN_KERNEL: usize = 2;
 
-/// An operation for the kernel.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Operation<'request> {
-    /// Reads from a file.
-    Read {
-        /// The file.
-        file: DiskFile,
-        /// The position in the file.
-        position: u64,
-        /// The destination.
-        buffers: Buffers<'request>,
-    },
-    /// Writes to a file.
-    Write {
-        /// The file.
-        file: DiskFile,
-        /// The position in the file.
-        position: u64,
-        /// The source.
-        buffers: Buffers<'request>,
-        /// Whether the data must be durable at completion.
-        is_durable: bool,
-    },
-    /// Writes a page of an overlay's map.
-    WritePage {
-        /// The overlay.
-        file: DiskFile,
-        /// The position in the file.
-        position: u64,
-        /// The page. Shared ownership prevents changes while the kernel uses it.
-        page: &'request Arc<MapPage>,
-    },
-    /// Replaces a range of a file with zeros.
-    Clear {
-        /// The file.
-        file: DiskFile,
-        /// The position in the file.
-        position: u64,
-        /// The size of the range.
-        size: ByteSize,
-        /// The effect on the storage.
-        clearing: Clearing,
-    },
-    /// Syncs a file.
-    Flush {
-        /// The file.
-        file: DiskFile,
-    },
-}
-
-/// The effect of [`Operation::Clear`] on the storage of the range.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Clearing {
-    /// The range becomes a hole.
-    Deallocate,
-    /// The range keeps its storage.
-    Keep,
-}
-
-impl Clearing {
-    /// Returns the mode of `fallocate`.
-    pub(crate) fn mode(self) -> i32 {
-        let mode = match self {
-            Self::Deallocate => libc::FALLOC_FL_PUNCH_HOLE,
-            Self::Keep => libc::FALLOC_FL_ZERO_RANGE,
-        };
-        mode | libc::FALLOC_FL_KEEP_SIZE
-    }
-}
-
 /// Work that a ring can submit.
 pub(crate) trait Submission {
     /// Returns the operation for the kernel.
@@ -129,19 +59,6 @@ pub(crate) trait Submission {
     /// Returns whether the operation may continue after the end of the session. It must use no
     /// memory, and the next session must process its result.
     fn may_outlive_session(&self) -> bool;
-}
-
-impl Operation<'_> {
-    /// Returns the file of the operation.
-    pub(crate) fn file(&self) -> DiskFile {
-        match self {
-            Self::Read { file, .. }
-            | Self::Write { file, .. }
-            | Self::WritePage { file, .. }
-            | Self::Clear { file, .. }
-            | Self::Flush { file } => *file,
-        }
-    }
 }
 
 /// The requests of a disk to the kernel.
@@ -361,7 +278,7 @@ impl<Request: Submission> Ring<Request> {
             Operation::WritePage { page, .. } => Some(Arc::clone(page)),
             _ => None,
         };
-        let entry = entry(&operation, &mut slot.buffers)?;
+        let entry = operation.entry(&mut slot.buffers)?;
         // An index always fits.
         let entry = entry.user_data(u64::try_from(index).unwrap_or(u64::MAX));
         // The kernel would write zeros in place of the lost data.
@@ -540,56 +457,4 @@ fn pass_to_kernel(queues: Option<&mut KernelQueues>, entry: &SlotEntry) -> bool 
     // slot, which refers to the memory of the bounce. The same applies to both, and only the
     // completion ends in an access to this memory.
     queues.is_some_and(|queues| unsafe { queues.push(&entry.entry) })
-}
-
-/// Returns the submission queue entry of an operation. It contains the address of the page, or the
-/// address of the vectors of `list`, which are filled with the buffers of the operation.
-fn entry(operation: &Operation<'_>, list: &mut IoBuffers) -> Result<squeue::Entry, MemoryError> {
-    list.clear();
-    if let Operation::Read { buffers, .. } | Operation::Write { buffers, .. } = operation {
-        for part in buffers.parts() {
-            list.push(part.address, part.size)?;
-        }
-    }
-    let vectors = list.vectors();
-    let count = u32::try_from(vectors.len()).unwrap_or(u32::MAX);
-    Ok(match operation {
-        Operation::Read { file, position, .. } => {
-            let read = opcode::Readv::new(file.registered(), vectors.as_ptr(), count);
-            read.offset(*position).build()
-        }
-        Operation::Write {
-            file,
-            position,
-            is_durable,
-            ..
-        } => {
-            let flags = if *is_durable { libc::RWF_DSYNC } else { 0 };
-            let write = opcode::Writev::new(file.registered(), vectors.as_ptr(), count);
-            write.offset(*position).rw_flags(flags).build()
-        }
-        Operation::WritePage {
-            file,
-            position,
-            page,
-        } => {
-            let bytes = page.as_bytes();
-            let size = u32::try_from(bytes.len()).unwrap_or(0);
-            let write = opcode::Write::new(file.registered(), bytes.as_ptr(), size);
-            write.offset(*position).build()
-        }
-        Operation::Clear {
-            file,
-            position,
-            size,
-            clearing,
-        } => {
-            let clear = opcode::Fallocate::new(file.registered(), size.as_u64());
-            clear.offset(*position).mode(clearing.mode()).build()
-        }
-        Operation::Flush { file } => {
-            let flush = opcode::Fsync::new(file.registered());
-            flush.flags(FsyncFlags::DATASYNC).build()
-        }
-    })
 }

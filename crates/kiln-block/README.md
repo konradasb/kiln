@@ -309,14 +309,15 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 
 | File | Contents |
 |---|---|
-| `lib.rs` | The device: configuration, features, fork, snapshot and resize |
+| `lib.rs` | The device: fork, snapshot and resize |
+| `configuration.rs` | The features and the configuration registers |
 | `task.rs`, `task/served_queue.rs` | The task that serves a queue, and the queue with its requests in flight |
 | `fetching.rs` | Reads that wait for a disk server |
 | `formatted_image.rs`, `formatted_reads.rs` | Images in other formats, and the redirection of reads to their files |
 | `converting.rs` | Conversion of such an image to a raw one |
 | `request.rs`, `request/demand.rs` | Execution and completion of requests, and their parsing and validation |
 | `request/parts_ahead.rs` | The announcement of the later parts of a read |
-| `ring.rs`, `kernel_queues.rs` | Requests in flight, and the memory of a ring |
+| `ring.rs`, `ring/operation.rs`, `kernel_queues.rs` | Requests in flight, their operations, and the memory of a ring |
 | `ring/direct_requests.rs`, `ring/bounce.rs` | Requests to a disk with direct I/O, and transfers through an aligned buffer |
 | `block_order.rs` | The order of writes from several queues to the same block |
 | `disk_ring.rs` | Creation of a ring that is restricted to the files of a disk |

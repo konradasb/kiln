@@ -18,7 +18,7 @@ use kiln_virtio::QueueError;
 use zerocopy::IntoBytes;
 
 use super::bounce::{Bounce, BounceBuffer, CAPACITY};
-use super::{Operation, OwnRequest, Ring, SlotEntry, Submission, entry, pass_to_kernel};
+use super::{Operation, OwnRequest, Ring, SlotEntry, Submission, pass_to_kernel};
 use crate::IoMethod;
 use crate::block_order::QueueClaims;
 use crate::disk_ring::DiskFile;
@@ -210,7 +210,7 @@ impl<Request: Submission> Ring<Request> {
         };
         let operation = request.operation()?;
         // This also validates the buffers.
-        let entry = entry(&operation, &mut slot.buffers)?;
+        let entry = operation.entry(&mut slot.buffers)?;
         let entry = entry.user_data(u64::try_from(index).unwrap_or(u64::MAX));
         // The disk would receive zeros in place of the lost data.
         if matches!(operation, Operation::Write { .. })

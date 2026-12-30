@@ -14,6 +14,7 @@
 
 mod activity;
 mod block_order;
+mod configuration;
 mod converting;
 mod copy_guard;
 mod copying;
@@ -56,19 +57,22 @@ mod system_calls;
 mod task;
 
 use std::fs::File;
-use std::mem::offset_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use activity::DiskCounters;
 use block_order::QueueClaims;
+use configuration::{
+    BlockConfiguration, FEATURE_DISCARD, FEATURE_FLUSH, FEATURE_MAX_SEGMENTS, FEATURE_READ_ONLY,
+    FEATURE_SEVERAL_QUEUES, FEATURE_WRITE_ZEROES,
+};
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use kiln_virtio::{Device, DeviceKind, DriverSignal, Session, SessionRunner, read_registers};
 use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
-use zerocopy::{Immutable, IntoBytes};
+use zerocopy::IntoBytes;
 
 pub use activity::DiskActivity;
 pub use converting::convert_image;
@@ -94,7 +98,6 @@ use overlaid::Overlaid;
 use overlay_file::Lifetime;
 pub use overlay_file::{NewOverlay, OverlayLocation, PassedOverlay};
 pub use received_overlay::ReceivedOverlayFile;
-use request::MAX_CLEARED_SECTORS;
 pub use ring_server::socket_connection::SocketTypes;
 pub use ring_supply::RingSupply;
 pub use saving::{CopyError, DiskCopy, write_copies};
@@ -106,33 +109,6 @@ use task::{BlockTask, QueueResources};
 /// The number of descriptors in a queue. With indirect tables, each request uses one, so Linux can
 /// have this number of requests in flight.
 const QUEUE_SIZE: u16 = 256;
-
-/// The maximum number of data buffers in a request: the maximum of a chain without the header and
-/// the status.
-const MAX_SEGMENTS: u32 = 254;
-
-/// `VIRTIO_BLK_F_SEG_MAX`: the configuration contains the maximum number of data buffers.
-const FEATURE_MAX_SEGMENTS: u64 = 1 << 2;
-
-/// `VIRTIO_BLK_F_RO`: the disk is read-only.
-const FEATURE_READ_ONLY: u64 = 1 << 5;
-
-/// `VIRTIO_BLK_F_FLUSH`: the driver can request a flush. Without this feature, every write must be
-/// durable at completion.
-const FEATURE_FLUSH: u64 = 1 << 9;
-
-/// `VIRTIO_BLK_F_DISCARD`: the driver can discard sectors.
-const FEATURE_DISCARD: u64 = 1 << 13;
-
-/// `VIRTIO_BLK_F_WRITE_ZEROES`: the driver can write zeros without a buffer.
-const FEATURE_WRITE_ZEROES: u64 = 1 << 14;
-
-/// The recommended alignment of discarded sectors: a block of 4 KiB. The file systems of the host
-/// deallocate only whole blocks.
-const DISCARD_ALIGNMENT: u32 = 8;
-
-/// `VIRTIO_BLK_F_MQ`: the device has several queues.
-const FEATURE_SEVERAL_QUEUES: u64 = 1 << 12;
 
 /// A virtio-blk device.
 #[derive(Debug)]
@@ -171,37 +147,6 @@ pub enum FreezeOutcome {
         /// Makes the layer durable. A temporary layer has none.
         settler: Option<Box<Settler>>,
     },
-}
-
-/// The configuration registers, up to the last one in use.
-#[derive(Clone, Copy, Debug, Immutable, IntoBytes)]
-#[repr(C)]
-struct BlockConfiguration {
-    /// The capacity in sectors.
-    capacity: u64,
-    /// The maximum size of a buffer. The feature is not offered.
-    max_segment_size: u32,
-    /// The maximum number of data buffers in a request.
-    max_segments: u32,
-    /// The geometry, the block size, the topology and the cache mode. Their features are not
-    /// offered.
-    not_offered: [u8; 18],
-    /// The number of queues, or zero if the feature is not offered.
-    queue_count: u16,
-    /// The maximum number of sectors in a discard request.
-    max_discard_sectors: u32,
-    /// The maximum number of segments in a discard request.
-    max_discard_segments: u32,
-    /// The recommended alignment of discarded sectors.
-    discard_alignment: u32,
-    /// The maximum number of sectors in a write-zeroes request.
-    max_zeroed_sectors: u32,
-    /// The maximum number of segments in a write-zeroes request.
-    max_zeroed_segments: u32,
-    /// Whether a write-zeroes request can deallocate sectors.
-    zeroing_may_deallocate: u8,
-    /// Reserved.
-    reserved: [u8; 7],
 }
 
 impl Block {
@@ -486,30 +431,13 @@ impl Device for Block {
     }
 
     fn read_configuration(&self, offset: u64, data: &mut [u8]) {
-        let configuration = BlockConfiguration {
-            capacity: self.storage().disk.sector_count(),
-            max_segment_size: 0,
-            max_segments: MAX_SEGMENTS,
-            not_offered: [0; 18],
-            queue_count: self.announced_queue_count(),
-            max_discard_sectors: MAX_CLEARED_SECTORS,
-            max_discard_segments: 1,
-            discard_alignment: DISCARD_ALIGNMENT,
-            max_zeroed_sectors: MAX_CLEARED_SECTORS,
-            max_zeroed_segments: 1,
-            zeroing_may_deallocate: 1,
-            reserved: [0; 7],
-        };
+        let sector_count = self.storage().disk.sector_count();
+        let configuration = BlockConfiguration::new(sector_count, self.announced_queue_count());
         read_registers(configuration.as_bytes(), offset, data);
     }
 
     fn readable_registers(&self, features: u64) -> usize {
-        if features & (FEATURE_DISCARD | FEATURE_WRITE_ZEROES) == 0 {
-            // A guest from an old snapshot can have a disk with only these registers.
-            offset_of!(BlockConfiguration, max_discard_sectors)
-        } else {
-            size_of::<BlockConfiguration>()
-        }
+        BlockConfiguration::readable_size(features)
     }
 
     fn runner(&self) -> &SessionRunner {

@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use kiln_rate_limit::{Rate, RateLimit};
 
 use super::*;
+use crate::request::MAX_CLEARED_SECTORS;
 
 /// Write-zeroes may deallocate the sectors.
 pub(super) const UNMAP: u32 = 1;
