@@ -132,3 +132,23 @@ fn the_memory_outlives_the_owner_of_the_vm() {
     drop(vcpu);
     hypervisor.create_vm().unwrap();
 }
+
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn a_frozen_copy_does_not_receive_later_writes_of_the_guest() {
+    let mut guest = Guest::new(&[write_and_read(), power_off()]);
+    let memory = memory_at_device();
+    guest.vm.add_memory(&memory).unwrap();
+    let word = GuestAddress::new(DEVICE + 8);
+    let mut copies = Vec::new();
+    for value in [5_u64, 7, 7] {
+        guest.vm.prepare_memory_copy().unwrap();
+        copies.push((memory.frozen_copy().unwrap().unwrap(), value));
+        // The guest still has its memory, and writes 7.
+        assert_eq!(run_again(&mut guest), [write(RESULT, 7)]);
+        assert_eq!(memory.read::<u64>(word).unwrap(), 7);
+    }
+    for (copy, value) in copies {
+        assert_eq!(copy.read::<u64>(word).unwrap(), value);
+    }
+}

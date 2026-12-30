@@ -141,8 +141,8 @@ and files as on Linux. The differences are:
   from Linux with `KILN-E0501`, and the reverse. Apple does not promise that a new version of macOS
   accepts the snapshots of an older one.
 - **The pause does not depend on the speed of the disk.** The guest continues while Kiln writes a
-  copy-on-write copy of its memory. The pause was 8 ms for a guest with 512 MiB, and 17 ms for one
-  with 2 GiB, of which 1.6 GiB were in use (Apple M4, medians of 20 snapshots).
+  copy-on-write copy of its memory. The pause was 10 ms for a guest that used 50 MiB, and 85 ms for
+  one that used 1.6 GiB (Apple M4, medians of 20 VMs).
 - **A restore takes 14 ms** for a guest with 512 MiB, or 19 ms with `--load eager`, until the
   command ends (Apple M4, medians of 25 restores).
 - **Not available:** incremental snapshots, memory servers, disk servers, and recorded [working

@@ -63,6 +63,15 @@ pub trait Vm:
     /// Returns the record of the pages that the guest writes, if the hypervisor offers one.
     fn written_page_recorder(&self) -> Option<&dyn WrittenPageRecorder>;
 
+    /// Prepares the guest memory for a copy with [`GuestMemory::frozen_copy`]. The hypervisor can
+    /// discard its page tables for this purpose, and fills them again when the guest accesses the
+    /// memory. No vCPU may run.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the hypervisor rejects the request. The guest has then lost some of its memory.
+    fn prepare_memory_copy(&self) -> Result<(), HypervisorError>;
+
     /// Returns the use of host devices by the VM, if the hypervisor offers it.
     fn host_device_controller(&self) -> Option<&dyn HostDeviceController>;
 

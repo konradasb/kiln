@@ -105,6 +105,11 @@ impl Vm for KvmVm {
         Some(self)
     }
 
+    /// Has no effect, because no copy exists on this system.
+    fn prepare_memory_copy(&self) -> Result<(), HypervisorError> {
+        Ok(())
+    }
+
     fn host_device_controller(&self) -> Option<&dyn HostDeviceController> {
         Some(self)
     }

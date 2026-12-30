@@ -184,10 +184,11 @@ impl RestingMachine {
         target: &SnapshotTarget,
     ) -> Result<(GuestMemory, MemoryView), MachineError> {
         let memory = self.memory();
-        if target.memory_file().is_some()
-            && let Some(frozen) = memory.frozen_copy()?
-        {
-            return Ok((frozen, MemoryView::Frozen));
+        if target.memory_file().is_some() {
+            self.parts.board.vm.prepare_memory_copy()?;
+            if let Some(frozen) = memory.frozen_copy()? {
+                return Ok((frozen, MemoryView::Frozen));
+            }
         }
         Ok((memory.clone(), MemoryView::Shared))
     }

@@ -31,11 +31,19 @@ of the state of each vCPU. The snapshot contains the list in the new optional fi
 | Write the memory while the guest is paused | the pause of a guest with 1.6 GiB in use is 1 s or longer |
 | Record written pages with `hv_vm_protect`, as QEMU does | an exit for each first write to a page, and a pause for the last pages |
 | `clonefile` of a file with the guest memory | the memory must be a shared file, whose pages macOS writes to the disk |
-| Copy-on-write copy with `mach_vm_remap` | 2 to 4 ms for 1.5 GiB in use |
+| Copy-on-write copy with `mach_vm_remap` | 36 ms for 1.5 GiB in use, with the method below |
 
 Kiln uses `mach_vm_remap` with `copy = TRUE`. The new mapping keeps the content of this instant, and
 the kernel copies each page that the guest writes afterwards. The guest resumes before the first
-byte is written to a file. The other order of the files is a consequence: the disks are first,
+byte is written to a file.
+
+The kernel must protect each page that the guest can write, in units of 4 KiB. For 1.5 GiB that a
+guest had just written, the copy therefore took 139 ms. Kiln first unmaps the memory from the guest
+with `hv_vm_unmap` and maps it again, which discards the page tables of the guest. Both steps
+together took 36 ms. The guest then faults in its pages again. Its next write to all of them took
+381 ms, instead of 569 ms with protected pages (medians of 12 rounds in a C program, Apple M4).
+
+The other order of the files is a consequence: the disks are first,
 because the guest waits before it overwrites a sector that has not been copied, and the memory is
 second. On Linux, the live copy ([0107](0107-live-memory-copy-for-snapshots.md)) and the order remain.
 
@@ -58,12 +66,13 @@ report the pages that a guest has read. All of these fail with an error that nam
 
 **Measurements.** Apple M4 with 16 GiB, macOS 26.5.1, internal SSD, guest with 1 vCPU, 25 runs each,
 while other programs used the Mac (load average 4 to 5). The time is that of the whole command. The
-pause is the longest gap in the output of a guest that prints a line each 0.7 ms (20 snapshots).
+pause is the longest gap in the output of a guest that prints a line each 0.7 ms (first snapshot of
+20 VMs each, load average 5 to 9).
 
 | Median | 512 MiB, 50 MiB in use | 2 GiB, 1.6 GiB in use |
 |---|---:|---:|
 | `kiln snapshot create` | 88 ms | 4.6 s (1.1 to 5.7 s) |
-| Pause of the guest | 8 ms | 17 ms |
+| Pause of the guest | 10 ms | 85 ms |
 | `kiln snapshot restore --load lazy` | 14 ms | 41 ms |
 | `kiln snapshot restore --load eager` | 19 ms | 222 ms |
 

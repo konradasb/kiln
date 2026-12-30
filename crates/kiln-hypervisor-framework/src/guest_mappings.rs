@@ -15,14 +15,19 @@ use crate::framework::{GuestAccess, VirtualMachine};
 
 /// The owner of the memory of a range, which must exist as long as the range is mapped.
 #[derive(Debug)]
-#[expect(dead_code, reason = "the values only keep the memory mapped")]
 enum Owner {
     /// Guest memory that contains the range.
     Memory(GuestMemory),
     /// An attached file.
-    File(AttachedFile),
+    File {
+        /// The file, which only keeps its mapping alive.
+        _file: AttachedFile,
+    },
     /// Registers of a host device.
-    Device(Arc<DeviceMemory>),
+    Device {
+        /// The registers, which only keep their mapping alive.
+        _memory: Arc<DeviceMemory>,
+    },
 }
 
 /// A range of the guest address space.
@@ -33,7 +38,7 @@ struct Mapping {
     /// The access of the guest.
     access: GuestAccess,
     /// The owner of the memory.
-    _owner: Owner,
+    owner: Owner,
 }
 
 /// All ranges of a VM.
@@ -70,7 +75,9 @@ impl GuestMappings {
             FileAccess::ReadWrite => GuestAccess::ReadWrite,
         };
         let host = file.host_range()?;
-        let owner = Owner::File(file.clone());
+        let owner = Owner::File {
+            _file: file.clone(),
+        };
         self.insert(vm, host.as_ptr(), file.range(), access, owner)
     }
 
@@ -85,7 +92,9 @@ impl GuestMappings {
             start,
             size: memory.size(),
         };
-        let owner = Owner::Device(Arc::clone(memory));
+        let owner = Owner::Device {
+            _memory: Arc::clone(memory),
+        };
         self.insert(vm, memory.as_ptr(), range, GuestAccess::ReadWrite, owner)
     }
 
@@ -116,7 +125,7 @@ impl GuestMappings {
         self.mappings.push(Mapping {
             range,
             access,
-            _owner: owner,
+            owner,
         });
         self.generation = self.generation.wrapping_add(1);
         Ok(())
@@ -139,6 +148,23 @@ impl GuestMappings {
         vm.unmap(mapping.range.start, mapping.range.size)?;
         self.mappings.swap_remove(index);
         self.generation = self.generation.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Unmaps all guest memory and maps it again, which discards the page tables of the guest. A
+    /// copy-on-write copy otherwise has to protect each page in them: for 1.5 GiB that a guest has
+    /// written, it took 139 ms instead of 36 ms.
+    pub(crate) fn map_again(&mut self, vm: &VirtualMachine) -> Result<(), HypervisorError> {
+        for mapping in &self.mappings {
+            let Owner::Memory(memory) = &mapping.owner else {
+                continue;
+            };
+            let RamRange { start, size } = mapping.range;
+            let host = memory.host_range(start, size)?;
+            vm.unmap(start, size)?;
+            // SAFETY: `insert` has mapped the same range of the same memory, for the reasons there.
+            unsafe { vm.map(host.as_ptr(), start, size, mapping.access) }?;
+        }
         Ok(())
     }
 

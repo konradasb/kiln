@@ -125,6 +125,10 @@ impl Vm for FrameworkVm {
         None
     }
 
+    fn prepare_memory_copy(&self) -> Result<(), HypervisorError> {
+        self.machine.mappings_mut().map_again(&self.machine.vm)
+    }
+
     fn host_device_controller(&self) -> Option<&dyn HostDeviceController> {
         None
     }
