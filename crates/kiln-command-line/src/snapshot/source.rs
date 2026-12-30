@@ -8,11 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write, pipe};
+use std::iter;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::{iter, thread};
 
 use kiln_spec::{VmSpec, descriptor_in};
+use kiln_thread::thread;
 use kiln_vmm::{PassedFiles, SavedVm};
 
 use super::restore::absolute;
@@ -185,7 +186,7 @@ impl StreamRelay {
         }
         let (reader, writer) = pipe()?;
         enlarge_pipe(&writer);
-        thread::Builder::new().spawn(move || {
+        thread("snapshot-relay").spawn(move || {
             // The kernel copies between the files, without a buffer in this process.
             let mut writer = File::from(OwnedFd::from(writer));
             let sent = writer.write_all(&self.beginning);
