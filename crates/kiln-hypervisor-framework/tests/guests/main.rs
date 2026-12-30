@@ -10,6 +10,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+mod debugging;
 mod devices;
 mod guest;
 mod hostile_guests;

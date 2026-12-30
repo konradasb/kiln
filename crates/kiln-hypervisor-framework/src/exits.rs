@@ -20,6 +20,11 @@ use crate::vcpu_states::Power;
 /// The size of an instruction in bytes.
 const INSTRUCTION_SIZE: u64 = 4;
 
+/// The bits of the processor state that apply only to the current instruction: `PSTATE.SS`, with
+/// which a debugger in the guest executes a single one, and `PSTATE.BTYPE`, the kind of the last
+/// branch.
+const STATE_OF_INSTRUCTION: u64 = 1 << 21 | 0b11 << 10;
+
 /// `OSLAR_EL1`: a debugger locks its registers.
 const DEBUG_LOCK: u16 = 0x8084;
 /// `OSLSR_EL1`: the state of this lock.
@@ -220,8 +225,12 @@ impl FrameworkVcpu {
         self.write(PROGRAM_COUNTER, entry.program_counter)
     }
 
-    /// Continues with the next instruction.
+    /// Continues with the next instruction, as if the processor had completed the current one.
     fn skip_instruction(&self) -> Result<(), HypervisorError> {
+        let state = self.value(PROCESSOR_STATE)?;
+        if state & STATE_OF_INSTRUCTION != 0 {
+            self.write(PROCESSOR_STATE, state & !STATE_OF_INSTRUCTION)?;
+        }
         let current = self.value(PROGRAM_COUNTER)?;
         self.write(PROGRAM_COUNTER, current.wrapping_add(INSTRUCTION_SIZE))
     }
