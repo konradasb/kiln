@@ -1,6 +1,7 @@
 //! `kiln logs`: the output of a VM.
 
 use std::io::{self, ErrorKind, Write};
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
@@ -76,7 +77,7 @@ impl Logs {
             if is_last {
                 return Ok(());
             }
-            if has_no_reader() {
+            if has_no_reader(io::stdout()) {
                 return Ok(());
             }
             // The next read follows the stop, so it includes the last output.
@@ -139,11 +140,11 @@ fn has_stopped_after_wait(stop: &Receiver<()>) -> bool {
 
 /// Returns whether nobody can read the standard output any more. Without this check, the command
 /// would continue until the next output of the guest, for example after the end of an SSH session.
-fn has_no_reader() -> bool {
-    let output = io::stdout();
-    let mut files = [PollFd::new(&output, PollFlags::empty())];
-    // The errors are reported without being requested. A file has none.
-    poll(&mut files, Some(&Timespec::default())).is_ok_and(|count| count > 0)
+fn has_no_reader(output: impl AsFd) -> bool {
+    // Linux reports the end without being asked, but macOS only to a program that wants to write.
+    let mut files = [PollFd::new(&output, PollFlags::OUT)];
+    let end = PollFlags::HUP | PollFlags::ERR;
+    poll(&mut files, Some(&Timespec::default())).is_ok() && files[0].revents().intersects(end)
 }
 
 /// Returns the error for a console log that was passed as a file descriptor.
@@ -169,5 +170,24 @@ fn not_readable(vm: &BackgroundVm, error: &io::Error, detail: String) -> Failure
         code: ErrorCode::ConsoleNotOpened,
         detail,
         fix: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use super::*;
+
+    #[test]
+    fn an_output_without_a_reader_is_noticed() {
+        let (reader, writer) = io::pipe().unwrap();
+        assert!(!has_no_reader(&writer));
+        drop(reader);
+        assert!(has_no_reader(&writer));
+        let (reader, writer) = UnixStream::pair().unwrap();
+        assert!(!has_no_reader(&writer));
+        drop(reader);
+        assert!(has_no_reader(&writer));
     }
 }

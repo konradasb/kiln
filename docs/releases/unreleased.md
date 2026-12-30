@@ -748,3 +748,5 @@ the release page on GitHub shows this text.
   adjustment of the wall clock could make the process of the VM busy shortly before the deadline.
 - On macOS, a new VM no longer replaces the API socket or the vsock socket of a running VM whose
   accept queue is full.
+- On macOS, `kiln logs --follow` ends when nobody can read its output any more. Previously, it waited
+  for the next output of the guest.
