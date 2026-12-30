@@ -123,6 +123,21 @@ fn a_connection_ends_after_a_malformed_request() {
 }
 
 #[test]
+fn the_response_to_a_head_request_has_no_body() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    let mut client = UnixStream::connect(directory.socket()).unwrap();
+    let requests = format!("HEAD /v1/vms HTTP/1.1\r\n\r\n{LIST}");
+    client.write_all(requests.as_bytes()).unwrap();
+    server.serve(&mut SimulatedService::default());
+    let answers = receive(&mut server, &mut client, 1);
+    let (first, second) = answers.split_once("\r\n\r\n").unwrap();
+    assert!(first.starts_with("HTTP/1.1 405 "), "{answers}");
+    assert!(!first.contains("Content-Length: 0"), "{answers}");
+    assert!(second.starts_with("HTTP/1.1 200 "), "{answers}");
+}
+
+#[test]
 fn a_new_client_is_answered_in_the_turn_that_accepts_it() {
     let directory = Directory::new();
     let mut server = Server::bind(&directory.socket(), version()).unwrap();
@@ -364,6 +379,32 @@ fn a_snapshot_can_follow_a_cancelled_one_at_once() {
     server.serve(service);
     let answer = receive(&mut server, &mut second, 1);
     assert!(answer.starts_with("HTTP/1.1 201 "), "{answer}");
+}
+
+#[test]
+fn requests_after_a_snapshot_stream_are_not_executed() {
+    let directory = Directory::new();
+    let mut server = Server::bind(&directory.socket(), version()).unwrap();
+    let service = &mut service_with_vm();
+    let mut client = UnixStream::connect(directory.socket()).unwrap();
+    let body = r#"{"stream":{}}"#;
+    let length = body.len();
+    let head = format!("POST /v1/vms/web/snapshots HTTP/1.1\r\nContent-Length: {length}");
+    write!(
+        client,
+        "{head}\r\n\r\n{body}DELETE /v1/vms/web HTTP/1.1\r\n\r\n"
+    )
+    .unwrap();
+    server.serve(service);
+    // The client leaves when the stream ends, and another request reveals it.
+    service.saving = SavingState::Done;
+    drop(client);
+    let mut other = UnixStream::connect(directory.socket()).unwrap();
+    other.write_all(LIST.as_bytes()).unwrap();
+    for _ in 0..3 {
+        server.serve(service);
+    }
+    assert!(service.vm.is_some());
 }
 
 #[test]

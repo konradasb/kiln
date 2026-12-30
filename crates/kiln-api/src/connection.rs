@@ -166,6 +166,8 @@ impl Connection {
                     request_span::end_interrupted(awaited.span, &problem);
                     log::warn!("a snapshot stream is incomplete: {}", problem.detail);
                 }
+                // The end of the connection is the end of the stream.
+                self.persistence = Persistence::Close;
                 return Liveness::Over;
             }
             let response = match result {
@@ -280,7 +282,11 @@ impl Connection {
                 }
                 match outcome {
                     Outcome::Answered(response) => {
-                        self.outgoing = response.to_bytes(self.persistence);
+                        self.outgoing = if request.method == "HEAD" {
+                            response.head(self.persistence)
+                        } else {
+                            response.to_bytes(self.persistence)
+                        };
                     }
                     Outcome::HandedOver => return Next::Nothing,
                     Outcome::AwaitingSnapshot(awaited) => self.awaited_snapshot = Some(awaited),

@@ -432,3 +432,5 @@ the release page on GitHub shows this text.
 - A client that follows the events of a VM on another host, for example after a migration, receives
   all events even if the clock of the first host was ahead. Previously, it received none until the
   clock of the second host had passed the number in `Last-Event-ID`.
+- The API sends no body in the response to a `HEAD` request, and executes no request that follows one
+  for a snapshot or crash dump as the response, because its end closes the connection.

@@ -319,6 +319,13 @@ impl Response {
 
     /// Serialises the response.
     pub(crate) fn to_bytes(&self, persistence: Persistence) -> Vec<u8> {
+        let mut bytes = self.head(persistence);
+        bytes.extend_from_slice(&self.body);
+        bytes
+    }
+
+    /// Serialises the response without its body, as a client expects it after a `HEAD` request.
+    pub(crate) fn head(&self, persistence: Persistence) -> Vec<u8> {
         let mut head = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status));
         for (name, value) in &self.headers {
             head.extend([name, ": ", value, "\r\n"]);
@@ -331,9 +338,7 @@ impl Response {
             head.push_str("Connection: close\r\n");
         }
         head.push_str("\r\n");
-        let mut bytes = head.into_bytes();
-        bytes.extend_from_slice(&self.body);
-        bytes
+        head.into_bytes()
     }
 }
 
