@@ -13,9 +13,18 @@ use std::time::Duration;
 /// includes that of the guest.
 #[must_use]
 pub fn processor_time_of_thread<T>(thread: &JoinHandle<T>) -> Option<Duration> {
-    if thread.is_finished() {
-        return None;
-    }
+    unless_finished(thread, || clock_of_thread(thread).and_then(time_of))
+}
+
+/// Returns the value that `read` obtains from the C library about a thread, or `None` if the thread
+/// has ended. With musl, the clock of an ended thread is that of the caller. The check therefore
+/// follows the read. A thread counts as finished before its end.
+fn unless_finished<T, V>(thread: &JoinHandle<T>, read: impl FnOnce() -> Option<V>) -> Option<V> {
+    read().filter(|_| !thread.is_finished())
+}
+
+/// Returns the CPU-time clock of a thread.
+fn clock_of_thread<T>(thread: &JoinHandle<T>) -> Option<libc::clockid_t> {
     let mut clock = MaybeUninit::uninit();
     // SAFETY: the C library knows a thread until its handle is joined or dropped, even if the
     // thread has ended by now, and `clock` has room for the result.
@@ -24,7 +33,7 @@ pub fn processor_time_of_thread<T>(thread: &JoinHandle<T>) -> Option<Duration> {
         return None;
     }
     // SAFETY: the call has succeeded, so it wrote the clock.
-    time_of(unsafe { clock.assume_init() })
+    Some(unsafe { clock.assume_init() })
 }
 
 /// Returns the CPU time of this process, including that of threads that have ended.
@@ -87,5 +96,18 @@ mod tests {
         drop(stop);
         while !idle.is_finished() {}
         assert_eq!(processor_time_of_thread(&idle), None);
+    }
+
+    #[test]
+    fn a_thread_that_ends_during_the_read_has_no_time() {
+        let (stop, stopped) = channel::<()>();
+        let thread = spawn(move || stopped.recv());
+        assert_eq!(unless_finished(&thread, || Some(1)), Some(1));
+        let time = unless_finished(&thread, || {
+            drop(stop);
+            while !thread.is_finished() {}
+            Some(2)
+        });
+        assert_eq!(time, None);
     }
 }
