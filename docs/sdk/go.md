@@ -1438,7 +1438,8 @@ type Cmd struct {
     Terminal *TerminalSize
 
     // Stdin is the standard input. If it is nil, there is no input. Wait does not
-    // wait until all of Stdin has been read.
+    // wait until all of Stdin has been read. If a read fails, the input ends there,
+    // and Wait returns the error of a command that was successful otherwise.
     Stdin io.Reader
 
     // Stdout and Stderr receive the output. If one is nil, its output is

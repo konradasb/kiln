@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -51,7 +52,8 @@ type Cmd struct {
 	Terminal *TerminalSize
 
 	// Stdin is the standard input. If it is nil, there is no input. Wait does not
-	// wait until all of Stdin has been read.
+	// wait until all of Stdin has been read. If a read fails, the input ends there,
+	// and Wait returns the error of a command that was successful otherwise.
 	Stdin io.Reader
 
 	// Stdout and Stderr receive the output. If one is nil, its output is
@@ -76,6 +78,8 @@ type Cmd struct {
 	output sizeLimit
 	// sending is locked while a message is sent.
 	sending sync.Mutex
+	// inputError is the error of Stdin, if there was one.
+	inputError atomic.Pointer[error]
 }
 
 // ExitError is the result of an unsuccessful command.
@@ -260,11 +264,33 @@ func (c *Cmd) sendInput() {
 				return
 			}
 			if err != nil {
+				c.failInput(err)
 				break
 			}
 		}
 	}
 	_ = write(nil)
+}
+
+// failInput stores the error of Stdin, unless it is the end of the input. The
+// input of the command then ends like a complete one, so Wait reports the error.
+func (c *Cmd) failInput(err error) {
+	if errors.Is(err, io.EOF) {
+		return
+	}
+	err = fmt.Errorf("kiln: cannot read the input of the command: %w", err)
+	c.inputError.Store(&err)
+}
+
+// result returns the result of a command that has ended.
+func (c *Cmd) result(ending ending) error {
+	if err := ending.result(); err != nil {
+		return err
+	}
+	if failure := c.inputError.Load(); failure != nil {
+		return *failure
+	}
+	return nil
 }
 
 // receive processes the messages of the agent until the command has ended.
@@ -284,7 +310,7 @@ func (c *Cmd) receive() error {
 			if err := readDocument(content, &ending); err != nil {
 				return err
 			}
-			return ending.result()
+			return c.result(ending)
 		case messageRefused:
 			return refusalOf(content)
 		default:
