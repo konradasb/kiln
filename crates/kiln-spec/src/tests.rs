@@ -1,5 +1,8 @@
 //! Tests of the parsing and the validation of specs.
 
+mod documentation;
+mod networks;
+
 use std::path::{Path, PathBuf};
 use std::slice;
 
@@ -374,45 +377,6 @@ fn a_syntax_error_contains_the_line_number() {
 }
 
 #[test]
-fn only_tap_devices_that_kiln_opens_have_several_queues() {
-    for card in [
-        "tap = 'a', queues = 0",
-        "tap = 'a', queues = 65",
-        "tap = '/dev/fd/5', queues = 2",
-        "backend = 'user', queues = 2",
-    ] {
-        let error = check(&format!("boot.kernel = 'a'\nnetworks = [{{ {card} }}]")).unwrap_err();
-        assert_eq!(error.pointer(), "/networks/0/queues", "{card}: {error}");
-    }
-}
-
-#[test]
-fn vhost_excludes_functions_that_handle_each_frame() {
-    let of_cards = |cards: &str, rest: &str| {
-        check(&format!(
-            "boot.kernel = 'a'\nnetworks = [{{ vhost = true, {cards} }}]\n{rest}"
-        ))
-    };
-    of_cards("tap = 'a', queues = 2, reach = ['everything']", "").unwrap();
-    of_cards("tap = '/dev/fd/5'", "memory.track_changes = true").unwrap();
-    for (card, rest) in [
-        ("backend = 'automatic'", ""),
-        ("backend = 'user'", ""),
-        ("tap = 'a', send_rate_limit = { operations = 5 }", ""),
-        ("tap = 'a', receive_rate_limit = { operations = 5 }", ""),
-        (
-            "tap = 'a', rate_limit_group = 'b'",
-            "rate_limits.b = { operations = 5 }",
-        ),
-        ("tap = 'a'", "metadata = { a = 1 }"),
-        ("tap = 'a'", "memory.max = '4GiB'"),
-    ] {
-        let error = of_cards(card, rest).unwrap_err();
-        assert_eq!(error.pointer(), "/networks/0/vhost", "{card}: {error}");
-    }
-}
-
-#[test]
 fn firmware_replaces_the_kernel() {
     let firmware = "boot.firmware = 'CLOUDHV.fd'";
     let mut spec = check(firmware).unwrap();
@@ -569,111 +533,6 @@ fn the_arguments_of_a_unified_kernel_image_precede_the_extra_arguments() {
 }
 
 #[test]
-fn only_the_tap_backend_has_a_tap_device() {
-    let spec = |networks: &str| check(&format!("boot.kernel = 'vmlinux'\nnetworks = [{networks}]"));
-    let both = spec("{ tap = 'tap0' }, { backend = 'automatic' }").unwrap();
-    assert_eq!(both.networks[0].backend, NetworkBackend::Tap);
-    let address = " ip=198.18.0.2::198.18.0.1:255.255.255.252::eth1:off:198.18.0.1 \
-                   net.ifnames=0";
-    let arguments = both.kernel_arguments();
-    assert!(arguments.ends_with(address), "{arguments}");
-    let user = spec("{ backend = 'user' }").unwrap();
-    assert!(user.kernel_arguments().contains("::eth0:off:"));
-    let mut with_initramfs = user;
-    with_initramfs.boot.initramfs = Some("initramfs".into());
-    assert!(!with_initramfs.kernel_arguments().contains(" ip="));
-    for wrong in [
-        "{}",
-        "{ backend = 'automatic', tap = 'tap0' }",
-        "{ backend = 'user', tap = 'tap0' }",
-    ] {
-        let error = spec(wrong).unwrap_err();
-        assert_eq!(error.pointer(), "/networks/0/tap", "{error}");
-    }
-}
-
-#[test]
-fn a_tap_device_cannot_have_a_network_policy() {
-    let spec = |card: &str| {
-        check(&format!(
-            "boot.kernel = 'vmlinux'\nnetworks = [{{ {card} }}]"
-        ))
-    };
-    let some = "backend = 'automatic', reach = ['internet', 'tcp:10.0.0.5:5432']";
-    let some = spec(some).unwrap();
-    let reach = some.networks[0].reach.as_ref().unwrap();
-    assert_eq!(reach[1].to_string(), "tcp:10.0.0.5:5432");
-    assert!(spec("backend = 'automatic', reach = []").is_ok());
-    assert!(spec("tap = 'tap0', reach = ['everything']").is_ok());
-    for (wrong, place) in [
-        ("tap = 'tap0', reach = []", "/networks/0/reach"),
-        ("tap = 'tap0', reach = ['internet']", "/networks/0/reach"),
-        (
-            "backend = 'automatic', reach = ['10.0.0.5/8']",
-            "/networks/0/reach/0",
-        ),
-    ] {
-        let error = spec(wrong).unwrap_err();
-        assert_eq!(error.pointer(), place, "{error}");
-    }
-}
-
-#[test]
-fn only_a_userspace_network_supports_published_ports() {
-    let spec = |card: &str| {
-        check(&format!(
-            "boot.kernel = 'vmlinux'\nnetworks = [{{ {card} }}]"
-        ))
-    };
-    // Ports with equal numbers do not conflict if the protocol or the address differs.
-    let ports = "['80:80', 'udp:80:80', '10.0.0.1:80:80']";
-    assert!(spec(&format!("backend = 'user', reach = [], ports = {ports}")).is_ok());
-    for (wrong, place) in [
-        ("tap = 'tap0', ports = ['80:80']", "/networks/0/ports"),
-        (
-            "backend = 'automatic', ports = ['80:80']",
-            "/networks/0/ports",
-        ),
-        (
-            "backend = 'user', ports = ['80:80', '80']",
-            "/networks/0/ports/1",
-        ),
-        (
-            "backend = 'user', ports = ['80:80', '80:81']",
-            "/networks/0/ports/1",
-        ),
-    ] {
-        let error = spec(wrong).unwrap_err();
-        assert_eq!(error.pointer(), place, "{error}");
-    }
-}
-
-#[test]
-fn only_a_userspace_network_has_a_socket() {
-    let spec = |card: &str| {
-        check(&format!(
-            "boot.kernel = 'vmlinux'\nnetworks = [{{ {card} }}]"
-        ))
-    };
-    let mut valid = spec("backend = 'user', socket = 'passt.sock', reach = ['internet']").unwrap();
-    valid.resolve_paths(Path::new("/vms/web"));
-    let socket = valid.networks[0].socket.as_deref();
-    assert_eq!(socket, Some(Path::new("/vms/web/passt.sock")));
-    for (wrong, place) in [
-        ("tap = 'tap0', socket = '/s'", "/networks/0/socket"),
-        ("backend = 'automatic', socket = '/s'", "/networks/0/socket"),
-        // The program at the socket already publishes its ports.
-        (
-            "backend = 'user', socket = '/s', ports = ['80:80']",
-            "/networks/0/ports",
-        ),
-    ] {
-        let error = spec(wrong).unwrap_err();
-        assert_eq!(error.pointer(), place, "{error}");
-    }
-}
-
-#[test]
 fn a_field_must_not_occur_twice() {
     let text = br#"{"boot": {"kernel": "/first", "kernel": "/second"}}"#;
     let error = read_json::<VmSpec>(text, UnknownFields::Refuse).unwrap_err();
@@ -791,16 +650,6 @@ fn the_error_for_a_relative_path_contains_its_location() {
     }
 }
 
-#[test]
-fn the_documented_schema_is_up_to_date() {
-    let expected = include_str!("../../../docs/vm.schema.json");
-    let actual = serde_json::to_string_pretty(&VmSpec::json_schema()).unwrap();
-    assert!(
-        actual == expected.trim_end(),
-        "run `cargo run -p kiln -- config schema >docs/vm.schema.json`"
-    );
-}
-
 /// Generates arbitrary JSON values that contain some valid field names.
 fn any_json() -> impl Strategy<Value = Value> {
     let leaf = prop_oneof![
@@ -833,77 +682,5 @@ proptest! {
     fn no_input_causes_a_panic(text: String) {
         let _ = VmSpec::from_toml(&text);
         let _ = VmSpec::from_json(&text);
-    }
-}
-
-#[test]
-fn the_specs_in_the_documentation_are_valid() {
-    let documents = [
-        include_str!("../../../docs/cpu-profiles.md"),
-        include_str!("../../../docs/crash-dumps.md"),
-        include_str!("../../../docs/disks.md"),
-        include_str!("../../../docs/firmware.md"),
-        include_str!("../../../docs/INTERFACE.md"),
-        include_str!("../../../docs/memory.md"),
-        include_str!("../../../docs/metadata.md"),
-        include_str!("../../../docs/nested-virtualization.md"),
-        include_str!("../../../docs/networks.md"),
-        include_str!("../../../docs/pci-passthrough.md"),
-        include_str!("../../../docs/pmem.md"),
-        include_str!("../../../docs/shared-directories.md"),
-        include_str!("../../../docs/snapshots.md"),
-        include_str!("../../../docs/vhost-user.md"),
-        include_str!("../../../docs/vsock.md"),
-    ];
-    for document in documents {
-        for block in document.split("```toml\n").skip(1) {
-            let (sample, _) = block.split_once("```").unwrap();
-            let mut spec: toml::Table = sample.parse().unwrap();
-            // Most guides show only the tables of their subject.
-            let boot = toml::Table::from_iter([("kernel".to_owned(), "vmlinux".into())]);
-            spec.entry("boot").or_insert(boot.into());
-            let card = toml::Table::from_iter([("backend".to_owned(), "user".into())]);
-            spec.entry("networks").or_insert(vec![card].into());
-            let spec = VmSpec::from_value(serde_json::to_value(spec).unwrap());
-            let checked = spec.and_then(|mut spec| {
-                spec.name_devices();
-                spec.validate()
-            });
-            checked.unwrap_or_else(|error| panic!("{error}:\n{sample}"));
-        }
-    }
-}
-
-#[test]
-fn the_guide_to_snapshots_lists_all_overrides() {
-    let guide = include_str!("../../../docs/snapshots.md");
-    let (_, table) = guide.split_once("| Table | Fields |\n").unwrap();
-    let (table, _) = table.split_once("\n\n").unwrap();
-    let schema = SchemaSettings::draft2020_12()
-        .with(|settings| settings.inline_subschemas = true)
-        .into_generator()
-        .into_root_schema_for::<SpecOverrides>()
-        .to_value();
-    for (name, field) in schema["properties"].as_object().unwrap() {
-        let of_each = field.pointer("/additionalProperties/properties");
-        let fields = field.get("properties").or(of_each);
-        let fields = fields.or_else(|| field.pointer("/anyOf/0/properties"));
-        // The fields without a table, and the tables whose fields the guide does not list.
-        if ["name", "metadata", "rate_limits"].contains(&name.as_str()) {
-            assert!(table.contains(&format!("`{name}`")), "`{name}` is missing");
-            continue;
-        }
-        let row = table.lines().find(|row| {
-            let name = format!("| `{name}");
-            let rest = row.strip_prefix(&name);
-            rest.is_some_and(|rest| rest.starts_with(['`', '.']))
-        });
-        let row = row.unwrap_or_else(|| panic!("the table `{name}` is missing"));
-        for field in fields.unwrap().as_object().unwrap().keys() {
-            assert!(
-                row.contains(&format!("`{field}`")),
-                "`{field}` is missing: {row}"
-            );
-        }
     }
 }
