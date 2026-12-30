@@ -314,6 +314,21 @@ mod tests {
     }
 
     #[test]
+    fn a_function_without_a_bar_has_no_addresses() {
+        let mut configuration = Configuration::new(&Identity::default());
+        configuration.write(COMMAND, &[0xff, 0xff]);
+        configuration.write(BAR, &0xd000_0000_u32.to_le_bytes());
+        assert_eq!(configuration.bar(), None);
+    }
+
+    #[test]
+    fn a_guest_can_note_the_interrupt_line_but_not_the_pin() {
+        let mut configuration = configuration();
+        configuration.write(INTERRUPT_LINE, &[11, 1]);
+        assert_eq!(configuration.read_u16(INTERRUPT_LINE), 11);
+    }
+
+    #[test]
     fn capabilities_are_a_list() {
         let mut configuration = configuration();
         assert_eq!(configuration.read_u16(STATUS), 0);
@@ -327,6 +342,12 @@ mod tests {
         let too_long = configuration.add_capability(CapabilityId::Vendor, &[0; 200]);
         assert_eq!(too_long, None);
         assert_eq!(configuration.read_u32(0x48), 0x0808_0011);
+        // The last capability can end at the end of the space.
+        let last = configuration.add_capability(CapabilityId::Vendor, &[9; SIZE - 0x54 - 2]);
+        assert_eq!(last, Some(0x54));
+        assert_eq!(configuration.read_u32(0xfc), 0x0909_0909);
+        let beyond = configuration.add_capability(CapabilityId::Vendor, &[]);
+        assert_eq!(beyond, None);
     }
 
     proptest! {

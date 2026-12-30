@@ -300,10 +300,12 @@ fn the_ports_reach_the_same_registers_as_the_memory() {
     assert_eq!(ports.address(), 0);
 }
 
-/// A function with two BARs of 4 KiB, which records where they are.
+/// A function with two BARs of 4 KiB, which records where they are and what the guest writes to
+/// them.
 #[derive(Debug, Default)]
 struct Pair {
     ranges: Mutex<BarRanges>,
+    writes: Mutex<Vec<(usize, u64, Vec<u8>)>>,
     places: Mutex<Vec<(usize, Option<u64>)>>,
 }
 
@@ -333,7 +335,10 @@ impl Function for Pair {
         data.fill(u8::try_from(bar).unwrap());
     }
 
-    fn write_bar(&self, _bar: usize, _offset: u64, _data: &[u8]) {}
+    fn write_bar(&self, bar: usize, offset: u64, data: &[u8]) {
+        let write = (bar, offset, data.to_vec());
+        self.writes.lock().unwrap().push(write);
+    }
 
     fn place_bar(&self, bar: usize, start: Option<GuestAddress>) {
         let start = start.map(|start| start.as_u64() - PciBus::BAR_ADDRESSES.start);
@@ -359,6 +364,8 @@ fn a_function_knows_where_its_bars_are() {
     place([1, 2]);
     assert_eq!((read(1), read(2)), (0, 1));
     assert_eq!(places(), [(0, Some(0x1000)), (1, Some(0x2000))]);
+    window.write(0x2008, &[5, 6]);
+    assert_eq!(*pair.writes.lock().unwrap(), [(1, 8, vec![5, 6])]);
     // The BARs exchange their addresses.
     place([2, 1]);
     assert_eq!((read(1), read(2)), (1, 0));

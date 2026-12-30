@@ -65,6 +65,22 @@ fn a_vector_sends_its_message() {
 }
 
 #[test]
+fn a_guest_writes_the_vector_count_back_without_effect() {
+    let device = Fixture::new(&MsixState::new(4));
+    device.msix.set_control(ENABLED | 3);
+    assert_eq!(device.msix.control(), ENABLED | 3);
+    device.msix.set_control(ENABLED | ALL_MASKED);
+    assert_eq!(device.msix.control(), ENABLED | ALL_MASKED | 3);
+}
+
+#[test]
+fn the_capability_leads_to_the_table_and_the_pending_bits() {
+    let device = Fixture::new(&MsixState::new(4));
+    let body = device.msix.capability(0x8000, 0xc000);
+    assert_eq!(body, [3, 0, 0, 0x80, 0, 0, 0, 0xc0, 0, 0]);
+}
+
+#[test]
 fn vectors_that_are_enabled_together_change_the_routes_once() {
     let device = Fixture::new(&MsixState::new(3));
     let signals = [0, 1, 2].map(|vector| device.msix.signal(vector).unwrap());
@@ -102,9 +118,10 @@ fn a_masked_vector_is_pending_until_it_is_unmasked() {
     device.signal(2);
     device.signal(65);
     assert_eq!(device.pending(), 1 << 9 | 1 << 2);
-    let mut byte = [0xff];
-    device.msix.read_pending(8, &mut byte);
-    assert_eq!(byte, [1 << 1]);
+    // The array ends within the second register.
+    let mut register = [0xff; 8];
+    device.msix.read_pending(8, &mut register);
+    assert_eq!(register, [1 << 1, 0, 0, 0, 0, 0, 0, 0]);
     device.msix.set_control(ENABLED);
     assert_eq!(device.interrupts(), [0x42, 0x81]);
     device.msix.write_table(9 * 16 + 12, &[0, 0, 0, 0]);
