@@ -100,9 +100,13 @@ the message is the number of the interrupt. An *ITS* does the same with tables i
 - **Missing parts.** Doorbells, interrupts from events, devices of the host and the record of
   written pages do not exist, and their methods return `None`. Debugging the guest returns
   `MissingCapability`.
-- **An invalid snapshot.** The framework validates the state of the interrupt controller. In a
-  test with more than 2,000 modified states, it refused most of them, and none ended the process
-  (macOS 26.5). An accepted state with wrong values affects only the guest.
+- **An invalid snapshot.** The framework validates the state of the interrupt controller. In a test
+  with 20,000 modified states (macOS 26.5), it refused 73 % and accepted 27 %. An accepted state with
+  wrong values affects only the guest. Three states ended the process with `SIGTRAP`, all because of
+  bit 7 (`E1NWF`) in `GICD_CTLR`, which the framework does not implement.
+- **A write of the same bit by a guest** also ends the process with `SIGTRAP`. The framework handles
+  this register itself, so Kiln cannot prevent it. The process contains only this VM, which the guest
+  could also power off.
 - **A missing entitlement** is an error of `create_vm`, which names it.
 - **A vCPU in another thread.** The end of the thread destroys the vCPU. Later requests fail.
 
