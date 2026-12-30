@@ -50,3 +50,35 @@ pub(crate) fn execute(
     )
     .map_err(|error| JailError::execution(error.into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use kiln_test_files::unused_path;
+
+    use super::*;
+    use crate::{JailNetwork, JailUser, ProcessLimits};
+
+    #[test]
+    fn only_root_can_make_a_jail() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let jail = Jail {
+            root: unused_path("jail"),
+            writable_directory: "/run".into(),
+            user: JailUser {
+                user_id: 1000,
+                group_id: 1000,
+            },
+            network: JailNetwork::Empty,
+            control_group: None,
+            limits: ProcessLimits {
+                open_files: 100,
+                file_size: None,
+            },
+            pci_devices: Vec::new(),
+        };
+        let error = execute(&jail, &[], &[]).unwrap_err();
+        assert!(matches!(error, JailError::NotRoot), "{error}");
+    }
+}

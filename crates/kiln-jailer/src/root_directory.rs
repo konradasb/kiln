@@ -224,9 +224,12 @@ pub(crate) fn refused(action: &'static str, path: &Path, source: io::Error) -> J
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
 
     use kiln_test_files::TestDirectory;
+    use nix::sched::{CloneFlags, unshare};
     use rustix::fs::makedev;
+    use rustix::process::umask;
 
     use super::*;
 
@@ -235,6 +238,51 @@ mod tests {
         user_id: 61_234,
         group_id: 61_235,
     };
+
+    #[test]
+    fn the_umask_does_not_affect_the_modes_of_directories() {
+        let root = TestDirectory::new("umask");
+        let (parent, private) = (root.join("parent"), root.join("private"));
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                // Without this call, the umask would change for all threads.
+                unshare(CloneFlags::CLONE_FS).unwrap();
+                umask(Mode::from_raw_mode(0o777));
+                make_directories(&parent.join("child")).unwrap();
+                assert!(make_directory(&private, PRIVATE).unwrap());
+            });
+        });
+        let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
+        assert_eq!(mode(&parent), 0o755);
+        assert_eq!(mode(&parent.join("child")), 0o755);
+        assert_eq!(mode(&private), 0o700);
+    }
+
+    #[test]
+    #[ignore = "needs root"]
+    fn a_read_only_root_stays_read_only() {
+        let root = TestDirectory::new("read-only");
+        let path = root.join("root");
+        fs::create_dir(&path).unwrap();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                // The mounts and the root directory of the other threads do not change.
+                unshare(CloneFlags::CLONE_NEWNS | CloneFlags::CLONE_FS).unwrap();
+                let private = MountPropagationFlags::PRIVATE | MountPropagationFlags::REC;
+                mount_change("/", private).unwrap();
+                mount_bind_recursive(&path, &path).unwrap();
+                mount_remount(&path, MountFlags::BIND | MountFlags::RDONLY, c"").unwrap();
+
+                enter(&path).unwrap();
+                let error = fs::create_dir("/new").unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::ReadOnlyFilesystem);
+                // Without a mount point, the jail has no process file system.
+                mount_processes().unwrap();
+                assert_eq!(fs::read_dir("/").unwrap().count(), 0);
+            });
+        });
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+    }
 
     #[test]
     #[ignore = "needs root"]
