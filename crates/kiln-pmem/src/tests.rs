@@ -1,8 +1,8 @@
 //! Tests of the device with a simulated driver.
 
+use std::fs;
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
-use std::{fs, thread};
 
 use kiln_image::ImageAccess;
 use kiln_rate_limit::Rate;
@@ -122,19 +122,21 @@ fn a_rate_limit_counts_syncs_and_not_requests() {
 #[test]
 fn a_changed_rate_limit_applies_to_waiting_requests() {
     let mut guest = start(ImageAccess::ReadWrite, syncs(1));
-    let started = Instant::now();
-    for _ in 0..2 {
-        assert_eq!(ask(&mut guest, &[0]), [0]);
+    // The next sync may begin in a minute, which is longer than the test waits for anything.
+    for _ in 0..=60 {
+        guest.device.limits().spend(ByteSize::ZERO);
     }
-    // The limit allows the third sync 1 s after the first.
+    guest.write(DATA, &0_u32.to_le_bytes());
     guest.ask(0, &[(DATA, 4)], &[(answer_at(0), 4)]);
-    thread::sleep(Duration::from_millis(50));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while guest.device.activity().throttled.is_zero() {
+        assert!(Instant::now() < deadline);
+    }
     guest.device.limits().own().change(syncs(1000));
     guest.device.apply_limits();
     assert_eq!(guest.answers(0, 1).len(), 1);
-    assert!(started.elapsed() < Duration::from_millis(900));
     let throttled = guest.device.activity().throttled;
-    assert!(throttled < Duration::from_millis(900), "{throttled:?}");
+    assert!(throttled < Duration::from_secs(40), "{throttled:?}");
     assert!(!throttled.is_zero());
 }
 

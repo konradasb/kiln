@@ -215,14 +215,17 @@ fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
     let vm = served.client.create(&directory.request()).unwrap();
     let path = socket();
     let listener = UnixListener::bind(&path).unwrap();
+    let (cancellation, trigger) = io::pipe().unwrap();
     let answering = thread::spawn(move || {
         serve_without_forks(&listener, &vm, 1);
-        // The parent accepts the request for the fork, and that for its overlays, but responds to
-        // neither before the time limits of the client.
+        // The parent accepts the request for the fork, which the client then cancels, and that for
+        // its overlays, but responds to neither.
+        let mut trigger = Some(trigger);
         let waiting = [(); 2].map(|()| {
             let (stream, _) = listener.accept().unwrap();
             // This closes the received files.
             receive_with_files(&stream, &mut [0; 4096], &mut Vec::new()).unwrap();
+            trigger.take();
             stream
         });
         for mut stream in waiting {
@@ -230,9 +233,9 @@ fn a_fork_by_a_busy_parent_keeps_the_empty_overlays() {
         }
     });
     let child = vec![directory.child("a")];
-    let client = Client::new(&path).with_timeout(Duration::from_millis(500));
+    let client = Client::new(&path).with_cancellation(cancellation);
     let error = client.fork("web", child, &ForkOptions::default());
-    assert!(matches!(error, Err(Error::TimedOut)), "{error:?}");
+    assert!(matches!(error, Err(Error::Cancelled)), "{error:?}");
     answering.join().unwrap();
     fs::remove_file(path).unwrap();
     // The parent may continue with this overlay.

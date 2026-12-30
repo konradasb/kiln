@@ -335,7 +335,8 @@ fn hints_are_returned_and_the_memory_is_kept() {
 #[test]
 fn a_run_that_times_out_returns_partial_hints() {
     let mut guest = start(ALL_FEATURES);
-    let run = start_run(&guest, 9, Duration::from_millis(500));
+    // On a busy host, the hints below can need a part of this time.
+    let run = start_run(&guest, 9, Duration::from_secs(2));
     send_hints(&mut guest, &[Ok(9), Err((2, 2))]);
     assert_eq!(pages_of(&run.join().unwrap()), [(2, 2)]);
 
