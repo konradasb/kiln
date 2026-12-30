@@ -115,9 +115,15 @@ if ((EUID == 0)); then
 fi
 
 failed=0
+count=0
 while read -r section; do
   if [[ $section != Preparation && -n $(blocks "$section" bash) ]]; then
+    count=$((count + 1))
     "${isolated[@]}" bash -euo pipefail -c 'follow "$1"' follow "$section" || failed=1
   fi
 done < <(sed -n 's/^## //p' "$guide")
+if ((count == 0)); then
+  echo "FAILED: no section of $guide has bash blocks"
+  exit 1
+fi
 exit "$failed"

@@ -188,7 +188,9 @@ fn regression(
     let is_worse_than = |expected: Estimate| expected.beats(&now, new.better);
     let differences = unchanged.iter().filter_map(|&vmm| {
         let (before, now) = (published.estimates[vmm]?, new.estimates[vmm]?);
-        Some(now.median / before.median)
+        let difference = now.median / before.median;
+        // A median of 0 says nothing about the speed of the host.
+        (difference.is_finite() && difference > 0.0).then_some(difference)
     });
     let mut expected = differences.map(|difference| before.scaled(difference));
     let is_regression = is_worse_than(before) && expected.all(is_worse_than);
@@ -244,6 +246,14 @@ mod tests {
             messages("lower", &[4.0, 6.0, 8.0], &[4.0, 4.0, 6.0]).len(),
             0
         );
+    }
+
+    #[test]
+    fn a_median_of_zero_does_not_hide_a_regression() {
+        for (before, now) in [(0.0, 6.0), (0.0, 0.0)] {
+            assert_eq!(messages("lower", &[4.0, before], &[5.0, now]).len(), 1);
+        }
+        assert_eq!(messages("higher", &[5.0, 6.0], &[4.0, 0.0]).len(), 1);
     }
 
     #[test]
