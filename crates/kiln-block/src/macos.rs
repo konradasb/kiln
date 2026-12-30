@@ -10,7 +10,7 @@ use std::os::fd::{AsRawFd, BorrowedFd};
 use kiln_memory::IoBuffers;
 use kiln_units::ByteSize;
 use rustix::event::PollFlags;
-use rustix::fs::{fcntl_fullfsync, fstat};
+use rustix::fs::{fcntl_fullfsync, fstat, fsync};
 use rustix::io::{Errno, ioctl_fionread, pwrite};
 
 use crate::ring::Clearing;
@@ -131,7 +131,24 @@ pub(crate) fn has_data(pipe: &PipeReader, _results: PollFlags) -> bool {
 }
 
 /// Makes the data of a file durable. `fsync` of this system leaves the data in the volatile cache
-/// of the drive.
+/// of the drive. Some file systems, such as SMB with some servers, support nothing else.
 pub(crate) fn sync_data(file: BorrowedFd<'_>) -> Result<(), Errno> {
-    fcntl_fullfsync(file)
+    match fcntl_fullfsync(file) {
+        Err(Errno::NOTSUP | Errno::NODEV) => fsync(file),
+        result => result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::fd::AsFd;
+
+    use super::*;
+
+    #[test]
+    fn a_file_without_support_for_a_full_sync_can_be_synced() {
+        let file = File::open("/dev/null").unwrap();
+        assert_eq!(fcntl_fullfsync(&file), Err(Errno::NODEV));
+        assert_eq!(sync_data(file.as_fd()), Ok(()));
+    }
 }

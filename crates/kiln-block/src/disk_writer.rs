@@ -9,12 +9,15 @@
 
 use std::fs::File;
 use std::io;
+use std::os::fd::AsFd;
 use std::sync::Arc;
 
 use kiln_image::Image;
+use rustix::io::retry_on_intr;
 
 use crate::overlay_file::OverlayFile;
 use crate::settling::Settlement;
+use crate::system;
 
 /// Writes the state that only the device knows to the files of a disk, and makes the content
 /// durable.
@@ -62,7 +65,9 @@ impl DiskWriter {
     pub fn write(&self, is_wanted: impl Fn() -> bool) -> io::Result<()> {
         let overlay = match &self.0 {
             WrittenTo::Nothing => return Ok(()),
-            WrittenTo::Disk(file) => return file.sync_data(),
+            WrittenTo::Disk(file) => {
+                return Ok(retry_on_intr(|| system::sync_data(file.as_fd()))?);
+            }
             WrittenTo::Overlay(overlay) => overlay,
         };
         // This wait is the longest part, and must not delay a device that is to continue.
