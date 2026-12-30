@@ -752,3 +752,5 @@ the release page on GitHub shows this text.
   for the next output of the guest.
 - On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM
   after its user has closed it. Previously, the connection stayed open until the VM sent data.
+- On macOS, the commands and the Rust SDK wait for a VM whose accept queue is full, as on Linux.
+  Previously, they reported that its process no longer exists.

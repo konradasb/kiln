@@ -92,11 +92,10 @@ fn serves(socket: &Path) -> bool {
     }
 }
 
-/// macOS refuses a connection if the accept queue is full.
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests {
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::iter;
+    use std::os::unix::net::UnixListener;
     use std::{env, fs, process};
 
     use super::*;
@@ -106,7 +105,7 @@ mod tests {
         let socket = env::temp_dir().join(format!("kiln-sdk-launch-{}", process::id()));
         let listener = UnixListener::bind(&socket).unwrap();
         rustix::net::listen(&listener, 0).unwrap();
-        let _waiting = UnixStream::connect(&socket).unwrap();
+        let _waiting: Vec<_> = iter::from_fn(|| connect_now(&socket).ok()).collect();
         let error = launch(&mut Command::new("/nothing"), &socket).unwrap_err();
         assert!(matches!(error, LaunchError::SocketInUse { .. }), "{error}");
         fs::remove_file(socket).unwrap();

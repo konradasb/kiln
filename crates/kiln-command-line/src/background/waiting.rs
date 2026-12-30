@@ -103,7 +103,7 @@ impl BackgroundVm {
     /// in a file, this one cannot belong to another program.
     ///
     /// Fails if the process has not accepted its previous connections. A blocking connection would
-    /// wait for it without a limit. macOS does not distinguish such a process from none.
+    /// wait for it without a limit.
     pub(crate) fn process(&self) -> Result<Option<Pid>, Failure> {
         let connection = match connect_now(&self.directory.api_socket()) {
             Ok(connection) => UnixStream::from(connection),

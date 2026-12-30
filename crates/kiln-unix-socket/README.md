@@ -48,7 +48,8 @@ boundaries of messages. Memory servers and disk servers use it. It requires Linu
 
 macOS also refuses a connection if the accept queue of a running process is full. `listen` therefore
 tries to connect a datagram socket there. The kernel refuses it with another error if a process has
-the socket open.
+the socket open. `connect_now`, with which clients find out whether a VM still has a process, repeats
+a refused connection in the same way.
 
 Two processes can find the same abandoned socket at the same time. Each first renames the file,
 which succeeds for only one of them, and checks the renamed file again. A new socket is therefore

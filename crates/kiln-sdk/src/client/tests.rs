@@ -31,6 +31,7 @@ use kiln_spec::{
 };
 use kiln_test_files::unused_path;
 use kiln_units::ByteSize;
+use kiln_unix_socket::connect_now;
 use rustix::fs::{OFlags, fcntl_getfl};
 
 use super::*;
@@ -301,14 +302,12 @@ fn connection_errors_are_distinguished() {
     assert!(matches!(error, Error::InvalidResponse(_)), "{error}");
 }
 
-/// macOS refuses a connection if the accept queue is full.
 #[test]
-#[cfg(target_os = "linux")]
 fn the_limits_apply_to_a_busy_process() {
     let socket = socket();
     let listener = UnixListener::bind(&socket).unwrap();
     rustix::net::listen(&listener, 0).unwrap();
-    let _waiting = UnixStream::connect(&socket).unwrap();
+    let _waiting: Vec<_> = iter::from_fn(|| connect_now(&socket).ok()).collect();
     let client = Client::new(&socket).with_timeout(Duration::from_millis(50));
     let error = client.vms().unwrap_err();
     assert!(matches!(error, Error::TimedOut), "{error}");

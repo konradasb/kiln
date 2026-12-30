@@ -91,10 +91,14 @@ fn a_process_that_accepts_nothing_is_not_waited_for() {
     let (socket, _owner) = listen(&path).unwrap();
     rustix::net::listen(&socket, 0).unwrap();
     let mut clients = Vec::new();
-    while let Ok(client) = connect_now(&path) {
-        clients.push(client);
+    let error = loop {
+        match connect_now(&path) {
+            Ok(client) => clients.push(client),
+            Err(error) => break error,
+        }
         assert!(clients.len() < 200, "the accept queue has no limit");
-    }
+    };
+    assert_eq!(error.kind(), ErrorKind::WouldBlock, "{error}");
     let error = listen(&path).unwrap_err();
     assert!(matches!(error, ListenError::InUse { .. }), "{error}");
 }

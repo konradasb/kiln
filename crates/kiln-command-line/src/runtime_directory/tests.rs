@@ -57,13 +57,10 @@ fn a_busy_process_does_not_block_the_commands() {
     let socket = claim.directory().api_socket();
     let listener = UnixListener::bind(&socket).unwrap();
     rustix::net::listen(&listener, 0).unwrap();
-    // This connection fills the accept queue.
+    // The connections fill the accept queue.
     assert_eq!(vm.process().unwrap(), Some(rustix::process::getpid()));
-    // macOS does not support an empty accept queue.
-    if cfg!(target_os = "linux") {
-        let failure = vm.process().unwrap_err();
-        assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
-    }
+    let failure = (0..200).find_map(|_| vm.process().err()).unwrap();
+    assert_eq!(failure.code, ErrorCode::ProcessNotAnswering);
 }
 
 #[test]

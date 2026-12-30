@@ -177,11 +177,14 @@ pub fn listen_for_packets(path: &Path) -> Result<(OwnedFd, SocketPath), ListenEr
 /// # Errors
 ///
 /// Fails if no program accepts the connection now. With a full accept queue, the kind of the error
-/// is [`ErrorKind::WouldBlock`] on Linux, and [`ErrorKind::ConnectionRefused`] on macOS.
+/// is [`ErrorKind::WouldBlock`].
 pub fn connect_now(path: &Path) -> io::Result<OwnedFd> {
     let socket = system::new_socket(SocketType::STREAM, WhenBusy::Fail)?;
-    connect(&socket, &SocketAddrUnix::new(path)?)?;
-    Ok(socket)
+    match connect(&socket, &SocketAddrUnix::new(path)?) {
+        // macOS returns the same error for a full accept queue.
+        Err(Errno::CONNREFUSED) if !is_abandoned(path)? => Err(ErrorKind::WouldBlock.into()),
+        result => result.map(|()| socket).map_err(io::Error::from),
+    }
 }
 
 /// Returns whether an operation on a non-blocking socket can succeed later.
