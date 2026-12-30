@@ -3,7 +3,7 @@
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
-use rustix::fs::{FileType, RawDir, SeekFrom, seek};
+use rustix::fs::{FileType, RawDir, RawDirEntry, SeekFrom, seek};
 use rustix::io::Errno;
 
 use super::Server;
@@ -13,6 +13,9 @@ use crate::fuse;
 
 /// The buffer size for reading a directory.
 const CHUNK: usize = 32 << 10;
+
+/// The entries of an open directory.
+type Entries<'chunk> = RawDir<'chunk, &'chunk OwnedFd>;
 
 /// The requested information for each entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,11 +39,30 @@ impl Server {
         // The guest sends the position, so a restored server can continue.
         seek(&directory, SeekFrom::Start(request.offset))?;
         let size = usize::try_from(request.size.min(MAX_CONTENT)).map_err(|_| Errno::INVAL)?;
-        let mut room = size.min(self.reply.room());
         let mut chunk = Vec::with_capacity(CHUNK);
-        let mut entries = RawDir::new(&*directory, chunk.spare_capacity_mut());
-        while let Some(entry) = entries.next() {
-            let entry = entry?;
+        let entries = RawDir::new(&*directory, chunk.spare_capacity_mut());
+        self.reply_entries(parent, detail, size, entries, RawDir::next)
+    }
+
+    /// Replies with entries of a directory, up to this size. `next` returns the next one.
+    pub(super) fn reply_entries<'chunk>(
+        &mut self,
+        parent: u64,
+        detail: Detail,
+        size: usize,
+        mut entries: Entries<'chunk>,
+        mut next: impl for<'a> FnMut(&'a mut Entries<'chunk>) -> Option<Result<RawDirEntry<'a>, Errno>>,
+    ) -> Result<(), Errno> {
+        let capacity = size.min(self.reply.room());
+        let mut room = capacity;
+        while let Some(entry) = next(&mut entries) {
+            let entry = match entry {
+                Ok(entry) => entry,
+                // The guest must receive the previous entries, because their lookups count. The
+                // next request then returns the error.
+                Err(_) if room < capacity => break,
+                Err(error) => return Err(error),
+            };
             let name = entry.file_name().to_bytes();
             let size = entry_size(name.len(), detail);
             if size > room {

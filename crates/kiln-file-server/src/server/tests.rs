@@ -13,6 +13,7 @@ use zerocopy::IntoBytes;
 use super::*;
 
 mod hard_links;
+mod listings;
 
 /// A shared directory, and the server for it.
 struct Share {
