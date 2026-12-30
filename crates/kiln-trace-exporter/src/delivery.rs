@@ -116,7 +116,11 @@ impl Destination {
 /// Sends a request, and returns the status of the response.
 fn post(address: &Address, request: &[u8], deadline: Instant) -> Result<u16, DeliveryError> {
     let connection = Connection::open(address, deadline)?;
-    connection.send_all(request)?;
+    match connection.send_all(request) {
+        // The collector may refuse a large request before its end, and the response has the reason.
+        Err(error) if !is_closed(&error) => return Err(error.into()),
+        Ok(()) | Err(_) => {}
+    }
     let mut received = Vec::new();
     let mut piece = [0; 1024];
     // Nothing depends on the body of the response, so it is not read.
@@ -137,6 +141,14 @@ fn post(address: &Address, request: &[u8], deadline: Instant) -> Result<u16, Del
         }
     }
     Err(DeliveryError::InvalidResponse)
+}
+
+/// Returns whether an error of a socket means that the other side has closed it.
+fn is_closed(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset
+    )
 }
 
 #[cfg(test)]

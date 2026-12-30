@@ -106,6 +106,25 @@ fn only_a_temporary_failure_leads_to_a_repetition() {
 }
 
 #[test]
+fn the_reason_for_the_refusal_of_a_large_batch_is_reported() {
+    let path = env::temp_dir().join(format!("kiln-otlp-large-{}", process::id()));
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        // The collector reads only the start of the request.
+        stream.read_exact(&mut [0; 100]).unwrap();
+        let response = b"HTTP/1.1 413 Content Too Large\r\n\r\n";
+        stream.write_all(response).unwrap();
+    });
+    let body = vec![b' '; 4 << 20];
+    let sent = destination(&format!("unix://{}", path.display())).deliver(&body);
+    fs::remove_file(&path).unwrap();
+    server.join().unwrap();
+    let error = sent.unwrap_err();
+    assert!(matches!(error, DeliveryError::Refused(413)), "{error}");
+}
+
+#[test]
 fn an_absent_or_silent_collector_delays_a_batch_only_until_the_time_limit() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

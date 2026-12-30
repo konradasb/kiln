@@ -448,3 +448,5 @@ the release page on GitHub shows this text.
 - `kiln device add` for a VM whose process does not exist leaves no new overlay behind.
 - The error for a time limit of zero in the VM spec names the valid range, "an integer from 1 to
   4294967295", instead of "a nonzero u32".
+- The trace exporter reports the status of a collector that refuses a large batch before its end, and
+  does not send the batch again. Previously, the log contained "Broken pipe".
