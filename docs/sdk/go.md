@@ -4851,7 +4851,8 @@ type Server struct {
     // use up the open files of the server. A VM has one connection for each disk.
     // Zero means 64.
     ConnectionsPerProcess int
-    // Log receives the errors of [Server.Serve]. Nil means [slog.Default].
+    // Log receives the errors of [Server.Serve], and the panics of [Source.Fetch].
+    // Nil means [slog.Default].
     Log *slog.Logger
 }
 ```
