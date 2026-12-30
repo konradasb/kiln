@@ -550,3 +550,4 @@ the release page on GitHub shows this text.
   for several seconds.
 - A discard on a disk with an overlay takes the same time if the layers below are very fragmented.
   Previously, such discards could delay a snapshot until it failed with `KILN-E0903`.
+- The decoder for Zstandard accepts compressed Huffman weights of the maximum size of 127 bytes.

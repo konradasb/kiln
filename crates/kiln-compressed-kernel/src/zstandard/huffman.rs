@@ -20,6 +20,10 @@ const WEIGHT_LIMITS: Limits = Limits {
 /// The maximum number of described weights. The weight of the last byte is implied.
 const MAXIMUM_WEIGHTS: usize = 255;
 
+/// The maximum size of compressed weights. A larger number in the header is the sum of this size
+/// and the number of uncompressed weights.
+const COMPRESSED_LIMIT: usize = 127;
+
 /// A code word.
 #[derive(Clone, Copy, Debug, Default)]
 struct CodeWord {
@@ -43,8 +47,9 @@ impl HuffmanCode {
     pub(super) fn read(bytes: &[u8]) -> Result<(Self, &[u8]), Corrupt> {
         let (header, rest) = bytes.split_first().ok_or(Corrupt)?;
         let header = usize::from(*header);
-        let (weights, rest) = if let Some(count) = header.checked_sub(127) {
+        let (weights, rest) = if header > COMPRESSED_LIMIT {
             // Two weights per byte.
+            let count = header.saturating_sub(COMPRESSED_LIMIT);
             let split = rest.split_at_checked(count.div_ceil(2));
             let (packed, rest) = split.ok_or(Corrupt)?;
             let weights = packed.iter().flat_map(|byte| [byte >> 4, byte & 15]);
@@ -170,6 +175,31 @@ mod tests {
         // A bit is left, or missing.
         assert!(code.decode(&[0b0110_0011], &mut [0; 3]).is_err());
         assert!(code.decode(&[0b0110_0011], &mut [0; 5]).is_err());
+    }
+
+    #[test]
+    fn compressed_weights_can_have_127_bytes() {
+        const WEIGHTS: usize = 163;
+        // A table of 64 states. Its last three states have the weights 2, 1 and 0. The next state
+        // after each of them can be any other, and thus needs 6 bits.
+        let mut description = vec![127, 0x01, 0x00, 0xc0, 0x0f];
+        // 29 weights of 2 and 134 of 1 have a sum of 192, so the implied weight completes a table
+        // of 256 entries.
+        let states = [61; 29].into_iter().chain([62; WEIGHTS - 29]);
+        let mut stream = [0_u8; 123];
+        let mut position = WEIGHTS * 6;
+        stream[position / 8] |= 1 << (position % 8);
+        for state in states {
+            position -= 6;
+            for bit in (0..6).filter(|bit| state >> bit & 1 != 0) {
+                stream[(position + bit) / 8] |= 1 << ((position + bit) % 8);
+            }
+        }
+        description.extend(stream);
+        description.push(99);
+        let (code, rest) = HuffmanCode::read(&description).unwrap();
+        assert_eq!(rest, [99]);
+        assert_eq!((code.longest, code.words.len()), (8, 256));
     }
 
     #[test]
