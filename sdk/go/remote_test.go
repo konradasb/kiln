@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -408,17 +409,34 @@ func TestARemoteStreamIsCopied(t *testing.T) {
 func TestAStalledReaderDoesNotExceedTheContext(t *testing.T) {
 	client := snapshotHost(t, streamOf(stateRecords(streamedState),
 		fileRecord("changed-pages", 1<<20), dataRecord(0, strings.Repeat("c", 1<<20))))
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	defer writer.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	_, err = client.StreamSnapshot(ctx, "web", writer, ChangesSince("s1"))
-	if err != context.DeadlineExceeded {
-		t.Error(err)
+	for _, isBlocking := range []bool{false, true} {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		defer writer.Close()
+		if isBlocking {
+			// A write to such a file has no deadline, as for os.Stdout.
+			if err := syscall.SetNonblock(int(writer.Fd()), false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		ended := make(chan error, 1)
+		go func() {
+			_, err := client.StreamSnapshot(ctx, "web", writer, ChangesSince("s1"))
+			ended <- err
+		}()
+		select {
+		case err := <-ended:
+			if err != context.DeadlineExceeded {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("the request did not end, blocking: %v", isBlocking)
+		}
 	}
 }
 

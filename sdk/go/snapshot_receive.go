@@ -62,20 +62,7 @@ func receiveSnapshot(input io.Reader, directory string) (snapshot *Snapshot, err
 
 // copySnapshot writes a stream to a file, and verifies that it is complete.
 func copySnapshot(ctx context.Context, input io.Reader, output *os.File) (*Snapshot, error) {
-	// A reader that has stopped must not block this beyond the end of the context.
-	// Files without deadlines never block for long.
-	stopped := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		_ = output.SetWriteDeadline(time.Unix(1, 0))
-		close(stopped)
-	})
-	defer func() {
-		if !stop() {
-			<-stopped
-			_ = output.SetWriteDeadline(time.Time{})
-		}
-	}()
-	copied := &copyingReader{input: input, output: output}
+	copied := &copyingReader{input: input, output: contextWriter{ctx, output}}
 	stream, err := openSnapshotStream(copied)
 	if err == nil {
 		err = stream.readFiles(discardingSink{})
@@ -87,6 +74,43 @@ func copySnapshot(ctx context.Context, input io.Reader, output *os.File) (*Snaps
 		return nil, err
 	}
 	return stream.header.snapshot(), nil
+}
+
+// contextWriter writes to a file until a context ends. The reader of a pipe may
+// have stopped, which must not block the writer for longer.
+type contextWriter struct {
+	ctx    context.Context
+	output *os.File
+}
+
+// writePatience is the time in which a write must end after its deadline. Only a
+// write to a file without deadlines takes longer, such as os.Stdout.
+const writePatience = 100 * time.Millisecond
+
+func (w contextWriter) Write(data []byte) (int, error) {
+	type result struct {
+		size int
+		err  error
+	}
+	written := make(chan result, 1)
+	go func() {
+		size, err := w.output.Write(data)
+		written <- result{size, err}
+	}()
+	select {
+	case result := <-written:
+		return result.size, result.err
+	case <-w.ctx.Done():
+	}
+	_ = w.output.SetWriteDeadline(time.Unix(1, 0))
+	defer func() { _ = w.output.SetWriteDeadline(time.Time{}) }()
+	select {
+	case result := <-written:
+		return result.size, result.err
+	case <-time.After(writePatience):
+		// The write ends with the pipe. Nothing else uses the data after this error.
+		return 0, context.Cause(w.ctx)
+	}
 }
 
 // snapshot returns what the API says about a snapshot with this header.

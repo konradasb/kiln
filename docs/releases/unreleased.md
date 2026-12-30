@@ -692,3 +692,6 @@ the release page on GitHub shows this text.
   begins with a line of more than 4 KiB, as Kiln does.
 - `Client.CreateDump` of the Go SDK reads only the parts of a crash dump from a remote host that it
   needs.
+- The end of the context ends `Client.StreamSnapshot` of the Go SDK for a VM on another host, also
+  if the output is the standard output and its reader has stopped. Previously, the call blocked
+  until the reader continued.
