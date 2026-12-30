@@ -186,6 +186,8 @@ own. Everything is denied, except for:
 - the removal of the VM's own files, each by its exact path;
 - connections to the Unix sockets in `vsock.host_ports`, each by its exact path, and for `kiln
   expose` to the API socket of the VM;
+- the creation of processes, if the VM can be forked. A child inherits the profile, and cannot start
+  another program;
 - the restoration of the terminal's settings. The request that simulates input for the shell stays
   denied;
 - the target of symbolic links and the size of a page, which the C library reads;

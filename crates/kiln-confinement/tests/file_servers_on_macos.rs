@@ -203,15 +203,16 @@ fn a_file_server_without_write_access_changes_nothing() {
 #[test]
 fn a_vm_cannot_change_the_flags_of_a_directory() {
     let directory = files();
-    in_other_process(|| {
-        let shared = File::open(directory.join("shared")).unwrap();
-        let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
-        confinement.apply().unwrap();
-        let flags = fcntl_getfl(&shared).unwrap();
-        let changed = fcntl_setfl(&shared, flags | OFlags::APPEND);
-        assert_eq!(changed, Err(Errno::PERM));
-        assert_eq!(fcntl_getfl(&shared).unwrap(), flags);
-    });
+    for kind in [ThreadKind::HotplugControl, ThreadKind::ForkingControl] {
+        in_other_process(|| {
+            let shared = File::open(directory.join("shared")).unwrap();
+            Confinement::new(kind).unwrap().apply().unwrap();
+            let flags = fcntl_getfl(&shared).unwrap();
+            let changed = fcntl_setfl(&shared, flags | OFlags::APPEND);
+            assert_eq!(changed, Err(Errno::PERM));
+            assert_eq!(fcntl_getfl(&shared).unwrap(), flags);
+        });
+    }
 }
 
 #[test]

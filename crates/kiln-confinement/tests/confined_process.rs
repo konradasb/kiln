@@ -283,3 +283,42 @@ fn second_confinement() {
 fn a_second_profile_is_rejected() {
     run_in_other_process("second_confinement", "gateway");
 }
+
+/// Runs only in a process of another test. The rules are those of another process, as for the
+/// children of a VM.
+#[test]
+fn fork_of_a_confined_process() {
+    let Some((name, directory, _)) = task() else {
+        return;
+    };
+    let confinement = Confinement::new(kind_of(&name)).unwrap();
+    let rules = confinement.rules().unwrap().to_vec();
+    Confinement::from_rules(rules).apply().unwrap();
+    // SAFETY: the child calls only functions that are safe after the fork of a process with several
+    // threads, because the allocator of macOS supports forks.
+    let child = unsafe { libc::fork() };
+    if child == 0 {
+        let is_confined = File::open(directory.join("secret")).is_err();
+        // SAFETY: the call ends only the child.
+        unsafe { libc::_exit(is_confined.into()) };
+    }
+    if name != "forking" {
+        assert_eq!(child, -1, "{name}");
+        return;
+    }
+    let mut status = 0;
+    // SAFETY: the call writes one number.
+    let waited = unsafe { libc::waitpid(child, &raw mut status, 0) };
+    assert_eq!(waited, child);
+    assert_eq!(
+        (libc::WIFEXITED(status), libc::WEXITSTATUS(status)),
+        (true, 1)
+    );
+}
+
+#[test]
+fn only_the_process_of_a_forkable_vm_can_fork_and_its_child_is_confined() {
+    for (kind, _) in CONTROLLING {
+        run_in_other_process("fork_of_a_confined_process", kind);
+    }
+}

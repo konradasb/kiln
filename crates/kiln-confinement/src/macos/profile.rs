@@ -66,6 +66,10 @@ impl Scope {
     }
 }
 
+/// The additional rule for the process of a forkable VM. A new process inherits the profile, and
+/// no rule permits the start of another program.
+const FORKS: &str = "(allow process-fork)\n";
+
 /// A sandbox profile.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Profile(Vec<u8>);
@@ -101,6 +105,17 @@ impl Profile {
     /// Returns the profile for a process that downloads to open files.
     pub(super) fn of_download() -> Self {
         Self([MINIMUM, PATHS, DOWNLOADS].concat().into())
+    }
+
+    /// Returns the profile for the process of a VM that can be forked, and for its children. The
+    /// devices of this VM may be able to change too.
+    pub(super) fn of_forkable_vm() -> Self {
+        Self([MINIMUM, PATHS, TERMINAL, FIXED_FLAGS, FORKS].concat().into())
+    }
+
+    /// Returns the profile with this text.
+    pub(super) fn from_text(text: Vec<u8>) -> Self {
+        Self(text)
     }
 
     /// Returns the text.

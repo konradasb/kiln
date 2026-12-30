@@ -66,8 +66,9 @@ impl Confinement {
     /// Never fails, unlike on Linux.
     pub fn new(kind: ThreadKind) -> Result<Self, ConfinementError> {
         let profile = match kind {
-            ThreadKind::Control | ThreadKind::ForkingControl => Some(Profile::of_vm()),
+            ThreadKind::Control => Some(Profile::of_vm()),
             ThreadKind::HotplugControl => Some(Profile::of_vm_with_hotplug()),
+            ThreadKind::ForkingControl => Some(Profile::of_forkable_vm()),
             ThreadKind::Gateway => Some(Profile::new()),
             ThreadKind::FileServer => Some(Profile::of_file_server()),
             ThreadKind::ImageConverter => Some(Profile::without_paths()),
@@ -131,6 +132,22 @@ impl Confinement {
             profile.allow_files(access, &path);
         }
         Ok(self)
+    }
+
+    /// Returns the rules in a form that [`Self::from_rules`] reads in another process. A thread
+    /// that does not control its process has none. The children of a forkable VM have the rules of
+    /// their parent, but another process creates them.
+    #[must_use]
+    pub fn rules(&self) -> Option<&[u8]> {
+        self.profile.as_ref().map(Profile::text)
+    }
+
+    /// Returns the confinement with these rules. The system checks them in [`Self::apply`].
+    #[must_use]
+    pub fn from_rules(rules: Vec<u8>) -> Self {
+        Self {
+            profile: Some(Profile::from_text(rules)),
+        }
     }
 
     /// Confines the whole process permanently, if this thread controls it. All files must be open
