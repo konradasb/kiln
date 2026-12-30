@@ -282,9 +282,16 @@ fn a_restored_vm_that_cannot_run_is_removed() {
     let snapshot = user.directory.join("snapshot");
     let snapshot = snapshot.to_str().unwrap();
     user.kiln(&["snapshot", "create", "web", snapshot]);
-    // The deadline counts from the start of the restore, which takes longer.
+    // The deadline counts from the start of the restore. The load of all memory takes longer.
     let late = r#"--set=lifecycle.deadline={"after_ms":1,"action":"pause"}"#;
-    let restore = ["snapshot", "restore", "--name=late", late, snapshot];
+    let restore = [
+        "snapshot",
+        "restore",
+        "--name=late",
+        "--load=eager",
+        late,
+        snapshot,
+    ];
     user.expect_failure(&restore, 5, "KILN-E0316");
     assert_eq!(user.list(), [("web".to_owned(), "running".to_owned())]);
     // The name is free, and a paused VM remains if the user requests it.

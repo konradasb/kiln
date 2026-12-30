@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::fs::File;
 use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, pipe};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::thread;
@@ -30,7 +30,7 @@ use crate::huge_pages::mapping;
 use crate::identity::{listening, look, wait_for_reseeding};
 use crate::lazy_restore::wait_until_stopped;
 use crate::machine::{spec, spec_with_root};
-use crate::memory_server::is_restoring;
+use crate::memory_server::{from_server, is_restoring, serve};
 use crate::own_process::{fork, has_run_alone};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome};
@@ -272,6 +272,25 @@ fn a_child_can_have_children() {
     end(children, end_writer);
 }
 
+/// Restores a VM from a memory server, so that most of its memory is missing.
+fn restored_from_server(directory: &Directory, files: ConsoleFiles) -> Vm {
+    let memory = File::open(directory.0.join(MEMORY_FILE)).unwrap();
+    let socket = directory.0.join("memory-server");
+    // The thread remains until the end of the process, because no thread may end during a fork.
+    drop(serve::<()>(&socket, move |mut client| {
+        let _ = client.serve(&memory);
+        loop {
+            thread::park();
+        }
+    }));
+    let saved = SavedVm::open(&directory.0).unwrap();
+    let source = from_server(&socket, MemoryLoad::Lazy);
+    let vm = saved.restore(&source, SavedClock::CatchUp, Some(files));
+    let vm = vm.unwrap();
+    assert!(is_restoring(&vm));
+    vm
+}
+
 #[test]
 #[ignore = "needs a lab host"]
 fn a_fork_loads_the_missing_memory_of_the_parent() {
@@ -288,9 +307,7 @@ fn a_fork_loads_the_missing_memory_of_the_parent() {
     drop(vm);
 
     let (_parent_console, files) = Console::new();
-    let saved = SavedVm::open(&directory.0).unwrap();
-    let vm = saved.restore(&MemoryLoad::Lazy.into(), SavedClock::CatchUp, Some(files));
-    let mut vm = vm.unwrap();
+    let mut vm = restored_from_server(&directory, files);
     let (end_reader, end_writer) = pipe().unwrap();
     let (mut console, files) = Console::new();
     let children = thread::spawn(move || {
@@ -323,20 +340,19 @@ fn a_failed_fork_reports_that_it_has_loaded_the_memory() {
     outcome(&mut vm).unwrap();
     drop(vm);
 
-    let saved = SavedVm::open(&directory.0).unwrap();
-    let vm = saved.restore(
-        &MemoryLoad::Lazy.into(),
-        SavedClock::CatchUp,
-        Some(no_console()),
-    );
-    let mut vm = vm.unwrap();
-    assert!(is_restoring(&vm));
+    let mut vm = restored_from_server(&directory, no_console());
     let (end_reader, _end_writer) = pipe().unwrap();
-    let children = vec![child("child", no_console(), end_reader.into())];
-    // The fork loads the memory, and then cannot duplicate the files of the disk.
+    let children = (0..50).map(|_| {
+        let end = end_reader.try_clone().unwrap();
+        child("child", no_console(), end.into())
+    });
+    let children = children.collect();
+    // One free descriptor suffices for the memory from the server, but not for the files of all
+    // children.
+    let next = File::open("/dev/null").unwrap().as_raw_fd();
     let limit = getrlimit(Resource::Nofile);
     let exhausted = Rlimit {
-        current: Some(3),
+        current: Some(u64::try_from(next).unwrap() + 1),
         ..limit
     };
     setrlimit(Resource::Nofile, exhausted).unwrap();
