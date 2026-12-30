@@ -129,6 +129,18 @@ fn a_merged_snapshot_contains_the_newest_version_of_each_page() {
 }
 
 #[test]
+fn a_working_set_that_no_restore_can_use_is_not_merged() {
+    let snapshots = Snapshots::new("large-hint");
+    let full = snapshots.save(1, None, [Some(1); PAGES]);
+    let working_set = File::create(full.join(WORKING_SET_FILE)).unwrap();
+    working_set.set_len((16 << 20) + 1).unwrap();
+    let merged = snapshots.path("merged");
+    merge_snapshots(&full, &[], None, &merged, || true).unwrap();
+    assert_eq!(pages(&merged), [1; PAGES]);
+    assert!(!merged.join(WORKING_SET_FILE).exists());
+}
+
+#[test]
 fn a_failed_merge_leaves_no_files() {
     let snapshots = Snapshots::new("wrong");
     let full = snapshots.save(1, None, [Some(1); PAGES]);

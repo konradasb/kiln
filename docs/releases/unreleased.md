@@ -782,3 +782,4 @@ the release page on GitHub shows this text.
   example because the file system of `/run` was full.
 - A fork of a VM whose memory server provides less than 2 MiB at once loads all missing memory first.
   Previously, the VM and its children found zeros in place of the pages that had not arrived.
+- `kiln snapshot merge` omits a file `working-set` of more than 16 MiB, which no restore can use.

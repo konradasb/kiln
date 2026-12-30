@@ -15,9 +15,6 @@ use crate::{PAGE_SIZE, SnapshotId};
 /// The format version.
 const FORMAT: u32 = 1;
 
-/// The maximum file size. A guest that used every second page of 8 GiB needs about this size.
-const MAX_BYTES: u64 = 16 << 20;
-
 /// The pages that a guest used after a restore. Page 0 is the first page in the file `memory`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkingSet {
@@ -61,6 +58,10 @@ struct Document {
 }
 
 impl WorkingSet {
+    /// The maximum file size. [`Self::read`] refuses a larger file. A guest that used every second
+    /// page of 8 GiB needs about this size.
+    pub const MAX_BYTES: u64 = 16 << 20;
+
     /// Writes the working set to an empty file.
     ///
     /// # Errors
@@ -97,7 +98,7 @@ impl WorkingSet {
         page_count: u64,
     ) -> Result<Self, WorkingSetError> {
         let mut bytes = Vec::new();
-        file.take(MAX_BYTES).read_to_end(&mut bytes)?;
+        file.take(Self::MAX_BYTES).read_to_end(&mut bytes)?;
         let document: Document = serde_json::from_slice(&bytes).map_err(not_a_working_set)?;
         if document.format != FORMAT || document.page_bytes != PAGE_SIZE {
             return Err(WorkingSetError::Unsuitable("its format is not supported"));

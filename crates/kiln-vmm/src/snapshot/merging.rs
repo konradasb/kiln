@@ -13,8 +13,8 @@ use kiln_block::{DiskError, write_merged_layers};
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, FileError, MEMORY_FILE, MemoryChain,
-    PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE, WriteError,
-    read_state, write_state,
+    PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE, WorkingSet,
+    WriteError, read_state, write_state,
 };
 use rustix::io::Errno;
 use serde_json::Value;
@@ -121,10 +121,11 @@ pub fn merge_snapshots(
     write_file(&files, MEMORY_FILE, |file| {
         contents.write_memory(file, description.memory_bytes, &is_wanted)
     })?;
-    if let Some(mut working_set) = contents.working_set.as_ref() {
+    if let Some(working_set) = &contents.working_set {
         // The working set refers to the ID of the snapshot, which is unchanged.
         write_file(&files, WORKING_SET_FILE, |mut file| {
-            io::copy(&mut working_set, &mut file).map(drop)
+            // The file may have become larger since the check of its size.
+            io::copy(&mut working_set.take(WorkingSet::MAX_BYTES), &mut file).map(drop)
         })?;
     }
     for (id, layers) in &contents.disks {
@@ -159,7 +160,7 @@ struct Contents {
     changed_pages: Option<PageSet>,
     /// The disks, by ID.
     disks: Vec<(String, DiskLayers)>,
-    /// The working set, if the newest snapshot contains one.
+    /// The working set, if the newest snapshot contains one of a permitted size.
     working_set: Option<File>,
 }
 
@@ -191,7 +192,7 @@ impl Contents {
             memory,
             changed_pages,
             disks: disks.collect::<Result<_, RestoreError>>()?,
-            working_set: directory.open(WORKING_SET_FILE).ok(),
+            working_set: directory.open(WORKING_SET_FILE).ok().filter(is_usable),
         })
     }
 
@@ -236,6 +237,13 @@ impl Contents {
             None => copy(0..size),
         }
     }
+}
+
+/// Returns whether a restore would read a file with a working set. Any other one is not merged,
+/// because it would only use disk space.
+fn is_usable(working_set: &File) -> bool {
+    let metadata = working_set.metadata();
+    metadata.is_ok_and(|metadata| metadata.len() <= WorkingSet::MAX_BYTES)
 }
 
 /// Writes a file of the new snapshot, and makes it durable.
