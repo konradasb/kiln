@@ -237,9 +237,17 @@ impl Contents {
             })
         };
         match &self.changed_pages {
-            Some(pages) => pages.ranges().map(positions_of).try_for_each(copy),
-            None => copy(0..size),
+            Some(pages) => pages.ranges().map(positions_of).try_for_each(copy)?,
+            None => copy(0..size)?,
         }
+        // The search cannot distinguish a file that was truncated during the copy from one that
+        // ends with a hole.
+        self.memory.files().try_for_each(|file| {
+            if file.metadata()?.len() < size {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            Ok(())
+        })
     }
 }
 

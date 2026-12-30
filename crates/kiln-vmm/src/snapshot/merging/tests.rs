@@ -162,6 +162,23 @@ fn a_merge_supports_all_combinations_of_changes_holes_and_data() {
 }
 
 #[test]
+fn a_snapshot_that_is_truncated_during_a_merge_is_an_error() {
+    let snapshots = Snapshots::new("truncated");
+    let full = snapshots.save(1, None, [Some(1); PAGES]);
+    let memory = File::options().write(true).open(full.join(MEMORY_FILE));
+    let memory = memory.unwrap();
+    let merged = snapshots.path("merged");
+    // The missing data looks like a hole at the end.
+    let truncate = || {
+        memory.set_len(0).unwrap();
+        true
+    };
+    let error = merge_snapshots(&full, &[], None, &merged, truncate).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::SnapshotNotWritten, "{error}");
+    assert!(!merged.exists());
+}
+
+#[test]
 fn a_merge_does_not_interpret_the_state() {
     let snapshots = Snapshots::new("state");
     let full = snapshots.save(1, None, [Some(1); PAGES]);
