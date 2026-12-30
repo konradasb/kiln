@@ -155,6 +155,17 @@ mod tests {
     }
 
     #[test]
+    fn a_first_level_that_threads_share_is_private() {
+        let mut caches = [CACHES[0], CACHES[1]];
+        for files in &mut caches {
+            files[5] = "0-1";
+        }
+        let levels = read_from("threads", &caches);
+        assert_eq!(levels.len(), 1);
+        assert_eq!(levels[0].sharing, CacheSharing::Private);
+    }
+
+    #[test]
     fn an_incomplete_description_is_ignored() {
         let mut without_size = CACHES;
         without_size[0][2] = "";

@@ -145,6 +145,11 @@ fn a_profile_of_aarch64_has_a_stable_document() {
     // The number of digits in sysfs.
     let long = profile(r#"{ "architecture": "aarch64", "midr": "0x00000000000f0000" }"#);
     assert_eq!(long.midr, host.midr);
+    // The upper half of the register is reserved.
+    assert_eq!(
+        MainId::of_register(0xffff_ffff_000f_0000),
+        MainId::new(0x000f_0000)
+    );
     for invalid in ["413fd0c1", "0x", "0x+1", "0x1413fd0c1"] {
         let json = format!(r#"{{ "midr": "{invalid}" }}"#);
         assert!(

@@ -44,6 +44,7 @@ mod tests {
         assert_eq!(arm_address_bits(0xabc5), 48);
         assert_eq!(arm_address_bits(0xf), 56);
         assert_eq!(limit_arm_addresses(0xabc5, 48), 0xabc5);
+        assert_eq!(limit_arm_addresses(0xf, 56), 0xf);
         assert_eq!(limit_arm_addresses(0xabc5, 52), 0xabc5);
         assert_eq!(limit_arm_addresses(0xabc5, 47), 0xabc4);
         assert_eq!(limit_arm_addresses(0xabc5, 36), 0xabc1);
