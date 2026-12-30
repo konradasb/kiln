@@ -14,6 +14,8 @@ mod lost_pages;
 #[cfg(kani)]
 mod proofs;
 mod resident_pages;
+#[cfg(target_os = "macos")]
+mod sent_copy;
 mod shared_copy;
 
 use std::fs::File;

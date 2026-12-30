@@ -17,10 +17,13 @@ rustix = { workspace = true, features = ["fs", "mm", "shm", "system"] }
 thiserror.workspace = true
 zerocopy.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+kiln-fork.workspace = true
+
 [dev-dependencies]
 kiln-test-files.workspace = true
 proptest.workspace = true
-rustix = { workspace = true, features = ["event"] }
+rustix = { workspace = true, features = ["event", "process"] }
 
 [lints]
 workspace = true

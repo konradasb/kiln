@@ -47,6 +47,8 @@ pub use backing::{Backing, ReservedPageSize};
 pub use data_search::DataSearch;
 pub use device_memory::DeviceMemory;
 pub use error::MemoryError;
+#[cfg(target_os = "macos")]
+pub use guest_memory::SentMemory;
 pub use guest_memory::{
     AttachedFile, FileAccess, FilePlace, FileToAttach, GuestMemory, MemoryState, PageRun, Repair,
     WrittenRange,

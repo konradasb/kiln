@@ -9,6 +9,8 @@ mod frozen_copy;
 mod huge_pages;
 mod plugging;
 mod residency;
+#[cfg(target_os = "macos")]
+mod sent_copy;
 mod whole_file;
 
 use std::fs::File;
@@ -30,6 +32,8 @@ use content::Content;
 pub use content::MemoryState;
 use file_sizes::FileSizes;
 pub use huge_pages::Repair;
+#[cfg(target_os = "macos")]
+pub use sent_copy::SentMemory;
 pub use whole_file::{FilePlace, PageRun};
 
 /// The RAM of a guest. Clones refer to the same memory, so that each device and thread can own one.

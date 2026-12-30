@@ -21,6 +21,9 @@ pub(crate) use system::{
     file_ranges, flags_for_reserved_pages, frozen_copy, hides_swapped_pages, is_remote,
 };
 
+#[cfg(target_os = "macos")]
+pub(crate) use system::{map_copy, right_to_copy};
+
 /// Advice to the kernel on a part of a mapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PageAdvice {

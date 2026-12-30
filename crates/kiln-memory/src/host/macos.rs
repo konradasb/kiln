@@ -19,7 +19,7 @@ use rustix::shm;
 use super::PageAdvice;
 use crate::ReservedPageSize;
 use crate::mapping::Pages;
-pub(crate) use address_space::{file_ranges, frozen_copy};
+pub(crate) use address_space::{file_ranges, frozen_copy, map_copy, right_to_copy};
 
 /// The page size of the host, and therefore the granularity of mappings.
 pub(crate) const PAGE_SIZE: usize = 16384;

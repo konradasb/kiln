@@ -116,6 +116,12 @@ consistent. The call takes 7 to 20 µs for 64 MiB with few used pages, and about
 used page of 16 KiB (Apple M4). Linux has no such call within a process. Kiln forks the process or
 protects the pages there.
 
+**Copies for the children of a fork.** On Linux, a child inherits the memory. On macOS, another
+process creates the children ([0267](../../docs/decisions/0267-snapshots-on-macos.md)).
+`GuestMemory::copies_to_send` returns a right of the Mach kernel to a copy-on-write copy of each
+region (`mach_make_memory_entry_64` with `MAP_MEM_VM_COPY`). The other process maps the copies with
+`GuestMemory::replace_with_copies`, and its children inherit them.
+
 **Attached files.** A guest can access a file as memory (virtio-pmem). `GuestMemory::attach_files`
 maps the files behind RAM and the hotplug range, each at the first free multiple of 1 GiB. An
 attached file is not RAM: it is not in a snapshot, and Kiln never frees its pages. Devices can still
@@ -207,6 +213,7 @@ memory copy.
 | `guest_memory/attached_files.rs` | files that the guest accesses as memory |
 | `guest_memory/file_sizes.rs` | the detection of truncated files without an access |
 | `guest_memory/frozen_copy.rs` | the copy-on-write copy within the process, on macOS |
+| `guest_memory/sent_copy.rs` | the copies for another process, on macOS |
 | `guest_memory/huge_pages.rs`, `mapping/huge_pages.rs` | the repair of huge pages that a fork has split |
 | `guest_memory/residency.rs` | the amount of memory that the host has provided, and its allocation in advance |
 | `layout.rs` | the addresses of RAM on each architecture |
