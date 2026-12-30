@@ -208,6 +208,30 @@ fn a_server_can_provide_ranges_in_any_order() {
     assert_eq!(taken.count(), 5);
 }
 
+#[test]
+fn a_range_is_not_requested_if_it_is_already_offered() {
+    let (served, other_end) = served(&memory(), |mut client| {
+        client.greet().unwrap();
+        let offer = provide(1, 0x1000..0x4000);
+        client.send(&offer, Some(&file())).unwrap();
+        listen(&mut client)
+    });
+    let mut served = served.unwrap();
+    while served.offers.is_empty() {
+        served.receive().unwrap();
+    }
+    // The first and the last page of the offer, and the pages around it.
+    for (page, is_requested) in [(1, false), (3, false), (0, true), (4, true)] {
+        let positions = page * PAGE_SIZE..(page + 1) * PAGE_SIZE;
+        let want = KilnMessage::Want(Part::from(positions.clone()));
+        served.want(positions);
+        let has_want = served.link.unsent().any(|message| *message == want);
+        assert_eq!(has_want, is_requested, "{page}");
+    }
+    drop(served);
+    other_end.join().unwrap();
+}
+
 /// Returns the error of a restore from a server that completes the handshake and then performs
 /// these actions, all before Kiln reads a message.
 fn error_after(act: impl FnOnce(&mut Client) + Send + 'static) -> (String, Vec<KilnMessage>) {
@@ -483,6 +507,42 @@ fn zeros_wake_the_threads_that_wait_for_them() {
         let expected = if is_zero { 0 } else { content(position) };
         assert_eq!(read(&memory, position), expected, "{position:#x}");
     }
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_page_that_the_guest_has_returned_contains_zeros() {
+    let memory = memory();
+    let (served, other_end) = served(&memory, |mut client| {
+        client.greet().unwrap();
+        // The rest stays missing, so the transfer does not end.
+        let offer = provide(1, 0..PIECE_SIZE);
+        client.send(&offer, Some(&file())).unwrap();
+        listen(&mut client)
+    });
+    let mut served = served.unwrap();
+    served.withhold().unwrap();
+    let stop = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
+    thread::scope(|scope| {
+        let pager = scope.spawn(|| served.provide_until(&stop).unwrap());
+        let page = RamRange {
+            start: address(0x5000),
+            size: ByteSize::from_bytes(PAGE_SIZE),
+        };
+        for expected in [content(0x5000), 0, 0] {
+            thread::scope(|readers| {
+                for _ in 0..4 {
+                    readers.spawn(|| assert_eq!(read(&memory, 0x5000), expected));
+                }
+            });
+            memory.write(page.start, &7_u64).unwrap();
+            memory.forget(page).unwrap();
+        }
+        rustix::io::write(&stop, &1_u64.to_ne_bytes()).unwrap();
+        assert_eq!(pager.join().unwrap(), Progress::Stopped);
+    });
+    drop(served);
+    other_end.join().unwrap();
 }
 
 #[test]
