@@ -8,6 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::Duration;
 use std::{iter, thread};
 
+#[cfg(target_os = "linux")]
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_units::ByteSize;
 use kiln_unix_socket::connect_now;
@@ -341,7 +342,8 @@ fn connections_survive_a_pause() {
 }
 
 /// The thread that resumes a VM starts the sessions of its devices. The filter of this thread does
-/// not allow the end of a connection.
+/// not allow the end of a connection. macOS has no filters for single threads.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_control_thread_leaves_the_end_of_a_connection_to_the_worker() {
     let directory = Directory::new();

@@ -62,7 +62,7 @@ separate.
 | Event loop | `kiln-event-loop` | `epoll` | `kqueue` |
 | Guest memory | `kiln-memory` | `mmap`, `memfd`, huge pages, `userfaultfd` | `mmap`, unlinked files |
 | Disk I/O | `kiln-block` | `io_uring`, or a worker for each queue | a worker for each queue ([0128](0128-disk-io-without-io_uring.md)) |
-| Confinement | `kiln-confinement` | seccomp, Landlock, capabilities | none in the first version |
+| Confinement | `kiln-confinement` | seccomp, Landlock, capabilities | a sandbox profile for the process |
 
 An event must wake its worker for each signal, although no task reads its `eventfd`. A `kqueue`
 within another one reports only the first signal until it is read. The event loop on macOS therefore
@@ -92,8 +92,8 @@ reads an event before it runs the task. A signal takes 0.19 µs and the read 0.1
   of what a general crate contains.
 
 **First version on macOS.** aarch64 Linux guests with direct kernel boot, several vCPUs, the serial
-console, disks, vsock, entropy, balloon, pause, reboot and power-off, with `kiln run`, background VMs and
-the API of each VM. The following fail with an error:
+console, disks, vsock, entropy, balloon, pause, reboot and power-off, with `kiln run`, background
+VMs and the API of each VM. The following fail with an error:
 
 - snapshots, crash dumps, forks and migration, because the state of the interrupt controller is
   opaque and needs an addition to the snapshot format;
@@ -102,9 +102,15 @@ the API of each VM. The following fail with an error:
   container images;
 - SVE and nested virtualization.
 
-**The first version is not for untrusted code.** A guest is isolated by the hypervisor, but a
-compromised Kiln process has all rights of its user. `kiln run` prints a warning on macOS. A profile
-for the sandbox of macOS (`sandbox_init`) has to follow before this changes.
+**Confinement on macOS.** The control thread installs a sandbox profile with `sandbox_init` once all
+files are open, before the guest runs. The profile denies everything except the removal of the VM's
+own files, connections to the sockets in `vsock.host_ports` and the restoration of the terminal. A
+compromised process can neither open other files, nor start programs, nor use the network. In
+contrast to Linux, the process can still use most system calls, and there is no jail. A compromised
+process therefore has more ways to attack the kernel
+([kiln-confinement](../../crates/kiln-confinement/README.md#macos)). `sandbox_init` is deprecated,
+but its replacement, the App Sandbox, applies from the start of a program and would prevent Kiln
+from opening the files of the user.
 
 **MSHV.** It is a third backend crate on Linux, and changes no device and no host service.
 `/dev/mshv` has its own `irqfd` and `ioeventfd`, which accept the same events. On x86-64, an exit

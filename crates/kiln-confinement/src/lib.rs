@@ -5,7 +5,7 @@
 //! type `Confinement`:
 //!
 //! - **Linux** confines each thread, with a seccomp filter, Landlock rules and capabilities.
-//! - **macOS** can confine only a whole process. Kiln does not use this yet.
+//! - **macOS** confines the whole process, with a sandbox profile.
 //!
 //! This crate contains the rules of all threads, so that they can be audited in one place. The
 //! rules cannot be disabled, so every test that starts a confined thread also tests its rules.
@@ -76,7 +76,7 @@ pub enum ThreadKind {
 }
 
 /// The kind of directory entries that a thread may remove.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Removal {
     /// Files and sockets.
     Files,

@@ -12,9 +12,10 @@ cargo run -p kiln -- run --kernel .lab/guest/Image-aarch64 \
   --disk path=.lab/guest/rootfs-aarch64.ext4,read_only=true --extra-arguments=init=/bin/sh
 ```
 
-Cargo signs the program for this, see [Tests](#tests). The process of the VM is not confined yet, so
-the guest must be trusted. Decision [0261](../../docs/decisions/0261-hypervisor-independent-core.md)
-lists the features that require Linux.
+Cargo signs the program for this, see [Tests](#tests). A [sandbox
+profile](../kiln-confinement/README.md#macos) confines the process of the VM. Decision
+[0261](../../docs/decisions/0261-hypervisor-independent-core.md) lists the features that require
+Linux.
 
 ## The problem
 

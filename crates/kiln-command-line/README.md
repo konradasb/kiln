@@ -111,7 +111,7 @@ The main thread of a VM process waits for clients, signals and events of the mac
 for a single client.
 
 - **Confinement.** Before the guest runs, the thread installs its seccomp filter and its Landlock
-  rules. From then on it cannot open files. A client must therefore open the files of a later
+  rules, or on macOS a sandbox profile for the process. From then on it cannot open files. A client must therefore open the files of a later
   snapshot, fork or device, and send them as descriptors.
 - **Signals.** The first `SIGTERM` presses the power button of the guest. The second one, or the
   time limit in the spec, kills the VM.

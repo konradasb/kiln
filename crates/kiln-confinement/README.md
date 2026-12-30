@@ -1,11 +1,12 @@
 # kiln-confinement
 
-Seccomp filters, Landlock rules and capabilities for each kind of thread.
+Seccomp filters, Landlock rules and capabilities for each kind of thread, and a sandbox profile on
+macOS.
 
 **Used by** `kiln-vmm`, `kiln-event-loop`, `kiln-file-server`, `kiln-trace-exporter`,
 `kiln-image-store`, `kiln-command-line`, `kiln-block`, `kiln-served-image`, `kiln-shared-directory`,
-`kiln-vhost-user` · **Works on** Linux; on macOS, nothing is confined yet · **Uses `unsafe`** for
-calls of another process
+`kiln-vhost-user` · **Works on** Linux, and with other means on [macOS](#macos) · **Uses `unsafe`**
+for calls of another process, and for the installation of a sandbox profile
 
 ## The problem
 
@@ -169,6 +170,43 @@ needs rings for new disks. Its filter passes `io_uring_setup` to the
 **One C library.** `malloc`, `pthread_create` and other library functions issue system calls that
 differ between C libraries. The rules match musl, and the crate does not compile for any other.
 
+## macOS
+
+macOS has neither seccomp nor Landlock, and confines only whole processes. Its *sandbox* checks the
+operations of a process in the kernel, against a *profile*: a list of rules in a text format. The
+system services of macOS and browsers such as Chromium use such profiles.
+
+The control thread installs the profile where it would confine itself on Linux, with
+`sandbox_init`. The profile applies immediately to all threads, including those that exist already,
+and to all processes that they start. The other kinds of threads therefore have no rules of their
+own. Everything is denied, except for:
+
+- the use of files and sockets that are open already;
+- the removal of the VM's own files, each by its exact path;
+- connections to the Unix sockets in `vsock.host_ports`, each by its exact path, and for `kiln
+  expose` to the API socket of the VM;
+- the restoration of the terminal's settings. The request that simulates input for the shell stays
+  denied;
+- the target of symbolic links and the size of a page, which the C library reads.
+
+| | Linux | macOS |
+|---|---|---|
+| Unit | thread | process |
+| System calls | only those on a list | all, but the kernel denies operations on files, sockets, processes and services |
+| Sockets of the host | any path, if a thread has the permission | only the configured paths |
+| Removal of files | any file in the directories of the VM's own files | only the VM's own files |
+| Violation | the kernel kills the process | the call fails with `EPERM` |
+
+The first two rows are the reason why a compromised VM process has a larger attack surface on
+macOS: it can use most system calls of the kernel, although not to reach other files or processes.
+
+The installation takes 4.1 ms (median of 15 processes, Apple M4, macOS 26.5.1), because macOS
+compiles the profile each time.
+
+Apple marks `sandbox_init` as deprecated, and does not document the format of the profiles. The
+replacement, the App Sandbox, requires an application bundle, and cannot be installed after the
+files are open. If a future version of macOS rejects the profile, no VM starts.
+
 ## How it fails
 
 - **A thread needs a system call that the rules omit,** because of a bug in the rules. The kernel
@@ -176,7 +214,8 @@ differ between C libraries. The rules match musl, and the crate does not compile
   name of the thread.
 - **The host lacks Landlock,** or supports only an older version. The VM runs with the seccomp
   filter and the supported part of the rules. `kiln doctor` reports this.
-- **The host rejects the filter.** The VM is not created.
+- **The host rejects the filter or the profile.** The VM is not created. macOS also rejects the
+  profile if another program has started Kiln in a sandbox.
 
 ## Compared with Firecracker and Cloud Hypervisor
 
@@ -205,7 +244,9 @@ reflect the conditions on arguments that all three use.
 |---|---|
 | `lib.rs` | `ThreadKind`, and the selection of the system |
 | `linux.rs` | `Confinement` with all mechanisms of Linux |
-| `macos.rs` | `Confinement` of macOS, which has no effect yet |
+| `macos.rs` | `Confinement` of macOS, for a whole process |
+| `macos/profile.rs` | the text of the sandbox profile |
+| `macos/sandbox.rs` | the installation of the profile |
 | `linux/system_calls.rs` | the seccomp rules of each kind of thread |
 | `linux/system_calls/allowed.rs` | the system calls that each kind of thread may use with any arguments |
 | `linux/system_calls/program.rs` | the filter program for a set of rules |
@@ -225,7 +266,7 @@ arguments where possible. The doc comment of each list states what the thread ne
 ## Tests
 
 ```bash
-cargo test -p kiln-confinement    # on Linux, for the musl target
+cargo test -p kiln-confinement    # on Linux, for the musl target, or on macOS
 ```
 
 - `tests/violations.rs` runs each forbidden action in a separate process, for each kind of thread of
@@ -234,6 +275,9 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - `src/linux/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
   their decisions with the rules.
 - `src/linux/paths/tests.rs` tests the Landlock rules without a filter.
+- `tests/confined_process.rs` runs on macOS. A thread that exists before the confinement attempts to
+  read, change and remove files, start a program, use the network, connect to sockets and signal
+  another process. The same attempts succeed without the confinement.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether
   any thread violated its rules.
 - `crates/kiln/tests/background/narrow_filters.rs` runs each API operation on VMs without forks and
@@ -251,5 +295,6 @@ cargo test -p kiln-confinement    # on Linux, for the musl target
 - [0218](../../docs/decisions/0218-loader-placement-after-a-restore.md): a loader that changes its
   own CPUs
 - [0237](../../docs/decisions/0237-hotplug-of-shared-directories.md): a starter for file servers
+- [0261](../../docs/decisions/0261-hypervisor-independent-core.md): the sandbox profile of macOS
 - [0171](../../docs/decisions/0171-binary-search-in-seccomp-filters.md): binary search in the
   filters

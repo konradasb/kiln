@@ -29,6 +29,7 @@ mod system_calls;
 )]
 mod trapped_calls;
 
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
@@ -110,6 +111,8 @@ pub struct Confinement {
     filter: BpfProgram,
     /// The Landlock rules, except for a [`ThreadKind::FileServerStarter`].
     path_rules: Option<PathRules>,
+    /// The directories with a rule for this kind of removal.
+    removals: BTreeSet<(Removal, PathBuf)>,
 }
 
 impl Confinement {
@@ -146,24 +149,43 @@ impl Confinement {
             host_sockets,
             filter: system_calls::filter(kind, host_sockets, NewRings::Denied)?,
             path_rules: connections.map(PathRules::new).transpose()?,
+            removals: BTreeSet::new(),
         })
     }
 
-    /// Allows the thread to remove entries from a directory and its subdirectories. The filter of
-    /// the thread must allow the system call too.
+    /// Allows the thread to remove the file or the directory at this path. The filter of the thread
+    /// must allow the system call too.
+    ///
+    /// A Landlock rule applies to a whole directory, so the thread can also remove the other
+    /// entries of the same directory and of its subdirectories.
     ///
     /// # Errors
     ///
-    /// Fails if the directory cannot be opened.
+    /// Fails if the directory that contains the path cannot be opened.
     pub fn allow_removal(
         mut self,
         removal: Removal,
-        directory: &Path,
+        path: &Path,
     ) -> Result<Self, ConfinementError> {
+        let directory = parent(path);
+        // Most files of a process are in the same directory.
+        if !self.removals.insert((removal, directory.to_owned())) {
+            return Ok(self);
+        }
         let rules = self.path_rules;
         self.path_rules = rules
             .map(|rules| rules.allow_removal(removal, directory))
             .transpose()?;
+        Ok(self)
+    }
+
+    /// Has no effect, because a filter cannot restrict the paths of sockets. A thread with this
+    /// permission has the rules of [`Self::with_host_sockets`].
+    ///
+    /// # Errors
+    ///
+    /// Never fails, unlike on macOS.
+    pub fn allow_host_socket(self, _socket: &Path) -> Result<Self, ConfinementError> {
         Ok(self)
     }
 
@@ -246,5 +268,13 @@ impl Confinement {
             }
             Err(error) => Err(ConfinementError::Listener(error)),
         }
+    }
+}
+
+/// Returns the directory that contains a path.
+fn parent(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if parent != Path::new("") => parent,
+        _ => Path::new("."),
     }
 }

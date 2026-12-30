@@ -123,6 +123,23 @@ second one, the permissions of files and sockets do not apply to it.
 A [jail](jail.md) with a separate user for each VM limits both. The process can then reach only the
 sockets and files in its root directory, and its own network namespace.
 
+### VMs on macOS
+
+A Mac has no jail, no filter for system calls and no Landlock. A [sandbox
+profile](../crates/kiln-confinement/README.md#macos) confines the VM process instead, before the
+guest runs. An attacker who has taken over the process cannot open files, start programs, use the
+network or signal other processes. The process can connect only to the Unix sockets in
+`vsock.host_ports`, and can remove only the VM's own files.
+
+Two risks are higher than on Linux:
+
+- **The kernel of the host.** The attacker can use most system calls, and a call that the profile
+  denies does not end the process.
+- **Load.** macOS has no control groups. Only the spec limits a VM, with the number of its vCPUs,
+  the size of its memory and its `rate_limits`.
+
+For tenants who do not trust each other, use Linux and a jail.
+
 ## A family of forks is one tenant
 
 `kiln fork` creates clones that resume from the parent's current state. They share a great deal:

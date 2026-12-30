@@ -1,9 +1,8 @@
 //! The event loop of the control thread, shared by all commands with a VM in their process. The
 //! thread waits for files and signals, and is confined.
 
-use std::collections::BTreeSet;
 use std::hint::black_box;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use kiln_api::Server;
@@ -53,16 +52,13 @@ pub(crate) fn confine_control_thread(own_paths: &OwnPaths, vm: &Vm) -> Result<()
     confine(own_paths, vm).map_err(|error| host_failure("to confine a thread", &error.into()))
 }
 
-/// Installs the rules. A rule applies to a whole directory, so the thread can also remove other
-/// files in it.
+/// Installs the rules. Those of macOS apply to all threads of the process, including the one that
+/// connects a guest to sockets of the host.
 fn confine(own_paths: &OwnPaths, vm: &Vm) -> Result<(), ConfinementError> {
     let spec = vm.spec();
-    let vsock = spec.vsock.iter().flat_map(|vsock| &vsock.socket);
+    let listener = spec.vsock.iter().flat_map(|vsock| &vsock.socket);
     // The caller removes the path of a socket that it has passed.
-    let vsock = vsock.filter(|socket| descriptor_in(socket).is_none());
-    let files = own_paths.files.iter().chain(vsock);
-    // Most files are in the same directory.
-    let directories: BTreeSet<_> = files.map(|file| parent(file)).collect();
+    let listener = listener.filter(|socket| descriptor_in(socket).is_none());
     let kind = if spec.lifecycle.forkable {
         ThreadKind::ForkingControl
     } else if spec.lifecycle.hotplug {
@@ -75,11 +71,18 @@ fn confine(own_paths: &OwnPaths, vm: &Vm) -> Result<(), ConfinementError> {
     } else {
         Confinement::new(kind)?
     };
-    for directory in directories {
-        confinement = confinement.allow_removal(Removal::Files, directory)?;
+    for file in own_paths.files.iter().chain(listener) {
+        confinement = confinement.allow_removal(Removal::Files, file)?;
     }
     if let Some(directory) = &own_paths.directory {
-        confinement = confinement.allow_removal(Removal::Directories, parent(directory))?;
+        confinement = confinement.allow_removal(Removal::Directories, directory)?;
+    }
+    for socket in spec
+        .vsock
+        .iter()
+        .flat_map(|vsock| vsock.host_ports.values())
+    {
+        confinement = confinement.allow_host_socket(socket)?;
     }
     vm.confine(&confinement)
 }
@@ -91,14 +94,6 @@ fn can_children_connect(spec: &VmSpec) -> bool {
     let mut disks = spec.disks.iter();
     let has_server = disks.any(|disk| disk.server.is_some() || disk.layer_server.is_some());
     spec.lifecycle.forkable && (spec.vsock.is_some() || has_server)
-}
-
-/// Returns the directory that contains a path.
-fn parent(path: &Path) -> &Path {
-    match path.parent() {
-        Some(parent) if parent != Path::new("") => parent,
-        _ => Path::new("."),
-    }
 }
 
 /// The outcome of the event loop.

@@ -70,7 +70,9 @@ impl Expose {
         let mut gateway = gateway.map_err(Failure::from)?;
         let address = gateway.address()?;
         // From here on, this process receives data from untrusted clients.
-        let confined = Confinement::new(ThreadKind::Gateway).and_then(|rules| rules.apply());
+        let confined = Confinement::new(ThreadKind::Gateway)
+            .and_then(|rules| rules.allow_host_socket(&socket))
+            .and_then(|rules| rules.apply());
         confined.map_err(|error| host_failure("to confine a thread", &error.into()))?;
         writeln!(output, "{address}")?;
         output.flush()?;

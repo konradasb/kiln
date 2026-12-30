@@ -8,7 +8,7 @@
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
-use std::ffi::OsString;
+use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -16,10 +16,11 @@ use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use std::{fs, thread};
+use std::{fs, ptr, thread};
 
 use kiln_lab_files::{lab_kernel, lab_root_disk};
 use kiln_test_files::TestDirectory;
+use serde_json::Value;
 
 /// The maximum time to wait for a guest.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -181,7 +182,7 @@ fn linux_boots_to_a_shell_and_a_power_off() {
     vm.enter("busybox poweroff -f");
     let (code, messages) = vm.end();
     assert_eq!(code, Some(0), "{messages}");
-    assert!(messages.contains("run only trusted code"), "{messages}");
+    assert_eq!(messages, "");
     assert_eq!(remaining_files(&host.directory), ["kiln"]);
 }
 
@@ -208,6 +209,9 @@ fn a_vm_runs_in_the_background() {
         assert!(Instant::now() < deadline, "the guest does not boot");
         thread::sleep(INTERVAL);
     }
+    let state: Value = serde_json::from_str(&host.output_of(&["inspect", "web"])).unwrap();
+    let process = state["process"]["id"].as_i64().unwrap();
+    assert!(is_confined(process.try_into().unwrap()));
     host.output_of(&["pause", "web"]);
     assert!(host.output_of(&["ps"]).contains("paused"));
     host.output_of(&["resume", "web"]);
@@ -221,6 +225,18 @@ fn a_vm_runs_in_the_background() {
 
     host.output_of(&["rm", "--force", "web"]);
     assert_eq!(host.output_of(&["ps"]).lines().count(), 1);
+}
+
+/// Returns whether a process has a sandbox profile.
+#[expect(unsafe_code, reason = "no safe library examines a sandbox")]
+fn is_confined(process: i32) -> bool {
+    unsafe extern "C" {
+        /// Returns whether the kernel would deny an operation of a process. Without an operation,
+        /// this is so for each process with a profile.
+        fn sandbox_check(process: i32, operation: *const c_char, filter: c_int, ...) -> c_int;
+    }
+    // SAFETY: a null pointer means no operation, which has no further arguments.
+    unsafe { sandbox_check(process, ptr::null(), 0) != 0 }
 }
 
 /// Returns whether the process of a VM listens on a socket.
