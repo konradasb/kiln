@@ -1,7 +1,7 @@
 //! The process of a child, from its fork to its main function.
 
 use std::fs::File;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, PipeReader, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
@@ -55,23 +55,34 @@ impl Files {
 }
 
 impl Parcel {
-    /// Lives as the child: creates its VM, and calls the main function. Returns the exit code.
-    pub(super) fn live(self, memory: GuestMemory) -> u8 {
+    /// Lives as the child: creates its VM, and calls the main function once the helper has
+    /// confirmed that the parent knows this process. Returns the exit code.
+    pub(super) fn live(self, memory: GuestMemory, mut confirmations: &PipeReader) -> u8 {
         let Self {
             mut description,
             layers,
-            files,
+            mut files,
         } = self;
         // The helper has checked this before its start.
         let Some(main) = MAIN.get() else {
             return 1;
         };
         let message = std::mem::take(&mut description.message);
+        // The main function needs its files after an error too, to report it.
+        let own_files = take_last(&mut files, description.own_file_count);
         let mut files = Files(files.into_iter());
         let vm = replace_standard_files(&mut files)
             .and_then(|()| create_vm(description, layers, memory, &mut files));
-        main(vm, files.0.collect(), &message)
+        if confirmations.read_exact(&mut [0]).is_err() {
+            return 1;
+        }
+        main(vm, own_files, &message)
     }
+}
+
+/// Removes the last files, and returns them in their order.
+fn take_last(files: &mut Vec<OwnedFd>, count: usize) -> Vec<OwnedFd> {
+    files.split_off(files.len().saturating_sub(count))
 }
 
 /// Replaces the standard files by those of the parent, as if the parent had forked this process.
@@ -215,4 +226,25 @@ fn devices(
         // Neither exists on this system.
         host_devices: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::fd::AsRawFd;
+
+    use super::*;
+
+    #[test]
+    fn the_last_files_are_for_the_main_function() {
+        let null = || OwnedFd::from(File::open("/dev/null").unwrap());
+        let mut files: Vec<_> = (0..5).map(|_| null()).collect();
+        let numbers = |files: &[OwnedFd]| files.iter().map(AsRawFd::as_raw_fd).collect::<Vec<_>>();
+        let all = numbers(&files);
+        let own = take_last(&mut files, 2);
+        assert_eq!(
+            (numbers(&files), numbers(&own)),
+            (all[..3].into(), all[3..].into())
+        );
+        assert_eq!(take_last(&mut files, 9).len(), 3);
+    }
 }

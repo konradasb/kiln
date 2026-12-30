@@ -16,7 +16,7 @@ use rustix::io::retry_on_intr;
 use rustix::process::{Pid, WaitOptions, waitpid};
 
 use super::parcel::Parcel;
-use super::service::{Answer, Request, serve};
+use super::service::{Answers, Request, serve};
 use super::{MAIN, messages};
 
 /// The time limit for each part of an answer. The helper answers within milliseconds, unless the
@@ -111,7 +111,8 @@ pub(super) fn begin_confinement(rules: &[u8]) -> io::Result<()> {
 ///
 /// Fails if the helper cannot confine itself, or has ended.
 pub(super) fn finish_confinement() -> io::Result<()> {
-    with(|helper| helper.answer().map(drop))
+    let confined = with(|helper| helper.answer())?;
+    confined.map(drop).map_err(io::Error::other)
 }
 
 /// Lets the helper fork one process for each child. Returns the process IDs, or the error of the
@@ -119,42 +120,37 @@ pub(super) fn finish_confinement() -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// Fails if the helper cannot map the memory, or has ended.
+/// Fails if the helper cannot map the memory, or has ended. No child remains then.
 pub(super) fn fork(copies: SentMemory, children: &[Parcel]) -> io::Result<Vec<io::Result<Pid>>> {
-    with(|helper| {
-        helper.request(&Request::Fork {
-            child_count: children.len(),
-            right_count: copies.rights.len(),
-            is_mapped_from_files: copies.is_mapped_from_files,
-        })?;
-        let mut rights = copies.rights.into_iter().peekable();
-        while rights.peek().is_some() {
-            helper
-                .rights
-                .send(rights.by_ref().take(MAX_RIGHTS).collect())?;
-        }
-        for child in children {
-            messages::send(&helper.stream, &child.to_bytes()?, &child.files)?;
-        }
-        let answers = helper.answer()?.into_iter();
-        let processes = answers.map(|answer| {
-            let process = answer.map_err(io::Error::from)?;
-            Pid::from_raw(process).ok_or_else(|| ErrorKind::InvalidData.into())
-        });
-        Ok(processes.collect())
-    })
+    let answers = with(|helper| helper.fork(copies, children))?;
+    let answers = answers.map_err(io::Error::other)?.into_iter();
+    let processes = answers.map(|answer| {
+        let process = answer.map_err(io::Error::from)?;
+        Pid::from_raw(process).ok_or_else(|| ErrorKind::InvalidData.into())
+    });
+    Ok(processes.collect())
 }
 
-/// Performs an operation with the helper. The helper ends if the operation fails, because the next
-/// answer could belong to this request.
+/// Performs an operation with the helper of this process.
 fn with<T>(operation: impl FnOnce(&mut Helper) -> io::Result<T>) -> io::Result<T> {
-    let mut state = state();
-    let helper = match &mut *state {
-        State::Running(helper) => helper,
-        State::Missing => return Err(io::Error::other("the process has not prepared forks")),
-        State::Failed(reason) => return Err(io::Error::other(reason.clone())),
-    };
-    operation(helper).inspect_err(|error| *state = State::Failed(error.to_string()))
+    state().perform(operation)
+}
+
+impl State {
+    /// Performs an operation with the helper. The helper ends if the operation fails, because the
+    /// next answer could belong to this request. A request that the helper has refused is not such
+    /// a failure.
+    fn perform<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Helper) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let helper = match self {
+            Self::Running(helper) => helper,
+            Self::Missing => return Err(io::Error::other("the process has not prepared forks")),
+            Self::Failed(reason) => return Err(io::Error::other(reason.clone())),
+        };
+        operation(helper).inspect_err(|error| *self = Self::Failed(error.to_string()))
+    }
 }
 
 impl Helper {
@@ -192,10 +188,61 @@ impl Helper {
         messages::send(&self.stream, &serde_json::to_vec(request)?, &[])
     }
 
+    /// Requests one process for each child, and returns the answer.
+    fn fork(&mut self, copies: SentMemory, children: &[Parcel]) -> io::Result<Answers> {
+        self.request(&Request::Fork {
+            child_count: children.len(),
+            right_count: copies.rights.len(),
+            is_mapped_from_files: copies.is_mapped_from_files,
+        })?;
+        let mut rights = copies.rights.into_iter().peekable();
+        while rights.peek().is_some() {
+            let some = rights.by_ref().take(MAX_RIGHTS);
+            self.rights.send(some.collect())?;
+        }
+        for child in children {
+            messages::send(&self.stream, &child.to_bytes()?, &child.files)?;
+        }
+        self.answer()
+    }
+
     /// Waits for the answer to a request.
-    fn answer(&self) -> io::Result<Vec<Answer>> {
+    fn answer(&self) -> io::Result<Answers> {
         let (bytes, _) = messages::receive(&self.stream)?;
-        let answer: Result<Vec<Answer>, String> = serde_json::from_slice(&bytes)?;
-        answer.map_err(io::Error::other)
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustix::process::getpid;
+
+    use super::*;
+
+    #[test]
+    fn a_refused_fork_does_not_prevent_the_next_one() {
+        let (stream, far) = UnixStream::pair().unwrap();
+        let mut state = State::Running(Helper {
+            process: getpid(),
+            stream,
+            rights: Handover::begin().unwrap().end().unwrap(),
+        });
+        let nothing = || SentMemory {
+            rights: Vec::new(),
+            is_mapped_from_files: false,
+        };
+        // The answers can precede the requests.
+        for answer in [Answers::Err("no memory".to_owned()), Ok(Vec::new())] {
+            messages::send(&far, &serde_json::to_vec(&answer).unwrap(), &[]).unwrap();
+        }
+        let refused = state.perform(|helper| helper.fork(nothing(), &[]));
+        assert_eq!(refused.unwrap().unwrap_err(), "no memory");
+        let forked = state.perform(|helper| helper.fork(nothing(), &[]));
+        assert!(forked.unwrap().unwrap().is_empty());
+
+        // Without a connection, the helper is lost.
+        drop(far);
+        state.perform(|helper| helper.answer()).unwrap_err();
+        assert!(matches!(state, State::Failed(_)));
     }
 }

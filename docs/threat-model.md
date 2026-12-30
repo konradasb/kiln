@@ -129,7 +129,8 @@ A Mac has no jail, no filter for system calls and no Landlock. A [sandbox
 profile](../crates/kiln-confinement/README.md#macos) confines the VM process instead, before the
 guest runs. An attacker who has taken over the process cannot open files, start programs, use the
 network, signal other processes or list them. The process can connect only to the Unix sockets in
-`vsock.host_ports`, and can remove only the VM's own files.
+`vsock.host_ports`, and can remove only the VM's own files. A child of a fork inherits the profile
+of its parent, so it can also remove the sockets of its parent.
 
 The process of a VM with `lifecycle.forkable = true` can also create processes, which inherit the
 profile. A second process with the same profile, the helper, [creates the
@@ -145,10 +146,11 @@ it ([0264](decisions/0264-userspace-networking-on-macos.md)).
 
 The server of a [shared directory](macos.md#shared-directories) is a separate process, as on Linux.
 Its sandbox profile permits access only to the files below the path of the directory, and neither
-networks nor other programs. In a VM with `lifecycle.hotplug`, the process that starts the servers
-of added directories has no profile, because its servers could not install theirs. This process has
-no contact with the guest. It accepts only an open directory and a socket from the VM process
-([0265](decisions/0265-shared-directories-on-macos.md)).
+networks nor other programs. The server can create processes, which inherit the profile, because
+each child of a forked VM needs a server of its own. In a VM with `lifecycle.hotplug`, the process
+that starts the servers of added directories has no profile, because its servers could not install
+theirs. This process has no contact with the guest. It accepts only an open directory and a socket
+from the VM process ([0265](decisions/0265-shared-directories-on-macos.md)).
 
 The processes that download and convert a [container image](#container-images) have sandbox profiles
 too. The one that decompresses the layers can use only files that are open already. The one that

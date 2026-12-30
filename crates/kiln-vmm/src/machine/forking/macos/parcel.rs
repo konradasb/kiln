@@ -51,6 +51,8 @@ pub(super) struct Description {
     pub(super) has_vsock: bool,
     /// The number of boot files, or zero if the guest cannot reboot.
     pub(super) boot_file_count: usize,
+    /// The number of files for the main function.
+    pub(super) own_file_count: usize,
 }
 
 /// The console of a child.
@@ -116,6 +118,7 @@ impl Parcel {
         let boot_files: Vec<_> = boot_files.iter().flat_map(|files| files.files()).collect();
         let boot_file_count = boot_files.len();
         files.extend(duplicates(boot_files)?);
+        let own_file_count = own_files.len();
         files.extend(own_files);
         Ok(Self {
             description: Description {
@@ -127,6 +130,7 @@ impl Parcel {
                 has_starter: devices.starter.is_some(),
                 has_vsock: devices.vsock.is_some(),
                 boot_file_count,
+                own_file_count,
             },
             layers,
             files,

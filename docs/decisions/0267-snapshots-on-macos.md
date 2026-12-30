@@ -120,11 +120,18 @@ forked too.
   exception port, which a forked process inherits.
 - **Transfer of the files.** On macOS, `sendmsg` with files fails with `EMSGSIZE` if the buffer of
   the receiver has too little space, and does not wait. The receiver therefore requests each part.
+- **Children without a parent.** A child runs only after the helper has sent the process IDs to the
+  VM process. If this process has ended, or has waited for more than 30 s, the children exit, and no
+  unknown VM remains.
 - **Main function of a child.** On Linux, this is a closure of the VM process. The helper was forked
   before the closure existed, so a program registers one function with `set_main_of_children`, and
   each child receives a message for it.
 - **Confinement.** The helper installs the sandbox profile of the VM process at the same time as
-  this process. Only the profile of a forkable VM permits `fork`. The children inherit it.
+  this process. Only the profiles of a forkable VM and of a file server permit `fork`. The children
+  inherit them, and neither profile permits the start of a program.
+- **Shared directories.** Each file server forks itself for each child, as on Linux
+  ([0099](0099-shared-host-directories.md)). The child also receives a connection to the process
+  that starts the servers of added directories.
 - **Lifetime.** The helper exits with its VM process, and at once if the VM is not forkable.
   Children continue without both. If the helper is killed, the VM continues, and `kiln fork` fails.
 

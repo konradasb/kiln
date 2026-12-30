@@ -3,7 +3,7 @@
 //! The helper only receives memory and files, and forks. It has no VM, no threads and no guest
 //! memory between two requests. It writes to no file, and reports its errors to the VM process.
 
-use std::io;
+use std::io::{self, PipeReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -43,6 +43,10 @@ pub(super) enum Request {
 /// The process ID of a child, or the error of the host.
 pub(super) type Answer = Result<i32, HostError>;
 
+/// The answer to a request: a result for each child, or the reason why the helper has refused the
+/// whole request.
+pub(super) type Answers = Result<Vec<Answer>, String>;
+
 /// An error of the host.
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct HostError {
@@ -78,7 +82,11 @@ pub(super) fn serve(stream: &UnixStream, rights: &RightReceiver) -> u8 {
         let Ok(request) = serde_json::from_slice(&request) else {
             return 1;
         };
-        let answer = match request {
+        // A child waits for a byte from this pipe.
+        let Ok((confirmations, mut confirm)) = io::pipe() else {
+            return 1;
+        };
+        let answer: Answers = match request {
             Request::Confine(rules) => {
                 let confined = Confinement::from_rules(rules).apply();
                 confined
@@ -102,11 +110,16 @@ pub(super) fn serve(stream: &UnixStream, rights: &RightReceiver) -> u8 {
                 let Ok((memory, children)) = received else {
                     return 1;
                 };
-                fork_all(&memory, children).map_err(|error| error.to_string())
+                fork_all(&memory, children, &confirmations).map_err(|error| error.to_string())
             }
         };
+        let child_count = answer.as_ref().map_or(0, Vec::len);
         let answer = serde_json::to_vec(&answer).unwrap_or_default();
-        if messages::send(stream, &answer, &[]).is_err() {
+        // The end of this process closes the pipe, so children that the VM process does not know
+        // end too.
+        if messages::send(stream, &answer, &[]).is_err()
+            || confirm.write_all(&vec![1; child_count]).is_err()
+        {
             return 1;
         }
     }
@@ -145,7 +158,11 @@ fn receive_memory(
 }
 
 /// Maps the memory, and forks a process for each child.
-fn fork_all(memory: &SentMemory, children: Vec<Parcel>) -> Result<Vec<Answer>, MachineError> {
+fn fork_all(
+    memory: &SentMemory,
+    children: Vec<Parcel>,
+    confirmations: &PipeReader,
+) -> Result<Vec<Answer>, MachineError> {
     // All children have the same memory.
     let Some(first) = children.first() else {
         return Ok(Vec::new());
@@ -153,15 +170,18 @@ fn fork_all(memory: &SentMemory, children: Vec<Parcel>) -> Result<Vec<Answer>, M
     let mapped = MemoryLayout::of_state(first.state())?.allocate()?;
     mapped.replace_with_copies(memory)?;
     let children = children.into_iter();
-    Ok(children.map(|child| fork(&mapped, child)).collect())
+    Ok(children
+        .map(|child| fork(&mapped, child, confirmations))
+        .collect())
 }
 
 /// Forks a process for a child.
-fn fork(memory: &GuestMemory, child: Parcel) -> Answer {
-    let kept: Vec<_> = child.files.iter().map(AsRawFd::as_raw_fd).collect();
+fn fork(memory: &GuestMemory, child: Parcel, confirmations: &PipeReader) -> Answer {
+    let mut kept: Vec<_> = child.files.iter().map(AsRawFd::as_raw_fd).collect();
+    kept.push(confirmations.as_raw_fd());
     let memory = memory.clone();
     // SAFETY: the child uses the files in `kept`, which belong to it, and the guest memory, which
     // it inherits. This process has no other threads.
-    let process = unsafe { kiln_fork::fork(&kept, || child.live(memory)) };
+    let process = unsafe { kiln_fork::fork(&kept, || child.live(memory, confirmations)) };
     Ok(process?.as_raw_pid())
 }
