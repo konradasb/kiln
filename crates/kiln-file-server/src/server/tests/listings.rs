@@ -1,9 +1,31 @@
 //! Tests of listings that the host interrupts with an error.
 
-use rustix::fs::RawDir;
-
 use super::*;
+use crate::directory_entries::DirectoryEntries;
 use crate::server::directories::Detail;
+
+/// The entries of a directory, with an error after some of them.
+struct Interrupted<'entries, E> {
+    /// The entries.
+    entries: &'entries mut E,
+    /// The number of entries before the error.
+    successes: usize,
+}
+
+impl<E: DirectoryEntries> DirectoryEntries for Interrupted<'_, E> {
+    type Entry<'entries>
+        = E::Entry<'entries>
+    where
+        Self: 'entries;
+
+    fn next(&mut self) -> Option<Result<Self::Entry<'_>, Errno>> {
+        let Some(successes) = self.successes.checked_sub(1) else {
+            return Some(Err(Errno::IO));
+        };
+        self.successes = successes;
+        self.entries.next()
+    }
+}
 
 #[test]
 fn an_error_of_the_host_does_not_discard_the_previous_entries() {
@@ -17,16 +39,9 @@ fn an_error_of_the_host_does_not_discard_the_previous_entries() {
     for successes in [3, 0] {
         server.reply.begin(1 << 16, None);
         let room = server.reply.room();
-        let mut chunk = Vec::with_capacity(1 << 10);
-        let entries = RawDir::new(&directory, chunk.spare_capacity_mut());
-        let mut count = 0;
-        let detail = Detail::Attributes;
-        let result = server.reply_entries(fuse::ROOT, detail, room, entries, |entries| {
-            count += 1;
-            if count > successes {
-                return Some(Err(Errno::IO));
-            }
-            entries.next()
+        let result = Listings::new().read(0, &directory, 0, |entries| {
+            let mut entries = Interrupted { entries, successes };
+            server.reply_entries(fuse::ROOT, Detail::Attributes, room, &mut entries)
         });
         let has_entries = server.reply.room() < room;
         let expected = if successes > 0 {

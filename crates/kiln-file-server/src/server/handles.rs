@@ -11,12 +11,13 @@ use rustix::io::Errno;
 use super::nodes::{MAX_NODES, Nodes, open_again};
 use crate::Access;
 use crate::saved::SavedHandle;
+use crate::system::{open_flags_for_guest, open_flags_from_guest};
 
 /// The flags of `open` that remain in effect while the file is open.
-const LASTING: OFlags = OFlags::ACCMODE
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::SYNC)
-    .union(OFlags::DSYNC);
+const LASTING: OFlags = OFlags::ACCMODE.union(OFlags::DIRECTORY).union(SYNCHRONOUS);
+
+/// The flags of a file whose writes are durable.
+pub(super) const SYNCHRONOUS: OFlags = OFlags::SYNC.union(OFlags::DSYNC);
 
 /// An open file or directory.
 #[derive(Debug)]
@@ -108,6 +109,12 @@ impl Handles {
         self.file(id, nodes)
     }
 
+    /// Returns whether the guest expects each write to a file to be durable.
+    pub(super) fn is_synchronous(&self, id: u64) -> bool {
+        let handle = self.by_number.get(&id);
+        handle.is_some_and(|handle| handle.flags.intersects(SYNCHRONOUS))
+    }
+
     /// Opens the files of all handles of a node that are not open since a restore. This must
     /// precede the removal of the name, because the server cannot open a file without a name.
     pub(super) fn open_files_of(&mut self, node: u64, nodes: &mut Nodes) {
@@ -183,7 +190,7 @@ impl Handles {
         let handles = self.by_number.iter().map(|(id, handle)| SavedHandle {
             id: *id,
             node: handle.node,
-            flags: handle.flags.bits(),
+            flags: open_flags_for_guest(handle.flags),
         });
         (handles.collect(), self.next)
     }
@@ -208,7 +215,7 @@ impl Handles {
             if handle.id >= next {
                 return Err(Errno::INVAL);
             }
-            let flags = OFlags::from_bits_retain(handle.flags).intersection(LASTING);
+            let flags = open_flags_from_guest(handle.flags).intersection(LASTING);
             // A snapshot can come from an untrusted source.
             if access == Access::ReadOnly && !(flags & OFlags::ACCMODE).is_empty() {
                 return Err(Errno::INVAL);

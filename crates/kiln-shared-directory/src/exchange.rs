@@ -206,7 +206,8 @@ impl Exchange {
                     self.files.truncate(1);
                     received
                 } else {
-                    // This is faster, and closes files that a compromised server attaches.
+                    // This is faster. Linux also closes files that a compromised server attaches,
+                    // but macOS leaves them open without a sign. They only harm this VM.
                     socket.read(room)
                 }
             } else {

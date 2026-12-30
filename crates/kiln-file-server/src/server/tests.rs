@@ -1,7 +1,10 @@
 //! Tests of the server with requests of a guest on a directory of the host.
 
+#[cfg(target_os = "macos")]
+mod equal_names;
 mod extended_attributes;
 mod hard_links;
+mod isolation;
 mod listings;
 mod name_changes;
 mod requests;
@@ -9,15 +12,22 @@ mod restores;
 mod saved_states;
 
 use std::fs;
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use kiln_test_files::TestDirectory;
-use rustix::fs::{OFlags, RawDir, tell};
+use rustix::fs::OFlags;
 use rustix::process::{getegid, geteuid};
 use zerocopy::{FromBytes, IntoBytes};
 
 use super::*;
+use crate::system::{error_for_guest, open_flags_for_guest};
+
+/// `RENAME_NOREPLACE` of Linux.
+const NO_REPLACE: u32 = 1;
+
+/// `RENAME_EXCHANGE` of Linux.
+const EXCHANGE: u32 = 2;
 
 /// A shared directory, and the server for it.
 struct Share {
@@ -74,7 +84,15 @@ impl Share {
         assert_eq!((reply.size, reply.unique), (size, 7));
         match reply.error {
             0 => Ok(payload.to_vec()),
-            error => Err(Errno::from_raw_os_error(-error)),
+            error => {
+                // Two errors of macOS can have the same number in the guest. The tests use the
+                // name of Linux, which has the greater number of both.
+                let numbers = (1..35).chain((35..200).rev());
+                let mut errors = numbers.map(Errno::from_raw_os_error);
+                Err(errors
+                    .find(|host| error_for_guest(*host) == -error)
+                    .unwrap())
+            }
         }
     }
 
@@ -87,7 +105,7 @@ impl Share {
     /// Opens a file and returns its handle.
     fn open(&mut self, node: u64, flags: OFlags) -> Result<u64, Errno> {
         let request = fuse::Open {
-            flags: flags.bits(),
+            flags: open_flags_for_guest(flags),
             unused: 0,
         };
         let opened = self.send(Operation::Open, node, &[request.as_bytes()])?;
@@ -97,7 +115,7 @@ impl Share {
     /// Creates a file and returns its node and its handle.
     fn create(&mut self, name: &str, flags: OFlags, mode: u32) -> Result<(u64, u64), Errno> {
         let request = fuse::Create {
-            flags: flags.bits(),
+            flags: open_flags_for_guest(flags),
             mode,
             ..Default::default()
         };
@@ -145,7 +163,7 @@ impl Share {
             handle,
             offset,
             size: u32::try_from(content.len()).unwrap(),
-            flags: flags.bits(),
+            flags: open_flags_for_guest(flags),
             ..Default::default()
         };
         self.send(Operation::Write, 0, &[request.as_bytes(), content])
@@ -173,10 +191,10 @@ impl Share {
     }
 
     /// Renames a file within the shared directory with these flags.
-    fn rename_with(&mut self, name: &str, new_name: &str, flags: RenameFlags) -> Result<(), Errno> {
+    fn rename_with(&mut self, name: &str, new_name: &str, flags: u32) -> Result<(), Errno> {
         let request = fuse::RenameWithFlags {
             directory: fuse::ROOT,
-            flags: flags.bits(),
+            flags,
             padding: 0,
         };
         let parts = [request.as_bytes(), &text(name), &text(new_name)];
@@ -409,7 +427,10 @@ fn open_files_survive_a_restore() {
 #[test]
 fn files_are_reopened_after_their_descriptors_are_closed() {
     let mut share = Share::new(Access::ReadWrite);
-    share.server.nodes = Nodes::new(Rc::new(open(&share.directory)), 2);
+    share.server.nodes = Nodes::new(
+        Rc::new(FileReference::of_directory(open(&share.directory))),
+        2,
+    );
     let mut parent = fuse::ROOT;
     let mut nodes = Vec::new();
     for depth in 0..10 {
@@ -433,7 +454,7 @@ fn files_are_reopened_after_their_descriptors_are_closed() {
     // A file that the host has replaced is detected.
     fs::rename(share.path("directory-0"), share.path("elsewhere")).unwrap();
     fs::create_dir(share.path("directory-0")).unwrap();
-    share.server.nodes.close_descriptors();
+    share.server.nodes.drop_references();
     assert_eq!(share.look_up(nodes[0], "x").unwrap_err(), Errno::STALE);
 }
 
@@ -450,43 +471,69 @@ fn a_node_is_removed_with_its_last_lookup() {
     assert_ne!(share.look_up(fuse::ROOT, "a").unwrap().node, node);
 }
 
-#[test]
-fn an_overlay_file_system_can_replace_files() {
-    let is_whiteout = |path: PathBuf| {
-        let metadata = fs::symlink_metadata(path).unwrap();
-        metadata.file_type().is_char_device() && metadata.rdev() == 0
-    };
-    let mut share = Share::new(Access::ReadWrite);
+/// Requests a whiteout, which marks a deleted file of an overlay file system.
+fn make_whiteout(share: &mut Share) -> Result<(), Errno> {
     let whiteout = fuse::MakeNode {
         mode: 0o020_000,
         ..Default::default()
     };
     let parts = [whiteout.as_bytes(), &text("deleted")];
-    share.send(Operation::MakeNode, fuse::ROOT, &parts).unwrap();
-    assert!(is_whiteout(share.path("deleted")));
+    let result = share.send(Operation::MakeNode, fuse::ROOT, &parts);
+    result.map(drop)
+}
 
+/// `RENAME_WHITEOUT` of Linux.
+const WHITEOUT: u32 = 4;
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_overlay_file_system_can_replace_files() {
+    use std::os::unix::fs::FileTypeExt;
+
+    let is_whiteout = |path: PathBuf| {
+        let metadata = fs::symlink_metadata(path).unwrap();
+        metadata.file_type().is_char_device() && metadata.rdev() == 0
+    };
+    let mut share = Share::new(Access::ReadWrite);
+    make_whiteout(&mut share).unwrap();
+    assert!(is_whiteout(share.path("deleted")));
+    let (node, _) = share.create("other", OFlags::RDWR, 0o644).unwrap();
+    share.rename_with("other", "moved", WHITEOUT).unwrap();
+    assert!(is_whiteout(share.path("other")));
+    assert_eq!(share.look_up(fuse::ROOT, "moved").unwrap().node, node);
+}
+
+/// Only root can create such files on macOS.
+#[test]
+#[cfg(target_os = "macos")]
+fn an_overlay_file_system_cannot_mark_deleted_files() {
+    let mut share = Share::new(Access::ReadWrite);
+    assert_eq!(make_whiteout(&mut share), Err(Errno::PERM));
+    share.create("other", OFlags::RDWR, 0o644).unwrap();
+    let result = share.rename_with("other", "moved", WHITEOUT);
+    assert_eq!(result, Err(Errno::INVAL));
+    assert!(share.path("other").exists());
+}
+
+#[test]
+fn a_guest_exchanges_two_files() {
+    let mut share = Share::new(Access::ReadWrite);
     let (one, handle) = share.create("one", OFlags::RDWR, 0o644).unwrap();
     share.write(handle, 0, OFlags::empty(), b"1").unwrap();
     let (other, _) = share.create("other", OFlags::RDWR, 0o644).unwrap();
-    share
-        .rename_with("one", "other", RenameFlags::EXCHANGE)
-        .unwrap();
+    share.rename_with("one", "other", EXCHANGE).unwrap();
     // The server finds both files by their new names.
-    share.server.nodes.close_descriptors();
+    share.server.nodes.drop_references();
     let handle = share.open(one, OFlags::RDONLY).unwrap();
     assert_eq!(share.read(handle).unwrap(), b"1");
     let handle = share.open(other, OFlags::RDONLY).unwrap();
     assert_eq!(share.read(handle).unwrap(), b"");
     assert_eq!(fs::read(share.path("other")).unwrap(), b"1");
 
-    share
-        .rename_with("other", "moved", RenameFlags::WHITEOUT)
-        .unwrap();
-    assert!(is_whiteout(share.path("other")));
-    assert_eq!(share.look_up(fuse::ROOT, "moved").unwrap().node, one);
-    let unknown = RenameFlags::from_bits_retain(1 << 3);
-    let result = share.rename_with("moved", "a", unknown);
-    assert_eq!(result, Err(Errno::INVAL));
+    let refused = share.rename_with("one", "other", NO_REPLACE);
+    assert_eq!(refused, Err(Errno::EXIST));
+    let unknown = share.rename_with("one", "a", 1 << 3);
+    assert_eq!(unknown, Err(Errno::INVAL));
 }
 
 #[test]
@@ -527,6 +574,7 @@ fn a_directory_is_not_passed() {
 
 /// Both processes continue their listings of the same directory.
 #[test]
+#[cfg(target_os = "linux")]
 fn a_forked_server_has_its_own_position_in_a_directory() {
     let mut share = Share::new(Access::ReadWrite);
     let opened = share.send(Operation::OpenDirectory, fuse::ROOT, &[&[0; 8]]);
@@ -540,10 +588,10 @@ fn a_forked_server_has_its_own_position_in_a_directory() {
     let Server { handles, nodes, .. } = &mut share.server;
     let of_child = handles.file(handle, nodes).unwrap();
     let mut buffer = Vec::with_capacity(1 << 10);
-    let mut entries = RawDir::new(&of_parent, buffer.spare_capacity_mut());
+    let mut entries = rustix::fs::RawDir::new(&of_parent, buffer.spare_capacity_mut());
     entries.next().unwrap().unwrap();
-    assert_ne!(tell(&of_parent), Ok(0));
-    assert_eq!(tell(&of_child), Ok(0));
+    assert_ne!(rustix::fs::tell(&of_parent), Ok(0));
+    assert_eq!(rustix::fs::tell(&of_child), Ok(0));
 }
 
 #[test]
@@ -564,11 +612,15 @@ fn a_forked_server_keeps_a_removed_directory_open() {
         ..Default::default()
     };
     let parts = [request.as_bytes()];
-    // Linux has no entries for such a directory, not even `.`. The C library of the guest treats
-    // this error as the end.
+    // Such a directory has no entries, not even `.`. Linux reports an error, which the C library
+    // of the guest treats as the end.
+    let is_empty = |reply: Result<Vec<u8>, Errno>| match reply {
+        Ok(entries) => entries.is_empty(),
+        Err(error) => error == Errno::NOENT,
+    };
     let of_parent = share.send(Operation::ReadDirectory, node, &parts);
-    assert_eq!(of_parent, Err(Errno::NOENT));
+    assert!(is_empty(of_parent));
     share.server.separate();
     let of_child = share.send(Operation::ReadDirectory, node, &parts);
-    assert_eq!(of_child, of_parent);
+    assert!(is_empty(of_child));
 }

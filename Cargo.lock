@@ -1551,6 +1551,7 @@ dependencies = [
  "kiln-file-server",
  "kiln-memory",
  "kiln-metrics",
+ "kiln-test-files",
  "kiln-units",
  "kiln-unix-socket",
  "kiln-virtio",

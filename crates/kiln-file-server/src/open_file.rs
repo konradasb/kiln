@@ -10,7 +10,6 @@
 
 use std::io;
 
-use rustix::fs::OFlags;
 use rustix::io::Errno;
 use zerocopy::{FromBytes, IntoBytes};
 
@@ -196,10 +195,13 @@ impl FileUse {
     }
 }
 
+/// The number of `O_APPEND` in Linux.
+pub(crate) const APPEND: u32 = 0x400;
+
 /// Returns whether a write appends to the file. The guest computes the end of the file from cached
 /// attributes, which may be outdated if others write to the file too.
 pub(crate) fn appends(request: &fuse::Transfer) -> bool {
-    OFlags::from_bits_retain(request.flags).contains(OFlags::APPEND)
+    request.flags & APPEND != 0
 }
 
 #[cfg(test)]
@@ -207,7 +209,7 @@ mod tests {
     use super::*;
 
     /// Returns the start of a request.
-    fn request(operation: u32, flags: OFlags) -> [u8; FileUse::EXAMINED_SIZE] {
+    fn request(operation: u32, flags: u32) -> [u8; FileUse::EXAMINED_SIZE] {
         let header = RequestHeader {
             operation,
             unique: 7,
@@ -217,7 +219,7 @@ mod tests {
             handle: 3,
             offset: 4096,
             size: 512,
-            flags: flags.bits(),
+            flags,
             ..Default::default()
         };
         let bytes = [header.as_bytes(), arguments.as_bytes()].concat();
@@ -236,10 +238,10 @@ mod tests {
                 unique: 7,
             })
         };
-        let none = OFlags::empty();
+        let none = 0;
         assert_eq!(of(15, none), transfer(Direction::Read));
         assert_eq!(of(16, none), transfer(Direction::Write));
-        assert_eq!(of(16, OFlags::APPEND), FileUse::None);
+        assert_eq!(of(16, APPEND), FileUse::None);
         assert_eq!(of(18, none), FileUse::Release(3));
         assert_eq!(of(26, none), FileUse::ReleaseAll);
         assert_eq!(of(38, none), FileUse::ReleaseAll);
@@ -249,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_reply_contains_the_result() {
-        let transfer = |operation| match FileUse::of(&request(operation, OFlags::empty())) {
+        let transfer = |operation| match FileUse::of(&request(operation, 0)) {
             FileUse::Transfer(transfer) => transfer,
             other => unreachable!("{other:?}"),
         };

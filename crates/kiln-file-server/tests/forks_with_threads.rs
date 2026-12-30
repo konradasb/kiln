@@ -1,6 +1,5 @@
 //! A test of the start of a server in a process with several threads. The permission applies to the
 //! whole process, so this must be the only test in this file.
-#![cfg(target_os = "linux")]
 #![expect(unsafe_code, reason = "only the program can allow forks")]
 
 use std::fs::File;

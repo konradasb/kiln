@@ -40,11 +40,13 @@ fn request(client: &UnixStream) {
     let _ = send_with_files(client, &message.to_bytes(), &[file.as_fd(), file.as_fd()]);
 }
 
-/// Connects another VM through an existing connection.
-fn connect(client: &UnixStream) -> UnixStream {
+/// Connects another VM through an existing connection, and handles the message.
+fn connect(starter: &mut Starter<Start>, client: &UnixStream) -> UnixStream {
     let (new, socket) = UnixStream::pair().unwrap();
     let message = Message::Connection.to_bytes();
     let _ = send_with_files(client, &message, &[socket.as_fd()]);
+    // macOS can disconnect the socket if this process closes it first.
+    serve_all(starter);
     new
 }
 
@@ -78,8 +80,8 @@ fn the_starter_does_not_wait_for_a_message_that_has_disappeared() {
 #[test]
 fn a_vm_cannot_use_up_the_servers_of_others() {
     let (mut starter, client, processes) = starter(100);
-    let greedy = connect(&client);
-    let sibling = connect(&client);
+    let greedy = connect(&mut starter, &client);
+    let sibling = connect(&mut starter, &client);
     serve_all(&mut starter);
     for _ in 0..100 {
         request(&greedy);
@@ -94,7 +96,7 @@ fn a_vm_cannot_use_up_the_servers_of_others() {
     assert_eq!(starter.servers.len(), 25);
     // Neither it nor a new connection of it can have another one.
     request(&greedy);
-    request(&connect(&greedy));
+    request(&connect(&mut starter, &greedy));
     serve_all(&mut starter);
     assert_eq!(starter.servers.len(), 25);
     // The exit of its servers gives the VM new ones.
@@ -110,19 +112,19 @@ fn a_vm_cannot_use_up_the_servers_of_others() {
 fn a_vm_cannot_use_up_the_connections_of_others() {
     let (mut starter, client, _processes) = starter(100);
     // Each new connection introduces the next one, so that no client introduces many.
-    let mut descendants = vec![connect(&client)];
+    let mut descendants = vec![connect(&mut starter, &client)];
     for _ in 0..100 {
         serve_all(&mut starter);
-        let next = connect(descendants.last().unwrap());
+        let next = connect(&mut starter, descendants.last().unwrap());
         descendants.push(next);
     }
     // 25 files are for connections, and one of them is that of the first VM.
     assert_eq!(starter.clients.len(), 13);
-    let _child = connect(&client);
+    let _child = connect(&mut starter, &client);
     serve_all(&mut starter);
     assert_eq!(starter.clients.len(), 14);
     // Files remain for servers when no further VM can connect.
-    let _children: Vec<_> = (0..20).map(|_| connect(&client)).collect();
+    let _children: Vec<_> = (0..20).map(|_| connect(&mut starter, &client)).collect();
     serve_all(&mut starter);
     assert_eq!(starter.clients.len(), 25);
     request(&descendants[0]);

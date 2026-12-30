@@ -141,10 +141,11 @@ mod tests {
     use zerocopy::IntoBytes;
 
     use super::*;
+    use crate::system;
 
     #[test]
     fn requests_that_arrive_together_are_separate_frames() {
-        let (mut client, server) = UnixStream::pair().unwrap();
+        let (mut client, server) = system::connection().unwrap();
         let large = vec![7; 3 * SIZE];
         let payloads: [&[u8]; 4] = [b"first", b"", &large, b"last"];
         for payload in payloads {
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn files_belong_to_the_frame_that_they_were_sent_with() {
-        let (mut client, server) = UnixStream::pair().unwrap();
+        let (mut client, server) = system::connection().unwrap();
         let file = File::open("/dev/null").unwrap();
         for _ in 0..2 {
             let request = FrameHeader::request(0, 80);
@@ -183,7 +184,7 @@ mod tests {
 
     #[test]
     fn files_of_a_request_are_closed() {
-        let (client, server) = UnixStream::pair().unwrap();
+        let (client, server) = system::connection().unwrap();
         let file = File::open("/dev/null").unwrap();
         let request = FrameHeader::request(0, 80);
         send_with_files(&client, request.as_bytes(), &[file.as_fd()]).unwrap();
@@ -194,7 +195,7 @@ mod tests {
 
     #[test]
     fn an_incomplete_frame_is_an_error() {
-        let (mut client, server) = UnixStream::pair().unwrap();
+        let (mut client, server) = system::connection().unwrap();
         client.write_all(&[1, 0, 0]).unwrap();
         drop(client);
         let error = FrameReader::new().next(&server, &mut Vec::new());

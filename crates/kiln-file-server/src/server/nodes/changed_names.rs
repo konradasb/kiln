@@ -6,28 +6,43 @@
 
 use std::ffi::CStr;
 use std::mem;
-use std::os::fd::OwnedFd;
+use std::rc::Rc;
 
 use rustix::fs::{AtFlags, statat};
 
-use super::identity::identity_at;
 use super::{Inode, Nodes};
+use crate::system::{FileReference, HAS_EQUAL_NAMES, identity_at};
 
 impl Nodes {
-    /// Returns the node of the file with this name, if the guest has looked it up. Opens its
-    /// descriptor, so that the file remains usable after the removal of the name. `directory` is
-    /// the open parent directory.
+    /// Returns the node of the file with this name, if the guest has looked it up. Creates a
+    /// reference that does not depend on the name, so that the file remains usable after the
+    /// removal of the name. `directory` is the parent directory.
     pub(in crate::server) fn known_as(
         &mut self,
         parent: u64,
-        directory: &OwnedFd,
+        directory: &FileReference,
         name: &CStr,
     ) -> Option<u64> {
+        let directory = directory.as_directory().ok()?;
         let attributes = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
         self.identify(parent, name, &attributes, || identity_at(directory, name));
         let id = self.node_of(&attributes, parent, name)?;
-        self.descriptor(id).ok()?;
+        let reference = self.reference(id).ok()?;
+        if reference.depends_on_name() {
+            match reference.without_name() {
+                Ok(independent) => self.keep_reference(id, Rc::new(independent)),
+                Err(_) => self.drop_reference(id),
+            }
+        }
         Some(id)
+    }
+
+    /// Drops the reference to the file of a node. The next use finds the file by its name again.
+    fn drop_reference(&mut self, id: u64) {
+        let node = self.by_number.get_mut(&id);
+        if let Some((position, _)) = node.and_then(|node| node.reference.take()) {
+            self.droppable.remove(&position);
+        }
     }
 
     /// Returns whether two nodes refer to the same file.
@@ -52,7 +67,8 @@ impl Nodes {
         if node.was_named(parent, name) {
             node.other_name = None;
         }
-        if !node.is_named(parent, name) {
+        let has_name = !node.is_named(parent, name);
+        if has_name && !(HAS_EQUAL_NAMES && self.has_lost_name(id)) {
             return;
         }
         if self.takes_other_name(id) {
@@ -62,9 +78,19 @@ impl Nodes {
             return;
         };
         node.is_unlinked = true;
-        if let Some((position, _)) = &node.descriptor {
-            self.closable.remove(position);
+        if let Some((position, _)) = &node.reference {
+            self.droppable.remove(position);
         }
+    }
+
+    /// Returns whether the current name of a node no longer refers to its file. On a file system
+    /// that ignores case, the guest can have removed it under a name that looks different.
+    fn has_lost_name(&mut self, id: u64) -> bool {
+        let Ok(node) = self.node(id) else {
+            return false;
+        };
+        let (parent, name) = (node.parent, node.name.clone());
+        !node.is_unlinked && !self.has_name(id, parent, &name)
     }
 
     /// Replaces the current name of a node, which no longer refers to its file, by the previous
@@ -83,10 +109,13 @@ impl Nodes {
 
     /// Returns whether this name refers to the file of a node with a known inode.
     fn has_name(&mut self, id: u64, parent: u64, name: &CStr) -> bool {
-        let Ok(directory) = self.descriptor(parent) else {
+        let Ok(directory) = self.reference(parent) else {
             return false;
         };
-        let found = statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW);
+        let Ok(directory) = directory.as_directory() else {
+            return false;
+        };
+        let found = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW);
         let found = found.ok().map(|attributes| Inode::of(&attributes));
         found.is_some() && self.node(id).is_ok_and(|node| node.inode == found)
     }
@@ -118,9 +147,9 @@ impl Nodes {
         node.other_name = (!node.is_unlinked).then_some(previous);
         node.parent = parent;
         if mem::take(&mut node.is_unlinked)
-            && let Some((position, _)) = &node.descriptor
+            && let Some((position, _)) = &node.reference
         {
-            self.closable.insert(*position, id);
+            self.droppable.insert(*position, id);
         }
     }
 }

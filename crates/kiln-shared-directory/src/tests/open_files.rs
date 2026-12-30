@@ -3,12 +3,11 @@
 use std::fs::File;
 use std::io::{Seek, SeekFrom, pipe};
 use std::os::fd::{AsFd, OwnedFd};
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kiln_event_loop::Step;
+use kiln_test_files::TestDirectory;
 use kiln_unix_socket::send_with_files;
-use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 use rustix::io::Errno;
 use rustix::net::{RecvFlags, recv};
 
@@ -33,10 +32,12 @@ const HANDLE: u64 = 3;
 /// The size of the headers of a transfer.
 const HEADERS: u64 = 80;
 
-/// Returns a file in memory with this content.
+/// Returns a file with this content, which has no name any more.
 fn file(content: &[u8]) -> File {
-    let file = memfd_create("shared", MemfdFlags::CLOEXEC).unwrap();
-    let mut file = File::from(file);
+    let directory = TestDirectory::new("shared");
+    let mut options = File::options();
+    let options = options.read(true).write(true).create_new(true);
+    let mut file = options.open(directory.join("file")).unwrap();
     file.write_all(content).unwrap();
     file
 }
@@ -187,7 +188,10 @@ fn a_write_can_take_several_system_calls() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn an_interrupted_write_returns_the_written_size() {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+
     // The first system call fills the file, and the second one fails.
     const SIZE: u32 = 0x1_0000;
     let sealed = memfd_create("sealed", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING);
@@ -243,7 +247,7 @@ fn a_file_with_a_reserved_descriptor_is_closed() {
 
 #[test]
 fn a_failed_transfer_returns_the_error_of_the_host() {
-    let read_only = File::open("/proc/self/exe").unwrap();
+    let read_only = File::open(std::env::current_exe().unwrap()).unwrap();
     let mut sharing = Sharing::with_file(read_only, READS_AND_WRITES);
     sharing.send(WRITE, 0, 4, b"abcd");
     assert_eq!(sharing.result(), (-Errno::BADF.raw_os_error(), Vec::new()));
@@ -294,7 +298,13 @@ fn a_file_without_a_known_grant_is_not_used() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn only_one_file_of_an_incomplete_reply_stays_open() {
+    use std::path::Path;
+    use std::time::Instant;
+
+    use rustix::fs::{MemfdFlags, memfd_create};
+
     let name = "attached-to-an-incomplete-reply";
     let attached = memfd_create(name, MemfdFlags::CLOEXEC).unwrap();
     let mut sharing = Sharing::new();

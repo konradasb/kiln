@@ -117,8 +117,9 @@ impl Model {
                 }
             }
             Step::Exchange(one, other) if exists(one) && exists(other) => {
-                let flags = RenameFlags::EXCHANGE;
-                share.rename_with(NAMES[one], NAMES[other], flags).unwrap();
+                share
+                    .rename_with(NAMES[one], NAMES[other], EXCHANGE)
+                    .unwrap();
                 let (first, second) = (self.names[&one], self.names[&other]);
                 self.names.extend([(one, second), (other, first)]);
             }

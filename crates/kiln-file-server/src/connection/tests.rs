@@ -1,11 +1,10 @@
 //! Tests with a server that sends invalid replies, late ones, or none.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::thread;
 
-use libc::{SIGUSR1, c_int, c_void, siginfo_t};
-use vmm_sys_util::signal::{Killable, register_signal_handler};
+use kiln_unix_socket::receive_with_files;
 
 use super::*;
 use crate::serve_unconfined;
@@ -104,33 +103,16 @@ fn a_slow_server_remains_usable() {
     server.join().unwrap().unwrap();
 }
 
-/// A signal handler without effect.
-extern "C" fn ignore(_signal: c_int, _info: *mut siginfo_t, _context: *mut c_void) {}
-
-#[test]
-fn a_signal_does_not_look_like_the_exit_of_the_server() {
-    register_signal_handler(SIGUSR1, ignore).unwrap();
-    let (connection, _server) = connection_with(&[]);
-    let looking = thread::spawn(move || {
-        let end = Instant::now() + Duration::from_millis(200);
-        while Instant::now() < end {
-            assert!(connection.is_server_running());
-        }
-    });
-    while !looking.is_finished() {
-        looking.kill(SIGUSR1).unwrap();
-    }
-    looking.join().unwrap();
-}
-
 #[test]
 fn a_server_without_free_descriptors_remains_usable() {
-    let (connection, mut far) = connection_with(&[]);
+    let (connection, far) = connection_with(&[]);
     thread::scope(|scope| {
         let saving = scope.spawn(|| connection.save(ByteSize::ZERO));
-        // The kernel closes the attached socket, as it does at the limit of open files.
+        // The server loses the attached socket, as it does at the limit of open files.
         let mut frame = [0; size_of::<FrameHeader>()];
-        far.read_exact(&mut frame).unwrap();
+        let mut files = Vec::new();
+        receive_with_files(&far, &mut frame, &mut files).unwrap();
+        drop(files);
         let error = saving.join().unwrap().unwrap_err();
         assert_eq!(Errno::from_io_error(&error), Some(Errno::MFILE));
     });

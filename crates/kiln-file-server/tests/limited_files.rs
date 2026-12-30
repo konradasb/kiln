@@ -1,6 +1,5 @@
 //! Tests of a starter with a low limit of open files. The limit applies to the whole process, so
 //! all tests in this file must use the same one.
-#![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 #![expect(unsafe_code, reason = "only the program can allow forks")]
 

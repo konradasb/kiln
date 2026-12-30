@@ -1,5 +1,4 @@
 //! Tests of the process that starts file servers for a confined VM process.
-#![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 #![expect(unsafe_code, reason = "only the program can allow forks")]
 
@@ -7,7 +6,6 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::thread;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerStarter};
@@ -34,17 +32,52 @@ impl Directory {
     }
 }
 
-/// Runs a function with a starter in a thread with the filter of a VM with hotplug.
-fn in_confined_thread(test: impl FnOnce(&ServerStarter) + Send + 'static) {
+/// The flag for a reference without access to the content, which macOS does not have.
+#[cfg(target_os = "linux")]
+const REFERENCE: Option<OFlags> = Some(OFlags::PATH);
+#[cfg(target_os = "macos")]
+const REFERENCE: Option<OFlags> = None;
+
+/// Runs a test with a starter and open files, in a thread with the filter of a VM with hotplug.
+#[cfg(target_os = "linux")]
+fn when_confined<T: Send + 'static>(
+    open: impl FnOnce() -> T,
+    test: impl FnOnce(&ServerStarter, T) + Send + 'static,
+) {
     // SAFETY: the tests use the allocator of musl, which supports forks, and no logger.
     unsafe { kiln_fork::allow_forks_with_threads() };
     let starter = ServerStarter::start().unwrap();
-    let thread = thread::spawn(move || {
+    let files = open();
+    let thread = std::thread::spawn(move || {
         let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
         confinement.apply().unwrap();
-        test(&starter);
+        test(&starter, files);
     });
     thread.join().unwrap();
+}
+
+/// Runs a test with a starter and open files, in a process with the profile of a VM with hotplug.
+/// The profile applies to the whole process, so this is a fork of the test program.
+#[cfg(target_os = "macos")]
+fn when_confined<T>(open: impl FnOnce() -> T, test: impl FnOnce(&ServerStarter, T)) {
+    use rustix::process::{WaitOptions, WaitStatus, waitpid};
+
+    // SAFETY: the allocator of macOS supports forks, there is no logger, and the child uses no
+    // value of another thread.
+    unsafe { kiln_fork::allow_forks_with_threads() };
+    let main = || {
+        let starter = ServerStarter::start().unwrap();
+        let files = open();
+        let confinement = Confinement::new(ThreadKind::HotplugControl).unwrap();
+        confinement.apply().unwrap();
+        test(&starter, files);
+        0
+    };
+    // SAFETY: as above. The child opens all files itself.
+    let child = unsafe { kiln_fork::fork(&[], main) }.unwrap();
+    let ended = waitpid(Some(child), WaitOptions::empty()).unwrap();
+    let (_, status) = ended.unwrap();
+    assert_eq!(WaitStatus::exit_status(status), Some(0));
 }
 
 /// Starts a server without extended attributes.
@@ -56,20 +89,23 @@ fn start(
     starter.start_server(directory, access, ExtendedAttributes::Unsupported)
 }
 
-/// Checks that a server handles frames, and forks.
+/// Checks that a server handles frames, and forks if the system supports forks of VMs.
 #[track_caller]
 fn check(connection: &Connection) {
     connection.restore(None).unwrap();
     connection.save(ByteSize::ZERO).unwrap();
-    let fork = connection.fork_server().unwrap();
-    fork.save(ByteSize::ZERO).unwrap();
+    let fork = connection.fork_server();
+    assert_eq!(fork.is_ok(), cfg!(target_os = "linux"));
+    if let Ok(fork) = fork {
+        fork.save(ByteSize::ZERO).unwrap();
+    }
 }
 
 #[test]
 fn a_confined_thread_starts_servers() {
     let shared = Directory::new("servers");
-    let (readable, writable) = (shared.open(OFlags::empty()), shared.open(OFlags::APPEND));
-    in_confined_thread(move |starter| {
+    let open = || (shared.open(OFlags::empty()), shared.open(OFlags::APPEND));
+    when_confined(open, |starter, (readable, writable)| {
         for _ in 0..3 {
             check(&start(starter, &readable, Access::ReadOnly).unwrap());
             check(&start(starter, &writable, Access::ReadWrite).unwrap());
@@ -80,17 +116,18 @@ fn a_confined_thread_starts_servers() {
 #[test]
 fn the_flags_of_the_directory_determine_the_access() {
     let shared = Directory::new("flags");
-    let (readable, writable) = (shared.open(OFlags::empty()), shared.open(OFlags::APPEND));
-    let unreadable = shared.open(OFlags::PATH);
-    let file = OwnedFd::from(File::open("/dev/null").unwrap());
-    in_confined_thread(move |starter| {
-        for (file, access) in [
-            (&readable, Access::ReadWrite),
-            (&writable, Access::ReadOnly),
-            (&unreadable, Access::ReadOnly),
-            (&file, Access::ReadOnly),
-        ] {
-            let error = start(starter, file, access).unwrap_err();
+    let open = || {
+        let mut files = vec![
+            (shared.open(OFlags::empty()), Access::ReadWrite),
+            (shared.open(OFlags::APPEND), Access::ReadOnly),
+            (File::open("/dev/null").unwrap().into(), Access::ReadOnly),
+        ];
+        files.extend(REFERENCE.map(|flags| (shared.open(flags), Access::ReadOnly)));
+        files
+    };
+    when_confined(open, |starter, files| {
+        for (file, access) in files {
+            let error = start(starter, &file, access).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::InvalidInput, "{error}");
         }
     });
@@ -100,11 +137,13 @@ fn the_flags_of_the_directory_determine_the_access() {
 #[test]
 fn the_starter_checks_the_flags_too() {
     let shared = Directory::new("checks");
-    let readable = shared.open(OFlags::empty());
-    let writable = shared.open(OFlags::APPEND);
-    let unreadable = shared.open(OFlags::PATH);
-    in_confined_thread(move |starter| {
-        for directory in [&readable, &unreadable] {
+    let open = || {
+        let refused = [Some(OFlags::empty()), REFERENCE].into_iter().flatten();
+        let refused: Vec<_> = refused.map(|flags| shared.open(flags)).collect();
+        (refused, shared.open(OFlags::APPEND))
+    };
+    when_confined(open, |starter, (refused, writable)| {
+        for directory in refused {
             let (mut near, far) = UnixStream::pair().unwrap();
             let files = [directory.as_fd(), far.as_fd()];
             send_with_files(starter, &WRITABLE, &files).unwrap();
@@ -119,8 +158,8 @@ fn the_starter_checks_the_flags_too() {
 #[test]
 fn a_child_uses_the_starter_after_an_invalid_message_of_its_parent() {
     let shared = Directory::new("child");
-    let readable = shared.open(OFlags::empty());
-    in_confined_thread(move |starter| {
+    let open = || shared.open(OFlags::empty());
+    when_confined(open, |starter, readable| {
         let child = starter.for_child().unwrap();
         // A message without files has no effect, and an unknown one ends the connection.
         send_with_files(starter, &WRITABLE, &[]).unwrap();

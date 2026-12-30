@@ -1,20 +1,16 @@
 //! The content of files and directories.
 
-use std::io::IoSlice;
 use std::os::fd::OwnedFd;
 
-use rustix::fs::{
-    FallocateFlags, OFlags, SeekFrom, fallocate, fdatasync, fstatvfs, fsync, ftruncate, seek,
-    syncfs,
-};
-use rustix::io::{Errno, ReadWriteFlags, pread, pwrite, pwritev2};
+use rustix::fs::{OFlags, SeekFrom, fstatvfs, seek};
+use rustix::io::{Errno, pread, pwrite};
 
 use super::Server;
 use super::arguments::Arguments;
-use crate::Access;
 use crate::frame::MAX_CONTENT;
 use crate::fuse::{self, DATA_ONLY};
 use crate::open_file::appends;
+use crate::{Access, system};
 
 /// `SEEK_DATA` of Linux.
 const SEEK_DATA: u32 = 3;
@@ -26,7 +22,7 @@ impl Server {
     /// `FUSE_OPEN`
     pub(super) fn open(&mut self, node: u64, mut arguments: Arguments<'_>) -> Result<(), Errno> {
         let request: fuse::Open = arguments.take()?;
-        let flags = OFlags::from_bits_retain(request.flags);
+        let flags = system::open_flags_from_guest(request.flags);
         let access = access_of(flags);
         if self.access == Access::ReadOnly && !(access & OFlags::ACCMODE).is_empty() {
             return Err(Errno::ROFS);
@@ -40,7 +36,7 @@ impl Server {
         let file = self.nodes.open(node, access_of(flags))?;
         if flags.contains(OFlags::TRUNC) {
             self.revoke_capabilities(&file)?;
-            ftruncate(&file, 0)?;
+            system::truncate(&file, 0)?;
         }
         Ok(file)
     }
@@ -66,6 +62,7 @@ impl Server {
     pub(super) fn release(&mut self, mut arguments: Arguments<'_>) -> Result<(), Errno> {
         let request: fuse::OpenFile = arguments.take()?;
         self.handles.close(request.handle);
+        self.listings.close(request.handle);
         Ok(())
     }
 
@@ -88,11 +85,13 @@ impl Server {
             .writable_file(request.handle, &mut self.nodes)?;
         self.revoke_capabilities(&file)?;
         let written = if appends(&request) {
-            let content = [IoSlice::new(content)];
-            pwritev2(&file, &content, request.offset, ReadWriteFlags::APPEND)?
+            system::append(&file, content, request.offset)?
         } else {
             pwrite(&file, content, request.offset)?
         };
+        if !system::HAS_DURABLE_WRITES && self.handles.is_synchronous(request.handle) {
+            system::synchronize_data(&file)?;
+        }
         self.reply.push(&fuse::Written {
             size: u32::try_from(written).map_err(|_| Errno::IO)?,
             padding: 0,
@@ -105,16 +104,16 @@ impl Server {
         let request: fuse::OpenFile = arguments.take()?;
         let file = self.handles.file(request.handle, &mut self.nodes)?;
         if request.flags & DATA_ONLY != 0 {
-            fdatasync(file)
+            system::synchronize_data(&file)
         } else {
-            fsync(file)
+            system::synchronize(&file)
         }
     }
 
     /// `FUSE_SYNCFS`
     pub(super) fn synchronize_file_system(&mut self) -> Result<(), Errno> {
         let root = self.nodes.open(fuse::ROOT, OFlags::DIRECTORY)?;
-        syncfs(root)
+        system::synchronize_file_system(&root)
     }
 
     /// `FUSE_FALLOCATE`
@@ -123,9 +122,8 @@ impl Server {
         let file = self
             .handles
             .writable_file(request.handle, &mut self.nodes)?;
-        let mode = FallocateFlags::from_bits_retain(request.mode);
         self.revoke_capabilities(&file)?;
-        fallocate(file, mode, request.offset, request.size)
+        system::allocate(&file, request.mode, request.offset, request.size)
     }
 
     /// `FUSE_LSEEK`
@@ -145,7 +143,8 @@ impl Server {
 
     /// `FUSE_STATFS`
     pub(super) fn file_system_status(&mut self, node: u64) -> Result<(), Errno> {
-        let status = fstatvfs(self.nodes.descriptor(node)?)?;
+        let file = self.nodes.reference(node)?;
+        let status = fstatvfs(file.on_file_system()?)?;
         let small = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
         self.reply.push(&fuse::FileSystemStatus {
             blocks: status.f_blocks,

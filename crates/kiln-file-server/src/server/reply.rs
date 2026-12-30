@@ -6,6 +6,7 @@ use zerocopy::{Immutable, IntoBytes};
 use crate::frame::ReplyHeader as FrameReplyHeader;
 use crate::fuse::ReplyHeader;
 use crate::open_file::FileGrant;
+use crate::system::error_for_guest;
 
 /// The size of both headers.
 const HEADERS_SIZE: usize = size_of::<FrameReplyHeader>() + size_of::<ReplyHeader>();
@@ -102,7 +103,7 @@ impl Reply {
         }
         let size = self.size.saturating_sub(size_of::<FrameReplyHeader>());
         let size = u32::try_from(size).unwrap_or(u32::MAX);
-        let error = result.err().map_or(0, Errno::raw_os_error);
+        let error = result.err().map_or(0, error_for_guest);
         let header = ReplyHeader {
             size,
             error: error.wrapping_neg(),

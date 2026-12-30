@@ -22,7 +22,7 @@ use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 
 use kiln_unix_socket::send_with_files;
-use rustix::fs::{AtFlags, OFlags, RenameFlags};
+use rustix::fs::{AtFlags, RenameFlags};
 use rustix::io::Errno;
 
 use crate::frame::FrameKind;
@@ -30,6 +30,7 @@ use crate::frame_reader::FrameReader;
 use crate::fuse::{self, Operation, RequestHeader, capabilities};
 use crate::open_file::{FileGrant, FileUse};
 use crate::saved::SavedFiles;
+use crate::system::{FileReference, Listings, rename_flags_from_guest};
 use crate::{Access, ExtendedAttributes};
 use arguments::Arguments;
 use directories::Detail;
@@ -46,7 +47,7 @@ const PAGE_SIZE: u32 = 4096;
 /// The privileges of a server process.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Privileges {
-    /// The maximum number of open `O_PATH` descriptors.
+    /// The maximum number of files to which the server keeps a reference.
     pub(crate) max_descriptors: usize,
     /// The maximum number of files that the guest has open.
     pub(crate) max_open_files: usize,
@@ -91,6 +92,8 @@ pub(crate) struct Server {
     nodes: Nodes,
     /// The open files of the guest.
     handles: Handles,
+    /// The positions of the guest in open directories.
+    listings: Listings,
     /// The reply to the current request.
     reply: Reply,
 }
@@ -110,8 +113,12 @@ impl Server {
             access,
             extended_attributes,
             can_change_owners: privileges.can_change_owners,
-            nodes: Nodes::new(Rc::new(directory), privileges.max_descriptors),
+            nodes: Nodes::new(
+                Rc::new(FileReference::of_directory(directory)),
+                privileges.max_descriptors,
+            ),
             handles: Handles::new(privileges.max_open_files),
+            listings: Listings::new(),
             reply: Reply::new(),
         }
     }
@@ -181,6 +188,7 @@ impl Server {
 
     /// Makes a copy in a forked process independent of the original.
     pub(crate) fn separate(&mut self) {
+        self.listings = Listings::new();
         self.handles.separate_directories();
     }
 
@@ -203,6 +211,7 @@ impl Server {
             return Ok(());
         }
         let state: SavedFiles = serde_json::from_slice(state).map_err(|_| Errno::INVAL)?;
+        self.listings = Listings::new();
         self.nodes
             .restore(&state.nodes, state.next_node, state.directory)?;
         self.handles
@@ -220,7 +229,7 @@ impl Server {
             .file_to_share(transfer.handle, &mut self.nodes)?;
         // Every system call for a write syncs such a file, and the device needs several of them for
         // a large write.
-        let is_synchronous = flags.intersects(OFlags::SYNC | OFlags::DSYNC);
+        let is_synchronous = flags.intersects(handles::SYNCHRONOUS);
         // The server has to remove the capabilities of a program before each write.
         let has_capabilities = self.extended_attributes == ExtendedAttributes::Supported;
         let grant = if is_synchronous || has_capabilities || self.access == Access::ReadOnly {
@@ -308,7 +317,7 @@ impl Server {
             }
             Operation::RenameWithFlags => {
                 let request: fuse::RenameWithFlags = arguments.take()?;
-                let flags = RenameFlags::from_bits_retain(request.flags);
+                let flags = rename_flags_from_guest(request.flags)?;
                 self.rename((node, request.directory), arguments, flags)
             }
             Operation::Link => self.link(node, arguments),
@@ -375,6 +384,7 @@ impl Server {
     fn forget_guest(&mut self) {
         self.nodes.clear();
         self.handles.clear();
+        self.listings = Listings::new();
     }
 
     /// `FUSE_BATCH_FORGET`

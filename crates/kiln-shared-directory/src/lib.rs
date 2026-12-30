@@ -146,5 +146,4 @@ impl Device for SharedDirectory {
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests;

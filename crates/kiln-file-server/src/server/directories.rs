@@ -1,21 +1,15 @@
 //! Directory listings.
 
-use std::os::fd::OwnedFd;
-use std::rc::Rc;
+use std::mem;
 
-use rustix::fs::{FileType, RawDir, RawDirEntry, SeekFrom, seek};
+use rustix::fs::FileType;
 use rustix::io::Errno;
 
 use super::Server;
 use super::arguments::Arguments;
+use crate::directory_entries::{DirectoryEntries, DirectoryEntry};
 use crate::frame::MAX_CONTENT;
-use crate::fuse;
-
-/// The buffer size for reading a directory.
-const CHUNK: usize = 32 << 10;
-
-/// The entries of an open directory.
-type Entries<'chunk> = RawDir<'chunk, &'chunk OwnedFd>;
+use crate::{fuse, system};
 
 /// The requested information for each entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,27 +29,28 @@ impl Server {
         detail: Detail,
     ) -> Result<(), Errno> {
         let request: fuse::Transfer = arguments.take()?;
-        let directory: Rc<OwnedFd> = self.handles.file(request.handle, &mut self.nodes)?;
-        // The guest sends the position, so a restored server can continue.
-        seek(&directory, SeekFrom::Start(request.offset))?;
+        let directory = self.handles.file(request.handle, &mut self.nodes)?;
         let size = usize::try_from(request.size.min(MAX_CONTENT)).map_err(|_| Errno::INVAL)?;
-        let mut chunk = Vec::with_capacity(CHUNK);
-        let entries = RawDir::new(&*directory, chunk.spare_capacity_mut());
-        self.reply_entries(parent, detail, size, entries, RawDir::next)
+        let mut listings = mem::take(&mut self.listings);
+        // The guest sends the position, so a restored server can continue.
+        let result = listings.read(request.handle, &directory, request.offset, |entries| {
+            self.reply_entries(parent, detail, size, entries)
+        });
+        self.listings = listings;
+        result
     }
 
-    /// Replies with entries of a directory, up to this size. `next` returns the next one.
-    pub(super) fn reply_entries<'chunk>(
+    /// Replies with entries of a directory, up to this size.
+    pub(super) fn reply_entries(
         &mut self,
         parent: u64,
         detail: Detail,
         size: usize,
-        mut entries: Entries<'chunk>,
-        mut next: impl for<'a> FnMut(&'a mut Entries<'chunk>) -> Option<Result<RawDirEntry<'a>, Errno>>,
+        entries: &mut impl DirectoryEntries,
     ) -> Result<(), Errno> {
         let capacity = size.min(self.reply.room());
         let mut room = capacity;
-        while let Some(entry) = next(&mut entries) {
+        while let Some(entry) = entries.next() {
             let entry = match entry {
                 Ok(entry) => entry,
                 // The guest must receive the previous entries, because their lookups count. The
@@ -63,7 +58,7 @@ impl Server {
                 Err(_) if room < capacity => break,
                 Err(error) => return Err(error),
             };
-            let name = entry.file_name().to_bytes();
+            let name = entry.name().to_bytes();
             let size = entry_size(name.len(), detail);
             if size > room {
                 break;
@@ -75,15 +70,15 @@ impl Server {
                 let found = if is_special {
                     fuse::Entry::default()
                 } else {
-                    self.entry(parent, entry.file_name()).unwrap_or_default()
+                    self.entry(parent, entry.name()).unwrap_or_default()
                 };
                 self.reply.push(&found);
             }
             self.reply.push(&fuse::DirectoryEntry {
-                inode: entry.ino(),
-                next: entry.next_entry_cookie(),
+                inode: entry.inode(),
+                next: entry.next_position(),
                 name_length: u32::try_from(name.len()).map_err(|_| Errno::NAMETOOLONG)?,
-                kind: number_of(entry.file_type()),
+                kind: number_of(entry.kind()),
             });
             self.reply.push_bytes(name);
             let padding = name.len().next_multiple_of(8).saturating_sub(name.len());
@@ -110,6 +105,6 @@ fn entry_size(name_length: usize, detail: Detail) -> usize {
 fn number_of(kind: FileType) -> u32 {
     match kind {
         FileType::Unknown => 0,
-        kind => kind.as_raw_mode() >> 12,
+        kind => system::mode_for_guest(kind.as_raw_mode()) >> 12,
     }
 }

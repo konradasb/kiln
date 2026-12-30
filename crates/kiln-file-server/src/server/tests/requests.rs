@@ -1,11 +1,13 @@
 //! Requests that Linux sends rarely, and invalid ones.
 
+use std::os::unix::net::UnixListener;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rustix::fs::fstatvfs;
+use rustix::fs::{FileType, Mode, fstatvfs};
 
 use super::*;
 use crate::fuse::{DATA_ONLY, set};
+use crate::system::make_node;
 
 impl Share {
     /// Changes attributes of a node.
@@ -148,14 +150,13 @@ fn the_mode_of_a_file_without_read_permission_can_change() {
 #[test]
 fn the_mode_of_a_socket_or_fifo_cannot_change() {
     let mut share = Share::new(Access::ReadWrite);
-    for (kind, name) in [(0o140_000, "socket"), (0o010_000, "fifo")] {
-        let request = fuse::MakeNode {
-            mode: kind | 0o644,
-            ..Default::default()
-        };
-        let parts = [request.as_bytes(), &text(name)];
-        let entry = share.send(Operation::MakeNode, fuse::ROOT, &parts).unwrap();
-        let node = fuse::Entry::read_from_bytes(&entry).unwrap().node;
+    // Not every system lets a guest create a socket, so the host creates both.
+    let _socket = UnixListener::bind(share.path("socket")).unwrap();
+    let directory = open(&share.directory);
+    make_node(&directory, c"fifo", FileType::Fifo, Mode::empty()).unwrap();
+    for name in ["socket", "fifo"] {
+        fs::set_permissions(share.path(name), fs::Permissions::from_mode(0o644)).unwrap();
+        let node = share.look_up(fuse::ROOT, name).unwrap().node;
         let refused = share.change(node, &mode(0o600));
         assert_eq!(refused, Err(Errno::OPNOTSUPP), "{name}");
         assert_eq!(mode_of(&share.path(name)), 0o644, "{name}");

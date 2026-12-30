@@ -3,6 +3,8 @@
 use rustix::io::Errno;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
+use crate::system::error_for_guest;
+
 messages! {
     /// `fuse_out_header`
     ReplyHeader {
@@ -172,7 +174,7 @@ impl ReplyHeader {
     pub(crate) fn error(unique: u64, error: Errno) -> Self {
         Self {
             size: 16,
-            error: error.raw_os_error().wrapping_neg(),
+            error: error_for_guest(error).wrapping_neg(),
             unique,
         }
     }

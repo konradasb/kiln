@@ -1,11 +1,9 @@
 //! The attributes of files, and their changes by a guest.
 
-use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
 use rustix::fs::{
-    AtFlags, FileType, Gid, Mode, OFlags, Stat, Timespec, Timestamps, UTIME_NOW, UTIME_OMIT, Uid,
-    chownat, fchmod, fstat, ftruncate, major, minor, utimensat,
+    FileType, Gid, Mode, OFlags, Stat, Timespec, Timestamps, UTIME_NOW, UTIME_OMIT, Uid, fstat,
 };
 use rustix::io::Errno;
 
@@ -13,6 +11,9 @@ use super::Server;
 use super::arguments::Arguments;
 use crate::ExtendedAttributes;
 use crate::fuse::{self, GET_BY_HANDLE, set};
+use crate::system::{
+    self, FileReference, device_for_guest, links_of, mode_for_guest, mode_from_guest,
+};
 
 /// The time for which a guest can cache names and attributes, in seconds. Changes by the host or by
 /// other guests are visible after this time.
@@ -29,12 +30,13 @@ impl Server {
         mut arguments: Arguments<'_>,
     ) -> Result<(), Errno> {
         let request: fuse::GetAttributes = arguments.take()?;
-        let file = if request.flags & GET_BY_HANDLE != 0 {
-            self.handles.file(request.handle, &mut self.nodes)?
+        let attributes = if request.flags & GET_BY_HANDLE != 0 {
+            fstat(self.handles.file(request.handle, &mut self.nodes)?)?
         } else {
-            self.nodes.descriptor(node)?
+            self.attributes(node)?
         };
-        self.reply_attributes(&file)
+        self.reply_attributes(&attributes);
+        Ok(())
     }
 
     /// `FUSE_SETATTR`
@@ -45,9 +47,9 @@ impl Server {
     ) -> Result<(), Errno> {
         let request: fuse::SetAttributes = arguments.take()?;
         let is_set = |field| request.valid & field != 0;
-        let file = self.nodes.descriptor(node)?;
+        let file = self.nodes.reference(node)?;
         if is_set(set::MODE) {
-            self.set_mode(node, Mode::from_raw_mode(request.mode))?;
+            self.set_mode(node, Mode::from_raw_mode(mode_from_guest(request.mode)))?;
         }
         let owner = is_set(set::USER_ID).then(|| user(request.user_id));
         let group = is_set(set::GROUP_ID).then(|| group(request.group_id));
@@ -64,7 +66,19 @@ impl Server {
             NewTime::of_access(&request),
             NewTime::of_modification(&request),
         )?;
-        self.reply_attributes(&file)
+        let attributes = file.attributes()?;
+        self.reply_attributes(&attributes);
+        Ok(())
+    }
+
+    /// Returns the attributes of a node. If the host has given its name to another file, the guest
+    /// may still have the file open.
+    fn attributes(&mut self, node: u64) -> Result<Stat, Errno> {
+        let file = self.nodes.reference(node);
+        match file.and_then(|file| file.attributes()) {
+            Err(Errno::STALE) => fstat(self.handles.any_file_of(node).ok_or(Errno::STALE)?),
+            result => result,
+        }
     }
 
     /// Sets the mode of a file.
@@ -75,18 +89,18 @@ impl Server {
         if !FileType::from_raw_mode(fstat(&file)?.st_mode).is_dir() {
             check_file_mode(mode)?;
         }
-        fchmod(file, mode)
+        system::set_mode(&file, mode)
     }
 
     /// Sets the owner and the group of a file, as far as they are given.
     fn set_owner(
         &mut self,
         node: u64,
-        file: &OwnedFd,
+        file: &FileReference,
         owner: Option<Uid>,
         group: Option<Gid>,
     ) -> Result<(), Errno> {
-        chownat(file, c"", owner, group, AtFlags::EMPTY_PATH)?;
+        file.set_owner(owner, group)?;
         if self.extended_attributes == ExtendedAttributes::Unsupported
             || self.nodes.kind(node)? != FileType::RegularFile
         {
@@ -108,18 +122,16 @@ impl Server {
             None => Rc::new(self.nodes.open(node, OFlags::WRONLY)?),
         };
         self.revoke_capabilities(&writable)?;
-        ftruncate(writable, size)
+        system::truncate(&writable, size)
     }
 
     /// Replies with the attributes of a file.
-    fn reply_attributes(&mut self, file: &OwnedFd) -> Result<(), Errno> {
-        let attributes = of_host(&fstat(file)?);
+    fn reply_attributes(&mut self, attributes: &Stat) {
         self.reply.push(&fuse::AttributesReply {
             valid: VALID,
-            attributes,
+            attributes: of_host(attributes),
             ..Default::default()
         });
-        Ok(())
     }
 }
 
@@ -220,7 +232,7 @@ impl NewTime {
 }
 
 /// Changes the times of a file.
-fn set_times(file: &OwnedFd, accessed: NewTime, modified: NewTime) -> Result<(), Errno> {
+fn set_times(file: &FileReference, accessed: NewTime, modified: NewTime) -> Result<(), Errno> {
     if let (NewTime::Unchanged, NewTime::Unchanged) = (accessed, modified) {
         return Ok(());
     }
@@ -228,17 +240,10 @@ fn set_times(file: &OwnedFd, accessed: NewTime, modified: NewTime) -> Result<(),
         last_access: accessed.to_timespec(),
         last_modification: modified.to_timespec(),
     };
-    utimensat(file, c"", &times, AtFlags::EMPTY_PATH)
+    file.set_times(&times)
 }
 
 /// Returns the attributes of a host file in the format of the guest.
-#[cfg_attr(
-    target_arch = "aarch64",
-    expect(
-        clippy::useless_conversion,
-        reason = "the number of links has 64 bits on x86-64"
-    )
-)]
 pub(super) fn of_host(attributes: &Stat) -> fuse::Attributes {
     fuse::Attributes {
         inode: attributes.st_ino,
@@ -250,18 +255,12 @@ pub(super) fn of_host(attributes: &Stat) -> fuse::Attributes {
         accessed_ns: u32::try_from(attributes.st_atime_nsec).unwrap_or(0),
         modified_ns: u32::try_from(attributes.st_mtime_nsec).unwrap_or(0),
         changed_ns: u32::try_from(attributes.st_ctime_nsec).unwrap_or(0),
-        mode: attributes.st_mode,
-        links: u32::try_from(attributes.st_nlink).unwrap_or(u32::MAX),
+        mode: mode_for_guest(attributes.st_mode),
+        links: links_of(attributes),
         user_id: attributes.st_uid,
         group_id: attributes.st_gid,
-        device: device_number(attributes.st_rdev),
+        device: device_for_guest(attributes),
         block_size: u32::try_from(attributes.st_blksize).unwrap_or(4096),
         flags: 0,
     }
-}
-
-/// Returns a device number as the kernel encodes it in 32 bits.
-fn device_number(device: u64) -> u32 {
-    let (major, minor) = (major(device), minor(device));
-    (minor & 0xff) | (major << 8) | ((minor & !0xff) << 12)
 }

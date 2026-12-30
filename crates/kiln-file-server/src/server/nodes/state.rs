@@ -7,11 +7,11 @@ use kiln_units::HexBytes;
 use rustix::fs::{AtFlags, FileType, statat};
 use rustix::io::Errno;
 
-use super::identity::{identity_at, identity_of_directory};
 use super::{Inode, MAX_NODES, Node, Nodes, stale_if_missing};
 use crate::fuse::ROOT;
 use crate::saved::{SavedIdentity, SavedNode};
 use crate::server::names::check_name;
+use crate::system::{identity_at, identity_of_directory, mode_for_guest, mode_from_guest};
 
 /// The size of a saved node without its values, in bytes of JSON.
 const FIXED_BYTES: usize = r#"{"id":,"parent":,"name":"","kind":,"lookups":},"#.len();
@@ -78,7 +78,7 @@ impl Nodes {
                     id: *id,
                     parent: node.parent,
                     name: HexBytes::from(node.name.to_bytes()),
-                    kind: node.kind.as_raw_mode(),
+                    kind: mode_for_guest(node.kind.as_raw_mode()),
                     lookups: node.lookups,
                     identity: identities.get(id).copied().flatten(),
                 };
@@ -98,7 +98,7 @@ impl Nodes {
 
     /// Returns the identity of the shared directory.
     pub(in crate::server) fn identity_of_root(&self) -> Option<SavedIdentity> {
-        identity_of_directory(&self.root)
+        identity_of_directory(self.root.as_directory().ok()?)
     }
 
     /// Replaces all nodes with saved ones, without opening files. `directory` is the identity of
@@ -131,11 +131,11 @@ impl Nodes {
                 name,
                 other_name: None,
                 is_unlinked: false,
-                kind: FileType::from_raw_mode(node.kind),
+                kind: FileType::from_raw_mode(mode_from_guest(node.kind)),
                 inode: None,
                 saved: node.identity.filter(|_| is_same_directory),
                 lookups: node.lookups,
-                descriptor: None,
+                reference: None,
             };
             if self.by_number.insert(node.id, node_without_file).is_some() {
                 return Err(Errno::INVAL);
@@ -169,9 +169,10 @@ impl Nodes {
         };
         let place = self.place(id);
         let found = place.and_then(|(directory, name)| {
+            let directory = directory.as_directory()?;
             // If the host replaces the file between the two calls, the second one detects it.
-            let identity = identity_at(&directory, &name);
-            let attributes = statat(&directory, &name, AtFlags::SYMLINK_NOFOLLOW);
+            let identity = identity_at(directory, &name);
+            let attributes = statat(directory, &name, AtFlags::SYMLINK_NOFOLLOW);
             Ok((identity, attributes.map_err(stale_if_missing)?))
         });
         match found {
@@ -231,12 +232,13 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::system::FileReference;
 
     /// Returns a table with these nodes, whose files do not exist. Each has a number, the number of
     /// its directory, a name and a type.
     fn table(nodes: &[(u64, u64, &str, FileType)]) -> Nodes {
         let root = File::open(std::env::temp_dir()).unwrap();
-        let mut table = Nodes::new(Rc::new(root.into()), 16);
+        let mut table = Nodes::new(Rc::new(FileReference::of_directory(root.into())), 16);
         for (id, parent, name, kind) in nodes {
             let node = Node {
                 parent: *parent,
@@ -251,7 +253,7 @@ mod tests {
                     created_nanoseconds: 999_999_999,
                 }),
                 lookups: *id * 100,
-                descriptor: None,
+                reference: None,
             };
             table.by_number.insert(*id, node);
         }

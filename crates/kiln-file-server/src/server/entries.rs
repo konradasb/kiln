@@ -1,12 +1,11 @@
 //! Names in directories: lookups, creation, links, renames and removal.
 
 use std::ffi::CStr;
-use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
 use rustix::fs::{
-    AtFlags, FileType, Mode, OFlags, RenameFlags, fstat, linkat, mkdirat, mknodat, openat,
-    readlinkat_raw, renameat_with, symlinkat, unlinkat,
+    AtFlags, FileType, Mode, OFlags, RenameFlags, linkat, mkdirat, openat, renameat_with,
+    symlinkat, unlinkat,
 };
 use rustix::io::Errno;
 
@@ -15,6 +14,7 @@ use super::arguments::Arguments;
 use super::attributes::{VALID, check_file_mode, group, of_host, user};
 use super::names::check_name;
 use crate::fuse::{self, RequestHeader};
+use crate::system::{FileReference, make_node, mode_from_guest, open_flags_from_guest};
 
 /// The maximum length of a symbolic link target in Linux, including its zero byte.
 const MAX_TARGET: usize = 4096;
@@ -53,9 +53,9 @@ impl Server {
 
     /// `FUSE_READLINK`
     pub(super) fn read_link(&mut self, node: u64) -> Result<(), Errno> {
-        let file = self.nodes.descriptor(node)?;
+        let link = self.nodes.reference(node)?;
         self.reply
-            .push_with(MAX_TARGET, |buffer| readlinkat_raw(&file, c"", buffer))
+            .push_with(MAX_TARGET, |buffer| link.read_link(buffer))
     }
 
     /// `FUSE_SYMLINK`
@@ -66,7 +66,7 @@ impl Server {
     ) -> Result<(), Errno> {
         let (name, target) = (arguments.text()?, arguments.text()?);
         let directory = self.parent_of_new(header.node, name)?;
-        symlinkat(target, &directory, name)?;
+        symlinkat(target, directory.as_directory()?, name)?;
         self.nodes.named(header.node, name);
         self.give_to_caller(header, &directory, name)?;
         self.reply_entry(header.node, name)
@@ -80,9 +80,9 @@ impl Server {
     ) -> Result<(), Errno> {
         let request: fuse::MakeNode = arguments.take()?;
         let name = arguments.text()?;
-        let mode = Mode::from_raw_mode(request.mode);
+        let mode = Mode::from_raw_mode(mode_from_guest(request.mode));
         check_file_mode(mode)?;
-        let kind = match FileType::from_raw_mode(request.mode) {
+        let kind = match FileType::from_raw_mode(mode_from_guest(request.mode)) {
             // A mode without a type is that of a regular file.
             FileType::Unknown => FileType::RegularFile,
             kind @ (FileType::RegularFile | FileType::Fifo | FileType::Socket) => kind,
@@ -93,7 +93,7 @@ impl Server {
             _ => return Err(Errno::PERM),
         };
         let directory = self.parent_of_new(header.node, name)?;
-        mknodat(&directory, name, kind, mode, 0)?;
+        make_node(directory.as_directory()?, name, kind, mode)?;
         self.nodes.named(header.node, name);
         self.give_to_caller(header, &directory, name)?;
         self.reply_entry(header.node, name)
@@ -108,7 +108,11 @@ impl Server {
         let request: fuse::MakeDirectory = arguments.take()?;
         let name = arguments.text()?;
         let directory = self.parent_of_new(header.node, name)?;
-        mkdirat(&directory, name, Mode::from_raw_mode(request.mode))?;
+        mkdirat(
+            directory.as_directory()?,
+            name,
+            Mode::from_raw_mode(mode_from_guest(request.mode)),
+        )?;
         self.nodes.named(header.node, name);
         self.give_to_caller(header, &directory, name)?;
         self.reply_entry(header.node, name)
@@ -122,13 +126,13 @@ impl Server {
     ) -> Result<(), Errno> {
         let request: fuse::Create = arguments.take()?;
         let name = arguments.text()?;
-        let mode = Mode::from_raw_mode(request.mode);
+        let mode = Mode::from_raw_mode(mode_from_guest(request.mode));
         check_file_mode(mode)?;
-        let flags = OFlags::from_bits_retain(request.flags);
+        let flags = open_flags_from_guest(request.flags);
         let directory = self.parent_of_new(header.node, name)?;
         let new = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let access = super::content::access_of(flags);
-        let file = match openat(&directory, name, new | access, mode) {
+        let file = match openat(directory.as_directory()?, name, new | access, mode) {
             Ok(file) => {
                 self.nodes.named(header.node, name);
                 self.give_to_caller(header, &directory, name)?;
@@ -160,9 +164,9 @@ impl Server {
         let directory = self.parent_of_new(parent, name)?;
         let (old_directory, old_name) = self.nodes.place(request.node)?;
         linkat(
-            &old_directory,
+            old_directory.as_directory()?,
             &old_name,
-            &directory,
+            directory.as_directory()?,
             name,
             AtFlags::empty(),
         )?;
@@ -179,12 +183,12 @@ impl Server {
     ) -> Result<(), Errno> {
         let name = arguments.text()?;
         check_name(name)?;
-        let directory = self.nodes.descriptor(parent)?;
+        let directory = self.nodes.reference(parent)?;
         let node = self.nodes.known_as(parent, &directory, name);
         if let Some(node) = node {
             self.handles.open_files_of(node, &mut self.nodes);
         }
-        unlinkat(&directory, name, flags)?;
+        unlinkat(directory.as_directory()?, name, flags)?;
         if let Some(node) = node {
             self.nodes.unlinked(node, parent, name);
         }
@@ -198,15 +202,11 @@ impl Server {
         mut arguments: Arguments<'_>,
         flags: RenameFlags,
     ) -> Result<(), Errno> {
-        let supported = RenameFlags::NOREPLACE | RenameFlags::EXCHANGE | RenameFlags::WHITEOUT;
-        if !supported.contains(flags) {
-            return Err(Errno::INVAL);
-        }
         let (name, new_name) = (arguments.text()?, arguments.text()?);
         check_name(name)?;
         check_name(new_name)?;
-        let directory = self.nodes.descriptor(parent)?;
-        let new_directory = self.nodes.descriptor(new_parent)?;
+        let directory = self.nodes.reference(parent)?;
+        let new_directory = self.nodes.reference(new_parent)?;
         let mut node = self.nodes.known_as(parent, &directory, name);
         let replaced = self.nodes.known_as(new_parent, &new_directory, new_name);
         if let Some(replaced) = replaced {
@@ -219,7 +219,13 @@ impl Server {
                 self.handles.open_files_of(replaced, &mut self.nodes);
             }
         }
-        renameat_with(&directory, name, &new_directory, new_name, flags)?;
+        renameat_with(
+            directory.as_directory()?,
+            name,
+            new_directory.as_directory()?,
+            new_name,
+            flags,
+        )?;
         // A rename between two hard links of one file changes nothing.
         if let (Some(node), Some(replaced)) = (node, replaced)
             && self.nodes.are_same_file(node, replaced)
@@ -243,9 +249,9 @@ impl Server {
     }
 
     /// Returns the directory for a new file with this name.
-    fn parent_of_new(&mut self, parent: u64, name: &CStr) -> Result<Rc<OwnedFd>, Errno> {
+    fn parent_of_new(&mut self, parent: u64, name: &CStr) -> Result<Rc<FileReference>, Errno> {
         check_name(name)?;
-        self.nodes.descriptor(parent)
+        self.nodes.reference(parent)
     }
 
     /// Assigns a new file to the user of the calling process in the guest. Without the privilege to
@@ -253,17 +259,17 @@ impl Server {
     fn give_to_caller(
         &self,
         caller: &RequestHeader,
-        directory: &OwnedFd,
+        directory: &FileReference,
         name: &CStr,
     ) -> Result<(), Errno> {
         if !self.can_change_owners {
             return Ok(());
         }
         // New files in a set-group-ID directory have the group of the directory.
-        let mode = Mode::from_raw_mode(fstat(directory)?.st_mode);
+        let mode = Mode::from_raw_mode(directory.attributes()?.st_mode);
         let group = (!mode.contains(Mode::SGID)).then(|| group(caller.group_id));
         rustix::fs::chownat(
-            directory,
+            directory.as_directory()?,
             name,
             Some(user(caller.user_id)?),
             group.transpose()?,

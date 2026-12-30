@@ -24,9 +24,8 @@ zerocopy.workspace = true
 
 [dev-dependencies]
 kiln-event-loop = { workspace = true, features = ["stepped"] }
+kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { workspace = true, features = ["fs", "net"] }
 
 [lints]

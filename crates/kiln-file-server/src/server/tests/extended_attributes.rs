@@ -4,15 +4,21 @@ use rustix::fs::{XattrFlags, lgetxattr, llistxattr, lsetxattr};
 
 use super::*;
 
+/// `XATTR_CREATE` of Linux.
+const CREATE: u32 = 1;
+
+/// `XATTR_REPLACE` of Linux.
+const REPLACE: u32 = 2;
+
 /// The capabilities of a program: `cap_net_raw` in version 2 of the format.
 const CAPABILITY: &[u8] = b"\x01\0\0\x02\0\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 
 impl Share {
     /// Sets an extended attribute.
-    fn set(&mut self, node: u64, name: &str, value: &[u8], flags: XattrFlags) -> Result<(), Errno> {
+    fn set(&mut self, node: u64, name: &str, value: &[u8], flags: u32) -> Result<(), Errno> {
         let request = fuse::SetExtendedAttribute {
             size: u32::try_from(value.len()).unwrap(),
-            flags: flags.bits(),
+            flags,
         };
         let parts = [request.as_bytes(), &text(name), value];
         self.send(Operation::SetExtendedAttribute, node, &parts)
@@ -60,6 +66,8 @@ fn names_on_host(path: &Path) -> Vec<String> {
     let size = llistxattr(path, &mut names).unwrap();
     let names = String::from_utf8(names[..size].to_vec()).unwrap();
     let mut names: Vec<_> = names.split_terminator('\0').map(str::to_owned).collect();
+    // macOS adds this attribute itself.
+    names.retain(|name| name != "com.apple.provenance");
     names.sort();
     names
 }
@@ -70,16 +78,12 @@ fn a_file_has_extended_attributes() {
     let (node, _) = share.create("a", OFlags::RDWR, 0o644).unwrap();
     for node in [node, fuse::ROOT] {
         assert_eq!(share.get(node, "user.a"), Err(Errno::NODATA));
-        share
-            .set(node, "user.a", b"one", XattrFlags::CREATE)
-            .unwrap();
-        let error = share.set(node, "user.a", b"two", XattrFlags::CREATE);
+        share.set(node, "user.a", b"one", CREATE).unwrap();
+        let error = share.set(node, "user.a", b"two", CREATE);
         assert_eq!(error, Err(Errno::EXIST));
-        let error = share.set(node, "user.b", b"two", XattrFlags::REPLACE);
+        let error = share.set(node, "user.b", b"two", REPLACE);
         assert_eq!(error, Err(Errno::NODATA));
-        share
-            .set(node, "user.empty", b"", XattrFlags::empty())
-            .unwrap();
+        share.set(node, "user.empty", b"", 0).unwrap();
         assert_eq!(share.get(node, "user.a").unwrap(), b"one");
         assert_eq!(share.get(node, "user.empty").unwrap(), b"");
         assert_eq!(share.names(node), ["user.a", "user.empty"]);
@@ -102,9 +106,7 @@ fn attributes_with_a_meaning_on_the_host_do_not_reach_it() {
         "user.kiln.security.capability",
     ];
     for (number, name) in (0..).zip(names) {
-        share
-            .set(node, name, &[number], XattrFlags::empty())
-            .unwrap();
+        share.set(node, name, &[number], 0).unwrap();
     }
     for (number, name) in (0..).zip(names) {
         assert_eq!(share.get(node, name).unwrap(), [number]);
@@ -122,7 +124,7 @@ fn attributes_with_a_meaning_on_the_host_do_not_reach_it() {
         share.names(node),
         ["security.capability", "user.kiln.security.capability"]
     );
-    let error = share.set(node, "system.posix_acl_access", b"", XattrFlags::empty());
+    let error = share.set(node, "system.posix_acl_access", b"", 0);
     assert_eq!(error, Err(Errno::OPNOTSUPP));
 }
 
@@ -172,10 +174,8 @@ fn a_change_of_a_program_removes_its_capabilities() {
     ];
     let name = "security.capability";
     for change in changes {
-        share
-            .set(node, name, CAPABILITY, XattrFlags::empty())
-            .unwrap();
-        share.set(node, "user.a", b"", XattrFlags::empty()).unwrap();
+        share.set(node, name, CAPABILITY, 0).unwrap();
+        share.set(node, "user.a", b"", 0).unwrap();
         change(&mut share).unwrap();
         assert_eq!(share.names(node), ["user.a"]);
     }
@@ -211,9 +211,7 @@ fn a_refused_change_of_a_program_keeps_its_capabilities() {
         &set_size,
     ];
     let name = "security.capability";
-    share
-        .set(node, name, CAPABILITY, XattrFlags::empty())
-        .unwrap();
+    share.set(node, name, CAPABILITY, 0).unwrap();
     for change in changes {
         assert_eq!(change(&mut share), Err(Errno::BADF));
         assert_eq!(share.get(node, name).unwrap(), CAPABILITY);
@@ -230,15 +228,13 @@ fn only_files_and_directories_have_extended_attributes() {
     let name = "trusted.overlay.origin";
     assert_eq!(share.get(node, name), Err(Errno::NODATA));
     // An overlay file system expects this error.
-    let error = share.set(node, name, b"", XattrFlags::empty());
+    let error = share.set(node, name, b"", 0);
     assert_eq!(error, Err(Errno::PERM));
 
     // An open file without a name has them too.
     let (node, _handle) = share.create("a", OFlags::RDWR, 0o644).unwrap();
     share.unlink("a").unwrap();
-    share
-        .set(node, "user.a", b"1", XattrFlags::empty())
-        .unwrap();
+    share.set(node, "user.a", b"1", 0).unwrap();
     assert_eq!(share.get(node, "user.a").unwrap(), b"1");
 }
 
@@ -249,7 +245,7 @@ fn a_read_only_directory_keeps_its_extended_attributes() {
     lsetxattr(share.path("a"), "user.a", b"1", XattrFlags::empty()).unwrap();
     let node = share.look_up(fuse::ROOT, "a").unwrap().node;
     assert_eq!(share.get(node, "user.a").unwrap(), b"1");
-    let error = share.set(node, "user.a", b"2", XattrFlags::empty());
+    let error = share.set(node, "user.a", b"2", 0);
     assert_eq!(error, Err(Errno::ROFS));
     let parts = [&text("user.a")[..]];
     let error = share.send(Operation::RemoveExtendedAttribute, node, &parts);
@@ -262,7 +258,7 @@ fn a_directory_without_the_option_has_no_extended_attributes() {
     share.server.extended_attributes = ExtendedAttributes::Unsupported;
     // The guest sends no further requests after this error.
     assert_eq!(share.get(fuse::ROOT, "user.a"), Err(Errno::NOSYS));
-    let error = share.set(fuse::ROOT, "user.a", b"1", XattrFlags::empty());
+    let error = share.set(fuse::ROOT, "user.a", b"1", 0);
     assert_eq!(error, Err(Errno::NOSYS));
     for (extended_attributes, expected) in [
         (ExtendedAttributes::Unsupported, 0),

@@ -23,24 +23,28 @@
 //! starter exits when all of them are closed. An invalid message ends only its own connection.
 //!
 //! A forked VM cannot use up the resources of the starter. Each connection is an open file, and so
-//! is the descriptor (*pidfd*) of each file server that the starter has forked. The VM and its own
-//! descendants can have only [a share of these files](SharedOpenFiles), and therefore also of the
-//! processes.
+//! is the descriptor that reports the end of each file server that the starter has forked. The VM
+//! and its own descendants can have only [a share of these files](SharedOpenFiles), and therefore
+//! also of the processes.
 
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use kiln_fork::{Branch, Purpose, SharedOpenFiles, Usage};
 use kiln_unix_socket::{ReceivedMessage, receive_message, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
-use rustix::io::{Errno, retry_on_intr};
-use rustix::process::{PidfdFlags, pidfd_open};
+use rustix::io::retry_on_intr;
+use rustix::net::{RecvFlags, SendFlags, recv, send};
 
-use crate::process::{self, Barrier};
 use crate::server::Privileges;
-use crate::{Access, Connection, ExtendedAttributes};
+use crate::system::{self, Barrier};
+use crate::{Access, Connection, ExtendedAttributes, process};
+
+/// The timeout for the confirmation of a message.
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The size of a message in bytes.
 const MESSAGE_SIZE: usize = 3;
@@ -134,7 +138,7 @@ impl ServerStarter {
     ) -> io::Result<Connection> {
         self.barrier.require()?;
         check_directory(directory, access)?;
-        let (near, far) = UnixStream::pair()?;
+        let (near, far) = system::connection()?;
         let message = Message::Server(access, extended_attributes);
         self.send(message, &[directory.as_fd(), far.as_fd()])?;
         Connection::new(near)
@@ -155,15 +159,36 @@ impl ServerStarter {
         })
     }
 
-    /// Sends a message with files.
+    /// Sends a message with files. Afterwards, the caller can close them.
     fn send(&self, message: Message, files: &[BorrowedFd<'_>]) -> io::Result<()> {
-        send_with_files(&self.socket, &message.to_bytes(), files).map(drop)
+        send_with_files(&self.socket, &message.to_bytes(), files)?;
+        if !system::LOSES_PASSED_SOCKETS {
+            return Ok(());
+        }
+        let timeout = Timespec::try_from(TIMEOUT).map_err(io::Error::other)?;
+        let mut events = [PollFd::new(&self.socket, PollFlags::IN)];
+        if retry_on_intr(|| poll(&mut events, Some(&timeout)))? == 0 {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        let (_, size) = recv(&self.socket, &mut [0; 1], RecvFlags::DONTWAIT)?;
+        if size == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        Ok(())
     }
 }
 
 impl AsFd for ServerStarter {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.socket.as_fd()
+    }
+}
+
+/// Confirms to a VM that the starter has received a message, if the VM waits for it.
+fn confirm(client: &UnixStream) {
+    if system::LOSES_PASSED_SOCKETS {
+        // The VM may have exited. If it does not read its confirmations, it harms only itself.
+        let _ = send(client, &[0], SendFlags::DONTWAIT);
     }
 }
 
@@ -174,7 +199,7 @@ fn check_directory(directory: &OwnedFd, access: Access) -> io::Result<()> {
     let is_for_writes = flags.contains(OFlags::APPEND);
     let problem = if kind != FileType::Directory {
         "the passed file is not a directory"
-    } else if flags.contains(OFlags::PATH) {
+    } else if system::is_only_reference(flags) {
         "the directory was opened with O_PATH; open it for reading"
     } else if access == Access::ReadWrite && !is_for_writes {
         "the guest may write to the directory, so open it with O_RDONLY and O_APPEND, or set \
@@ -264,9 +289,8 @@ fn start_server(
         &request.socket,
         Some(privileges),
     )?;
-    match pidfd_open(process, PidfdFlags::empty()) {
-        Ok(process) => Ok(Some(process)),
-        Err(Errno::SRCH) => Ok(None),
+    match system::end_of(process) {
+        Ok(end) => Ok(end),
         // The server is usable, so the VM must not regard the request as refused.
         Err(error) => {
             log::warn!("cannot count the server of a shared directory: {error}");
@@ -333,8 +357,12 @@ impl<S: Fn(&Request) -> io::Result<Option<OwnedFd>>> Starter<S> {
             "the starter of file servers",
             Message::from_bytes,
         ) {
-            ReceivedMessage::Message(message, files) => self.handle(message, files, branch),
-            ReceivedMessage::WithoutFiles | ReceivedMessage::Nothing => {}
+            ReceivedMessage::Message(message, files) => {
+                confirm(&client.socket);
+                self.handle(message, files, branch);
+            }
+            ReceivedMessage::WithoutFiles => confirm(&client.socket),
+            ReceivedMessage::Nothing => {}
             ReceivedMessage::End => drop(self.clients.swap_remove(index)),
         }
     }

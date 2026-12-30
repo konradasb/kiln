@@ -1,0 +1,210 @@
+//! `fallocate` of the guest.
+//!
+//! macOS can reserve space after the end of a file, and release whole blocks within it. The server
+//! executes the operations of Linux with these two:
+//!
+//! - **An allocation** reserves the space after the end. Holes within the file stay holes, because
+//!   only a write could fill them. On APFS, a later write can need new space in any case.
+//! - **A hole** releases the whole blocks of its range, and overwrites the rest with zeros.
+//!
+//! All other operations fail with `EOPNOTSUPP`. Programs then write zeros or copy data themselves,
+//! as on many file systems of Linux.
+
+use std::ops::Range;
+use std::os::fd::OwnedFd;
+
+use rustix::fs::{fstat, fstatfs, ftruncate};
+use rustix::io::{Errno, pwrite};
+
+use super::system_calls;
+
+/// The mode that keeps the size of the file: `FALLOC_FL_KEEP_SIZE`.
+const KEEP_SIZE: u32 = 1;
+
+/// The mode that releases a range: `FALLOC_FL_PUNCH_HOLE`, which Linux requires to be combined with
+/// [`KEEP_SIZE`].
+const PUNCH_HOLE: u32 = 2;
+
+/// The maximum block size of a file system for holes. The server writes less than two blocks of
+/// zeros for each hole.
+const MAX_BLOCK: u64 = 64 << 10;
+
+/// Executes `fallocate` of the guest. `mode` contains its flags.
+///
+/// # Errors
+///
+/// Fails if the drive has not enough space, or if this system does not support the operation.
+pub(crate) fn allocate(file: &OwnedFd, mode: u32, offset: u64, size: u64) -> Result<(), Errno> {
+    let end = offset.checked_add(size).ok_or(Errno::FBIG)?;
+    if size == 0 {
+        return Err(Errno::INVAL);
+    }
+    if i64::try_from(end).is_err() {
+        return Err(Errno::FBIG);
+    }
+    match mode {
+        0 => {
+            reserve_up_to(file, end)?;
+            if end > size_of(file)? {
+                ftruncate(file, end)?;
+            }
+            Ok(())
+        }
+        KEEP_SIZE => reserve_up_to(file, end),
+        mode if mode == PUNCH_HOLE | KEEP_SIZE => release(file, offset..end),
+        _ => Err(Errno::OPNOTSUPP),
+    }
+}
+
+/// Reserves the space between the end of a file and this position.
+fn reserve_up_to(file: &OwnedFd, end: u64) -> Result<(), Errno> {
+    let missing = end.saturating_sub(size_of(file)?);
+    if missing == 0 {
+        return Ok(());
+    }
+    let missing = i64::try_from(missing).map_err(|_| Errno::FBIG)?;
+    system_calls::reserve_after_end(file, missing).map_err(unsupported)
+}
+
+/// Makes a range of a file a hole, as far as it is within the file.
+fn release(file: &OwnedFd, range: Range<u64>) -> Result<(), Errno> {
+    let size = size_of(file)?;
+    let block = u64::from(fstatfs(file)?.f_bsize);
+    if !block.is_power_of_two() || block > MAX_BLOCK {
+        return Err(Errno::OPNOTSUPP);
+    }
+    let range = range.start.min(size)..range.end.min(size);
+    let first = range
+        .start
+        .checked_next_multiple_of(block)
+        .ok_or(Errno::FBIG)?;
+    // Nothing follows the end of the file, so its last block belongs to the hole completely.
+    let last = if range.end == size {
+        size.checked_next_multiple_of(block).ok_or(Errno::FBIG)?
+    } else {
+        range.end & !block.saturating_sub(1)
+    };
+    if first >= last {
+        return write_zeros(file, range);
+    }
+    let signed = |value| i64::try_from(value).map_err(|_| Errno::FBIG);
+    let length = signed(last.saturating_sub(first))?;
+    system_calls::punch_hole(file, signed(first)?, length).map_err(unsupported)?;
+    write_zeros(file, range.start..first.min(range.end))?;
+    write_zeros(file, last.min(range.end)..range.end)
+}
+
+/// Overwrites a range with zeros, which is shorter than two blocks.
+fn write_zeros(file: &OwnedFd, range: Range<u64>) -> Result<(), Errno> {
+    let mut start = range.start;
+    while start < range.end {
+        let zeros = [0; 4096];
+        let left = usize::try_from(range.end.saturating_sub(start)).unwrap_or(usize::MAX);
+        let part = zeros.get(..left).unwrap_or(&zeros);
+        let written = pwrite(file, part, start)?;
+        if written == 0 {
+            return Err(Errno::IO);
+        }
+        let written = u64::try_from(written).map_err(|_| Errno::IO)?;
+        start = start.saturating_add(written);
+    }
+    Ok(())
+}
+
+/// Returns the size of a file.
+fn size_of(file: &OwnedFd) -> Result<u64, Errno> {
+    Ok(fstat(file)?.st_size.cast_unsigned())
+}
+
+/// Returns the error for a file system that does not support a command of macOS.
+fn unsupported(error: Errno) -> Errno {
+    match error {
+        Errno::NOTSUP | Errno::NOTTY | Errno::INVAL | Errno::NODEV => Errno::OPNOTSUPP,
+        error => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+    use std::os::unix::fs::MetadataExt;
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+
+    /// Returns a file with this content.
+    fn file_with(content: &[u8]) -> (TestDirectory, OwnedFd) {
+        let directory = TestDirectory::new("allocation");
+        let path = directory.join("file");
+        fs::write(&path, content).unwrap();
+        let file = File::options().read(true).write(true).open(path).unwrap();
+        (directory, file.into())
+    }
+
+    #[test]
+    fn a_hole_contains_zeros_and_nothing_else_changes() {
+        const SIZE: usize = 5 * 4096 + 100;
+        for range in [
+            0..SIZE,
+            0..4096,
+            100..200,
+            100..4096 + 200,
+            100..3 * 4096 + 200,
+            4096..3 * 4096,
+            4 * 4096 + 1..SIZE + 5000,
+            5 * 4096 + 50..5 * 4096 + 60,
+            SIZE..SIZE + 1,
+            SIZE + 10_000..SIZE + 20_000,
+        ] {
+            let (directory, file) = file_with(&vec![7; SIZE]);
+            let offset = u64::try_from(range.start).unwrap();
+            let size = u64::try_from(range.len()).unwrap();
+            allocate(&file, PUNCH_HOLE | KEEP_SIZE, offset, size).unwrap();
+            let mut expected = vec![7; SIZE];
+            let within = range.start.min(SIZE)..range.end.min(SIZE);
+            expected[within].fill(0);
+            assert!(
+                fs::read(directory.join("file")).unwrap() == expected,
+                "{range:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hole_releases_space() {
+        let (directory, file) = file_with(&vec![7; 1 << 20]);
+        rustix::fs::fsync(&file).unwrap();
+        let blocks = || fs::metadata(directory.join("file")).unwrap().blocks();
+        let before = blocks();
+        allocate(&file, PUNCH_HOLE | KEEP_SIZE, 10, (1 << 20) - 20).unwrap();
+        rustix::fs::fsync(&file).unwrap();
+        assert!(blocks() < before / 4, "{} of {before} blocks", blocks());
+    }
+
+    #[test]
+    fn an_allocation_never_shrinks_a_file() {
+        let (directory, file) = file_with(b"content");
+        let content = || fs::read(directory.join("file")).unwrap();
+        allocate(&file, KEEP_SIZE, 0, 1 << 20).unwrap();
+        assert_eq!(content(), b"content");
+        allocate(&file, 0, 0, 3).unwrap();
+        assert_eq!(content(), b"content");
+        allocate(&file, 0, 5, 5).unwrap();
+        assert_eq!(content(), b"content\0\0\0");
+    }
+
+    #[test]
+    fn invalid_and_unknown_requests_are_refused() {
+        let (_directory, file) = file_with(b"content");
+        assert_eq!(allocate(&file, 0, 0, 0), Err(Errno::INVAL));
+        assert_eq!(allocate(&file, 0, u64::MAX, 2), Err(Errno::FBIG));
+        assert_eq!(allocate(&file, 0, 1 << 62, 1 << 62), Err(Errno::FBIG));
+        // No drive has this much space.
+        allocate(&file, 0, 0, 1 << 60).unwrap_err();
+        assert_eq!(size_of(&file), Ok(7));
+        for mode in [PUNCH_HOLE, 8, 0x10, 0x11, 0x20, 0x40, u32::MAX] {
+            assert_eq!(allocate(&file, mode, 0, 1), Err(Errno::OPNOTSUPP));
+        }
+    }
+}

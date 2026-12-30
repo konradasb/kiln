@@ -7,9 +7,7 @@ use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
 use rustix::buffer::spare_capacity;
-use rustix::fs::{
-    FileType, OFlags, XattrFlags, fgetxattr, fgetxattr_query, flistxattr, fremovexattr, fsetxattr,
-};
+use rustix::fs::{FileType, OFlags, fgetxattr, fgetxattr_query, flistxattr, fremovexattr};
 use rustix::io::Errno;
 
 use super::Server;
@@ -17,6 +15,7 @@ use super::arguments::Arguments;
 use super::attribute_names::{CAPABILITIES, in_guest, is_privileged, on_host};
 use crate::ExtendedAttributes;
 use crate::fuse::{self, RequestHeader};
+use crate::system::{NO_ATTRIBUTE, set_attribute};
 
 /// The maximum size of a value, and of the list of all names, in Linux.
 const MAX_SIZE: u32 = 1 << 16;
@@ -30,7 +29,7 @@ impl Server {
     ) -> Result<(), Errno> {
         let request: fuse::ExtendedAttributeSize = arguments.take()?;
         let name = on_host(arguments.text()?)?;
-        let file = self.file_with_attributes(node, Errno::NODATA)?;
+        let file = self.file_with_attributes(node, NO_ATTRIBUTE)?;
         if request.size == 0 {
             let size = fgetxattr_query(&file, &*name)?;
             return self.reply_size(size);
@@ -52,8 +51,7 @@ impl Server {
         let size = usize::try_from(request.size).map_err(|_| Errno::INVAL)?;
         let value = arguments.rest().get(..size).ok_or(Errno::INVAL)?;
         let file = self.file_with_attributes(node, Errno::PERM)?;
-        let flags = XattrFlags::from_bits_retain(request.flags);
-        fsetxattr(file, &*name, value, flags)
+        set_attribute(&file, &name, value, request.flags)
     }
 
     /// `FUSE_REMOVEXATTR`
@@ -76,9 +74,9 @@ impl Server {
         let request: fuse::ExtendedAttributeSize = arguments.take()?;
         let max_size = usize::try_from(MAX_SIZE).map_err(|_| Errno::INVAL)?;
         let mut on_host = Vec::with_capacity(max_size);
-        match self.file_with_attributes(header.node, Errno::NODATA) {
+        match self.file_with_attributes(header.node, NO_ATTRIBUTE) {
             Ok(file) => drop(flistxattr(file, spare_capacity(&mut on_host))?),
-            Err(Errno::NODATA) => {}
+            Err(NO_ATTRIBUTE) => {}
             Err(error) => return Err(error),
         }
         let mut names = Vec::new();
@@ -150,7 +148,7 @@ impl Server {
         if self.extended_attributes == ExtendedAttributes::Unsupported {
             return Ok(());
         }
-        let is_missing = |error| matches!(error, Errno::NODATA | Errno::OPNOTSUPP);
+        let is_missing = |error| matches!(error, NO_ATTRIBUTE | Errno::OPNOTSUPP);
         // Most files have none, and this check needs no lock of the inode.
         if fgetxattr_query(file, CAPABILITIES).is_err_and(is_missing) {
             return Ok(());

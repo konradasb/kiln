@@ -32,7 +32,10 @@ fn an_invalid_state_is_refused() {
 fn a_state_cannot_open_a_file_of_a_read_only_directory_for_writes() {
     let state = |flags: OFlags| {
         let node = r#"{"id":2,"parent":1,"name":"61","kind":32768,"lookups":1}"#;
-        let handle = format!(r#"{{"id":0,"node":2,"flags":{}}}"#, flags.bits());
+        let handle = format!(
+            r#"{{"id":0,"node":2,"flags":{}}}"#,
+            open_flags_for_guest(flags)
+        );
         format!(r#"{{"next_node":3,"next_handle":1,"nodes":[{node}],"handles":[{handle}]}}"#)
     };
     let restore = |access, flags| {

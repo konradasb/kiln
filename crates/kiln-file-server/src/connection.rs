@@ -14,9 +14,9 @@ use rustix::io::{Errno, retry_on_intr};
 use zerocopy::{FromZeros, IntoBytes};
 
 use crate::frame::{FrameHeader, FrameKind, MAX_STATE, ReplyHeader};
-use crate::process::{self, Barrier};
 use crate::saved::SavedFiles;
-use crate::{Access, ExtendedAttributes};
+use crate::system::{self, Barrier};
+use crate::{Access, ExtendedAttributes, process};
 
 /// The timeout for all exchanges except the requests of the guest.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -54,7 +54,7 @@ impl Connection {
     ) -> io::Result<Self> {
         Barrier::of_this_process()?.require()?;
         kiln_fork::check_threads()?;
-        let (near, far) = UnixStream::pair()?;
+        let (near, far) = system::connection()?;
         process::start(directory, access, extended_attributes, &far, None)?;
         Self::new(near)
     }
@@ -119,7 +119,7 @@ impl Connection {
     ///
     /// Fails if the server has exited or does not respond in time, or the host refuses the fork.
     pub fn fork_server(&self) -> io::Result<Self> {
-        let (near, far) = UnixStream::pair()?;
+        let (near, far) = system::connection()?;
         status_in(&self.ask(
             &FrameHeader::new(FrameKind::Fork, 0),
             &[far.as_fd()],
@@ -151,12 +151,7 @@ impl Connection {
     /// that no request has encountered yet.
     #[must_use]
     pub fn is_server_running(&self) -> bool {
-        // The host reports a closed connection without being asked for it.
-        let mut socket = [PollFd::new(&self.socket, PollFlags::empty())];
-        // A signal can interrupt the call although it does not wait.
-        let result = retry_on_intr(|| poll(&mut socket, Some(&Timespec::default())));
-        let is_open = result.is_ok() && !socket[0].revents().contains(PollFlags::HUP);
-        is_open && !self.is_lost()
+        !system::is_closed(&self.socket) && !self.is_lost()
     }
 
     /// Sends a frame without a payload, and returns the payload of the reply.
@@ -170,7 +165,7 @@ impl Connection {
         timeout: Duration,
     ) -> io::Result<Vec<u8>> {
         let deadline = Deadline::after(timeout);
-        let (near, far) = UnixStream::pair()?;
+        let (near, far) = system::connection()?;
         near.set_nonblocking(true)?;
         let files: Vec<_> = iter::once(far.as_fd())
             .chain(files.iter().copied())
@@ -178,6 +173,9 @@ impl Connection {
         // After an error, the server may have received a part of the frame.
         self.send(header, &[], &files, deadline)
             .inspect_err(|error| self.lose(error))?;
+        if system::LOSES_PASSED_SOCKETS {
+            self.wait_for_reply(&near, deadline)?;
+        }
         // The exit of the server closes the other copy.
         drop(far);
         receive_reply(&near, deadline).map_err(|error| match error.kind() {
@@ -189,6 +187,22 @@ impl Connection {
                 error
             }
         })
+    }
+
+    /// Waits until a socket has a reply, or the server has exited, or until the deadline.
+    fn wait_for_reply(&self, socket: &UnixStream, deadline: Deadline) -> io::Result<()> {
+        /// The interval between two checks of the server.
+        const INTERVAL: Timespec = Timespec {
+            tv_sec: 0,
+            tv_nsec: 10_000_000,
+        };
+        loop {
+            let mut events = [PollFd::new(socket, PollFlags::IN)];
+            let count = retry_on_intr(|| poll(&mut events, Some(&INTERVAL)))?;
+            if count > 0 || deadline.has_passed() || !self.is_server_running() {
+                return Ok(());
+            }
+        }
     }
 
     /// Sends a frame, with files.
@@ -254,6 +268,11 @@ impl Deadline {
         Self(Instant::now().checked_add(duration))
     }
 
+    /// Returns whether it has passed.
+    fn has_passed(self) -> bool {
+        self.0.is_none_or(|end| end <= Instant::now())
+    }
+
     /// Repeats a system call until it no longer fails for lack of data or room.
     fn retry(
         self,
@@ -296,5 +315,4 @@ fn status_in(payload: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-#[cfg(target_os = "linux")]
 mod tests;

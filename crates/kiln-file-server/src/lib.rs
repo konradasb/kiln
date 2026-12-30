@@ -10,29 +10,27 @@
 #![deny(unsafe_code)]
 #![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #![cfg_attr(not(test), warn(clippy::arithmetic_side_effects))]
-#![cfg_attr(
-    not(target_os = "linux"),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "only the server uses a part of the protocol"
-    )
-)]
 
 mod connection;
+mod directory_entries;
 mod frame;
-#[cfg(target_os = "linux")]
 mod frame_reader;
 mod fuse;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod open_file;
-#[cfg_attr(not(target_os = "linux"), path = "process/absent.rs")]
-#[cfg_attr(target_os = "linux", expect(unsafe_code, reason = "a fork is unsafe"))]
+#[expect(unsafe_code, reason = "a fork is unsafe")]
 mod process;
 mod saved;
-#[cfg(target_os = "linux")]
 mod server;
-#[cfg_attr(not(target_os = "linux"), path = "starter/absent.rs")]
 mod starter;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 pub use connection::Connection;
 pub use frame::{
@@ -41,7 +39,6 @@ pub use frame::{
 };
 pub use open_file::{Direction, FileGrant, FileReply, FileTransfer, FileUse};
 pub use saved::SavedFiles;
-#[cfg(target_os = "linux")]
 pub use server::serve_unconfined;
 pub use starter::ServerStarter;
 

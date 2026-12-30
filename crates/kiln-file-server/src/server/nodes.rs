@@ -1,9 +1,10 @@
 //! The files and directories that a guest has looked up.
 //!
 //! A guest refers to a file by a node number as long as the file is in its cache. A node stores the
-//! directory and the name under which the guest found the file, and an `O_PATH` descriptor. A guest
-//! can have far more nodes than a process can have descriptors, so the oldest descriptors are
-//! closed. The file is then opened again by its name, and used only if it is still the same inode.
+//! directory and the name under which the guest found the file, and a [reference](FileReference)
+//! to the file, which is an `O_PATH` descriptor on Linux. A guest can have far more nodes than a
+//! process can have descriptors, so the oldest references are dropped. The file is then found again
+//! by its name, and used only if it is still the same inode.
 //!
 //! The names also make the table independent of the process: a snapshot contains them, and a
 //! restored server opens each file on its first use. Until then, the first file with the name and
@@ -12,7 +13,6 @@
 //! change of this name.
 
 mod changed_names;
-mod identity;
 mod restored_names;
 mod state;
 
@@ -27,7 +27,7 @@ use rustix::io::Errno;
 use super::names::check_name;
 use crate::fuse::ROOT;
 use crate::saved::SavedIdentity;
-use identity::identity_of;
+use crate::system::{FileReference, device_of, identity_of};
 use restored_names::RestoredNames;
 
 /// The maximum number of nodes. A node with a short name takes about 350 bytes of memory. With the
@@ -59,7 +59,7 @@ impl Inode {
     /// Returns the inode with these attributes.
     pub(super) fn of(attributes: &Stat) -> Self {
         Self {
-            device: attributes.st_dev,
+            device: device_of(attributes),
             number: attributes.st_ino,
         }
     }
@@ -75,8 +75,8 @@ struct Node {
     /// The previous name and its directory, if the guest has found the file under several names. If
     /// these are hard links, the file keeps this name after the removal of the current one.
     other_name: Option<(u64, CString)>,
-    /// Whether the current name no longer refers to the file. After that, only the descriptor does.
-    /// A restored node without a descriptor has lost its file.
+    /// Whether the current name no longer refers to the file. After that, only the reference does.
+    /// A restored node without a reference has lost its file.
     is_unlinked: bool,
     /// The file type.
     kind: FileType,
@@ -86,8 +86,8 @@ struct Node {
     saved: Option<SavedIdentity>,
     /// The number of lookups by the guest, without the forgotten ones.
     lookups: u64,
-    /// The `O_PATH` descriptor, and its position in the order of opening.
-    descriptor: Option<(u64, Rc<OwnedFd>)>,
+    /// The reference to the file, and its position in the order of creation.
+    reference: Option<(u64, Rc<FileReference>)>,
 }
 
 impl Node {
@@ -113,7 +113,7 @@ impl Node {
 #[derive(Debug)]
 pub(super) struct Nodes {
     /// The shared directory.
-    root: Rc<OwnedFd>,
+    root: Rc<FileReference>,
     /// All other nodes, by number.
     by_number: BTreeMap<u64, Node>,
     /// The nodes with a known inode. Two hard links of a file have one node, but can have two after
@@ -121,26 +121,26 @@ pub(super) struct Nodes {
     by_inode: BTreeSet<(Inode, u64)>,
     /// The restored nodes without a known inode, except those that have lost their file.
     restored: RestoredNames,
-    /// The nodes whose descriptors can be closed, oldest first.
-    closable: BTreeMap<u64, u64>,
-    /// The maximum number of open descriptors.
-    max_descriptors: usize,
+    /// The nodes whose references can be dropped, oldest first.
+    droppable: BTreeMap<u64, u64>,
+    /// The maximum number of references that can be dropped.
+    max_references: usize,
     /// The next node number. Numbers are not reused.
     next_node: u64,
-    /// The position of the next descriptor in `closable`.
+    /// The position of the next reference in `droppable`.
     next_position: u64,
 }
 
 impl Nodes {
-    /// Returns a table that contains only the shared directory and keeps this many descriptors.
-    pub(super) fn new(root: Rc<OwnedFd>, max_descriptors: usize) -> Self {
+    /// Returns a table that contains only the shared directory and keeps this many references.
+    pub(super) fn new(root: Rc<FileReference>, max_references: usize) -> Self {
         Self {
             root,
             by_number: BTreeMap::new(),
             by_inode: BTreeSet::new(),
             restored: RestoredNames::default(),
-            closable: BTreeMap::new(),
-            max_descriptors,
+            droppable: BTreeMap::new(),
+            max_references,
             next_node: ROOT.saturating_add(1),
             next_position: 0,
         }
@@ -149,22 +149,23 @@ impl Nodes {
     /// Returns all open descriptors.
     pub(super) fn descriptors(&self) -> impl Iterator<Item = &OwnedFd> {
         let nodes = self.by_number.values();
-        let descriptors = nodes.filter_map(|node| node.descriptor.as_ref());
-        let descriptors = descriptors.map(|(_, descriptor)| &**descriptor);
-        descriptors.chain([&*self.root])
+        let references = nodes.filter_map(|node| node.reference.as_ref());
+        let references = references.map(|(_, reference)| &**reference);
+        let references = references.chain([&*self.root]);
+        references.filter_map(FileReference::descriptor)
     }
 
     /// Removes all nodes except the shared directory.
     pub(super) fn clear(&mut self) {
-        *self = Self::new(Rc::clone(&self.root), self.max_descriptors);
+        *self = Self::new(Rc::clone(&self.root), self.max_references);
     }
 
-    /// Closes the descriptors of all nodes with a name.
+    /// Drops the references of all nodes with a name.
     #[cfg(test)]
-    pub(super) fn close_descriptors(&mut self) {
-        while let Some((_, id)) = self.closable.pop_first() {
+    pub(super) fn drop_references(&mut self) {
+        while let Some((_, id)) = self.droppable.pop_first() {
             if let Some(node) = self.by_number.get_mut(&id) {
-                node.descriptor = None;
+                node.reference = None;
             }
         }
     }
@@ -177,13 +178,13 @@ impl Nodes {
     /// Fails if the file does not exist, or the guest has too many nodes.
     pub(super) fn look_up(&mut self, parent: u64, name: &CStr) -> Result<(u64, Stat), Errno> {
         check_name(name)?;
-        let directory = self.descriptor(parent)?;
-        let file = openat(&directory, name, ALWAYS | OFlags::PATH, Mode::empty())?;
-        let attributes = fstat(&file)?;
-        self.identify(parent, name, &attributes, || identity_of(&file));
+        let directory = self.reference(parent)?;
+        let (file, attributes) = FileReference::find(&directory, name)?;
+        self.identify(parent, name, &attributes, || file.identity());
         let id = self.find_or_add(parent, name, &attributes)?;
-        if self.node(id)?.descriptor.is_none() {
-            self.keep_descriptor(id, Rc::new(file));
+        let known = self.node(id)?.reference.as_ref();
+        if known.is_none_or(|(_, known)| known.depends_on_name()) {
+            self.keep_reference(id, Rc::new(file));
         }
         Ok((id, attributes))
     }
@@ -212,7 +213,7 @@ impl Nodes {
             inode: Some(inode),
             saved: None,
             lookups: 1,
-            descriptor: None,
+            reference: None,
         };
         self.by_number.insert(id, node);
         self.by_inode.insert((inode, id));
@@ -254,8 +255,8 @@ impl Nodes {
         let Some(node) = self.by_number.remove(&id) else {
             return;
         };
-        if let Some((position, _)) = node.descriptor {
-            self.closable.remove(&position);
+        if let Some((position, _)) = node.reference {
+            self.droppable.remove(&position);
         }
         match node.inode {
             Some(inode) => drop(self.by_inode.remove(&(inode, id))),
@@ -280,38 +281,38 @@ impl Nodes {
         self.node(id).map(|node| node.kind)
     }
 
-    /// Returns the `O_PATH` descriptor of a node.
+    /// Returns the reference to the file of a node.
     ///
     /// # Errors
     ///
     /// Fails with `ESTALE` if the node does not exist, or its file has been moved or replaced on
     /// the host.
-    pub(super) fn descriptor(&mut self, id: u64) -> Result<Rc<OwnedFd>, Errno> {
-        // This loop runs from the node up to the first directory with an open descriptor.
-        let mut closed = Vec::new();
+    pub(super) fn reference(&mut self, id: u64) -> Result<Rc<FileReference>, Errno> {
+        // This loop runs from the node up to the first directory with a reference.
+        let mut dropped = Vec::new();
         let mut next = id;
-        let mut descriptor = loop {
+        let mut reference = loop {
             if next == ROOT {
                 break Rc::clone(&self.root);
             }
             let node = self.node(next)?;
-            if let Some((_, descriptor)) = &node.descriptor {
-                break Rc::clone(descriptor);
+            if let Some((_, reference)) = &node.reference {
+                break Rc::clone(reference);
             }
             if node.is_unlinked {
                 return Err(Errno::STALE);
             }
-            if closed.len() >= MAX_DEPTH {
+            if dropped.len() >= MAX_DEPTH {
                 return Err(Errno::LOOP);
             }
-            closed.push(next);
+            dropped.push(next);
             next = node.parent;
         };
-        for id in closed.into_iter().rev() {
-            descriptor = Rc::new(self.open_in(&descriptor, id, OFlags::PATH)?);
-            self.keep_descriptor(id, Rc::clone(&descriptor));
+        for id in dropped.into_iter().rev() {
+            reference = Rc::new(self.find_in(&reference, id)?);
+            self.keep_reference(id, Rc::clone(&reference));
         }
-        Ok(descriptor)
+        Ok(reference)
     }
 
     /// Opens the file of a node with these flags. The caller truncates it, because this must follow
@@ -323,13 +324,13 @@ impl Nodes {
     /// host.
     pub(super) fn open(&mut self, id: u64, flags: OFlags) -> Result<OwnedFd, Errno> {
         if id == ROOT {
-            return open_again(&self.root, flags);
+            return open_again(self.root.as_directory()?, flags);
         }
         let node = self.node(id)?;
         if node.is_unlinked {
             return Err(Errno::STALE);
         }
-        let parent = self.descriptor(node.parent)?;
+        let parent = self.reference(node.parent)?;
         self.open_in(&parent, id, flags)
     }
 
@@ -340,42 +341,66 @@ impl Nodes {
     ///
     /// Fails with `ESTALE` if the guest has removed the name, or the file has been moved or
     /// replaced on the host.
-    pub(super) fn place(&mut self, id: u64) -> Result<(Rc<OwnedFd>, CString), Errno> {
+    pub(super) fn place(&mut self, id: u64) -> Result<(Rc<FileReference>, CString), Errno> {
         let node = self.node(id)?;
         if node.is_unlinked {
             return Err(Errno::STALE);
         }
         let (parent, name) = (node.parent, node.name.clone());
-        let parent = self.descriptor(parent)?;
-        self.open_in(&parent, id, OFlags::PATH)?;
+        let parent = self.reference(parent)?;
+        self.find_in(&parent, id)?;
         Ok((parent, name))
     }
 
+    /// Finds the file of a node in this directory, and checks that it is the right one.
+    fn find_in(&mut self, parent: &Rc<FileReference>, id: u64) -> Result<FileReference, Errno> {
+        let found = FileReference::find(parent, &self.node(id)?.name);
+        let (file, attributes) = found.map_err(stale_if_missing)?;
+        self.check(id, &attributes, || file.identity())?;
+        Ok(file)
+    }
+
     /// Opens the file of a node in this directory, and checks that it is the right one.
-    fn open_in(&mut self, parent: &OwnedFd, id: u64, flags: OFlags) -> Result<OwnedFd, Errno> {
+    fn open_in(
+        &mut self,
+        parent: &FileReference,
+        id: u64,
+        flags: OFlags,
+    ) -> Result<OwnedFd, Errno> {
         let node = self.node(id)?;
-        if !flags.contains(OFlags::PATH)
-            && !matches!(node.kind, FileType::RegularFile | FileType::Directory)
-        {
+        if !matches!(node.kind, FileType::RegularFile | FileType::Directory) {
             return Err(Errno::INVAL);
         }
+        let parent = parent.as_directory()?;
         let file =
             openat(parent, &node.name, ALWAYS | flags, Mode::empty()).map_err(stale_if_missing)?;
-        let attributes = fstat(&file)?;
-        let inode = Inode::of(&attributes);
+        self.check(id, &fstat(&file)?, || identity_of(&file))?;
+        Ok(file)
+    }
+
+    /// Checks that a file with these attributes is that of a node, and learns the inode of a
+    /// restored node.
+    fn check(
+        &mut self,
+        id: u64,
+        attributes: &Stat,
+        identity: impl FnOnce() -> Option<SavedIdentity>,
+    ) -> Result<(), Errno> {
+        let node = self.node(id)?;
+        let inode = Inode::of(attributes);
         if node.inode.is_some_and(|known| known != inode)
             || node.kind != FileType::from_raw_mode(attributes.st_mode)
         {
             return Err(Errno::STALE);
         }
-        if node.excludes(|| identity_of(&file)) {
+        if node.excludes(identity) {
             self.lose_file(id);
             return Err(Errno::STALE);
         }
         if node.inode.is_none() {
             self.learn_inode(id, inode);
         }
-        Ok(file)
+        Ok(())
     }
 
     /// Finds out whether the file with this name and these attributes is that of the restored nodes
@@ -417,20 +442,22 @@ impl Nodes {
         }
     }
 
-    /// Stores the descriptor of a node, and closes the oldest one above the limit.
-    fn keep_descriptor(&mut self, id: u64, descriptor: Rc<OwnedFd>) {
+    /// Stores the reference to the file of a node, and drops the oldest one above the limit.
+    fn keep_reference(&mut self, id: u64, reference: Rc<FileReference>) {
         let Some(node) = self.by_number.get_mut(&id) else {
             return;
         };
         let position = self.next_position;
         self.next_position = position.wrapping_add(1);
-        node.descriptor = Some((position, descriptor));
-        self.closable.insert(position, id);
-        while self.closable.len() > self.max_descriptors
-            && let Some((_, id)) = self.closable.pop_first()
+        if let Some((replaced, _)) = node.reference.replace((position, reference)) {
+            self.droppable.remove(&replaced);
+        }
+        self.droppable.insert(position, id);
+        while self.droppable.len() > self.max_references
+            && let Some((_, id)) = self.droppable.pop_first()
         {
             if let Some(node) = self.by_number.get_mut(&id) {
-                node.descriptor = None;
+                node.reference = None;
             }
         }
     }

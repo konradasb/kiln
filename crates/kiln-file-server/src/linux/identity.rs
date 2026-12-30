@@ -19,19 +19,19 @@ const OVERLAY: i64 = 0x794c_7630;
 
 /// Returns the identity of a shared directory. Without it, the identities of its files are not used
 /// after a restore.
-pub(super) fn identity_of_directory(directory: impl AsFd) -> Option<SavedIdentity> {
+pub(crate) fn identity_of_directory(directory: impl AsFd) -> Option<SavedIdentity> {
     let kind = fstatfs(&directory).ok()?.f_type;
     (kind != OVERLAY).then(|| identity_of(directory)).flatten()
 }
 
 /// Returns the identity of an open file.
-pub(super) fn identity_of(file: impl AsFd) -> Option<SavedIdentity> {
+pub(crate) fn identity_of(file: impl AsFd) -> Option<SavedIdentity> {
     identity_at(file, c"")
 }
 
 /// Returns the identity of the file with this name in a directory. An empty name is the directory
 /// itself.
-pub(super) fn identity_at(directory: impl AsFd, name: &CStr) -> Option<SavedIdentity> {
+pub(crate) fn identity_at(directory: impl AsFd, name: &CStr) -> Option<SavedIdentity> {
     let flags = AtFlags::EMPTY_PATH | AtFlags::SYMLINK_NOFOLLOW;
     let wanted = StatxFlags::INO | StatxFlags::BTIME;
     let found = statx(directory, name, flags, wanted).ok()?;

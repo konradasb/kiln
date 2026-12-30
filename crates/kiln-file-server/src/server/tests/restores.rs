@@ -31,9 +31,7 @@ fn an_exchange_of_names_applies_to_open_files() {
     let (_, other) = share.create("other", OFlags::RDWR, 0o644).unwrap();
     share.write(one, 0, OFlags::empty(), b"1").unwrap();
     share.restore();
-    share
-        .rename_with("one", "other", RenameFlags::EXCHANGE)
-        .unwrap();
+    share.rename_with("one", "other", EXCHANGE).unwrap();
     assert_eq!(share.read(one).unwrap(), b"1");
     assert_eq!(share.read(other).unwrap(), b"");
 }
@@ -115,7 +113,7 @@ fn a_hard_link_does_not_hide_a_restored_node() {
     share.create("one", OFlags::RDWR, 0o644).unwrap();
     assert_eq!(share.read(handle).unwrap(), b"content");
     // Both nodes are found by their names.
-    share.server.nodes.close_descriptors();
+    share.server.nodes.drop_references();
     for id in [node, other] {
         let handle = share.open(id, OFlags::RDONLY).unwrap();
         assert_eq!(share.read(handle).unwrap(), b"content");
@@ -130,7 +128,7 @@ fn a_rename_between_hard_links_changes_nothing() {
         share.rename(name, fuse::ROOT, new_name).unwrap();
         assert!(share.path("one").exists() && share.path("other").exists());
         assert_eq!(share.read(handle).unwrap(), b"content");
-        share.server.nodes.close_descriptors();
+        share.server.nodes.drop_references();
         assert!(share.open(node, OFlags::RDONLY).is_ok());
     }
 }
