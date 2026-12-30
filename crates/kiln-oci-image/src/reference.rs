@@ -81,13 +81,14 @@ impl ImageReference {
     #[must_use]
     pub fn familiar(&self) -> String {
         let name = self.to_string();
-        let Some(repository) = name.strip_prefix(DEFAULT_REGISTRY) else {
-            return name;
-        };
-        let repository = repository.trim_start_matches('/');
-        let official = repository.strip_prefix(DEFAULT_NAMESPACE);
-        let official = official.and_then(|rest| rest.strip_prefix('/'));
-        official.unwrap_or(repository).to_owned()
+        let default = format!("{DEFAULT_REGISTRY}/");
+        let official = format!("{default}{DEFAULT_NAMESPACE}/");
+        let short = [official, default].into_iter().find_map(|prefix| {
+            // Without its first parts, `docker.io/library/a/b` would be the name of another image.
+            let short = name.strip_prefix(&prefix)?;
+            (short.parse().as_ref() == Ok(self)).then(|| short.to_owned())
+        });
+        short.unwrap_or(name)
     }
 
     /// Reads a name. The error is the reason why it is invalid.
@@ -293,6 +294,19 @@ mod tests {
         for name in ["alpine:3", "user/app:1", "quay.io/library/app:1"] {
             let reference: ImageReference = name.parse().unwrap();
             assert_eq!(reference.familiar(), name);
+        }
+        for (name, familiar) in [
+            ("docker.io/library/a/b:1", "library/a/b:1"),
+            ("docker.io/a.b/c:1", "docker.io/a.b/c:1"),
+            ("docker.io.example.com/app:1", "docker.io.example.com/app:1"),
+            (
+                "docker.io:5000/library/app:1",
+                "docker.io:5000/library/app:1",
+            ),
+        ] {
+            let reference: ImageReference = name.parse().unwrap();
+            assert_eq!(reference.familiar(), familiar);
+            assert_eq!(familiar.parse(), Ok(reference));
         }
     }
 

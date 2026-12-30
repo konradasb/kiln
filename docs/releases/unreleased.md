@@ -456,3 +456,5 @@ the release page on GitHub shows this text.
   "Interrupted system call" in rare cases.
 - The conversion of a container image with millions of short file names or nested directories stays
   within the memory limit of 1 GiB. Previously, it could use up to five times as much.
+- `kiln image list` shows the complete name of an image from a registry whose name starts with
+  `docker.io`, such as `docker.io.example.com`. Previously, this start was missing.
