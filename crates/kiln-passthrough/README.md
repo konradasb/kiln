@@ -157,7 +157,7 @@ someone else. Therefore the order is fixed:
 | `requests/device.rs` | the ioctls for the registers, interrupts and reset of a device |
 | `requests/dma.rs` | the ioctls for containers and iommufd |
 | `host_function.rs` | the trait that separates the guest side from VFIO |
-| `configuration.rs` | the configuration space |
+| `configuration.rs` | the configuration space; `capabilities.rs`: its capabilities |
 | `interrupts.rs` | MSI-X and MSI |
 | `pin_interrupt.rs` | INTx |
 | `bar_space.rs` | the initial addresses of the BARs |
