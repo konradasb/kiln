@@ -1,15 +1,13 @@
 //! Runs commands in a guest, copies files and connects to servers, with the guest agent.
 
 use std::io::ErrorKind;
-use std::net::Shutdown;
-use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
 use kiln_agent_protocol::{
-    AttachedProgram, Command, Control, Ending, Entry, EntryKind, FromGuest, FromHost,
-    MAX_CONTENT_SIZE, PORT, ProtocolError, Reason, Refusal, Request, TerminalSize,
+    AttachedProgram, Command, Ending, Entry, EntryKind, FromGuest, FromHost, MAX_CONTENT_SIZE,
+    PORT, ProtocolError, Reason, Refusal, Request, TerminalSize,
 };
 use kiln_file_copy::{CopyError, Destination, Piece};
 use kiln_units::ByteSize;
@@ -19,8 +17,10 @@ use crate::timed_stream::{Limits, TimedStream, deadline_after};
 use crate::vsock::{GuestVsock, VsockError};
 
 mod connection;
+mod running_command;
 
 pub use connection::GuestConnection;
+pub use running_command::{CommandEvent, RunningCommand};
 
 /// Default time limit for the agent to become ready.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -407,103 +407,6 @@ fn name_of(path: &Path) -> Result<String, CopyError> {
         Some(Some(name)) => Ok(name.to_owned()),
         Some(None) => Err(CopyError::UnreadableName(path.to_owned())),
         None => Err(CopyError::InvalidName(path.display().to_string())),
-    }
-}
-
-/// A running command in a guest. The command is killed when this value is dropped, unless it is the
-/// program of a VM from a container image.
-///
-/// Several threads can call the methods concurrently, for example one for output and one for input.
-/// A caller that writes a large input must read the output concurrently.
-#[derive(Debug)]
-pub struct RunningCommand {
-    /// The connection to the agent.
-    connection: UnixStream,
-}
-
-/// An event of a running command.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum CommandEvent {
-    /// Data from the standard output, or from the terminal.
-    Output(Vec<u8>),
-    /// Data from the standard error.
-    ErrorOutput(Vec<u8>),
-    /// The command ended. This is the last event.
-    Ended(Ending),
-}
-
-impl RunningCommand {
-    /// Waits for the next event of the command. Only one thread should call this method.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the command could not be started, or if the connection breaks.
-    pub fn next_event(&self) -> Result<CommandEvent, AgentError> {
-        Ok(match FromGuest::read(&mut &self.connection)? {
-            Some(FromGuest::Output(bytes)) => CommandEvent::Output(bytes),
-            Some(FromGuest::ErrorOutput(bytes)) => CommandEvent::ErrorOutput(bytes),
-            Some(FromGuest::Ended(ending)) => CommandEvent::Ended(ending),
-            Some(FromGuest::Refused(refusal)) => return Err(AgentError::Refused(refusal)),
-            _ => return Err(AgentError::UnexpectedMessage),
-        })
-    }
-
-    /// Writes to the standard input of the command, up to [`MAX_CONTENT_SIZE`] per call. An empty
-    /// input has no effect.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the connection breaks. A write after the end of the command is not an error.
-    pub fn write_input(&self, input: &[u8]) -> Result<(), AgentError> {
-        if input.is_empty() {
-            return Ok(());
-        }
-        self.send(&FromHost::Input(input.to_vec()))
-    }
-
-    /// Closes the standard input of the command.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the connection breaks.
-    pub fn end_input(&self) -> Result<(), AgentError> {
-        self.send(&FromHost::Input(Vec::new()))
-    }
-
-    /// Sends a signal to the command, or resizes its terminal.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the connection breaks.
-    pub fn control(&self, control: Control) -> Result<(), AgentError> {
-        self.send(&FromHost::Control(control))
-    }
-
-    /// Closes the connection, even if other threads are using it. A command that is still running
-    /// is killed, as on drop.
-    pub fn close(&self) {
-        // The connection may be closed already.
-        let _ = self.connection.shutdown(Shutdown::Both);
-    }
-
-    /// Sends a message, unless the command has ended.
-    fn send(&self, message: &FromHost) -> Result<(), AgentError> {
-        match message.write(&mut &self.connection) {
-            // The final event of the command can still be read.
-            Err(ProtocolError::Interrupted(error))
-                if [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset].contains(&error.kind()) =>
-            {
-                Ok(())
-            }
-            result => Ok(result?),
-        }
-    }
-}
-
-/// The descriptor is readable when an event is available.
-impl AsFd for RunningCommand {
-    fn as_fd(&self) -> BorrowedFd<'_> {
-        self.connection.as_fd()
     }
 }
 

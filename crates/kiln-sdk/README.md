@@ -158,6 +158,7 @@ generated.
 | `timed_stream.rs` | streams with a deadline and a cancellation |
 | `events.rs` | the event iterator |
 | `vsock.rs`, `guest_agent.rs` | connections to the guest, and the client of the agent |
+| `guest_agent/running_command.rs` | the events, input and signals of a command in the guest |
 | `guest_agent/connection.rs` | connections to TCP servers in the guest |
 | `error.rs` | the errors and their codes |
 
