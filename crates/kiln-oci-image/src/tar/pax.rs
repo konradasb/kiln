@@ -82,6 +82,8 @@ impl PaxRecords {
             b"size" | b"realsize" => sparse.size = number()?,
             b"offset" => sparse.start_segment(number()?)?,
             b"numbytes" => sparse.end_segment(number()?)?,
+            // The file is one hole.
+            b"map" if value.is_empty() => sparse.map = Vec::new(),
             b"map" => {
                 sparse.map = value
                     .split(|byte| *byte == b',')

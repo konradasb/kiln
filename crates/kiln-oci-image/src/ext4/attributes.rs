@@ -145,12 +145,13 @@ impl Attribute {
 }
 
 /// Converts an access control list from the format of the system calls to that of the disk, which
-/// has no IDs for entries that do not need one.
+/// has no IDs for entries that do not need one. Returns nothing for a list that Linux refuses. It
+/// could not read such a list from the disk, and would deny access to the file.
 fn access_list_to_disk(value: &[u8]) -> Option<Vec<u8>> {
-    /// The tag of an entry for a user with an ID.
-    const USER: u16 = 0x02;
-    /// The tag of an entry for a group with an ID.
-    const GROUP: u16 = 0x08;
+    /// The tags of entries for a user and for a group with an ID.
+    const WITH_ID: [u16; 2] = [0x02, 0x08];
+    /// The tags of entries for the owner, the group of the file, the mask and all others.
+    const WITHOUT_ID: [u16; 4] = [0x01, 0x04, 0x10, 0x20];
 
     let (version, entries) = value.split_first_chunk::<4>()?;
     if u32::from_le_bytes(*version) != 2 {
@@ -162,8 +163,11 @@ fn access_list_to_disk(value: &[u8]) -> Option<Vec<u8>> {
     let mut list = 1_u32.to_le_bytes().to_vec();
     for [tag_1, tag_2, permission_1, permission_2, id @ ..] in entries {
         list.extend([tag_1, tag_2, permission_1, permission_2]);
-        if [USER, GROUP].contains(&u16::from_le_bytes([*tag_1, *tag_2])) {
+        let tag = u16::from_le_bytes([*tag_1, *tag_2]);
+        if WITH_ID.contains(&tag) {
             list.extend(id);
+        } else if !WITHOUT_ID.contains(&tag) {
+            return None;
         }
     }
     Some(list)
@@ -344,6 +348,9 @@ mod tests {
         let expected = [1, 0, 0, 0, 1, 0, 6, 0, 2, 0, 4, 0, 0xe8, 3, 0, 0];
         assert_eq!(access_list_to_disk(&list).as_deref(), Some(&expected[..]));
         assert_eq!(access_list_to_disk(&list[..15]), None);
+        let mut unknown = list;
+        unknown[4] = 3;
+        assert_eq!(access_list_to_disk(&unknown), None);
         assert_eq!(access_list_to_disk(&expected), None);
     }
 }

@@ -579,3 +579,6 @@ the release page on GitHub shows this text.
 - Empty credentials for a registry, such as those of a script with unset variables, no longer prevent
   the download of public images.
 - `NO_PROXY` can contain an IPv6 address with brackets and a port, such as `[fd00::1]:5000`.
+- An OCI image can contain a sparse file without any data, with an empty `GNU.sparse.map`.
+- The conversion of an OCI image refuses an access control list with an unknown tag. Previously, the
+  guest kernel denied all access to the file.

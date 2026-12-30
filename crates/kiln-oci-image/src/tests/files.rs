@@ -191,6 +191,26 @@ fn sparse_files_have_holes() {
     assert_eq!(blocks[&(far / 4096)][..5], *b"last\0");
 }
 
+/// The Go library accepts this map too.
+#[test]
+fn a_sparse_file_can_have_an_empty_map() {
+    let mut writer = ArchiveWriter::default();
+    let records = Header {
+        path: b"pax",
+        kind: b'x',
+        ..Header::default()
+    };
+    writer.add(
+        &records,
+        b"24 GNU.sparse.size=5000\n26 GNU.sparse.numblocks=0\n19 GNU.sparse.map=\n",
+    );
+    let (header, content) = file("hole", "");
+    writer.add(&header, content);
+    let files = convert(&[writer.finish()]).unwrap();
+    assert_eq!(files["hole"].size, 5000);
+    assert_eq!(files["hole"].kind, FoundKind::File([].into()));
+}
+
 #[test]
 fn a_file_with_many_extents_has_a_tree() {
     let segments: Vec<_> = (0..2000)

@@ -39,6 +39,24 @@ fn a_link_to_itself_changes_nothing() {
 }
 
 #[test]
+fn a_link_replaces_a_file_of_its_own_layer() {
+    let layer = layer(&[
+        file("a", "1"),
+        file("b", "2"),
+        special("a", b'1', "b"),
+        file("c", "3"),
+        special("c", b'2', "b"),
+        file("d/e", "4"),
+        special("d", b'1', "d/e"),
+    ]);
+    let files = convert(&[layer]).unwrap();
+    assert_eq!(paths(&files), ["a", "b", "c", "d"]);
+    assert_eq!((content(&files["a"]), files["a"].links), (b"2".to_vec(), 2));
+    assert_eq!(files["c"].kind, FoundKind::SymbolicLink(b"b".to_vec()));
+    assert_eq!((content(&files["d"]), files["d"].links), (b"4".to_vec(), 1));
+}
+
+#[test]
 fn directories_are_merged() {
     let lower = layer(&[directory("d"), file("d/a", "1"), file("d/b", "1")]);
     let restricted = Header {
