@@ -182,6 +182,22 @@ fn an_image_is_removed_with_its_disks_in_all_formats() {
 }
 
 #[test]
+fn unfinished_documents_do_not_remain() {
+    let store = TestStore::new();
+    let image = store.add("one", &["one"]).unwrap();
+    // A killed command leaves its document until the next import.
+    let abandoned = store.0.directory.join("names.new");
+    fs::write(&abandoned, "{").unwrap();
+    drop(store.0.partial_file().unwrap());
+    assert!(!abandoned.exists());
+    // The document cannot replace a directory.
+    let record = image.disk.with_extension("directory");
+    fs::create_dir(&record).unwrap();
+    write_document(&record, &0).unwrap_err();
+    assert!(!record.with_extension(UNFINISHED).exists());
+}
+
+#[test]
 fn an_image_in_use_is_not_removed() {
     let store = TestStore::new();
     let image = store.add("one", &["one"]).unwrap();

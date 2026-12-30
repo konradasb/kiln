@@ -52,6 +52,9 @@ const VM_DIRECTORY: &str = "vms";
 /// The size of the unit in which the kernel counts the storage of a file.
 const STORAGE_UNIT: u64 = 512;
 
+/// The extension of a document until it is complete.
+const UNFINISHED: &str = "new";
+
 /// A directory with converted images.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageStore {
@@ -337,7 +340,11 @@ impl ImageStore {
             let path = self.directory.join(&entry);
             let is_orphaned_record = DiskName::of_record(&entry)
                 .is_some_and(|name| !name.disk(&self.directory).exists());
-            if is_orphaned_record || PartialFile::is_abandoned(&path, &entry) {
+            // Only a command that has locked the store writes a document.
+            let is_unfinished = path
+                .extension()
+                .is_some_and(|extension| extension == UNFINISHED);
+            if is_orphaned_record || is_unfinished || PartialFile::is_abandoned(&path, &entry) {
                 remove_file(&path)?;
             }
         }
@@ -424,7 +431,7 @@ fn remove_file(path: &Path) -> Result<(), StoreError> {
 /// Replaces a JSON document. A reader finds the old or the new one, and never a part of one. The
 /// caller has locked the store.
 fn write_document(path: &Path, document: &impl serde::Serialize) -> Result<(), StoreError> {
-    let unfinished = path.with_extension("new");
+    let unfinished = path.with_extension(UNFINISHED);
     let write = || {
         let mut content = serde_json::to_vec_pretty(document)?;
         content.extend(iter::once(b'\n'));
@@ -432,7 +439,11 @@ fn write_document(path: &Path, document: &impl serde::Serialize) -> Result<(), S
         File::open(&unfinished)?.sync_all()?;
         fs::rename(&unfinished, path)
     };
-    write().map_err(StoreError::about(path))
+    write().map_err(|error| {
+        // Otherwise, the next import removes the file.
+        let _ = fs::remove_file(&unfinished);
+        StoreError::about(path)(error)
+    })
 }
 
 #[cfg(test)]
