@@ -81,3 +81,33 @@ pub fn public_client_config(
     config.alpn_protocols = vec![APPLICATION_PROTOCOL.to_vec()];
     Ok(config)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use kiln_test_files::TestDirectory;
+
+    use super::*;
+    use crate::TestAuthority;
+
+    #[test]
+    fn an_invalid_authority_does_not_disable_the_others() {
+        let directory = TestDirectory::new("public");
+        let valid = TestAuthority::default().write_bundle(&directory);
+        let invalid = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        let mixed = directory.join("mixed.pem");
+        fs::write(&mixed, fs::read_to_string(&valid).unwrap() + invalid).unwrap();
+        let config = public_client_config(Some(&mixed), &[valid]).unwrap();
+        assert_eq!(config.alpn_protocols, [b"http/1.1"]);
+
+        // A file without any valid certificate is probably a mistake.
+        let only_invalid = directory.join("invalid.pem");
+        fs::write(&only_invalid, invalid).unwrap();
+        let error = public_client_config(Some(&mixed), &[only_invalid]).unwrap_err();
+        assert!(
+            matches!(error, CredentialsError::UnusableAuthority { .. }),
+            "{error}"
+        );
+    }
+}

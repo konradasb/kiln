@@ -32,3 +32,22 @@ pub fn set_tcp_options(socket: impl AsFd) -> io::Result<()> {
     sockopt::set_tcp_nodelay(socket, true)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn a_lost_peer_is_detected_after_two_minutes() {
+        let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+        set_tcp_options(&socket).unwrap();
+        assert!(sockopt::socket_keepalive(&socket).unwrap());
+        let idle = sockopt::tcp_keepidle(&socket).unwrap();
+        let interval = sockopt::tcp_keepintvl(&socket).unwrap();
+        let count = sockopt::tcp_keepcnt(&socket).unwrap();
+        assert_eq!(idle + interval * count, Duration::from_mins(2));
+        assert!(sockopt::tcp_nodelay(&socket).unwrap());
+    }
+}

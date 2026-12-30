@@ -4,17 +4,27 @@ use std::fs;
 
 use kiln_test_files::TestDirectory;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConnection, ServerConnection};
+use rustls::{ClientConnection, HandshakeKind, ServerConnection};
 
 use super::*;
 use crate::TestAuthority;
 
-/// Exchanges messages in memory until the handshake is complete on both ends.
+/// Performs a handshake between both ends.
 fn shake_hands(host: &HostCredentials, client: &ClientCredentials) -> Result<(), rustls::Error> {
+    let host = Arc::new(host.server_config().unwrap());
+    let client = Arc::new(client.client_config().unwrap());
+    exchange(&host, &client).map(drop)
+}
+
+/// Exchanges messages in memory until the handshake is complete on both ends. Returns the
+/// connection of the host.
+fn exchange(
+    host: &Arc<ServerConfig>,
+    client: &Arc<ClientConfig>,
+) -> Result<ServerConnection, rustls::Error> {
     let name = ServerName::try_from("127.0.0.1").unwrap();
-    let mut client =
-        ClientConnection::new(Arc::new(client.client_config().unwrap()), name).unwrap();
-    let mut host = ServerConnection::new(Arc::new(host.server_config().unwrap())).unwrap();
+    let mut client = ClientConnection::new(Arc::clone(client), name).unwrap();
+    let mut host = ServerConnection::new(Arc::clone(host)).unwrap();
     while client.is_handshaking() || host.is_handshaking() {
         let mut message = Vec::new();
         while client.wants_write() {
@@ -29,7 +39,7 @@ fn shake_hands(host: &HostCredentials, client: &ClientCredentials) -> Result<(),
         client.read_tls(&mut &message[..]).unwrap();
         client.process_new_packets()?;
     }
-    Ok(())
+    Ok(host)
 }
 
 #[test]
@@ -61,6 +71,24 @@ fn both_ends_accept_certificates_of_their_authority_only() {
     );
 }
 
+/// A resumed session would not show whether the certificate is still valid.
+#[test]
+fn every_connection_presents_the_certificate_of_the_client() {
+    let directory = TestDirectory::new("credentials");
+    let authority = TestAuthority::default();
+    let host = authority.write_host_credentials(&directory);
+    let host = Arc::new(host.server_config().unwrap());
+    let client = authority.write_client_credentials(&directory);
+    let mut client = client.client_config().unwrap();
+    client.resumption = Resumption::default();
+    let client = Arc::new(client);
+    for _ in 0..2 {
+        let connection = exchange(&host, &client).unwrap();
+        assert_eq!(connection.handshake_kind(), Some(HandshakeKind::Full));
+        assert_eq!(connection.alpn_protocol(), Some(&b"http/1.1"[..]));
+    }
+}
+
 #[test]
 fn unusable_files_are_named() {
     let directory = TestDirectory::new("credentials");
@@ -89,13 +117,15 @@ fn unusable_files_are_named() {
     credentials.client_authority = write("empty", "");
     assert!(error(&credentials).starts_with("cannot read a certificate from "));
 
-    let client = ClientCredentials {
-        key: good.key,
-        ..client
+    let error = |credentials: &ClientCredentials| {
+        let config = credentials.client_config();
+        config.map(drop).unwrap_err().to_string()
     };
-    let error = client.client_config().map(drop).unwrap_err().to_string();
-    assert!(
-        error.starts_with("cannot use the certificate in "),
-        "{error}"
-    );
+    let mut credentials = client.clone();
+    let invalid = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    credentials.host_authority = write("invalid", invalid);
+    assert!(error(&credentials).starts_with("cannot use the authority in "));
+    let mut credentials = client;
+    credentials.key = good.key;
+    assert!(error(&credentials).starts_with("cannot use the certificate in "));
 }
