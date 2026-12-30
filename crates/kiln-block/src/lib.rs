@@ -18,6 +18,7 @@ mod configuration;
 mod converting;
 mod copy_guard;
 mod copying;
+mod directory_sync;
 mod disk;
 mod disk_error;
 mod disk_file;

@@ -340,6 +340,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `settling.rs` | Durability of a layer after a fork |
 | `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
 | `disk_transfer.rs`, `received_overlay.rs` | The source and the destination of an overlay that a migration copies |
+| `directory_sync.rs` | Durability of the name of a new file |
 | `disk_source.rs` | Reads of the files of a disk for both kinds of copies |
 | `disk_writer.rs` | Durability of a disk before a snapshot |
 | `merging.rs` | Merge of several layers into one |

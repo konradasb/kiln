@@ -1,5 +1,8 @@
 //! Tests of disks whose image is not raw.
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
 use kiln_image_formats::writer::{Cluster, Qcow2Settings, Qcow2Writer};
 use kiln_overlay::WhenNew;
 
@@ -284,4 +287,20 @@ fn an_image_is_converted_to_a_raw_file() {
     let error = convert(true).unwrap_err();
     assert!(matches!(error, DiskError::Create { .. }), "{error}");
     assert!(raw.exists());
+}
+
+#[test]
+fn a_conversion_writes_to_a_directory_that_it_cannot_read() {
+    let image = Qcow2::new(IoMethod::IoUring);
+    let directory = TestDirectory::new("unreadable");
+    let raw = directory.join("disk.raw");
+    let referenced = [image.0.0.clone()];
+    let format = ImageFormat::Qcow2;
+    // This process can create files in the directory, but cannot open it for a sync.
+    fs::set_permissions(&*directory, Permissions::from_mode(0o300)).unwrap();
+    let converted = convert_image(&image.path(), format, &referenced, &raw, || true);
+    // The removal of the directory requires the permission.
+    fs::set_permissions(&*directory, Permissions::from_mode(0o700)).unwrap();
+    converted.unwrap();
+    assert!(fs::read(&raw).unwrap() == content());
 }

@@ -782,3 +782,6 @@ the release page on GitHub shows this text.
   Previously, it reported an invalid state.
 - A restore refuses a state whose addresses for large BARs of PCI devices are not behind the guest
   memory.
+- `kiln disk convert` syncs the directory of the new image, so that a crash of the host after the
+- `kiln disk convert` syncs the directory of the new image, so that a crash of the host after the
+  command cannot remove the image.

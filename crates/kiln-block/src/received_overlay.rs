@@ -15,6 +15,7 @@ use kiln_overlay::{Layers, OverlayOutline, ReceivedOverlay};
 use kiln_units::ByteSize;
 use rustix::io::Errno;
 
+use crate::directory_sync::sync_directory_of;
 use crate::disk_source::size_of;
 use crate::overlay_file::MODE;
 use crate::ring::Clearing;
@@ -195,15 +196,6 @@ impl Drop for ReceivedOverlayFile {
 /// Returns the error for an invalid request of the other host.
 fn invalid(problem: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, problem)
-}
-
-/// Makes the name of a new file durable.
-fn sync_directory_of(path: &Path) -> io::Result<()> {
-    let directory = match path.parent() {
-        Some(directory) if directory != Path::new("") => directory,
-        _ => Path::new("."),
-    };
-    File::open(directory)?.sync_all()
 }
 
 /// Removes a file that this process has created.
