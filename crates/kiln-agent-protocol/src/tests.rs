@@ -82,9 +82,10 @@ fn a_connection_to_a_server_looks_as_documented() {
     assert_eq!(refusal.reason, Reason::PortClosed);
 }
 
-/// A connection that provides one byte before each timeout.
+/// A connection that provides one byte before each error.
 struct SlowSource<'a> {
     bytes: &'a [u8],
+    error: io::ErrorKind,
     is_late: bool,
 }
 
@@ -92,14 +93,14 @@ impl Read for SlowSource<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         self.is_late = !self.is_late;
         if self.is_late {
-            return Err(io::ErrorKind::TimedOut.into());
+            return Err(self.error.into());
         }
         self.bytes.read(&mut buffer[..1])
     }
 }
 
 #[test]
-fn a_reader_continues_after_a_timeout() {
+fn a_reader_continues_after_a_timeout_and_a_signal() {
     let sent = [
         FromGuest::Output(b"text".to_vec()),
         FromGuest::Output(Vec::new()),
@@ -108,23 +109,29 @@ fn a_reader_continues_after_a_timeout() {
     for message in &sent {
         message.write(&mut bytes).unwrap();
     }
-    let mut source = SlowSource {
-        bytes: &bytes,
-        is_late: false,
-    };
-    let mut reader = MessageReader::default();
-    let mut received = Vec::new();
-    loop {
-        match reader.read(&mut source) {
-            Ok(Some(message)) => received.push(message),
-            Ok(None) => break,
-            Err(ProtocolError::Interrupted(error)) => {
-                assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    // The caller learns only of the timeouts: one before each byte, and one before the end.
+    for (error, reports) in [
+        (io::ErrorKind::TimedOut, bytes.len() + 1),
+        (io::ErrorKind::Interrupted, 0),
+    ] {
+        let mut source = SlowSource {
+            bytes: &bytes,
+            error,
+            is_late: false,
+        };
+        let mut reader = MessageReader::default();
+        let (mut received, mut errors) = (Vec::new(), Vec::new());
+        loop {
+            match reader.read(&mut source) {
+                Ok(Some(message)) => received.push(message),
+                Ok(None) => break,
+                Err(ProtocolError::Interrupted(error)) => errors.push(error.kind()),
+                Err(error) => panic!("{error}"),
             }
-            Err(error) => panic!("{error}"),
         }
+        assert_eq!(received, sent);
+        assert_eq!(errors, vec![error; reports]);
     }
-    assert_eq!(received, sent);
 }
 
 #[test]

@@ -97,7 +97,9 @@ fn an_identity_is_complete_or_missing() {
     ] {
         assert_eq!(identity(incomplete), None, "{incomplete}");
     }
-    let names = ["", "5", &"é".repeat(128), &"é".repeat(129)];
+    // The limit of 256 applies to the bytes of a name, and not to its characters.
+    let longest = "é".repeat(128);
+    let names = ["", "5", &longest, &format!("{longest}a")];
     let are_valid = names.map(MemoryIdentity::is_valid_name);
     assert_eq!(are_valid, [false, true, true, false]);
 }

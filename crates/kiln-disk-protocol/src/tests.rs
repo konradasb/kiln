@@ -83,6 +83,8 @@ fn a_range_consists_of_whole_pieces() {
     assert_eq!(numbers(0, 512), None);
     assert_eq!(numbers(u64::MAX, 4096), None);
     assert_eq!(numbers(1 << 40, 4096), None);
+    let all = pieces.positions(&(0..1 << 52));
+    assert_eq!(all, 0..pieces.disk_size());
 }
 
 proptest! {
