@@ -169,8 +169,7 @@ $ kiln exec web -- mount -o ro,dax /dev/pmem1 /models
 
 ### Unsupported devices
 
-The vsock device cannot be added to a running VM. Declare it in the spec. A device without a
-`socket` allows [connections over the API](vsock.md#connections-over-the-api).
+The vsock device cannot be added to a running VM. Declare it in the spec.
 
 ### Adding a PCI device of the host
 

@@ -185,8 +185,10 @@ rules for every field, and many editors can use it to check a spec as you write 
 
 **A required spec field is missing**
 
-The error names the field. Only a few fields have no default: the kernel to boot, the path of a
-disk, the tap device of a network card, and the vsock socket.
+The error names the field. Only a few fields have no default, mainly those that name a resource of
+the host: the kernel or the firmware to boot, the path of a disk, the tap device of a network card,
+and the socket of a vsock device or of a vhost-user device. A command such as `kiln run` chooses the
+vsock socket itself, but a client of the API must name it.
 
 Add the field to the spec, or pass the corresponding flag on the command line.
 
@@ -340,7 +342,7 @@ end can map. Recreate the VM with `memory.shared = true` as well.
 
 **A device does not exist**
 
-The VM has no disk or network card with the ID in the request. The error lists the existing IDs. The
+The VM has no device of this kind with the ID in the request. The error lists the existing IDs. The
 guest may have released the device already, after an earlier request or by itself.
 
 `kiln inspect` prints the devices of a VM. [The event stream](api.md#events) reports the devices
@@ -350,8 +352,8 @@ that the guest has released.
 
 **A device already exists**
 
-A client added a disk or a network card with an ID that another device of the VM has, or repeated a
-request with a different spec.
+A client added a device with an ID that another device of the VM has, or repeated a request with a
+different spec. The ID of a shared directory is its tag.
 
 Choose another ID, or remove the existing device first.
 
@@ -1508,10 +1510,10 @@ is `CONFIG_PVPANIC_MMIO`. Without the driver, a panic followed by a reset counts
 
 **The guest has not released a device**
 
-A client requested the removal of a disk or a network card, and the guest did not release the device
-within the time limit. The usual causes are a guest that is busy or still booting, and a guest
-kernel without the driver for ACPI hotplug (`CONFIG_HOTPLUG_PCI_ACPI`). The request stays in effect:
-the device disappears as soon as the guest releases it.
+A client requested the removal of a device, and the guest did not release it within the time limit.
+The usual causes are a guest that is busy or still booting, and a guest kernel without the driver for
+ACPI hotplug (`CONFIG_HOTPLUG_PCI_ACPI`). The request stays in effect: the device disappears as soon
+as the guest releases it.
 
 Repeat the command to notify the guest again, or set a longer `--timeout`. A reboot of the guest and
 a stop of the VM complete the removal too.
