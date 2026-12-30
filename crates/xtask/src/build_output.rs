@@ -275,17 +275,16 @@ fn available_kib(output: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
-    /// A directory that is removed at the end of a test.
-    struct Scratch(PathBuf);
+    /// A directory for the output directories of a test.
+    struct Scratch(TestDirectory);
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let name = format!("kiln-build-output-{name}-{}", std::process::id());
-            let path = std::env::temp_dir().join(name);
-            fs::create_dir(&path).unwrap();
-            Self(path)
+            Self(TestDirectory::new(name))
         }
 
         /// Creates an output directory with a program and a build script.
@@ -296,12 +295,6 @@ mod tests {
                 fs::write(directory.join(name), "x").unwrap();
             }
             directory
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

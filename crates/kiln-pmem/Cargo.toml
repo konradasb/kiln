@@ -20,6 +20,7 @@ log.workspace = true
 vmm-sys-util.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 kiln-virtio = { workspace = true, features = ["driver"] }
 
 [lints]

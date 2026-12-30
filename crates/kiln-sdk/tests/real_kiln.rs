@@ -5,12 +5,13 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::num::NonZero;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use std::{env, fs, process, thread};
+use std::{fs, process, thread};
 
 use kiln_lab_files::{kiln_program, lab_kernel, lab_root_disk};
+use kiln_test_files::TestDirectory;
 use nix::sched::{CloneFlags, unshare};
 
 use kiln_sdk::spec::{
@@ -84,8 +85,7 @@ fn wait_until_stopped(client: &Client) -> Vm {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_program_runs_commands_in_a_vm() {
-    let directory = env::temp_dir().join(format!("kiln-sdk-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("sdk");
     let vsock = directory.join("vsock");
     let (client, mut process) = Client::launch(&mut kiln(), &directory.join("api")).unwrap();
     let client = client.with_timeout(DEADLINE);
@@ -110,7 +110,7 @@ fn a_program_runs_commands_in_a_vm() {
     client.delete("web").unwrap();
     assert!(process.wait().unwrap().success());
     // The process removed its files when it ended.
-    fs::remove_dir(directory).unwrap();
+    assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
 }
 
 #[test]
@@ -121,15 +121,6 @@ fn launch_errors_are_distinguished() {
     let mut missing = Command::new("/nowhere/kiln");
     let error = Client::launch(&mut missing, Path::new("/tmp/kiln-none")).unwrap_err();
     assert!(matches!(error, LaunchError::NotStarted { .. }), "{error}");
-}
-
-/// A directory that is removed at the end of the test.
-struct Directory(PathBuf);
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 /// A process that is killed at the end of the test.
@@ -145,12 +136,10 @@ impl Drop for Kiln {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_program_restores_a_vm_in_another_process() {
-    let directory = env::temp_dir().join(format!("kiln-sdk-saved-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    let directory = Directory(directory);
-    let vsock = directory.0.join("vsock");
-    let snapshot = directory.0.join("snapshot");
-    let (client, first) = Client::launch(&mut kiln(), &directory.0.join("api")).unwrap();
+    let directory = TestDirectory::new("sdk-saved");
+    let vsock = directory.join("vsock");
+    let snapshot = directory.join("snapshot");
+    let (client, first) = Client::launch(&mut kiln(), &directory.join("api")).unwrap();
     let mut first = Kiln(first);
     let client = client.with_timeout(DEADLINE);
     client
@@ -165,12 +154,12 @@ fn a_program_restores_a_vm_in_another_process() {
     client.delete("web").unwrap();
     assert!(first.0.wait().unwrap().success());
 
-    let (client, second) = Client::launch(&mut kiln(), &directory.0.join("other")).unwrap();
+    let (client, second) = Client::launch(&mut kiln(), &directory.join("other")).unwrap();
     let mut second = Kiln(second);
     let client = client.with_timeout(DEADLINE);
     let format = client.version().unwrap().snapshot_format;
     assert!(format.reads.contains(&format.writes));
-    let vsock = directory.0.join("other-vsock");
+    let vsock = directory.join("other-vsock");
     let overrides = SpecOverrides {
         name: Some("other".to_owned()),
         vsock: Some(VsockOverrides {
@@ -186,7 +175,7 @@ fn a_program_restores_a_vm_in_another_process() {
     assert_eq!(client.create(&request).unwrap(), vm);
     assert_eq!(run(&vsock, "busybox cat /tmp/file"), "kept\n\nexit 0\n");
     // A restored VM can be saved again.
-    let again = directory.0.join("again");
+    let again = directory.join("again");
     assert_ne!(
         client
             .create_snapshot("other", &again, &SnapshotOptions::default())
@@ -201,10 +190,8 @@ fn a_program_restores_a_vm_in_another_process() {
 #[test]
 #[ignore = "needs a lab host"]
 fn a_program_forks_a_vm() {
-    let directory = env::temp_dir().join(format!("kiln-sdk-forked-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    let directory = Directory(directory);
-    let path = |name: &str| directory.0.join(name);
+    let directory = TestDirectory::new("sdk-forked");
+    let path = |name: &str| directory.join(name);
     // The guest does not use this disk, but its overlays are forked.
     fs::write(path("data"), [0; 4096]).unwrap();
     let mut spec = spec(&path("web.vsock"));
@@ -259,10 +246,8 @@ fn a_program_forks_a_vm() {
 fn children_get_new_networks() {
     // This thread and its child processes have a private network namespace as their host.
     unshare(CloneFlags::CLONE_NEWNET).unwrap();
-    let directory = env::temp_dir().join(format!("kiln-sdk-networks-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
-    let directory = Directory(directory);
-    let path = |name: &str| directory.0.join(name);
+    let directory = TestDirectory::new("sdk-networks");
+    let path = |name: &str| directory.join(name);
     let mut spec = spec(&path("web.vsock"));
     spec.lifecycle.forkable = true;
     spec.networks.push(NetworkSpec {

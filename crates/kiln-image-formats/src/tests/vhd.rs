@@ -1,5 +1,7 @@
 //! Tests of VHD images.
 
+use kiln_test_files::unlinked_file;
+
 use super::*;
 use crate::writer::{VhdBlock, VhdSettings, correct_vhd_checksums, write_vhd};
 use crate::{ImageOutline, Unsupported};
@@ -20,7 +22,7 @@ fn disk(count: u64) -> VhdSettings {
 
 /// Returns a dynamic disk with these blocks, which are completely written.
 fn image(count: u64, blocks: &[(u32, &[u8])]) -> File {
-    let file = new_file();
+    let file = unlinked_file(b"");
     let blocks: Vec<_> = blocks
         .iter()
         .map(|(index, content)| VhdBlock {
@@ -53,7 +55,7 @@ fn error(file: &File) -> FormatError {
 #[test]
 fn a_fixed_disk_is_in_the_file() {
     let content = pattern(1, 3 * 512);
-    let file = new_file();
+    let file = unlinked_file(b"");
     let settings = VhdSettings {
         size: 3 * 512,
         block_size: None,
@@ -96,7 +98,7 @@ fn sectors_without_a_bit_contain_zeros() {
         written: &[0b1010_0001],
         content: &content,
     };
-    let file = new_file();
+    let file = unlinked_file(b"");
     write_vhd(&file, disk(1), &[block]).unwrap();
     let mut expected = content.clone();
     for sector in [1, 3, 4, 5, 6] {
@@ -128,7 +130,7 @@ fn unsupported_vhd_images_are_named() {
         refused,
         FormatError::Unsupported(Unsupported::Version(0x0002_0000))
     ));
-    let refused = error(&file_with(b"text"));
+    let refused = error(&unlinked_file(b"text"));
     assert_eq!(refused.to_string(), "the file is not a vhd image");
 }
 

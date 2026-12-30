@@ -1,32 +1,27 @@
 //! Tests with directories that simulate hosts.
 
-use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::fs;
+use std::path::Path;
 
 use kiln_confinement::PathRulesSupport;
 use kiln_hypervisor::HypervisorError;
+use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 
 use super::*;
 
 /// A directory that is deleted at the end of the test.
-struct Directory(PathBuf);
+struct Directory(TestDirectory);
 
 impl Directory {
     fn new(name: &str, files: &[(&str, &str)]) -> Self {
-        let path = env::temp_dir().join(format!("kiln-doctor-{}-{name}", process::id()));
+        let directory = TestDirectory::new(name);
         for (file, content) in files {
-            let file = path.join(file);
+            let file = directory.join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
-        Self(path)
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        Self(directory)
     }
 }
 

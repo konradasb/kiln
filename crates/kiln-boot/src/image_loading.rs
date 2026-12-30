@@ -253,11 +253,11 @@ fn next_hole(file: &File, from: u64, end: u64) -> Option<Range<u64>> {
 #[cfg(test)]
 mod tests {
     use kiln_memory::{Backing, x86_64_layout};
+    use kiln_test_files::unlinked_file;
     use proptest::collection::vec;
     use proptest::{prop_assert, proptest};
 
     use super::*;
-    use crate::test_file::file_with;
 
     #[test]
     fn a_loaded_image_matches_the_file() {
@@ -268,7 +268,7 @@ mod tests {
         }
         bytes[(4 << 20) + BLOCK - 1] = 7;
         *bytes.last_mut().unwrap() = 9;
-        let file = file_with(&[&[0xaa; 100], bytes.as_slice()].concat());
+        let file = unlinked_file(&[&[0xaa; 100], bytes.as_slice()].concat());
         let layout = x86_64_layout(ByteSize::from_mib(16));
         let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
         let image = Image {
@@ -286,7 +286,7 @@ mod tests {
 
     /// Returns a sparse file of 1 MiB with 4 KiB of data at each of these offsets in KiB.
     fn sparse_file(data_at_kib: &[u64]) -> File {
-        let file = file_with(&[]);
+        let file = unlinked_file(&[]);
         file.set_len(1 << 20).unwrap();
         for offset in data_at_kib {
             file.write_all_at(&[1; 4096], offset << 10).unwrap();
@@ -369,7 +369,7 @@ mod tests {
         let seems_zero = |position: usize| {
             let mut bytes = vec![0; 3 * BLOCK];
             bytes[position] = 1;
-            let file = file_with(&bytes);
+            let file = unlinked_file(&bytes);
             let image = Image {
                 file: &file,
                 position: 0,
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_too_short_is_an_error() {
-        let file = file_with(&[0; 1000]);
+        let file = unlinked_file(&[0; 1000]);
         let layout = x86_64_layout(ByteSize::from_mib(1));
         let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
         let image = Image {

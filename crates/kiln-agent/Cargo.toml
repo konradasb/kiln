@@ -15,5 +15,8 @@ rustix = { workspace = true, features = ["event", "fs", "mount", "net", "process
 thiserror.workspace = true
 vsock.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

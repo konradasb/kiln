@@ -313,9 +313,9 @@ mod tests {
     use std::os::unix::fs::FileExt;
 
     use kiln_memory::x86_64_layout;
+    use kiln_test_files::unlinked_file;
 
     use super::*;
-    use crate::test_file::file_with;
 
     /// The size of guest memory in the tests, which is not a multiple of the piece size.
     const RAM: ByteSize = ByteSize::from_kib((13 << 10) + 8);
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn the_first_piece_is_loaded_immediately() {
         let bytes = content(8 << 20);
-        let file = file_with(&bytes);
+        let file = unlinked_file(&bytes);
         let image = Image {
             file: &file,
             position: 0,
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn pieces_cover_each_image_once() {
-        let file = file_with(&[]);
+        let file = unlinked_file(&[]);
         let images = images(&file, &file);
         let pieces = pieces(&images.images, &memory()).into_iter();
         let in_pages: Vec<_> = pieces
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn images_in_shared_memory_are_not_withheld() {
-        let file = file_with(&[]);
+        let file = unlinked_file(&[]);
         let memory = GuestMemory::new(&x86_64_layout(RAM), Backing::Memfd).unwrap();
         let error = images(&file, &file).withhold(&memory).unwrap_err();
         assert!(matches!(error, MemoryError::Host { .. }), "{error}");
@@ -396,7 +396,7 @@ mod tests {
     #[ignore = "needs a lab host"]
     fn a_running_guest_finds_the_same_memory_as_after_a_complete_load() {
         let (small, large) = (vec![7; 0x1000], content(10 << 20));
-        let files = [&small, &large].map(|content| file_with(content));
+        let files = [&small, &large].map(|content| unlinked_file(content));
         let images = images(&files[0], &files[1]);
         let (before, during) = (memory(), memory());
         images.load(&before).unwrap();
@@ -426,7 +426,7 @@ mod tests {
     #[ignore = "needs a lab host"]
     fn holes_of_a_file_are_neither_withheld_nor_loaded() {
         let bytes = content(10 << 20);
-        let file = file_with(&bytes[..3 << 20]);
+        let file = unlinked_file(&bytes[..3 << 20]);
         file.write_all_at(&bytes[8 << 20..], 8 << 20).unwrap();
         let image = Image {
             file: &file,
@@ -457,7 +457,7 @@ mod tests {
     fn unused_zero_pieces_are_skipped() {
         let mut bytes = content(10 << 20);
         let left_out = |bytes: &[u8]| {
-            let files = [&[7; 0x1000], bytes].map(file_with);
+            let files = [&[7; 0x1000], bytes].map(unlinked_file);
             let memory = memory();
             let mut withheld = images(&files[0], &files[1]).withhold(&memory).unwrap();
             let pieces = withheld.load().unwrap();
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     #[ignore = "needs a lab host"]
     fn a_truncated_file_is_an_error() {
-        let files = [vec![7; 0x1000], content(10 << 20)].map(|content| file_with(&content));
+        let files = [vec![7; 0x1000], content(10 << 20)].map(|content| unlinked_file(&content));
         let memory = memory();
         let mut withheld = images(&files[0], &files[1]).withhold(&memory).unwrap();
         files[1].set_len(5 << 20).unwrap();

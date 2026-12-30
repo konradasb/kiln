@@ -1,5 +1,6 @@
 //! A comparison of arbitrary VHD and VHDX images with an array in memory.
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
 use super::*;
@@ -44,7 +45,7 @@ proptest! {
         }
         disk.truncate(usize::try_from(size).unwrap());
         let block_size = Some(1 << block_bits);
-        let file = new_file();
+        let file = unlinked_file(b"");
         write_vhd(&file, VhdSettings { size, block_size }, &blocks).unwrap();
         prop_assert!(content_of(ImageFormat::Vhd, &file, &[]) == disk);
     }
@@ -76,7 +77,7 @@ proptest! {
             blocks.push(VhdxBlock { index: index.into(), content });
         }
         disk.truncate(usize::try_from(size).unwrap());
-        let file = new_file();
+        let file = unlinked_file(b"");
         let settings = VhdxSettings { size, ..VhdxSettings::default() };
         write_vhdx(&file, settings, &blocks).unwrap();
         prop_assert!(content_of(ImageFormat::Vhdx, &file, &[]) == disk);

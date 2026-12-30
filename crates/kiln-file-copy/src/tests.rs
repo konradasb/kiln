@@ -2,31 +2,23 @@ use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process;
 
 use kiln_agent_protocol::{Entry, EntryKind};
+use kiln_test_files::TestDirectory;
 use proptest::prelude::*;
 
 use super::*;
 
 /// A directory that is removed on drop.
-struct Scratch(PathBuf);
+struct Scratch(TestDirectory);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("kiln-copy-{name}-{}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new(name))
     }
 
     fn at(&self, name: &str) -> PathBuf {
         self.0.join(name)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

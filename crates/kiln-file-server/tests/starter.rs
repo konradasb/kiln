@@ -3,15 +3,15 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 #![expect(unsafe_code, reason = "only the program can allow forks")]
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::{env, process, thread};
+use std::thread;
 
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_file_server::{Access, Connection, ExtendedAttributes, ServerStarter};
+use kiln_test_files::TestDirectory;
 use kiln_units::ByteSize;
 use kiln_unix_socket::send_with_files;
 use rustix::fs::{Mode, OFlags, open};
@@ -20,25 +20,17 @@ use rustix::fs::{Mode, OFlags, open};
 const WRITABLE: [u8; 3] = [1, 1, 0];
 
 /// A shared directory, which is removed on drop.
-struct Directory(PathBuf);
+struct Directory(TestDirectory);
 
 impl Directory {
     fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("kiln-starter-{}-{name}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new(name))
     }
 
     /// Opens the directory for reading, with additional flags.
     fn open(&self, flags: OFlags) -> OwnedFd {
         // `File::options` would ignore `O_PATH`, because `O_ACCMODE` of musl contains it.
-        open(&self.0, flags | OFlags::CLOEXEC, Mode::empty()).unwrap()
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        open(&*self.0, flags | OFlags::CLOEXEC, Mode::empty()).unwrap()
     }
 }
 

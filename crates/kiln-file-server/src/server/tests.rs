@@ -1,9 +1,8 @@
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process;
-use std::sync::atomic::{AtomicU32, Ordering};
 
+use kiln_test_files::TestDirectory;
 use rustix::fs::OFlags;
 use rustix::process::{getegid, geteuid};
 use zerocopy::FromBytes;
@@ -17,8 +16,8 @@ mod listings;
 
 /// A shared directory, and the server for it.
 struct Share {
-    /// The directory, which is removed on drop.
-    directory: PathBuf,
+    /// The directory.
+    directory: TestDirectory,
     /// The server.
     server: Server,
 }
@@ -35,11 +34,7 @@ fn privileges() -> Privileges {
 impl Share {
     /// Returns an empty shared directory.
     fn new(access: Access) -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-file-server-{}-{number}", process::id());
-        let directory = std::env::temp_dir().join(name);
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("file-server");
         let server = Server::new(
             open(&directory),
             access,
@@ -231,12 +226,6 @@ impl Share {
             // A restore between two parts does not change the listing.
             self.restore();
         }
-    }
-}
-
-impl Drop for Share {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.directory);
     }
 }
 

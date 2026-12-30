@@ -572,6 +572,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
  "kiln-file-copy",
+ "kiln-test-files",
  "rustix",
  "thiserror",
  "vsock",
@@ -629,6 +630,7 @@ name = "kiln-bench"
 version = "1.0.1"
 dependencies = [
  "clap",
+ "kiln-test-files",
  "kiln-unix-socket",
  "rustix",
  "serde",
@@ -654,6 +656,7 @@ dependencies = [
  "kiln-overlay",
  "kiln-rate-limit",
  "kiln-served-image",
+ "kiln-test-files",
  "kiln-units",
  "kiln-unix-socket",
  "kiln-virtio",
@@ -678,6 +681,7 @@ dependencies = [
  "kiln-hypervisor",
  "kiln-lab-files",
  "kiln-memory",
+ "kiln-test-files",
  "kiln-unified-kernel",
  "kiln-units",
  "proptest",
@@ -720,6 +724,7 @@ dependencies = [
  "kiln-sdk",
  "kiln-snapshot",
  "kiln-spec",
+ "kiln-test-files",
  "kiln-thread",
  "kiln-tls-gateway",
  "kiln-trace",
@@ -744,6 +749,7 @@ name = "kiln-compressed-kernel"
 version = "1.0.1"
 dependencies = [
  "crc32fast",
+ "kiln-test-files",
  "kiln-unified-kernel",
  "kiln-units",
  "miniz_oxide",
@@ -759,6 +765,7 @@ dependencies = [
  "io-uring",
  "kiln-hypervisor",
  "kiln-memory",
+ "kiln-test-files",
  "kiln-units",
  "landlock",
  "libc",
@@ -813,6 +820,7 @@ dependencies = [
 name = "kiln-cpu-caches"
 version = "1.0.1"
 dependencies = [
+ "kiln-test-files",
  "kiln-units",
 ]
 
@@ -958,6 +966,7 @@ name = "kiln-file-copy"
 version = "1.0.1"
 dependencies = [
  "kiln-agent-protocol",
+ "kiln-test-files",
  "kiln-units",
  "proptest",
  "rustix",
@@ -970,6 +979,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-confinement",
  "kiln-fork",
+ "kiln-test-files",
  "kiln-units",
  "kiln-unix-socket",
  "libc",
@@ -1125,6 +1135,7 @@ version = "1.0.1"
 dependencies = [
  "kiln-crc32c",
  "kiln-direct-io",
+ "kiln-test-files",
  "kiln-units",
  "miniz_oxide",
  "proptest",
@@ -1142,6 +1153,7 @@ dependencies = [
  "kiln-fork",
  "kiln-oci-image",
  "kiln-registry",
+ "kiln-test-files",
  "kiln-units",
  "log",
  "nix",
@@ -1169,6 +1181,7 @@ name = "kiln-jailer"
 version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
+ "kiln-test-files",
  "kiln-units",
  "libc",
  "nix",
@@ -1390,6 +1403,7 @@ dependencies = [
  "kiln-memory",
  "kiln-metrics",
  "kiln-rate-limit",
+ "kiln-test-files",
  "kiln-units",
  "kiln-virtio",
  "log",
@@ -1445,6 +1459,7 @@ dependencies = [
  "kiln-snapshot",
  "kiln-spec",
  "kiln-tap",
+ "kiln-test-files",
  "kiln-tls",
  "kiln-tls-gateway",
  "kiln-trace",
@@ -1502,6 +1517,7 @@ version = "1.0.1"
 dependencies = [
  "crc32fast",
  "kiln-error-codes",
+ "kiln-test-files",
  "proptest",
  "serde",
  "serde_json",
@@ -1611,6 +1627,7 @@ dependencies = [
 name = "kiln-unified-kernel"
 version = "1.0.1"
 dependencies = [
+ "kiln-test-files",
  "kiln-units",
  "proptest",
  "thiserror",
@@ -1650,6 +1667,7 @@ name = "kiln-vfio-files"
 version = "1.0.1"
 dependencies = [
  "kiln-error-codes",
+ "kiln-test-files",
  "kiln-units",
  "thiserror",
 ]
@@ -1753,6 +1771,7 @@ dependencies = [
  "kiln-shared-directory",
  "kiln-snapshot",
  "kiln-spec",
+ "kiln-test-files",
  "kiln-thread",
  "kiln-trace",
  "kiln-unified-kernel",
@@ -2750,6 +2769,7 @@ name = "xtask"
 version = "1.0.1"
 dependencies = [
  "clap",
+ "kiln-test-files",
  "serde",
  "serde_json",
  "sha2",

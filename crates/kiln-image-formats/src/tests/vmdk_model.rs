@@ -1,5 +1,6 @@
 //! A comparison of arbitrary VMDK images with an array in memory.
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
 use super::*;
@@ -36,7 +37,7 @@ impl ArbitraryExtent {
         let Some(grain_bits) = self.grain_bits else {
             let content = pattern(self.sector_count, size);
             disk.extend(&content);
-            return file_with(&content);
+            return unlinked_file(&content);
         };
         let grain_size = 512_usize << grain_bits;
         let mut content = vec![0; size.next_multiple_of(grain_size)];
@@ -68,7 +69,7 @@ impl ArbitraryExtent {
             is_compressed: self.is_compressed,
             descriptor,
         };
-        let file = new_file();
+        let file = unlinked_file(b"");
         write_vmdk_extent(&file, &settings, &grains).unwrap();
         file
     }
@@ -90,7 +91,7 @@ proptest! {
                 format!("RW {} {kind} \"{name}\"", extent.sector_count)
             })
             .collect();
-        let image = file_with(vmdk_descriptor("twoGbMaxExtentSparse", &lines).as_bytes());
+        let image = unlinked_file(vmdk_descriptor("twoGbMaxExtentSparse", &lines).as_bytes());
         let referenced: Vec<_> = names.iter().map(String::as_str).zip(&files).collect();
         prop_assert!(content_of(ImageFormat::Vmdk, &image, &referenced) == disk);
     }

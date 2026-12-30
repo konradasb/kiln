@@ -4,23 +4,25 @@ mod layers;
 
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{process, thread};
+use std::thread;
 
 use kiln_oci_image::verification::{ArchiveWriter, Header, MemoryImage};
 use kiln_oci_image::{Architecture, DiskSettings, write_disk};
+use kiln_test_files::TestDirectory;
 
 use super::*;
 
-/// A store that is removed at the end of the test.
-struct TestStore(ImageStore);
+/// A store in a directory for the test.
+struct TestStore(
+    ImageStore,
+    #[expect(dead_code, reason = "removes the files on drop")] TestDirectory,
+);
 
 impl TestStore {
     /// Creates a store in a new directory, which does not exist yet.
     fn new() -> Self {
-        static NUMBER: AtomicU32 = AtomicU32::new(0);
-        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-image-store-{}-{number}", process::id());
-        Self(ImageStore::new(env::temp_dir().join(name).join("images")))
+        let directory = TestDirectory::new("image-store");
+        Self(ImageStore::new(directory.join("images")), directory)
     }
 
     /// Adds an image with names.
@@ -44,12 +46,6 @@ impl TestStore {
         files.retain(|name| name != "lock");
         files.sort();
         files
-    }
-}
-
-impl Drop for TestStore {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(self.0.directory.parent().unwrap());
     }
 }
 

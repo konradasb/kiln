@@ -1,18 +1,18 @@
 //! Tests with synthetic and invalid kernels.
 
 use kiln_memory::{Backing, x86_64_layout};
+use kiln_test_files::unlinked_file;
 use kiln_unified_kernel::files::{efi_program, unified_kernel_image};
 use kiln_units::ByteSize;
 use proptest::prelude::*;
 
 use super::*;
-use crate::test_file::file_with;
 
 /// Loads a file into a guest with 32 MiB of memory. Returns the entry point and the end address.
 fn load_bytes(content: &[u8]) -> Result<(Entry, GuestAddress), BootError> {
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
-    let file = file_with(content);
+    let file = unlinked_file(content);
     let kernel = place(&memory, &file)?;
     for image in kernel.placed.images {
         image.load(&memory)?;
@@ -106,7 +106,7 @@ fn a_unified_kernel_image_contains_a_bz_image() {
     let content = efi_program(b"MZ", &[(".initrd", b"initramfs"), (".linux", &kernel)]);
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
-    let file = file_with(&content);
+    let file = unlinked_file(&content);
     let placed = place(&memory, &file).unwrap();
     assert!(matches!(
         placed.entry,
@@ -148,7 +148,7 @@ fn invalid_unified_kernel_images_are_rejected_with_the_reason() {
 #[test]
 fn padding_in_an_elf_file_is_not_loaded() {
     let elf = with_unwritten_section(elf(0x10_0000, &[7; 0x4000], 0x4000), 0x1000, 0x2000);
-    let file = file_with(&elf);
+    let file = unlinked_file(&elf);
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     let kernel = place(&memory, &file).unwrap();
@@ -164,7 +164,7 @@ fn padding_in_an_elf_file_is_not_loaded() {
 fn a_missing_section_table_is_ignored() {
     let mut elf = with_unwritten_section(elf(0x10_0000, &[7; 0x4000], 0x4000), 0x1000, 0x2000);
     elf.pop();
-    let file = file_with(&elf);
+    let file = unlinked_file(&elf);
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     let kernel = place(&memory, &file).unwrap();
@@ -183,7 +183,7 @@ fn a_bz_image_without_a_number_of_setup_sectors_has_four() {
     content[0x1f1] = 0;
     content.resize(5 * 512, 0);
     content.extend([7; 16]);
-    let file = file_with(&content);
+    let file = unlinked_file(&content);
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     for image in place(&memory, &file).unwrap().placed.images {
@@ -245,7 +245,7 @@ fn firmware_needs_a_pvh_entry_point() {
     let layout = x86_64_layout(ByteSize::from_mib(32));
     let memory = GuestMemory::new(&layout, Backing::Memfd).unwrap();
     let place = |content: &[u8]| {
-        let file = file_with(content);
+        let file = unlinked_file(content);
         let kernel = place_firmware(&memory, &file)?;
         Ok::<_, BootError>(kernel.entry)
     };

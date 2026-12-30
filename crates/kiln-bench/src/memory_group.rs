@@ -89,12 +89,15 @@ impl Drop for MemoryGroup {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn a_joining_command_keeps_the_arguments_and_the_environment() {
         // A regular file replaces the process list of the group.
-        let path = std::env::temp_dir().join(format!("kiln-bench-group-{}", process::id()));
+        let directory = TestDirectory::new("bench-group");
+        let path = directory.join("group");
         fs::create_dir(&path).unwrap();
         let group = MemoryGroup { path: path.clone() };
         let mut command = Command::new("printf");

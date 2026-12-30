@@ -1,15 +1,15 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
+use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
-use std::{env, process, thread};
 
 use io_uring::opcode;
 use kiln_confinement::ThreadKind;
 use kiln_disk_protocol::DiskServer;
+use kiln_test_files::TestDirectory;
 use rustix::fs::OFlags;
 use vmm_sys_util::signal::{Killable, SIGRTMIN};
 
@@ -169,14 +169,13 @@ fn a_child_uses_the_server_after_an_invalid_message_of_its_parent() {
 }
 
 /// A directory with a disk server, which is removed on drop.
-struct ServerDirectory(PathBuf);
+struct ServerDirectory(TestDirectory);
 
 impl ServerDirectory {
     fn new(name: &str) -> (Self, DiskServer) {
-        let path = env::temp_dir().join(format!("kiln-ring-supply-{}-{name}", process::id()));
-        fs::create_dir(&path).unwrap();
-        let server = DiskServer::listen(&path.join("socket")).unwrap();
-        (Self(path), server)
+        let directory = TestDirectory::new(name);
+        let server = DiskServer::listen(&directory.join("socket")).unwrap();
+        (Self(directory), server)
     }
 
     /// Opens the directory only for path resolution, as a client does.
@@ -185,12 +184,6 @@ impl ServerDirectory {
         let flags = OFlags::PATH | OFlags::DIRECTORY;
         let options = options.read(true).custom_flags(flags.bits().cast_signed());
         options.open(&self.0).unwrap()
-    }
-}
-
-impl Drop for ServerDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -222,9 +215,7 @@ fn a_confined_thread_connects_through_the_server() {
 
 #[test]
 fn only_a_server_for_back_ends_connects_to_streams() {
-    let path = env::temp_dir().join(format!("kiln-ring-supply-{}-streams", process::id()));
-    fs::create_dir(&path).unwrap();
-    let directory = ServerDirectory(path);
+    let directory = ServerDirectory(TestDirectory::new("streams"));
     let listener = UnixListener::bind(directory.0.join("socket")).unwrap();
     for (types, is_permitted) in [
         (SocketTypes::Messages, false),

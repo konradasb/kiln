@@ -121,12 +121,13 @@ fn programs(directory: &Path) -> io::Result<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn only_rust_programs_have_counters() {
-        let name = format!("kiln-coverage-programs-{}", std::process::id());
-        let directory = std::env::temp_dir().join(name);
+        let directory = TestDirectory::new("coverage");
         let tests = directory.join("tests");
         assert!(!has_files(&tests));
         fs::create_dir_all(&tests).unwrap();

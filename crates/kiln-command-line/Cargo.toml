@@ -65,6 +65,7 @@ nix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
+kiln-test-files.workspace = true
 proptest.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

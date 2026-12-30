@@ -4,14 +4,14 @@ use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
-use std::{env, io, process, thread};
+use std::{env, io, thread};
 
 use kiln_image::{ImageError, WhenInUse};
 use kiln_memory::{MemoryError, RamRange, WithheldMemory};
 use kiln_metrics::Traffic;
 use kiln_rate_limit::{Rate, RateLimit};
+use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::DeviceUnderTest;
 use proptest::prelude::*;
@@ -71,8 +71,12 @@ fn rings() -> Arc<RingSupply> {
     Arc::new(RingSupply::until_confinement())
 }
 
-/// An image file that is deleted at the end of the test, and the method for requests to it.
-struct Image(PathBuf, IoMethod);
+/// An image file, the method for requests to it, and the directory of the file and its overlays.
+struct Image(
+    PathBuf,
+    IoMethod,
+    #[expect(dead_code, reason = "removes the files on drop")] TestDirectory,
+);
 
 impl Image {
     /// Creates an image in which every byte of a sector is the number of the sector.
@@ -81,12 +85,10 @@ impl Image {
     }
 
     fn in_directory(directory: &Path) -> Self {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("kiln-block-test-{}-{number}", process::id());
-        let path = directory.join(name);
+        let directory = TestDirectory::new_in(directory, "block");
+        let path = directory.join("image");
         fs::write(&path, content()).unwrap();
-        Self(path, IoMethod::IoUring)
+        Self(path, IoMethod::IoUring, directory)
     }
 
     /// Creates the image for a disk that uses this method.
@@ -115,19 +117,6 @@ impl Image {
         )
         .unwrap();
         Guest::start(block, features)
-    }
-}
-
-impl Drop for Image {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-        let _ = fs::remove_file(self.overlay());
-        let forks = [
-            "parent", "child", "merged", "upper", "second", "third", "fourth",
-        ];
-        for name in forks {
-            let _ = fs::remove_file(self.new_overlay(name));
-        }
     }
 }
 

@@ -1,5 +1,7 @@
 //! Tests of VHDX images.
 
+use kiln_test_files::unlinked_file;
+
 use super::*;
 use crate::writer::{VhdxBlock, VhdxContent, VhdxSettings, correct_vhdx_checksums, write_vhdx};
 use crate::{ImageOutline, Place, Unsupported};
@@ -20,7 +22,7 @@ fn disk(count: u64) -> VhdxSettings {
 
 /// Returns an image with these settings and blocks.
 fn image(settings: VhdxSettings, blocks: &[(u64, VhdxContent<'_>)]) -> File {
-    let file = new_file();
+    let file = unlinked_file(b"");
     let blocks: Vec<_> = blocks
         .iter()
         .map(|(index, content)| VhdxBlock {
@@ -281,6 +283,6 @@ fn one_of_two_headers_is_sufficient() {
         damaged,
         FormatError::WrongChecksum { part: "header" }
     ));
-    let refused = error(&file_with(b"text"));
+    let refused = error(&unlinked_file(b"text"));
     assert_eq!(refused.to_string(), "the file is not a vhdx image");
 }

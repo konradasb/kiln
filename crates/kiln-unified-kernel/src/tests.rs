@@ -1,8 +1,6 @@
 //! Tests with complete files.
 
-use std::fs::File;
-use std::io::Write;
-
+use kiln_test_files::unlinked_file;
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -12,22 +10,9 @@ use crate::{FilePart, UnifiedKernel, UnifiedKernelError};
 /// The contents of the sections: the kernel, the initramfs and the command line.
 type Contents = (Vec<u8>, Option<Vec<u8>>, Option<String>);
 
-/// Returns an unlinked file with this content.
-fn file_with(content: &[u8]) -> File {
-    let thread = std::thread::current().id();
-    let name = format!("kiln-unified-kernel-{}-{thread:?}", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    let mut options = File::options();
-    let options = options.read(true).write(true).create_new(true);
-    let mut file = options.open(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    file.write_all(content).unwrap();
-    file
-}
-
 /// Parses a file, and returns the contents of its sections.
 fn parse(content: &[u8]) -> Result<Option<Contents>, UnifiedKernelError> {
-    let file = file_with(content);
+    let file = unlinked_file(content);
     let Some(image) = UnifiedKernel::find(FilePart::whole(&file).unwrap())? else {
         return Ok(None);
     };

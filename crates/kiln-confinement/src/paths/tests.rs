@@ -7,19 +7,19 @@ use std::os::fd::AsFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::process;
 use std::thread;
-use std::{env, process};
+
+use kiln_test_files::TestDirectory;
 
 use super::*;
 
 /// A directory that is removed on drop.
-struct Scratch(PathBuf);
+struct Scratch(TestDirectory);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = env::temp_dir().join(format!("kiln-paths-{name}-{}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new(name))
     }
 
     /// Creates a directory that contains a file and an empty directory.
@@ -28,12 +28,6 @@ impl Scratch {
         fs::create_dir_all(directory.join("directory")).unwrap();
         fs::write(directory.join("file"), "text").unwrap();
         directory
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

@@ -1,13 +1,14 @@
 //! Tests of the transfer of persistent overlays, without a guest.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
-use std::{env, fs, process};
 
 use kiln_block::{Block, Disk, IoMethod, OverlayOutline, ReceivedOverlayFile, RingSupply, WhenNew};
 use kiln_event_loop::Worker;
 use kiln_image::ImageAccess;
 use kiln_rate_limit::RateLimits;
+use kiln_test_files::TestDirectory;
 
 use super::*;
 use crate::migration::{CopiedOverlay, OverlayPass, OverlaySender};
@@ -21,15 +22,13 @@ const SECTOR: usize = 512;
 /// The sectors in an overlay, with their content.
 type Sectors = BTreeMap<u64, Vec<u8>>;
 
-/// A directory with the files of both hosts, which is deleted at the end of the test.
-struct Hosts(PathBuf);
+/// A directory with the files of both hosts.
+struct Hosts(TestDirectory);
 
 impl Hosts {
     /// Creates the directory with a base. Every byte of the base is 0xff.
     fn new(test: &str) -> Self {
-        let name = format!("kiln-copied-overlays-{test}-{}", process::id());
-        let hosts = Self(env::temp_dir().join(name));
-        fs::create_dir(&hosts.0).unwrap();
+        let hosts = Self(TestDirectory::new(test));
         let size = usize::try_from(SECTORS).unwrap() * SECTOR;
         fs::write(hosts.file("base"), vec![0xff; size]).unwrap();
         hosts
@@ -102,7 +101,7 @@ impl Hosts {
                 "memory": { "size": "16MiB" },
                 "disks": [
                     { "id": "disk0", "path": self.file("base"), "overlay": overlay },
-                    { "id": "disk1", "path": self.file("base"), "temporary_overlay": self.0 },
+                    { "id": "disk1", "path": self.file("base"), "temporary_overlay": *self.0 },
                 ],
             },
             "processor": processor,
@@ -112,12 +111,6 @@ impl Hosts {
             copied_overlays: copied,
             ..outline
         }
-    }
-}
-
-impl Drop for Hosts {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

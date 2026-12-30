@@ -224,8 +224,8 @@ pub(crate) fn refused(action: &'static str, path: &Path, source: io::Error) -> J
 
 #[cfg(test)]
 mod tests {
-    use std::process;
 
+    use kiln_test_files::TestDirectory;
     use rustix::fs::makedev;
 
     use super::*;
@@ -239,8 +239,7 @@ mod tests {
     #[test]
     #[ignore = "needs root"]
     fn an_outdated_device_node_is_replaced() {
-        let root = std::env::temp_dir().join(format!("kiln-devices-{}", process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = TestDirectory::new("devices");
         let path = root.join("userfaultfd");
         let (old, new) = (makedev(10, 100), makedev(10, 101));
         let other_user = JailUser {
@@ -261,6 +260,5 @@ mod tests {
         fs::write(&path, "content").unwrap();
         make_device(&path, new, USER).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "content");
-        fs::remove_dir_all(root).unwrap();
     }
 }

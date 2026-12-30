@@ -10,6 +10,7 @@ use std::{fs, io, thread};
 use kiln_api::{CreateVm, NewChild, NewNetwork, SnapshotFormats, Version, VmOrigin};
 use kiln_error_codes::ErrorCode;
 use kiln_spec::{DiskSpec, NetworkSpec, VmSpec};
+use kiln_test_files::TestDirectory;
 use kiln_unix_socket::{MAX_PASSED_FILES, receive_with_files};
 use serde::Serialize;
 
@@ -18,13 +19,11 @@ use crate::client::tests::{Served, request, socket};
 use crate::{ChildNetwork, OverlayLocation};
 
 /// A new directory, which is removed with its contents.
-struct Directory(PathBuf);
+struct Directory(TestDirectory);
 
 impl Directory {
     fn new() -> Self {
-        let path = socket().with_extension("fork");
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new("sdk-fork"))
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -54,7 +53,7 @@ impl Directory {
                 ..disk()
             },
             DiskSpec {
-                temporary_overlay: Some(self.0.clone()),
+                temporary_overlay: Some(self.0.to_path_buf()),
                 ..disk()
             },
             disk(),
@@ -69,12 +68,6 @@ impl Directory {
             vsock_socket: Some(self.path(&format!("{name}.v"))),
             ..Child::new(name, self.path(&format!("{name}.s")))
         }
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
     }
 }
 

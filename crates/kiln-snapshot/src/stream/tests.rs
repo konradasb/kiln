@@ -2,8 +2,8 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::{env, process};
 
+use kiln_test_files::TestDirectory;
 use proptest::prelude::*;
 use serde_json::json;
 
@@ -68,22 +68,20 @@ fn memory() -> Vec<u8> {
     [[7; 4096], [0; 4096], [9; 4096]].concat()
 }
 
-/// The path of a directory that is removed at the end of the test.
-struct Directory(PathBuf);
+/// The path of a directory that does not exist yet, and its parent.
+struct Directory(
+    PathBuf,
+    #[expect(dead_code, reason = "removes the files on drop")] TestDirectory,
+);
 
 impl Directory {
     fn new(name: &str) -> Self {
-        Self(env::temp_dir().join(format!("kiln-stream-{name}-{}", process::id())))
+        let parent = TestDirectory::new(name);
+        Self(parent.join("snapshot"), parent)
     }
 
     fn read(&self, name: &str) -> Vec<u8> {
         fs::read(self.0.join(name)).unwrap()
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

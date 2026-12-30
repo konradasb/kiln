@@ -159,18 +159,18 @@ pub(super) fn cannot_open(path: &Path) -> impl FnOnce(io::Error) -> RestoreError
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::Read;
     use std::os::unix::fs::symlink;
-    use std::{env, fs, process};
 
+    use kiln_test_files::TestDirectory;
     use rustix::fs::{CWD, Mode, mkfifoat};
 
     use super::*;
 
     /// Creates a directory with the file `state` and symbolic links.
-    fn directory(name: &str) -> PathBuf {
-        let path = env::temp_dir().join(format!("kiln-saved-{name}-{}", process::id()));
-        fs::create_dir(&path).unwrap();
+    fn directory(name: &str) -> TestDirectory {
+        let path = TestDirectory::new(&format!("saved-{name}"));
         fs::write(path.join("state"), "saved").unwrap();
         symlink("state", path.join("inside")).unwrap();
         symlink("../../etc/passwd", path.join("above")).unwrap();
@@ -198,7 +198,6 @@ mod tests {
         }
         // The owner of an ordinary directory decides where its links lead.
         SavedDirectory::at(&path).open("absolute").unwrap();
-        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -215,7 +214,6 @@ mod tests {
             let error = directory.open("fifo").unwrap_err().to_string();
             assert!(error.ends_with("not a regular file"), "{error}");
         }
-        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -260,7 +258,6 @@ mod tests {
         let error = SavedDirectory::find(&path, &files).unwrap_err().to_string();
         assert!(error.contains("/state: "), "{error}");
         assert!(error.ends_with("reading only"), "{error}");
-        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -276,7 +273,6 @@ mod tests {
         content.clear();
         shared.read_to_string(&mut content).unwrap();
         assert_eq!(content, "ved");
-        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]

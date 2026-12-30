@@ -1,13 +1,14 @@
 //! A comparison with images that `qemu-img` has written. The tests do nothing on a host without
 //! this program.
 
-use std::path::PathBuf;
 use std::process::Command;
+
+use kiln_test_files::TestDirectory;
 
 use super::*;
 
 /// A directory that is removed at the end of the test.
-struct Directory(PathBuf);
+struct Directory(TestDirectory);
 
 impl Directory {
     /// Returns nothing if the host does not have `qemu-img`.
@@ -17,9 +18,7 @@ impl Directory {
             println!("skipped, because `qemu-img` is not installed");
             return None;
         }
-        let path = env::temp_dir().join(format!("kiln-{name}-{}", process::id()));
-        fs::create_dir(&path).unwrap();
-        Some(Self(path))
+        Some(Self(TestDirectory::new(name)))
     }
 
     /// Runs `qemu-img` in the directory. `arguments` are separated by spaces.
@@ -42,12 +41,6 @@ impl Directory {
         let content = content_of(format, &self.open(image), &referenced);
         let expected = fs::read(self.0.join(expected)).unwrap();
         assert!(content == expected, "{image}");
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

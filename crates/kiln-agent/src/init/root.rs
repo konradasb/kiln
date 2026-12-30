@@ -210,14 +210,14 @@ impl VirtualFileSystem {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
     #[test]
     fn only_missing_directories_are_created() {
-        let directory = env::temp_dir().join(format!("kiln-root-{}", process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("root");
         let mode_of = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
         let missing = directory.join("tmp");
         create_missing(&missing, 0o1777).unwrap();
@@ -230,6 +230,5 @@ mod tests {
         create_missing(&link, 0o755).unwrap();
         assert!(!link.exists());
         create_missing(&directory.join("absent/etc"), 0o755).unwrap_err();
-        fs::remove_dir_all(&directory).unwrap();
     }
 }

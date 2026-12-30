@@ -28,8 +28,6 @@ mod guest_images;
 mod image_loading;
 mod initramfs;
 mod kernel;
-#[cfg(test)]
-mod test_file;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 

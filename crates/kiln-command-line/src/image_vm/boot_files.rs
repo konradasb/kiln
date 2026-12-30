@@ -99,11 +99,13 @@ impl ReleaseFile {
 mod tests {
     use std::fs;
 
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn a_file_is_found_next_to_the_program_or_in_a_package() {
-        let root = env::temp_dir().join(format!("kiln-boot-files-{}", std::process::id()));
+        let root = TestDirectory::new("boot-files");
         let programs = root.join("bin");
         let libraries = root.join("lib/kiln");
         fs::create_dir_all(&programs).unwrap();
@@ -120,6 +122,5 @@ mod tests {
             fs::write(&path, "").unwrap();
             assert_eq!(file.find(&programs).unwrap(), path);
         }
-        fs::remove_dir_all(&root).unwrap();
     }
 }

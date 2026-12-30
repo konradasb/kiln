@@ -1,9 +1,9 @@
 //! Tests with complete files. The files `*.zst` are from version 1.6.0 of the reference encoder of
 //! Zstandard, and the names contain the level. Together, they use most features of the format.
 
-use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
+use kiln_test_files::unlinked_file;
 use kiln_units::ByteSize;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -38,27 +38,10 @@ impl Destination for Memory {
     }
 }
 
-/// Returns an unlinked file with this content.
-fn file_with(content: &[u8]) -> File {
-    let thread = std::thread::current().id();
-    let name = format!("kiln-compressed-kernel-{}-{thread:?}", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    let mut options = File::options();
-    let mut file = options
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .unwrap();
-    std::fs::remove_file(path).unwrap();
-    file.write_all(content).unwrap();
-    file
-}
-
 /// Finds and decodes a kernel of at most `limit` bytes. Checks that the separately decoded header
 /// matches.
 fn decode(content: &[u8], limit: usize) -> Result<Option<Vec<u8>>, DecodeError> {
-    let file = file_with(content);
+    let file = unlinked_file(content);
     match find(&file)? {
         None => Ok(None),
         Some(Kernel::Image(part)) => {
@@ -211,7 +194,7 @@ fn invalid_files_are_rejected_with_the_reason() {
 
 #[test]
 fn a_header_of_a_short_kernel_is_an_error() {
-    let file = file_with(&gzip(&[1; HEADER_SIZE - 1]));
+    let file = unlinked_file(&gzip(&[1; HEADER_SIZE - 1]));
     let Some(Kernel::Compressed(kernel)) = find(&file).unwrap() else {
         panic!("the file is a gzip file");
     };
@@ -240,7 +223,7 @@ fn compressed_data_without_output_is_limited() {
     let result = decode(&frame, 1000);
     assert!(matches!(result, Err(DecodeError::TooLarge { .. })));
     // The header must be at the start.
-    let file = file_with(&frame);
+    let file = unlinked_file(&frame);
     let Some(Kernel::Compressed(kernel)) = find(&file).unwrap() else {
         panic!("the file is a frame");
     };

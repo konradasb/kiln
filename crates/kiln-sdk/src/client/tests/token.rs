@@ -2,6 +2,7 @@
 
 use std::net::{Ipv4Addr, TcpListener};
 
+use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 use kiln_tls_gateway::TestRouter;
 use rustls::{ServerConnection, StreamOwned};
@@ -19,13 +20,12 @@ struct Routed {
     first: Served,
     second: Served,
     authority: PathBuf,
-    directory: PathBuf,
+    directory: TestDirectory,
 }
 
 impl Routed {
     fn start() -> Self {
-        let directory = socket();
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("sdk");
         let authority = TestAuthority::default();
         let (first, second) = (Served::start(), Served::start());
         let socket_of = |served: &Served| served.client.socket().unwrap().to_owned();
@@ -51,12 +51,6 @@ impl Routed {
         let url = format!("https://{}{path}", self.gateway.address());
         let client = Client::remote_with_token(url, &credentials).unwrap();
         client.with_timeout(PATIENCE)
-    }
-}
-
-impl Drop for Routed {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -145,8 +139,7 @@ fn only_a_verified_host_receives_the_token() {
 
 #[test]
 fn a_redirection_is_not_followed() {
-    let directory = socket();
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("sdk");
     let authority = TestAuthority::default();
     let config = Arc::new(authority.public_server_config());
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -178,5 +171,4 @@ fn a_redirection_is_not_followed() {
     let error = client.with_timeout(PATIENCE).vms().unwrap_err();
     assert!(error.to_string().contains("HTTP status 307"), "{error}");
     server.join().unwrap();
-    fs::remove_dir_all(directory).unwrap();
 }

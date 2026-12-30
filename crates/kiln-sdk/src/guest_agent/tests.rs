@@ -2,9 +2,10 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process, thread};
+
+use kiln_test_files::TestDirectory;
 
 use super::*;
 
@@ -47,12 +48,6 @@ fn entry(path: &[&str], kind: EntryKind) -> FromGuest {
     let path = path.iter().map(|name| (*name).to_owned()).collect();
     let mode = 0o600;
     FromGuest::Entry(Entry { path, kind, mode })
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let path = env::temp_dir().join(format!("kiln-sdk-copy-{name}-{}", process::id()));
-    fs::create_dir(&path).unwrap();
-    path
 }
 
 #[test]
@@ -196,7 +191,7 @@ fn a_guest_cannot_extend_the_time_limit_of_an_attachment() {
 
 #[test]
 fn copy_in_sends_the_files() {
-    let directory = scratch("in");
+    let directory = TestDirectory::new("in");
     fs::write(directory.join("file"), "text").unwrap();
     let from = directory.join("file");
     let ended = vec![FromGuest::Ended(Ending::Exited(0))];
@@ -209,7 +204,6 @@ fn copy_in_sends_the_files() {
     assert_eq!(said[0], request);
     assert_eq!(said[2], FromHost::Input(b"text".to_vec()));
     assert_eq!(said[3], FromHost::Input(Vec::new()));
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -238,7 +232,7 @@ fn write_file_sends_the_content_in_parts() {
 
 #[test]
 fn copy_out_writes_only_to_the_destination() {
-    let directory = scratch("out");
+    let directory = TestDirectory::new("out");
     let to = directory.join("to");
     fs::create_dir(&to).unwrap();
     let copy = |answers| run_client(answers, |agent| agent.copy_out("/srv/site", &to)).0;
@@ -268,5 +262,4 @@ fn copy_out_writes_only_to_the_destination() {
         assert!(matches!(error, AgentError::NotCopied(_)), "{error}");
     }
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-    fs::remove_dir_all(directory).unwrap();
 }

@@ -2,10 +2,10 @@
 
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::{fs, process, thread};
+use std::thread;
 
 use kiln_agent_protocol::{Entry, EntryKind};
+use kiln_test_files::TestDirectory;
 
 use super::*;
 
@@ -34,15 +34,9 @@ fn reason(answers: &[FromGuest]) -> Reason {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("kiln-agent-{name}-{}", process::id()));
-    fs::create_dir(&path).unwrap();
-    path
-}
-
 #[test]
 fn files_go_in_and_out() {
-    let directory = scratch("files");
+    let directory = TestDirectory::new("files");
     let path = directory.to_str().unwrap().to_owned();
     let entry = Entry {
         path: Vec::new(),
@@ -68,7 +62,6 @@ fn files_go_in_and_out() {
         FromGuest::Ended(Ending::Exited(0)),
     ];
     assert_eq!(answers, expected);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

@@ -25,5 +25,8 @@ thiserror.workspace = true
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-oci-image = { workspace = true, features = ["verification"] }
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

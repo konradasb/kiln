@@ -95,8 +95,8 @@ fn parse<Number: FromStr + Default + PartialEq>(text: &str) -> Option<Number> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-    use std::{env, process};
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -114,10 +114,9 @@ mod tests {
 
     /// Reads caches from a directory with these files. An empty text stands for a missing file.
     fn read_from(name: &str, caches: &[Files]) -> Vec<CacheLevel> {
-        let directory: PathBuf =
-            env::temp_dir().join(format!("kiln-caches-{}-{name}", process::id()));
+        let root = TestDirectory::new(name);
         for (index, files) in caches.iter().enumerate() {
-            let directory = directory.join(format!("index{index}"));
+            let directory = root.join(format!("index{index}"));
             fs::create_dir_all(&directory).unwrap();
             let names = [
                 "level",
@@ -131,9 +130,7 @@ mod tests {
                 fs::write(directory.join(name), format!("{text}\n")).unwrap();
             }
         }
-        let levels = read(&directory);
-        fs::remove_dir_all(directory).unwrap();
-        levels
+        read(&root)
     }
 
     #[test]

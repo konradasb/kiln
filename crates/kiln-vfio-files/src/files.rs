@@ -145,13 +145,13 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use kiln_error_codes::ErrorCode;
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
     /// Creates the directory of a device with this driver and group.
-    fn device(name: &str, driver: Option<&str>, group: Option<&str>) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("kiln-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+    fn device(name: &str, driver: Option<&str>, group: Option<&str>) -> TestDirectory {
+        let root = TestDirectory::new(name);
         let directory = root.join("0000:01:00.0");
         fs::create_dir_all(&directory).unwrap();
         for (link, target) in [("driver", driver), ("iommu_group", group)] {
@@ -189,12 +189,10 @@ mod tests {
             let error = HostDeviceFiles::open_one(address, &root, &[]).unwrap_err();
             assert_eq!(error.code(), code, "{error}");
             assert!(error.fix().unwrap().contains(fix), "{error}");
-            fs::remove_dir_all(root).unwrap();
         }
         let other = "02:00.0".parse().unwrap();
         let root = device("absent", None, None);
         let error = HostDeviceFiles::open_one(other, &root, &[]).unwrap_err();
         assert_eq!(error.code(), ErrorCode::HostDeviceNotFound);
-        fs::remove_dir_all(root).unwrap();
     }
 }

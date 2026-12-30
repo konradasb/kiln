@@ -1,5 +1,6 @@
 //! A comparison of arbitrary chains of qcow2 images with an array in memory.
 
+use kiln_test_files::unlinked_file;
 use proptest::prelude::*;
 
 use super::*;
@@ -71,7 +72,7 @@ prop_compose! {
 impl ArbitraryImage {
     /// Writes the image, and applies it to the content of the disk below.
     fn write(&self, below: &mut Vec<u8>) -> File {
-        let file = new_file();
+        let file = unlinked_file(b"");
         let mut writer = Qcow2Writer::new(&file, None, self.settings.clone());
         let size = 1_usize << self.settings.cluster_bits;
         let disk_size = usize::try_from(self.settings.size).unwrap();
@@ -160,7 +161,7 @@ proptest! {
         ranges in prop::collection::vec((0..MAX_SECTORS, 0..MAX_SECTORS), 0..10),
     ) {
         let mut disk = pattern(0, base.unwrap_or(0));
-        let base = base.map(|_| file_with(&disk));
+        let base = base.map(|_| unlinked_file(&disk));
         let mut files: Vec<File> = base.into_iter().collect();
         let mut format = "raw";
         for image in &mut images {

@@ -116,11 +116,11 @@ fn place_header<'file>(
 mod tests {
     use kiln_compressed_kernel::files::{gzip, unified_kernel_image, zboot, zstandard};
     use kiln_memory::{Backing, aarch64_layout};
+    use kiln_test_files::unlinked_file;
     use proptest::prelude::*;
 
     use super::*;
     use crate::GuestImages;
-    use crate::test_file::file_with;
 
     /// The number of bytes in the kernel of [`kernel`].
     const KERNEL_SIZE: usize = 100;
@@ -152,7 +152,7 @@ mod tests {
         let layout = aarch64_layout(ByteSize::from_mib(32));
         let memory = GuestMemory::new(&layout, Backing::Private).unwrap();
         let ram = layout[0].start;
-        let file = file_with(file);
+        let file = unlinked_file(file);
         let base = ram.checked_add(ByteSize::from_mib(2)).unwrap();
         let (kernel, compressed) = place(&memory, &file, base)?;
         let mut images = GuestImages::default();

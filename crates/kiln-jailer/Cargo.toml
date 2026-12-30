@@ -16,5 +16,8 @@ nix = { workspace = true, features = ["fs", "process", "sched"] }
 rustix = { workspace = true, features = ["fs", "mount", "process", "thread"] }
 thiserror.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

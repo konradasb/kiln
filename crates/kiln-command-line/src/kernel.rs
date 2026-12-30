@@ -125,20 +125,18 @@ fn write_new(path: &Path, content: &[u8], is_wanted: impl Fn() -> bool) -> io::R
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
 
     use kiln_compressed_kernel::files::{gzip, unified_kernel_image, zboot, zstandard};
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
     /// A directory that is removed at the end of the test.
-    struct Directory(PathBuf);
+    struct Directory(TestDirectory);
 
     impl Directory {
         fn new(name: &str) -> Self {
-            let path = env::temp_dir().join(format!("kiln-kernel-{name}-{}", process::id()));
-            fs::create_dir(&path).unwrap();
-            Self(path)
+            Self(TestDirectory::new(name))
         }
 
         /// Decompresses a file with this content to the file `Image`.
@@ -151,12 +149,6 @@ mod tests {
 
         fn image(&self) -> PathBuf {
             self.0.join("Image")
-        }
-    }
-
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

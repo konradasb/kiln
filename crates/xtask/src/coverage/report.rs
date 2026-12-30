@@ -170,14 +170,15 @@ fn with_separators(number: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
     use crate::process;
 
     #[test]
     fn code_of_tests_does_not_count() {
-        let root = env::temp_dir().join(format!("kiln-coverage-report-{}", std::process::id()));
+        let root = TestDirectory::new("coverage-report");
         let lines = Lines::from([(1, true), (2, false), (5, true)]);
         let mut files = BTreeMap::new();
         for (path, content) in [
@@ -204,7 +205,6 @@ mod tests {
             }
         }
         let report = Report::new(&root, &files);
-        fs::remove_dir_all(&root).unwrap();
         let count = |total, executed| LineCount { total, executed };
         let expected = [("kiln-a", count(2, 1)), ("kiln-b", count(3, 2))];
         let expected = expected.map(|(name, count)| (name.to_owned(), count));

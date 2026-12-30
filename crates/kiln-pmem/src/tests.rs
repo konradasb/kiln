@@ -1,13 +1,12 @@
 //! Tests of the device with a simulated driver.
 
 use std::num::NonZeroU64;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 use kiln_image::ImageAccess;
 use kiln_rate_limit::Rate;
+use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
 use kiln_virtio::DeviceUnderTest;
 
@@ -42,13 +41,10 @@ fn syncs(per_second: u64) -> RateLimit {
 
 /// Starts a device for a file that is removed immediately.
 fn start(access: ImageAccess, limit: RateLimit) -> DeviceUnderTest<Pmem> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("kiln-pmem-test-{}-{number}", process::id());
-    let path: PathBuf = env::temp_dir().join(name);
+    let directory = TestDirectory::new("pmem");
+    let path = directory.join("image");
     fs::write(&path, [1; 512]).unwrap();
     let image = Image::open(&path, access).unwrap();
-    fs::remove_file(&path).unwrap();
     let worker = Arc::new(Worker::start("test").unwrap());
     DeviceUnderTest::start(Pmem::new(worker, image, RANGE, limit), 0)
 }

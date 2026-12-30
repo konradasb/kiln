@@ -4,9 +4,11 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
-use std::{env, fs, process};
+use std::{env, fs};
+
+use kiln_test_files::TestDirectory;
 
 /// Records each request, and reports one host until its termination.
 const SCRIPT: &str = r#"#!/bin/sh
@@ -19,9 +21,8 @@ esac
 "#;
 
 /// Creates a directory with the script.
-fn directory_with_script(name: &str) -> PathBuf {
-    let directory = env::temp_dir().join(format!("kiln-xtask-{name}-{}", process::id()));
-    fs::create_dir_all(&directory).unwrap();
+fn directory_with_script(name: &str) -> TestDirectory {
+    let directory = TestDirectory::new(&format!("xtask-{name}"));
     let script = directory.join("aws");
     fs::write(&script, SCRIPT).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -62,7 +63,6 @@ fn the_hosts_of_a_killed_task_are_terminated() {
     assert!(requests[0].contains("--filters Name=client-token,Values=kiln-7-* "));
     assert!(requests[1].starts_with("ec2 terminate-instances --instance-ids i-1 "));
     assert_eq!(requests.len(), 3);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -80,5 +80,4 @@ fn all_hosts_of_the_project_can_be_terminated() {
         fs::remove_file(directory.join("requests")).unwrap();
         fs::remove_file(directory.join("terminated")).unwrap();
     }
-    fs::remove_dir_all(directory).unwrap();
 }

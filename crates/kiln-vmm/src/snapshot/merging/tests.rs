@@ -4,6 +4,7 @@
 use std::fs;
 use std::os::unix::fs::{FileExt, MetadataExt};
 
+use kiln_test_files::TestDirectory;
 use serde_json::json;
 
 use super::*;
@@ -12,13 +13,11 @@ use super::*;
 const PAGES: usize = 5;
 
 /// A directory with snapshots, which is removed on drop.
-struct Snapshots(PathBuf);
+struct Snapshots(TestDirectory);
 
 impl Snapshots {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("kiln-merge-{name}-{}", std::process::id()));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(TestDirectory::new(name))
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -63,12 +62,6 @@ impl Snapshots {
         let mut state = File::create(path.join(STATE_FILE)).unwrap();
         write_state(&mut state, &description, &json!({ "number": number })).unwrap();
         path
-    }
-}
-
-impl Drop for Snapshots {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

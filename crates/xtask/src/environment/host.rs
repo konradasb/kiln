@@ -325,7 +325,8 @@ fn quote_all(words: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -341,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_removal_succeeds_only_without_the_directory() {
-        let root = env::temp_dir().join(format!("kiln-xtask-removal-{}", std::process::id()));
+        let root = TestDirectory::new("removal");
         fs::create_dir_all(root.join("run/inner")).unwrap();
         let remove = |directory| {
             let mut shell = Command::new("sh");
@@ -353,6 +354,5 @@ mod tests {
         assert!(remove("run") && !root.join("run").exists());
         assert!(remove("run"));
         assert!(!remove("."));
-        fs::remove_dir_all(&root).unwrap();
     }
 }

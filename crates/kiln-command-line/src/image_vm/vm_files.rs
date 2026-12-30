@@ -270,12 +270,14 @@ fn not_usable(directory: &Path, error: &io::Error) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn data_is_never_replaced() {
-        let store = std::env::temp_dir().join(format!("kiln-vm-files-{}", std::process::id()));
-        let files = VmFiles::of(ImageStore::new(store.clone()), "db");
+        let store = TestDirectory::new("vm-files");
+        let files = VmFiles::of(ImageStore::new(store.to_path_buf()), "db");
         files.write(Some(b"one")).unwrap();
         // Without an overlay, the files are only the rest of an interrupted command.
         files.write(Some(b"two")).unwrap();
@@ -300,7 +302,6 @@ mod tests {
         files.remove().unwrap();
         files.remove().unwrap();
         assert!(!files.directory().exists());
-        fs::remove_dir_all(store).unwrap();
     }
 
     #[test]

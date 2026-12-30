@@ -6,29 +6,32 @@ mod restoration;
 use std::collections::BTreeMap;
 use std::os::unix::net::UnixListener;
 use std::process;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
 use kiln_api::{HostProcess, Vm, VmState};
 use kiln_spec::VmSpec;
+use kiln_test_files::TestDirectory;
 
 use super::*;
 use crate::background::BackgroundVm;
 
-/// A runtime directory that is deleted at the end of the test.
-struct Scratch(RuntimeDirectory);
+/// A runtime directory, which does not exist before the first VM, in a directory for the test.
+struct Scratch(
+    RuntimeDirectory,
+    #[expect(dead_code, reason = "removes the files on drop")] TestDirectory,
+);
 
 impl Scratch {
     fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!("kiln-runtime-{}-{number}", process::id()));
-        Self::with_store(path, None)
+        let directory = TestDirectory::new("runtime");
+        let path = directory.join("runtime");
+        Self(RuntimeDirectory { path, store: None }, directory)
     }
 
-    /// Returns a runtime directory at a path, with this image store.
-    fn with_store(path: PathBuf, store: Option<ImageStore>) -> Self {
-        Self(RuntimeDirectory { path, store })
+    /// Returns the same runtime directory with this image store.
+    fn with_store(mut self, store: ImageStore) -> Self {
+        self.0.store = Some(store);
+        self
     }
 
     /// Creates a VM directory, and keeps it.
@@ -42,13 +45,6 @@ impl Scratch {
     fn names(&self) -> Vec<String> {
         let vms = self.0.vms().unwrap();
         vms.iter().map(|vm| vm.name().to_owned()).collect()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        // The directory does not exist before the first VM.
-        let _ = fs::remove_dir_all(&self.0.path);
     }
 }
 

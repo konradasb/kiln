@@ -24,6 +24,7 @@ kiln-efi.workspace = true
 
 [dev-dependencies]
 kiln-lab-files.workspace = true
+kiln-test-files.workspace = true
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 proptest.workspace = true
 

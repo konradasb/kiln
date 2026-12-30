@@ -37,12 +37,13 @@ fn find_in(prefix: &Path, formula: &str, program: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn the_latest_version_with_the_program_is_found() {
-        let name = format!("kiln-xtask-homebrew-{}", std::process::id());
-        let prefix = std::env::temp_dir().join(name);
+        let prefix = TestDirectory::new("homebrew");
         let install = |formula: &str, program: &str| {
             let programs = prefix.join("opt").join(formula).join("bin");
             fs::create_dir_all(&programs).unwrap();
@@ -58,6 +59,5 @@ mod tests {
         assert_eq!(find(), Some(latest));
         let unversioned = install("llvm", "llvm-ar");
         assert_eq!(find(), Some(unversioned));
-        fs::remove_dir_all(&prefix).unwrap();
     }
 }

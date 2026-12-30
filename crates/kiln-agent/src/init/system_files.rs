@@ -68,6 +68,8 @@ fn replace(path: &str, content: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
@@ -79,14 +81,12 @@ mod tests {
 
     #[test]
     fn a_link_is_replaced_and_not_followed() {
-        let directory = std::env::temp_dir().join(format!("kiln-files-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let directory = TestDirectory::new("files");
         let (target, link) = (directory.join("target"), directory.join("resolv.conf"));
         fs::write(&target, "old").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         replace(link.to_str().unwrap(), "new").unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "old");
         assert_eq!(fs::read_to_string(&link).unwrap(), "new");
-        fs::remove_dir_all(&directory).unwrap();
     }
 }

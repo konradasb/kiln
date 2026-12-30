@@ -17,6 +17,7 @@ kiln-units.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 proptest.workspace = true
 
 [lints]

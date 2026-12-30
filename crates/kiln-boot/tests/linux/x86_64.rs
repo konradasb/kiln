@@ -8,9 +8,10 @@ use kiln_cpu::{CpuSettings, HostProcessor, OptionalFeatures};
 use kiln_hypervisor::{Hypervisor, Kvm};
 use kiln_lab_files::{lab_directory, lab_kernel};
 use kiln_memory::{Backing, GuestMemory, x86_64_layout};
+use kiln_test_files::unlinked_file;
 use kiln_units::ByteSize;
 
-use crate::{check_output, file, initramfs, run_until_reset};
+use crate::{check_output, initramfs, run_until_reset};
 
 /// The first serial port.
 const SERIAL_PORT: u64 = 0x3f8;
@@ -101,5 +102,5 @@ fn vmlinux_without_pvh_boots_with_the_64_bit_protocol() {
         .position(|window| window == note)
         .unwrap();
     kernel[position] = 0;
-    check(&boot(&file(&kernel), ByteSize::from_mib(256)), 256);
+    check(&boot(&unlinked_file(&kernel), ByteSize::from_mib(256)), 256);
 }

@@ -160,7 +160,8 @@ fn refused(action: &'static str, path: &Path, source: io::Error) -> JailError {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -199,7 +200,7 @@ mod tests {
     /// file.
     #[test]
     fn controllers_are_enabled_on_the_way_and_limits_come_before_the_process() {
-        let hierarchy = env::temp_dir().join(format!("kiln-cgroup-{}", process::id()));
+        let hierarchy = TestDirectory::new("cgroup");
         let group = hierarchy.join("kiln/web");
         fs::create_dir_all(&group).unwrap();
         let files = [
@@ -230,6 +231,5 @@ mod tests {
         assert_eq!(read("kiln/cgroup.subtree_control"), "+memory");
         assert_eq!(read("kiln/web/memory.max"), "1G");
         assert_eq!(read("kiln/web/cgroup.procs"), "0");
-        fs::remove_dir_all(&hierarchy).unwrap();
     }
 }

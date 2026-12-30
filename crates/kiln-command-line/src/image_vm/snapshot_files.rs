@@ -191,6 +191,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use kiln_spec::DiskSpec;
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -208,14 +209,6 @@ mod tests {
             spec.disks.push(disk);
         }
         spec
-    }
-
-    /// Creates an empty directory for a test.
-    fn directory(name: &str) -> PathBuf {
-        let name = format!("kiln-snapshot-files-{name}-{}", std::process::id());
-        let directory = std::env::temp_dir().join(name);
-        fs::create_dir(&directory).unwrap();
-        directory
     }
 
     /// Plans the files of a VM `web2` from a snapshot of a VM in the store of the user.
@@ -241,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_restored_vm_has_files_of_its_own() {
-        let directory = directory("own");
+        let directory = TestDirectory::new("own");
         fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
         let mut overrides = SpecOverrides::default();
         let files = plan(&["root", "own"], Some(&directory), &mut overrides).unwrap();
@@ -251,12 +244,11 @@ mod tests {
         assert_eq!(overrides.disks["root"].overlay, Some(vm_files.overlay()));
         // The user chooses the place of the other disk.
         assert!(!overrides.disks.contains_key("own"));
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn a_vm_from_another_store_gets_files_in_the_store_of_the_user() {
-        let directory = directory("other-store");
+        let directory = TestDirectory::new("other-store");
         fs::write(directory.join(SAVED_INITRAMFS), "agent").unwrap();
         let spec = spec(ImageStore::new("/other/images".into()));
         let mut overrides = SpecOverrides::default();
@@ -267,7 +259,6 @@ mod tests {
         assert_eq!(overrides.boot.initramfs, Some(vm_files.initramfs()));
         assert_eq!(overrides.disks["root"].overlay, Some(vm_files.overlay()));
         assert!(!overrides.disks.contains_key("own"));
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -357,11 +348,10 @@ mod tests {
 
     #[test]
     fn a_link_in_a_snapshot_is_not_followed() {
-        let directory = directory("link");
+        let directory = TestDirectory::new("link");
         fs::write(directory.join("secret"), "secret").unwrap();
         symlink(directory.join("secret"), directory.join(SAVED_INITRAMFS)).unwrap();
         assert!(read(&directory.join(SAVED_INITRAMFS)).is_err());
         assert_eq!(read(&directory.join("secret")).unwrap(), b"secret");
-        fs::remove_dir_all(directory).unwrap();
     }
 }

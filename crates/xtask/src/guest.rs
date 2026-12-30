@@ -162,12 +162,13 @@ pub(crate) fn build_image(directory: &Path, name: &str) -> Result<String, Proces
 mod tests {
     use std::time::{Duration, SystemTime};
 
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn a_file_is_older_than_a_changed_source() {
-        let directory = std::env::temp_dir().join(format!("xtask-guest-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let directory = TestDirectory::new("guest");
         let create = |name: &str, age_s| {
             let path = directory.join(name);
             let written = SystemTime::now() - Duration::from_secs(age_s);
@@ -179,6 +180,5 @@ mod tests {
         assert!(!is_older(&image, std::slice::from_ref(&old)));
         assert!(is_older(&image, &[old.clone(), new]));
         assert!(is_older(&directory.join("missing"), &[old]));
-        fs::remove_dir_all(&directory).unwrap();
     }
 }

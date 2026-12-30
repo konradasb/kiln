@@ -105,12 +105,13 @@ fn run_vm(images: &Path, run: &Path, share: &JobShare) -> Result<(), Box<dyn Err
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn a_launcher_without_a_signature_is_built_again() {
-        let directory = std::env::temp_dir().join(format!("xtask-mac-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let directory = TestDirectory::new("mac");
         fs::write(directory.join("launch.swift"), "print(1)\n").unwrap();
         let launcher = directory.join("launch");
         // The signature fails, because there is no file with the entitlement.
@@ -122,6 +123,5 @@ mod tests {
         fs::copy(entitlements, directory.join("entitlements.plist")).unwrap();
         build_launcher(&directory, &directory).unwrap();
         assert!(launcher.exists());
-        fs::remove_dir_all(&directory).unwrap();
     }
 }

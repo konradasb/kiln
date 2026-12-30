@@ -39,18 +39,18 @@ fn files_in(directory: &Path) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::TestDirectory;
+
     use super::*;
 
     #[test]
     fn only_certificates_of_authorities_are_found() {
-        let directory = env::temp_dir().join(format!("kiln-authorities-{}", std::process::id()));
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("authorities");
         for name in ["b.crt", "a.crt", "client.cert", "client.key", "crt"] {
             fs::write(directory.join(name), "").unwrap();
         }
         let expected = ["a.crt", "b.crt"].map(|name| directory.join(name));
         assert_eq!(files_in(&directory), expected);
-        fs::remove_dir_all(&directory).unwrap();
         assert_eq!(files_in(&directory), [""; 0].map(PathBuf::from));
     }
 }

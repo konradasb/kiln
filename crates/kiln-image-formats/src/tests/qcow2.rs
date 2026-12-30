@@ -1,5 +1,6 @@
 //! Tests of qcow2 images.
 
+use kiln_test_files::unlinked_file;
 use kiln_units::ByteSize;
 
 use super::*;
@@ -11,7 +12,7 @@ const CLUSTER: usize = 1 << 16;
 
 /// Returns an image with these settings and clusters.
 fn image(settings: Qcow2Settings, clusters: &[(u64, Cluster<'_>)]) -> File {
-    let file = new_file();
+    let file = unlinked_file(b"");
     let mut writer = Qcow2Writer::new(&file, None, settings);
     for (index, cluster) in clusters {
         writer.write(*index, *cluster).unwrap();
@@ -99,7 +100,7 @@ fn adjacent_clusters_share_an_extent() {
 fn missing_clusters_are_in_the_backing_file() {
     let (one, two) = (pattern(1, CLUSTER), pattern(2, CLUSTER));
     // The raw file is smaller than the disk above it, and its end is within a sector.
-    let raw = file_with(&pattern(3, 2 * CLUSTER + 700));
+    let raw = unlinked_file(&pattern(3, 2 * CLUSTER + 700));
     let middle = image(
         on_backing(3, "base.img", "raw"),
         &[(0, Cluster::Compressed(&one))],
@@ -121,7 +122,7 @@ fn missing_clusters_are_in_the_backing_file() {
 
 #[test]
 fn zero_clusters_hide_the_backing_file() {
-    let raw = file_with(&pattern(3, 2 * CLUSTER));
+    let raw = unlinked_file(&pattern(3, 2 * CLUSTER));
     let top = image(on_backing(2, "raw", "raw"), &[(0, Cluster::Zeros)]);
     let content = content_of(ImageFormat::Qcow2, &top, &[("raw", &raw)]);
     assert!(content[..CLUSTER].iter().all(|byte| *byte == 0));
@@ -149,7 +150,7 @@ fn a_backing_file_can_be_larger_than_the_disk() {
 
 #[test]
 fn only_named_files_are_used() {
-    let raw = file_with(&pattern(3, CLUSTER));
+    let raw = unlinked_file(&pattern(3, CLUSTER));
     let secret = image(on_backing(1, "/etc/shadow", "raw"), &[]);
     let error = read_map(ImageFormat::Qcow2, &secret, &[]).unwrap_err();
     assert!(matches!(error, FormatError::NotNamed { .. }), "{error}");
@@ -196,7 +197,7 @@ fn the_format_of_a_backing_file_is_not_guessed() {
 
 #[test]
 fn clusters_can_be_in_another_file() {
-    let (image, data) = (new_file(), new_file());
+    let (image, data) = (unlinked_file(b""), unlinked_file(b""));
     let settings = Qcow2Settings {
         data_file: Some("disk.data".to_owned()),
         ..disk(3)
@@ -217,7 +218,7 @@ fn clusters_can_be_in_another_file() {
 
 #[test]
 fn subclusters_have_their_own_locations() {
-    let below = file_with(&pattern(3, CLUSTER));
+    let below = unlinked_file(&pattern(3, CLUSTER));
     let own = pattern(1, CLUSTER);
     let settings = Qcow2Settings {
         has_subclusters: true,
@@ -237,7 +238,7 @@ fn subclusters_have_their_own_locations() {
 
 #[test]
 fn a_cluster_with_zero_subclusters_only_has_no_data() {
-    let below = file_with(&pattern(3, CLUSTER));
+    let below = unlinked_file(&pattern(3, CLUSTER));
     let settings = Qcow2Settings {
         has_subclusters: true,
         ..on_backing(1, "below", "raw")
@@ -306,9 +307,12 @@ fn unsupported_features_are_named() {
 
 #[test]
 fn another_format_is_an_error() {
-    let raw = file_with(&pattern(1, CLUSTER));
+    let raw = unlinked_file(&pattern(1, CLUSTER));
     assert_eq!(message(&raw), "the file is not a qcow2 image");
-    assert_eq!(message(&new_file()), "the file is not a qcow2 image");
+    assert_eq!(
+        message(&unlinked_file(b"")),
+        "the file is not a qcow2 image"
+    );
     assert_eq!(ImageFormat::suggested_by(&raw), None);
     let qcow2 = image(disk(1), &[]);
     assert_eq!(ImageFormat::suggested_by(&qcow2), Some(ImageFormat::Qcow2));
@@ -436,7 +440,7 @@ fn the_number_of_extents_is_limited() {
 
 #[test]
 fn the_number_of_files_is_limited() {
-    let file = new_file();
+    let file = unlinked_file(b"");
     let names: Vec<_> = (0..64).map(|number| number.to_string()).collect();
     let files: Vec<_> = names.iter().map(|name| (name.as_str(), &file)).collect();
     let image = image(disk(1), &[]);
@@ -518,6 +522,6 @@ fn a_conversion_can_be_interrupted() {
     let data = pattern(1, CLUSTER);
     let file = image(disk(1), &[(0, Cluster::Data(&data))]);
     let map = read_map(ImageFormat::Qcow2, &file, &[]).unwrap();
-    let error = convert_to_raw(&map, &[&file], &new_file(), || false).unwrap_err();
+    let error = convert_to_raw(&map, &[&file], &unlinked_file(b""), || false).unwrap_err();
     assert!(matches!(error, ConversionError::Interrupted));
 }

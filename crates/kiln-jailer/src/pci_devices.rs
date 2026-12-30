@@ -184,13 +184,14 @@ fn in_memory_flags() -> MountFlags {
 
 #[cfg(test)]
 mod tests {
-    use std::process;
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
     #[test]
     fn an_entry_keeps_what_identifies_the_device() {
-        let root = std::env::temp_dir().join(format!("kiln-pci-devices-{}", process::id()));
+        let root = TestDirectory::new("pci-devices");
         let address: PciAddress = "01:00.0".parse().unwrap();
         let host = root.join("host");
         let device = host.join("0000:01:00.0");
@@ -221,6 +222,5 @@ mod tests {
             Entry::read(other, &host),
             Err(JailError::NoPciDevice { .. })
         ));
-        fs::remove_dir_all(root).unwrap();
     }
 }

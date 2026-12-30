@@ -171,7 +171,8 @@ fn of_file(path: &Path) -> impl FnOnce(io::Error) -> FileError + use<> {
 mod tests {
     use std::io::Write;
     use std::os::unix::fs::{PermissionsExt, symlink};
-    use std::{env, process};
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
     use crate::{MEMORY_FILE, STATE_FILE};
@@ -179,7 +180,8 @@ mod tests {
     #[test]
     fn only_a_complete_snapshot_is_kept() {
         let names = [STATE_FILE, MEMORY_FILE].map(str::to_owned);
-        let path = env::temp_dir().join(format!("kiln-snapshot-directory-{}", process::id()));
+        let parent = TestDirectory::new("snapshot");
+        let path = parent.join("snapshot");
         drop(SnapshotDirectory::create(&path, &names).unwrap());
         assert!(!path.exists());
 
@@ -196,13 +198,11 @@ mod tests {
         let error = SnapshotDirectory::create(&path, &names).unwrap_err();
         assert_eq!(error.source.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(path.join(STATE_FILE)).unwrap(), b"x");
-        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
     fn an_added_file_does_not_replace_the_target_of_a_link() {
-        let path = env::temp_dir().join(format!("kiln-added-file-{}", process::id()));
-        fs::create_dir(&path).unwrap();
+        let path = TestDirectory::new("added-file");
         let other = path.join("other");
         fs::write(&other, "unrelated").unwrap();
         let unfinished = path.join("working-set.unfinished");
@@ -221,6 +221,5 @@ mod tests {
         add(b"next").unwrap();
         assert_eq!(fs::read(path.join("working-set")).unwrap(), b"next");
         assert!(!unfinished.exists());
-        fs::remove_dir_all(path).unwrap();
     }
 }

@@ -20,6 +20,7 @@ miniz_oxide.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+kiln-test-files.workspace = true
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 miniz_oxide = { workspace = true, features = ["with-alloc"] }
 proptest.workspace = true

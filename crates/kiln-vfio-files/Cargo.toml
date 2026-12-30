@@ -13,5 +13,8 @@ kiln-error-codes.workspace = true
 kiln-units.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

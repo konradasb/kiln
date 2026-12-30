@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use super::overlays::{read_all, write};
 use super::*;
 
-/// A directory that is deleted at the end of the test.
+/// A directory beside an image, which is deleted with it.
 pub(super) struct Directory(PathBuf);
 
 impl Directory {
@@ -25,12 +25,6 @@ impl Directory {
 
     fn file_count(&self) -> usize {
         fs::read_dir(&self.0).unwrap().count()
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

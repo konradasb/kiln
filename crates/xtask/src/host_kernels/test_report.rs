@@ -115,7 +115,8 @@ impl Display for TestReport {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
@@ -127,8 +128,7 @@ mod tests {
 
     /// Returns the report for these logs, whose programs have all failed or all succeeded.
     fn report(name: &str, logs: &[(&str, String)], outcome: JobOutcome) -> TestReport {
-        let directory = env::temp_dir().join(format!("kiln-report-{name}-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let directory = TestDirectory::new(&format!("report-{name}"));
         for (program, log) in logs {
             fs::write(directory.join(format!("{program}.log")), log).unwrap();
         }
@@ -137,7 +137,6 @@ mod tests {
             fs::write(directory.join(FAILED_PROGRAMS), failed.join("\n")).unwrap();
         }
         let report = TestReport::read(HostKernel::Linux7_3, &directory, outcome);
-        fs::remove_dir_all(&directory).unwrap();
         report.unwrap()
     }
 

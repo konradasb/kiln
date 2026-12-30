@@ -3,6 +3,7 @@
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, TcpListener};
 
+use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 use kiln_tls_gateway::{Gateway, VmPresence};
 use rustix::event::{Timespec, poll};
@@ -20,7 +21,7 @@ struct Exposed {
     authority: TestAuthority,
     credentials: ClientCredentials,
     address: String,
-    directory: PathBuf,
+    directory: TestDirectory,
     served: Option<Served>,
     gateway: Option<JoinHandle<()>>,
 }
@@ -31,8 +32,7 @@ impl Exposed {
     }
 
     fn expose(served: Served) -> Self {
-        let directory = socket();
-        fs::create_dir(&directory).unwrap();
+        let directory = TestDirectory::new("sdk");
         let authority = TestAuthority::default();
         let host = authority.write_host_credentials(&directory);
         let credentials = authority.write_client_credentials(&directory);
@@ -66,7 +66,6 @@ impl Drop for Exposed {
         // The gateway ends with the VM.
         self.served.take();
         self.gateway.take().unwrap().join().unwrap();
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -135,8 +134,7 @@ fn serve_echo(listener: &TcpListener, config: &Arc<ServerConfig>, count: usize) 
 #[test]
 fn a_remote_console_carries_both_directions() {
     let authority = TestAuthority::default();
-    let directory = socket();
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("sdk");
     let credentials = authority.write_client_credentials(&directory);
     let config = authority.write_host_credentials(&directory).server_config();
     let config = Arc::new(config.unwrap());
@@ -163,7 +161,6 @@ fn a_remote_console_carries_both_directions() {
     let received = server.join().unwrap();
     let lengths: Vec<_> = received.iter().map(Vec::len).collect();
     assert_eq!(lengths, [input.len(), 0]);
-    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]
@@ -258,8 +255,7 @@ fn both_sides_verify_the_certificate_authority() {
 
 #[test]
 fn a_silent_host_does_not_block_a_client() {
-    let directory = socket();
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new("sdk");
     let credentials = TestAuthority::default().write_client_credentials(&directory);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -286,5 +282,4 @@ fn a_silent_host_does_not_block_a_client() {
         assert!(matches!(error, Err(Error::Cancelled)), "{error:?}");
     });
     assert!(started.elapsed() < PATIENCE);
-    fs::remove_dir_all(directory).unwrap();
 }

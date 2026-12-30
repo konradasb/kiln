@@ -149,13 +149,14 @@ pub(super) fn save_results(job: &Job, lab: &Path, results: &Path) -> io::Result<
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process};
+
+    use kiln_test_files::TestDirectory;
 
     use super::*;
 
     #[test]
     fn a_directory_is_replaced_and_single_files_are_added() {
-        let root = env::temp_dir().join(format!("kiln-xtask-job-{}", process::id()));
+        let root = TestDirectory::new("job");
         let (from, lab) = (root.join("from"), root.join("lab"));
         fs::create_dir_all(from.join("inner")).unwrap();
         fs::create_dir_all(lab.join("tests")).unwrap();

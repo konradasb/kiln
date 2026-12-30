@@ -3,8 +3,8 @@
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, process};
+
+use kiln_test_files::unlinked_file;
 
 use crate::{ConversionError, FormatError, ImageFormat, ImageMap, ReferencedFile, convert_to_raw};
 
@@ -16,25 +16,6 @@ mod vhd;
 mod vhdx;
 mod vmdk;
 mod vmdk_model;
-
-/// Returns an empty file without a name.
-fn new_file() -> File {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let path = env::temp_dir().join(format!("kiln-image-{}-{number}", process::id()));
-    let mut options = File::options();
-    let options = options.read(true).write(true).create_new(true);
-    let file = options.open(&path).unwrap();
-    fs::remove_file(path).unwrap();
-    file
-}
-
-/// Returns a file with this content.
-fn file_with(content: &[u8]) -> File {
-    let file = new_file();
-    file.write_all_at(content, 0).unwrap();
-    file
-}
 
 /// Reads the map of an image. `referenced` contains the names of the other files.
 fn read_map(
@@ -66,7 +47,7 @@ fn converted(
 ) -> Result<Vec<u8>, ConversionError> {
     let others = referenced.iter().map(|(_, file)| *file);
     let files: Vec<&File> = [image].into_iter().chain(others).collect();
-    let raw = new_file();
+    let raw = unlinked_file(b"");
     convert_to_raw(map, &files, &raw, || true)?;
     let mut content = vec![0; usize::try_from(raw.metadata().unwrap().len()).unwrap()];
     raw.read_exact_at(&mut content, 0).unwrap();

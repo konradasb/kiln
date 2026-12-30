@@ -11,5 +11,8 @@ publish.workspace = true
 [dependencies]
 kiln-units.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

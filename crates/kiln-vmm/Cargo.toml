@@ -72,6 +72,7 @@ kiln-image-formats = { workspace = true, features = ["writer"] }
 kiln-lab-files.workspace = true
 kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-memory-protocol = { workspace = true, features = ["server"] }
+kiln-test-files.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-compressed-kernel = { workspace = true, features = ["files"] }

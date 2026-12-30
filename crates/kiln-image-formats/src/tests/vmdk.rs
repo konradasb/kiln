@@ -1,5 +1,7 @@
 //! Tests of VMDK images.
 
+use kiln_test_files::unlinked_file;
+
 use super::*;
 use crate::writer::{VmdkGrain, VmdkSettings, vmdk_descriptor, write_vmdk_extent};
 use crate::{BlockError, ImageOutline, Unsupported};
@@ -22,7 +24,7 @@ fn whole(create_type: &str) -> VmdkSettings {
 
 /// Returns a sparse extent with these grains.
 fn extent(settings: &VmdkSettings, grains: &[(u64, Option<&[u8]>)]) -> File {
-    let file = new_file();
+    let file = unlinked_file(b"");
     let grains: Vec<_> = grains
         .iter()
         .map(|(index, content)| VmdkGrain {
@@ -37,7 +39,7 @@ fn extent(settings: &VmdkSettings, grains: &[(u64, Option<&[u8]>)]) -> File {
 /// Returns a file with a descriptor.
 fn descriptor(create_type: &str, extents: &[&str]) -> File {
     let extents: Vec<_> = extents.iter().map(|line| (*line).to_owned()).collect();
-    file_with(vmdk_descriptor(create_type, &extents).as_bytes())
+    unlinked_file(vmdk_descriptor(create_type, &extents).as_bytes())
 }
 
 /// Returns the error of an image without other files.
@@ -73,7 +75,7 @@ fn a_sparse_vmdk_image_contains_its_descriptor() {
 #[test]
 fn a_vmdk_image_can_have_several_files() {
     let (flat, grain) = (pattern(1, 3 * 512), pattern(2, GRAIN));
-    let flat_file = file_with(&flat);
+    let flat_file = unlinked_file(&flat);
     let settings = VmdkSettings {
         descriptor: None,
         ..whole("")
@@ -127,7 +129,7 @@ fn a_grain_table_can_be_missing() {
 
 #[test]
 fn a_flat_extent_must_be_complete() {
-    let flat = file_with(&[1; 1024]);
+    let flat = unlinked_file(&[1; 1024]);
     for (line, is_valid) in [
         ("RW 2 FLAT \"flat\" 0", true),
         ("RW 2 VMFS \"flat\"", true),
@@ -151,7 +153,7 @@ fn a_flat_extent_must_be_complete() {
 #[test]
 fn unsupported_vmdk_images_are_named() {
     let delta = vmdk_descriptor("monolithicSparse", &[]).replace("ffffffff", "0badcafe");
-    let feature = unsupported(&file_with(delta.as_bytes()));
+    let feature = unsupported(&unlinked_file(delta.as_bytes()));
     assert_eq!(feature, Unsupported::Differencing);
     let feature = unsupported(&descriptor("fullDevice", &["RW 8 FLAT \"/dev/sda\" 0"]));
     assert_eq!(feature, Unsupported::ImageType("fullDevice".to_owned()));
@@ -169,7 +171,7 @@ fn unsupported_vmdk_images_are_named() {
         assert_eq!(unsupported(&file), expected);
     }
     for text in ["text", "# Disk Labels, a longer text"] {
-        let refused = error(&file_with(text.as_bytes()));
+        let refused = error(&unlinked_file(text.as_bytes()));
         assert_eq!(refused.to_string(), "the file is not a vmdk image");
     }
 }
@@ -190,7 +192,7 @@ fn invalid_vmdk_descriptors_are_refused() {
     }
     let mut large = vmdk_descriptor("monolithicFlat", &[]).into_bytes();
     large.resize(65 << 10, b' ');
-    let refused = error(&file_with(&large));
+    let refused = error(&unlinked_file(&large));
     assert!(matches!(refused, FormatError::InvalidField { .. }));
     // A sparse extent cannot refer to other files.
     let lines = [SPARSE.to_owned(), "RW 1 FLAT \"/etc/shadow\" 0".to_owned()];
@@ -241,7 +243,7 @@ fn invalid_vmdk_extents_are_refused() {
     assert!(matches!(error(&file), FormatError::TooLarge));
     // A flat file in place of a sparse one.
     let image = descriptor("twoGbMaxExtentSparse", &["RW 2 SPARSE \"flat\""]);
-    let flat = file_with(&[1; 1024]);
+    let flat = unlinked_file(&[1; 1024]);
     let refused = read_map(ImageFormat::Vmdk, &image, &[("flat", &flat)]).unwrap_err();
     let FormatError::InReferencedFile { source, .. } = &refused else {
         panic!("{refused}");

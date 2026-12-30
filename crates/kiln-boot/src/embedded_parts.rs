@@ -69,10 +69,10 @@ impl From<UnifiedKernelError> for BootError {
 
 #[cfg(test)]
 mod tests {
+    use kiln_test_files::unlinked_file;
     use kiln_unified_kernel::files::efi_program;
 
     use super::*;
-    use crate::test_file::file_with;
 
     /// Returns the content of the initramfs that a guest gets.
     fn initramfs_of(kernel: &File, separate: Option<&File>) -> Option<Vec<u8>> {
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn a_separate_initramfs_replaces_the_embedded_one() {
-        let kernel = file_with(&efi_program(
+        let kernel = unlinked_file(&efi_program(
             b"MZ",
             &[
                 (".linux", b"kernel"),
@@ -101,14 +101,14 @@ mod tests {
         assert!(parts.has_initramfs());
         assert_eq!(parts.arguments().unwrap().unwrap(), "quiet");
         assert_eq!(initramfs_of(&kernel, None).unwrap(), b"embedded");
-        let separate = file_with(b"separate");
+        let separate = unlinked_file(b"separate");
         let content = initramfs_of(&kernel, Some(&separate)).unwrap();
         assert_eq!(content, b"separate");
     }
 
     #[test]
     fn other_kernels_have_no_embedded_parts() {
-        let kernel = file_with(&b"\x7fELF".repeat(100));
+        let kernel = unlinked_file(&b"\x7fELF".repeat(100));
         let parts = EmbeddedParts::of(&kernel).unwrap();
         assert!(!parts.has_initramfs());
         assert_eq!(parts.arguments().unwrap(), None);

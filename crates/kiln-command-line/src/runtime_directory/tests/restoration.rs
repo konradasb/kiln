@@ -16,9 +16,9 @@ struct Host {
 
 impl Host {
     fn new() -> Self {
-        let Scratch(RuntimeDirectory { path, .. }) = &Scratch::new();
-        let store = ImageStore::new(path.with_extension("images"));
-        let runtime = Scratch::with_store(path.clone(), Some(store.clone()));
+        let runtime = Scratch::new();
+        let store = ImageStore::new(runtime.0.path.with_extension("images"));
+        let runtime = runtime.with_store(store.clone());
         Self { runtime, store }
     }
 
@@ -44,12 +44,6 @@ impl Host {
     fn lost(&self) -> Vec<String> {
         let lost = self.runtime.0.restore_all().unwrap();
         lost.into_iter().map(|lost| lost.name).collect()
-    }
-}
-
-impl Drop for Host {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(self.store.directory());
     }
 }
 
@@ -192,7 +186,7 @@ fn a_vm_belongs_to_one_runtime_directory() {
     let host = Host::new();
     host.add(&ended("web"));
     let other = Scratch::new();
-    let other = Scratch::with_store(other.0.path.clone(), Some(host.store.clone()));
+    let other = other.with_store(host.store.clone());
     assert_eq!(other.names(), [""; 0]);
     let directory = other.0.vm("web");
     let elsewhere = directory.check_that_it_is_not_elsewhere();

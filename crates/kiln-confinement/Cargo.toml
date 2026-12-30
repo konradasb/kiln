@@ -26,5 +26,8 @@ kiln-hypervisor.workspace = true
 kiln-memory.workspace = true
 kiln-units.workspace = true
 
+[dev-dependencies]
+kiln-test-files.workspace = true
+
 [lints]
 workspace = true

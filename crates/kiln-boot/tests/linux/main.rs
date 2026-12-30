@@ -7,14 +7,13 @@ mod aarch64;
 #[cfg(target_arch = "x86_64")]
 mod x86_64;
 
-use std::env;
 use std::fs::File;
-use std::io::Write;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use kiln_hypervisor::{DeviceAccess, Vcpu, VcpuStop};
+use kiln_test_files::unlinked_file;
 use kiln_units::GuestAddress;
 
 /// The timeout of a boot, which normally takes less than a second.
@@ -126,19 +125,5 @@ fn initramfs() -> File {
             archive.resize(archive.len().next_multiple_of(4), 0);
         }
     }
-    file(&archive)
-}
-
-/// Returns an unlinked file with this content.
-fn file(content: &[u8]) -> File {
-    let path = env::temp_dir().join(format!("kiln-boot-{:?}", thread::current().id()));
-    let mut file = File::options()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .unwrap();
-    std::fs::remove_file(path).unwrap();
-    file.write_all(content).unwrap();
-    file
+    unlinked_file(&archive)
 }

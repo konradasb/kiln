@@ -41,6 +41,7 @@ kiln-tap.workspace = true
 [dev-dependencies]
 kiln-api = { workspace = true, features = ["simulated-service"] }
 kiln-lab-files.workspace = true
+kiln-test-files.workspace = true
 kiln-tls = { workspace = true, features = ["test-authority"] }
 kiln-tls-gateway = { workspace = true, features = ["test-router"] }
 proptest.workspace = true

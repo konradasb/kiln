@@ -3,8 +3,8 @@
 use std::net::TcpListener;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
-use std::{env, fs, process};
 
+use kiln_test_files::TestDirectory;
 use kiln_tls::TestAuthority;
 use rustls::{ServerConnection, StreamOwned};
 
@@ -20,8 +20,7 @@ fn start_with<T: Send + 'static>(
     name: &str,
     handle: impl FnOnce(HostStream) -> T + Send + 'static,
 ) -> (UnixStream, thread::JoinHandle<T>) {
-    let directory = env::temp_dir().join(format!("kiln-relay-{name}-{}", process::id()));
-    fs::create_dir(&directory).unwrap();
+    let directory = TestDirectory::new(&format!("relay-{name}"));
     let authority = TestAuthority::default();
     let config = authority.write_host_credentials(&directory);
     let config = config.server_config().unwrap();
@@ -35,7 +34,6 @@ fn start_with<T: Send + 'static>(
     });
     let remote = RemoteHost::new(&address, &credentials).unwrap();
     let stream = remote.connect(Limits::default()).unwrap();
-    fs::remove_dir_all(directory).unwrap();
     (start(stream).unwrap(), host)
 }
 

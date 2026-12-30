@@ -76,14 +76,15 @@ fn lines(words: &[impl AsRef<str>]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
+
+    use kiln_test_files::TestDirectory;
 
     use super::super::job::Program;
     use super::*;
 
     #[test]
     fn a_share_contains_the_job_and_returns_its_outcome() {
-        let root = env::temp_dir().join(format!("kiln-xtask-share-{}", std::process::id()));
+        let root = TestDirectory::new("share");
         let job = Job {
             files: Vec::new(),
             program: Program::PrivilegedScript("lab/test-scripts/run-tests.sh"),
@@ -112,6 +113,5 @@ mod tests {
             assert_eq!(share.save_results(&job, &results).unwrap(), outcome);
         }
         assert!(results.join("test-logs").is_dir());
-        job::remove_directory(&root).unwrap();
     }
 }
