@@ -38,6 +38,19 @@ pub(crate) struct Request<'a> {
     pub(crate) body: &'a [u8],
     /// Open files to send with the request.
     pub(crate) files: &'a [BorrowedFd<'a>],
+    /// The expected content of the response.
+    pub(crate) expected: Content,
+}
+
+/// The content of a response.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Content {
+    /// A document, or nothing.
+    Document,
+    /// Events, a snapshot or a crash dump.
+    Stream,
+    /// Data of another protocol, to which the connection has switched.
+    OtherProtocol,
 }
 
 /// Header that announces the end of the connection after this request.
@@ -59,8 +72,8 @@ struct Head {
     status: u16,
     /// How to find the end of the body.
     framing: Framing,
-    /// Whether the body is a stream, or data of another protocol.
-    is_stream: bool,
+    /// The kind of the body.
+    content: Content,
 }
 
 /// Sends a request over a new connection, and returns the response.
@@ -74,6 +87,7 @@ pub(crate) fn exchange(
 ) -> Result<Response, Error> {
     let mut connection = send(endpoint, limits, request)?;
     let (head, start) = read_head(&mut connection, 16 << 10)?;
+    head.check(request.expected)?;
     read_body(head, start.chain(connection))
 }
 
@@ -87,7 +101,8 @@ pub(crate) fn open_stream(
     let mut connection = send(endpoint, limits, request)?;
     // Reads single bytes, because the data after the headers belongs to the caller.
     let (head, _) = read_head(&mut connection, 1)?;
-    if head.is_stream {
+    head.check(request.expected)?;
+    if head.content == request.expected {
         return Ok(Ok(Body::new(connection, head.framing)));
     }
     read_body(head, connection).map(Err)
@@ -145,6 +160,21 @@ fn read_body(head: Head, source: impl Read) -> Result<Response, Error> {
     })
 }
 
+impl Head {
+    /// Checks that the body is a document or what the request asks for. The end of any other body
+    /// may never arrive.
+    fn check(&self, expected: Content) -> Result<(), Error> {
+        if self.content == expected || self.content == Content::Document {
+            return Ok(());
+        }
+        let reason = match self.content {
+            Content::OtherProtocol => "the server unexpectedly switched to another protocol",
+            _ => "the response is an unexpected stream",
+        };
+        Err(Error::InvalidResponse(reason.to_owned()))
+    }
+}
+
 impl Request<'_> {
     /// Returns the serialised request for an endpoint.
     fn to_bytes(&self, endpoint: &Endpoint) -> Vec<u8> {
@@ -154,6 +184,7 @@ impl Request<'_> {
             headers,
             body,
             files: _,
+            expected: _,
         } = self;
         let length = body.len();
         let start = endpoint.request_start(method, path);
@@ -181,11 +212,16 @@ fn parse(bytes: &[u8]) -> Result<Option<(Head, usize)>, Error> {
             Ok(None)
         };
     };
-    let is_stream = status == 101 || is_stream(head.headers);
+    let content = match status {
+        101 => Content::OtherProtocol,
+        // The reason of a failure is always a document.
+        200..300 if is_stream(head.headers) => Content::Stream,
+        _ => Content::Document,
+    };
     let head = Head {
         status,
-        framing: framing_of(status, head.headers, is_stream)?,
-        is_stream,
+        framing: framing_of(status, head.headers, content)?,
+        content,
     };
     Ok(Some((head, length)))
 }
@@ -195,7 +231,7 @@ fn parse(bytes: &[u8]) -> Result<Option<(Head, usize)>, Error> {
 fn framing_of(
     status: u16,
     headers: &[httparse::Header<'_>],
-    is_stream: bool,
+    content: Content,
 ) -> Result<Framing, Error> {
     if status == 101 {
         return Ok(Framing::Connection);
@@ -209,7 +245,7 @@ fn framing_of(
         return is_chunked.then_some(Framing::ChunkSize).ok_or_else(unknown);
     }
     match value_of(headers, "content-length") {
-        None if is_stream => Ok(Framing::Connection),
+        None if content == Content::Stream => Ok(Framing::Connection),
         length => length
             .and_then(|length| length.parse().ok())
             .map(Framing::Length)

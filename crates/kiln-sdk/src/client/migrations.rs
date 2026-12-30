@@ -9,7 +9,7 @@ use kiln_api::{MIGRATION_PROTOCOL, MigrateVm, PassedFile, ReceiveVm, Vm};
 use kiln_spec::SpecOverrides;
 
 use super::Client;
-use super::requests::{path_of, read, to_json, upgrade_to};
+use super::requests::{path_of, read, to_json};
 use crate::Error;
 
 /// Options for a migration.
@@ -85,9 +85,7 @@ impl Client {
         let request = to_json(&ReceiveVm {
             overrides: overrides.clone(),
         })?;
-        let headers = upgrade_to(MIGRATION_PROTOCOL);
-        let stream = self.open_stream("POST", "/v1/migrations", &headers, &request)?;
-        let connection = stream.into_connection();
+        let connection = self.upgrade("POST", "/v1/migrations", MIGRATION_PROTOCOL, &request)?;
         connection.into_unix_stream().map_err(Error::of_connection)
     }
 }

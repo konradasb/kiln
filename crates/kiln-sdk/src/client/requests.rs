@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use super::Client;
 use crate::Error;
 use crate::endpoint::Connection;
-use crate::exchange::{Body, CLOSE, Request, Response, exchange, open_stream};
+use crate::exchange::{Body, CLOSE, Content, Request, Response, exchange, open_stream};
 use crate::timed_stream::{Limits, deadline_after};
 
 impl Client {
@@ -48,8 +48,8 @@ impl Client {
         self.send_with_files(method, path, body, &[])
     }
 
-    /// Sends a request whose response is a stream or a switch to another protocol, and returns its
-    /// body. The time limit still applies to it.
+    /// Sends a request whose response is a stream, and returns its body. The time limit still
+    /// applies to it.
     pub(super) fn open_stream(
         &self,
         method: &'static str,
@@ -57,24 +57,43 @@ impl Client {
         headers: &str,
         body: &[u8],
     ) -> Result<Body<Connection>, Error> {
-        let request = Request {
+        self.open(&Request {
             method,
             path,
             headers: &format!("{headers}{}", self.trace_header),
             body,
             files: &[],
-        };
-        match open_stream(&self.endpoint, self.limits(), &request)? {
-            Ok(stream) => Ok(stream),
-            Err(response) => Err(error_in(&response)),
-        }
+            expected: Content::Stream,
+        })
     }
 
     /// Switches a new connection to another protocol, and returns it. The time limit still applies
     /// to it.
-    pub(super) fn upgrade(&self, path: &str, protocol: &str) -> Result<Connection, Error> {
-        let stream = self.open_stream("GET", path, &upgrade_to(protocol), &[])?;
-        Ok(stream.into_connection())
+    pub(super) fn upgrade(
+        &self,
+        method: &'static str,
+        path: &str,
+        protocol: &str,
+        body: &[u8],
+    ) -> Result<Connection, Error> {
+        let trace = &self.trace_header;
+        let opened = self.open(&Request {
+            method,
+            path,
+            headers: &format!("Connection: Upgrade\r\nUpgrade: {protocol}\r\n{trace}"),
+            body,
+            files: &[],
+            expected: Content::OtherProtocol,
+        })?;
+        Ok(opened.into_connection())
+    }
+
+    /// Sends a request whose response is not a document, and returns its body.
+    fn open(&self, request: &Request<'_>) -> Result<Body<Connection>, Error> {
+        match open_stream(&self.endpoint, self.limits(), request)? {
+            Ok(stream) => Ok(stream),
+            Err(response) => Err(error_in(&response)),
+        }
     }
 
     /// Sends a request with open files, and returns the response unless it is a problem.
@@ -91,6 +110,7 @@ impl Client {
             headers: &format!("{CLOSE}{}", self.trace_header),
             body,
             files,
+            expected: Content::Document,
         };
         let response = exchange(&self.endpoint, self.limits(), &request)?;
         if (200..300).contains(&response.status) {
@@ -113,11 +133,6 @@ fn error_in(response: &Response) -> Error {
         // A gateway that cannot reach the VM may send a page for a browser.
         Err(_) => Error::InvalidResponse(format!("HTTP status {status} without a Kiln error")),
     }
-}
-
-/// Returns the headers of a request that switches the connection to another protocol.
-pub(super) fn upgrade_to(protocol: &str) -> String {
-    format!("Connection: Upgrade\r\nUpgrade: {protocol}\r\n")
 }
 
 /// Serialises a document.

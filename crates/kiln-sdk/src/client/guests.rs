@@ -78,6 +78,7 @@ impl Client {
             timeout,
             ..self.clone()
         };
-        client.upgrade(&format!("{}/vsock", path_of(name)), VSOCK_PROTOCOL)
+        let path = format!("{}/vsock", path_of(name));
+        client.upgrade("GET", &path, VSOCK_PROTOCOL, &[])
     }
 }

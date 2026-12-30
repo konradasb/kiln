@@ -1,5 +1,6 @@
 //! Tests with Kiln's API server and simulated VMs.
 
+mod hostile_process;
 mod migration;
 #[cfg(feature = "tls")]
 mod remote;

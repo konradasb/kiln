@@ -84,7 +84,7 @@ fn a_stream_ends_with_its_length_or_the_connection() {
         let answer = format!("{head}{rest}");
         let mut source = answer.as_bytes();
         let (head, start) = read_head(&mut source, 1).unwrap();
-        assert!(head.is_stream && start.is_empty());
+        assert!(head.content == Content::Stream && start.is_empty());
         let mut body = String::new();
         let mut stream = Body::new(source, head.framing);
         stream.read_to_string(&mut body).unwrap();

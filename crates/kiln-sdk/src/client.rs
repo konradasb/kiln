@@ -399,7 +399,7 @@ impl Client {
     /// Fails if the VM does not exist, or if it has stopped, or its console is disabled.
     pub fn console(&self, name: &str) -> Result<UnixStream, Error> {
         let path = format!("{}/console", path_of(name));
-        let console = self.upgrade(&path, CONSOLE_PROTOCOL)?;
+        let console = self.upgrade("GET", &path, CONSOLE_PROTOCOL, &[])?;
         console.into_unix_stream().map_err(Error::of_connection)
     }
 
@@ -417,7 +417,7 @@ impl Client {
     /// debugger is attached.
     pub fn debugger(&self, name: &str) -> Result<UnixStream, Error> {
         let path = format!("{}/debugger", path_of(name));
-        let debugger = self.upgrade(&path, DEBUGGER_PROTOCOL)?;
+        let debugger = self.upgrade("GET", &path, DEBUGGER_PROTOCOL, &[])?;
         debugger.into_unix_stream().map_err(Error::of_connection)
     }
 
