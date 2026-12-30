@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -170,6 +170,47 @@ describe("Client", () => {
     for (const [answer, expected] of cases) {
       const { client } = await fakeKiln(t, () => answer);
       await assert.rejects(client.vm("web"), expected, String(answer).slice(0, 60));
+    }
+  });
+
+  test("an unexpected change of the protocol is an invalid response", async (t) => {
+    const left = new Promise<void>((resolve, reject) => {
+      const answer = "HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n";
+      const socket = serve(t, (connection) => {
+        connection.once("data", () => connection.write(answer));
+        connection.once("close", () => resolve());
+      });
+      const request = socket.then((path) => new Client(path, { timeoutMs: 5000 }).vm("web"));
+      assert.rejects(request, InvalidResponseError).catch(reject);
+    });
+    await left;
+  });
+
+  test("an aborted request with files is not sent", async (t) => {
+    const { client, requests } = await fakeKiln(t, () => [200, {}]);
+    const reason = new Error("enough");
+    const path = join(await newDirectory(t), "dump");
+    const signal = AbortSignal.abort(reason);
+    await assert.rejects(client.createDump("web", path, { signal }), reason);
+    await assert.rejects(readFile(path), { code: "ENOENT" });
+    assert.deepEqual(requests, []);
+  });
+
+  test("a spec that cannot be sent rejects the promise", async (t) => {
+    const { client } = await fakeKiln(t, () => [201, vmDocument()]);
+    const spec = { memory: { size: "128MiB" }, disks: 5 } as unknown as VmSpec;
+    const directory = 5 as unknown as string;
+    for (const call of [
+      () => client.create(spec),
+      () => client.run(spec),
+      () => client.restore(directory),
+    ]) {
+      let request: Promise<unknown> | undefined;
+      assert.doesNotThrow(() => {
+        request = call();
+        request.catch(() => {});
+      });
+      await assert.rejects(request as Promise<unknown>);
     }
   });
 

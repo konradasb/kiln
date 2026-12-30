@@ -519,3 +519,5 @@ the release page on GitHub shows this text.
   the guest received a different target.
 - The TypeScript SDK verifies the certificate of a remote host independently of the environment
   variable `NODE_TLS_REJECT_UNAUTHORIZED`.
+- In the TypeScript SDK, `Client.create`, `Client.run` and `Client.restore` report an invalid
+  argument by a rejected promise. Previously, they threw the error directly.

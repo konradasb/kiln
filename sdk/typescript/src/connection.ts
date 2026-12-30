@@ -91,7 +91,12 @@ export async function send(
   request: HttpRequest,
   signal?: AbortSignal,
 ): Promise<IncomingMessage> {
-  const { response } = await exchange(target, request, signal);
+  const { response, upgraded } = await exchange(target, request, signal);
+  if (upgraded !== undefined) {
+    // The response has no end, so nobody may wait for its body.
+    upgraded.destroy();
+    throw new InvalidResponseError("the response unexpectedly switches to another protocol");
+  }
   if (hasFailed(response)) {
     throw await errorIn(response, signal);
   }
@@ -167,11 +172,11 @@ async function exchange(
     files.length > 0 ? await openRelay(socketOf(target), target.command, files, signal) : undefined;
   const connection = relay?.stream ?? (await connectTo(target, signal));
   const stopWatching = onAbort(signal, (reason) => connection.destroy(reason));
-  // The relay has completed the document if it had to create networks.
-  const body = document === undefined ? "" : JSON.stringify(document);
   const { server } = target;
   const isLocal = typeof server === "string";
   try {
+    // The relay has completed the document if it had to create networks.
+    const body = document === undefined ? "" : JSON.stringify(document);
     return await new Promise<Exchange>((resolve, reject) => {
       const request = httpRequest({
         method,

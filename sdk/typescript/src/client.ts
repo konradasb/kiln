@@ -181,12 +181,12 @@ export class Client {
    * descriptor 5 of this process. Kiln receives the open file, so it does not need permission to open
    * it. A layer of a disk can also be a file in an open directory, such as `/dev/fd/5/base.layer`.
    */
-  create(spec: VmSpec, options?: CreateOptions): Promise<Vm> {
+  async create(spec: VmSpec, options?: CreateOptions): Promise<Vm> {
     return this.#create({ spec, start: false }, filesOfSpec(spec), options);
   }
 
   /** Creates a VM and starts it. */
-  run(spec: VmSpec, options?: CreateOptions): Promise<Vm> {
+  async run(spec: VmSpec, options?: CreateOptions): Promise<Vm> {
     return this.#create({ spec, start: true }, filesOfSpec(spec), options);
   }
 
@@ -200,7 +200,7 @@ export class Client {
    * `/dev/fd/N` is an open directory or file of this process. A stream must be a full snapshot in which each
    * disk has a temporary overlay. It is read to its end before the VM exists.
    */
-  restore(directory: string, options: RestoreOptions = {}): Promise<Vm> {
+  async restore(directory: string, options: RestoreOptions = {}): Promise<Vm> {
     const { memoryServer, memoryTimeoutMs, diskServer } = options;
     const snapshot: SavedVm = {
       path: resolve(directory),
