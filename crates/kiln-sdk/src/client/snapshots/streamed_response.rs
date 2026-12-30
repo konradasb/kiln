@@ -1,17 +1,15 @@
 //! A snapshot that arrives as the response to its request.
 
-use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
 use std::path::Path;
 
 use kiln_api::Snapshot;
 use kiln_snapshot::{SnapshotSink, SnapshotStream, StreamError, receive_snapshot};
 
 use crate::Error;
+use crate::client::output_stream::OutputStream;
 use crate::endpoint::Connection;
 use crate::exchange::Body;
-use crate::timed_stream::{Limits, TimedStream};
 
 /// The response to a snapshot request.
 #[derive(Debug)]
@@ -32,20 +30,17 @@ impl StreamedResponse {
         Ok(Snapshot::from(&description))
     }
 
-    /// Writes the stream to an open file, and verifies that it is complete.
-    pub(super) fn copy_to(self, output: impl AsFd) -> Result<Snapshot, Error> {
-        let output = output.as_fd().try_clone_to_owned();
-        let output = File::from(output.map_err(Error::SnapshotOutput)?);
+    /// Writes the stream to the output, and verifies that it is complete.
+    pub(super) fn copy_to(self, output: OutputStream) -> Result<Snapshot, Error> {
         let mut input = CopyingReader {
             input: self.body,
-            // The output may be in non-blocking mode, and then needs a stream that waits.
-            output: TimedStream::new(output, Limits::default()),
+            output,
             output_error: None,
         };
         match verify(&mut input) {
             Ok(snapshot) => Ok(snapshot),
             Err(error) => Err(match input.output_error {
-                Some(error) => Error::SnapshotOutput(error),
+                Some(error) => Error::of_output(error),
                 None => error.into(),
             }),
         }

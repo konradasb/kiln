@@ -21,6 +21,7 @@ use kiln_snapshot::{
 };
 
 use super::Client;
+use super::output_stream::OutputStream;
 use super::requests::{check_file_count, path_of, read, to_json};
 use crate::exchange::CLOSE;
 use crate::{Error, SnapshotOptions};
@@ -141,6 +142,7 @@ impl Client {
         options: &SnapshotOptions,
     ) -> Result<Snapshot, Error> {
         if self.socket().is_none() {
+            let output = OutputStream::new(output, self.limits())?;
             return self.open_snapshot(name, options)?.copy_to(output);
         }
         let request = self.streamed_snapshot(name, options, Some(0))?;

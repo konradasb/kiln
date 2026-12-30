@@ -17,7 +17,7 @@ use crate::timed_stream::{Limits, deadline_after};
 
 impl Client {
     /// Returns the limits of a request that starts now.
-    fn limits(&self) -> Limits {
+    pub(super) fn limits(&self) -> Limits {
         Limits {
             deadline: self.timeout.and_then(deadline_after),
             cancellation: self.cancellation.clone(),

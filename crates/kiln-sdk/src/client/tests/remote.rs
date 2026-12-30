@@ -10,6 +10,7 @@ use rustix::event::{Timespec, poll};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 use super::*;
+use crate::client::output_stream::tests::with_stalled_reader;
 use crate::{Child, ForkOptions, MigrationOptions, RemoteError};
 
 /// The time limit for everything in a test.
@@ -215,6 +216,17 @@ fn an_incomplete_snapshot_stream_is_an_error() {
     let full = fs::File::open(&copy).unwrap();
     let error = client.stream_snapshot("web", &full, &options);
     assert!(matches!(error, Err(Error::SnapshotOutput(_))), "{error:?}");
+}
+
+#[test]
+fn a_stalled_output_does_not_extend_the_time_limit() {
+    let exposed = Exposed::start();
+    let client = &exposed.client;
+    client.create(&request("/vmlinux").started()).unwrap();
+    let hurried = client.clone().with_timeout(Duration::from_millis(500));
+    let options = SnapshotOptions::default();
+    let error = with_stalled_reader(|output| hurried.stream_snapshot("web", output, &options));
+    assert!(matches!(error, Err(Error::TimedOut)), "{error:?}");
 }
 
 #[test]

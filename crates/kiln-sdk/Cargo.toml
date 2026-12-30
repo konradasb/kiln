@@ -28,7 +28,7 @@ kiln-unix-socket.workspace = true
 kiln-units.workspace = true
 kiln-vfio-files.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "fs"] }
+rustix = { workspace = true, features = ["event", "fs", "pipe"] }
 rustls = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

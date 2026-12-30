@@ -7,6 +7,7 @@ mod dumps;
 mod forks;
 mod guests;
 mod migrations;
+mod output_stream;
 mod requests;
 mod snapshots;
 

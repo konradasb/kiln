@@ -1,6 +1,6 @@
 //! Crash dumps of VMs.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -10,10 +10,10 @@ use kiln_api::{CreateDump, Dump, PassedFile, StreamedDump};
 use kiln_core_file::{ReceivedSize, kernel_release};
 
 use super::Client;
+use super::output_stream::OutputStream;
 use super::requests::{path_of, read, to_json};
 use crate::Error;
 use crate::exchange::CLOSE;
-use crate::timed_stream::{Limits, TimedStream};
 
 /// The size of a read from a connection.
 const PIECE: usize = 256 << 10;
@@ -86,11 +86,10 @@ impl Client {
         if self.socket().is_some() {
             return self.request_dump(name, &stream(Some(0)), output);
         }
+        let output = OutputStream::new(output, self.limits())?;
         let path = format!("{}/dumps", path_of(name));
         let input = self.open_stream("POST", &path, CLOSE, &to_json(&stream(None))?)?;
-        let output = output.as_fd().try_clone_to_owned();
-        let output = File::from(output.map_err(Error::SnapshotOutput)?);
-        receive(input, TimedStream::new(output, Limits::default()))
+        receive(input, output)
     }
 
     /// Requests a dump, and passes the file for it.
@@ -119,7 +118,7 @@ fn receive(mut input: impl Read, mut output: impl Write) -> Result<Dump, Error> 
         };
         let bytes = buffer.get(..count).unwrap_or_default();
         size.add(bytes);
-        output.write_all(bytes).map_err(Error::SnapshotOutput)?;
+        output.write_all(bytes).map_err(Error::of_output)?;
     }
     if !size.is_complete() {
         return Err(Error::IncompleteDump);

@@ -231,6 +231,14 @@ impl Error {
             _ => Self::Interrupted(error),
         }
     }
+
+    /// Converts an I/O error of the output of a snapshot or a crash dump.
+    pub(crate) fn of_output(error: io::Error) -> Self {
+        match Self::of_connection(error) {
+            Self::Interrupted(error) => Self::SnapshotOutput(error),
+            limit => limit,
+        }
+    }
 }
 
 #[cfg(test)]

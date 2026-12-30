@@ -56,6 +56,11 @@ impl Limits {
         }
     }
 
+    /// Returns whether neither a deadline nor a cancellation can end the use of the stream.
+    pub(crate) fn is_unlimited(&self) -> bool {
+        self.deadline.is_none() && self.cancellation.is_none()
+    }
+
     /// Returns an error after the cancellation.
     fn check_cancellation(&self) -> io::Result<()> {
         let Some(cancellation) = &self.cancellation else {
@@ -85,26 +90,30 @@ impl Limits {
         Ok(())
     }
 
-    /// Waits for an event of a stream, at most until the deadline or the cancellation.
+    /// Waits for an event of a stream, at most until the deadline or the cancellation. An error of
+    /// the stream is an event too, and the next action of the caller returns it.
     pub(crate) fn wait(&self, stream: impl AsFd, event: PollFlags) -> io::Result<()> {
-        let timeout = match self.deadline {
-            Some(deadline) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(ErrorKind::TimedOut.into());
+        loop {
+            let timeout = match self.deadline {
+                Some(deadline) => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                    // A timeout that is too long for the system is equivalent to none.
+                    Timespec::try_from(remaining).ok()
                 }
-                // A timeout that is too long for the system is equivalent to none.
-                Timespec::try_from(remaining).ok()
+                None => None,
+            };
+            let mut files = vec![PollFd::new(&stream, event)];
+            let cancellation = self.cancellation.as_ref();
+            files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
+            match poll(&mut files, timeout.as_ref()) {
+                // The caller may block if it continues before the event.
+                Ok(0) | Err(Errno::INTR) => {}
+                Ok(_) => return self.check_cancellation(),
+                Err(error) => return Err(error.into()),
             }
-            None => None,
-        };
-        let mut files = vec![PollFd::new(&stream, event)];
-        let cancellation = self.cancellation.as_ref();
-        files.extend(cancellation.map(|file| PollFd::new(file, PollFlags::IN)));
-        match poll(&mut files, timeout.as_ref()) {
-            // The caller repeats its action, which returns the error of the stream, if any.
-            Ok(_) | Err(Errno::INTR) => self.check_cancellation(),
-            Err(error) => Err(error.into()),
         }
     }
 }
@@ -167,6 +176,11 @@ impl TimedStream<UnixStream> {
 }
 
 impl<S: AsFd> TimedStream<S> {
+    /// Waits for an event, at most until the deadline or the cancellation.
+    pub(crate) fn wait(&self, event: PollFlags) -> io::Result<()> {
+        self.limits.wait(&self.stream, event)
+    }
+
     /// Repeats an action until it does not have to wait. The check for a cancellation comes first,
     /// because a stream that is faster than the use of its data never waits.
     fn when_ready<T>(

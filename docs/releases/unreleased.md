@@ -670,3 +670,6 @@ the release page on GitHub shows this text.
   and so on lost spans. Previously, it contained a warning for each of them.
 - If Kiln cannot replace the socket of a killed process because it has no free file descriptor, the
   error says so. Previously, the error was that another process is listening on the socket.
+- The time limit and the cancellation of `Client::stream_snapshot` and `Client::stream_dump` of the
+  Rust SDK also apply if the VM is on another host and nobody reads the output. Previously, such a
+  request could block forever.
