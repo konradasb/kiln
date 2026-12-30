@@ -143,7 +143,8 @@ impl ImageError {
     }
 }
 
-/// The end of a message, with the available names if there are any.
+/// The end of a message, with the available names if there are any. The names already have escape
+/// sequences for special characters.
 struct Names<'names>(&'names [String]);
 
 impl std::fmt::Display for Names<'_> {
@@ -151,10 +152,6 @@ impl std::fmt::Display for Names<'_> {
         if self.0.is_empty() {
             return Ok(());
         }
-        write!(
-            formatter,
-            "; available: {}",
-            self.0.join(", ").escape_debug()
-        )
+        write!(formatter, "; available: {}", self.0.join(", "))
     }
 }
