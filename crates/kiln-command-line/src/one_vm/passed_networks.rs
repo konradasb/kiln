@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use kiln_api::{NewNetwork, PassedFile, Problem};
-use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
+use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec, pointer_step};
 use kiln_vmm::{ChildNetwork, HostNetwork, PassedFiles};
 
 use super::forking::network;
@@ -21,8 +21,9 @@ pub(super) fn passed_networks(
 ) -> Result<BTreeMap<String, HostNetwork>, Box<Problem>> {
     let networks = networks.into_iter().map(|(id, new)| {
         let network = passed_network(new, &id, spec, files);
-        let network =
-            network.map_err(|detail| Problem::invalid_value(format!("/networks/{id}"), detail))?;
+        // The client can send any ID.
+        let pointer = || format!("/networks/{}", pointer_step(&id));
+        let network = network.map_err(|detail| Problem::invalid_value(pointer(), detail))?;
         Ok((id, network))
     });
     networks.collect()
@@ -63,4 +64,18 @@ fn passed_network(
         ));
     }
     Ok(network)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_problem_contains_the_position_of_an_unknown_card() {
+        let new = serde_json::from_str(r#"{ "device": { "fd": 0 }, "mtu": 1500 }"#).unwrap();
+        let networks = [("a/b~c".to_owned(), new)].into();
+        let result = passed_networks(networks, &VmSpec::default(), &PassedFiles::default());
+        let problem = result.unwrap_err();
+        assert_eq!(problem.pointer.as_deref(), Some("/networks/a~1b~0c"));
+    }
 }

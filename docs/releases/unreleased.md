@@ -653,3 +653,5 @@ the release page on GitHub shows this text.
 - A reboot of a guest without hotplug memory no longer causes a `memory-resized` event.
 - If `kiln fork` fails after it has loaded the missing memory of a restored VM, the VM reports the
   `memory-restored` event. Previously, the event could be lost.
+- The `pointer` of an error for an unknown ID in `networks` is a valid JSON Pointer, also if the ID
+  contains `/` or `~`.
