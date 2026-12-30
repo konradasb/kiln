@@ -101,3 +101,42 @@ fn unread_output_does_not_discard_the_input() {
     leave.send(()).unwrap();
     assert_eq!(host.join().unwrap().unwrap(), sent);
 }
+
+/// Prints until the end of the input, and returns the size of the input. A failed write does not
+/// prevent the reception of the rest.
+fn print_and_receive(stream: HostStream) -> io::Result<usize> {
+    let (mut tls, mut network) = (stream.conn, stream.sock);
+    let mut size = 0;
+    loop {
+        let _ = tls.writer().write(b"output");
+        while tls.wants_write() && tls.write_tls(&mut network).is_ok() {}
+        thread::sleep(Duration::from_millis(1));
+        if tls.read_tls(&mut network)? == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        tls.process_new_packets().map_err(io::Error::other)?;
+        loop {
+            match tls.reader().read(&mut [0; PIECE_SIZE]) {
+                Ok(0) => return Ok(size),
+                Ok(count) => size += count,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_host_that_still_prints_receives_the_input() {
+    let (leave, left) = mpsc::channel::<()>();
+    let (user, host) = start_with("prints", move |mut stream| {
+        stream.conn.complete_io(&mut stream.sock).unwrap();
+        left.recv().unwrap();
+        print_and_receive(stream)
+    });
+    let sent = fill(&user);
+    drop(user);
+    thread::sleep(Duration::from_millis(50));
+    leave.send(()).unwrap();
+    assert_eq!(host.join().unwrap().unwrap(), sent);
+}

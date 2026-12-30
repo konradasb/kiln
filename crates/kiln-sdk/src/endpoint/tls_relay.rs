@@ -10,6 +10,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use kiln_unix_socket::is_temporary;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -21,11 +22,9 @@ use super::remote::TlsStream;
 /// The number of bytes that are moved at once, which is the size of a TLS record.
 const PIECE_SIZE: usize = 16 << 10;
 
-/// The time for the host to accept more input after the user has closed the socket.
-const DELIVERY_TIMEOUT: Timespec = Timespec {
-    tv_sec: 10,
-    tv_nsec: 0,
-};
+/// The time for the host to accept more input after the user has closed the socket, and then to
+/// close the connection.
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An upgraded TLS connection, and the Unix socket that stands for it.
 struct TlsRelay {
@@ -102,13 +101,43 @@ impl TlsRelay {
                 break;
             }
         }
+        if self.is_abandoned() && !self.tls.wants_write() {
+            // The connection ends in any case.
+            let _ = self.end_input();
+        }
         // Tells the host at once, whatever output is still in the buffers.
         let _ = self.network.shutdown(Shutdown::Both);
     }
 
+    /// Returns whether the user has closed the socket, and all its input is encrypted.
+    fn is_abandoned(&self) -> bool {
+        self.output_state == OutputState::Closed && self.input == Input::Closed
+    }
+
+    /// Closes the stream to the host, and discards output until the host closes the connection. If
+    /// output arrived after a complete close, the kernel would reset the connection, and the host
+    /// could lose the last input.
+    fn end_input(&mut self) -> io::Result<()> {
+        self.network.shutdown(Shutdown::Write)?;
+        self.network.set_nonblocking(false)?;
+        let started = Instant::now();
+        loop {
+            let remaining = DELIVERY_TIMEOUT.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            self.network.set_read_timeout(Some(remaining))?;
+            match self.network.read(&mut [0; PIECE_SIZE]) {
+                Ok(0) => return Ok(()),
+                Err(error) if !is_temporary(&error) => return Err(error),
+                _ => {}
+            }
+        }
+    }
+
     /// Moves what can be moved without waiting, once in each direction.
     fn advance(&mut self) -> io::Result<Progress> {
-        let is_abandoned = self.output_state == OutputState::Closed && self.input == Input::Closed;
+        let is_abandoned = self.is_abandoned();
         let received = self.receive_output()?;
         if received == Progress::Ended || is_abandoned && !self.tls.wants_write() {
             return Ok(Progress::Ended);
@@ -227,8 +256,9 @@ impl TlsRelay {
         if !network.is_empty() {
             files.push(PollFd::new(&self.network, network));
         }
-        let limit = (!is_open).then_some(&DELIVERY_TIMEOUT);
-        match poll(&mut files, limit) {
+        let limit = (!is_open).then(|| Timespec::try_from(DELIVERY_TIMEOUT));
+        let limit = limit.transpose().map_err(io::Error::other)?;
+        match poll(&mut files, limit.as_ref()) {
             Ok(0) => return Ok(Progress::Ended),
             Ok(_) | Err(Errno::INTR) => {}
             Err(error) => return Err(error.into()),
