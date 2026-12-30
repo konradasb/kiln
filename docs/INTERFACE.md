@@ -658,6 +658,10 @@ considered running if its API socket responds. A PID proves nothing, because it 
 reused. `kiln ps` reads these directories, so it works without a daemon, and a VM whose process was
 killed is shown as stopped.
 
+Several commands can use the same VM at the same time. `start`, `fork`, `rm`, `device` and the end of
+`disk merge` wait for each other, for up to 60 s. Ctrl-C ends a command only once `vm.json` and the
+VM process agree.
+
 The runtime directory is in memory. Each background VM therefore also has a record on the disk,
 `vms/NAME/vm.json` in the directory of the images (`KILN_IMAGES`). It contains the spec, the runtime
 directory, the identity of the process and that of the host. After a restart of the host, the first

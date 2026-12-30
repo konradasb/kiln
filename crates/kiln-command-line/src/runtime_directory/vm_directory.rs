@@ -2,18 +2,19 @@
 //!
 //! A process must hold the lock of the directory to change it, and the VM process holds this lock
 //! until it ends. The name, the disks and the networks of a VM can therefore not be reused while
-//! its process is still ending.
+//! its process is still ending. Commands exclude each other with another lock, in `change_lock`.
 
+mod change_lock;
+mod claim;
 mod host_identity;
 mod process_identity;
 mod restoration;
 mod store_path;
 mod vm_record;
 
-use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind};
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -24,10 +25,13 @@ use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
 use kiln_spec::UnknownFields;
+use rustix::process::Pid;
 
-use super::{not_usable, store_of_user};
+use super::not_usable;
 use crate::control_thread::OwnPaths;
 use crate::failure::Failure;
+pub(crate) use change_lock::ChangeLock;
+pub(crate) use claim::Claim;
 pub(crate) use vm_record::RECORD;
 
 /// The time limit for the end of the VM process after the stop of the VM.
@@ -233,31 +237,6 @@ impl VmDirectory {
         file.map_err(|error| not_usable(path, &error))
     }
 
-    /// Creates the directory for a new VM, and reserves its name.
-    pub(crate) fn claim(self) -> Result<Claim, Failure> {
-        // A VM from before a restart of the host still has its name.
-        self.restore()?;
-        let taken = || Failure {
-            code: ErrorCode::NameTaken,
-            detail: format!("VM `{}` already exists", self.name),
-            fix: Some(format!(
-                "choose another `--name`, or remove it with `kiln rm {}`",
-                self.name
-            )),
-        };
-        let lock = self.make_and_lock();
-        let lock = lock.map_err(|error| not_usable(&self.path, &error))?;
-        let lock = lock.filter(|_| !self.has_vm()).ok_or_else(taken)?;
-        self.remove_temporary_files()?;
-        if let Some(store) = &self.selected_store {
-            self.write_store(store)?;
-        }
-        Ok(Claim {
-            directory: self,
-            lock: Some(lock),
-        })
-    }
-
     /// Creates the directory if necessary, and returns its lock, or `None` if another process holds
     /// the lock.
     fn make_and_lock(&self) -> io::Result<Option<Lock>> {
@@ -372,17 +351,25 @@ impl VmDirectory {
         }
     }
 
+    /// Removes the VM from the list of VMs, before its other files. Its name remains reserved.
+    pub(crate) fn unlist(&self, _lock: &Lock) -> Result<(), Failure> {
+        remove_file_if_present(&self.path.join(VM))
+    }
+
+    /// Returns whether the process with this ID holds the lock, as its standard input. Returns
+    /// false if the user may not examine the process.
+    pub(crate) fn is_locked_by(&self, process: Pid) -> bool {
+        let input = format!("/proc/{}/fd/0", process.as_raw_nonzero());
+        let [input, lock] = [Path::new(&input), &self.path.join(LOCK)].map(fs::metadata);
+        let identity = |file: &fs::Metadata| (file.dev(), file.ino());
+        input.is_ok_and(|input| lock.is_ok_and(|lock| identity(&input) == identity(&lock)))
+    }
+
     /// Removes Kiln's files and the directory. This method uses only operations that a confined
     /// control thread may perform.
     pub(crate) fn remove(&self, _lock: Lock) -> Result<(), Failure> {
         for name in FILES {
-            let path = self.path.join(name);
-            match fs::remove_file(&path) {
-                Err(error) if error.kind() != ErrorKind::NotFound => {
-                    return Err(not_usable(&path, &error));
-                }
-                _ => {}
-            }
+            remove_file_if_present(&self.path.join(name))?;
         }
         self.remove_empty()
     }
@@ -395,6 +382,14 @@ impl VmDirectory {
             Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
             result => result.map_err(|error| not_usable(&self.path, &error)),
         }
+    }
+}
+
+/// Removes a file, if it exists.
+fn remove_file_if_present(path: &Path) -> Result<(), Failure> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(not_usable(path, &error)),
+        _ => Ok(()),
     }
 }
 
@@ -419,63 +414,5 @@ fn is_at(file: &File, path: &Path) -> io::Result<bool> {
         Ok(there) => is_same(there),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
-    }
-}
-
-/// The reserved directory of a new VM, or of a VM in this process. The directory is removed on
-/// drop, unless it is kept.
-#[derive(Debug)]
-pub(crate) struct Claim {
-    /// The directory.
-    directory: VmDirectory,
-    /// The lock, until the directory is kept.
-    lock: Option<Lock>,
-}
-
-impl Claim {
-    /// Returns the directory of this API socket, if `kiln serve --detach` has reserved it for this
-    /// process. The standard input is then the lock.
-    pub(crate) fn inherited(api_socket: &Path) -> io::Result<Option<Self>> {
-        let path = api_socket.parent().unwrap_or(Path::new(""));
-        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
-            return Ok(None);
-        };
-        let directory = VmDirectory::new(path.to_owned(), name.to_owned(), store_of_user());
-        if !directory.is_waiting() {
-            return Ok(None);
-        }
-        let lock = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        let lock = is_at(&lock, &path.join(LOCK))?.then_some(Lock(lock));
-        Ok(lock.map(|lock| Self {
-            directory,
-            lock: Some(lock),
-        }))
-    }
-
-    /// Returns the directory.
-    pub(crate) fn directory(&self) -> &VmDirectory {
-        &self.directory
-    }
-
-    /// Returns the lock.
-    pub(crate) fn lock(&self) -> Option<&Lock> {
-        self.lock.as_ref()
-    }
-
-    /// Keeps the directory, and releases the lock.
-    pub(crate) fn keep(mut self) -> VmDirectory {
-        self.lock = None;
-        self.directory.clone()
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        let Some(lock) = self.lock.take() else {
-            return;
-        };
-        if let Err(failure) = self.directory.remove(lock) {
-            log::warn!("{}", failure.detail);
-        }
     }
 }

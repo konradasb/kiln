@@ -20,6 +20,7 @@ use crate::exec::session::{End, OnInputEnd, OnSignal, Session};
 use crate::exec::{NOT_EXECUTED, Streams, result_of};
 use crate::failure::{Failure, host_failure};
 use crate::named_vm::NamedVm;
+use crate::removable::Removable;
 use crate::signals::EndSignals;
 use crate::terminal_text::escape;
 
@@ -55,7 +56,7 @@ struct RemovedOnDrop(NamedVm);
 
 impl Drop for RemovedOnDrop {
     fn drop(&mut self) {
-        if let Err(failure) = self.0.remove() {
+        if let Err(failure) = self.0.remove(Removable::Any) {
             log::warn!("cannot remove the VM: {}", failure.detail);
         }
     }
@@ -73,7 +74,7 @@ pub(crate) fn run_attached(
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;
     let files = vm.files()?;
     let vm = RemovedOnDrop(NamedVm::Background(vm.create()?));
-    vm.0.start()?;
+    vm.0.client().start()?;
     // The process of the VM has opened them. If this process is killed, no file remains.
     files.remove()?;
     let Some(command) = attach(&vm.0, streams.terminal_size(), &signals)? else {

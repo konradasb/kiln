@@ -1,11 +1,13 @@
 //! Background VMs, each in a process of its own.
 
+mod change;
 mod data_users;
 mod devices;
 mod forking;
 mod merged_layers;
 mod open_networks;
 pub(crate) mod own_resources;
+mod removal;
 mod waiting;
 
 use std::collections::BTreeMap;
@@ -18,21 +20,21 @@ use std::{env, fs, io, process};
 use kiln_api::{CreateVm, Problem, Stop, StopReason, Vm, VmOrigin, VmState};
 use kiln_error_codes::ErrorCode;
 use kiln_image_store::ImageStore;
-use kiln_sdk::{Client, LaunchError};
+use kiln_sdk::{Client, Error as ClientError, LaunchError};
 use kiln_spec::{LayerServerSpec, PassedPath, SavedClock, SavedMemory, SpecOverrides, VmSpec};
 
 use crate::command_trace;
 use crate::deferred_signals::DeferredSignals;
 use crate::diagnostics::{self, message_of_line, tell};
 use crate::failure::{Failure, host_failure};
-use crate::image_vm::{RestoredFiles, VmFiles};
+use crate::image_vm::RestoredFiles;
 use crate::inherited_files::check_inherited;
 use crate::remote_vm;
 use crate::runtime_directory::{Lock, LostVm, RuntimeDirectory, VmDirectory};
 use crate::snapshot::{Contents, SnapshotSource};
 use crate::state_metrics::document_without_process;
 use crate::vm_client::{VmClient, is_gone};
-use data_users::remove_unless_needed;
+use change::Change;
 pub(crate) use forking::{ChildNames, ChildNetworks, ForkOptions};
 pub(crate) use open_networks::{create_network, user_network};
 use own_resources::{complete_overrides, complete_spec};
@@ -146,7 +148,8 @@ impl BackgroundVm {
     }
 
     /// Creates the VM like [`BackgroundVm::create`], for a process with this lifetime. `prepare` is
-    /// called after the name of the VM has been reserved, and before the process starts.
+    /// called after the name of the VM has been reserved, and before the process starts. After a
+    /// signal such as Ctrl-C, neither its process nor its directory remains.
     pub(crate) fn create_with(
         mut spec: VmSpec,
         lifetime: Lifetime,
@@ -156,6 +159,7 @@ impl BackgroundVm {
         let directory = RuntimeDirectory::of_user().vm(name);
         complete_spec(&mut spec, &directory)?;
         check_inherited(&spec.descriptors())?;
+        let signals = DeferredSignals::block()?;
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
             prepare()?;
@@ -163,12 +167,13 @@ impl BackgroundVm {
                 lifetime,
                 ..Self::new(claim.directory().clone())
             };
-            vm.launch(lock, &CreateVm::new(spec))?;
+            vm.launch(lock, &CreateVm::new(spec), &signals)?;
         }
         Ok(Self::new(claim.keep()))
     }
 
-    /// Creates a paused VM from a snapshot. All paths are absolute.
+    /// Creates a paused VM from a snapshot. All paths are absolute. After a signal such as Ctrl-C,
+    /// neither its process nor its directory remains.
     pub(crate) fn restore(
         mut snapshot: SnapshotSource,
         parents: Vec<PathBuf>,
@@ -197,6 +202,7 @@ impl BackgroundVm {
             replaced.clone_from(&directory.files);
         }
         check_inherited(&descriptors)?;
+        let signals = DeferredSignals::block()?;
         let claim = directory.claim()?;
         if let Some(lock) = claim.lock() {
             let source = snapshot.into_path()?;
@@ -211,24 +217,36 @@ impl BackgroundVm {
             if let Some(files) = &files {
                 files.write()?;
             }
-            let created = Self::new(claim.directory().clone()).launch(lock, &request);
-            if let (Err(_), Some(files)) = (&created, &files) {
-                files.remove()?;
-            }
-            created?;
+            let vm = Self::new(claim.directory().clone());
+            vm.launch(lock, &request, &signals).inspect_err(|_| {
+                if let Some(files) = &files {
+                    files.remove_after_failure();
+                }
+            })?;
         }
         Ok(Self::new(claim.keep()))
     }
 
-    /// Starts a process, and creates the VM in it.
-    fn launch(&self, lock: &Lock, request: &CreateVm) -> Result<(), Failure> {
+    /// Starts a process, and creates the VM in it. A signal ends the process again, unless the
+    /// command also ends the VM.
+    fn launch(
+        &self,
+        lock: &Lock,
+        request: &CreateVm,
+        signals: &DeferredSignals,
+    ) -> Result<(), Failure> {
+        let client = match self.lifetime {
+            Lifetime::OfVm => self.client.cancelled_by(signals.file()?),
+            Lifetime::OfParent => self.client.clone(),
+        };
         let mut started = self.launch_process(lock)?;
         let client = match request.origin {
-            VmOrigin::Spec(_) => &self.client.quick(),
-            VmOrigin::Snapshot(_) => self.client.patient(),
+            VmOrigin::Spec(_) => &client.quick(),
+            VmOrigin::Snapshot(_) => client.patient(),
         };
         let created = client.create(request).map_err(Failure::from);
         let recorded = created.and_then(|vm| match self.lifetime {
+            Lifetime::OfVm if !signals.are_absent() => Err(ClientError::Cancelled.into()),
             Lifetime::OfVm => self.directory.write_background_vm(&vm).map(drop),
             // The VM ends with the command, and does not exist after a restart of the host.
             Lifetime::OfParent => self.directory.write_vm(&vm),
@@ -299,6 +317,11 @@ impl BackgroundVm {
     pub(crate) fn vm_within(&self, timeout: Duration) -> Result<Vm, Failure> {
         match self.client.vm(timeout) {
             Err(error) if is_gone(&error) => self.vm_without_process(),
+            // The process is about to end, or `kiln start` was killed before the process had
+            // received the VM.
+            Err(error) if error.code() == Some(ErrorCode::VmNotFound) && self.exists() => {
+                self.vm_without_process()
+            }
             Err(error) => {
                 self.check_that_it_has_arrived()?;
                 Err(error.into())
@@ -340,11 +363,18 @@ impl BackgroundVm {
         })
     }
 
-    /// Starts the VM. A stopped VM starts again in a new process.
+    /// Starts the VM. A stopped VM starts again in a new process. After a signal such as Ctrl-C,
+    /// this process ends only once the VM is either stopped as before or exists again.
     pub(crate) fn start(&self) -> Result<(), Failure> {
+        let change = self.begin_change()?;
         let name = self.directory.name();
-        match self.vm()?.state {
-            VmState::Stopped => self.make_again()?,
+        let vm = Self {
+            client: self.client.cancelled_by(change.signals.file()?),
+            directory: self.directory.clone(),
+            lifetime: self.lifetime,
+        };
+        match vm.vm()?.state {
+            VmState::Stopped => vm.make_again(&change)?,
             VmState::Paused => {
                 return Err(Failure {
                     code: ErrorCode::StateNotAllowed,
@@ -354,19 +384,19 @@ impl BackgroundVm {
             }
             VmState::Created | VmState::Running => {}
         }
-        self.client.start()
+        vm.client.start()
     }
 
     /// Creates a stopped VM again, from the same spec.
-    fn make_again(&self) -> Result<(), Failure> {
+    fn make_again(&self, change: &Change) -> Result<(), Failure> {
         // The spec is from the runtime directory, not from the process, because the guest could
         // have compromised the process.
         let spec = self.recorded()?.spec;
         check_inherited(&spec.descriptors())?;
-        self.client.delete()?;
+        self.end_process()?;
         let lock = self.directory.lock_after_end()?;
         let lock = lock.ok_or_else(|| self.removed_meanwhile())?;
-        self.launch(&lock, &CreateVm::new(spec))
+        self.launch(&lock, &CreateVm::new(spec), &change.signals)
     }
 
     /// Returns the failure for a VM that another process has removed.
@@ -388,30 +418,6 @@ impl BackgroundVm {
             Ok(vm) => vm.state == VmState::Stopped,
             Err(failure) => failure.code == ErrorCode::RuntimeDirectoryNotUsable,
         }
-    }
-
-    /// Kills the VM and removes its directory. A signal such as Ctrl-C ends this process only
-    /// afterwards. Otherwise, the directory could remain without a process, like that of a failed
-    /// VM.
-    pub(crate) fn remove(&self) -> Result<(), Failure> {
-        let _signals = DeferredSignals::block()?;
-        let files = match (self.directory.store()?, self.directory.read_vm()) {
-            (Some(store), Ok(vm)) => VmFiles::needed_by(&vm.spec, &store),
-            _ => Vec::new(),
-        };
-        if self.is_waiting() {
-            self.end_waiting_process()?;
-        } else {
-            self.client.delete()?;
-        }
-        // Without a lock, the process of a terminal VM has removed the directory.
-        if let Some(lock) = self.directory.lock_after_end()? {
-            // In the opposite order, another command could create the directory again.
-            self.directory.remove_record()?;
-            self.directory.remove(lock)?;
-        }
-        // The last VM that needs the files removes them.
-        files.iter().try_for_each(remove_unless_needed)
     }
 }
 

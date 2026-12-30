@@ -26,6 +26,7 @@ use crate::failure::Failure;
 impl BackgroundVm {
     /// Adds a disk with an ID.
     pub(crate) fn add_disk(&self, disk: DiskSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let OpenDisk {
             request,
@@ -46,6 +47,7 @@ impl BackgroundVm {
 
     /// Adds a network card with an ID, and creates its network.
     pub(crate) fn add_network(&self, card: NetworkSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let id = card.id.as_deref().unwrap_or_default();
         let files = match (card.backend, &card.tap) {
@@ -69,6 +71,7 @@ impl BackgroundVm {
 
     /// Adds a shared directory with a tag.
     pub(crate) fn add_share(&self, share: ShareSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let added = self.client.add_share(open_share(share.clone())?);
         added.map_err(|error| self.client.failure(error))?;
@@ -80,6 +83,7 @@ impl BackgroundVm {
 
     /// Adds a vhost-user device with an ID.
     pub(crate) fn add_vhost_user(&self, device: VhostUserSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let added = self.client.add_vhost_user(open_vhost_user(device.clone())?);
         added.map_err(|error| self.client.failure(error))?;
@@ -91,6 +95,7 @@ impl BackgroundVm {
 
     /// Adds a pmem device with an ID.
     pub(crate) fn add_pmem(&self, device: PmemSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let added = self.client.add_pmem(open_pmem(device.clone())?);
         added.map_err(|error| self.client.failure(error))?;
@@ -102,6 +107,7 @@ impl BackgroundVm {
 
     /// Adds a PCI device of the host with an ID.
     pub(crate) fn add_host_device(&self, device: HostDeviceSpec) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let added = self
             .client
@@ -126,6 +132,7 @@ impl BackgroundVm {
 
     /// Records the current devices of the VM.
     pub(crate) fn record_devices(&self) -> Result<(), Failure> {
+        let _change = self.begin_change()?;
         self.directory.write_vm(&self.recorded()?)
     }
 }

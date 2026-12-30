@@ -76,6 +76,9 @@ Each VM has a directory in `$XDG_RUNTIME_DIR/kiln`, or in `/run/kiln`:
 - **The name of a VM is the name of its directory.** Creating the directory reserves the name.
 - **The lock prevents reuse.** A new VM with the same name can start only after the old process has
   ended and released its disks and networks.
+- **A second lock excludes other commands.** `start`, `fork`, `rm`, `device` and `disk merge` change
+  a VM in several steps, and lock the directory itself for this time. Two forks at the same time
+  therefore record the disks of both.
 - **A killed process leaves its directory.** `kiln ps` lists such a VM as stopped, and `kiln start`
   creates it again from `vm.json`.
 - **A restart of the host empties the runtime directory**, which is in memory. Each background VM
@@ -165,6 +168,8 @@ $ echo $?
 | The VM process fails during its start | The error contains the end of its log, and the directory is removed |
 | The VM process is killed, or the host restarts | The VM is listed as `stopped (failed)` |
 | The record of a VM is damaged | `kiln ps` prints a warning and lists the other VMs. The file stays unchanged |
+| Ctrl-C ends `create`, `start`, `fork` or `rm` | The command first completes its current step, or undoes it. No process without a VM remains |
+| Another command changes the VM | The command waits for up to 60 s, and then exits with code 5 |
 | A command fails for one of several VMs | The command continues with the others, and exits with the code of the first failure |
 | The guest does not react to the power button | The VM is killed after 10 s, or after the limit in its spec |
 | The guest causes many warnings | At most 100 at once and one per minute afterwards, with the number of dropped ones |
@@ -197,12 +202,13 @@ $ echo $?
 | `control_thread.rs` | The event loop and confinement |
 | `open_file_limit.rs` | The limit of open files of the processes with a VM and of `kiln fork` |
 | `signals.rs`, `signals/` | Signals as files: a `signalfd` on Linux, a `kqueue` on macOS |
-| `deferred_signals.rs` | Removal of incomplete snapshots, and complete removal of a VM, after Ctrl-C |
+| `deferred_signals.rs` | The end of a command after Ctrl-C, once it has removed its incomplete files or processes |
 | `snapshot.rs`, `snapshot/` | The snapshot commands, and the progress line on the terminal |
 | `migrate.rs`, `override_flags.rs` | Live migration, and the flags that replace host resources |
 | `background.rs`, `background/` | Background VMs, their forks and their devices. `absent.rs` replaces them on macOS |
 | `runtime_directory.rs`, `runtime_directory/` | The directories of VMs, their locks, and their records on the disk |
 | `named_vm.rs`, `vm_client.rs`, `remote_vm.rs` | The VM that a command refers to, locally or by URL |
+| `change_state.rs`, `removable.rs` | `start`, `pause`, `resume` and `rm`, and the states in which `rm` removes a VM |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
 | `terminal.rs`, `terminal_text.rs`, `console.rs` | Raw mode, escaping, and the attached console |

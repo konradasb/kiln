@@ -397,3 +397,19 @@ the release page on GitHub shows this text.
 - If the destination refuses a migration with an error message of more than about 3,500 characters,
   the source reports the start of the message, and the VM continues there. Previously, the source
   reported an interrupted migration, and could leave the VM paused.
+- Commands that change the same background VM at the same time wait for each other. Previously, two
+  simultaneous forks of a VM could record the wrong disk layers, with which the VMs started again
+  without part of their data. A second `kiln start` could fail after 10 s or delete the VM that the
+  first one had just started, and `kiln rm` could fail during `kiln start`.
+- Ctrl-C during `kiln create`, `run --detach`, `start`, `fork` or `snapshot restore` leaves no
+  process without a VM. Previously, the name of the VM could remain in use although no command found
+  the VM, the children of a fork could run without being listed, and a forked VM could start again
+  without its latest data.
+- `kiln start` and `kiln rm` work for a VM whose previous `kiln start` was killed.
+- `kiln rm` no longer deletes the files of a VM from a container image that another command is just
+  creating with the name of a removed VM.
+- If `kiln rm` finds data of a removed VM that it cannot delete, it still removes the other VMs.
+- If `kiln fork` cannot resume the VM after several requests, it still prints the names of the
+  children.
+- If the disk is full during the creation of a VM from a container image, no incomplete files
+  remain, and the error names the first cause.

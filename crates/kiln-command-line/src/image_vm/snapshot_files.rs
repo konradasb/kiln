@@ -101,9 +101,9 @@ impl RestoredFiles {
         self.files.write(self.initramfs.as_deref())
     }
 
-    /// Removes the files, if the VM was not created.
-    pub(crate) fn remove(&self) -> Result<(), Failure> {
-        self.files.remove()
+    /// Removes the files, because the VM could not be created.
+    pub(crate) fn remove_after_failure(&self) {
+        self.files.remove_after_failure();
     }
 }
 

@@ -75,6 +75,24 @@ impl BackgroundVm {
         }
     }
 
+    /// Kills the process of a VM directory if it has no VM. A command was then killed after it had
+    /// started the process, and before it created the VM.
+    pub(super) fn end_unused_process(&self) -> Result<(), Failure> {
+        match self.process() {
+            // After a fork, the ID is that of the command that created the socket. Another process
+            // can have the same ID now.
+            Some(id) if !self.directory.is_locked_by(id) => Err(Failure {
+                code: ErrorCode::ProcessNotAnswering,
+                detail: format!(
+                    "the process of `{}` has no VM, and does not end",
+                    self.directory.name()
+                ),
+                fix: None,
+            }),
+            _ => self.end_waiting_process(),
+        }
+    }
+
     /// Returns the ID of the process that serves the socket, if there is one. In contrast to an ID
     /// in a file, this one cannot belong to another program.
     fn process(&self) -> Option<Pid> {

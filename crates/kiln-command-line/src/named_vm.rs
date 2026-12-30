@@ -10,8 +10,10 @@ use kiln_sdk::{Error as ClientError, GuestAgent};
 use kiln_spec::descriptor_in;
 
 use crate::background::BackgroundVm;
+use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::remote_vm;
+use crate::removable::Removable;
 use crate::vm_client::VmClient;
 
 /// The time limit for each check whether a remote VM has stopped.
@@ -98,19 +100,15 @@ impl NamedVm {
         Ok(agent.with_timeout(wait))
     }
 
-    /// Returns whether the process of the VM is still waiting for it.
-    pub(crate) fn is_waiting(&self) -> bool {
-        match self {
-            Self::Background(vm) => vm.is_waiting(),
-            Self::Remote(_) => false,
-        }
-    }
-
     /// Starts the VM. A stopped background VM starts again in a new process.
     pub(crate) fn start(&self) -> Result<(), Failure> {
         match self {
             Self::Background(vm) => vm.start(),
-            Self::Remote(client) => client.start(),
+            Self::Remote(client) => {
+                // The caller may already have blocked the signals.
+                let signals = DeferredSignals::block()?;
+                client.cancelled_by(signals.file()?).start()
+            }
         }
     }
 
@@ -142,11 +140,16 @@ impl NamedVm {
         true
     }
 
-    /// Kills the VM and removes its files on this host.
-    pub(crate) fn remove(&self) -> Result<(), Failure> {
+    /// Kills the VM and removes its files on this host, if it is one of these VMs.
+    pub(crate) fn remove(&self, removable: Removable) -> Result<(), Failure> {
         match self {
-            Self::Background(vm) => vm.remove(),
-            Self::Remote(client) => client.delete(),
+            Self::Background(vm) => vm.remove(removable),
+            Self::Remote(client) => {
+                if removable != Removable::Any {
+                    removable.check(client.label(), client.describe()?.state)?;
+                }
+                client.delete()
+            }
         }
     }
 }

@@ -16,7 +16,7 @@ use kiln_image_store::ImageStore;
 
 use crate::failure::Failure;
 
-pub(crate) use vm_directory::{Claim, Lock, RECORD, VmDirectory};
+pub(crate) use vm_directory::{ChangeLock, Claim, Lock, RECORD, VmDirectory};
 
 /// The directory of all VMs of the current user.
 #[derive(Debug)]

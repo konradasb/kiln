@@ -9,6 +9,7 @@ use kiln_api::Vm;
 use kiln_error_codes::ErrorCode;
 
 use crate::failure::Failure;
+use crate::removable::Removable;
 use crate::vm_client::VmClient;
 
 /// A VM on this host. No value of this type exists.
@@ -78,13 +79,8 @@ impl BackgroundVm {
         match self.0 {}
     }
 
-    /// Returns whether the VM has not arrived yet.
-    pub(crate) fn is_waiting(&self) -> bool {
-        match self.0 {}
-    }
-
     /// Kills the VM and removes its files.
-    pub(crate) fn remove(&self) -> Result<(), Failure> {
+    pub(crate) fn remove(&self, _: Removable) -> Result<(), Failure> {
         match self.0 {}
     }
 

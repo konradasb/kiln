@@ -129,7 +129,7 @@ impl RecordPlace {
                 .recursive(true)
                 .mode(0o700)
                 .create(&self.directory)?;
-            // Several commands can change the devices of a VM at the same time.
+            // The file of a killed command stays until the removal of the VM.
             let suffix = process::id();
             let unfinished = self.directory.join(format!("{RECORD}.{suffix}"));
             let mut file = OpenOptions::new()

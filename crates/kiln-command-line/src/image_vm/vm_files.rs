@@ -179,7 +179,18 @@ impl VmFiles {
             create_directory(&directory)?;
             initramfs.map_or(Ok(()), |content| write_private(&self.initramfs(), content))
         };
-        write().map_err(|error| not_usable(&directory, &error))
+        write().map_err(|error| {
+            self.remove_after_failure();
+            not_usable(&directory, &error)
+        })
+    }
+
+    /// Removes the files of a VM that could not be created. A failure is only a warning, because
+    /// the user must learn why the VM does not exist.
+    pub(super) fn remove_after_failure(&self) {
+        if let Err(failure) = self.remove() {
+            log::warn!("{}", failure.detail);
+        }
     }
 
     /// Returns whether a running VM uses the overlay. It can have another runtime directory.

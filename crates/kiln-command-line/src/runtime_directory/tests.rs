@@ -1,5 +1,6 @@
 //! Tests with VM directories, but without VMs.
 
+mod exclusion;
 mod restoration;
 
 use std::collections::BTreeMap;

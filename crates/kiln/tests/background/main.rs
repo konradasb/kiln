@@ -43,6 +43,7 @@ mod passed_files;
 mod progress_line;
 mod resize;
 mod shares;
+mod simultaneous_commands;
 mod snapshots;
 mod tracing;
 mod upgrades;

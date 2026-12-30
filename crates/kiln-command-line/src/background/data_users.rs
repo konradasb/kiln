@@ -114,6 +114,10 @@ impl BackgroundVm {
         if directory.has_vm() {
             return Ok(false);
         }
+        // Another command may be creating a VM with these files.
+        let Some(_reserved) = directory.reserve()? else {
+            return Ok(false);
+        };
         let user = DataUser::of(&files)?;
         let user = user.or_else(|| files.is_locked().then_some(DataUser::Elsewhere));
         if let Some(user) = user {

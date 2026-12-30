@@ -18,6 +18,7 @@ use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::override_flags::OverrideFlags;
 use crate::remote_vm;
+use crate::removable::Removable;
 use crate::snapshot::ProgressLine;
 
 /// The arguments of `kiln migrate`.
@@ -87,7 +88,7 @@ impl Migrate {
         let migrated = source.migrate(&destination, &options)?;
         drop(progress);
         // A stopped background VM can be started again, which must not happen to this one.
-        vm.remove()?;
+        vm.remove(Removable::Any)?;
         // The destination can have reserved another name. The migration has succeeded even if the
         // destination does not answer any more.
         let arrived = destination.vms().ok().and_then(only_one);

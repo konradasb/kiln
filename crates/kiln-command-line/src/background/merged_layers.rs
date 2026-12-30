@@ -41,15 +41,15 @@ impl BackgroundVm {
             merge(&disk.layers, merged, signals)?;
             disk.layers.len()
         };
+        // A fork replaces the layers too, in the process and in the record.
+        let _change = self.begin_change().inspect_err(|_| remove_unused(merged))?;
         // A VM that has stopped in the meantime has lost its temporary overlays, and must not start
         // with their content. The request then fails.
         if count > disk.layers.len() || !self.has_stopped() {
             let id = disk.id.as_deref().unwrap_or_default();
             let replaced = self.client.use_merged_layer(id, count, merged);
-            if let Err(ClientError::Problem(_)) = &replaced
-                && let Err(error) = fs::remove_file(merged)
-            {
-                log::warn!("cannot remove {}: {error}", merged.display());
+            if let Err(ClientError::Problem(_)) = &replaced {
+                remove_unused(merged);
             }
             replaced.map_err(|error| self.client.failure(error))?;
         }
@@ -96,10 +96,15 @@ impl BackgroundVm {
         let mut layers = disk.layers.clone();
         layers.push(upper.clone());
         let result = merge(&layers, merged, signals);
-        if let Err(error) = fs::remove_file(&upper) {
-            log::warn!("cannot remove {}: {error}", upper.display());
-        }
+        remove_unused(&upper);
         result.map(|()| listed.saturating_add(unlisted))
+    }
+}
+
+/// Removes a new file that no VM uses.
+fn remove_unused(file: &Path) {
+    if let Err(error) = fs::remove_file(file) {
+        log::warn!("cannot remove {}: {error}", file.display());
     }
 }
 

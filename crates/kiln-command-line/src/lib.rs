@@ -83,6 +83,7 @@ mod reclaim;
 #[cfg(target_os = "linux")]
 mod relay;
 mod remote_vm;
+mod removable;
 mod resize;
 #[cfg(target_os = "linux")]
 mod run;
@@ -138,7 +139,6 @@ use crate::{
     kernel::Kernels,
     man_pages::ManPages,
     metrics::ShowMetrics,
-    named_vm::NamedVm,
     reclaim::Reclaim,
     resize::Resize,
     shared_options::SharedOptions,
@@ -431,7 +431,7 @@ impl Command {
             Self::Run(run) => run.run(output, trace)?,
             #[cfg(target_os = "linux")]
             Self::Create(create) => create.run(output)?,
-            Self::Start(names) => names.for_each(NamedVm::start)?,
+            Self::Start(names) => names.start()?,
             Self::Stop(stop) => stop.run()?,
             Self::Pause(names) => names.for_each(|vm| vm.client().pause())?,
             Self::Resume(names) => names.for_each(|vm| vm.client().resume())?,

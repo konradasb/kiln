@@ -25,6 +25,7 @@ use kiln_spec::{DiskSpec, NetworkSpec, VmSpec, VsockSpec};
 use kiln_unified_kernel::{FilePart, UnifiedKernel, UnifiedKernelError};
 
 use crate::background::{BackgroundVm, Lifetime};
+use crate::deferred_signals::DeferredSignals;
 use crate::exec::{Streams, WhenTerminal};
 use crate::failure::{Failure, host_failure};
 use crate::image::{self, PullPolicy};
@@ -302,6 +303,8 @@ impl ImageVm {
 
     /// Writes the files of the VM, and creates it as a background VM without starting it.
     pub(crate) fn create(self) -> Result<BackgroundVm, Failure> {
+        // The signals stay blocked until the files are removed.
+        let _signals = DeferredSignals::block()?;
         let files = self.files()?;
         let mut has_files = false;
         let created = BackgroundVm::create_with(self.spec, self.lifetime, || {
@@ -310,7 +313,7 @@ impl ImageVm {
             Ok(())
         });
         if created.is_err() && has_files {
-            files.remove()?;
+            files.remove_after_failure();
         }
         created
     }

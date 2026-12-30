@@ -20,6 +20,7 @@ use kiln_sdk::fork_files::{OverlayNames, without_unaccepted_vhost};
 use kiln_sdk::{Error as ClientError, MAX_PASSED_FILES};
 use kiln_spec::{NetworkBackend, NetworkSpec, VmSpec};
 
+use super::change::Change;
 use super::{BackgroundVm, PATIENCE, last_words};
 use crate::failure::Failure;
 use crate::open_file_limit::raise_open_file_limit;
@@ -54,10 +55,15 @@ pub(crate) enum ChildNames {
 
 impl BackgroundVm {
     /// Forks the VM. Returns the name of each child, or the reason for its failure.
+    ///
+    /// A signal such as Ctrl-C ends this process only once the current children are recorded, and
+    /// prevents further ones. Otherwise, children would run that no command can find, and the VM
+    /// would start again without the data that it has written since the fork.
     pub(crate) fn fork(
         &self,
         options: &ForkOptions,
     ) -> Result<Vec<Result<String, Failure>>, Failure> {
+        let change = self.begin_change()?;
         let mut recorded = self.recorded()?;
         let size = children_at_once(&recorded.spec)?;
         raise_open_file_limit();
@@ -68,11 +74,16 @@ impl BackgroundVm {
         if has_to_pause {
             self.client.pause()?;
         }
-        let forked = self.fork_in_turns(claims, size, options, &mut recorded);
-        if has_to_pause {
-            self.client.resume()?;
-        }
-        forked
+        let forked = self.fork_in_turns(claims, size, options, &mut recorded, &change);
+        let resumed = if has_to_pause {
+            self.client.resume()
+        } else {
+            Ok(())
+        };
+        let mut outcomes = forked?;
+        // The user must also learn of the children if the VM remains paused.
+        outcomes.extend(resumed.err().map(Err));
+        Ok(outcomes)
     }
 
     /// Forks the VM in as many requests as necessary.
@@ -82,11 +93,12 @@ impl BackgroundVm {
         size: usize,
         options: &ForkOptions,
         recorded: &mut Vm,
+        change: &Change,
     ) -> Result<Vec<Result<String, Failure>>, Failure> {
         let mut names = OverlayNames::default();
         let mut claims = claims.into_iter().enumerate().peekable();
         let mut outcomes = Vec::new();
-        while claims.peek().is_some() {
+        while claims.peek().is_some() && change.signals.are_absent() {
             let turn: Vec<_> = claims.by_ref().take(size).collect();
             match self.fork_once(turn, options, recorded, &mut names) {
                 Ok(children) => outcomes.extend(children),
@@ -133,8 +145,12 @@ impl BackgroundVm {
             Ok(forks) => Some(forks.vm.spec.clone()),
             Err(_) => self.vm().ok().map(|vm| vm.spec),
         };
-        if own.settle(&mut recorded.spec, now.as_ref()) {
-            self.directory.write_vm(recorded)?;
+        if own.settle(&mut recorded.spec, now.as_ref())
+            && let Err(failure) = self.directory.write_vm(recorded)
+        {
+            // The overlays of the children are removed, so their processes must end first.
+            children.into_iter().for_each(NewVm::abandon);
+            return Err(failure);
         }
         match forked {
             Ok(forks) => Ok(children

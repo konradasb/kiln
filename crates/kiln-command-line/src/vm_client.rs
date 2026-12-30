@@ -27,7 +27,7 @@ use crate::failure::Failure;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The client of one VM.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct VmClient {
     /// The client, without a time limit.
     client: Client,

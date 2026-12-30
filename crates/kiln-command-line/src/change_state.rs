@@ -4,7 +4,6 @@ use std::io::Write;
 
 use clap::Args;
 use kiln_api::VmState;
-use kiln_error_codes::ErrorCode;
 
 use crate::Error;
 use crate::background::BackgroundVm;
@@ -12,6 +11,7 @@ use crate::concurrent_operations::for_all;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
+use crate::removable::Removable;
 use crate::terminal_text::escape;
 
 /// The VMs to change.
@@ -31,6 +31,14 @@ impl Names {
     ) -> Result<(), Error> {
         let (_, failures) = self.try_each(action);
         Error::unless_empty(failures)
+    }
+
+    /// Starts each VM. A failure does not affect the other VMs.
+    pub(crate) fn start(&self) -> Result<(), Error> {
+        // The threads inherit the blocked signals. Ctrl-C must not end the process while a VM has
+        // no process, or one that has not received the VM yet.
+        let _signals = DeferredSignals::block()?;
+        self.for_each(NamedVm::start)
     }
 
     /// Applies `action` to each VM, to several at the same time. Returns the successful VMs with
@@ -93,18 +101,23 @@ impl Remove {
         if self.stopped {
             return remove_stopped(output);
         }
+        let removable = if self.force {
+            Removable::Any
+        } else {
+            Removable::AtRest
+        };
         let mut names = Vec::new();
+        let mut failures = Vec::new();
         for name in self.names {
-            if !BackgroundVm::remove_data_left_behind(&name)? {
-                names.push(name);
+            match BackgroundVm::remove_data_left_behind(&name) {
+                Ok(true) => {}
+                Ok(false) => names.push(name),
+                Err(failure) => failures.push(failure),
             }
         }
-        Names { names }.for_each(|vm| {
-            if !self.force {
-                check_that_it_rests(vm)?;
-            }
-            vm.remove()
-        })
+        let (_, others) = Names { names }.try_each(|vm| vm.remove(removable));
+        failures.extend(others);
+        Error::unless_empty(failures)
     }
 }
 
@@ -113,7 +126,7 @@ impl Remove {
 fn remove_stopped(output: &mut dyn Write) -> Result<(), Error> {
     let mut vms = BackgroundVm::all_with_states()?;
     vms.retain(|(_, vm)| vm.state == VmState::Stopped);
-    let results = for_all(&vms, |(vm, _)| vm.remove());
+    let results = for_all(&vms, |(vm, _)| vm.remove(Removable::AtRest));
     let mut failures = Vec::new();
     for ((vm, _), result) in vms.iter().zip(results) {
         let name = vm.client().label();
@@ -124,23 +137,4 @@ fn remove_stopped(output: &mut dyn Write) -> Result<(), Error> {
     }
     failures.extend(BackgroundVm::remove_abandoned().err());
     Error::unless_empty(failures)
-}
-
-/// Checks that the command does not kill a running guest by mistake.
-fn check_that_it_rests(vm: &NamedVm) -> Result<(), Failure> {
-    if vm.is_waiting() {
-        return Ok(());
-    }
-    let state = vm.vm()?.state;
-    if matches!(state, VmState::Created | VmState::Stopped) {
-        return Ok(());
-    }
-    let name = vm.label();
-    Err(Failure {
-        code: ErrorCode::StateNotAllowed,
-        detail: format!("`{name}` is {state}"),
-        fix: Some(format!(
-            "stop it first with `kiln stop {name}`, or use `--force`"
-        )),
-    })
 }
