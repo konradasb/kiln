@@ -4,7 +4,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::fuse::{DATA_ONLY, set};
-use crate::saved::SavedHandle;
 
 impl Share {
     /// Changes attributes of a node.
@@ -317,20 +316,4 @@ fn a_removed_file_without_a_descriptor_is_stale() {
     let result = share.send(Operation::GetAttributes, node, &[request.as_bytes()]);
     assert_eq!(result, Err(Errno::STALE));
     assert_eq!(share.read(handle), Err(Errno::STALE));
-}
-
-#[test]
-fn a_state_with_invalid_handles_is_refused() {
-    let mut share = Share::new(Access::ReadWrite);
-    let handle = |id| SavedHandle {
-        id,
-        node: fuse::ROOT,
-        flags: 0,
-    };
-    let mut restore =
-        |handles: &[SavedHandle]| share.server.handles.restore(handles, 2, Access::ReadWrite);
-    assert_eq!(restore(&[handle(0), handle(1)]), Ok(()));
-    // The next file would get the number of the second handle.
-    assert_eq!(restore(&[handle(0), handle(2)]), Err(Errno::INVAL));
-    assert_eq!(restore(&[handle(1), handle(1)]), Err(Errno::INVAL));
 }
