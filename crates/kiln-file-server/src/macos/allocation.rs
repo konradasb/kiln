@@ -16,14 +16,17 @@ use std::os::fd::OwnedFd;
 use rustix::fs::{fstat, fstatfs, ftruncate};
 use rustix::io::{Errno, pwrite};
 
-use super::system_calls;
+use super::{revoke_privileges, system_calls};
 
 /// The mode that keeps the size of the file: `FALLOC_FL_KEEP_SIZE`.
 const KEEP_SIZE: u32 = 1;
 
 /// The mode that releases a range: `FALLOC_FL_PUNCH_HOLE`, which Linux requires to be combined with
 /// [`KEEP_SIZE`].
-const PUNCH_HOLE: u32 = 2;
+const HOLE: u32 = 2 | KEEP_SIZE;
+
+/// The unit of `st_blocks` in bytes.
+const COUNTED_BLOCK: u64 = 512;
 
 /// The maximum block size of a file system for holes. The server writes less than two blocks of
 /// zeros for each hole.
@@ -42,6 +45,11 @@ pub(crate) fn allocate(file: &OwnedFd, mode: u32, offset: u64, size: u64) -> Res
     if i64::try_from(end).is_err() {
         return Err(Errno::FBIG);
     }
+    if !matches!(mode, 0 | KEEP_SIZE | HOLE) {
+        return Err(Errno::OPNOTSUPP);
+    }
+    // Linux does this too. This system removes the bits only at a write.
+    revoke_privileges(file)?;
     match mode {
         0 => {
             reserve_up_to(file, end)?;
@@ -51,14 +59,22 @@ pub(crate) fn allocate(file: &OwnedFd, mode: u32, offset: u64, size: u64) -> Res
             Ok(())
         }
         KEEP_SIZE => reserve_up_to(file, end),
-        mode if mode == PUNCH_HOLE | KEEP_SIZE => release(file, offset..end),
+        HOLE => release(file, offset..end),
         _ => Err(Errno::OPNOTSUPP),
     }
 }
 
 /// Reserves the space between the end of a file and this position.
+///
+/// macOS adds to the space that is reserved already, even after the file was closed. If a file has
+/// more blocks than content, the difference is therefore subtracted. A file with holes can have
+/// further reserved space, which this does not detect.
 fn reserve_up_to(file: &OwnedFd, end: u64) -> Result<(), Errno> {
-    let missing = end.saturating_sub(size_of(file)?);
+    let attributes = fstat(file)?;
+    let size = attributes.st_size.cast_unsigned();
+    let allocated = attributes.st_blocks.cast_unsigned();
+    let allocated = allocated.saturating_mul(COUNTED_BLOCK);
+    let missing = end.saturating_sub(size.max(allocated));
     if missing == 0 {
         return Ok(());
     }
@@ -127,7 +143,7 @@ fn unsupported(error: Errno) -> Errno {
 #[cfg(test)]
 mod tests {
     use std::fs::{self, File};
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use kiln_test_files::TestDirectory;
 
@@ -160,7 +176,7 @@ mod tests {
             let (directory, file) = file_with(&vec![7; SIZE]);
             let offset = u64::try_from(range.start).unwrap();
             let size = u64::try_from(range.len()).unwrap();
-            allocate(&file, PUNCH_HOLE | KEEP_SIZE, offset, size).unwrap();
+            allocate(&file, HOLE, offset, size).unwrap();
             let mut expected = vec![7; SIZE];
             let within = range.start.min(SIZE)..range.end.min(SIZE);
             expected[within].fill(0);
@@ -177,7 +193,7 @@ mod tests {
         rustix::fs::fsync(&file).unwrap();
         let blocks = || fs::metadata(directory.join("file")).unwrap().blocks();
         let before = blocks();
-        allocate(&file, PUNCH_HOLE | KEEP_SIZE, 10, (1 << 20) - 20).unwrap();
+        allocate(&file, HOLE, 10, (1 << 20) - 20).unwrap();
         rustix::fs::fsync(&file).unwrap();
         assert!(blocks() < before / 4, "{} of {before} blocks", blocks());
     }
@@ -195,6 +211,31 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_allocation_reserves_no_further_space() {
+        let (directory, file) = file_with(b"content");
+        let allocated = || fs::metadata(directory.join("file")).unwrap().blocks() * COUNTED_BLOCK;
+        for size in [1 << 20, 1 << 20, 3 << 20, 2 << 20] {
+            allocate(&file, KEEP_SIZE, 0, size).unwrap();
+        }
+        assert!(allocated() >= 3 << 20, "{}", allocated());
+        assert!(allocated() < 4 << 20, "{}", allocated());
+        allocate(&file, 0, 0, 3 << 20).unwrap();
+        assert!(allocated() < 4 << 20, "{}", allocated());
+    }
+
+    #[test]
+    fn an_allocation_and_a_hole_remove_the_set_user_id_bit() {
+        for mode in [0, KEEP_SIZE, HOLE] {
+            let (directory, file) = file_with(&[7; 8192]);
+            let path = directory.join("file");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o6755)).unwrap();
+            allocate(&file, mode, 0, 4096).unwrap();
+            let changed = fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(changed & 0o7777, 0o755, "{mode}");
+        }
+    }
+
+    #[test]
     fn invalid_and_unknown_requests_are_refused() {
         let (_directory, file) = file_with(b"content");
         assert_eq!(allocate(&file, 0, 0, 0), Err(Errno::INVAL));
@@ -203,7 +244,7 @@ mod tests {
         // No drive has this much space.
         allocate(&file, 0, 0, 1 << 60).unwrap_err();
         assert_eq!(size_of(&file), Ok(7));
-        for mode in [PUNCH_HOLE, 8, 0x10, 0x11, 0x20, 0x40, u32::MAX] {
+        for mode in [2, 8, 0x10, 0x11, 0x20, 0x40, u32::MAX] {
             assert_eq!(allocate(&file, mode, 0, 1), Err(Errno::OPNOTSUPP));
         }
     }

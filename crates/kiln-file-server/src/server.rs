@@ -234,7 +234,8 @@ impl Server {
         let is_synchronous = flags.intersects(handles::SYNCHRONOUS);
         // The server has to remove the capabilities of a program before each write.
         let has_capabilities = self.extended_attributes == ExtendedAttributes::Supported;
-        let grant = if is_synchronous || has_capabilities || self.access == Access::ReadOnly {
+        let is_restricted = is_synchronous || has_capabilities || self.writes_keep_privileges();
+        let grant = if is_restricted || self.access == Access::ReadOnly {
             FileGrant::Reads
         } else {
             FileGrant::ReadsAndWrites

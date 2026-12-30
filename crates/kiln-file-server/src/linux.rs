@@ -90,8 +90,18 @@ pub(crate) fn synchronize_file_system(directory: &OwnedFd) -> Result<(), Errno> 
     syncfs(directory)
 }
 
+/// Whether a file keeps its set-user-ID and its set-group-ID bit when root writes to it. Linux
+/// removes them, because the server has no `CAP_FSETID`.
+pub(crate) const ROOT_KEEPS_PRIVILEGES: bool = false;
+
 /// The number of descriptors that the listings use in addition to the open directories.
 pub(crate) const MAX_LISTING_DESCRIPTORS: usize = 0;
+
+/// Removes the set-user-ID and the set-group-ID bit of a file, which Linux does itself.
+#[expect(clippy::unnecessary_wraps, reason = "the function can fail on macOS")]
+pub(crate) const fn revoke_privileges(_file: &OwnedFd) -> Result<(), Errno> {
+    Ok(())
+}
 
 /// Sets the size of a file.
 pub(crate) fn truncate(file: &OwnedFd, size: u64) -> Result<(), Errno> {

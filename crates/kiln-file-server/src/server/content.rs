@@ -84,6 +84,9 @@ impl Server {
             .handles
             .writable_file(request.handle, &mut self.nodes)?;
         self.revoke_capabilities(&file)?;
+        if self.writes_keep_privileges() {
+            system::revoke_privileges(&file)?;
+        }
         let written = if appends(&request) {
             system::append(&file, content, request.offset)?
         } else {
@@ -97,6 +100,13 @@ impl Server {
             padding: 0,
         });
         Ok(())
+    }
+
+    /// Returns whether the host keeps the set-user-ID and the set-group-ID bit of a file that the
+    /// server writes to. The guest could then run its own program on the host with the privileges
+    /// of the owner.
+    pub(super) const fn writes_keep_privileges(&self) -> bool {
+        system::ROOT_KEEPS_PRIVILEGES && self.can_change_owners
     }
 
     /// `FUSE_FSYNC` and `FUSE_FSYNCDIR`

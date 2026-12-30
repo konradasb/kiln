@@ -560,6 +560,18 @@ fn a_file_is_passed_from_the_second_transfer_on() {
     assert_eq!(guest.grant_for_read(synchronous), Some(FileGrant::Reads));
 }
 
+/// The device would otherwise replace the content of a set-user-ID program of the host.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_server_with_the_privileges_of_root_writes_itself() {
+    let mut guest = Share::new(Access::ReadWrite);
+    guest.server.extended_attributes = ExtendedAttributes::Unsupported;
+    let (_, handle) = guest.create("file", OFlags::RDWR, 0o644).unwrap();
+    guest.server.can_change_owners = true;
+    assert_eq!(guest.grant_for_read(handle), None);
+    assert_eq!(guest.grant_for_read(handle), Some(FileGrant::Reads));
+}
+
 #[test]
 fn a_directory_is_not_passed() {
     let mut guest = Share::new(Access::ReadWrite);
@@ -594,18 +606,6 @@ fn a_forked_server_has_its_own_position_in_a_directory() {
     assert_eq!(rustix::fs::tell(&of_child), Ok(0));
 }
 
-#[test]
-fn a_forked_server_keeps_a_removed_directory_open() {
-    let mut share = Share::new(Access::ReadWrite);
-    fs::create_dir(share.path("removed")).unwrap();
-    let node = share.look_up(fuse::ROOT, "removed").unwrap().node;
-    let opened = share.send(Operation::OpenDirectory, node, &[&[0; 8]]);
-    let handle = fuse::Opened::read_from_bytes(&opened.unwrap())
-        .unwrap()
-        .handle;
-    share
-        .send(Operation::RemoveDirectory, fuse::ROOT, &[&text("removed")])
-        .unwrap();
 /// The server refers to most files by their name in an open directory, whose own node can lose its
 /// reference before those of the files.
 #[test]
@@ -624,6 +624,18 @@ fn a_forked_server_keeps_the_directories_of_its_files() {
     assert_eq!(share.server.descriptors().len(), 2);
 }
 
+#[test]
+fn a_forked_server_keeps_a_removed_directory_open() {
+    let mut share = Share::new(Access::ReadWrite);
+    fs::create_dir(share.path("removed")).unwrap();
+    let node = share.look_up(fuse::ROOT, "removed").unwrap().node;
+    let opened = share.send(Operation::OpenDirectory, node, &[&[0; 8]]);
+    let handle = fuse::Opened::read_from_bytes(&opened.unwrap())
+        .unwrap()
+        .handle;
+    share
+        .send(Operation::RemoveDirectory, fuse::ROOT, &[&text("removed")])
+        .unwrap();
     let request = fuse::Transfer {
         handle,
         size: 512,

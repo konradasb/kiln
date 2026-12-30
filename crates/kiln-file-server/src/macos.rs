@@ -61,6 +61,9 @@ pub(crate) const LOSES_PASSED_SOCKETS: bool = true;
 /// request of 1 MiB into more than a hundred parts.
 const SOCKET_BUFFER_SIZE: usize = 1 << 20;
 
+/// Whether a file keeps its set-user-ID and its set-group-ID bit when root writes to it.
+pub(crate) const ROOT_KEEPS_PRIVILEGES: bool = true;
+
 /// The bits of a mode that give a program the privileges of its owner or its group.
 const PRIVILEGE_BITS: Mode = Mode::SUID.union(Mode::SGID);
 
@@ -119,11 +122,17 @@ pub(crate) fn synchronize_file_system(directory: &OwnedFd) -> Result<(), Errno> 
 /// Sets the size of a file. Like Linux, but unlike `ftruncate` of this system, this removes the
 /// set-user-ID and the set-group-ID bit.
 pub(crate) fn truncate(file: &OwnedFd, size: u64) -> Result<(), Errno> {
+    revoke_privileges(file)?;
+    ftruncate(file, size)
+}
+
+/// Removes the set-user-ID and the set-group-ID bit of a file.
+pub(crate) fn revoke_privileges(file: &OwnedFd) -> Result<(), Errno> {
     let mode = Mode::from_raw_mode(fstat(file)?.st_mode);
     if mode.intersects(PRIVILEGE_BITS) {
         fchmod(file, mode.difference(PRIVILEGE_BITS))?;
     }
-    ftruncate(file, size)
+    Ok(())
 }
 
 /// Sets the permissions of an open file. If the user is not in the group of a directory, the
