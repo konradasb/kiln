@@ -455,10 +455,8 @@ the release page on GitHub shows this text.
   server while it returns the ring. Previously, the addition of the disk could fail with
   "Interrupted system call" in rare cases.
 - The conversion of a container image with millions of short file names or nested directories stays
-  within the memory limit of 1 GiB. Previously, it could use up to five times as much.
+  within the memory limit of 1 GiB. Previously, it could use more.
 - `kiln image list` shows the complete name of an image from a registry whose name starts with
   `docker.io`, such as `docker.io.example.com`. Previously, this start was missing.
-- An image of certain sizes, such as 6.1 GiB, can be converted to a disk without additional free
-  space. Previously, the conversion could fail as if the image were too large.
 - The download of a layer is complete with its last byte. Previously, `kiln image pull` could
   download the whole layer again if the connection failed right afterwards.
