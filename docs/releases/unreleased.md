@@ -651,3 +651,5 @@ the release page on GitHub shows this text.
 - If a snapshot fails because the guest has lost memory, the error now names a fix, like that of a
   restore.
 - A reboot of a guest without hotplug memory no longer causes a `memory-resized` event.
+- If `kiln fork` fails after it has loaded the missing memory of a restored VM, the VM reports the
+  `memory-restored` event. Previously, the event could be lost.

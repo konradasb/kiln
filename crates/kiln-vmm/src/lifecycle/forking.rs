@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use super::rest::{Released, Restless};
 use super::{Phase, Vm, VmState};
-use crate::machine::{settle, settle_in_the_background};
+use crate::machine::{RestingMachine, settle, settle_in_the_background};
 use crate::{Child, ChildNetwork, MachineError};
 
 /// The reason why a VM cannot be forked. The VM continues as before, unless the variant says
@@ -256,11 +256,15 @@ impl Vm {
             return Err(error);
         }
         let mut settlers = Vec::new();
-        let was_restoring = matches!(machine.memory().state(), MemoryState::Restoring { .. });
+        let is_restoring = |machine: &RestingMachine| {
+            matches!(machine.memory().state(), MemoryState::Restoring { .. })
+        };
+        let was_restoring = is_restoring(&machine);
         // SAFETY: the caller guarantees the same.
         let children = unsafe { machine.fork(children, overlays, &mut settlers) };
-        // The children need all of the memory, so the fork has loaded it.
-        self.is_memory_restored |= was_restoring && children.is_ok();
+        // The children need all of the memory, so the fork loads it first. The fork can still fail
+        // afterwards.
+        self.is_memory_restored |= was_restoring && !is_restoring(&machine);
         let machine = machine.wake();
         self.spec.disks.clone_from(&machine.spec().disks);
         self.phase = Phase::Paused(Box::new(machine));

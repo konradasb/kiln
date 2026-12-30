@@ -22,12 +22,15 @@ use kiln_vmm::{
     Action, Child, ChildVsock, ConsoleFiles, ConsoleOutput, GuestCid, SavedVm, SnapshotFiles, Vm,
     VmState,
 };
-use rustix::process::{Pid, WaitOptions, WaitStatus, waitpid};
+use rustix::process::{
+    Pid, Resource, Rlimit, WaitOptions, WaitStatus, getrlimit, setrlimit, waitpid,
+};
 
 use crate::huge_pages::mapping;
 use crate::identity::{listening, look, wait_for_reseeding};
 use crate::lazy_restore::wait_until_stopped;
 use crate::machine::{spec, spec_with_root};
+use crate::memory_server::is_restoring;
 use crate::own_process::{fork, has_run_alone};
 use crate::scratch_file::ScratchFile;
 use crate::snapshots::{Directory, outcome};
@@ -305,6 +308,43 @@ fn a_fork_loads_the_missing_memory_of_the_parent() {
     .unwrap();
     console.goes_on_from(5);
     end(children, end_writer);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_failed_fork_reports_that_it_has_loaded_the_memory() {
+    if has_run_alone() {
+        return;
+    }
+    let directory = Directory::new("forked-in-vain");
+    let mut vm = Vm::new(counting_spec(), Some(no_console())).unwrap();
+    vm.act(Action::Start).unwrap();
+    vm.save(directory.files()).unwrap();
+    outcome(&mut vm).unwrap();
+    drop(vm);
+
+    let saved = SavedVm::open(&directory.0).unwrap();
+    let vm = saved.restore(
+        &MemoryLoad::Lazy.into(),
+        SavedClock::CatchUp,
+        Some(no_console()),
+    );
+    let mut vm = vm.unwrap();
+    assert!(is_restoring(&vm));
+    let (end_reader, _end_writer) = pipe().unwrap();
+    let children = vec![child("child", no_console(), end_reader.into())];
+    // The fork loads the memory, and then cannot duplicate the files of the disk.
+    let limit = getrlimit(Resource::Nofile);
+    let exhausted = Rlimit {
+        current: Some(3),
+        ..limit
+    };
+    setrlimit(Resource::Nofile, exhausted).unwrap();
+    let error = fork(&mut vm, children, Vec::new()).map(drop);
+    setrlimit(Resource::Nofile, limit).unwrap();
+    error.unwrap_err();
+    assert!(!is_restoring(&vm));
+    assert!(vm.is_memory_restored());
 }
 
 #[test]
