@@ -354,8 +354,8 @@ fn a_running_guest_keeps_its_disk_with_a_merged_temporary_overlay() {
     end(children, end_writer);
 }
 
-/// Returns a VM that supports hotplug and forks, and whose second and third disks have overlays. The
-/// third disk starts with "content".
+/// Returns a VM that supports hotplug and forks, and whose second and third disks have overlays.
+/// The third disk starts with "content".
 fn with_two_overlays(directory: &Directory, base: &Path) -> ConfinedVm {
     let at = |name: &str| directory.0.join(name);
     let mut spec = serving(base, &at("second"), &at("vsock"));

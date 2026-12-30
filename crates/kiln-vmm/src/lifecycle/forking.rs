@@ -248,8 +248,8 @@ impl Vm {
                     Restless::Unchanged(error) => ForkError::Machine(error),
                     Restless::Ended => ForkError::Ended,
                 })?;
-        // The guest may have released devices immediately before the pause. The resources would then
-        // belong to other devices.
+        // The guest may have released devices immediately before the pause. The resources would
+        // then belong to other devices.
         if let Err(error) = self.check_resources(&children, &overlays) {
             self.phase = Phase::Paused(Box::new(machine.wake()));
             self.go_on(afterwards);

@@ -527,8 +527,8 @@ impl Vm {
     /// Brings the machine to rest, and returns it with the intended state of the VM afterwards. The
     /// VM has no machine until the caller returns it.
     ///
-    /// The guest may have released devices or rebooted immediately before the pause. The caller must
-    /// therefore check again what it knows about the devices.
+    /// The guest may have released devices or rebooted immediately before the pause. The caller
+    /// must therefore check again what it knows about the devices.
     pub(super) fn come_to_rest(
         &mut self,
         released: Released,

@@ -150,8 +150,8 @@ pub(crate) fn first_line(disk: &str) -> String {
 /// Lists the disks of the guest except the first one.
 pub(crate) const LIST_DISKS: &str = "cd /sys/block; for disk in vd[b-z]; do echo $disk; done";
 
-/// Ejects the second disk of the guest without a request of the host. The path of a disk contains the
-/// address of its device, such as `0000:00:05.0`.
+/// Ejects the second disk of the guest without a request of the host. The path of a disk contains
+/// the address of its device, such as `0000:00:05.0`.
 pub(crate) const EJECT: &str = "slot=$(busybox readlink -f /sys/block/vdb | \
     busybox sed 's/.*0000:00:\\(..\\)[.].*/\\1/'); echo 0 >/sys/bus/pci/slots/$((0x$slot))/power";
 
