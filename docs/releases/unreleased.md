@@ -460,3 +460,6 @@ the release page on GitHub shows this text.
   `docker.io`, such as `docker.io.example.com`. Previously, this start was missing.
 - The download of a layer is complete with its last byte. Previously, `kiln image pull` could
   download the whole layer again if the connection failed right afterwards.
+- A device with several workers continues after a snapshot that failed because the device did not
+  stop in time. Previously, the device could stop working if one of its workers was blocked for
+  longer than a second, for example by a memory server that did not respond.

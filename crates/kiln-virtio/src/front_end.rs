@@ -35,10 +35,6 @@ const STATUS: usize = 20;
 /// timer ticks, up to 20 ms, if the first read shows an incomplete reset.
 const RESET_WAIT: Duration = Duration::from_millis(1);
 
-/// Maximum time that the cancellation of a pause waits for a device without requests in flight.
-/// Such a device returns its queues as soon as its threads run.
-const RETURN_WAIT: Duration = Duration::from_secs(1);
-
 /// State of a paused front end.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -365,8 +361,11 @@ impl FrontEnd {
             },
             phase => phase,
         };
-        // The device may have completed its requests in the meantime. A pending reset continues.
-        if matches!(self.phase, Phase::Pausing(_)) && self.finish_pause(RETURN_WAIT) {
+        // The device may have completed its requests in the meantime. It then returns its queues as
+        // soon as its workers run, for which `Device::cancel_stop` waits too. After a time limit,
+        // nothing would serve the queues. A pending reset continues.
+        if matches!(self.phase, Phase::Pausing(_)) {
+            self.finish_pause(Duration::MAX);
             self.resume();
         }
     }
