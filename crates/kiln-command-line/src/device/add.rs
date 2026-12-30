@@ -13,6 +13,7 @@ use crate::disk_flag::disk_table;
 use crate::failure::{Failure, host_failure};
 use crate::field_flags::Fields;
 use crate::network_flag::network_table;
+use crate::printed_names::PrintedNames;
 
 /// The arguments of `kiln device add`.
 #[derive(Debug, Args)]
@@ -75,37 +76,38 @@ impl Add {
         let vm = BackgroundVm::named(&self.name)?;
         let mut spec = self.devices()?;
         name_new_devices(&mut spec, &vm.vm()?.spec);
+        let mut names = PrintedNames::new(output);
         for disk in spec.disks {
             let id = disk.id.clone().unwrap_or_default();
             vm.add_disk(disk)?;
-            writeln!(output, "{id}")?;
+            names.print(&id);
         }
         for card in spec.networks {
             let id = card.id.clone().unwrap_or_default();
             vm.add_network(card)?;
-            writeln!(output, "{id}")?;
+            names.print(&id);
         }
         for share in spec.shares {
             let tag = share.tag.clone().unwrap_or_default();
             vm.add_share(share)?;
-            writeln!(output, "{tag}")?;
+            names.print(&tag);
         }
         for device in spec.vhost_user {
             let id = device.id.clone().unwrap_or_default();
             vm.add_vhost_user(device)?;
-            writeln!(output, "{id}")?;
+            names.print(&id);
         }
         for device in spec.pmem {
             let id = device.id.clone().unwrap_or_default();
             vm.add_pmem(device)?;
-            writeln!(output, "{id}")?;
+            names.print(&id);
         }
         for device in spec.host_devices {
             let id = device.id.clone().unwrap_or_default();
             vm.add_host_device(device)?;
-            writeln!(output, "{id}")?;
+            names.print(&id);
         }
-        Ok(())
+        Ok(names.finish()?)
     }
 
     /// Returns a spec with only the devices of the flags. All paths are absolute.

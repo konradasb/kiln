@@ -11,8 +11,9 @@ use crate::concurrent_operations::for_all;
 use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
+use crate::printed_names::PrintedNames;
 use crate::removable::Removable;
-use crate::terminal_text::escape;
+use crate::terminal_text::escape_line;
 
 /// The VMs to change.
 #[derive(Debug, Args)]
@@ -127,14 +128,16 @@ fn remove_stopped(output: &mut dyn Write) -> Result<(), Error> {
     let mut vms = BackgroundVm::all_with_states()?;
     vms.retain(|(_, vm)| vm.state == VmState::Stopped);
     let results = for_all(&vms, |(vm, _)| vm.remove(Removable::AtRest));
+    let mut names = PrintedNames::new(output);
     let mut failures = Vec::new();
     for ((vm, _), result) in vms.iter().zip(results) {
         let name = vm.client().label();
         match result {
-            Ok(()) => writeln!(output, "{}", escape(name))?,
+            Ok(()) => names.print(&escape_line(name)),
             Err(failure) => failures.push(failure.about(name)),
         }
     }
     failures.extend(BackgroundVm::remove_abandoned().err());
-    Error::unless_empty(failures)
+    Error::unless_empty(failures)?;
+    Ok(names.finish()?)
 }

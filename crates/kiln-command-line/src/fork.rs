@@ -11,6 +11,7 @@ use kiln_spec::InvalidPublishedPort;
 use crate::Error;
 use crate::background::{BackgroundVm, ChildNames, ChildNetworks, ForkOptions};
 use crate::failure::host_failure;
+use crate::printed_names::PrintedNames;
 
 /// The arguments of `kiln fork`.
 #[derive(Debug, Args)]
@@ -100,18 +101,19 @@ impl Fork {
             networks: self.networks.iter().cloned().collect::<BTreeMap<_, _>>(),
         };
         let children = BackgroundVm::named(&self.name)?.fork(&options)?;
+        let mut names = PrintedNames::new(output);
         let mut failures = Vec::new();
         for child in children {
             match child {
-                Ok(name) => writeln!(output, "{name}")?,
+                Ok(name) => names.print(&name),
                 Err(failure) => failures.push(failure),
             }
         }
         // The children most likely failed for the same reason.
-        failures
-            .into_iter()
-            .next()
-            .map_or(Ok(()), |failure| Err(failure.into()))
+        match failures.into_iter().next() {
+            Some(failure) => Err(failure.into()),
+            None => Ok(names.finish()?),
+        }
     }
 }
 

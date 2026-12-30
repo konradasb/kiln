@@ -211,6 +211,7 @@ $ echo $?
 | `change_state.rs`, `removable.rs` | `start`, `pause`, `resume` and `rm`, and the states in which `rm` removes a VM |
 | `metrics.rs`, `state_metrics.rs` | The metrics of several VMs, and those of a VM whose process was killed |
 | `vm_description.rs`, `field_flags.rs`, `network_flag.rs`, `spec_file.rs` | Specs from flags and files |
+| `output_format.rs`, `printed_names.rs` | Tables, JSON documents, and names that a command prints |
 | `terminal.rs`, `terminal_text.rs`, `console.rs` | Raw mode, escaping, and the attached console |
 | `session_threads.rs` | The threads for output, input and signals of `console`, `exec` and `attach` |
 | `failure.rs` | Errors and exit codes |

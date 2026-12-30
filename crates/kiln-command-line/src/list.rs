@@ -8,7 +8,7 @@ use kiln_api::{Stop, Vm, VmList};
 use crate::Error;
 use crate::background::{BackgroundVm, WaitingProcess};
 use crate::output_format::{Format, write_document, write_rows};
-use crate::terminal_text::escape;
+use crate::terminal_text::escape_line;
 
 /// The arguments of `kiln ps`.
 #[derive(Debug, Args)]
@@ -63,7 +63,7 @@ fn write_table(output: &mut dyn Write, vms: &[Vm], waiting: &[WaitingProcess]) -
         };
         let (vcpus, memory) = (vm.spec.cpu.count, vm.spec.memory.size);
         [
-            escape(&vm.name),
+            escape_line(&vm.name),
             state,
             vcpus.to_string(),
             memory.to_string(),
@@ -71,7 +71,7 @@ fn write_table(output: &mut dyn Write, vms: &[Vm], waiting: &[WaitingProcess]) -
         ]
     }));
     rows.extend(waiting.iter().map(|process| {
-        let (name, id) = (escape(&process.name), process.id.to_string());
+        let (name, id) = (escape_line(&process.name), process.id.to_string());
         [
             name,
             "waiting".to_owned(),

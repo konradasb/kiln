@@ -18,6 +18,12 @@ pub(crate) fn escape(text: &str) -> String {
     escaped
 }
 
+/// Replaces all control characters, for text that is a part of a line. A newline in it could
+/// imitate another line.
+pub(crate) fn escape_line(text: &str) -> String {
+    escape(text).replace('\n', "\\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -26,6 +32,7 @@ mod tests {
     fn control_characters_are_escaped() {
         assert_eq!(escape("ab\nė"), "ab\nė");
         assert_eq!(escape("\u{1b}[2J\r"), "\\u001b[2J\\u000d");
+        assert_eq!(escape_line("a\nb\r"), "a\\nb\\u000d");
         // This single character also starts a control sequence.
         let text = serde_json::to_string("\u{9b}2J").unwrap();
         assert_eq!(escape(&text), "\"\\u009b2J\"");

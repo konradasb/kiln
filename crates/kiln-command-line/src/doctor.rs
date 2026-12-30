@@ -57,15 +57,15 @@ impl Doctor {
         ];
         findings.extend(guest_memory::check());
         findings.extend(HostFiles::of_this_host().check());
-        match self.output {
-            OutputFormat::Table => print_table(&findings, output)?,
-            OutputFormat::Json => {
-                serde_json::to_writer_pretty(&mut *output, &findings).map_err(io::Error::from)?;
-                writeln!(output)?;
-            }
+        let printed = match self.output {
+            OutputFormat::Table => print_table(&findings, output),
+            OutputFormat::Json => print_json(&findings, output),
+        };
+        // The exit code tells whether the host can run VMs, also if nobody reads the output.
+        match failure(&findings) {
+            Some(failure) => Err(failure.into()),
+            None => Ok(printed?),
         }
-        output.flush()?;
-        failure(&findings).map_or(Ok(()), |failure| Err(failure.into()))
     }
 }
 
@@ -87,6 +87,12 @@ fn print_table(findings: &[Finding], output: &mut dyn Write) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Prints the findings as a JSON document.
+fn print_json(findings: &[Finding], output: &mut dyn Write) -> io::Result<()> {
+    serde_json::to_writer_pretty(&mut *output, findings)?;
+    writeln!(output)
 }
 
 /// Returns an error if the host cannot run VMs.

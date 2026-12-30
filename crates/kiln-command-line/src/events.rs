@@ -10,7 +10,7 @@ use crate::Error;
 use crate::failure::Failure;
 use crate::named_vm::NamedVm;
 use crate::output_format::Format;
-use crate::terminal_text::escape;
+use crate::terminal_text::{escape, escape_line};
 
 /// The arguments of `kiln events`.
 #[derive(Debug, Args)]
@@ -99,7 +99,12 @@ fn write_line(output: &mut dyn Write, event: &Event) -> io::Result<()> {
         Change::Missed => "(earlier events were discarded)".to_owned(),
         _ => "unknown event; use a newer version of kiln".to_owned(),
     };
-    writeln!(output, "{}  {}", escape(&event.time), escape(&what))
+    writeln!(
+        output,
+        "{}  {}",
+        escape_line(&event.time),
+        escape_line(&what)
+    )
 }
 
 /// Returns the part of a snapshot that is written, in percent.

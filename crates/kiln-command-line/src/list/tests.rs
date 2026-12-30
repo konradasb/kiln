@@ -41,7 +41,7 @@ fn the_columns_of_a_table_are_aligned() {
     let vms = [
         vm("database", VmState::Stopped, Some(stop), false),
         vm("job", VmState::Stopped, Some(exit), false),
-        vm("web", VmState::Running, None, false),
+        vm("w\nb", VmState::Running, None, false),
         vm("worker", VmState::Running, None, true),
     ];
     let waiting = WaitingProcess {
@@ -54,7 +54,7 @@ fn the_columns_of_a_table_are_aligned() {
 NAME      STATE                  VCPUS  MEMORY  PROCESS
 database  stopped (rebooted)     2      512MiB  -
 job       stopped (exit code 3)  2      512MiB  -
-web       running                2      512MiB  1234
+w\\nb      running                2      512MiB  1234
 worker    running (panicked)     2      512MiB  1234
 mail      waiting                -      -       4321
 ";

@@ -627,3 +627,8 @@ the release page on GitHub shows this text.
   a GICv3. It also reports the vulnerabilities whose state in the kernel is `KVM: Vulnerable` or
   `VMX: vulnerable`. It tests `userfaultfd` instead of reading its settings, and names the fixes for
   a container.
+- If the reader of its output ends, `kiln device add` still adds all devices, and `kiln fork`,
+  `kiln rm --stopped`, `kiln metrics` and `kiln doctor` still report failures. Previously, the exit
+  code was 0.
+- `kiln ps` and `kiln events` print a newline in a name or a message from the process of a VM as
+  `\n`.

@@ -18,7 +18,7 @@ use crate::deferred_signals::DeferredSignals;
 use crate::failure::Failure;
 use crate::image_vm::{ImageArguments, Purpose};
 use crate::output_format::{Format, write_document, write_rows};
-use crate::terminal_text::escape;
+use crate::terminal_text::{escape, escape_line};
 use crate::vm_description::VmDescription;
 use pull::Pull;
 pub(crate) use pull::{PullPolicy, find_or_pull};
@@ -295,11 +295,14 @@ fn write_table(output: &mut dyn Write, images: &[StoredImage]) -> io::Result<()>
         if names.is_empty() {
             names.push("-".to_owned());
         }
-        rows.extend(
-            names
-                .into_iter()
-                .map(|name| [name, digest.clone(), format!("{size}MiB"), escape(&time)]),
-        );
+        rows.extend(names.into_iter().map(|name| {
+            [
+                name,
+                digest.clone(),
+                format!("{size}MiB"),
+                escape_line(&time),
+            ]
+        }));
     }
     write_rows(output, &rows)
 }

@@ -57,7 +57,8 @@ impl ShowMetrics {
         }
         let merged = kiln_metrics::merge(documents.iter().map(String::as_str));
         // The text can be from a process that a guest has compromised.
-        output.write_all(escape(&merged).as_bytes())?;
-        Error::unless_empty(failures)
+        let written = output.write_all(escape(&merged).as_bytes());
+        Error::unless_empty(failures)?;
+        Ok(written?)
     }
 }
