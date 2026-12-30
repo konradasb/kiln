@@ -158,6 +158,9 @@ downloads can also open TCP connections and resolve names. The command checks th
 100 ms, and ends a process that uses more than 2 GiB
 ([0266](decisions/0266-container-images-on-macos.md)).
 
+The process that exports [traces](tracing.md) can connect only to the port or the Unix socket of the
+collector.
+
 Three other risks are higher than on Linux:
 
 - **The kernel of the host.** The attacker can use most system calls, and a call that the profile

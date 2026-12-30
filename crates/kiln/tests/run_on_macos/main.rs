@@ -17,6 +17,7 @@ mod migration;
 mod networks;
 mod shares;
 mod snapshots;
+mod traces;
 
 use std::ffi::{OsString, c_char, c_int};
 use std::io::{BufRead, BufReader, Read, Write};

@@ -69,7 +69,7 @@ impl Confinement {
             ThreadKind::Control => Some(Profile::of_vm()),
             ThreadKind::HotplugControl => Some(Profile::of_vm_with_hotplug()),
             ThreadKind::ForkingControl => Some(Profile::of_forkable_vm()),
-            ThreadKind::Gateway => Some(Profile::new()),
+            ThreadKind::Gateway | ThreadKind::TraceExporter => Some(Profile::new()),
             ThreadKind::FileServer => Some(Profile::of_file_server()),
             ThreadKind::ImageConverter => Some(Profile::without_paths()),
             ThreadKind::ImageDownloader => Some(Profile::of_download()),
@@ -96,6 +96,18 @@ impl Confinement {
     pub fn allow_host_socket(mut self, socket: &Path) -> Result<Self, ConfinementError> {
         if let Some(profile) = &mut self.profile {
             profile.allow_connection(socket).map_err(at(socket))?;
+        }
+        Ok(self)
+    }
+
+    /// Allows the process to connect to a TCP port of any host.
+    ///
+    /// # Errors
+    ///
+    /// Never fails, unlike on Linux.
+    pub fn allow_connections(mut self, port: u16) -> Result<Self, ConfinementError> {
+        if let Some(profile) = &mut self.profile {
+            profile.allow_port(port);
         }
         Ok(self)
     }

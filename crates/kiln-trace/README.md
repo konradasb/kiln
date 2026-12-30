@@ -50,7 +50,8 @@ whether the trace is recorded. W3C Trace Context defines the format, which the H
   process of its own.
 - **The socket is the queue.** The kernel limits its size, and a `write` never waits. No thread and
   no buffer is necessary in the VM process, and the seccomp filters already permit `write`.
-- **The children of a fork inherit the socket**, and record their own spans.
+- **The children of a fork inherit the socket**, and record their own spans. On macOS, a pipe next to
+  the socket tells the exporter when the last of these processes has ended.
 
 ## How it fails
 

@@ -13,7 +13,7 @@ const BUFFER_SIZE: usize = 256 << 10;
 /// The receiving side of the socket, and the spans that were received so far.
 static RECORDED: LazyLock<Mutex<(UnixDatagram, Vec<SpanRecord>)>> = LazyLock::new(|| {
     let (sender, receiver) = new_pair();
-    record_to(sender.into());
+    record_to(sender.into(), None);
     Mutex::new((receiver, Vec::new()))
 });
 

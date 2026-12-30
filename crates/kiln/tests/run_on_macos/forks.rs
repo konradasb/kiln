@@ -20,20 +20,20 @@ const FORKABLE: &str = "--set=lifecycle.forkable=true";
 
 impl Host {
     /// Starts a VM whose guest runs a shell and can be forked, and waits for the shell.
-    fn start_forkable(&self, arguments: &[&str]) {
+    pub(super) fn start_forkable(&self, arguments: &[&str]) {
         self.start_shell("web", &[&[FORKABLE], arguments].concat());
         self.wait_for("web", "Run /bin/sh as init process");
     }
 
     /// Returns the process of a VM.
-    fn process_of(&self, name: &str) -> i32 {
+    pub(super) fn process_of(&self, name: &str) -> i32 {
         let state: Value = serde_json::from_str(&self.output_of(&["inspect", name])).unwrap();
         let process = state["process"]["id"].as_i64().unwrap();
         process.try_into().unwrap()
     }
 
     /// Returns the processes that the process of a VM has forked.
-    fn helpers_of(&self, name: &str) -> Vec<String> {
+    pub(super) fn helpers_of(&self, name: &str) -> Vec<String> {
         let process = self.process_of(name).to_string();
         let output = run_program(Command::new("pgrep").args(["-P", &process])).unwrap();
         let output = String::from_utf8(output.stdout).unwrap();

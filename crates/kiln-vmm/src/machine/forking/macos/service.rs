@@ -179,9 +179,11 @@ fn fork_all(
 fn fork(memory: &GuestMemory, child: Parcel, confirmations: &PipeReader) -> Answer {
     let mut kept: Vec<_> = child.files.iter().map(AsRawFd::as_raw_fd).collect();
     kept.push(confirmations.as_raw_fd());
+    kept.extend(kiln_trace::recording_files().map(|file| file.as_raw_fd()));
     let memory = memory.clone();
-    // SAFETY: the child uses the files in `kept`, which belong to it, and the guest memory, which
-    // it inherits. This process has no other threads.
+    // SAFETY: the child uses the files in `kept`, which belong to it, except for the files for
+    // spans, which all children can use, and the guest memory, which it inherits. This process has
+    // no other threads.
     let process = unsafe { kiln_fork::fork(&kept, || child.live(memory, confirmations)) };
     Ok(process?.as_raw_pid())
 }

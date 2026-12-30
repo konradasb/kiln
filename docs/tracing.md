@@ -33,6 +33,21 @@ kiln pause web
 The traces are at <http://127.0.0.1:16686>, under the service `kiln`. Every collector that accepts
 OTLP over HTTP works in the same way, such as the OpenTelemetry Collector with its receiver `otlp`.
 
+## Cost
+
+A command that exports spans starts a second process, which sends them after the command has
+returned. A slow collector therefore delays neither the command nor the VM.
+
+| Command | Export off | To a file | To an HTTP collector on the same host |
+|---|---:|---:|---:|
+| `kiln run --detach` | 12.6 ms | 13.5 ms | 13.4 ms |
+| `kiln fork`, second fork of a VM | 10.1 ms | 10.8 ms | 10.9 ms |
+| `kiln snapshot restore` | 17.2 ms | 19.6 ms | 21.2 ms |
+
+These are medians of 20 interleaved runs with a guest of 256 MiB (Apple M4, macOS 26.5). With
+`OTEL_TRACES_SAMPLER=always_off`, the times did not differ from those without the variables by more
+than two series without them.
+
 ## Trace context
 
 Kiln accepts the context of a trace in the format of

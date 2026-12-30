@@ -139,6 +139,12 @@ impl Profile {
         Ok(())
     }
 
+    /// Allows connections to a TCP port of any host.
+    pub(super) fn allow_port(&mut self, port: u16) {
+        let rule = format!("(allow network-outbound (remote tcp \"*:{port}\"))\n");
+        self.0.extend_from_slice(rule.as_bytes());
+    }
+
     /// Allows the removal of a directory entry.
     pub(super) fn allow_removal(&mut self, removal: Removal, path: &Path) -> io::Result<()> {
         let kind = match removal {

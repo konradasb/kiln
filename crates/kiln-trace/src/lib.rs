@@ -20,7 +20,7 @@ mod test_recorder;
 
 pub use context::{SpanId, TraceContext, TraceId};
 pub use record::{AttributeValue, MAX_RECORD_SIZE, SpanKind, SpanRecord};
-pub use recorder::{is_recording, record_to, recording_socket};
+pub use recorder::{is_recording, record_to, recording_files};
 pub use span::{Entered, Span, current, enter, in_span, try_in_span};
 #[cfg(any(test, feature = "test-recorder"))]
 pub use test_recorder::recorded_spans;

@@ -367,6 +367,7 @@ fn kind_of(name: &str) -> Option<ThreadKind> {
         "file-server" => ThreadKind::FileServer,
         "image-converter" => ThreadKind::ImageConverter,
         "image-downloader" => ThreadKind::ImageDownloader,
+        "trace-exporter" => ThreadKind::TraceExporter,
         _ => return None,
     })
 }
@@ -431,6 +432,7 @@ fn the_profiles_deny_every_route_out_of_the_sandbox() {
         "file-server",
         "image-converter",
         "image-downloader",
+        "trace-exporter",
     ] {
         run(name);
     }

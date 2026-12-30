@@ -46,6 +46,16 @@ messages, so that a noisy device could hide the warnings of the others.
   host can add TLS.
 - **Traces of the guest.** The guest can export its own.
 
+**macOS.** The exporter is a fork there too, before the VM process and its helper for forks. Three
+points differ:
+
+- macOS has no `SOCK_SEQPACKET`, so the packets are datagrams.
+- `poll`, `kqueue` and a blocking `recv` do not return when the last sender of a datagram socket
+  ends (macOS 26.5). The exporter would then remain forever. All senders therefore also hold one end
+  of a pipe, whose other end reports `POLLHUP`.
+- A sandbox profile permits only connections to the collector, and also limits the path of a Unix
+  socket, which Landlock does not.
+
 **Consequences.** The headers for a collector are in the memory of the VM process, from which a
 compromised guest can read them. The guide recommends a local collector without credentials. The
 exporter is one more process for each VM with tracing. The guide is [tracing.md](../tracing.md).

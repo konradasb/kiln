@@ -32,6 +32,7 @@ use kiln_memory::MemoryError;
 use kiln_random::random_bytes;
 use kiln_shared_directory::SharedDirectory;
 use kiln_spec::{Metadata, OnStop, SerialOutput, SerialSpec, VmSpec};
+use kiln_trace::Span;
 use kiln_vsock::{GuestCid, VsockSocket};
 use rustix::process::Pid;
 use rustix::stdio::{dup2_stdin, dup2_stdout};
@@ -42,6 +43,7 @@ use super::provisions::Groundwork;
 use super::shares;
 use super::virtio_devices::{error_of_disk, error_of_overlay, put_overlay};
 use super::{MachineError, MachineState, RestingMachine};
+use crate::Vm;
 use crate::console::ConsoleFiles;
 use crate::lifecycle::replace_lowest_layers;
 #[cfg(target_os = "linux")]
@@ -285,6 +287,18 @@ impl RestingMachine {
             },
         })
     }
+}
+
+/// Creates the VM of a child, in this process, as a part of the current trace. `name` is that of
+/// the VM.
+fn create_in_span(
+    name: Option<&str>,
+    create: impl FnOnce() -> Result<Vm, MachineError>,
+) -> Result<Vm, MachineError> {
+    let mut span = Span::child("vm.create_child");
+    span.set("kiln.vm.name", name.unwrap_or_default());
+    let _entered = span.enter();
+    create().inspect_err(|_| span.fail())
 }
 
 /// Forks a process that makes the frozen layers durable, so that neither this VM nor its children

@@ -9,10 +9,9 @@ use std::sync::Arc;
 
 use kiln_confinement::{Confinement, ConfinementError};
 use kiln_spec::{NetworkSpec, SavedClock, VmSpec};
-use kiln_trace::Span;
 use rustix::process::Pid;
 
-use super::{MachineError, PreparedChild, RestingMachine};
+use super::{MachineError, PreparedChild, RestingMachine, create_in_span};
 use crate::machine::host_files::OpenNetwork;
 use crate::machine::resting::Origin;
 use crate::{RestoredMemory, Vm};
@@ -88,19 +87,14 @@ unsafe fn fork_once(machine: &RestingMachine, child: PreparedChild<'_>) -> io::R
     let boot_files = machine.parts.loader.files();
     let mut kept: Vec<_> = own_files.iter().map(AsFd::as_fd).collect();
     kept.extend(files.files());
-    kept.extend(kiln_trace::recording_socket());
     kept.extend(boot_files.into_iter().flat_map(|files| files.files()));
     // File descriptors keep their numbers in the child.
     let mut kept: Vec<_> = kept.iter().map(AsRawFd::as_raw_fd).collect();
+    kept.extend(kiln_trace::recording_files().map(|file| file.as_raw_fd()));
     kept.extend(machine.memory().descriptors_to_check());
     let main = || {
-        let mut span = Span::child("vm.create_child");
-        span.set(
-            "kiln.vm.name",
-            state.spec.name.as_deref().unwrap_or_default(),
-        );
-        let vm = {
-            let _entered = span.enter();
+        let name = state.spec.name.clone();
+        let vm = create_in_span(name.as_deref(), || {
             let (mut state, mut files) = (state, files);
             connect_to_vhost(&mut state.spec.networks, &mut files.devices.networks);
             let machine = RestingMachine::from_origin(Origin {
@@ -112,11 +106,7 @@ unsafe fn fork_once(machine: &RestingMachine, child: PreparedChild<'_>) -> io::R
                 start: None,
             });
             machine.and_then(|machine| Vm::from_resting(machine, None))
-        };
-        if vm.is_err() {
-            span.fail();
-        }
-        drop(span);
+        });
         run(vm, own_files)
     };
     // SAFETY: The new machine uses only the state, the guest memory and the files in `kept`, and

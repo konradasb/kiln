@@ -1,10 +1,10 @@
 //! Integration tests of the export of traces and of the log in JSON. They need no guest.
-#![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -22,6 +22,15 @@ const TRACE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 /// The span of the caller.
 const PARENT: &str = "00f067aa0ba902b7";
+
+/// Returns the path of `kiln`. On Linux, another host than the one that builds it runs the tests.
+fn program() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        env!("CARGO_BIN_EXE_kiln").into()
+    } else {
+        kiln_program()
+    }
+}
 
 /// A request that a collector has received.
 #[derive(Debug)]
@@ -55,7 +64,8 @@ fn receive(mut stream: impl Read + Write, exports: &Sender<Export>) {
 /// Starts a collector on a TCP port, and returns its URL.
 fn tcp_collector() -> (String, Receiver<Export>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
+    // The exporter resolves the name.
+    let url = format!("http://localhost:{}", listener.local_addr().unwrap().port());
     let (sender, receiver) = channel();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -74,7 +84,7 @@ struct Served {
 impl Served {
     /// Starts the process with these options and environment variables.
     fn start(directory: TestDirectory, options: &[&str], variables: &[(&str, &str)]) -> Self {
-        let mut command = Command::new(kiln_program());
+        let mut command = Command::new(program());
         command.args(options).arg("serve").arg("--socket");
         command.arg(directory.join("api"));
         command.envs(variables.iter().copied());
@@ -106,14 +116,18 @@ impl Served {
     }
 
     /// Kills the process, and returns its standard error, which the exporter closes at its end.
-    /// Warnings about a host without KVM are left out, because no test needs a VM.
+    /// Warnings about a host that cannot create VMs are left out, because no test needs one. On
+    /// macOS, the program is not signed for this.
     fn end(mut self) -> String {
         self.kiln.kill().unwrap();
         let mut said = String::new();
         let mut error = LimitedReader::new(self.kiln.stderr.take().unwrap());
         error.read_to_string(&mut said).unwrap();
         let lines = said.split_inclusive('\n');
-        lines.filter(|line| !line.contains("/dev/kvm")).collect()
+        let is_about_vms = |line: &&str| {
+            line.contains("/dev/kvm") || line.contains("com.apple.security.hypervisor")
+        };
+        lines.filter(|line| !is_about_vms(line)).collect()
     }
 }
 
@@ -133,7 +147,7 @@ fn check_refused_pause(document: &Value) {
 }
 
 #[test]
-#[ignore = "needs a lab host"]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn a_request_is_exported_over_tcp() {
     let (url, exports) = tcp_collector();
     let variables = [
@@ -152,7 +166,7 @@ fn a_request_is_exported_over_tcp() {
 }
 
 #[test]
-#[ignore = "needs a lab host"]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn the_last_spans_are_exported_over_a_socket_after_the_end_of_kiln() {
     let directory = TestDirectory::new("tracing");
     let path = directory.join("collector");
@@ -169,7 +183,7 @@ fn the_last_spans_are_exported_over_a_socket_after_the_end_of_kiln() {
 }
 
 #[test]
-#[ignore = "needs a lab host"]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn a_missing_collector_only_causes_a_warning_in_the_log() {
     let directory = TestDirectory::new("tracing");
     let endpoint = format!("unix://{}", directory.join("missing").display());
@@ -196,7 +210,7 @@ fn a_missing_collector_only_causes_a_warning_in_the_log() {
 }
 
 #[test]
-#[ignore = "needs a lab host"]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn an_invalid_endpoint_does_not_prevent_the_start() {
     let variables = [("OTEL_EXPORTER_OTLP_ENDPOINT", "https://collector")];
     let served = Served::start(TestDirectory::new("tracing"), &[], &variables);
@@ -209,10 +223,10 @@ fn an_invalid_endpoint_does_not_prevent_the_start() {
 }
 
 #[test]
-#[ignore = "needs a lab host"]
+#[cfg_attr(target_os = "linux", ignore = "needs a lab host")]
 fn a_failure_of_a_command_is_one_line_in_json() {
     let directory = TestDirectory::new("tracing");
-    let mut command = Command::new(kiln_program());
+    let mut command = Command::new(program());
     command.args(["pause", "web"]).stdin(Stdio::null());
     command.env("KILN_LOG_FORMAT", "json");
     command.env("XDG_RUNTIME_DIR", &*directory);

@@ -3,23 +3,25 @@
 //! The process is a fork and not a separate program, so it also works in a jail without programs.
 //! It must be forked before the guest runs.
 
+#[cfg_attr(target_os = "macos", path = "process/macos.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "process/linux.rs")]
+mod system;
+
 use std::fs::File;
-use std::io;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
+use std::{io, iter};
 
-use kiln_confinement::{Confinement, ThreadKind};
 use log::LevelFilter;
 use nix::sys::signal::SigSet;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use rustix::net::{AddressFamily, RecvFlags, SocketFlags, SocketType, recv, socketpair};
+use rustix::net::{RecvFlags, recv};
 use rustix::process::{chdir, setsid};
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
-use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities};
 
 use crate::connection::Address;
 use crate::delivery::Destination;
@@ -51,24 +53,20 @@ pub unsafe fn start(settings: &ExporterSettings, log_output: LogOutput) -> io::R
         Endpoint::File(path) => Some(open(path)?),
         Endpoint::Http { .. } | Endpoint::Socket(_) => None,
     };
-    let flags = SocketFlags::CLOEXEC | SocketFlags::NONBLOCK;
-    let (sender, receiver) = socketpair(AddressFamily::UNIX, SocketType::SEQPACKET, flags, None)?;
-    let mut kept = vec![receiver.as_raw_fd()];
+    let (sender, receiver) = system::connect()?;
+    let mut kept: Vec<_> = receiver.files().map(AsRawFd::as_raw_fd).collect();
     kept.extend(file.as_ref().map(AsRawFd::as_raw_fd));
-    let main = || {
-        let source = Packets(receiver);
-        match export(settings, source, file, log_output) {
-            Ok(()) => 0,
-            Err(error) => {
-                log::error!("the trace exporter has failed: {error}");
-                1
-            }
+    let main = || match export(settings, receiver, file, log_output) {
+        Ok(()) => 0,
+        Err(error) => {
+            log::error!("the trace exporter has failed: {error}");
+            1
         }
     };
     // SAFETY: the child uses only the descriptors in `kept`. The caller guarantees that this
     // process has no other threads, so none can hold a lock.
     unsafe { kiln_fork::fork(&kept, main) }?;
-    kiln_trace::record_to(sender);
+    kiln_trace::record_to(sender.socket, sender.presence);
     Ok(())
 }
 
@@ -81,11 +79,11 @@ fn open(path: &Path) -> io::Result<File> {
 /// Exports all spans, in the new process.
 fn export(
     settings: &ExporterSettings,
-    mut source: Packets,
+    mut source: Side,
     file: Option<File>,
     log_output: LogOutput,
 ) -> io::Result<()> {
-    detach(&source.0, log_output)?;
+    detach(&source.socket, log_output)?;
     let mut destination = match (&settings.endpoint, file) {
         (_, Some(file)) => Destination::File(file),
         (Endpoint::Http { host, port, .. }, None) => {
@@ -98,7 +96,7 @@ fn export(
             Destination::collector(settings, Address::Unix(path.clone()))
         }
     };
-    confine(&settings.endpoint)?;
+    system::confine(&settings.endpoint)?;
     let name = settings.endpoint.to_string();
     export_all(&mut source, &mut destination, &settings.resource, &name);
     Ok(())
@@ -111,8 +109,7 @@ fn detach(socket: &OwnedFd, log_output: LogOutput) -> io::Result<()> {
     setsid()?;
     // The process must not keep a file system of the user busy.
     chdir("/")?;
-    // The name is only for tools such as `ps`.
-    let _ = rustix::thread::set_name(c"kiln-trace");
+    system::set_name();
     // Other programs may wait until all copies of these files are closed.
     dup2_stdin(socket)?;
     dup2_stdout(socket)?;
@@ -126,7 +123,7 @@ fn detach(socket: &OwnedFd, log_output: LogOutput) -> io::Result<()> {
 /// Resolves the name of the collector, which a confined process cannot do. Tries again until the
 /// name is valid, for example because the network is not ready yet. Returns `None` if all senders
 /// have closed their ends before.
-fn resolve(host: &str, port: u16, source: &mut Packets) -> Option<Vec<SocketAddr>> {
+fn resolve(host: &str, port: u16, source: &mut Side) -> Option<Vec<SocketAddr>> {
     let mut wait = FIRST_WAIT;
     loop {
         let error = match (host, port).to_socket_addrs() {
@@ -141,52 +138,55 @@ fn resolve(host: &str, port: u16, source: &mut Packets) -> Option<Vec<SocketAddr
     }
 }
 
-/// Limits this process to connections with the collector.
-fn confine(endpoint: &Endpoint) -> io::Result<()> {
-    set_capabilities(
-        None,
-        CapabilitySets {
-            effective: CapabilitySet::empty(),
-            permitted: CapabilitySet::empty(),
-            inheritable: CapabilitySet::empty(),
-        },
-    )?;
-    let mut confinement = Confinement::new(ThreadKind::TraceExporter)?;
-    if let Endpoint::Http { port, .. } = endpoint {
-        confinement = confinement.allow_connections(*port)?;
-    }
-    Ok(confinement.apply()?)
+/// One side of the connection between the senders and the exporter.
+#[derive(Debug)]
+struct Side {
+    /// The socket for the packets, in non-blocking mode.
+    socket: OwnedFd,
+    /// One end of a pipe without content, on systems whose sockets do not report that all senders
+    /// have closed their ends.
+    presence: Option<OwnedFd>,
 }
 
-/// The receiving side of the socket. It is in non-blocking mode.
-#[derive(Debug)]
-struct Packets(OwnedFd);
+impl Side {
+    /// Returns the files.
+    fn files(&self) -> impl Iterator<Item = &OwnedFd> {
+        iter::once(&self.socket).chain(&self.presence)
+    }
 
-impl Packets {
-    /// Waits for an event, or for the end of all senders.
+    /// Waits for an event of the socket or for the end of the other side, at most for `timeout`.
+    /// Returns what has occurred. The end is `HUP`.
     fn wait(&self, event: PollFlags, timeout: Option<Duration>) -> PollFlags {
         // A timeout that is too long for the system is equivalent to none.
         let timeout = timeout.and_then(|timeout| Timespec::try_from(timeout).ok());
-        let mut files = [PollFd::new(&self.0, event)];
+        let mut files = vec![PollFd::new(&self.socket, event)];
+        // macOS ignores a file without a requested event, although each file reports its end.
+        let presence = self.presence.iter();
+        files.extend(presence.map(|file| PollFd::new(file, PollFlags::HUP)));
         match poll(&mut files, timeout.as_ref()) {
-            Ok(_) => files[0].revents(),
+            Ok(_) => files.iter().map(PollFd::revents).collect(),
             Err(_) => PollFlags::empty(),
         }
     }
 }
 
-impl SpanSource for Packets {
+impl SpanSource for Side {
     fn receive(&mut self, packet: &mut [u8], timeout: Option<Duration>) -> Received {
+        let mut have_senders_ended = false;
         loop {
-            match recv(&self.0, &mut *packet, RecvFlags::empty()) {
+            match recv(&self.socket, &mut *packet, RecvFlags::empty()) {
                 // No sender sends an empty packet.
                 Ok((0, _)) => return Received::End,
                 Ok((count, _)) => return Received::Packet(count),
                 Err(Errno::INTR) => {}
+                Err(Errno::AGAIN) if have_senders_ended => return Received::End,
                 Err(Errno::AGAIN) => {
-                    if self.wait(PollFlags::IN, timeout).is_empty() && timeout.is_some() {
+                    let events = self.wait(PollFlags::IN, timeout);
+                    if events.is_empty() && timeout.is_some() {
                         return Received::Nothing;
                     }
+                    // The last packet can have arrived since the attempt above.
+                    have_senders_ended = events.contains(PollFlags::HUP);
                 }
                 Err(_) => return Received::End,
             }
@@ -198,3 +198,6 @@ impl SpanSource for Packets {
             .contains(PollFlags::HUP)
     }
 }
+
+#[cfg(test)]
+mod tests;

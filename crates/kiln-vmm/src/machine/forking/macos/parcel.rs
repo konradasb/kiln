@@ -39,6 +39,8 @@ pub(super) struct Description {
     pub(super) state: MachineState,
     /// The message for the main function.
     pub(super) message: Vec<u8>,
+    /// The trace of the fork, in the format of the header `traceparent`.
+    pub(super) trace: Option<String>,
     /// The console, if the child has one.
     pub(super) console: Option<ConsoleDescription>,
     /// The disks.
@@ -124,6 +126,7 @@ impl Parcel {
             description: Description {
                 state,
                 message: run.into_owned(),
+                trace: kiln_trace::current().map(|context| context.to_string()),
                 console,
                 disks: descriptions,
                 layer_sizes: layers.iter().map(Vec::len).collect(),

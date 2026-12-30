@@ -209,6 +209,9 @@ added later is therefore not confined, because its servers could not install the
 The process that downloads one can also open TCP connections, and connect to the socket of
 `mDNSResponder`, which resolves the names of hosts.
 
+**Traces.** The process that exports trace spans can only connect to the port or the Unix socket of
+its collector.
+
 **Flags of open directories.** In a VM with hotplug, the flag `O_APPEND` of a passed directory shows
 that the guest may write to it. The profile of such a VM denies the change of the flags of open
 files.
@@ -306,7 +309,7 @@ cargo test -p kiln-confinement    # on Linux, for the musl target, or on macOS
   of macOS, and without one.
 - `tests/file_servers_on_macos.rs` confines a process to a directory. The process attempts to reach
   a file next to it with paths, `..`, links, renames and a descriptor of the parent directory.
-- `tests/images_on_macos.rs` attempts to open files, start programs and use the network in the
+- `tests/network_and_images_on_macos.rs` attempts to open files, start programs and use the network in the
   processes for container images. The process for downloads connects to a server and resolves a
   name.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether

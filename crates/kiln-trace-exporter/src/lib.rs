@@ -7,17 +7,12 @@
 //!
 //! The format is OTLP over HTTP in the JSON encoding, which needs no code for protocol buffers.
 #![deny(unsafe_code)]
-#![cfg_attr(
-    not(target_os = "linux"),
-    allow(dead_code, reason = "without the process, only tests use the modules")
-)]
 
 mod connection;
 mod delivery;
 mod document;
 mod endpoint;
 mod export_loop;
-#[cfg_attr(not(target_os = "linux"), path = "process/absent.rs")]
 #[expect(unsafe_code, reason = "a fork is unsafe")]
 mod process;
 mod settings;

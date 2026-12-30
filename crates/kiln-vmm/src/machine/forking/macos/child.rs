@@ -14,9 +14,11 @@ use kiln_image::{Image, WhenInUse};
 use kiln_memory::GuestMemory;
 use kiln_net::FrameStream;
 use kiln_spec::{SavedClock, VmSpec};
+use kiln_trace::TraceContext;
 use kiln_vsock::VsockSocket;
 use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
 
+use super::super::create_in_span;
 use super::parcel::{ConsoleDescription, Description, Parcel, STANDARD_COUNT};
 use super::{MAIN, helper};
 use crate::console::{ConsoleFiles, ConsoleOutput};
@@ -71,8 +73,15 @@ impl Parcel {
         // The main function needs its files after an error too, to report it.
         let own_files = take_last(&mut files, description.own_file_count);
         let mut files = Files(files.into_iter());
-        let vm = replace_standard_files(&mut files)
-            .and_then(|()| create_vm(description, layers, memory, &mut files));
+        let trace = description.trace.as_deref().and_then(TraceContext::parse);
+        let name = description.state.spec.name.clone();
+        let vm = {
+            let _of_fork = kiln_trace::enter(trace);
+            create_in_span(name.as_deref(), || {
+                replace_standard_files(&mut files)?;
+                create_vm(description, layers, memory, &mut files)
+            })
+        };
         if !is_confirmed(confirmations) {
             return 1;
         }

@@ -166,14 +166,17 @@ impl Helper {
             timeout(&stream, Some(TIMEOUT))?;
         }
         let handover = Handover::begin()?;
-        let kept = [far.as_raw_fd()];
+        // The children send their spans to the exporter of this process.
+        let exporter = kiln_trace::recording_files();
+        let mut kept = vec![far.as_raw_fd()];
+        kept.extend(exporter.map(|file| file.as_raw_fd()));
         let main = || match RightReceiver::connect() {
             Ok(rights) => serve(&far, &rights),
             // The parent notices the end of the connection.
             Err(_) => 1,
         };
-        // SAFETY: `serve` uses only its socket, the port and the files that it receives. The check
-        // above ensures that it can allocate memory and write to the log.
+        // SAFETY: `serve` uses only its socket, the port, the files that it receives, and the files
+        // for spans. The check above ensures that it can allocate memory and write to the log.
         let process = unsafe { kiln_fork::fork(&kept, main) };
         let rights = handover.end()?;
         Ok(Self {

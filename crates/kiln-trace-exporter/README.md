@@ -2,8 +2,8 @@
 
 OTLP exporter for the trace spans of a VM, in a confined process.
 
-**Used by** `kiln-command-line` · **Works on** Linux; on macOS, a command warns that it exports no
-traces · **`unsafe`** in `process.rs`, for the fork
+**Used by** `kiln-command-line` · **Works on** Linux and macOS · **`unsafe`** in `process.rs`, for
+the fork
 
 ## The problem
 
@@ -44,10 +44,14 @@ flowchart LR
 - **The exporter is a fork, not a program.** A jail contains no programs. `start` forks the process
   before a guest runs. The function is `unsafe`, because the process must not have other threads.
 - **The exporter is confined.** Its seccomp filter permits 33 system calls, and a Landlock rule
-  permits connections only to the port of the collector. It has no capabilities.
+  permits connections only to the port of the collector. It has no capabilities. On macOS, a sandbox
+  profile permits only connections to the port or the Unix socket of the collector.
 - **It ends by itself** when all senders have closed the socket: the VM process and the children of
   its forks. It then exports the last batch. It blocks all signals, because a signal to all processes
   of a service must not discard this batch.
+- **On macOS, a pipe reports the end of the senders.** macOS has no Unix sockets of the type
+  `SOCK_SEQPACKET`, so the packets are datagrams. A process that waits for a datagram does not learn
+  that all senders have closed the socket. The senders therefore also keep one end of a pipe open.
 - **A batch is repeated** after a failed connection and after the statuses 429, 502, 503 and 504,
   until the timeout. The first wait is 200 ms, and each further one is twice as long.
 - **The name of the collector is resolved once**, before the confinement.
@@ -71,7 +75,8 @@ Neither exports spans.
 
 | File | Contents |
 |---|---|
-| `process.rs` | the fork, the confinement and the receiving side of the socket. `process/absent.rs` replaces it on macOS |
+| `process.rs` | the fork, and the receiving side of the socket |
+| `process/linux.rs`, `process/macos.rs` | the socket and the confinement on each system |
 | `settings.rs`, `variable_list.rs` | the environment variables |
 | `endpoint.rs` | the addresses `http://`, `unix://` and `file://` |
 | `export_loop.rs` | the batches |
@@ -88,6 +93,7 @@ cargo test -p kiln-trace-exporter
 - The unit tests export to a collector in the test process, which can refuse a request or not
   answer.
 - `crates/kiln/tests/tracing.rs` runs the confined process, and needs no guest.
+- `crates/kiln/tests/run_on_macos/traces.rs` checks the spans of a VM and its fork on a Mac.
 - `crates/kiln/tests/background/tracing.rs` checks the spans of VMs and their forks.
 
 ## Design decisions

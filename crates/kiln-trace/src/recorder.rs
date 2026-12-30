@@ -1,5 +1,6 @@
 //! The transfer of completed spans to the exporter.
 
+use std::iter;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,13 +10,15 @@ use rustix::io::Errno;
 use crate::record::SpanRecord;
 
 /// The recorder of this process, if recording is on. The children of a forked VM use the same
-/// socket.
+/// files.
 static RECORDER: OnceLock<Recorder> = OnceLock::new();
 
 /// The sending side of the socket to the exporter.
 struct Recorder {
     /// The socket, which transfers one packet for each span.
     socket: OwnedFd,
+    /// The file whose end tells the exporter that no process can send spans any more.
+    presence: Option<OwnedFd>,
     /// The number of spans that did not fit into the socket.
     dropped: AtomicU64,
 }
@@ -37,9 +40,13 @@ impl Recorder {
 /// Turns recording on. Each completed span is sent to the socket as a JSON document of at most
 /// [`MAX_RECORD_SIZE`](crate::MAX_RECORD_SIZE) bytes. The socket must be in non-blocking mode and
 /// preserve the boundaries of packets. Has no effect if recording is already on.
-pub fn record_to(socket: OwnedFd) {
+///
+/// `presence` is another file that stays open as long as this process can send spans. Its other end
+/// tells the receiver when all senders have ended, if the socket does not.
+pub fn record_to(socket: OwnedFd, presence: Option<OwnedFd>) {
     let recorder = Recorder {
         socket,
+        presence,
         dropped: AtomicU64::new(0),
     };
     // On failure, the socket of the first call remains.
@@ -52,11 +59,13 @@ pub fn is_recording() -> bool {
     RECORDER.get().is_some()
 }
 
-/// Returns the socket to the exporter, if recording is on. A forked process that records spans must
-/// keep it open.
-#[must_use]
-pub fn recording_socket() -> Option<BorrowedFd<'static>> {
-    RECORDER.get().map(|recorder| recorder.socket.as_fd())
+/// Returns the files that connect this process to the exporter, if recording is on. A forked
+/// process that records spans must keep them open.
+pub fn recording_files() -> impl Iterator<Item = BorrowedFd<'static>> {
+    let recorder = RECORDER.get().into_iter();
+    recorder
+        .flat_map(|recorder| iter::once(&recorder.socket).chain(&recorder.presence))
+        .map(AsFd::as_fd)
 }
 
 /// Sends a completed span to the exporter. Drops and counts it if the exporter is too slow or has
@@ -93,6 +102,7 @@ mod tests {
         let (socket, exporter) = UnixDatagram::pair().unwrap();
         let recorder = Recorder {
             socket: socket.into(),
+            presence: None,
             dropped: AtomicU64::new(0),
         };
         recorder.send(b"{}").unwrap();

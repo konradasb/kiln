@@ -10,18 +10,18 @@ publish.workspace = true
 
 [dependencies]
 httparse.workspace = true
+kiln-confinement.workspace = true
+kiln-fork.workspace = true
 kiln-trace.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["event", "net"] }
+nix = { workspace = true, features = ["signal"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "stdio"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-kiln-confinement.workspace = true
-kiln-fork.workspace = true
-nix = { workspace = true, features = ["signal"] }
-rustix = { workspace = true, features = ["fs", "process", "stdio", "thread"] }
+rustix = { workspace = true, features = ["thread"] }
 
 [dev-dependencies]
 proptest.workspace = true
