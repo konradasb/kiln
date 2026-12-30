@@ -795,3 +795,6 @@ the release page on GitHub shows this text.
   whichever memory the guest uses. Previously, it could wait for the end of the search.
 - `kiln snapshot merge` copies the state of the machine without parsing it. Previously, a very large
   state could need up to 100 times its size in memory.
+- A restore and `kiln snapshot merge` read the page map of each incremental snapshot once. Previously,
+  the time for these searches grew with the square of the memory size, and the restore of a guest with
+  much memory could take seconds longer.

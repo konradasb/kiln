@@ -4,6 +4,7 @@ use std::fs::File;
 use std::ops::Range;
 
 use crate::PageSet;
+use crate::page_set::Run;
 
 /// The page size, which is the granularity of an incremental snapshot.
 pub const PAGE_SIZE: u64 = 4096;
@@ -58,8 +59,8 @@ impl MemoryChain {
     #[must_use]
     pub fn has_changes(&self, positions: &Range<u64>) -> bool {
         self.increments.iter().any(|increment| {
-            let next = increment.pages.next_present(positions.start / PAGE_SIZE);
-            next.is_some_and(|page| page.saturating_mul(PAGE_SIZE) < positions.end)
+            let pages = positions.start / PAGE_SIZE..positions.end.div_ceil(PAGE_SIZE);
+            increment.pages.next_present(pages).is_some()
         })
     }
 
@@ -67,37 +68,37 @@ impl MemoryChain {
     /// ascending, contiguous and as long as possible.
     pub fn parts(&self, positions: Range<u64>) -> impl Iterator<Item = (&File, Range<u64>)> {
         let Range { mut start, end } = positions;
+        // The run of each increment at `start`. A search for each part would read the same long run
+        // again and again.
+        let mut runs = vec![Run::default(); self.increments.len()];
         std::iter::from_fn(move || {
             if start >= end {
                 return None;
             }
-            let (file, last) = self.newest(start / PAGE_SIZE);
-            let next = last.map_or(end, |page| page.saturating_mul(PAGE_SIZE).min(end));
+            let page = start / PAGE_SIZE;
+            let mut newest = &self.full;
+            let mut next = end;
+            for (Increment { file, pages }, run) in self.increments.iter().zip(&mut runs) {
+                if run.end <= page {
+                    *run = pages.run(page..end.div_ceil(PAGE_SIZE));
+                }
+                next = next.min(run.end.saturating_mul(PAGE_SIZE));
+                if run.is_present {
+                    newest = file;
+                    break;
+                }
+            }
             let part = start..next;
             start = next;
-            Some((file, part))
+            Some((newest, part))
         })
-    }
-
-    /// Returns the file with the newest version of a page, and the first later page that may be in
-    /// another file.
-    fn newest(&self, page: u64) -> (&File, Option<u64>) {
-        // The next page that a newer snapshot contains.
-        let mut limit: Option<u64> = None;
-        let nearest = |one: Option<u64>, other: Option<u64>| one.into_iter().chain(other).min();
-        for Increment { file, pages } in &self.increments {
-            if pages.contains(page) {
-                return (file, nearest(limit, pages.next_absent(page)));
-            }
-            limit = nearest(limit, pages.next_present(page));
-        }
-        (&self.full, limit)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::os::fd::{AsRawFd, RawFd};
+    use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
 
@@ -108,6 +109,30 @@ mod tests {
 
     fn file() -> File {
         File::open("/dev/null").unwrap()
+    }
+
+    #[test]
+    fn the_unchanged_pages_of_a_large_guest_are_searched_once() {
+        // The newest snapshot of a guest with 64 GiB contains one page, and an older one contains
+        // separate pages. A search up to the end of the memory for each part or piece would take
+        // more than 10 s.
+        let page_count = 1 << 24;
+        let mut newest = PageSet::new(page_count);
+        newest.insert(page_count - 1);
+        let mut older = PageSet::new(page_count);
+        for index in 0..1 << 14 {
+            older.insert(2 * index);
+        }
+        let chain = MemoryChain::new([(file(), newest), (file(), older)], file());
+        let start = Instant::now();
+        let parts = chain.parts(0..page_count * PAGE_SIZE);
+        assert_eq!(parts.count(), 2 * (1 << 14) + 1);
+        let pieces = (0..page_count).step_by(512).map(|page| page..page + 512);
+        let pieces = pieces.map(|pages| pages.start * PAGE_SIZE..pages.end * PAGE_SIZE);
+        let changed = pieces.filter(|piece| chain.has_changes(piece));
+        assert_eq!(changed.count(), 65);
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
     }
 
     proptest! {

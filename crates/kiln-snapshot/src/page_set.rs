@@ -20,6 +20,15 @@ pub struct PageSet {
     page_count: u64,
 }
 
+/// Consecutive pages that are all in a set, or all missing from it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Run {
+    /// Whether the pages are in the set.
+    pub(crate) is_present: bool,
+    /// The page after the last one.
+    pub(crate) end: u64,
+}
+
 /// Reasons why a page map is invalid.
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 #[non_exhaustive]
@@ -165,37 +174,54 @@ impl PageSet {
         word.is_some_and(|word| word >> (page % PAGES_IN_WORD) & 1 == 1)
     }
 
-    /// Returns the first page in the set, starting at `page`.
-    pub(crate) fn next_present(&self, page: u64) -> Option<u64> {
-        self.next_bit(page, |word| word)
+    /// Returns the first page of a range that is in the set.
+    pub(crate) fn next_present(&self, pages: Range<u64>) -> Option<u64> {
+        self.next_bit(pages, |word| word)
     }
 
-    /// Returns the first page of the guest that is not in the set, starting at `page`.
-    pub(crate) fn next_absent(&self, page: u64) -> Option<u64> {
-        // The unused bits after the last page look like absent pages.
-        self.next_bit(page, |word| !word)
-            .filter(|page| *page < self.page_count)
+    /// Returns the first page of a range that is not in the set.
+    fn next_absent(&self, pages: Range<u64>) -> Option<u64> {
+        self.next_bit(pages, |word| !word)
+    }
+
+    /// Returns the run at the start of a range of pages.
+    pub(crate) fn run(&self, pages: Range<u64>) -> Run {
+        let is_present = self.contains(pages.start);
+        let end = pages.end;
+        let next = if is_present {
+            self.next_absent(pages)
+        } else {
+            self.next_present(pages)
+        };
+        Run {
+            is_present,
+            end: next.unwrap_or(end),
+        }
     }
 
     /// Returns the pages as ranges, in ascending order and with maximum length.
     pub fn ranges(&self) -> impl Iterator<Item = Range<u64>> {
         let mut next = 0;
         std::iter::from_fn(move || {
-            let start = self.next_present(next)?;
-            next = self.next_absent(start).unwrap_or(self.page_count);
+            let start = self.next_present(next..self.page_count)?;
+            let end = self.next_absent(start..self.page_count);
+            next = end.unwrap_or(self.page_count);
             Some(start..next)
         })
     }
 
-    /// Returns the first set bit, starting at `page`, after `view` was applied to each word.
-    fn next_bit(&self, page: u64, view: impl Fn(u64) -> u64) -> Option<u64> {
-        let first = word_index(page)?;
-        let mut mask = u64::MAX << (page % PAGES_IN_WORD);
-        for (index, word) in self.words.iter().enumerate().skip(first) {
+    /// Returns the first page of a range whose bit is set after `view` was applied to each word.
+    /// The search ends with the range, because the map of a large guest has millions of words.
+    fn next_bit(&self, pages: Range<u64>, view: impl Fn(u64) -> u64) -> Option<u64> {
+        let first = word_index(pages.start)?;
+        let count = word_index(pages.end)?.saturating_add(1);
+        let mut mask = u64::MAX << (pages.start % PAGES_IN_WORD);
+        for (index, word) in self.words.iter().enumerate().take(count).skip(first) {
             let bits = view(*word) & mask;
             if bits != 0 {
                 let start = u64::try_from(index).ok()?.checked_mul(PAGES_IN_WORD)?;
-                return start.checked_add(bits.trailing_zeros().into());
+                let page = start.checked_add(bits.trailing_zeros().into())?;
+                return (page < pages.end).then_some(page);
             }
             mask = u64::MAX;
         }
@@ -297,7 +323,7 @@ mod tests {
             for page in 0..300 {
                 prop_assert_eq!(set.contains(page), page == 7 || (start..end).contains(&page));
             }
-            prop_assert_eq!(set.next_present(300), None);
+            prop_assert_eq!(set.next_present(300..u64::MAX), None);
         }
 
         #[test]
@@ -315,7 +341,7 @@ mod tests {
                 });
                 prop_assert_eq!(set.contains(page), page == 7 || bit == Some(true));
             }
-            prop_assert_eq!(set.next_present(300), None);
+            prop_assert_eq!(set.next_present(300..u64::MAX), None);
         }
     }
 }
