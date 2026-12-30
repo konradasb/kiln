@@ -135,3 +135,30 @@ fn a_snapshot_contains_the_sectors_of_a_write_without_a_response() {
         assert_eq!(second.unwrap().part(), SavedPart::Changes, "{method:?}");
     }
 }
+
+#[test]
+fn a_snapshot_contains_the_sectors_of_a_write_with_an_invalid_buffer() {
+    for method in METHODS {
+        let image = Image::with_method(*method);
+        let mut guest = image.start_overlaid(FEATURE_FLUSH);
+        write(&mut guest, 1, 0xaa);
+        let queues = guest.stop();
+        let first = guest.device.disk_copy(SnapshotBasis::ListedLayers).unwrap();
+        let _ = guest
+            .device
+            .replace_changes(Some(first.changes_afterwards()));
+        guest.resume(queues);
+
+        // A worker writes the first 64 KiB before it detects that the rest is outside RAM.
+        let header = [WRITE.to_le_bytes(), [0; 4], [1, 0, 0, 0], [0; 4]].concat();
+        guest.write(DATA, &header);
+        guest.write(DATA + 0x1000, &vec![0xbb; 0x1_0000]);
+        let data = (DATA + 0x1000, 0x1_0000);
+        let outside = (Guest::RAM.as_u64(), 512);
+        guest.ask(0, &[(DATA, 16), data, outside], &[(DATA + 0xfff, 1)]);
+        guest.wait_until_broken();
+        let _ = guest.stop();
+        let second = guest.device.disk_copy(SnapshotBasis::LastSnapshot);
+        assert_eq!(second.unwrap().part(), SavedPart::Changes, "{method:?}");
+    }
+}

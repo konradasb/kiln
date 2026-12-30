@@ -245,7 +245,15 @@ impl ServedQueue {
             return Ok(());
         };
         self.announce_parts_ahead(&mut request);
-        match self.ring.push(Work::Request(request))? {
+        let changed = request.changed_sectors();
+        let pushed = self.ring.push(Work::Request(request));
+        // The worker writes a large request in steps, so earlier steps may have changed sectors.
+        if pushed.is_err()
+            && let Some((overlaid, sectors)) = self.overlaid.as_mut().zip(changed)
+        {
+            overlaid.note_failed_write(sectors);
+        }
+        match pushed? {
             // The ring has a slot for every entry of the queue, so the cause is lost data.
             Err(Work::Request(request)) => self.answer(request.into_answer(Status::Failed)),
             _ => Ok(()),

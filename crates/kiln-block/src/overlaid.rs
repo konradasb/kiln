@@ -330,8 +330,13 @@ impl Overlaid {
     /// Records a failed request.
     pub(crate) fn note_failure(&mut self, request: &Request) {
         if let Some(sectors) = request.changed_sectors() {
-            self.shared.state().overlay.note_failed_write(sectors);
+            self.note_failed_write(sectors);
         }
+    }
+
+    /// Records that a failed request may have changed sectors.
+    pub(crate) fn note_failed_write(&mut self, sectors: Range<u64>) {
+        self.shared.state().overlay.note_failed_write(sectors);
     }
 
     /// Returns the next action.
