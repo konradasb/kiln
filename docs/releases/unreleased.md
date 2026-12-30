@@ -591,3 +591,7 @@ the release page on GitHub shows this text.
 - While a guest is paused for its migration, a change of a rate limit, a network policy, the
   metadata, the deadline or a size is refused with `KILN-E0502`. Previously, the change succeeded,
   but the VM on the destination did not have it.
+- A VM answers requests while the last writes to the overlay of a removed disk reach the storage.
+  Previously, `kiln device rm` could block all other requests for as long as the storage needed.
+- The overlay of a removed disk also has the last writes of the guest if the VM fails at the moment
+  of the removal.

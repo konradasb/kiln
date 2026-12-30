@@ -441,6 +441,8 @@ fn a_fork_needs_the_overlays_of_the_current_disks() {
     let directory = Directory::new("released-disks");
     let at = |name: &str| directory.0.join(name);
     let vm = with_two_overlays(&directory, base.path());
+    // The fork also has to wait until the overlay of the released disk is complete.
+    change(&at("vsock"), "leaving");
     let overlays = ["of-second", "of-third"].map(|name| NewOverlay::create(&at(name)).unwrap());
     let refused = call_after_release(&vm, &at("vsock"), |vm| {
         let forked = fork(vm, Vec::new(), overlays.into());

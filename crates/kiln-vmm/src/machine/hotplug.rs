@@ -2,9 +2,9 @@
 //! the host that are added to a machine or removed from it.
 //!
 //! The machine creates a device before it pauses the guest, and connects it during the pause. It
-//! removes a device during a pause. Afterwards, it completes the writes to the overlay of a disk,
-//! releases the image of a pmem device, disconnects the back end of a vhost-user device, and
-//! returns a PCI device to the host.
+//! writes the overlay of a disk before the removal, and removes a device during a pause.
+//! Afterwards, it completes the last writes to the overlay, releases the image of a pmem device,
+//! disconnects the back end of a vhost-user device, and returns a PCI device to the host.
 
 use std::mem;
 use std::num::NonZeroUsize;
@@ -20,13 +20,16 @@ use kiln_vhost_user::VhostUser;
 use super::board::{SlotDevice, SlotlessDevice};
 use super::disk_files::{DiskFiles, disk_in_files};
 use super::host_files::OpenNetwork;
+use super::loader::EndOfRequests;
 use super::shares::start_added_server;
 use super::virtio_devices::{DeviceAssembly, VirtioDevices};
 use super::{ChildNetwork, MachineError, Parts};
 
+mod ejected_disks;
 mod pmem_devices;
 mod vhost_user_devices;
 
+pub(super) use ejected_disks::EjectedDisks;
 pub use vhost_user_devices::BackEndFiles;
 
 /// A device that is not connected to the guest yet.
@@ -51,10 +54,19 @@ pub(crate) struct UnpluggedHostDevice {
     spec: VmSpec,
 }
 
-/// A device that the guest no longer has. [`Parts::finish_removal`] releases its resources.
+/// The removal of devices that the guest no longer has. [`Self::finish`] releases their resources.
 #[derive(Debug)]
-#[must_use = "the last writes of the guest may be missing in the overlay"]
-pub(crate) struct RemovedDevice {
+#[must_use = "the last writes of the guest may be missing in the overlays"]
+pub(crate) struct Removal {
+    /// The devices.
+    devices: Vec<RemovedDevice>,
+    /// The end of the writes to the overlays, unless they were complete.
+    last_writes: Option<EndOfRequests>,
+}
+
+/// A device that the guest no longer has.
+#[derive(Debug)]
+struct RemovedDevice {
     /// The disk, if the device is one. It keeps the overlay open.
     disk: Option<Arc<Block>>,
     /// The device of the host, if the device is one.
@@ -81,6 +93,30 @@ enum RemovableDevice {
     Pmem(usize),
     /// The PCI device of the host with this index.
     Host(usize),
+}
+
+impl Removal {
+    /// Completes the removal. This method waits for the writes to the overlays and for the host,
+    /// but the guest can run in the meantime. `parts` is the machine, unless it no longer exists.
+    ///
+    /// Transfers of other devices to or from the image of a pmem device may continue, and keep it
+    /// mapped until their end. The thread of a vhost-user device ends after the current exchange
+    /// with its back end, which has a time limit.
+    pub(crate) fn finish(mut self, parts: Option<&Parts>) {
+        for device in &mut self.devices {
+            // Without a machine, the drop of a device releases it.
+            if let (Some(device), Some(parts)) = (device.host_device.take(), parts) {
+                parts.board.release_host_device(device);
+            }
+            drop(device.back_end.take());
+            if let (Some(image), Some(parts)) = (device.image.take(), parts) {
+                parts.release_image(&image);
+            }
+        }
+        if let Some(Err(error)) = self.last_writes.map(EndOfRequests::wait) {
+            log::error!("the overlay of a removed disk lacks the last writes: {error}");
+        }
+    }
 }
 
 impl Parts {
@@ -276,17 +312,12 @@ impl Parts {
         self.board.request_removal(SlotDevice::Host(index))
     }
 
-    /// Returns the removable devices that the guest has ejected since the last call, in the order
-    /// for [`Self::unplug`].
-    pub(crate) fn take_ejected(&self) -> Vec<SlotDevice> {
-        let mut ejected = self.board.take_ejected();
-        ejected.retain(|device| self.removable_device(*device).is_some());
-        ejected
-    }
-
     /// Removes devices, the last ones first. The vCPUs must be paused. A device that does not
     /// complete its requests stays, as does one that is not removable.
-    pub(crate) fn unplug(&mut self, mut devices: Vec<SlotDevice>) -> Vec<RemovedDevice> {
+    ///
+    /// The guest can run before the end of the removal. The writes to the overlays begin here,
+    /// because the machine may no longer exist after an attempt to resume it.
+    pub(crate) fn unplug(&mut self, mut devices: Vec<SlotDevice>) -> Removal {
         devices.retain(|device| self.removable_device(*device).is_some());
         let deadline = self.board.begin_unplug(&devices);
         let removed = devices.into_iter().filter_map(|device| {
@@ -308,40 +339,22 @@ impl Parts {
             }
             Some(self.forget(removable))
         });
-        removed.collect()
-    }
-
-    /// Completes the removal of devices. This method waits for the writes to their overlays and for
-    /// the host, but the guest can run in the meantime. Transfers of other devices to or from the
-    /// image of a pmem device may continue, and keep it mapped until their end. The thread of a
-    /// vhost-user device ends after the current exchange with its back end, which has a time limit.
-    pub(crate) fn finish_removal(&self, mut removed: Vec<RemovedDevice>) {
-        for device in &mut removed {
-            if let Some(device) = device.host_device.take() {
-                self.board.release_host_device(device);
-            }
-            drop(device.back_end.take());
-            if let Some(image) = device.image.take() {
-                self.release_image(&image);
-            }
-        }
-        let disks = removed.iter().filter_map(|device| device.disk.as_ref());
+        let devices: Vec<_> = removed.collect();
+        let disks = devices.iter().filter_map(|device| device.disk.as_ref());
         let writers = disks.map(|disk| disk.disk_writer());
         let writers: Vec<_> = writers.filter(DiskWriter::has_changes).collect();
-        if writers.is_empty() {
-            return;
-        }
-        self.loader.write_disks(writers);
-        if let Err(error) = self.loader.wait_until_idle() {
-            log::error!("the overlay of a removed disk lacks the last writes: {error}");
+        let last_writes = (!writers.is_empty()).then(|| self.loader.write_disks(writers));
+        Removal {
+            devices,
+            last_writes,
         }
     }
 
     /// Removes the devices that the guest has ejected or was to release, before a reset. The next
     /// guest does not detect them.
     pub(super) fn remove_leaving(&mut self) {
-        let removed = self.unplug(self.board.leaving());
-        self.finish_removal(removed);
+        self.unplug(self.board.leaving()).finish(Some(self));
+        self.ejected_disks = EjectedDisks::default();
     }
 
     /// Creates devices with `add`.

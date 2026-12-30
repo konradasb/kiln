@@ -201,7 +201,8 @@ A removal is a request to the guest, which releases the device when its driver i
 2. Run `kiln device rm`. It waits for the guest for 10 s, or for `--timeout`. If the guest takes
    longer, the command fails with [KILN-E0908](errors.md#kiln-e0908), and the request stays in
    effect.
-3. The files of a disk are complete and closed when the command returns.
+3. The files of a disk are complete and closed when the command returns. The disk stays in the spec
+   until then, and the VM continues to answer requests.
 
 A guest that is still booting can miss the request. Repeat the command, which notifies the guest
 again. A reboot or a stop of the VM completes the removal in any case. Kiln has no forced removal: a

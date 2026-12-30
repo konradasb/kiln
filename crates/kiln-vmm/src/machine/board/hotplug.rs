@@ -96,11 +96,7 @@ impl Board {
         device: SlotDevice,
     ) -> Result<(), MachineError> {
         let controller = self.slot_controller()?;
-        let slot = match device {
-            SlotDevice::Virtio(position) => self.transports.get(position).map(|(slot, _)| *slot),
-            SlotDevice::Host(index) => self.slots_of_host_devices().nth(index),
-        };
-        if let Some(slot) = slot {
+        if let Some(slot) = self.slot_of(device) {
             controller.request_removal(slot.number());
         }
         Ok(())
@@ -112,6 +108,14 @@ impl Board {
         let ejected = self.platform.slot_controller();
         let ejected = ejected.map(|controller| controller.take_ejected());
         self.devices_in(|slot| ejected.is_some_and(|slots| slots.contains(slot.number())))
+    }
+
+    /// Keeps ejected devices for a later call of [`Self::take_ejected`], also in snapshots.
+    pub(in crate::machine) fn defer_ejected(&self, devices: &[SlotDevice]) {
+        if let Some(controller) = self.platform.slot_controller() {
+            let slots = devices.iter().filter_map(|device| self.slot_of(*device));
+            controller.defer_ejected(slots.map(Slot::number));
+        }
     }
 
     /// Returns the devices that the guest has ejected or is to release. They can be removed in this
@@ -216,6 +220,14 @@ impl Board {
             .rev()
             .filter(|(_, slot)| is_wanted(*slot));
         wanted.map(|(device, _)| device).collect()
+    }
+
+    /// Returns the slot of a device, if the device exists.
+    fn slot_of(&self, device: SlotDevice) -> Option<Slot> {
+        match device {
+            SlotDevice::Virtio(position) => self.transports.get(position).map(|(slot, _)| *slot),
+            SlotDevice::Host(index) => self.slots_of_host_devices().nth(index),
+        }
     }
 
     /// Returns the hotplug registers.

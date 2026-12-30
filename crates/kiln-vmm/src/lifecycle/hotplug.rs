@@ -317,19 +317,29 @@ impl Vm {
     }
 
     /// Removes the devices that the guest has ejected, with or without a request. During a
-    /// snapshot or a debugger session, the devices stay until its end.
+    /// snapshot or a debugger session, the devices stay until its end. If the overlay of a disk is
+    /// incomplete, the devices stay until an event reports that the overlay was written.
     pub(super) fn remove_ejected(&mut self) {
         if !self.spec.lifecycle.hotplug || self.is_being_saved() || self.has_debugger() {
             return;
         }
-        let ejected = self.parts().map_or_default(Parts::take_ejected);
+        let ejected = self.parts_mut().map_or_default(Parts::take_ejected);
         if ejected.is_empty() {
             return;
         }
-        let mut removed = Vec::new();
-        self.with_paused_vcpus(|parts| removed = parts.unplug(ejected));
-        if let Some(parts) = self.parts() {
-            parts.finish_removal(removed);
+        let mut removal = None;
+        self.with_paused_vcpus(|parts| removal = Some(parts.unplug(ejected)));
+        if let Some(removal) = removal {
+            removal.finish(self.parts());
+        }
+    }
+
+    /// Does the same as [`Self::remove_ejected`], but waits for the overlays, for an operation that
+    /// needs the final list of devices.
+    pub(super) fn remove_all_ejected(&mut self) {
+        self.remove_ejected();
+        if self.parts_mut().is_some_and(Parts::await_writes_of_ejected) {
+            self.remove_ejected();
         }
     }
 

@@ -19,6 +19,7 @@ use super::address_limit::AddressLimit;
 use super::architecture::{GuestProcessors, StoppedClocks};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
+use super::hotplug::EjectedDisks;
 use super::loader::{LateFiles, Loader};
 use super::memory_changes::MemoryChanges;
 use super::pager::Pager;
@@ -53,6 +54,8 @@ pub(crate) struct Parts {
     pub(super) io_devices: IoDevices,
     /// The devices for the guest's memory.
     pub(super) memory_devices: MemoryDevices,
+    /// The disks that the guest has ejected, but whose overlays were not complete.
+    pub(super) ejected_disks: EjectedDisks,
     /// The workers for new devices.
     pub(super) workers: Workers,
     /// The hypervisor, for forks of this machine.
@@ -219,8 +222,7 @@ impl Parts {
         if writers.is_empty() {
             return Ok(());
         }
-        self.loader.write_disks(writers);
-        self.loader.wait_until_idle()
+        self.loader.write_disks(writers).wait()
     }
 
     /// Writes all data of the guest to the overlays before the machine is dropped because of a vCPU

@@ -572,7 +572,7 @@ impl Vm {
         // The guest may have powered off immediately before the pause.
         self.process_events();
         if released == Released::Removed {
-            self.remove_ejected();
+            self.remove_all_ejected();
         }
         let machine = match self.take_phase() {
             Phase::Paused(machine) => machine,

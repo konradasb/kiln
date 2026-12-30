@@ -168,6 +168,16 @@ impl SlotController {
         std::mem::take(&mut self.state().ejected)
     }
 
+    /// Returns ejected slots to the controller, because their devices stay for a while. The caller
+    /// must call [`Self::take_ejected`] again later: until then, the observer learns of no further
+    /// ejection.
+    pub fn defer_ejected(&self, slots: impl IntoIterator<Item = u8>) {
+        let mut state = self.state();
+        for slot in slots {
+            state.ejected.insert(slot);
+        }
+    }
+
     /// Discards all events of a slot, whose device has been removed.
     pub fn forget(&self, slot: u8) {
         let SlotControllerState {
@@ -341,6 +351,17 @@ mod tests {
         assert!(controller.take_ejected().is_empty());
         eject(&controller, 1 << 4);
         assert_eq!(ejections.get(), 2);
+    }
+
+    #[test]
+    fn deferred_ejections_are_taken_later() {
+        let (controller, ..) = controller(SlotControllerState::default());
+        eject(&controller, 1 << 4);
+        let taken = controller.take_ejected();
+        controller.defer_ejected(taken.iter());
+        eject(&controller, 1 << 20);
+        assert!(controller.take_ejected().iter().eq([4, 20]));
+        assert!(controller.take_ejected().is_empty());
     }
 
     #[test]

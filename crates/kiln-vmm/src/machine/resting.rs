@@ -19,6 +19,7 @@ use super::architecture::{self, GuestProcessors, SavedClocks, SavedVcpu, Stopped
 use super::assembly::Assembly;
 use super::board::{Board, RestingDevice};
 use super::host_files::{DiskOrigin, HostFiles, Servers};
+use super::hotplug::EjectedDisks;
 use super::loader::{BootFiles, LateFiles, Loader, Start};
 use super::memory_changes::MemoryChanges;
 use super::memory_layout::{GrownMemory, MemoryLayout};
@@ -266,6 +267,7 @@ impl RestingMachine {
                 read_ahead,
                 early_use,
                 held_vcpus: Vec::new(),
+                ejected_disks: EjectedDisks::default(),
             },
         })
     }

@@ -60,6 +60,11 @@ impl Vm {
             MachineEvent::MemoryRestored => self.is_memory_restored = true,
             // The caller removes the device.
             MachineEvent::DeviceEjected => {}
+            MachineEvent::EjectedDisksWritten => {
+                if let Some(parts) = self.parts_mut() {
+                    parts.end_writes_of_ejected();
+                }
+            }
             MachineEvent::VcpuReleased => self.update_vcpus(),
             MachineEvent::MemoryResized { plugged } => self.end_resize(plugged),
             MachineEvent::Reset if self.spec.lifecycle.on_reboot == OnReboot::Restart => {

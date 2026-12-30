@@ -88,6 +88,9 @@ pub enum MachineEvent {
     },
     /// The guest has released a device, and expects its removal.
     DeviceEjected,
+    /// The overlays of ejected disks are complete, or cannot be written. The disks can be removed
+    /// without a wait.
+    EjectedDisksWritten,
     /// The guest has released a vCPU, which must stop.
     VcpuReleased,
     /// The user has pressed the key that ends the VM.

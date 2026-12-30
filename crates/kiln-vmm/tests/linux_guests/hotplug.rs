@@ -97,7 +97,7 @@ pub(crate) fn only_image(file: File) -> DiskFiles {
 }
 
 /// Opens the files of a disk with an overlay, which is created if it does not exist.
-fn with_overlay(disk: &DiskSpec) -> DiskFiles {
+pub(crate) fn with_overlay(disk: &DiskSpec) -> DiskFiles {
     let path = disk.overlay.as_ref().unwrap();
     let mut options = File::options();
     let options = options.read(true).write(true).create(true).truncate(false);

@@ -114,6 +114,23 @@ impl Drop for ThreadEnd {
     }
 }
 
+/// The end of the requests to the loader thread at some point in time. The thread completes them
+/// even if the [`Loader`] is dropped before.
+#[derive(Debug)]
+#[must_use = "the requests may still be in progress"]
+pub(super) struct EndOfRequests(Receiver<()>);
+
+impl EndOfRequests {
+    /// Waits until the thread has completed the requests.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the thread has ended before.
+    pub(super) fn wait(self) -> Result<(), MachineError> {
+        self.0.recv().map_err(|_| has_ended())
+    }
+}
+
 /// A request to the loader thread.
 enum Request {
     /// Clears the memory, and returns it to the host.
@@ -124,6 +141,8 @@ enum Request {
     Report(Sender<()>),
     /// Writes the unwritten data of disks to their files.
     WriteDisks(Vec<DiskWriter>),
+    /// Does the same for disks that the guest has ejected, and sends an event at the end.
+    WriteEjectedDisks(Vec<DiskWriter>),
     /// Copies memory for a snapshot while the guest is running.
     CopyMemory(MemoryPass),
     /// Writes a snapshot.
@@ -335,15 +354,20 @@ impl Loader {
     ///
     /// Fails if the thread has ended.
     pub(super) fn wait_until_idle(&self) -> Result<(), MachineError> {
-        let (sender, is_idle) = channel();
-        self.ask(Request::Report(sender));
-        is_idle.recv().map_err(|_| has_ended())
+        self.end_of_requests().wait()
     }
 
     /// Requests that the unwritten data of disks is written to their files. The devices must be at
-    /// rest until the thread is idle.
-    pub(super) fn write_disks(&self, writers: Vec<DiskWriter>) {
+    /// rest until the returned end.
+    pub(super) fn write_disks(&self, writers: Vec<DiskWriter>) -> EndOfRequests {
         self.ask(Request::WriteDisks(writers));
+        self.end_of_requests()
+    }
+
+    /// Requests that the unwritten data of ejected disks is written to their files. An event
+    /// reports the end.
+    pub(super) fn write_ejected_disks(&self, writers: Vec<DiskWriter>) {
+        self.ask(Request::WriteEjectedDisks(writers));
     }
 
     /// Requests that pages are read ahead of the guest. The next request ends this work.
@@ -403,6 +427,13 @@ impl Loader {
         self.late_files = Some(files.share());
     }
 
+    /// Returns the end of all requests so far.
+    fn end_of_requests(&self) -> EndOfRequests {
+        let (sender, is_idle) = channel();
+        self.ask(Request::Report(sender));
+        EndOfRequests(is_idle)
+    }
+
     /// Sends a request to the thread.
     fn ask(&self, request: Request) {
         if let Some(read_ahead) = &self.read_ahead {
@@ -447,18 +478,36 @@ mod tests {
     use kiln_units::{ByteSize, GuestAddress};
 
     use super::*;
-    use crate::events::machine_events;
+    use crate::MachineEvent;
+    use crate::events::{MachineEvents, machine_events};
 
-    #[test]
-    fn the_gate_stores_no_messages_after_the_start() {
+    /// Returns a loader without boot files, and the receiver of its events.
+    fn idle_loader() -> (Loader, MachineEvents) {
         let ram = RamRange {
             start: GuestAddress::new(0),
             size: ByteSize::from_mib(2),
         };
         let memory = GuestMemory::new(&[ram], Backing::Private).unwrap();
-        let (events, _receiver) = machine_events().unwrap();
-        let mut loader = Loader::start_idle(None, memory, events, None).unwrap();
+        let (events, receiver) = machine_events().unwrap();
+        let loader = Loader::start_idle(None, memory, events, None).unwrap();
+        (loader, receiver)
+    }
+
+    #[test]
+    fn the_gate_stores_no_messages_after_the_start() {
+        let (mut loader, _events) = idle_loader();
         loader.wait_until_confined().unwrap();
         loader.go_on.send(()).unwrap_err();
+    }
+
+    #[test]
+    fn requests_complete_after_the_drop_of_the_loader() {
+        let (loader, events) = idle_loader();
+        loader.write_ejected_disks(Vec::new());
+        let end = loader.write_disks(Vec::new());
+        drop(loader);
+        end.wait().unwrap();
+        let event = events.take();
+        assert!(matches!(event, Some(MachineEvent::EjectedDisksWritten)));
     }
 }

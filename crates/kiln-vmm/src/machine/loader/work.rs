@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use kiln_block::DiskWriter;
 use kiln_boot::{BootError, BootPlan, EntryState, PreparedGuest, WithheldImages};
 use kiln_confinement::{Confinement, ThreadKind};
 use kiln_hypervisor::Vm;
@@ -190,14 +191,10 @@ impl Work {
                 // There is no receiver if the machine has been dropped.
                 let _ = sender.send(());
             }
-            Request::WriteDisks(writers) => {
-                for writer in writers {
-                    if let Err(error) = writer.write(|| true) {
-                        log::warn!(
-                            "cannot write the last data of the guest to an overlay: {error}"
-                        );
-                    }
-                }
+            Request::WriteDisks(writers) => write_disks(writers),
+            Request::WriteEjectedDisks(writers) => {
+                write_disks(writers);
+                self.events.send(MachineEvent::EjectedDisksWritten);
             }
             Request::CopyMemory(pass) => {
                 let id = pass.id;
@@ -302,6 +299,15 @@ impl Work {
             if let Err(error) = self.memory.touch(*range) {
                 log::debug!("cannot allocate guest memory in advance: {error}");
             }
+        }
+    }
+}
+
+/// Writes the unwritten data of disks to their files.
+fn write_disks(writers: Vec<DiskWriter>) {
+    for writer in writers {
+        if let Err(error) = writer.write(|| true) {
+            log::warn!("cannot write the last data of the guest to an overlay: {error}");
         }
     }
 }

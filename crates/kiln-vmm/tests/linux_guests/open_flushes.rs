@@ -1,17 +1,22 @@
-//! Flushes of guests that are open during a fork or a snapshot, on storage that does not respond.
+//! Forks, snapshots and removals of disks on storage that does not respond.
 
 use std::io::pipe;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::Command;
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_confinement::ThreadKind;
+use kiln_spec::DiskSpec;
 use kiln_units::ByteSize;
 use kiln_vmm::{Child, ChildVsock, NewOverlay, Vm};
 use serde_json::json;
 
+use crate::confined_vm::{ConfinedVm, wait_for};
 use crate::forks::{child, confine, end, no_console};
+use crate::hotplug::{EJECT, with_overlay};
 use crate::network_block_device::NetworkBlockDevice;
 use crate::overlays::{empty_disk, serving, start};
 use crate::own_process::{fork, has_run_alone};
@@ -211,5 +216,61 @@ fn a_snapshot_does_not_wait_for_a_flush() {
     assert!(!has_ended(&at("first")));
     drop(stuck);
     wait_for_end(&at("first"));
+    drop(vm);
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_vm_answers_while_the_overlay_of_an_ejected_disk_is_written() {
+    /// The time for a response of the control thread, which includes the pause for a removal.
+    const SHORT: Duration = Duration::from_secs(1);
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(SIZE, SIZE);
+    let mounted = Mounted::new("ejected-storage");
+    let base = empty_disk("ejected-base");
+    let directory = Directory::new("ejected");
+    let socket = directory.0.join("socket");
+    let overlay = mounted.0.0.join("overlay");
+    let mut spec = serving(base.path(), &overlay, &socket);
+    spec.lifecycle.hotplug = true;
+    let vm = ConfinedVm::new(start(spec), ThreadKind::HotplugControl);
+    change(&socket, "earlier");
+    mounted.sync();
+    // The overlay lacks this sector until a flush, and the guest does not flush the disk.
+    let write = "echo LAST | busybox dd of=/dev/vdb bs=512 seek=8 conv=sync oflag=direct";
+    ask(&socket, write);
+
+    thread::scope(|scope| {
+        let (locked, is_stuck) = channel();
+        let (end, is_over) = channel::<()>();
+        let served = &served;
+        scope.spawn(move || {
+            let _stuck = served.lock().unwrap();
+            locked.send(()).unwrap();
+            // A VM that waits for the storage fails the test, and must not block it forever.
+            let _ = is_over.recv_timeout(DEADLINE / 6);
+        });
+        is_stuck.recv().unwrap();
+        assert_eq!(ask(&socket, EJECT), "\nexit 0\n");
+        let started = Instant::now();
+        while started.elapsed() < 2 * SHORT {
+            let asked = Instant::now();
+            // The disk stays in the spec until its overlay is complete.
+            assert_eq!(vm.disks(), ["disk0", DISK]);
+            assert!(asked.elapsed() < SHORT, "{:?}", asked.elapsed());
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(end);
+    });
+    vm.wait_for_disks(&["disk0"]);
+    let disk = DiskSpec {
+        id: Some("again".to_owned()),
+        overlay: Some(overlay),
+        ..DiskSpec::new(base.path())
+    };
+    let opened = with_overlay(&disk);
+    vm.call(move |vm| vm.add_disk(disk, opened)).unwrap();
+    let read = "busybox dd if=/dev/vdb bs=512 skip=8 count=1 2>/dev/null | busybox head -c 4";
+    wait_for(&socket, read, "LAST");
     drop(vm);
 }

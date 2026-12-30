@@ -25,6 +25,7 @@ use super::board::Board;
 use super::disk_files::warn_about_format;
 use super::empty_vm::EmptyVm;
 use super::host_files::{DiskOrigin, HostFiles, Servers};
+use super::hotplug::EjectedDisks;
 use super::large_bar_window::LargeBarWindow;
 use super::loader::{BootFiles, LateFiles, Loader};
 use super::memory_layout::MemoryLayout;
@@ -253,6 +254,7 @@ impl PlannedMachine {
             earlier_disk_changes: Vec::new(),
             pager: None,
             read_ahead: None,
+            ejected_disks: EjectedDisks::default(),
             early_use: EarlyUse::Unknown(NOT_RESTORED),
             held_vcpus: Vec::new(),
         };
