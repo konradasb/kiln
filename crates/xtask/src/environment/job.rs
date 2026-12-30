@@ -129,7 +129,7 @@ fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Removes a directory if it exists.
-pub(super) fn remove_directory(directory: &Path) -> io::Result<()> {
+pub(crate) fn remove_directory(directory: &Path) -> io::Result<()> {
     match fs::remove_dir_all(directory) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),

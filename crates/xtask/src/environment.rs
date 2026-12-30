@@ -27,7 +27,7 @@ use lab_host::LabHost;
 
 pub(crate) use aws::{guard, list, stop_all};
 pub(crate) use host::Host;
-pub(crate) use job::{Files, Job, JobOutcome, Program};
+pub(crate) use job::{Files, Job, JobOutcome, Program, remove_directory};
 pub(crate) use vm_image::VmImage;
 
 /// The directory for the results of all environments, relative to the workspace root.

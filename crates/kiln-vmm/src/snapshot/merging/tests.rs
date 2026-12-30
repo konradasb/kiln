@@ -4,6 +4,7 @@
 use std::fs;
 use std::os::unix::fs::{FileExt, MetadataExt};
 
+use kiln_snapshot::PAGE_SIZE;
 use kiln_test_files::TestDirectory;
 use serde_json::json;
 

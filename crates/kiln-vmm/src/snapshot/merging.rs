@@ -13,8 +13,8 @@ use kiln_block::{DiskError, write_merged_layers};
 use kiln_error_codes::ErrorCode;
 use kiln_snapshot::{
     CHANGED_PAGES_FILE, Checksum, Description, DiskContents, FileError, MEMORY_FILE, MemoryChain,
-    PAGE_SIZE, PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE,
-    WriteError, read_state, write_state,
+    PageSet, STATE_FILE, SavedDisk, SnapshotDirectory, SnapshotId, WORKING_SET_FILE, WriteError,
+    read_state, write_state,
 };
 use rustix::io::Errno;
 use serde_json::Value;
@@ -22,6 +22,7 @@ use thiserror::Error;
 
 use super::RestoreError;
 use super::chain::{Chain, DiskLayers};
+use super::job::positions_of;
 use super::saved_directory::SavedDirectory;
 use crate::machine::code_of_disk_error;
 
@@ -268,11 +269,6 @@ fn write_disk(
             source,
         })
     })
-}
-
-/// Returns the position of pages in the memory file.
-fn positions_of(pages: Range<u64>) -> Range<u64> {
-    pages.start.saturating_mul(PAGE_SIZE)..pages.end.saturating_mul(PAGE_SIZE)
 }
 
 /// Copies a range to the same position in another file, which has a hole there. Holes are

@@ -19,7 +19,7 @@ use clap::Args;
 
 use self::llvm_tools::LlvmTools;
 use self::report::Report;
-use crate::environment::Selection;
+use crate::environment::{Selection, remove_directory};
 use crate::kvm_tests::{self, COVERAGE_PROFILES, Instrumentation};
 use crate::process;
 
@@ -93,14 +93,6 @@ fn clean_commit() -> Result<String, Box<dyn Error>> {
     Ok(commit.trim().to_owned())
 }
 
-/// Removes a directory if it exists.
-fn remove_directory(directory: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(directory) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
 /// Returns whether a directory exists and is not empty.
 fn has_files(directory: &Path) -> bool {
     fs::read_dir(directory).is_ok_and(|mut entries| entries.next().is_some())
@@ -143,7 +135,5 @@ mod tests {
         let expected = ["programs/kiln", "tests/kiln_acpi-147459c27b614e01"];
         let expected = expected.map(|path| directory.join(path));
         assert_eq!(programs(&directory).unwrap(), expected);
-        remove_directory(&directory).unwrap();
-        remove_directory(&directory).unwrap();
     }
 }
