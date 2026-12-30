@@ -332,6 +332,7 @@ flush must report. The settler uses this descriptor too, if a sync was in flight
 | `layer_files.rs` | The files of frozen layers |
 | `disk_error.rs` | The errors |
 | `overlaid.rs`, `overlay_file.rs`, `overlay_file/open_file.rs` | Requests to a disk with an overlay, and the file of an overlay |
+| `overlay_file/layering.rs` | The layers below an overlay, and the overlay as a layer |
 | `settling.rs` | Durability of a layer after a fork |
 | `saving.rs`, `copy_guard.rs`, `copying.rs` | Copies for snapshots |
 | `disk_transfer.rs`, `received_overlay.rs` | The source and the destination of an overlay that a migration copies |
