@@ -32,10 +32,19 @@ impl ProgressLine {
         if !io::stderr().is_terminal() {
             return None;
         }
+        Self::start(client, io::stderr())
+    }
+
+    /// Starts to write the progress to `output`. The thread also requests the events, because a
+    /// remote VM can answer slowly, and signals do not cancel this request.
+    fn start(client: &VmClient, mut output: impl Write + Send + 'static) -> Option<Self> {
         let (cancellation, end) = pipe().ok()?;
-        let events = client.cancelled_by(cancellation.into()).events().ok()?;
-        let started = Instant::now();
-        let show = move || show_until_end(events, started, &mut io::stderr());
+        let client = client.cancelled_by(cancellation.into());
+        let show = move || {
+            if let Ok(events) = client.events() {
+                show_until_end(events, Instant::now(), &mut output);
+            }
+        };
         Some(Self {
             end: Some(end),
             thread: Some(thread("progress").spawn(show).ok()?),
@@ -83,7 +92,27 @@ fn line(written: ByteSize, size: ByteSize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::{env, fs, process};
+
+    use kiln_sdk::Client;
+
     use super::*;
+
+    #[test]
+    fn a_vm_that_does_not_answer_delays_nothing() {
+        let path = env::temp_dir().join(format!("kiln-progress-{}", process::id()));
+        // The kernel accepts the connection, but nobody answers the request.
+        let _listener = UnixListener::bind(&path).unwrap();
+        let client = VmClient::new(Client::new(&path), "web".into(), "web".into());
+        let started = Instant::now();
+        let line = ProgressLine::start(&client, io::sink());
+        assert!(line.is_some());
+        drop(line);
+        let elapsed = started.elapsed();
+        fs::remove_file(path).unwrap();
+        assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    }
 
     #[test]
     fn a_line_contains_the_percentage_and_the_size() {

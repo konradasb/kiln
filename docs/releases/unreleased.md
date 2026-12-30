@@ -773,3 +773,6 @@ the release page on GitHub shows this text.
   check. Previously, it noticed the end only after 2 s without a new client.
 - Ctrl-C ends `kiln migrate` if the destination accepts the connection but does not answer.
   Previously, the command ignored the signal until the destination answered.
+- The progress line of a snapshot, a crash dump or a migration no longer delays the operation. With a
+  slow connection to a remote VM, the command could wait for up to 30 s before it began, and ignored
+  Ctrl-C during this time.
