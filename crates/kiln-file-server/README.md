@@ -229,7 +229,10 @@ contain the system calls, under common names, and `lib.rs` selects one of them a
 - **A socket in a message stays open in the sender** until the receiver confirms it. Otherwise, the
   kernel of macOS can disconnect the socket when another process closes one. The starter confirms
   each message with one byte.
-- **A server does not fork**, because VMs on macOS have no forks. Its profile denies it.
+- **References keep a directory open.** A reference to a file consists of its name and the open
+  directory, which a forked server must keep even if the directory itself has no reference any more.
+- **macOS keeps the set-user-ID bit** when root writes to a file, and at each allocation. The server
+  removes it. As root, it also performs all writes itself, instead of passing the file to the VM.
 - **The starter has no profile**, because a process can install only one, and its children inherit
   it.
 

@@ -63,8 +63,17 @@ searches for it in `PATH`.
    its error message. During normal operation nobody reads its messages, because a guest can cause
    any number of them.
 
+7. **A limit of 64 MAC addresses.** gvproxy stores the sender of each frame until it ends. Kiln
+   drops the frames of a guest from further addresses, which could otherwise exhaust the memory of
+   the host.
+
 **Consequences.**
 
+- A port that is published on 0.0.0.0 is also open on all IPv6 addresses. gvproxy is written in Go,
+  whose `net.Listen` opens a socket for both protocols in this case. The sandbox profile could not
+  prevent it: rules for IPv4 addresses, for IPv6 sockets and for ports either had no effect, or
+  prevented the start. Listening on each current address instead would lose the ports whenever the
+  Mac changes its network. The documentation of `ports` states this difference from Linux.
 - A guest sends 11.0 Gbit/s to its host and receives 14.2 Gbit/s (Apple M4, macOS 26.5, guest with 2
   vCPUs and 512 MiB, gvproxy 0.9.1, `busybox nc`, 1 TCP connection, median of 10 transfers).
 - A network adds 0.03 s to a VM that boots and powers off, which then takes 0.11 s (5 runs each).

@@ -5,6 +5,9 @@
 //! directory that the guest reads, and gives the guest the number of the next entry instead. The
 //! guest nearly always continues where the previous part ended. For another position, the server
 //! starts again and skips the entries before it.
+//!
+//! A forked or restored server has no streams. If entries were removed since, it skips as many of
+//! the remaining ones, which the guest does not see until it reads the directory again.
 
 use std::ffi::CStr;
 use std::os::fd::OwnedFd;

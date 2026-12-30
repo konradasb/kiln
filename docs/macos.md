@@ -97,7 +97,9 @@ $ kiln run --net backend=user,ports=8080:80 --kernel guest/vmlinux --disk path=g
   that listen on all addresses, at the address of the Mac in its network. `reach=internet` [prevents
   this](networks.md#guest-egress-policy) if that address is private.
 - **Published ports** accept connections only from the Mac itself, unless you name another address,
-  as in `ports=0.0.0.0:8080:80`.
+  as in `ports=192.168.1.20:8080:80`. With `0.0.0.0`, a port is open on all IPv4 **and IPv6**
+  addresses of the Mac, because gvproxy cannot listen on all IPv4 addresses alone. An IPv6 address
+  can be reachable from the internet if neither the router nor the firewall of the Mac prevents it.
 - **Throughput** is 11.0 Gbit/s from the guest to the Mac, and 14.2 Gbit/s to the guest (Apple M4,
   gvproxy 0.9.1, one TCP connection, median of 10 transfers).
 - **A VM starts 0.03 s later** with a network.
@@ -127,6 +129,9 @@ on a Mac:
 - **macOS can ask for permission** when Kiln opens `Desktop`, `Documents`, `Downloads` or a network
   volume.
 - **Do not move the directory while the VM runs.** The guest loses its access to it.
+- **A fork or a restore can disturb the listing of a directory** whose entries change at the same
+  time. A program that reads it at that moment can miss entries, so `rm -r` can fail with "Directory
+  not empty" and has to be repeated.
 
 A guest reads a file from the page cache of the Mac at 7,330 MiB/s, and writes at 1,780 MiB/s with
 an `fsync` at the end. It creates 6,900 small files per second ([conditions of the

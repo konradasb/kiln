@@ -163,8 +163,9 @@ pub struct NetworkSpec {
     pub socket: Option<PathBuf>,
     /// The ports of the host that forward to the guest, if the backend is `user`. `8080:80`
     /// forwards port 8080 of the host's loopback address to port 80 of the guest. `0.0.0.0:8080:80`
-    /// accepts connections on every IPv4 address of the host, and `udp:5353:53` forwards UDP. Not
-    /// available together with `socket`, because the program at the socket publishes the ports.
+    /// accepts connections on every IPv4 address of the host, and on macOS also on every IPv6
+    /// address. `udp:5353:53` forwards UDP. Not available together with `socket`, because the
+    /// program at the socket publishes the ports.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<String>")]
     #[schemars(extend("x-kiln-host-resource" = [HostUse::PUBLISH_PORT]))]

@@ -1,4 +1,8 @@
 //! The identity of a file in a snapshot: its inode number and its creation time.
+//!
+//! macOS moves the creation time back if a program sets an earlier modification time. A restored
+//! server then treats the file as another one, and the guest loses its open file. The opposite
+//! error, access to the wrong file, would be worse.
 
 use std::ffi::CStr;
 use std::os::fd::AsFd;

@@ -385,7 +385,7 @@ type Network struct {
 	// Ports contains the published ports, for NetworkUser without a Socket.
 	// "8080:80" forwards port 8080 of the host's loopback address to port 80 of the
 	// guest. "0.0.0.0:8080:80" accepts connections on every IPv4 address of the
-	// host, and "udp:5353:53" forwards UDP.
+	// host, and on macOS also on every IPv6 address. "udp:5353:53" forwards UDP.
 	Ports []string `json:"ports,omitempty"`
 
 	// ReceiveRateLimit limits the traffic to the guest. The host drops frames when
