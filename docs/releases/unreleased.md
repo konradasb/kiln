@@ -365,3 +365,5 @@ the release page on GitHub shows this text.
 - A program on the host that connects to the vsock socket of a VM and ends within its request line
   no longer keeps its place until the driver of the guest is reset. Previously, 1,024 such programs
   prevented all further connections.
+- A file in a shared directory remains open in a restored VM if the guest had removed one of its hard
+  links and then renamed another one. Previously, the guest received `ESTALE`.

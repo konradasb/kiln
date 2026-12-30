@@ -17,6 +17,7 @@ mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
+use std::mem;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
 
@@ -182,13 +183,7 @@ impl Nodes {
             && let Some(node) = self.by_number.get_mut(&id)
         {
             node.lookups = node.lookups.saturating_add(1);
-            node.parent = parent;
-            name.clone_into(&mut node.name);
-            if std::mem::take(&mut node.is_unlinked)
-                && let Some((position, _)) = &node.descriptor
-            {
-                self.closable.insert(*position, id);
-            }
+            self.renamed(id, parent, name);
             return Ok(id);
         }
         if self.by_number.len() >= MAX_NODES {
@@ -471,11 +466,18 @@ impl Nodes {
         }
     }
 
-    /// Records that the guest has renamed a node.
+    /// Records that a node now has this name. The node may have lost the name that the server knew,
+    /// but not a hard link with another name.
     pub(super) fn renamed(&mut self, id: u64, parent: u64, name: &CStr) {
-        if let Some(node) = self.by_number.get_mut(&id) {
-            node.parent = parent;
-            name.clone_into(&mut node.name);
+        let Some(node) = self.by_number.get_mut(&id) else {
+            return;
+        };
+        node.parent = parent;
+        name.clone_into(&mut node.name);
+        if mem::take(&mut node.is_unlinked)
+            && let Some((position, _)) = &node.descriptor
+        {
+            self.closable.insert(*position, id);
         }
     }
 }

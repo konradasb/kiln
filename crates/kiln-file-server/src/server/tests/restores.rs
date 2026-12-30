@@ -136,6 +136,19 @@ fn a_rename_between_hard_links_changes_nothing() {
 }
 
 #[test]
+fn a_renamed_hard_link_keeps_the_file_open() {
+    let mut share = Share::new(Access::ReadWrite);
+    let (node, handle) = share.create("one", OFlags::RDWR, 0o644).unwrap();
+    share.write(handle, 0, OFlags::empty(), b"content").unwrap();
+    // The server knows only the last name of a file.
+    share.link(node, "other").unwrap();
+    share.unlink("other").unwrap();
+    share.rename("one", fuse::ROOT, "moved").unwrap();
+    share.restore();
+    assert_eq!(share.read(handle).unwrap(), b"content");
+}
+
+#[test]
 fn a_file_that_the_host_replaced_before_the_snapshot_is_lost() {
     let mut share = Share::new(Access::ReadWrite);
     fs::create_dir(share.path("directory")).unwrap();
