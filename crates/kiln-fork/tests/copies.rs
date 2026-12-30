@@ -1,5 +1,4 @@
 //! Tests of what a forked child inherits.
-#![cfg(target_os = "linux")]
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 #![expect(unsafe_code, reason = "`fork` is unsafe")]
 

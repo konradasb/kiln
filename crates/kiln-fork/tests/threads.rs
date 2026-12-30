@@ -1,6 +1,5 @@
 //! A test of the check for other threads. The setting applies to the whole process, so this must be
 //! the only test in this file.
-#![cfg(target_os = "linux")]
 #![expect(unsafe_code, reason = "`fork` is unsafe")]
 
 use std::sync::mpsc::channel;

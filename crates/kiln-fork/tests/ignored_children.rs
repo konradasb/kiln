@@ -1,6 +1,5 @@
 //! A test of the exit codes of children. The setting applies to the whole process, so this must be
 //! the only test in this file.
-#![cfg(target_os = "linux")]
 
 use std::process::Command;
 

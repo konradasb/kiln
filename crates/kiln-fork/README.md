@@ -3,7 +3,8 @@
 Process fork for live VM forks, with an explicit list of what the child inherits.
 
 **Used by** `kiln-vmm`, `kiln-block`, `kiln-file-server`, `kiln-image-store`,
-`kiln-trace-exporter` · **Uses** `kiln-unix-socket` · **Linux only** · **`unsafe`** in `process.rs`
+`kiln-trace-exporter` · **Uses** `kiln-unix-socket` · **`unsafe`** in `process.rs`,
+`linux.rs` and `macos.rs`
 
 ## The problem
 
@@ -54,7 +55,8 @@ sequenceDiagram
   wait for these threads forever. It therefore runs one function and then exits. Nothing else is
   cleaned up, and the kernel frees the memory.
 - **The files are an explicit list.** The caller names the files that the child needs. The child
-  closes all others with one `close_range` call for each gap in the list.
+  closes all others, on Linux with one `close_range` call for each gap in the list. macOS has no such
+  call, so the child reads `/dev/fd` there and closes the files one by one.
 - **The locks of the standard streams** are taken before the fork, so no other thread can hold them.
 - **A panic** in the child ends the child with exit code 101. It does not unwind into the caller.
 - **`forget_children`** tells the kernel to remove children as soon as they exit. Other programs
@@ -63,6 +65,10 @@ sequenceDiagram
 **The caller's part.** The function is `unsafe`, because the caller has to guarantee two things: the
 child uses no file outside the list, and it takes no lock that another thread can hold. `kiln-vmm`
 brings all threads of the VM to rest before it forks.
+
+**On macOS,** only a process without a VM can be a fork, such as the file server of a shared
+directory. The memory of the parent is shared copy-on-write there too, but the hypervisor does not
+give the child access to the VM.
 
 **The allocator and the logger** belong to the program that uses Kiln's crates. A child that finds
 one of their locks taken would wait forever. The functions that start a server therefore call
@@ -109,6 +115,7 @@ restore from a snapshot on disk, in a new process.
 |---|---|
 | `lib.rs` | exports |
 | `process.rs` | `fork`, `forget_children` and `remember_children` |
+| `linux.rs`, `macos.rs` | the open files and the threads of a process |
 | `open_files.rs` | `SharedOpenFiles`: the division of a server's open files among the VMs of a family |
 | `threads.rs` | `check_threads` and `allow_forks_with_threads` |
 
@@ -118,7 +125,7 @@ restore from a snapshot on disk, in a new process.
 ## Tests
 
 ```bash
-cargo test -p kiln-fork    # on Linux
+cargo test -p kiln-fork
 ```
 
 - A child with 20 inherited pipes has only the two that it was given, and its writes to memory do

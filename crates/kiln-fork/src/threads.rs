@@ -5,9 +5,10 @@
 //! program, so a library can neither take them before a fork nor find out whether they support
 //! forks. It can only count the threads, and require a statement from a program that has several.
 
-use std::fs;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::system;
 
 /// Whether the program has called [`allow_forks_with_threads`].
 static ARE_ALLOWED: AtomicBool = AtomicBool::new(false);
@@ -24,8 +25,8 @@ static ARE_ALLOWED: AtomicBool = AtomicBool::new(false);
 /// A child must be able to use the following parts of the program, whatever other threads were
 /// doing at the time of the fork:
 ///
-/// - the global allocator, as with those of musl and glibc, which Rust uses by default. `dlmalloc`
-///   needs a call of `enable_alloc_after_fork`;
+/// - the global allocator, as with those of musl, glibc and macOS, which Rust uses by default.
+///   `dlmalloc` needs a call of `enable_alloc_after_fork`;
 /// - the logger of the `log` crate, if there is one. A logger meets this requirement if it takes
 ///   its locks only while it holds that of standard output or standard error, because a fork holds
 ///   both.
@@ -41,8 +42,8 @@ pub unsafe fn allow_forks_with_threads() {
 ///
 /// # Errors
 ///
-/// Fails if neither is the case, or if the number of threads is unknown because `/proc` is not
-/// mounted.
+/// Fails if neither is the case, or if the number of threads is unknown because the `/proc` of
+/// Linux is not mounted.
 pub fn check_threads() -> io::Result<()> {
     if ARE_ALLOWED.load(Ordering::Acquire) || !has_other_threads()? {
         return Ok(());
@@ -57,7 +58,7 @@ pub fn check_threads() -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// Fails if `/proc` is not mounted.
+/// Fails if the `/proc` of Linux is not mounted.
 pub fn has_other_threads() -> io::Result<bool> {
-    Ok(fs::read_dir("/proc/self/task")?.count() != 1)
+    system::has_other_threads()
 }

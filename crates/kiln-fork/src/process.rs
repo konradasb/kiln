@@ -4,15 +4,16 @@ use std::io;
 use std::os::fd::RawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use libc::{c_int, c_uint};
 use rustix::process::Pid;
+
+use crate::system;
 
 /// The exit code of a child that could not start or that panicked. It is also that of a Rust
 /// program that panics.
 const FAILED: u8 = 101;
 
 /// The first file descriptor after standard input, output and error.
-const FIRST_OF_OTHERS: RawFd = 3;
+pub(crate) const FIRST_OF_OTHERS: RawFd = 3;
 
 /// Forks this process. The child closes all files except the standard ones and those in `kept`,
 /// runs `child`, and exits with the returned code. Private memory is shared copy-on-write, and
@@ -32,6 +33,7 @@ const FIRST_OF_OTHERS: RawFd = 3;
 /// - a file that is neither a standard one nor in `kept`, because another file can have received
 ///   its number;
 /// - memory that is excluded from forks with `MADV_DONTFORK`, because it is unmapped in the child;
+/// - on macOS, the hypervisor, whose VM belongs to the parent alone;
 /// - a value that belongs to another thread, or a lock that another thread can hold. This includes
 ///   the allocator and the logger, unless [`check_threads`](crate::check_threads) has succeeded.
 ///
@@ -48,11 +50,14 @@ pub unsafe fn fork(kept: &[RawFd], child: impl FnOnce() -> u8) -> io::Result<Pid
         return Pid::from_raw(result.max(0)).ok_or_else(io::Error::last_os_error);
     }
     // A panic must not unwind into the caller of this function either.
-    let code = catch_unwind(AssertUnwindSafe(|| match close_others(kept) {
-        Ok(()) => child(),
-        Err(error) => {
-            log::error!("a forked process cannot close the files of its parent: {error}");
-            FAILED
+    let code = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the caller guarantees that the child does not use these files.
+        match unsafe { system::close_others(kept) } {
+            Ok(()) => child(),
+            Err(error) => {
+                log::error!("a forked process cannot close the files of its parent: {error}");
+                FAILED
+            }
         }
     }));
     // SAFETY: the call exits without running the exit handlers, which belong to the parent.
@@ -87,31 +92,6 @@ fn set_end_of_child(disposition: libc::sighandler_t) -> io::Result<()> {
     // SAFETY: neither of the two values installs a handler.
     let previous = unsafe { libc::signal(libc::SIGCHLD, disposition) };
     if previous == libc::SIG_ERR {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-/// Closes all files except the standard ones and those in `kept`.
-fn close_others(kept: &[RawFd]) -> io::Result<()> {
-    let mut kept = kept.to_vec();
-    kept.sort_unstable();
-    let mut first = FIRST_OF_OTHERS;
-    for file in kept {
-        if first < file {
-            close_range(first, file.saturating_sub(1))?;
-        }
-        first = first.max(file.saturating_add(1));
-    }
-    close_range(first, c_int::MAX)
-}
-
-/// Closes a range of file descriptors. The system call exists since Linux 5.9.
-fn close_range(first: RawFd, last: RawFd) -> io::Result<()> {
-    let (first, last): (c_uint, c_uint) = (first.cast_unsigned(), last.cast_unsigned());
-    // SAFETY: the caller of `fork` guarantees that the child does not use these files.
-    let result = unsafe { libc::syscall(libc::SYS_close_range, first, last, 0) };
-    if result == -1 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
