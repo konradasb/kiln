@@ -4,7 +4,7 @@ Process fork for live VM forks, with an explicit list of what the child inherits
 
 **Used by** `kiln-vmm`, `kiln-block`, `kiln-file-server`, `kiln-image-store`,
 `kiln-trace-exporter` · **Uses** `kiln-unix-socket` · **`unsafe`** in `process.rs`,
-`linux.rs` and `macos.rs`
+`linux.rs`, `macos.rs` and `port_channel.rs`
 
 ## The problem
 
@@ -56,7 +56,7 @@ sequenceDiagram
   cleaned up, and the kernel frees the memory.
 - **The files are an explicit list.** The caller names the files that the child needs. The child
   closes all others, on Linux with one `close_range` call for each gap in the list. macOS has no such
-  call, so the child reads `/dev/fd` there and closes the files one by one.
+  call, so the child requests the list of its files there and closes them one by one.
 - **The locks of the standard streams** are taken before the fork, so no other thread can hold them.
 - **A panic** in the child ends the child with exit code 101. It does not unwind into the caller.
 - **`forget_children`** tells the kernel to remove children as soon as they exit. Other programs
@@ -66,9 +66,13 @@ sequenceDiagram
 child uses no file outside the list, and it takes no lock that another thread can hold. `kiln-vmm`
 brings all threads of the VM to rest before it forks.
 
-**On macOS,** only a process without a VM can be a fork, such as the file server of a shared
-directory. The memory of the parent is shared copy-on-write there too, but the hypervisor does not
-give the child access to the VM.
+**On macOS,** a process that was forked from that of a VM cannot create a VM, because
+Hypervisor.framework keeps its state from before the fork. A forkable VM therefore forks a helper
+before it uses the framework, and the helper forks the children later
+([0267](../../docs/decisions/0267-snapshots-on-macos.md)). The memory of the guest reaches the
+helper as a right of the Mach kernel. Neither a fork nor a Unix socket transfers such rights, except
+for the ports that receive the exceptions of a process. `port_channel.rs` uses one of these ports to
+connect both processes.
 
 **The allocator and the logger** belong to the program that uses Kiln's crates. A child that finds
 one of their locks taken would wait forever. The functions that start a server therefore call
@@ -116,6 +120,7 @@ restore from a snapshot on disk, in a new process.
 | `lib.rs` | exports |
 | `process.rs` | `fork`, `forget_children` and `remember_children` |
 | `linux.rs`, `macos.rs` | the open files and the threads of a process |
+| `port_channel.rs` | on macOS, a channel that transfers Mach rights to a forked process |
 | `open_files.rs` | `SharedOpenFiles`: the division of a server's open files among the VMs of a family |
 | `threads.rs` | `check_threads` and `allow_forks_with_threads` |
 
@@ -135,6 +140,8 @@ cargo test -p kiln-fork
 - `check_threads` fails in a process with two threads until the program has allowed forks, and
   succeeds in a child, which has one thread.
 - A branch can use half of the open files of a server, and a second one half of the rest.
+- On macOS, a child receives rights through a port channel and uses them, a child of the child can
+  have a channel of its own, and a message to an ended child is an error.
 - 200 children write to standard error while two other threads hold its lock most of the time.
 
 ## Design decisions

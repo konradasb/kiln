@@ -1,16 +1,15 @@
 //! Open files and threads of a process on macOS.
 
-use std::fs::{self, DirEntry};
 use std::io;
 use std::mem::{self, MaybeUninit};
 use std::os::fd::RawFd;
 
-use libc::{c_int, proc_taskinfo};
+use libc::{PROC_PIDLISTFDS, c_int, proc_fdinfo, proc_taskinfo};
 
 use crate::process::FIRST_OF_OTHERS;
 
-/// The directory with an entry for each open file of the calling process.
-const OPEN_FILES: &str = "/dev/fd";
+/// The number of files for which the first request has room.
+const USUAL_FILE_COUNT: usize = 32;
 
 /// Closes all files except the standard ones and those in `kept`. This system can only close files
 /// one by one.
@@ -19,20 +18,42 @@ const OPEN_FILES: &str = "/dev/fd";
 ///
 /// This process must not use any of the closed files again.
 pub(crate) unsafe fn close_others(kept: &[RawFd]) -> io::Result<()> {
-    let numbers = fs::read_dir(OPEN_FILES)?.map(|entry| Ok(number_of(&entry?)));
-    // This closes the directory. Its own file is also in the list, but has no owner any more.
-    let numbers: Vec<_> = numbers.collect::<io::Result<_>>()?;
-    let numbers = numbers.into_iter().flatten();
-    for file in numbers.filter(|file| *file >= FIRST_OF_OTHERS && !kept.contains(file)) {
-        // SAFETY: the caller guarantees that this process does not use the file.
-        unsafe { libc::close(file) };
+    for file in open_files()? {
+        if file >= FIRST_OF_OTHERS && !kept.contains(&file) {
+            // SAFETY: the caller guarantees that this process does not use the file.
+            unsafe { libc::close(file) };
+        }
     }
     Ok(())
 }
 
-/// Returns the file descriptor of an entry in [`OPEN_FILES`].
-fn number_of(entry: &DirEntry) -> Option<RawFd> {
-    entry.file_name().to_str()?.parse().ok()
+/// Returns the descriptors of all open files. A process in a sandbox can request this list, but it
+/// cannot open `/dev/fd`.
+fn open_files() -> io::Result<Vec<RawFd>> {
+    let entry_size = mem::size_of::<proc_fdinfo>();
+    let mut capacity = USUAL_FILE_COUNT;
+    loop {
+        let mut entries = Vec::<proc_fdinfo>::with_capacity(capacity);
+        let room = capacity.saturating_mul(entry_size);
+        let room = c_int::try_from(room).map_err(io::Error::other)?;
+        let own = rustix::process::getpid().as_raw_pid();
+        // SAFETY: the kernel writes at most `room` bytes, which is the capacity of `entries`.
+        let written = unsafe {
+            let start = entries.as_mut_ptr().cast();
+            libc::proc_pidinfo(own, PROC_PIDLISTFDS, 0, start, room)
+        };
+        let count = usize::try_from(written).unwrap_or(0) / entry_size;
+        if count == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // A full list can be incomplete.
+        if count < capacity {
+            // SAFETY: the kernel has initialised this number of entries.
+            unsafe { entries.set_len(count) };
+            return Ok(entries.iter().map(|entry| entry.proc_fd).collect());
+        }
+        capacity = capacity.saturating_mul(2);
+    }
 }
 
 /// Returns whether this process has other threads than the calling one.

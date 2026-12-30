@@ -10,8 +10,9 @@
 //! device or a socket only when no process has it open. An inherited file would keep them alive
 //! after the parent has closed them.
 //!
-//! On macOS, only processes without a VM can be a fork, such as the file server of a shared
-//! directory. The hypervisor does not give the child access to the VM of its parent.
+//! On macOS, the hypervisor refuses a VM to a process that was forked from that of a VM. A process
+//! therefore forks a helper before it uses the hypervisor, and the helper forks the children later.
+//! The memory of the guest reaches the helper through a [`port_channel`].
 //!
 //! A server process that is forked from a VM also serves the forks of the VM. [`SharedOpenFiles`]
 //! divides its open files among them.
@@ -25,6 +26,8 @@ mod linux;
 #[expect(unsafe_code, reason = "no safe library provides these functions")]
 mod macos;
 mod open_files;
+#[cfg(target_os = "macos")]
+pub mod port_channel;
 #[expect(unsafe_code, reason = "no safe library provides these functions")]
 mod process;
 mod threads;
