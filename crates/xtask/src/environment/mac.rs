@@ -16,7 +16,7 @@ use super::lock;
 use super::vm_image::VmImage;
 use crate::architecture::Architecture;
 use crate::guest;
-use crate::process::{self, ProcessError};
+use crate::process;
 
 /// The directory with the sources of the launcher, relative to the workspace root.
 const SOURCES_DIRECTORY: &str = "lab/mac-vm";
@@ -67,22 +67,26 @@ pub(super) fn run(job: &Job, results: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Compiles the launcher if its source has changed. macOS requires an entitlement for programs that
 /// create VMs, but not a certificate for the signature.
-fn build_launcher(sources: &Path, images: &Path) -> Result<(), ProcessError> {
+fn build_launcher(sources: &Path, images: &Path) -> Result<(), Box<dyn Error>> {
     let (source, launcher) = (sources.join("launch.swift"), images.join("launch"));
     let entitlements = sources.join("entitlements.plist");
     if !guest::is_older(&launcher, &[source.clone(), entitlements.clone()]) {
         return Ok(());
     }
+    // The launcher gets its name last. After an interruption, the next run would otherwise use a
+    // launcher without its entitlement.
+    let unsigned = images.join("launch.unsigned");
     process::run(
         Command::new("swiftc")
             .args(["-O", "-o"])
-            .args([&launcher, &source]),
+            .args([&unsigned, &source]),
     )?;
     process::run(
         Command::new("codesign")
             .args(["--force", "--sign", "-", "--entitlements"])
-            .args([&entitlements, &launcher]),
-    )
+            .args([&entitlements, &unsigned]),
+    )?;
+    Ok(fs::rename(&unsigned, &launcher)?)
 }
 
 /// Starts the VM, and waits for its end. `run` is the directory for the files of this run.
@@ -97,4 +101,27 @@ fn run_vm(images: &Path, run: &Path, share: &JobShare) -> Result<(), Box<dyn Err
             .arg(TIME_LIMIT_S.to_string()),
     )?;
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launcher_without_a_signature_is_built_again() {
+        let directory = std::env::temp_dir().join(format!("xtask-mac-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("launch.swift"), "print(1)\n").unwrap();
+        let launcher = directory.join("launch");
+        // The signature fails, because there is no file with the entitlement.
+        build_launcher(&directory, &directory).unwrap_err();
+        assert!(!launcher.exists());
+
+        let entitlements = process::workspace_root().join(SOURCES_DIRECTORY);
+        let entitlements = entitlements.join("entitlements.plist");
+        fs::copy(entitlements, directory.join("entitlements.plist")).unwrap();
+        build_launcher(&directory, &directory).unwrap();
+        assert!(launcher.exists());
+        fs::remove_dir_all(&directory).unwrap();
+    }
 }
