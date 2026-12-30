@@ -286,7 +286,9 @@ impl Parts {
 
     /// Removes devices, the last ones first. The vCPUs must be paused. A device that does not
     /// complete its requests stays, as does one that is not removable.
-    pub(crate) fn unplug(&mut self, devices: Vec<SlotDevice>) -> Vec<RemovedDevice> {
+    pub(crate) fn unplug(&mut self, mut devices: Vec<SlotDevice>) -> Vec<RemovedDevice> {
+        devices.retain(|device| self.removable_device(*device).is_some());
+        let deadline = self.board.begin_unplug(&devices);
         let removed = devices.into_iter().filter_map(|device| {
             let removable = self.removable_device(device)?;
             let position = match device {
@@ -300,7 +302,7 @@ impl Parts {
                     });
                 }
             };
-            if let Err(error) = self.board.unplug(position) {
+            if let Err(error) = self.board.unplug(position, deadline) {
                 log::warn!("a device that the guest has ejected stays: {error}");
                 return None;
             }

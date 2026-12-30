@@ -19,6 +19,10 @@ use kiln_spec::{DiskSpec, NetworkSpec, SerialOutput, VmSpec, VsockSpec};
 use kiln_units::ByteSize;
 use kiln_vmm::{Action, PausedMachine, Vm, VmState};
 
+#[cfg(target_arch = "x86_64")]
+use crate::confined_vm::wait_for;
+#[cfg(target_arch = "x86_64")]
+use crate::hotplug::{self, LIST_DISKS, NO_DISKS, disk_with, hotplug_spec, only_image};
 use crate::machine::spec_with_root;
 use crate::network_block_device::NetworkBlockDevice;
 use crate::network_namespace::enter_with_tap;
@@ -227,6 +231,71 @@ fn a_vm_continues_if_its_storage_does_not_respond_in_time() {
     vm.act(Action::Resume).unwrap();
     let read = "echo 3 >/proc/sys/vm/drop_caches; busybox head -c 4 /dev/vdb";
     assert_eq!(ask(&socket, read), "KILN\nexit 0\n");
+}
+
+/// The guest writes directly to the eject register, because its kernel ejects a device only after
+/// all requests have ended. The test needs I/O ports for this.
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[ignore = "needs a lab host"]
+fn a_guest_that_ejects_busy_devices_does_not_delay_the_control_thread() {
+    const BUSY: usize = 16;
+    let mut storage = NetworkBlockDevice::new();
+    let served = storage.serve(64 << 20, 64 << 20);
+    let files = Directory::new("ejected-busy");
+    let idle = disk_with(&files, "idle", "IDLE");
+    let (spec, socket) = hotplug_spec(&files);
+    let vm = hotplug::start(spec);
+    wait_for(&socket, LIST_DISKS, NO_DISKS);
+    // The idle disk has the lowest slot of all, so the VM removes it last.
+    vm.add_disk("idle", &idle).unwrap();
+    for index in 0..BUSY {
+        let path = NetworkBlockDevice::path();
+        let disk = DiskSpec {
+            id: Some(format!("busy{index}")),
+            read_only: true,
+            ..DiskSpec::new(path)
+        };
+        let file = File::open(path).unwrap();
+        vm.call(move |vm| vm.add_disk(disk, only_image(file)))
+            .unwrap();
+    }
+    // The last of the disks is `vdr`: the root disk, the idle one and 16 others.
+    wait_for(&socket, "ls /dev/vdr", "/dev/vdr");
+
+    // Each disk reads another part of the storage, which is not in the page cache of the host.
+    let stuck = served.lock().unwrap();
+    let read = "part=2; for disk in /dev/vd[c-r]; do part=$((part + 3)); \
+        dd if=$disk of=/dev/null bs=4096 count=1 skip=$((part * 256)) </dev/null >/dev/null 2>&1 & \
+        done; sleep 0.5; echo started";
+    assert!(ask(&socket, read).starts_with("started"));
+    // The slots 4 to 20, in the eject register at port 0x618. The slots below have the root disk,
+    // the vsock device and the entropy device.
+    let eject = "(sleep 0.3; printf '\\360\\377\\037' | dd of=/dev/port bs=1 seek=1560) \
+        </dev/null >/dev/null 2>&1 &";
+    ask(&socket, eject);
+    let deadline = Instant::now() + DEADLINE;
+    let mut longest = Duration::ZERO;
+    loop {
+        let started = Instant::now();
+        let has_idle = vm.disks().contains(&"idle".to_owned());
+        longest = longest.max(started.elapsed());
+        if !has_idle {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the idle disk stays");
+        thread::sleep(Duration::from_millis(1));
+    }
+    // Each byte of the register can cause a round of its own.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(1) {
+        let asked = Instant::now();
+        assert_eq!(vm.disks().len(), BUSY + 1);
+        longest = longest.max(asked.elapsed());
+    }
+    assert!(longest < Duration::from_secs(1), "{longest:?}");
+    drop(stuck);
+    assert_eq!(ask(&socket, "echo alive"), "alive\n\nexit 0\n");
 }
 
 #[test]

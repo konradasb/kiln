@@ -546,3 +546,5 @@ the release page on GitHub shows this text.
 - If the guest releases a disk or a network card at the start of a fork or of the replacement of
   merged layers, Kiln assigns the files to the correct devices, or refuses the fork. A migration that
   copies the overlay of such a disk succeeds.
+- A guest that releases several busy devices at once no longer keeps the VM from answering requests
+  for several seconds.

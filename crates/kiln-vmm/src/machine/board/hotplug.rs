@@ -7,7 +7,7 @@
 //! that is only partly connected, and cannot access a device during its removal.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_devices::{EjectObserver, SlotController};
 use kiln_pci::Slot;
@@ -19,8 +19,8 @@ use crate::MachineEvent;
 use crate::events::EventSender;
 use crate::machine::MachineError;
 
-/// The time limit for a removed device to complete the requests in flight. A driver that has
-/// released its device has none.
+/// The time limit for all devices that are removed together to complete the requests in flight. A
+/// driver that has released its device has none, but a guest can also eject a busy device.
 const REMOVAL_DEADLINE: Duration = Duration::from_millis(100);
 
 /// A device in a slot.
@@ -133,17 +133,39 @@ impl Board {
         Some(device)
     }
 
+    /// Requests all virtio devices among `devices` to complete their requests, and returns the
+    /// deadline for [`Self::unplug`]. The caller must call that method for each of them.
+    ///
+    /// The devices share one deadline, because the VM is paused and cannot be controlled
+    /// meanwhile.
+    pub(in crate::machine) fn begin_unplug(&self, devices: &[SlotDevice]) -> Instant {
+        for device in devices {
+            if let SlotDevice::Virtio(position) = device
+                && let Some((_, transport)) = self.transports.get(*position)
+            {
+                // `unplug` either removes the device or cancels the pause.
+                drop(transport.pause());
+            }
+        }
+        Instant::now() + REMOVAL_DEADLINE
+    }
+
     /// Removes a virtio device, and frees its slot.
     ///
     /// # Errors
     ///
-    /// Fails if requests of the device remain in flight. The device then stays.
-    pub(in crate::machine) fn unplug(&mut self, position: usize) -> Result<(), MachineError> {
+    /// Fails if requests of the device remain in flight at the deadline. The device then stays.
+    pub(in crate::machine) fn unplug(
+        &mut self,
+        position: usize,
+        deadline: Instant,
+    ) -> Result<(), MachineError> {
         let Some((slot, transport)) = self.transports.get(position) else {
             return Ok(());
         };
         let slot = *slot;
-        let paused = transport.pause().wait(REMOVAL_DEADLINE);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let paused = transport.pause().wait(left);
         let paused = paused.map_err(|pausing: PausingTransport| {
             drop(pausing.cancel());
             MachineError::DeviceStuck {
