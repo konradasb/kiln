@@ -9,8 +9,9 @@ use std::path::Path;
 use rustix::event::PollFlags;
 use rustix::fs::{Mode, fchmod};
 use rustix::io::Errno;
-use rustix::net::sockopt::{socket_acceptconn, socket_domain, socket_type};
+use rustix::net::sockopt::{socket_acceptconn, socket_domain, socket_peercred, socket_type};
 use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType, socket_with};
+use rustix::process::Pid;
 
 use crate::peer::has_event;
 use crate::{PERMISSIONS, WhenBusy};
@@ -63,6 +64,11 @@ pub(crate) fn is_unix_socket(file: impl AsFd, kind: SocketType) -> bool {
 /// Returns whether a socket accepts connections.
 pub(crate) fn is_listening(socket: impl AsFd) -> bool {
     socket_acceptconn(socket) == Ok(true)
+}
+
+/// Returns the process of the other end.
+pub(crate) fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
+    Some(socket_peercred(stream).ok()?.pid)
 }
 
 /// Duplicates a file descriptor of this process.

@@ -1688,6 +1688,7 @@ name = "kiln-unix-socket"
 version = "1.0.1"
 dependencies = [
  "log",
+ "nix",
  "rustix",
  "thiserror",
 ]

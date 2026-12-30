@@ -38,7 +38,7 @@ pub use passed_files::{
     MAX_PASSED_FILES, receive_with_available_files, receive_with_files, receive_with_files_now,
     send_with_files,
 };
-pub use peer::{has_finished, has_hung_up};
+pub use peer::{has_finished, has_hung_up, process_of_peer};
 
 /// Only the user of the Kiln process may connect. A client of the API can make Kiln open any file
 /// that this user can open, and a guest trusts connections from its host.

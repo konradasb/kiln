@@ -13,5 +13,8 @@ log.workspace = true
 rustix = { workspace = true, features = ["event", "fs", "net", "process"] }
 thiserror.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["socket"] }
+
 [lints]
 workspace = true

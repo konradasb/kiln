@@ -7,12 +7,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
+use nix::sys::socket::getsockopt;
+use nix::sys::socket::sockopt::LocalPeerPid;
 use rustix::event::PollFlags;
 use rustix::io::{Errno, FdFlags, fcntl_setfd, ioctl_fionbio};
 use rustix::net::sockopt::{set_socket_nosigpipe, socket_type};
 use rustix::net::{
     AddressFamily, RecvFlags, SendFlags, SocketType, getpeername, getsockname, socket,
 };
+
+use rustix::process::Pid;
 
 use crate::peer::has_event;
 use crate::{PERMISSIONS, WhenBusy};
@@ -73,6 +77,11 @@ pub(crate) fn is_unix_socket(file: impl AsFd, kind: SocketType) -> bool {
 /// connections.
 pub(crate) fn is_listening(socket: impl AsFd) -> bool {
     getpeername(socket).is_err()
+}
+
+/// Returns the process of the other end.
+pub(crate) fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
+    Pid::from_raw(getsockopt(stream, LocalPeerPid).ok()?)
 }
 
 /// Always fails, because file descriptors are passed to Kiln only on Linux.

@@ -4,6 +4,7 @@ use std::os::unix::net::UnixStream;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::retry_on_intr;
+use rustix::process::Pid;
 
 use crate::system;
 
@@ -18,6 +19,13 @@ pub fn has_finished(stream: &UnixStream) -> bool {
 #[must_use]
 pub fn has_hung_up(stream: &UnixStream) -> bool {
     system::has_hung_up(stream)
+}
+
+/// Returns the process that has created the other end, or `None` if the system does not know it.
+/// For a connection to a listening socket, it is the process that listened first.
+#[must_use]
+pub fn process_of_peer(stream: &UnixStream) -> Option<Pid> {
+    system::process_of_peer(stream)
 }
 
 /// Requests an event of a socket. Returns whether the result contains `expected`.
