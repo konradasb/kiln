@@ -107,7 +107,12 @@ impl Layout {
 
     /// Returns the end of the map pages for the current size of the disk. The reserve follows.
     pub(crate) fn map_end(&self) -> u64 {
-        Self::page_position(self.sector_count.div_ceil(SECTORS_IN_PAGE))
+        Self::page_position(self.page_count())
+    }
+
+    /// Returns the number of map pages for the current size of the disk.
+    pub(crate) fn page_count(&self) -> u64 {
+        self.sector_count.div_ceil(SECTORS_IN_PAGE)
     }
 
     /// Returns the number of map pages between the header and the data.

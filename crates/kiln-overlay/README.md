@@ -153,6 +153,7 @@ Neither can fork a VM, or include disks in a snapshot.
 | `overlay/transfer.rs`, `overlay/received.rs` | the source and the destination of a migration |
 | `overlay/located.rs` | sectors to copy, and the location of their data |
 | `layers.rs` | the frozen overlays of a disk |
+| `layers/message.rs` | the same in a message, for the child of a fork on macOS |
 | `commit.rs` | the steps of a commit |
 | `sector_map.rs` | the map in memory |
 | `header.rs`, `layout.rs` | the file format |

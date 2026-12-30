@@ -8,6 +8,8 @@
 //! inconsistent IDs is rejected. An ID identifies the disk contents, and not the file. A merged
 //! layer has the ID of its highest original layer.
 
+mod message;
+
 use std::fs::File;
 use std::io;
 use std::ops::Range;
