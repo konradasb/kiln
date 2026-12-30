@@ -165,8 +165,9 @@ meantime. Without a debugger, KVM does not intercept any debug exception.
   The restore fails.
 - **A snapshot contains the GIC state of another host kernel:** KVM refuses an unknown GIC revision,
   and the restore fails.
-- **A snapshot contains a register that this host does not have:** the restore fails, unless the
-  value is 0. A guest that never used the register does not notice the difference.
+- **A snapshot contains a register that this host does not have:** the restore fails. On x86-64, Kiln
+  ignores such a register if its value is 0, because a guest that never used the register does not
+  notice the difference.
 - **The TSC frequency of the host differs from the snapshot:** the processor scales the counter. If
   it does not support scaling, the restore fails. Differences of up to 250 parts per million are
   ignored.

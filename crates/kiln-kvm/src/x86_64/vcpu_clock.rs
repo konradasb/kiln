@@ -5,6 +5,7 @@
 //! constant. Synchronised vCPUs therefore remain synchronised in another VM. KVM requires this so
 //! that a guest can read its clock without an exit. See decision 0055.
 
+use std::arch::x86_64::__cpuid;
 use std::ptr;
 
 use kiln_hypervisor::{ClockReading, HypervisorError, ModelRegister, VcpuClock};
@@ -23,31 +24,70 @@ const SET_ATTRIBUTE: c_ulong = 0x4018_aee1;
 /// The request `KVM_GET_DEVICE_ATTR`.
 const GET_ATTRIBUTE: c_ulong = 0x4018_aee2;
 
-/// The scaling of a TSC whose frequency differs from the host.
+/// The scaling of a TSC whose frequency differs from the host. All calculations round like KVM.
+/// The guest would otherwise see a jump of its TSC, because the counter of the host is large.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct CounterScale {
     /// The TSC frequency of the guest.
     pub(crate) guest_khz: u32,
     /// The TSC frequency of the host.
     pub(crate) host_khz: u32,
+    /// The precision of the ratio in the processor.
+    pub(crate) precision: RatioPrecision,
+}
+
+/// The number of fraction bits in the ratio of a scaled TSC.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RatioPrecision {
+    /// 32 bits, with the virtualization extension of AMD (SVM).
+    Svm,
+    /// 48 bits, with that of Intel (VMX).
+    Vmx,
+}
+
+impl RatioPrecision {
+    /// Returns the precision of this processor.
+    pub(crate) fn of_host() -> Self {
+        const EXTENDED_FEATURES: u32 = 0x8000_0001;
+        const SVM: u32 = 1 << 2;
+        // Processors without this leaf have no SVM. Intel reserves the bit, which is 0.
+        if __cpuid(EXTENDED_FEATURES).ecx & SVM == 0 {
+            Self::Vmx
+        } else {
+            Self::Svm
+        }
+    }
+
+    /// Returns the number of bits.
+    const fn bits(self) -> u32 {
+        match self {
+            Self::Svm => 32,
+            Self::Vmx => 48,
+        }
+    }
 }
 
 impl CounterScale {
     /// Returns whether the difference is too small to require scaling. The measured frequencies of
-    /// two identical hosts always differ slightly. KVM uses the same threshold.
+    /// two identical hosts always differ slightly. KVM has the same limits by default.
     pub(crate) fn is_negligible(self) -> bool {
-        const PARTS_PER_MILLION: u64 = 250;
-        let difference = u64::from(self.guest_khz.abs_diff(self.host_khz));
-        let allowed = u64::from(self.host_khz).saturating_mul(PARTS_PER_MILLION);
-        difference.saturating_mul(1_000_000) <= allowed
+        const MILLION: u64 = 1_000_000;
+        const TOLERANCE: u64 = 250;
+        let limit = |parts| u64::from(self.host_khz).saturating_mul(parts) / MILLION;
+        let limits = limit(MILLION - TOLERANCE)..=limit(MILLION + TOLERANCE);
+        limits.contains(&self.guest_khz.into())
     }
 
     /// Scales a TSC value of the host to the frequency of the guest, without the offset.
     fn apply(self, host_counter: u64) -> u64 {
-        let product = u128::from(host_counter).saturating_mul(self.guest_khz.into());
-        let scaled = product.checked_div(self.host_khz.into()).unwrap_or(product);
+        let bits = self.precision.bits();
+        let dividend = u128::from(self.guest_khz) << bits;
+        let ratio = dividend.checked_div(self.host_khz.into());
+        // KVM limits the ratio to 64 bits, and reports a frequency of the host that is not 0.
+        let ratio = ratio.and_then(|ratio| u64::try_from(ratio).ok());
+        let product = u128::from(host_counter).saturating_mul(ratio.unwrap_or(0).into());
         // The TSC wraps around after its maximum value.
-        u64::try_from(scaled & u128::from(u64::MAX)).unwrap_or(0)
+        u64::try_from((product >> bits) & u128::from(u64::MAX)).unwrap_or(0)
     }
 }
 
@@ -130,6 +170,7 @@ mod tests {
             let scale = CounterScale {
                 guest_khz,
                 host_khz,
+                precision: RatioPrecision::Vmx,
             };
             scale.is_negligible()
         };
@@ -138,6 +179,10 @@ mod tests {
         assert!(!is_negligible(2_000_501, 2_000_000));
         assert!(!is_negligible(1_999_499, 2_000_000));
         assert!(!is_negligible(0, 2_000_000));
+        // KVM rounds both limits down, here from 1,999,500.75 and 2,000,501.25.
+        assert!(is_negligible(1_999_500, 2_000_001));
+        assert!(!is_negligible(1_999_499, 2_000_001));
+        assert!(!is_negligible(2_000_502, 2_000_001));
     }
 
     #[test]
@@ -145,6 +190,7 @@ mod tests {
         let scale = CounterScale {
             guest_khz: 3_000_000,
             host_khz: 2_000_000,
+            precision: RatioPrecision::Vmx,
         };
         assert_eq!(scale.apply(1000), 1500);
         // The counter value after 50 years at 4 GHz.
@@ -154,5 +200,23 @@ mod tests {
             scale.apply(u64::MAX - 1),
             (u64::MAX - 1).wrapping_add(u64::MAX / 2)
         );
+    }
+
+    #[test]
+    fn the_scale_has_the_precision_of_the_processor() {
+        // The counter value after 100 days at 3 GHz.
+        let host_counter = 100 * 24 * 3600 * 3_000_000_000;
+        let scaled = |precision| {
+            let scale = CounterScale {
+                guest_khz: 2_000_000,
+                host_khz: 3_000_000,
+                precision,
+            };
+            scale.apply(host_counter)
+        };
+        // The ratio is 2/3, which has no finite binary fraction. The errors are 2 ms and 31 ns.
+        let exact = host_counter / 3 * 2;
+        assert_eq!(exact - scaled(RatioPrecision::Svm), 4_023_314);
+        assert_eq!(exact - scaled(RatioPrecision::Vmx), 62);
     }
 }

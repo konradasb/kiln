@@ -791,5 +791,8 @@ the release page on GitHub shows this text.
   and `kiln start` failed.
 - A loss of the memory of a restored guest during its reboot no longer stops the VM, because the next
   guest does not need this memory.
+- A restore on a host with another TSC frequency computes the TSC of the guest like KVM. Previously,
+  it was up to 2 ms too low per 100 days of host uptime on AMD processors, and it jumped forward for
+  a frequency exactly at the lower limit of the tolerance.
 - `kiln ps` and `kiln inspect` no longer show the exit code of an earlier boot for a guest that powers
   off before it starts its vsock driver.

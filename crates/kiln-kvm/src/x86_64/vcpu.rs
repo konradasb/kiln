@@ -13,7 +13,7 @@ use super::super::refused;
 use super::super::vcpu::KvmVcpu;
 use super::hyper_v;
 use super::registers;
-use super::vcpu_clock::{self, CounterScale};
+use super::vcpu_clock::{self, CounterScale, RatioPrecision};
 use super::vcpu_state;
 
 /// The part of a KVM vCPU that depends on the architecture.
@@ -87,6 +87,7 @@ impl KvmVcpu {
         let scale = CounterScale {
             guest_khz: khz,
             host_khz: self.tsc_khz()?,
+            precision: RatioPrecision::of_host(),
         };
         if scale.is_negligible() {
             return Ok(None);
