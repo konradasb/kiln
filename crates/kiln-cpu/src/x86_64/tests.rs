@@ -401,12 +401,12 @@ fn amd_repeats_the_features_that_are_left() {
         arch_capabilities: 0,
         microcode_revision: None,
     };
-    let without_fpu = CpuProfile {
+    let without_cx8 = CpuProfile {
         without: vec!["cx8".to_owned()],
         ..CpuProfile::default()
     };
     assert!(host.features().contains(&common));
-    let limited = host.limited_to(&without_fpu).unwrap();
+    let limited = host.limited_to(&without_cx8).unwrap();
     assert_eq!(answer(&limited.cpuid, 1, None).edx & 1 << 8, 0);
     assert_eq!(answer(&limited.cpuid, 0x8000_0001, None).edx, !(1 << 8));
 }

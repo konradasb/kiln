@@ -23,6 +23,7 @@ an address belongs.
 | `GuestAddress` | guest physical address | `0xfeb00000` |
 | `ByteSize` | size in bytes | `512MiB` |
 | `MacAddress` | unicast MAC address | `02:00:00:00:00:01` |
+| `PciAddress` | address of a PCI device of the host | `0000:01:00.0` |
 | `HexBytes` | opaque binary data, such as saved device registers | `00ff3a` |
 | `DateTime` | date and time in UTC, for the real-time clock | `2026-12-21T22:25:36` |
 
@@ -53,6 +54,7 @@ and suffixes such as `512M` on its command line, where `M` means MiB.
 | `guest_address.rs` | `GuestAddress` |
 | `byte_size.rs` | `ByteSize`, its parser and its errors |
 | `mac_address.rs` | `MacAddress` |
+| `pci_address.rs` | `PciAddress` |
 | `hex_bytes.rs` | `HexBytes` |
 | `date_time.rs` | `DateTime`, and time stamps as in RFC 3339 |
 

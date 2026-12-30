@@ -194,6 +194,7 @@ memory copy.
 | `mapping.rs`, `mapping/` | `mmap`, file mappings and the signal handler |
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
+| `device_memory.rs` | the mapping of registers of a passed-through device |
 | `written_pages.rs` | the record of Kiln's writes |
 | `shared_write_log.rs` | the log for the writes of other processes, such as vhost-user back ends |
 | `page_use.rs`, `present_pages.rs` | queries of the page table |
