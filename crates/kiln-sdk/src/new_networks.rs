@@ -8,6 +8,7 @@ use std::num::NonZero;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
+use std::thread;
 
 use kiln_api::NewNetwork;
 use kiln_spec::NetworkSpec;
@@ -75,11 +76,22 @@ pub fn create_networks(
     let process = command.spawn();
     // Without this, the command would keep the socket open, and the read would not end.
     command.stdout(Stdio::null());
-    let process = process.map_err(|error| not_started(&error))?;
-    let received = receive_all(&near);
-    let output = process
-        .wait_with_output()
-        .map_err(|error| not_started(&error))?;
+    let mut process = process.map_err(|error| not_started(&error))?;
+    // The program blocks if nobody reads its messages, or if nobody receives the networks.
+    let (received, output) = thread::scope(|scope| {
+        let thread = thread::Builder::new().spawn_scoped(scope, || receive_all(&near));
+        let thread = thread.inspect_err(|_| {
+            // The kill fails if the process has already ended.
+            let _ = process.kill();
+            let _ = process.wait();
+        })?;
+        let output = process.wait_with_output()?;
+        let received = thread
+            .join()
+            .unwrap_or_else(|_| Err(ErrorKind::Other.into()));
+        Ok((received, output))
+    })
+    .map_err(|error: io::Error| not_started(&error))?;
     if !output.status.success() {
         return Err(Error::NetworksNotCreated(message(&output.stderr)));
     }
@@ -150,6 +162,17 @@ mod tests {
             error.to_string().contains("cannot start the program"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_program_can_print_many_messages() {
+        let script = "head -c 200000 /dev/zero | tr '\\0' ' ' >&2; echo '[]'";
+        let talkative = program("talkative-networks", script);
+        let one = NonZero::new(1).unwrap();
+        let card = NetworkSpec::default();
+        let networks = create_networks(&mut Command::new(&talkative), &card, one);
+        assert_eq!(networks.unwrap().len(), 0);
+        fs::remove_file(talkative).unwrap();
     }
 
     #[test]
