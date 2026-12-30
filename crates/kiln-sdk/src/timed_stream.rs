@@ -11,12 +11,17 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_unix_socket::send_with_files;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use thiserror::Error;
+
+/// The interval between two attempts to connect to a process with a full accept queue. The system
+/// cannot report free space in the queue.
+const INTERVAL: Duration = Duration::from_millis(1);
 
 /// The conditions that end the use of a stream early.
 #[derive(Clone, Debug, Default)]
@@ -64,6 +69,19 @@ impl Limits {
         }
     }
 
+    /// Waits for the time between two attempts to connect.
+    fn pause(&self) -> io::Result<()> {
+        self.check_cancellation()?;
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        thread::sleep(INTERVAL);
+        Ok(())
+    }
+
     /// Waits for an event of a stream, at most until the deadline or the cancellation.
     pub(crate) fn wait(&self, stream: impl AsFd, event: PollFlags) -> io::Result<()> {
         let timeout = match self.deadline {
@@ -86,6 +104,22 @@ impl Limits {
             Err(error) => Err(error.into()),
         }
     }
+}
+
+/// Connects to a Unix socket in non-blocking mode. Fails with [`ErrorKind::WouldBlock`] if the
+/// accept queue is full.
+#[cfg(target_os = "linux")]
+fn connect_now(socket: &Path) -> io::Result<UnixStream> {
+    kiln_unix_socket::connect_now(socket).map(UnixStream::from)
+}
+
+/// Connects to a Unix socket in non-blocking mode. This system refuses the connection if the accept
+/// queue is full.
+#[cfg(not(target_os = "linux"))]
+fn connect_now(socket: &Path) -> io::Result<UnixStream> {
+    let stream = UnixStream::connect(socket)?;
+    stream.set_nonblocking(true)?;
+    Ok(stream)
 }
 
 /// Returns whether an I/O error is the result of a cancellation.
@@ -113,10 +147,15 @@ impl<S> TimedStream<S> {
 }
 
 impl TimedStream<UnixStream> {
-    /// Connects to a Unix socket.
+    /// Connects to a Unix socket. The process there may be stopped, or so busy that its accept
+    /// queue is full.
     pub(crate) fn connect(socket: &Path, limits: Limits) -> io::Result<Self> {
-        let stream = UnixStream::connect(socket)?;
-        stream.set_nonblocking(true)?;
+        let stream = loop {
+            match connect_now(socket) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => limits.pause()?,
+                result => break result?,
+            }
+        };
         Ok(Self::new(stream, limits))
     }
 

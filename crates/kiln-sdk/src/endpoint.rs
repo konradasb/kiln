@@ -15,7 +15,7 @@ mod tls_relay;
 #[cfg(feature = "tls")]
 mod token_credentials;
 
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
 use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -23,9 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::Error;
-#[cfg(feature = "tls")]
-use crate::timed_stream::is_cancellation;
-use crate::timed_stream::{Limits, TimedStream};
+use crate::timed_stream::{Limits, TimedStream, is_cancellation};
 #[cfg(feature = "tls")]
 pub use remote::RemoteError;
 #[cfg(feature = "tls")]
@@ -87,6 +85,9 @@ impl Endpoint {
         match self {
             Self::Socket(socket) => match TimedStream::connect(socket, limits) {
                 Ok(stream) => Ok(Connection::Socket(stream)),
+                Err(error) if error.kind() == ErrorKind::TimedOut || is_cancellation(&error) => {
+                    Err(Error::of_connection(error))
+                }
                 Err(source) => Err(Error::NotConnected {
                     socket: socket.clone(),
                     source,

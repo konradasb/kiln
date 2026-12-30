@@ -325,6 +325,22 @@ fn an_unusable_disk_is_reported_without_a_request() {
 }
 
 #[test]
+fn a_disk_for_a_vm_that_does_not_exist_leaves_no_overlay() {
+    let (image, overlay) = (socket(), socket());
+    fs::write(&image, "image").unwrap();
+    let disk = DiskSpec {
+        id: Some("data".to_owned()),
+        overlay: Some(overlay.clone()),
+        ..DiskSpec::new(&image)
+    };
+    // No server is running.
+    let error = Client::new(socket()).add_disk("web", disk).unwrap_err();
+    assert!(matches!(error, Error::NotConnected { .. }), "{error}");
+    assert!(!overlay.exists());
+    fs::remove_file(image).unwrap();
+}
+
+#[test]
 fn an_open_network_can_be_added_and_removed() {
     let served = Served::start();
     let client = &served.client;
@@ -508,6 +524,14 @@ fn a_problem_has_a_code_and_a_pointer() {
 }
 
 #[test]
+fn the_reason_for_the_refusal_of_a_large_request_is_reported() {
+    let served = Served::start();
+    let error = served.client.create(&request(&"a".repeat(2 << 20)));
+    let error = error.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::RequestTooLarge), "{error}");
+}
+
+#[test]
 fn a_snapshot_is_a_private_directory() {
     let served = Served::start();
     let client = &served.client;
@@ -646,6 +670,25 @@ fn connection_errors_are_distinguished() {
     assert!(matches!(error, Error::Interrupted(_)), "{error}");
     let error = error_for(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
     assert!(matches!(error, Error::InvalidResponse(_)), "{error}");
+}
+
+/// macOS refuses a connection if the accept queue is full.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_limits_apply_to_a_busy_process() {
+    let socket = socket();
+    let listener = UnixListener::bind(&socket).unwrap();
+    rustix::net::listen(&listener, 0).unwrap();
+    let _waiting = UnixStream::connect(&socket).unwrap();
+    let client = Client::new(&socket).with_timeout(Duration::from_millis(50));
+    let error = client.vms().unwrap_err();
+    assert!(matches!(error, Error::TimedOut), "{error}");
+    let (cancellation, trigger) = io::pipe().unwrap();
+    drop(trigger);
+    let client = Client::new(&socket).with_cancellation(cancellation);
+    let error = client.vms().unwrap_err();
+    assert!(matches!(error, Error::Cancelled), "{error}");
+    fs::remove_file(socket).unwrap();
 }
 
 #[test]

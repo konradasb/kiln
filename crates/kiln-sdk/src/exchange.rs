@@ -93,8 +93,16 @@ pub(crate) fn open_stream(
 /// Sends a request over a new connection.
 fn send(endpoint: &Endpoint, limits: Limits, request: &Request<'_>) -> Result<Connection, Error> {
     let mut connection = endpoint.connect(limits)?;
-    connection.send(&request.to_bytes(endpoint), request.files)?;
-    Ok(connection)
+    match connection.send(&request.to_bytes(endpoint), request.files) {
+        // The server refuses a request that is too large before it has read all of it. The response
+        // with the reason can still be read. Without a response, the read fails.
+        Err(Error::Interrupted(error))
+            if [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset].contains(&error.kind()) =>
+        {
+            Ok(connection)
+        }
+        sent => sent.map(|()| connection),
+    }
 }
 
 /// Reads the head of a response in pieces of `piece_size` bytes. Returns also the bytes after it.

@@ -441,3 +441,8 @@ the release page on GitHub shows this text.
   answer byte by byte.
 - A fork whose parent does not respond in time keeps the new overlays of the parent, even those that
   are still empty. Previously, the client removed an empty one that the parent could still use.
+- A request that is too large fails with the error code `KILN-E0704` in the Rust SDK and in `kiln`.
+  Previously, the error was often "Broken pipe".
+- The time limit and the cancellation of a client also apply while the accept queue of a VM process
+  is full, for example because the process is stopped.
+- `kiln device add` for a VM whose process does not exist leaves no new overlay behind.

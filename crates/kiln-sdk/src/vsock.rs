@@ -1,6 +1,6 @@
 //! Connections to programs in the guest.
 
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -161,6 +161,7 @@ impl GuestVsock {
         match self {
             Self::Socket(socket) => match TimedStream::connect(socket, Limits::until(deadline)) {
                 Ok(stream) => Ok(Connection::Socket(stream)),
+                Err(error) if error.kind() == ErrorKind::TimedOut => Err(VsockError::TimedOut),
                 Err(source) => Err(VsockError::NotConnected {
                     socket: socket.clone(),
                     source,
