@@ -375,6 +375,42 @@ fn a_vcpu_refers_to_its_own_and_to_the_shared_cache() {
     assert_eq!(value(&root, "cpus/l3-cache/cache-unified"), []);
 }
 
+#[test]
+fn only_the_interrupts_of_timers_are_level_triggered() {
+    let root = tree("", None);
+    let cells = |path: &str| -> Vec<u32> {
+        let (cells, _) = value(&root, path).as_chunks();
+        cells.iter().copied().map(u32::from_be_bytes).collect()
+    };
+    // The kind (0 is shared, 1 is private), the number, and the trigger (1 is a rising edge, 4 is a
+    // high level).
+    assert_eq!(cells("serial@9000000/interrupts"), [0, 0, 1]);
+    assert_eq!(cells("gpio@9030000/interrupts"), [0, 1, 1]);
+    let timers = [[1, 13, 4], [1, 14, 4], [1, 11, 4], [1, 10, 4]];
+    assert_eq!(cells("timer/interrupts"), timers.concat());
+}
+
+#[test]
+fn the_power_button_is_a_key() {
+    let root = tree("", None);
+    let cells = |path: &str| value(&root, path).as_chunks().0.to_vec();
+    // `KEY_POWER` of Linux.
+    assert_eq!(cells("gpio-keys/power/linux,code"), [[0, 0, 0, 116]]);
+    // Line 3 of the controller, which is high while the button is pressed.
+    let controller = cells("gpio@9030000/phandle")[0];
+    let line = [controller, [0, 0, 0, 3], [0; 4]];
+    assert_eq!(cells("gpio-keys/power/gpios"), line);
+}
+
+#[test]
+fn messages_of_all_pci_functions_reach_the_controller() {
+    let root = tree("", None);
+    let controller = "interrupt-controller@8000000/msi-controller@8080000/phandle";
+    // The first requester ID, the controller, the first device ID, and the number of IDs.
+    let map = [&[0; 4], value(&root, controller), &[0; 4], &[0, 1, 0, 0]].concat();
+    assert_eq!(value(&root, "pcie@e0000000/msi-map"), map);
+}
+
 /// Adds the number of each node to `defined`, and each reference to another node to `used`.
 fn collect_references(node: &Node, defined: &mut Vec<u32>, used: &mut Vec<u32>) {
     for Property { name, value } in &node.properties {
