@@ -119,6 +119,45 @@ func TestARequestEndsWithItsContext(t *testing.T) {
 	}
 }
 
+func TestAnUnexpectedUpgradeIsAnInvalidResponse(t *testing.T) {
+	socket := serveConnections(t, func(conn *net.UnixConn) {
+		if _, ok := readFakeRequest(t, conn); !ok {
+			return
+		}
+		io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n")
+		// The connection stays open and silent until the client closes it.
+		io.Copy(io.Discard, conn)
+	})
+	client := NewClient(socket)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := client.VM(ctx, "web"); !errors.Is(err, ErrInvalidResponse) {
+		t.Errorf("got %v", err)
+	}
+	for _, err := range client.Events(ctx, "web", 0) {
+		if !errors.Is(err, ErrInvalidResponse) {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
+func TestAnIncompleteEventIsTheEndOfTheEvents(t *testing.T) {
+	client, _ := fakeKiln(t, func(fakeRequest) (int, string) {
+		// The process ended within the second event.
+		return 200, `data: {"id":5,"type":"started"}` + "\n\n" + `data: {"id":6,"ty`
+	})
+	var seen []uint64
+	for event, err := range client.Events(t.Context(), "web", 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, event.ID)
+	}
+	if !slices.Equal(seen, []uint64{5}) {
+		t.Errorf("got %v", seen)
+	}
+}
+
 func TestEventsEndWithTheConnection(t *testing.T) {
 	client, requests := fakeKiln(t, func(fakeRequest) (int, string) {
 		return 200, ": hello\n\n" +

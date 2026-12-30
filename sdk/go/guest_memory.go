@@ -248,7 +248,8 @@ func (c *Client) updateUntil(
 		if err != nil {
 			return err
 		}
-		if event.Type != resized && event.Type != EventStopped {
+		// The event may also be among those that were skipped.
+		if event.Type != resized && event.Type != EventStopped && event.Type != EventMissed {
 			continue
 		}
 		// The event may belong to an earlier request.

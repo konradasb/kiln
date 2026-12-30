@@ -202,6 +202,7 @@ func (c *Client) Events(ctx context.Context, name string, after uint64) iter.Seq
 		defer response.Body.Close()
 		lines := bufio.NewScanner(response.Body)
 		lines.Buffer(nil, maxEventSize)
+		lines.Split(completeLines)
 		for lines.Scan() {
 			// The document also contains the number. All other lines are irrelevant.
 			document, isData := bytes.CutPrefix(lines.Bytes(), []byte("data:"))
@@ -226,6 +227,15 @@ func (c *Client) Events(ctx context.Context, name string, after uint64) iter.Seq
 			yield(Event{}, fmt.Errorf("%w: %w", ErrInterrupted, err))
 		}
 	}
+}
+
+// completeLines is like [bufio.ScanLines], but omits a line without an end. The
+// process of the VM has ended while it sent this line.
+func completeLines(data []byte, isEnd bool) (int, []byte, error) {
+	if isEnd && !bytes.ContainsRune(data, '\n') {
+		return len(data), nil, nil
+	}
+	return bufio.ScanLines(data, isEnd)
 }
 
 // Wait waits until a VM has stopped, and returns the reason. It returns

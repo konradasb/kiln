@@ -110,6 +110,25 @@ func TestResizingWaitsUntilTheGuestIsDone(t *testing.T) {
 	}
 }
 
+func TestResizingToleratesLostEvents(t *testing.T) {
+	var asked atomic.Int32
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		if strings.HasSuffix(request.line, "/events") {
+			// The event of the resize was discarded before the client connected.
+			return http.StatusOK, `data: {"id":4,"time":"2026-12-23T01:02:03Z","type":"missed"}` + "\n\n"
+		}
+		size := "512MiB"
+		if asked.Add(1) == 2 {
+			size = "1GiB"
+		}
+		return http.StatusOK, `{"name":"web","state":"running",` +
+			`"memory":{"state":"resident","size":"` + size + `"}}`
+	})
+	if err := client.ResizeMemory(t.Context(), "web", GiB); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestResizingWaitsUntilTheGuestHasReleasedItsVCPUs(t *testing.T) {
 	var asked atomic.Int32
 	client, requests := fakeKiln(t, func(request fakeRequest) (int, string) {

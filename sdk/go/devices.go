@@ -443,7 +443,7 @@ func (c *Client) removeDevice(ctx context.Context, name, kind, id string) error 
 		}
 		switch event.Type {
 		case EventDiskRemoved, EventNetworkRemoved, EventShareRemoved, EventVhostUserRemoved,
-			EventPmemRemoved, EventHostDeviceRemoved, EventStopped:
+			EventPmemRemoved, EventHostDeviceRemoved, EventStopped, EventMissed:
 		default:
 			continue
 		}

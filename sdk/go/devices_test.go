@@ -244,3 +244,22 @@ func TestARemovalWaitsForTheGuest(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestARemovalToleratesLostEvents(t *testing.T) {
+	isPresent := true
+	client, _ := fakeKiln(t, func(request fakeRequest) (int, string) {
+		switch {
+		case strings.HasSuffix(request.line, "/events"):
+			// The event of the removal was discarded before the client connected.
+			return 200, `data: {"id":1,"type":"missed"}` + "\n\n"
+		case isPresent:
+			isPresent = false
+			return 202, vmDocument(`[{"id":"data","path":"/data"}]`)
+		default:
+			return 200, vmDocument("[]")
+		}
+	})
+	if err := client.RemoveDisk(t.Context(), "web", "data"); err != nil {
+		t.Error(err)
+	}
+}
