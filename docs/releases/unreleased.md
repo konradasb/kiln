@@ -750,3 +750,5 @@ the release page on GitHub shows this text.
   accept queue is full.
 - On macOS, `kiln logs --follow` ends when nobody can read its output any more. Previously, it waited
   for the next output of the guest.
+- On macOS, the Rust SDK closes a TLS connection to the console or a program of a remote VM
+  after its user has closed it. Previously, the connection stayed open until the VM sent data.

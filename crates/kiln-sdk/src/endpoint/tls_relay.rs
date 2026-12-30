@@ -12,7 +12,7 @@ use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiln_unix_socket::is_temporary;
+use kiln_unix_socket::{has_hung_up, is_temporary};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustls::ClientConnection;
@@ -25,6 +25,10 @@ const PIECE_SIZE: usize = 16 << 10;
 /// The time for the host to accept more input after the user has closed the socket, and then to
 /// close the connection.
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The interval between checks whether the user has closed the socket after its writing half. Linux
+/// reports this at once, but macOS only to a program that waits for the socket to accept data.
+const CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// An upgraded TLS connection, and the Unix socket that stands for it.
 struct TlsRelay {
@@ -237,9 +241,16 @@ impl TlsRelay {
         }
     }
 
-    /// Waits until a socket is ready.
+    /// Waits until a socket is ready, or until the next check whether the user has left.
     fn wait(&mut self) -> io::Result<Progress> {
         let is_open = self.output_state == OutputState::Open;
+        let is_half_closed = is_open && self.input == Input::Closed;
+        // The user has closed the socket, and not only its writing half.
+        if is_half_closed && has_hung_up(&self.user) {
+            self.output.clear();
+            self.output_state = OutputState::Closed;
+            return Ok(Progress::Made);
+        }
         let mut network = PollFlags::empty();
         network.set(PollFlags::IN, is_open && self.output.is_empty());
         network.set(PollFlags::OUT, self.tls.wants_write());
@@ -256,20 +267,17 @@ impl TlsRelay {
         if !network.is_empty() {
             files.push(PollFd::new(&self.network, network));
         }
-        let limit = (!is_open).then(|| Timespec::try_from(DELIVERY_TIMEOUT));
-        let limit = limit.transpose().map_err(io::Error::other)?;
-        match poll(&mut files, limit.as_ref()) {
-            Ok(0) => return Ok(Progress::Ended),
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
+        let limit = match (is_open, is_half_closed) {
+            (false, _) => Some(DELIVERY_TIMEOUT),
+            (true, true) => Some(CHECK_INTERVAL),
+            (true, false) => None,
+        };
+        let limit = limit.map(Timespec::try_from).transpose();
+        match poll(&mut files, limit.map_err(io::Error::other)?.as_ref()) {
+            Ok(0) if !is_open => Ok(Progress::Ended),
+            Ok(_) | Err(Errno::INTR) => Ok(Progress::Made),
+            Err(error) => Err(error.into()),
         }
-        let user = files.first().map_or(PollFlags::empty(), PollFd::revents);
-        // The user has closed the socket, and not only its writing half.
-        if is_open && self.input == Input::Closed && user.contains(PollFlags::HUP) {
-            self.output.clear();
-            self.output_state = OutputState::Closed;
-        }
-        Ok(Progress::Made)
     }
 }
 

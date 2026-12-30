@@ -140,3 +140,24 @@ fn a_host_that_still_prints_receives_the_input() {
     leave.send(()).unwrap();
     assert_eq!(host.join().unwrap().unwrap(), sent);
 }
+
+#[test]
+fn the_connection_ends_after_the_user_although_the_host_is_silent() {
+    let (user, host) = start_with("silent", |mut stream| {
+        assert_eq!(stream.read(&mut [0; PIECE_SIZE]).unwrap(), 0);
+        // The end of the TLS stream is only that of the input.
+        let limit = Some(Duration::from_millis(50));
+        stream.sock.set_read_timeout(limit).unwrap();
+        let error = stream.sock.read(&mut [0; PIECE_SIZE]).unwrap_err();
+        assert!(is_temporary(&error), "{error}");
+        stream
+            .sock
+            .set_read_timeout(Some(DELIVERY_TIMEOUT))
+            .unwrap();
+        stream.sock.read(&mut [0; PIECE_SIZE])
+    });
+    user.shutdown(Shutdown::Write).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    drop(user);
+    assert_eq!(host.join().unwrap().unwrap(), 0);
+}
