@@ -64,9 +64,14 @@ func receiveSnapshot(input io.Reader, directory string) (snapshot *Snapshot, err
 func copySnapshot(ctx context.Context, input io.Reader, output *os.File) (*Snapshot, error) {
 	// A reader that has stopped must not block this beyond the end of the context.
 	// Files without deadlines never block for long.
-	stop := context.AfterFunc(ctx, func() { _ = output.SetWriteDeadline(time.Unix(1, 0)) })
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = output.SetWriteDeadline(time.Unix(1, 0))
+		close(stopped)
+	})
 	defer func() {
 		if !stop() {
+			<-stopped
 			_ = output.SetWriteDeadline(time.Time{})
 		}
 	}()

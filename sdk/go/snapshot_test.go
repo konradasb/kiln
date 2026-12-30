@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -202,4 +203,32 @@ func TestRestoreSendsWhatIsDifferent(t *testing.T) {
 		"disk_server":{"socket":"/d","on_timeout":"stop"},
 		"clock":"continue","overrides":{"name":"web-2","memory":{"track_changes":false},
 		"disks":{"disk0":{"overlay":"/o"}}}}}`)
+}
+
+// endingReader returns no data, and ends the context at the same time.
+type endingReader struct{ cancel context.CancelFunc }
+
+func (r endingReader) Read([]byte) (int, error) {
+	r.cancel()
+	return 0, io.EOF
+}
+
+func TestACancelledSnapshotLeavesThePipeUsable(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	for range 1000 {
+		ctx, cancel := context.WithCancel(t.Context())
+		if _, err := copySnapshot(ctx, endingReader{cancel}, writer); err == nil {
+			t.Fatal("an empty stream is complete")
+		}
+		// The deadline of the cancelled copy must not arrive later.
+		runtime.Gosched()
+		if _, err := writer.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
