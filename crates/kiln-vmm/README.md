@@ -272,7 +272,8 @@ architectures. The equivalent in Kiln is split among `machine/assembly.rs`,
 | `src/machine/processor_hotplug.rs` | vCPUs that the guest receives and releases while the VM runs |
 | `src/lifecycle/debugging.rs`, `debugging/`, `src/machine/debugging.rs` | The session of a debugger, and its access to the machine |
 | `src/lifecycle/begun_pause.rs`, `src/vcpus/begun_pause.rs` | Pauses that wait for a memory server while the control thread serves its clients |
-| `src/lifecycle/deadline.rs`, `deadline/` | The deadline of a VM, and the timer that kills a process without a reaction |
+| `src/lifecycle/deadline.rs` | The deadline of a VM |
+| `src/linux.rs`, `linux/`, `src/macos.rs`, `macos/` | The parts that depend on the host system: the hypervisor, the timers of a deadline, and some system calls |
 | `src/snapshot.rs`, `src/snapshot/` | The snapshot files and streams, crash dumps, chains of snapshots, and their merge |
 | `src/migration.rs`, `src/migration/`, `src/machine/handover.rs` | Both sides of a live migration |
 | `src/vcpus.rs`, `src/vcpus/` | The vCPU threads |

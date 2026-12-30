@@ -9,12 +9,13 @@ use std::time::Instant;
 
 use kiln_event_loop::{Source, Sources, Token};
 use kiln_units::ByteSize;
-use rustix::fs::{CWD, FallocateFlags, FileType, Mode, OFlags, fallocate, mknodat};
+use rustix::fs::{CWD, FileType, Mode, OFlags, mknodat};
 use rustix::io::Errno;
 use rustix::termios::isatty;
 
 use super::loss_note;
 use super::pending_output::PendingOutput;
+use crate::system;
 
 /// The block size for holes in a file, in bytes.
 const BLOCK_SIZE: u64 = 4096;
@@ -228,8 +229,7 @@ impl ShortenedFile {
         if size == 0 {
             return Ok(());
         }
-        let flags = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
-        Ok(fallocate(&self.file, flags, start, size)?)
+        system::punch_hole(&self.file, start, size)
     }
 }
 

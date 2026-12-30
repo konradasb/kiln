@@ -10,8 +10,10 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
 use kiln_image::PageCache;
-use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, fcntl_setfl, fstat, open, openat, openat2};
+use rustix::fs::{FileType, Mode, OFlags, fcntl_setfl, fstat, open, openat};
 use rustix::io::Errno;
+
+use crate::system;
 
 /// The flags of every open. Without `NONBLOCK`, the open of a FIFO would block until it has a
 /// writer.
@@ -25,7 +27,7 @@ const FLAGS: OFlags = OFlags::RDONLY
 ///
 /// Fails if the file cannot be opened, or is not a regular file.
 pub(crate) fn open_regular(path: &Path, page_cache: PageCache) -> io::Result<File> {
-    let lasting = lasting_flags(page_cache);
+    let lasting = lasting_flags(page_cache)?;
     checked(open(path, FLAGS | lasting, Mode::empty())?, lasting)
 }
 
@@ -76,9 +78,9 @@ pub(crate) fn open_regular_in(
     name: &Path,
     page_cache: PageCache,
 ) -> io::Result<File> {
-    let lasting = lasting_flags(page_cache);
+    let lasting = lasting_flags(page_cache)?;
     let flags = FLAGS | lasting;
-    let file = openat2(directory, name, flags, Mode::empty(), ResolveFlags::BENEATH)?;
+    let file = system::open_beneath(directory, name, flags)?;
     checked(file, lasting)
 }
 
@@ -97,10 +99,10 @@ pub(crate) fn create_regular_in(directory: impl AsFd, name: &Path) -> io::Result
 }
 
 /// Returns the status flags that a file keeps after the open.
-fn lasting_flags(page_cache: PageCache) -> OFlags {
+fn lasting_flags(page_cache: PageCache) -> io::Result<OFlags> {
     match page_cache {
-        PageCache::Used => OFlags::empty(),
-        PageCache::Bypassed => OFlags::DIRECT,
+        PageCache::Used => Ok(OFlags::empty()),
+        PageCache::Bypassed => system::flags_without_page_cache(),
     }
 }
 

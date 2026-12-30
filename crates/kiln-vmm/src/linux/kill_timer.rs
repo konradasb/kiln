@@ -13,14 +13,14 @@ use libc::{c_int, itimerspec, sigevent, timespec};
 
 /// Kills this process with `SIGKILL` after some time, unless it is dropped before.
 #[derive(Debug)]
-pub(super) struct KillTimer {
+pub(crate) struct KillTimer {
     /// The ID of the timer, which belongs to the process.
     id: c_int,
 }
 
 impl KillTimer {
     /// Starts a timer. Its clock excludes the time during which the host is suspended.
-    pub(super) fn start(time: Duration) -> io::Result<Self> {
+    pub(crate) fn start(time: Duration) -> io::Result<Self> {
         // SAFETY: zeros are valid for all fields, which are integers and an unused pointer.
         let mut event: sigevent = unsafe { mem::zeroed() };
         event.sigev_signo = libc::SIGKILL;
@@ -94,7 +94,7 @@ mod tests {
     const MARK: &str = "KILN_TEST_IS_KILLED";
 
     /// The full name of the test that starts itself in another process.
-    const NAME: &str = "lifecycle::deadline::kill_timer::tests::\
+    const NAME: &str = "linux::kill_timer::tests::\
                         a_timer_kills_the_process_unless_it_is_dropped";
 
     #[test]

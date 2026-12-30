@@ -21,17 +21,17 @@
 //! run. Therefore, either the vCPUs do not run, or the pager does not release the memory.
 
 use std::io;
-use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use kiln_confinement::{Confinement, ThreadKind};
+use kiln_event::Event;
 use kiln_memory::{GuestMemory, MemoryError};
 use kiln_paging::Progress;
 use kiln_thread::thread;
-use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::retry_on_intr;
 use thiserror::Error;
 
@@ -63,9 +63,19 @@ pub(super) struct Pager {
 /// The signals to the pager thread.
 struct Signals {
     /// Readable while no vCPU is running.
-    guest_halted: OwnedFd,
+    guest_halted: Event,
     /// Readable when nothing uses the memory any more.
-    memory_unused: OwnedFd,
+    memory_unused: Event,
+}
+
+impl Signals {
+    /// Creates the signals, none of which is readable.
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            guest_halted: Event::new()?,
+            memory_unused: Event::new()?,
+        })
+    }
 }
 
 impl Pager {
@@ -77,15 +87,9 @@ impl Pager {
     /// Fails if the host cannot create or confine the thread, or if this process has reached its
     /// limit of open files.
     pub(super) fn start(memory: MissingMemory, events: EventSender) -> Result<Self, MachineError> {
-        let signal = |value| {
-            eventfd(value, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK).map_err(|error| {
-                MachineError::exhausted("to create an event file descriptor")(error.into())
-            })
-        };
-        let signals = Arc::new(Signals {
-            guest_halted: signal(1)?,
-            memory_unused: signal(0)?,
-        });
+        let failed = MachineError::exhausted("to create an event file descriptor");
+        let signals = Arc::new(Signals::new().map_err(failed)?);
+        raise(&signals.guest_halted);
         let (sender, is_confined) = channel();
         let of_thread = Arc::clone(&signals);
         let timeout = memory.timeout();
@@ -134,8 +138,8 @@ impl Pager {
     /// Reports that the vCPUs are about to run. The caller must check for a loss of memory after
     /// this call, and must not run the vCPUs if there is one.
     pub(super) fn guest_will_run(&self) {
-        // This read fails if the guest was not paused, which is harmless.
-        let _ = rustix::io::read(&self.signals.guest_halted, &mut [0; size_of::<u64>()]);
+        // The guest may not have been paused. An event cannot fail.
+        let _ = self.signals.guest_halted.take();
     }
 }
 
@@ -151,9 +155,9 @@ impl Drop for Pager {
 }
 
 /// Makes a signal readable.
-fn raise(signal: &OwnedFd) {
-    // This write fails only if the counter overflows, and the signal is readable in that case.
-    let _ = rustix::io::write(signal, &1_u64.to_ne_bytes());
+fn raise(signal: &Event) {
+    // An event cannot fail.
+    let _ = signal.signal();
 }
 
 /// Loads memory until none is missing, or until nothing uses the memory any more.
@@ -198,6 +202,7 @@ fn confine(memory: &MissingMemory) -> Result<(), MachineError> {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::thread;
     use std::time::Instant;
@@ -223,11 +228,7 @@ mod tests {
     #[test]
     fn a_signal_does_not_end_the_wait_for_the_vcpus() {
         register_signal_handler(SIGUSR1, ignore).unwrap();
-        let signal = || eventfd(0, EventfdFlags::CLOEXEC).unwrap();
-        let signals = Arc::new(Signals {
-            guest_halted: signal(),
-            memory_unused: signal(),
-        });
+        let signals = Arc::new(Signals::new().unwrap());
         let waiting = {
             let signals = Arc::clone(&signals);
             thread::spawn(move || wait_until_halted(&signals))

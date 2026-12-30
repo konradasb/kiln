@@ -1,6 +1,6 @@
 //! VM assembly and lifecycle: boot, pause, snapshot, restore and fork.
 #![deny(unsafe_code)]
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 
 mod console;
 mod devices;
@@ -8,13 +8,22 @@ mod disk_images;
 mod disk_layers;
 mod events;
 mod lifecycle;
+#[cfg(target_os = "linux")]
+mod linux;
 mod machine;
+#[cfg(target_os = "macos")]
+mod macos;
 mod migration;
 mod open_files;
 mod prepared_threads;
 mod regular_files;
 mod snapshot;
 mod vcpus;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
 
 pub use console::{AttachError, ConsoleClient, ConsoleFiles, ConsoleOutput};
 pub use devices::Devices;

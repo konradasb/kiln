@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -30,6 +30,7 @@ use rustix::fs::{OFlags, fcntl_getfl};
 use rustix::io::Errno;
 
 use crate::regular_files::{open_regular, open_regular_in, require_regular};
+use crate::system;
 
 /// The passed file descriptors, by the numbers in the spec. The numbers are only names, and can
 /// differ from the actual numbers in this process.
@@ -130,7 +131,7 @@ impl PassedFiles {
         if let Some(problem) = problem {
             return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
         }
-        Ok(Cow::Owned(path_of(file)))
+        Ok(Cow::Owned(system::path_of(file)))
     }
 
     /// Returns the layer of a disk that `path` refers to: an ordinary path, a passed file, or a
@@ -199,17 +200,12 @@ fn open_unchanging(file: BorrowedFd<'_>, page_cache: PageCache) -> io::Result<Fi
         let problem = "the descriptor of a layer or a snapshot file must be open for reading only";
         return Err(io::Error::new(ErrorKind::PermissionDenied, problem));
     }
-    match open_regular(&path_of(file), page_cache) {
-        Err(error) if is_out_of_reach(&error) && !flags.contains(OFlags::PATH) => {
+    match open_regular(&system::path_of(file), page_cache) {
+        Err(error) if is_out_of_reach(&error) && !system::is_only_a_path(flags) => {
             Ok(file.try_clone_to_owned()?.into())
         }
         opened => opened,
     }
-}
-
-/// Returns the path with which this process can open a file again.
-fn path_of(file: BorrowedFd<'_>) -> PathBuf {
-    format!("/proc/self/fd/{}", file.as_raw_fd()).into()
 }
 
 /// Returns whether the failure to open a file does not rule out the use of its passed descriptor.

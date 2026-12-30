@@ -1,0 +1,63 @@
+//! The parts of this crate that depend on the system calls of Linux. The module `macos` provides
+//! the same names.
+
+mod alarm;
+mod kill_timer;
+mod placement;
+
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+
+use kiln_kvm::Kvm;
+use rustix::fs::{FallocateFlags, Mode, OFlags, ResolveFlags, fallocate, openat2};
+
+pub(crate) use alarm::{alarm_at, time_since_boot};
+pub(crate) use kill_timer::KillTimer;
+pub(crate) use placement::Placement;
+
+/// The hypervisor of this system.
+pub(crate) type HostHypervisor = Kvm;
+
+/// The flags of a file that bypasses the page cache.
+///
+/// # Errors
+///
+/// Never.
+#[expect(clippy::unnecessary_wraps, reason = "macOS has no such flag")]
+pub(crate) fn flags_without_page_cache() -> io::Result<OFlags> {
+    Ok(OFlags::DIRECT)
+}
+
+/// Opens a file in a directory. No symbolic link in the path can lead out of the directory.
+pub(crate) fn open_beneath(
+    directory: impl AsFd,
+    name: &Path,
+    flags: OFlags,
+) -> io::Result<OwnedFd> {
+    let no_mode = Mode::empty();
+    Ok(openat2(
+        directory,
+        name,
+        flags,
+        no_mode,
+        ResolveFlags::BENEATH,
+    )?)
+}
+
+/// Returns whether a file has been opened only as a reference to its path, without any access.
+pub(crate) fn is_only_a_path(flags: OFlags) -> bool {
+    flags.contains(OFlags::PATH)
+}
+
+/// Returns the path with which this process can open a file again.
+pub(crate) fn path_of(file: BorrowedFd<'_>) -> PathBuf {
+    format!("/proc/self/fd/{}", file.as_raw_fd()).into()
+}
+
+/// Frees the storage of a range of a file, which then contains zeros.
+pub(crate) fn punch_hole(file: &File, start: u64, size: u64) -> io::Result<()> {
+    let flags = FallocateFlags::PUNCH_HOLE | FallocateFlags::KEEP_SIZE;
+    Ok(fallocate(file, flags, start, size)?)
+}

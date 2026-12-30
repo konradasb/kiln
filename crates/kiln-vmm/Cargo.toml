@@ -65,6 +65,9 @@ thiserror.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 kiln-kvm.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+kiln-hypervisor-framework.workspace = true
+
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 kiln-cpu-caches.workspace = true
 kiln-device-tree.workspace = true
@@ -76,13 +79,13 @@ kiln-lab-files.workspace = true
 kiln-disk-protocol = { workspace = true, features = ["client", "server"] }
 kiln-memory-protocol = { workspace = true, features = ["server"] }
 kiln-test-files.workspace = true
+rustix = { workspace = true, features = ["net", "pty"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kiln-compressed-kernel = { workspace = true, features = ["files"] }
 kiln-unified-kernel = { workspace = true, features = ["files"] }
 kiln-vhost-user = { workspace = true, features = ["back-end"] }
 io-uring.workspace = true
-rustix = { workspace = true, features = ["net", "pty"] }
 seccompiler.workspace = true
 vmm-sys-util.workspace = true
 

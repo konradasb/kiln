@@ -1792,6 +1792,7 @@ dependencies = [
  "kiln-fork",
  "kiln-host-network",
  "kiln-hypervisor",
+ "kiln-hypervisor-framework",
  "kiln-identity",
  "kiln-image",
  "kiln-image-formats",

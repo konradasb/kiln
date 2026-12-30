@@ -14,7 +14,6 @@ use kiln_trace::{TraceContext, enter, in_span, try_in_span};
 
 use super::boot_files::{Allocation, BootFiles, withhold};
 use super::huge_page_repair::HugePageRepair;
-use super::placement::Placement;
 use super::start::{Start, release_program_memory};
 use super::{Confined, KernelCheck, Request};
 use crate::MachineEvent;
@@ -22,6 +21,7 @@ use crate::events::EventSender;
 use crate::machine::MachineError;
 use crate::migration::UnreleasedVm;
 use crate::snapshot::{Saved, SnapshotJob, Written};
+use crate::system::Placement;
 
 /// The remaining work for a guest that can already run.
 struct RunnableGuest<'file> {
@@ -237,6 +237,7 @@ impl Work {
     /// Writes a snapshot, and reports the result.
     fn save(&self, job: SnapshotJob) {
         let id = job.id();
+        // Its release takes time, and follows the event. Nothing waits for this thread by then.
         let mut joint_sync = JointSync::default();
         let written = try_in_span(job.span_name(), || job.write(&self.events, &mut joint_sync));
         self.events.send(match written {
@@ -252,8 +253,6 @@ impl Work {
                 result: Err(error),
             },
         });
-        // Nothing waits for this thread any more.
-        drop(joint_sync);
     }
 
     /// Loads all files again, and then sends the entry state. The guest cannot run during this

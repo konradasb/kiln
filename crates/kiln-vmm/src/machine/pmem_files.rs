@@ -140,6 +140,7 @@ pub(super) fn error_of_pmem(spec: &PmemSpec, source: PmemError) -> MachineError 
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests {
     use std::fs::File;
 

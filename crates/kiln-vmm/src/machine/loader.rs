@@ -23,7 +23,6 @@
 mod boot_files;
 mod huge_page_repair;
 mod late_files;
-mod placement;
 mod start;
 mod work;
 
@@ -52,8 +51,8 @@ use crate::events::EventSender;
 use crate::migration::UnreleasedVm;
 use crate::prepared_threads::start_thread;
 use crate::snapshot::{MemoryPass, SnapshotJob};
+use crate::system::Placement;
 use late_files::SharedFiles;
-use placement::Placement;
 use work::{Work, confine};
 
 /// The thread that checks the kernel before the first load.

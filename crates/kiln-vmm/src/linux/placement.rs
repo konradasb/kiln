@@ -14,7 +14,7 @@ use rustix::thread::{CpuSet, Pid, gettid, sched_getaffinity, sched_getcpu, sched
 /// The restriction of a thread to one CPU, shared between this thread and the one that restricts
 /// it.
 #[derive(Debug, Default)]
-pub(super) struct Placement {
+pub(crate) struct Placement {
     /// The ID of the restricted thread.
     thread: OnceLock<Pid>,
     /// The CPUs that the thread may use without the restriction, or `None` if it is not restricted.
@@ -23,14 +23,14 @@ pub(super) struct Placement {
 
 impl Placement {
     /// Sets the calling thread as the one to restrict.
-    pub(super) fn of_this_thread(&self) {
+    pub(crate) fn of_this_thread(&self) {
         // This method is called only once.
         let _ = self.thread.set(gettid());
     }
 
     /// Restricts the thread to the CPU of the calling thread, until it calls [`Self::release`]. The
     /// calling thread must not be confined.
-    pub(super) fn keep_here(&self) {
+    pub(crate) fn keep_here(&self) {
         let Some(thread) = self.thread.get() else {
             return;
         };
@@ -42,7 +42,7 @@ impl Placement {
     }
 
     /// Removes the restriction of the calling thread, if there is one.
-    pub(super) fn release(&self) {
+    pub(crate) fn release(&self) {
         let usual = self
             .usual
             .lock()

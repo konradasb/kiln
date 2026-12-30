@@ -428,4 +428,5 @@ fn not_stored(id: &str, source: io::Error) -> RestoreError {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 mod tests;

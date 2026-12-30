@@ -14,22 +14,15 @@
 //!
 //! See decision 0227.
 
-mod kill_timer;
-
-use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Duration;
 
 use kiln_spec::{DeadlineAction, DeadlineSpec};
-use rustix::time::{
-    ClockId, Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, clock_gettime,
-    timerfd_create, timerfd_settime,
-};
 
 use super::{Action, StopReason, Vm, VmState};
 use crate::MachineError;
+use crate::system::{KillTimer, alarm_at, time_since_boot};
 use crate::vcpus::PAUSE_TIMEOUT;
-use kill_timer::KillTimer;
 
 /// The time that the control thread has to halt the guest after the deadline. The pause of a vCPU
 /// that does not react fails after [`PAUSE_TIMEOUT`] and
@@ -42,7 +35,7 @@ pub(super) const FIX: &str = "extend or remove `lifecycle.deadline` with `kiln u
 /// The deadline of a VM, with its timers.
 #[derive(Debug)]
 pub(super) struct Deadline {
-    /// The time of the deadline on the clock [`now`].
+    /// The time of the deadline on the clock [`time_since_boot`].
     time: Duration,
     /// The action at the deadline.
     action: DeadlineAction,
@@ -57,7 +50,7 @@ pub(super) struct Deadline {
 impl Deadline {
     /// Sets the timers for a deadline after this time.
     pub(super) fn new(time_left: Duration, action: DeadlineAction) -> Result<Self, MachineError> {
-        let time = now().saturating_add(time_left);
+        let time = time_since_boot().saturating_add(time_left);
         let refused = MachineError::exhausted("to create a timer for the deadline");
         let kill_timer = || KillTimer::start(time_left.saturating_add(GRACE_PERIOD));
         let timers = alarm_at(time).and_then(|alarm| Ok((alarm, kill_timer()?)));
@@ -73,7 +66,7 @@ impl Deadline {
 
     /// Returns the remaining time, or zero if the deadline has passed.
     fn time_left(&self) -> Duration {
-        self.time.saturating_sub(now())
+        self.time.saturating_sub(time_since_boot())
     }
 }
 
@@ -180,32 +173,10 @@ impl Vm {
     }
 }
 
-/// Returns the time since the boot of the host, including the time during which it was suspended.
-fn now() -> Duration {
-    // The kernel never returns a negative time for this clock.
-    Duration::try_from(clock_gettime(ClockId::Boottime)).unwrap_or_default()
-}
-
-/// Returns a file that is readable from this time on.
-fn alarm_at(time: Duration) -> io::Result<OwnedFd> {
-    let flags = TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK;
-    let alarm = timerfd_create(TimerfdClockId::Boottime, flags)?;
-    let once = Itimerspec {
-        it_interval: Timespec::default(),
-        // A longer time than the kernel supports never passes.
-        it_value: Timespec::try_from(time).unwrap_or(Timespec {
-            tv_sec: i64::MAX,
-            tv_nsec: 0,
-        }),
-    };
-    // A relative time of zero would disarm the timer.
-    timerfd_settime(&alarm, TimerfdTimerFlags::ABSTIME, &once)?;
-    Ok(alarm)
-}
-
 #[cfg(test)]
 mod tests {
     use rustix::event::{PollFd, PollFlags, poll};
+    use rustix::time::Timespec;
 
     use super::*;
 
