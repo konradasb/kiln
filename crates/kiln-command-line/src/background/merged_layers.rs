@@ -45,7 +45,8 @@ impl BackgroundVm {
         let _change = self.begin_change().inspect_err(|_| remove_unused(merged))?;
         // A VM that has stopped in the meantime has lost its temporary overlays, and must not start
         // with their content. The request then fails.
-        if count > disk.layers.len() || !self.has_stopped() {
+        let is_in_use = count > disk.layers.len() || !self.has_stopped();
+        if is_in_use {
             let id = disk.id.as_deref().unwrap_or_default();
             let replaced = self.client.use_merged_layer(id, count, merged);
             if replaced.as_ref().is_err_and(leaves_files_unused) {
@@ -53,16 +54,23 @@ impl BackgroundVm {
             }
             replaced.map_err(|error| self.client.failure(error))?;
         }
-        // A fork may have added a layer during the merge.
         let mut recorded = self.recorded()?;
-        let mut disks = recorded.spec.disks.iter_mut();
-        if let Some(now) = disks.find(|now| now.id == disk.id)
-            && now.layers.starts_with(&disk.layers)
-        {
-            now.layers.splice(..disk.layers.len(), [merged.to_owned()]);
-            self.directory.write_vm(&recorded)?;
+        if replace_layers(&mut recorded.spec, disk, merged) {
+            return self.directory.write_vm(&recorded);
         }
-        Ok(())
+        if is_in_use {
+            return Ok(());
+        }
+        // Another command has removed the disk, or has merged its layers. The process of a running
+        // VM refuses the file in this case.
+        remove_unused(merged);
+        let id = disk.id.as_deref().unwrap_or_default();
+        Err(Failure {
+            code: ErrorCode::DeviceNotFound,
+            ..invalid(format!(
+                "the VM no longer has the disk `{id}` with the layers that were merged"
+            ))
+        })
     }
 
     /// Merges the layers in the spec of a disk and those that only the VM can read. Returns the
@@ -99,6 +107,19 @@ impl BackgroundVm {
         remove_unused(&upper);
         result.map(|()| listed.saturating_add(unlisted))
     }
+}
+
+/// Replaces the merged layers of a disk in a spec. Returns false without a change if the disk no
+/// longer has them. Further layers, which a fork may have added during the merge, remain.
+fn replace_layers(spec: &mut VmSpec, before: &DiskSpec, merged: &Path) -> bool {
+    let mut disks = spec.disks.iter_mut();
+    let disk = disks.find(|disk| disk.id == before.id && disk.layers.starts_with(&before.layers));
+    let Some(disk) = disk else {
+        return false;
+    };
+    let count = before.layers.len();
+    disk.layers.splice(..count, [merged.to_owned()]);
+    true
 }
 
 /// Removes a new file that no VM uses.
@@ -226,6 +247,21 @@ mod tests {
         };
         spec.name_devices();
         spec
+    }
+
+    #[test]
+    fn only_the_merged_layers_are_replaced() {
+        let mut spec = spec(&[0, 2]);
+        let before = spec.disks[1].clone();
+        spec.disks[1].layers.push("/new".into());
+        let merged = Path::new("/merged");
+        assert!(replace_layers(&mut spec, &before, merged));
+        assert_eq!(spec.disks[1].layers, [merged, Path::new("/new")]);
+        // Another merge of the same layers ends later.
+        assert!(!replace_layers(&mut spec, &before, Path::new("/late")));
+        assert_eq!(spec.disks[1].layers, [merged, Path::new("/new")]);
+        spec.disks.pop();
+        assert!(!replace_layers(&mut spec, &before, Path::new("/late")));
     }
 
     #[test]

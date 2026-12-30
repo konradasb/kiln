@@ -540,3 +540,6 @@ the release page on GitHub shows this text.
   of the VM. Requests to stop or kill the VM and signals take effect, and the VM can start again in
   the same process. Previously, the process waited for the reader, and a new start failed. After an
   end by the guest itself, `kiln run` still waits until all output is read.
+- `kiln disk merge --vm` for a stopped VM fails and removes the new file if another command has
+  merged the same layers or removed the disk in the meantime. Previously, it reported success and
+  left an unused file.
