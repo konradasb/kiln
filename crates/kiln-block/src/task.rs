@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kiln_event_loop::{Progress, Source, Sources, Task, Token, Wakeup};
+use kiln_memory::GuestMemory;
 use kiln_rate_limit::RateLimits;
 use kiln_units::ByteSize;
 use kiln_virtio::{
@@ -125,31 +126,33 @@ impl BlockTask {
         } = resources;
         let shared = overlaid.as_ref();
         let settlement = shared.map(Overlaid::settlement).transpose()?.flatten();
-        let settlement = settlement.map(|below| sources.add(below, SETTLEMENT));
+        let settlement = settlement
+            .map(|below| sources.add(below, SETTLEMENT))
+            .transpose()?;
         let copy_progress = shared.map(Overlaid::copy_progress).transpose()?.flatten();
-        let copy_progress = copy_progress.map(|event| sources.add(event, COPY_PROGRESS));
+        let copy_progress = copy_progress
+            .map(|event| sources.add(event, COPY_PROGRESS))
+            .transpose()?;
         // Both refer to the same event of the queue.
         let commits = shared.and_then(Overlaid::wakeup);
         let commits = commits.or_else(|| claims.as_ref()?.wakeup());
-        let commits = commits.map(|event| sources.add(event, COMMIT));
+        let commits = commits
+            .map(|event| sources.add(event, COMMIT))
+            .transpose()?;
         let fetched = fetching.as_ref().map(Fetching::event);
-        let fetched = fetched.map(|event| sources.add(event, FETCHED));
-        let ring = Ring::new(
-            Arc::clone(&storage),
-            active.queue.memory(),
-            Work::EarlierSync,
-            claims,
-        )?;
-        let completions = ring.completions()?;
-        let completions = completions.map(|descriptor| sources.add(descriptor, COMPLETION));
-        let notifications = Arc::clone(&active.notifications);
+        let fetched = fetched
+            .map(|event| sources.add(event, FETCHED))
+            .transpose()?;
+        let notifications = sources.add(Arc::clone(&active.notifications), NOTIFICATION)?;
+        let memory = active.queue.memory();
+        let (ring, completions) = take_ring(&storage, memory, claims, sources)?;
         let sources = QueueSources {
-            _notifications: sources.add(notifications, NOTIFICATION)?,
-            _completions: completions.transpose()?,
-            _settlement: settlement.transpose()?,
-            _copy_progress: copy_progress.transpose()?,
-            _commits: commits.transpose()?,
-            _fetched: fetched.transpose()?,
+            _notifications: notifications,
+            _completions: completions,
+            _settlement: settlement,
+            _copy_progress: copy_progress,
+            _commits: commits,
+            _fetched: fetched,
         };
         let queue = ServedQueue {
             _sources: sources,
@@ -246,6 +249,28 @@ impl BlockTask {
             overlaid.give_up();
         }
         Progress::with(queue.ring.has_unsubmitted())
+    }
+}
+
+/// Takes the ring of a queue, and registers its completions. After an error, the ring is available
+/// to the next session.
+fn take_ring(
+    storage: &Arc<Storage>,
+    memory: &GuestMemory,
+    claims: Option<QueueClaims>,
+    sources: &Sources,
+) -> io::Result<(Ring<Work>, Option<Source<OwnedFd>>)> {
+    let ring = Ring::new(Arc::clone(storage), memory, Work::EarlierSync, claims)?;
+    let completions = ring.completions().and_then(|descriptor| {
+        let source = descriptor.map(|descriptor| sources.add(descriptor, COMPLETION));
+        source.transpose()
+    });
+    match completions {
+        Ok(completions) => Ok((ring, completions)),
+        Err(error) => {
+            storage.spare_queues.put_back(ring.into_spare());
+            Err(error)
+        }
     }
 }
 
