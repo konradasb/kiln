@@ -4,6 +4,12 @@ use std::os::fd::BorrowedFd;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use kiln_event::Event;
+use kiln_hypervisor::{
+    DeviceMemoryController, Doorbell, DoorbellAddress, DoorbellController, DoorbellValue, Gsi,
+    HostDeviceController, HypervisorError, InterruptController, InterruptLineController,
+    InterruptMessage, InterruptRoute, PluggableMemoryController, ReadOnlyMemoryController, Vcpu,
+    Vm, WrittenPageRecorder,
+};
 use kiln_memory::{AttachedFile, DeviceMemory, GuestMemory, RamRange, WrittenRange};
 use kiln_units::GuestAddress;
 use kvm_bindings::{
@@ -17,12 +23,6 @@ use super::borrowed_event::BorrowedEvent;
 use super::memory_slots::{MemorySlots, SlotAccess};
 use super::vcpu::KvmVcpu;
 use super::{host_devices, refused};
-use kiln_hypervisor::{
-    DeviceMemoryController, Doorbell, DoorbellAddress, DoorbellController, DoorbellValue, Gsi,
-    HostDeviceController, HypervisorError, InterruptController, InterruptLineController,
-    InterruptMessage, InterruptRoute, PluggableMemoryController, ReadOnlyMemoryController, Vcpu,
-    Vm, WrittenPageRecorder,
-};
 
 /// A KVM VM.
 #[derive(Debug)]

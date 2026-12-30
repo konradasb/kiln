@@ -11,11 +11,11 @@
 
 use std::ptr;
 
+use kiln_hypervisor::HypervisorError;
 use kvm_bindings::{kvm_create_device, kvm_device_attr, kvm_device_type};
 use kvm_ioctls::{DeviceFd, VmFd};
 
 use super::super::refused;
-use kiln_hypervisor::HypervisorError;
 
 /// The group of an attribute, and its number in the group.
 #[derive(Clone, Copy, Debug)]

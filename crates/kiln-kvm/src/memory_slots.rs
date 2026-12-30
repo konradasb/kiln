@@ -6,13 +6,13 @@
 use std::io;
 use std::sync::Arc;
 
+use kiln_hypervisor::HypervisorError;
 use kiln_memory::{AttachedFile, DeviceMemory, FileAccess, GuestMemory, RamRange, WrittenRange};
 use kiln_units::{ByteSize, GuestAddress};
 use kvm_bindings::{KVM_MEM_LOG_DIRTY_PAGES, KVM_MEM_READONLY, kvm_userspace_memory_region};
 use kvm_ioctls::VmFd;
 
 use super::refused;
-use kiln_hypervisor::HypervisorError;
 
 /// The access of the guest to a slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

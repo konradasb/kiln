@@ -1,5 +1,9 @@
 //! Access to the pending exceptions and interrupts of a vCPU.
 
+use kiln_hypervisor::HypervisorError;
+use kiln_hypervisor::vcpu_state::{
+    Exception, Interrupt, NonMaskableInterrupt, PendingEvents, SystemManagement,
+};
 use kvm_bindings::{
     KVM_VCPUEVENT_VALID_NMI_PENDING, KVM_VCPUEVENT_VALID_SHADOW, KVM_VCPUEVENT_VALID_SMM,
     kvm_vcpu_events, kvm_vcpu_events__bindgen_ty_1, kvm_vcpu_events__bindgen_ty_2,
@@ -8,10 +12,6 @@ use kvm_bindings::{
 use kvm_ioctls::VcpuFd;
 
 use super::refused;
-use kiln_hypervisor::HypervisorError;
-use kiln_hypervisor::vcpu_state::{
-    Exception, Interrupt, NonMaskableInterrupt, PendingEvents, SystemManagement,
-};
 
 /// Sends the signal INIT to a vCPU, as another vCPU would do. The next request for the run state
 /// processes it.

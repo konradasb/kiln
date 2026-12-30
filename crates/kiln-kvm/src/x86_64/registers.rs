@@ -1,12 +1,12 @@
 //! The general, segment and control registers of a vCPU.
 
+use kiln_hypervisor::{
+    DescriptorTable, GeneralRegisters, HypervisorError, Segment, SystemRegisters,
+};
 use kvm_bindings::{kvm_dtable, kvm_regs, kvm_segment};
 use kvm_ioctls::VcpuFd;
 
 use super::super::refused;
-use kiln_hypervisor::{
-    DescriptorTable, GeneralRegisters, HypervisorError, Segment, SystemRegisters,
-};
 
 /// Reads the general registers of a vCPU.
 pub(crate) fn general_registers(vcpu: &VcpuFd) -> Result<GeneralRegisters, HypervisorError> {

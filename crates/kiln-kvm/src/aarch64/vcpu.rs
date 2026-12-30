@@ -2,14 +2,14 @@
 
 use std::ffi::c_int;
 
+use kiln_hypervisor::{
+    FloatingPointRegister, HypervisorError, RegisterId, VcpuAvailability, VcpuRegisters, VcpuStart,
+};
 use kvm_bindings::{KVM_ARM_VCPU_POWER_OFF, KVM_ARM_VCPU_SVE};
 use kvm_ioctls::VcpuFd;
 
 use super::super::refused;
 use super::super::vcpu::KvmVcpu;
-use kiln_hypervisor::{
-    FloatingPointRegister, HypervisorError, RegisterId, VcpuAvailability, VcpuRegisters, VcpuStart,
-};
 
 /// The size of a scalable vector register in the interface of KVM, in bytes.
 const SCALABLE_VECTOR_SIZE: usize = 256;

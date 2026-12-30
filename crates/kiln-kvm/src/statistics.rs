@@ -9,10 +9,9 @@ use std::os::fd::FromRawFd;
 use std::os::unix::fs::FileExt;
 use std::time::Duration;
 
+use kiln_hypervisor::{HypervisorError, Statistic, StatisticValue, StatisticsSource};
 use kvm_ioctls::VcpuFd;
 use vmm_sys_util::ioctl::ioctl;
-
-use kiln_hypervisor::{HypervisorError, Statistic, StatisticValue, StatisticsSource};
 
 /// `KVM_GET_STATS_FD`: returns a file with the statistics.
 const GET_STATISTICS_FILE: libc::c_ulong = 0xaece;

@@ -4,6 +4,7 @@
 //! KVM allocates the per-vCPU parts of the controller when it starts. All vCPUs must therefore
 //! exist before the start, and no vCPU can be created after it.
 
+use kiln_hypervisor::{GicAddresses, HypervisorError, INTERRUPT_PINS};
 use kvm_bindings::{
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,
     KVM_DEV_ARM_VGIC_GRP_NR_IRQS, KVM_VGIC_ITS_ADDR_TYPE, KVM_VGIC_V3_ADDR_TYPE_DIST,
@@ -14,7 +15,6 @@ use kvm_ioctls::VmFd;
 
 use super::super::refused;
 use super::device::{Attribute, Device};
-use kiln_hypervisor::{GicAddresses, HypervisorError, INTERRUPT_PINS};
 
 /// The number of interrupt IDs that are private to each vCPU. The shared interrupts follow them.
 pub(super) const PRIVATE_INTERRUPTS: u32 = 32;

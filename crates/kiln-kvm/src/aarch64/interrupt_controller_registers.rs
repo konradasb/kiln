@@ -2,8 +2,9 @@
 //!
 //! Each list of registers has the order in which KVM must receive the values.
 
-use super::interrupt_controller::PRIVATE_INTERRUPTS;
 use kiln_hypervisor::INTERRUPT_PINS;
+
+use super::interrupt_controller::PRIVATE_INTERRUPTS;
 
 /// The offsets of the registers of the distributor. A register with an array has an element for
 /// each interrupt.

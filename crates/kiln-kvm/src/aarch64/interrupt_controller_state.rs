@@ -3,6 +3,8 @@
 //! The state consists of registers and of tables in the guest memory. The guest has reserved memory
 //! for these tables, and KVM writes them there only on request.
 
+use kiln_hypervisor::interrupt_controller_state::{RegisterValue, VcpuInterruptState};
+use kiln_hypervisor::{HypervisorError, INTERRUPT_PINS, InterruptControllerState, vcpu_affinity};
 use kvm_bindings::{
     KVM_DEV_ARM_ITS_CTRL_RESET, KVM_DEV_ARM_ITS_RESTORE_TABLES, KVM_DEV_ARM_ITS_SAVE_TABLES,
     KVM_DEV_ARM_VGIC_GRP_CPU_SYSREGS, KVM_DEV_ARM_VGIC_GRP_CTRL, KVM_DEV_ARM_VGIC_GRP_DIST_REGS,
@@ -17,8 +19,6 @@ use super::interrupt_controller_registers::{
     distributor, distributor_registers, redistributor, redistributor_registers, shared_register,
     shared_registers, translation_service, vcpu_interface,
 };
-use kiln_hypervisor::interrupt_controller_state::{RegisterValue, VcpuInterruptState};
-use kiln_hypervisor::{HypervisorError, INTERRUPT_PINS, InterruptControllerState, vcpu_affinity};
 
 /// A group of registers in one of the devices of KVM.
 #[derive(Clone, Copy, Debug)]

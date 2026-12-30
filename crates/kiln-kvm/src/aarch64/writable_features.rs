@@ -5,6 +5,7 @@
 
 use std::ptr;
 
+use kiln_hypervisor::{HypervisorError, WritableFeatures};
 use kvm_bindings::{
     KVM_ARM_FEATURE_ID_RANGE, KVM_CAP_ARM_SUPPORTED_REG_MASK_RANGES, reg_mask_range,
 };
@@ -14,7 +15,6 @@ use vmm_sys_util::errno;
 use vmm_sys_util::ioctl::ioctl_with_mut_ref;
 
 use super::super::refused;
-use kiln_hypervisor::{HypervisorError, WritableFeatures};
 
 /// The request `KVM_ARM_GET_REG_WRITABLE_MASKS`.
 const GET_WRITABLE_MASKS: c_ulong = 0x8040_aeb6;

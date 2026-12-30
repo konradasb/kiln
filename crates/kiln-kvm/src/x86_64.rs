@@ -10,6 +10,10 @@ mod vm_clock;
 
 use std::time::Duration;
 
+use kiln_hypervisor::{
+    ARCH_CAPABILITIES, ClockReading, CpuidLeaf, HostFeatures, Hypervisor, HypervisorError,
+    INTERRUPT_PINS, MICROCODE_REVISION, ModelRegister, VmArchitecture,
+};
 use kvm_bindings::{
     CpuId, KVM_CAP_SPLIT_IRQCHIP, KVM_CPUID_FLAG_SIGNIFCANT_INDEX, KVM_MAX_CPUID_ENTRIES, Msrs,
     kvm_cpuid_entry2, kvm_enable_cap, kvm_msr_entry,
@@ -19,10 +23,6 @@ use kvm_ioctls::{Cap, VcpuFd, VmFd};
 use super::vm::KvmVm;
 use super::{Kvm, refused};
 pub(super) use debugging::{set_debugging, trap};
-use kiln_hypervisor::{
-    ARCH_CAPABILITIES, ClockReading, CpuidLeaf, HostFeatures, Hypervisor, HypervisorError,
-    INTERRUPT_PINS, MICROCODE_REVISION, ModelRegister, VmArchitecture,
-};
 pub(super) use vcpu::{VcpuDetails, report_pause};
 
 /// The KVM capabilities that only x86-64 requires, with their names for error messages.

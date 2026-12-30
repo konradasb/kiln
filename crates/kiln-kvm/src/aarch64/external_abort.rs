@@ -14,6 +14,7 @@
 //! exception is pending, injects an interrupt instead of the abort, and logs a kernel warning on
 //! the host. A guest could cause this warning at any time.
 
+use kiln_hypervisor::HypervisorError;
 use kvm_bindings::{
     KVM_CAP_ARM_INJECT_EXT_DABT, KVM_CAP_ARM_NISV_TO_USER, kvm_enable_cap, kvm_vcpu_events,
 };
@@ -21,7 +22,6 @@ use kvm_ioctls::VmFd;
 
 use super::super::refused;
 use super::super::vcpu::KvmVcpu;
-use kiln_hypervisor::HypervisorError;
 
 /// Requests an exit for each access that KVM cannot decode. Linux before 5.5 does not support this,
 /// and such an access then ends the VM.

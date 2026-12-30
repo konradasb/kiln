@@ -20,6 +20,7 @@ mod x86_64;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
 
+use kiln_hypervisor::{Hypervisor, HypervisorError, Vm};
 use kiln_units::ByteSize;
 use kvm_ioctls::{Cap, VmFd};
 
@@ -28,7 +29,6 @@ use self::aarch64 as architecture;
 use self::vm::KvmVm;
 #[cfg(target_arch = "x86_64")]
 use self::x86_64 as architecture;
-use kiln_hypervisor::{Hypervisor, HypervisorError, Vm};
 
 /// The KVM capabilities that all architectures require, with their names for error messages.
 const REQUIRED_CAPABILITIES: &[(Cap, &str)] = &[

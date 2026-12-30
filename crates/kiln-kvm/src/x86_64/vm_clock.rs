@@ -2,9 +2,8 @@
 
 use std::time::{Duration, SystemTime};
 
-use kvm_bindings::{KVM_CLOCK_HOST_TSC, KVM_CLOCK_REALTIME, kvm_clock_data};
-
 use kiln_hypervisor::ClockReading;
+use kvm_bindings::{KVM_CLOCK_HOST_TSC, KVM_CLOCK_REALTIME, kvm_clock_data};
 
 /// Converts a clock reading that KVM has just returned.
 ///

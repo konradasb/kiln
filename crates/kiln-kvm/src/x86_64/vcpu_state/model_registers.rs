@@ -1,11 +1,11 @@
 //! The model-specific registers (MSRs) of a vCPU. Each processor model has a different set of
 //! several hundred.
 
+use kiln_hypervisor::{HypervisorError, ModelRegister};
 use kvm_ioctls::VcpuFd;
 
 use super::super::{KVM_MAX_MSR_ENTRIES, TIMER_DEADLINE, model_registers, msrs};
 use super::refused;
-use kiln_hypervisor::{HypervisorError, ModelRegister};
 
 /// The register `IA32_TIME_STAMP_COUNTER`.
 const TIME_STAMP_COUNTER: u32 = 0x10;

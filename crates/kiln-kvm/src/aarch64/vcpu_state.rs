@@ -2,6 +2,8 @@
 //!
 //! KVM lists the registers of a vCPU, and allows them to be written in the same order.
 
+use kiln_hypervisor::vcpu_state::{Register, RunState, SystemError};
+use kiln_hypervisor::{HypervisorError, RegisterId, VcpuAvailability, VcpuState};
 use kvm_bindings::{
     KVM_MP_STATE_RUNNABLE, KVM_MP_STATE_STOPPED, RegList, kvm_mp_state, kvm_vcpu_events,
 };
@@ -10,8 +12,6 @@ use kvm_ioctls::VcpuFd;
 use super::super::refused;
 use super::super::vcpu::KvmVcpu;
 use super::vcpu::{unusable, write_register};
-use kiln_hypervisor::vcpu_state::{Register, RunState, SystemError};
-use kiln_hypervisor::{HypervisorError, RegisterId, VcpuAvailability, VcpuState};
 
 /// The size of the largest register that KVM supports, in bytes.
 const MAX_REGISTER_SIZE: usize = 256;

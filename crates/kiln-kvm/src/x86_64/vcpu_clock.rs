@@ -7,6 +7,7 @@
 
 use std::ptr;
 
+use kiln_hypervisor::{ClockReading, HypervisorError, ModelRegister, VcpuClock};
 use kvm_bindings::{KVM_VCPU_TSC_CTRL, KVM_VCPU_TSC_OFFSET, kvm_device_attr};
 use kvm_ioctls::VcpuFd;
 use libc::c_ulong;
@@ -15,7 +16,6 @@ use vmm_sys_util::ioctl::ioctl_with_ref;
 
 use super::super::refused;
 use super::{TIMER_DEADLINE, model_registers, set_model_registers};
-use kiln_hypervisor::{ClockReading, HypervisorError, ModelRegister, VcpuClock};
 
 /// The request `KVM_SET_DEVICE_ATTR`.
 const SET_ATTRIBUTE: c_ulong = 0x4018_aee1;

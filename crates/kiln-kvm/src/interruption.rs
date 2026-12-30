@@ -17,11 +17,10 @@ use std::mem::{self, MaybeUninit};
 use std::os::fd::AsRawFd;
 use std::ptr;
 
+use kiln_hypervisor::{HypervisorError, VcpuInterrupter};
 use kvm_ioctls::VcpuFd;
 use libc::{c_int, itimerspec, sigevent, sigset_t, timespec};
 use rustix::thread::gettid;
-
-use kiln_hypervisor::{HypervisorError, VcpuInterrupter};
 
 /// The request `KVM_SET_SIGNAL_MASK`, which `kvm-ioctls` does not support.
 const KVM_SET_SIGNAL_MASK: libc::Ioctl = 0x4004_ae8b;

@@ -4,6 +4,7 @@
 //! the guest causes for itself.
 
 use kiln_debugger::{Access, HardwareBreakpoint, Motion, Trap};
+use kiln_hypervisor::{Debugging, HypervisorError};
 use kvm_bindings::{
     KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_SINGLESTEP, KVM_GUESTDBG_USE_HW, KVM_GUESTDBG_USE_SW_BP,
     kvm_debug_exit_arch, kvm_guest_debug, kvm_guest_debug_arch,
@@ -11,7 +12,6 @@ use kvm_bindings::{
 use kvm_ioctls::VcpuFd;
 
 use super::super::refused;
-use kiln_hypervisor::{Debugging, HypervisorError};
 
 /// The bit of a control register that enables a breakpoint, and the bits for the kernel and for
 /// user space.

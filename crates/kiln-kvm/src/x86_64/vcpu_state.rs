@@ -4,6 +4,8 @@ mod events;
 mod model_registers;
 mod nested_guest;
 
+use kiln_hypervisor::vcpu_state::{DebugRegisters, RunState};
+use kiln_hypervisor::{ExtendedRegisters, HypervisorError, SystemRegisters, VcpuState};
 use kvm_bindings::{kvm_debugregs, kvm_lapic_state, kvm_mp_state, kvm_xcr, kvm_xcrs, kvm_xsave};
 use kvm_ioctls::VcpuFd;
 use zerocopy::{FromBytes, IntoBytes};
@@ -12,8 +14,6 @@ use super::refused;
 use super::registers::{
     general_registers, set_general_registers, set_system_registers, system_registers,
 };
-use kiln_hypervisor::vcpu_state::{DebugRegisters, RunState};
-use kiln_hypervisor::{ExtendedRegisters, HypervisorError, SystemRegisters, VcpuState};
 
 /// The run states with their numbers in KVM.
 const RUN_STATES: [(RunState, u32); 5] = [

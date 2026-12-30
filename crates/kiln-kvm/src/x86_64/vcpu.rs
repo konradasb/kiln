@@ -2,6 +2,10 @@
 
 use std::cell::Cell;
 
+use kiln_hypervisor::{
+    ClockReading, CpuidLeaf, ExtendedRegisters, GeneralRegisters, HypervisorError, ModelRegister,
+    SystemRegisters, VcpuAvailability, VcpuClock, VcpuRegisters, VcpuState, declares_hyper_v,
+};
 use kvm_bindings::{KVM_MP_STATE_UNINITIALIZED, kvm_mp_state};
 use kvm_ioctls::{Cap, VcpuFd};
 
@@ -11,10 +15,6 @@ use super::hyper_v;
 use super::registers;
 use super::vcpu_clock::{self, CounterScale};
 use super::vcpu_state;
-use kiln_hypervisor::{
-    ClockReading, CpuidLeaf, ExtendedRegisters, GeneralRegisters, HypervisorError, ModelRegister,
-    SystemRegisters, VcpuAvailability, VcpuClock, VcpuRegisters, VcpuState, declares_hyper_v,
-};
 
 /// The part of a KVM vCPU that depends on the architecture.
 #[derive(Debug, Default)]

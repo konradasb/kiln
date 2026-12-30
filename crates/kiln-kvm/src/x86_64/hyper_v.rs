@@ -6,10 +6,9 @@
 
 use std::ops::RangeInclusive;
 
+use kiln_hypervisor::HypervisorError;
 use kvm_bindings::{KVM_CAP_HYPERV_ENFORCE_CPUID, KVM_CAP_HYPERV_SYNIC2, kvm_enable_cap};
 use kvm_ioctls::VcpuFd;
-
-use kiln_hypervisor::HypervisorError;
 
 /// The registers of the synthetic interrupt controller and of the synthetic timers. KVM lists only
 /// the first register of each group.

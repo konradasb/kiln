@@ -15,6 +15,11 @@ mod writable_features;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
+use kiln_hypervisor::{
+    ClockReading, GicAddresses, HostFeatures, Hypervisor, HypervisorError, INTERRUPT_PINS,
+    InterruptControllerState, MessageController, RegisterId, SavableInterruptController,
+    VcpuFeatures, VcpuStart, VmArchitecture, WritableFeatures, host_counter,
+};
 use kvm_bindings::{
     KVM_ARM_IRQ_TYPE_SHIFT, KVM_ARM_IRQ_TYPE_SPI, KVM_ARM_VCPU_PSCI_0_2,
     KVM_ARM_VCPU_PTRAUTH_ADDRESS, KVM_ARM_VCPU_PTRAUTH_GENERIC, KVM_ARM_VCPU_SVE,
@@ -26,12 +31,6 @@ use super::vm::KvmVm;
 use super::{Kvm, refused};
 pub(super) use debugging::{set_debugging, trap};
 use interrupt_controller::Gic;
-use kiln_hypervisor::host_counter;
-use kiln_hypervisor::{
-    ClockReading, GicAddresses, HostFeatures, Hypervisor, HypervisorError, INTERRUPT_PINS,
-    InterruptControllerState, MessageController, RegisterId, SavableInterruptController,
-    VcpuFeatures, VcpuStart, VmArchitecture, WritableFeatures,
-};
 pub(super) use vcpu::{VcpuDetails, report_pause};
 
 /// The KVM capabilities that only aarch64 requires, with their names for error messages. The

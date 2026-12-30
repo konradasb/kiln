@@ -1,5 +1,7 @@
 //! Access to the state of nested virtualisation, for guests that run VMs themselves.
 
+use kiln_hypervisor::HypervisorError;
+use kiln_hypervisor::vcpu_state::NestedGuest;
 use kvm_bindings::nested::KvmNestedStateBuffer;
 use kvm_bindings::{
     KVM_STATE_NESTED_FORMAT_SVM, KVM_STATE_NESTED_GIF_SET, kvm_nested_state,
@@ -9,8 +11,6 @@ use kvm_ioctls::VcpuFd;
 use zerocopy::{FromBytes, IntoBytes};
 
 use super::{invalid, refused};
-use kiln_hypervisor::HypervisorError;
-use kiln_hypervisor::vcpu_state::NestedGuest;
 
 /// The value for an address that is not set.
 const NO_ADDRESS: u64 = u64::MAX;

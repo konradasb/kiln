@@ -6,6 +6,7 @@
 use std::io;
 
 use kiln_debugger::{Access, Exception, HardwareBreakpoint, Motion, Trap};
+use kiln_hypervisor::{Debugging, HypervisorError};
 use kvm_bindings::{
     KVM_GUESTDBG_BLOCKIRQ, KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_INJECT_BP, KVM_GUESTDBG_INJECT_DB,
     KVM_GUESTDBG_SINGLESTEP, KVM_GUESTDBG_USE_HW_BP, KVM_GUESTDBG_USE_SW_BP, kvm_debug_exit_arch,
@@ -14,7 +15,6 @@ use kvm_bindings::{
 use kvm_ioctls::VcpuFd;
 
 use super::super::refused;
-use kiln_hypervisor::{Debugging, HypervisorError};
 
 /// The bits of DR7 that are always set, or that request exact data breakpoints.
 const CONTROL: u64 = 0x600;

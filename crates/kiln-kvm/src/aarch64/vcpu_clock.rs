@@ -3,10 +3,10 @@
 //! KVM has one offset per counter for the whole VM. A write to a counter of one vCPU therefore
 //! changes the counters of all vCPUs, and they remain synchronised.
 
+use kiln_hypervisor::{ClockReading, HypervisorError, RegisterId, VcpuClock, host_counter};
+
 use super::super::vcpu::KvmVcpu;
 use super::vcpu::{read_register, write_register};
-use kiln_hypervisor::host_counter;
-use kiln_hypervisor::{ClockReading, HypervisorError, RegisterId, VcpuClock};
 
 impl KvmVcpu {
     /// Returns the counters of the vCPU, as they were at the instant `at`.

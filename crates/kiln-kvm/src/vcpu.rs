@@ -4,6 +4,10 @@ use std::io;
 use std::slice;
 use std::sync::Arc;
 
+use kiln_hypervisor::{
+    ClockReading, Debugging, DeviceAccess, HypervisorError, StatisticsSource, Vcpu,
+    VcpuAvailability, VcpuClock, VcpuInterrupter, VcpuState, VcpuStop,
+};
 use kiln_units::GuestAddress;
 #[cfg(target_arch = "aarch64")]
 use kvm_bindings::KVM_EXIT_ARM_NISV;
@@ -16,10 +20,6 @@ use super::architecture::{self, VcpuDetails};
 use super::interruption::{self, TimerInterrupter};
 use super::statistics::StatisticsFile;
 use super::vm::Machine;
-use kiln_hypervisor::{
-    ClockReading, Debugging, DeviceAccess, HypervisorError, StatisticsSource, Vcpu,
-    VcpuAvailability, VcpuClock, VcpuInterrupter, VcpuState, VcpuStop,
-};
 
 /// A KVM vCPU.
 #[derive(Debug)]
