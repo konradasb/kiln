@@ -190,6 +190,11 @@ pub(super) fn attach(file: &File, name: [u8; NAME_SIZE], attachment: Attachment)
     if attachment.has_several_queues {
         flags |= IFF_MULTI_QUEUE;
     }
+    attach_with(file, name, flags)
+}
+
+/// Attaches the file to a device with these flags (`IFF_*`).
+pub(super) fn attach_with(file: &File, name: [u8; NAME_SIZE], flags: c_int) -> io::Result<()> {
     let mut interface = InterfaceRequest {
         name,
         flags: u16::try_from(flags).map_err(io::Error::other)?,
