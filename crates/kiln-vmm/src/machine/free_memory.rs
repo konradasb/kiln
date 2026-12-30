@@ -139,13 +139,28 @@ impl Parts {
 
     /// Returns the pages written since the last call. If changes since the last snapshot are
     /// tracked, the pages are also added to these changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the host cannot report the pages. The changes since the last snapshot are then
+    /// incomplete, so they are discarded and the log ends.
     pub(super) fn take_logged_pages(&mut self) -> Result<PageSet, MachineError> {
-        let written = take_written_pages(&*self.board.vm, self.board.memory())
-            // The changes since the last snapshot are incomplete after this failure.
-            .inspect_err(|_| self.changes = None)?;
+        let written =
+            take_written_pages(&*self.board.vm, self.board.memory()).inspect_err(|_| {
+                self.changes = None;
+                self.end_write_log();
+            })?;
         if let Some(changes) = &mut self.changes {
             changes.add(&written);
         }
         Ok(written)
+    }
+}
+
+#[cfg(test)]
+impl Parts {
+    /// Returns whether the hypervisor logs the writes of the guest.
+    pub(crate) fn has_write_log(&self) -> bool {
+        take_written_pages(&*self.board.vm, self.board.memory()).is_ok()
     }
 }

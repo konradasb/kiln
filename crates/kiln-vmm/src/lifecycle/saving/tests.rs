@@ -1,20 +1,55 @@
-//! Tests of snapshots that are refused.
+//! Tests of snapshots that are refused or fail.
 
+use std::collections::BTreeMap;
 use std::fs::File;
+use std::time::Instant;
+use std::{env, thread};
 
 use kiln_lab_files::lab_kernel;
 use kiln_spec::{SerialOutput, VmSpec};
 use kiln_trace::TraceContext;
 use rustix::fs::{MemfdFlags, memfd_create};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule,
+};
 
 use super::*;
-use crate::DumpTarget;
+use crate::{DumpTarget, IncrementalFiles, SnapshotFiles};
+
+/// The request `KVM_GET_DIRTY_LOG`.
+const KVM_GET_DIRTY_LOG: u64 = 0x4010_ae42;
+
+/// Returns an empty file in memory.
+fn empty_file() -> File {
+    memfd_create(c"snapshot", MemfdFlags::CLOEXEC)
+        .unwrap()
+        .into()
+}
 
 /// Requests a crash dump as a part of this trace.
 fn dump(vm: &mut Vm, trace: Option<TraceContext>) -> Result<(), SnapshotError> {
     let _entered = enter(trace);
-    let file = memfd_create(c"dump", MemfdFlags::CLOEXEC).unwrap();
-    vm.save(DumpTarget::File(File::from(file)))
+    vm.save(DumpTarget::File(empty_file()))
+}
+
+/// Makes all requests for the log of written pages fail in this thread.
+fn forbid_dirty_log() {
+    let is_request = SeccompCondition::new(
+        1,
+        SeccompCmpArgLen::Dword,
+        SeccompCmpOp::Eq,
+        KVM_GET_DIRTY_LOG,
+    );
+    let rule = SeccompRule::new(vec![is_request.unwrap()]).unwrap();
+    let filter = SeccompFilter::new(
+        BTreeMap::from([(libc::SYS_ioctl, vec![rule])]),
+        SeccompAction::Allow,
+        SeccompAction::Errno(libc::EIO.cast_unsigned()),
+        env::consts::ARCH.try_into().unwrap(),
+    );
+    let program: BpfProgram = filter.unwrap().try_into().unwrap();
+    seccompiler::apply_filter(&program).unwrap();
 }
 
 #[test]
@@ -35,4 +70,49 @@ fn a_refused_snapshot_does_not_change_the_trace_of_the_current_one() {
     let error = dump(&mut vm, second).unwrap_err();
     assert!(matches!(error, SnapshotError::InProgress), "{error}");
     assert_eq!(vm.snapshot_trace, first);
+}
+
+/// Without the end of the log, the guest would remain slow, although no snapshot uses the log.
+#[test]
+#[ignore = "needs a lab host"]
+fn the_log_of_writes_ends_after_a_failure_to_read_it() {
+    let mut spec = VmSpec::default();
+    spec.boot.kernel = Some(lab_kernel());
+    spec.serial.output = SerialOutput::None;
+    spec.memory.track_changes = true;
+    let mut vm = Vm::new(spec, None).unwrap();
+    vm.act(Action::Start).unwrap();
+    let files = |incremental| SnapshotFiles {
+        state: empty_file(),
+        memory: empty_file(),
+        incremental,
+        disks: BTreeMap::new(),
+    };
+    vm.save(files(None)).unwrap();
+    let started = Instant::now();
+    let saved = loop {
+        vm.take_events();
+        if let Some(outcome) = vm.take_snapshot_outcome() {
+            break outcome.unwrap();
+        }
+        assert!(started.elapsed().as_secs() < 60);
+        thread::yield_now();
+    };
+    let Saved::Snapshot(description) = saved else {
+        unreachable!("{saved:?}");
+    };
+    assert!(vm.parts().unwrap().has_write_log());
+
+    let next = files(Some(IncrementalFiles {
+        parent: description.id,
+        changed_pages: empty_file(),
+    }));
+    let vm = thread::spawn(move || {
+        forbid_dirty_log();
+        vm.save(next).unwrap_err();
+        vm
+    });
+    let vm = vm.join().unwrap();
+    assert_eq!(vm.state(), VmState::Running);
+    assert!(!vm.parts().unwrap().has_write_log());
 }
