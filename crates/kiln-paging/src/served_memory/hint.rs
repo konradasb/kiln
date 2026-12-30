@@ -15,16 +15,17 @@ pub(super) fn of(
     positions: impl IntoIterator<Item = Range<u64>>,
     memory_size: u64,
 ) -> Vec<KilnMessage> {
-    let numbers = positions
-        .into_iter()
-        .flat_map(|part| part.start / PIECE_SIZE..part.end.div_ceil(PIECE_SIZE));
+    // The positions can be far beyond the end, and would then have too many pieces.
+    let numbers = positions.into_iter().flat_map(|part| {
+        let end = part.end.min(memory_size);
+        part.start / PIECE_SIZE..end.div_ceil(PIECE_SIZE)
+    });
     // Many of the positions are in the same piece.
     let numbers: BTreeSet<_> = numbers.collect();
     let starts = numbers
         .into_iter()
         .map(|number| number.saturating_mul(PIECE_SIZE));
-    let parts = starts.filter(|start| *start < memory_size);
-    let parts: Vec<_> = parts
+    let parts: Vec<_> = starts
         .map(|position| Part {
             position,
             size: PIECE_SIZE.min(memory_size.saturating_sub(position)),
@@ -66,6 +67,17 @@ mod tests {
         // The working set can come from a guest with more memory.
         let beyond = PIECE_SIZE..3 * PIECE_SIZE;
         assert_eq!(of(std::iter::once(beyond), PIECE_SIZE), []);
+    }
+
+    #[test]
+    fn a_huge_range_costs_only_the_pieces_of_the_memory() {
+        // The size of the memory in a snapshot is untrusted, and with it that of a working set.
+        let hints = of(std::iter::once(0..u64::MAX), 4096);
+        let ranges = vec![Part {
+            position: 0,
+            size: 4096,
+        }];
+        assert_eq!(hints, [KilnMessage::Soon { ranges }]);
     }
 
     #[test]

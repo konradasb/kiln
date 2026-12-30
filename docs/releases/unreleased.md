@@ -759,3 +759,5 @@ the release page on GitHub shows this text.
 - With `memory.track_changes`, the guest is no longer slower after its first snapshot has failed or
   was cancelled during the copy of the disks. Previously, Kiln logged its writes until the next
   snapshot.
+- A restore from a memory server accepts a snapshot whose working set exceeds the guest memory.
+  Previously, the hints to the server could need so much memory that the process ended.
