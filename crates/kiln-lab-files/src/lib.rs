@@ -15,7 +15,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-pub use conditions::{is_met_within, wait_until};
+pub use conditions::{is_met_within, result_of, wait_until};
 pub use limited_reader::LimitedReader;
 pub use programs::{RunningProgram, end_of, output_of, run_program};
 #[cfg(target_os = "linux")]

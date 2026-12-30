@@ -9,8 +9,9 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread;
 
-use kiln_lab_files::{RunningProgram, end_of, run_program, wait_until};
+use kiln_lab_files::{RunningProgram, end_of, result_of, run_program, wait_until};
 use serde_json::json;
 
 use crate::snapshots::wait_until_it_counts;
@@ -27,6 +28,13 @@ pub(crate) fn send(signal: &str, command: &Child) {
     let mut kill = Command::new("kill");
     kill.args([signal, &command.id().to_string()]);
     assert!(kill.status().unwrap().success());
+}
+
+/// Writes a part of a stream, which blocks until the program under test has read most of it.
+/// Returns the open pipe, so that the program waits for the rest.
+fn write_part<W: Write + Send + 'static>(mut input: W, part: Vec<u8>) -> W {
+    let writer = thread::spawn(move || input.write_all(&part).map(|()| input));
+    result_of("the write of the stream", writer).unwrap()
 }
 
 /// Returns a `kiln` command that ignores a signal, like a command under `nohup` ignores SIGHUP.
@@ -145,7 +153,7 @@ fn a_guest_survives_an_ignored_signal() {
     wait_until("the socket exists", || socket.exists());
     send("-HUP", &server);
     // A process that receives the signal exits within this time.
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    thread::sleep(std::time::Duration::from_millis(300));
     assert_eq!(server.try_wait().unwrap(), None);
     send("-TERM", &server);
     assert!(end_of(&mut server).unwrap().success());
@@ -166,9 +174,9 @@ fn an_interrupted_reception_leaves_no_files() {
     let mut reception = user.command(&["snapshot", "receive", received.to_str().unwrap()]);
     let mut reception = reception.stdin(Stdio::piped()).spawn().unwrap();
     // The other half never arrives.
-    let sent = fs::read(&stream).unwrap();
-    let mut input = reception.stdin.take().unwrap();
-    input.write_all(&sent[..sent.len() / 2]).unwrap();
+    let mut half = fs::read(&stream).unwrap();
+    half.truncate(half.len() / 2);
+    let input = write_part(reception.stdin.take().unwrap(), half);
     wait_until("the reception has begun", || fs::exists(&received).unwrap());
     send("-TERM", &reception);
     assert_eq!(end_of(&mut reception).unwrap().signal(), Some(SIGTERM));
@@ -215,8 +223,7 @@ fn a_killed_restore_leaves_no_process() {
     let half = half_of_stream(&user);
     let mut restore = user.command(&["snapshot", "restore", "-"]);
     let mut restore = restore.stdin(Stdio::piped()).spawn().unwrap();
-    let mut input = restore.stdin.take().unwrap();
-    input.write_all(&half).unwrap();
+    let _input = write_part(restore.stdin.take().unwrap(), half);
     let socket = user.directory.join("kiln/web/api.sock");
     wait_until("the process of the VM", || socket.exists());
     restore.kill().unwrap();
@@ -243,9 +250,8 @@ fn a_signal_ends_a_server_that_waits_for_a_stream() {
     wait_until("the socket", || socket.exists());
     let _client = request_restore(&socket, &stream);
     wait_until_opened(&server, &stream);
-    // The write returns when the server has read most of the stream.
-    let mut input = File::options().write(true).open(&stream).unwrap();
-    input.write_all(&half).unwrap();
+    let input = File::options().write(true).open(&stream).unwrap();
+    let _input = write_part(input, half);
     send("-TERM", &server);
     wait_until("the end of the server", || {
         server.try_wait().unwrap().is_some()

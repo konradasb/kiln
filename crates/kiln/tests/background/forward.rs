@@ -4,8 +4,9 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::process::{ChildStderr, Stdio};
 use std::thread;
+use std::time::Duration;
 
-use kiln_lab_files::{LimitedReader, RunningProgram, wait_until};
+use kiln_lab_files::{LimitedReader, RunningProgram, result_of, wait_until};
 
 use crate::user::User;
 
@@ -21,6 +22,9 @@ const SERVERS: &str = "busybox mount -t devtmpfs none /dev; busybox mount -t pro
 
 /// A size that exceeds all buffers between the client and the server.
 const LARGE: usize = 20_000_000;
+
+/// The time limit for each write to a connection.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Returns a user with a VM that runs the servers and the guest agent.
 fn user_with_servers() -> User {
@@ -55,7 +59,10 @@ impl Forwarding {
     }
 
     fn connect(&self, index: usize) -> TcpStream {
-        TcpStream::connect(self.addresses[index]).unwrap()
+        let stream = TcpStream::connect(self.addresses[index]).unwrap();
+        // Otherwise, a failed test would wait for the thread of a blocked write.
+        stream.set_write_timeout(Some(WRITE_TIMEOUT)).unwrap();
+        stream
     }
 
     fn errors(&mut self) -> BufReader<LimitedReader<ChildStderr>> {
@@ -135,7 +142,7 @@ fn an_end_of_the_vm_is_not_the_end_of_the_data() {
         stream.read_to_end(&mut content)
     });
     user.kiln(&["rm", "--force", "web"]);
-    let error = reader.join().unwrap().unwrap_err();
+    let error = result_of("the end of the data", reader).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionReset);
     let mut end = None;
     wait_until("the end of the command", || {

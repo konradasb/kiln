@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kiln_lab_files::result_of;
 use kiln_memory_protocol::{KilnMessage, MemoryServer};
 
 use crate::snapshots::wait_until_it_counts;
@@ -58,7 +59,7 @@ fn a_memory_server_provides_the_memory() {
     let vm = user.wait_for_state("web", "stopped");
     assert_eq!(vm["stop"]["reason"], "failed", "{vm}");
     assert!(vm.to_string().contains("KILN-E0508"), "{vm}");
-    let said = server.join().unwrap();
+    let said = result_of("the end of the memory server", server);
     let wants = said
         .iter()
         .filter(|said| matches!(said, KilnMessage::Want(_)));
@@ -115,6 +116,6 @@ fn a_vm_answers_while_a_pause_waits_for_the_memory_server() {
         let pause = pause.join().unwrap();
         println!("the pause: {pause:?}");
     });
-    server.join().unwrap();
+    let () = result_of("the end of the memory server", server);
     user.expect_no_vms();
 }

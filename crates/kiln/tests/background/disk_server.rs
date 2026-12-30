@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 
 use kiln_disk_protocol::{DiskServer, Pieces};
-use kiln_lab_files::{end_of, lab_root_disk, run_program};
+use kiln_lab_files::{end_of, lab_root_disk, result_of, run_program};
 use serde_json::Value;
 
 use crate::user::{AGENT, User};
@@ -77,7 +77,7 @@ fn forked_vms_share_a_disk_server() {
     let expected = "busybox md5sum </dev/vda";
     assert_eq!(script("web", expected), sum);
     user.kiln(&["rm", "--force", "web", "web-1"]);
-    let requests = serving.join().unwrap();
+    let requests = result_of("the end of the disk server", serving);
     assert!(requests.iter().all(|count| *count > 0), "{requests:?}");
     user.expect_no_vms();
 }
@@ -111,7 +111,8 @@ fn a_disk_server_is_added_to_a_running_vm() {
     let silent = DiskServer::listen(socket.as_ref()).unwrap();
     let mut adding = user.command(&["device", "add", "web", &disk(3_600_000)]);
     let mut adding = adding.spawn().unwrap();
-    let _connection = silent.accept().unwrap();
+    let accepting = thread::spawn(move || (silent.accept().unwrap(), silent));
+    let (_connection, silent) = result_of("the connection to the disk server", accepting);
     user.kiln(&["pause", "web"]);
     assert_eq!(user.inspect("web")["state"], "paused");
     user.kiln(&["resume", "web"]);
@@ -142,7 +143,7 @@ fn a_disk_server_is_added_to_a_running_vm() {
     assert_eq!(script("web", SUM), expected);
     user.kiln(&["device", "rm", "web", "disk1", "--timeout=60"]);
     user.kiln(&["rm", "--force", "web", "web-1"]);
-    let requests = serving.join().unwrap();
+    let requests = result_of("the end of the disk server", serving);
     assert!(requests.iter().all(|count| *count > 0), "{requests:?}");
     user.expect_no_vms();
 }
