@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::marker::PhantomData;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -47,7 +47,12 @@ impl<Message: DeserializeOwned> SimulatedVm<Message> {
 
     /// Sends a packet. The server may have closed the connection.
     pub(crate) fn say(&self, packet: impl AsRef<[u8]>) {
-        let _ = send_with_files(&self.socket, packet.as_ref(), &[]);
+        self.say_with_files(packet, &[]);
+    }
+
+    /// Sends a packet with files. The server may have closed the connection.
+    pub(crate) fn say_with_files(&self, packet: impl AsRef<[u8]>, files: &[BorrowedFd<'_>]) {
+        let _ = send_with_files(&self.socket, packet.as_ref(), files);
     }
 
     /// Requests a range.

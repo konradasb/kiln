@@ -26,6 +26,8 @@ have to find the end of a message.
   waits for the events that `awaited` returns, and calls `flush` again. `send_now` bypasses the
   queue, and can attach a file.
 - **Receiving never blocks.** `receive` returns nothing if no message has arrived.
+- **A server receives no files.** `receive_without_files` ignores the files of a message, and the
+  kernel does not open them.
 
 Only `connect`, `wait_within` and `flush_within` wait, each with a time limit. That of `connect`
 limits the wait for a program that listens, but does not accept connections. `connect_now` fails

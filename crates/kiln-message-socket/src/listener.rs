@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
-use kiln_unix_socket::{receive_with_files, send_with_files};
+use kiln_unix_socket::send_with_files;
 use rustix::io::retry_on_intr;
 use rustix::net::{
     AddressFamily, SocketAddrUnix, SocketFlags, SocketType, accept_with, bind, listen, socket_with,
@@ -15,7 +15,7 @@ use rustix::net::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::MAX_MESSAGE_SIZE;
+use crate::{MAX_MESSAGE_SIZE, receive_packet};
 
 /// A listening socket.
 #[derive(Debug)]
@@ -57,7 +57,8 @@ impl Listener {
 }
 
 impl<Sent: Serialize, Received: DeserializeOwned> Peer<Sent, Received> {
-    /// Waits for a message. Returns `None` if Kiln has closed the connection.
+    /// Waits for a message. Returns `None` if Kiln has closed the connection. Files of the
+    /// message are closed.
     ///
     /// # Errors
     ///
@@ -65,7 +66,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> Peer<Sent, Received> {
     pub fn receive(&mut self) -> io::Result<Option<Received>> {
         let mut packet = vec![0; MAX_MESSAGE_SIZE];
         let size = loop {
-            match receive_with_files(&self.socket, &mut packet, &mut Vec::new()) {
+            match receive_packet(&self.socket, &mut packet) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == ErrorKind::ConnectionReset => break 0,
                 size => break size?,

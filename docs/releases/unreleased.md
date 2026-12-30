@@ -748,3 +748,5 @@ the release page on GitHub shows this text.
 - `kiln migrate` refuses an override with an open file, such as `/dev/fd/5`, at once. Previously, the
   migration failed only after the copy of the guest memory.
 - The OpenAPI document describes the header `traceparent`, which every request accepts.
+- Memory and disk servers that use `kiln-content-server` ignore files that a VM attaches to a message.
+  Previously, the server opened them.

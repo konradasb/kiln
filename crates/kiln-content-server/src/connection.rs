@@ -73,7 +73,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> Connection<Sent, Received> {
             if self.stop.is_cancelled() {
                 return Err(ServerError::Stopped);
             }
-            if let Some((message, _)) = self.socket.receive()? {
+            if let Some(message) = self.socket.receive_without_files()? {
                 return Ok(message);
             }
         }
@@ -95,7 +95,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> Connection<Sent, Received> {
                 self.signal.clear();
                 return Ok(Event::Signal);
             }
-            if let Some((message, _)) = self.socket.receive()? {
+            if let Some(message) = self.socket.receive_without_files()? {
                 return Ok(Event::Message(message));
             }
         }

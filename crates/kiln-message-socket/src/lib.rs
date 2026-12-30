@@ -13,7 +13,7 @@ mod listener;
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, IoSliceMut};
 use std::marker::PhantomData;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::Arc;
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use kiln_unix_socket::{is_temporary, receive_with_files, send_with_files};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+use rustix::net::{RecvAncillaryBuffer, RecvFlags, ReturnFlags, recvmsg};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -202,7 +203,35 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
     /// Fails if the connection is closed, or if the packet is not a valid message.
     pub fn receive(&mut self) -> Result<Option<(Received, Option<File>)>, MessageError> {
         let mut files = Vec::new();
-        let mut receive = || receive_with_files(&*self.socket, &mut self.packet, &mut files);
+        let receive = |socket: &_, packet: &mut _| receive_with_files(socket, packet, &mut files);
+        let Some(message) = self.receive_by(receive)? else {
+            return Ok(None);
+        };
+        let file = files.pop().map(File::from);
+        if !files.is_empty() {
+            return Err(MessageError::SeveralFiles);
+        }
+        Ok(Some((message, file)))
+    }
+
+    /// Returns the next message, if one has arrived. Unlike with [`Self::receive`], the kernel does
+    /// not open any files of the message. An untrusted program can therefore not use up the open
+    /// files of this process.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection is closed, or if the packet is not a valid message.
+    pub fn receive_without_files(&mut self) -> Result<Option<Received>, MessageError> {
+        self.receive_by(receive_packet)
+    }
+
+    /// Returns the next message, if one has arrived. `receive` reads a packet from the socket, and
+    /// returns its size.
+    fn receive_by(
+        &mut self,
+        mut receive: impl FnMut(&OwnedFd, &mut [u8]) -> io::Result<usize>,
+    ) -> Result<Option<Received>, MessageError> {
+        let mut receive = || receive(&self.socket, &mut self.packet);
         let received = match receive() {
             // Linux first reports once that the connection was closed with unread data, and then
             // returns the last messages.
@@ -217,12 +246,7 @@ impl<Sent: Serialize, Received: DeserializeOwned> MessageSocket<Sent, Received> 
             Err(error) => return Err(MessageError::Connection(error)),
         };
         let packet = self.packet.get(..size).unwrap_or_default();
-        let message = serde_json::from_slice(packet)?;
-        let file = files.pop().map(File::from);
-        if !files.is_empty() {
-            return Err(MessageError::SeveralFiles);
-        }
-        Ok(Some((message, file)))
+        Ok(Some(serde_json::from_slice(packet)?))
     }
 }
 
@@ -230,6 +254,19 @@ impl<Sent, Received> AsFd for MessageSocket<Sent, Received> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.socket.as_fd()
     }
+}
+
+/// Reads a packet into `packet`, and returns its size. The kernel closes the attached files without
+/// opening them in this process.
+fn receive_packet(socket: &OwnedFd, packet: &mut [u8]) -> io::Result<usize> {
+    let mut packet = [IoSliceMut::new(packet)];
+    let mut no_files = RecvAncillaryBuffer::default();
+    let received = recvmsg(socket, &mut packet, &mut no_files, RecvFlags::empty())?;
+    if received.flags.contains(ReturnFlags::TRUNC) {
+        let message = "the packet exceeds the maximum size";
+        return Err(io::Error::new(ErrorKind::InvalidData, message));
+    }
+    Ok(received.bytes)
 }
 
 /// Returns an error message of the other program for display. The message can reach a terminal, so

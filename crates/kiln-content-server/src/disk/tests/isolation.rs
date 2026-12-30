@@ -25,6 +25,16 @@ fn a_vm_cannot_change_the_cache_file() {
 }
 
 #[test]
+fn the_server_does_not_open_files_of_a_vm() {
+    let image = image(2, Numbered::default());
+    let vm = connect(&image);
+    let file = cache();
+    // An attempt to open several files would end the connection.
+    vm.say_with_files(HELLO, &[file.as_fd(), file.as_fd()]);
+    assert!(matches!(vm.hear(), ServerMessage::Welcome { .. }));
+}
+
+#[test]
 fn vms_take_turns() {
     let (gate, starts) = Gate::new();
     let source = Arc::new(Numbered {

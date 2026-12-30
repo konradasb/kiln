@@ -56,6 +56,21 @@ fn an_invalid_or_long_packet_is_an_error() {
 }
 
 #[test]
+fn files_of_a_message_can_be_ignored() {
+    let (mut socket, other) = pair();
+    assert!(socket.receive_without_files().unwrap().is_none());
+    let null = File::open("/dev/null").unwrap();
+    send(&other, b"\"one\"", &[&null, &null]);
+    assert_eq!(socket.receive_without_files().unwrap().unwrap(), "one");
+    send(&other, &vec![b' '; MAX_MESSAGE_SIZE + 1], &[]);
+    let error = socket.receive_without_files().unwrap_err();
+    assert!(matches!(error, MessageError::Connection(_)), "{error}");
+    drop(other);
+    let error = socket.receive_without_files().unwrap_err();
+    assert!(matches!(error, MessageError::Closed), "{error}");
+}
+
+#[test]
 fn messages_wait_for_space_in_the_socket() {
     let (mut socket, other) = pair();
     let mut sent = 0;
