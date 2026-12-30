@@ -154,6 +154,12 @@ fn an_image_is_removed_with_its_last_name() {
     assert!(!one.disk.exists());
     assert_eq!(store.names(), ["second:latest", "two:latest"]);
 
+    // The next import of the same content does not bring the names back.
+    store.add("one", &[]).unwrap();
+    assert_eq!(store.names(), ["second:latest", "two:latest"]);
+    let digest = one.digest.to_string();
+    assert_eq!(store.0.remove(&digest, &unused).unwrap(), Removed::Image);
+
     // A digest means the image, and not one of its names.
     let digest = store.0.find("two").unwrap().digest.to_string();
     assert_eq!(store.0.remove(&digest, &unused).unwrap(), Removed::Image);

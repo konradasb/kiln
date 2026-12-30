@@ -28,6 +28,25 @@ fn run_with(
     unsafe { run_in_fork(Task::Conversion, kept, cpu_time, work, is_wanted) }
 }
 
+/// The C library needs these files to connect to a registry by name.
+#[test]
+fn a_download_reads_no_files_but_those_for_names_of_hosts() {
+    let work = || {
+        for path in RESOLVER_FILES {
+            // `io::read_to_string` would also request the size, which the process may not do.
+            let read = |mut file: File| file.read(&mut [0; 4096]);
+            let error = File::open(path).and_then(read).err();
+            let is_unexpected = error.filter(|error| error.kind() != io::ErrorKind::NotFound);
+            assert!(is_unexpected.is_none(), "{path}: {is_unexpected:?}");
+        }
+        let error = File::open("/etc/passwd").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        Ok(())
+    };
+    // SAFETY: the work starts no threads and waits for no locks.
+    unsafe { run_in_fork(Task::Download, &[], CPU_TIME, work, &|| true) }.unwrap();
+}
+
 /// Uses the CPU forever.
 fn spin() -> Result<(), StoreError> {
     loop {
