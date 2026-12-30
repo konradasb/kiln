@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use kiln_units::{ByteSize, GuestAddress};
 
-use crate::backing::create_memfd;
+use crate::host::create_memory_file;
 use crate::mapping::{Mapping, Pages, Source};
 use crate::written_pages::{PAGE, PAGES_IN_WORD};
 use crate::{MemoryError, RamRange};
@@ -70,7 +70,7 @@ impl SharedWriteLog {
         // A file is mapped in whole pages.
         let size = ByteSize::from_bytes(size.next_multiple_of(PAGE.as_u64()));
         let create = || {
-            let file = create_memfd("kiln-write-log", size, Pages::Small)?;
+            let file = create_memory_file("kiln-write-log", size, Pages::Small)?;
             let source = Source::File {
                 file: &file,
                 offset: 0,
@@ -141,6 +141,7 @@ impl LoggedWrites<'_> {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::FileExt;

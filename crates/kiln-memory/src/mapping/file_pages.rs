@@ -9,11 +9,12 @@ use std::io;
 use std::os::fd::BorrowedFd;
 
 use kiln_units::ByteSize;
-use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap, mmap_anonymous};
+use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous};
 
 use super::lost_pages::Watch;
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
 use crate::FileAccess;
+use crate::host::{PageAdvice, advise};
 
 impl Mapping {
     /// Maps a file of `content` bytes at the start of a new mapping of `size` bytes. The writes of
@@ -93,7 +94,7 @@ impl Mapping {
             unsafe {
                 let address = start.as_ptr().cast();
                 mmap(address, length, protection, flags, file, position)?;
-                madvise(address, length, Advice::LinuxDontDump)?;
+                advise(address, length, PageAdvice::ExcludeFromCoreDumps)?;
             }
             Ok(())
         };
@@ -107,7 +108,7 @@ impl Mapping {
         // After an error, the next read of the page repeats the operation and reports the cause.
         // SAFETY: `pointer` checked that the range is in the mapping, and the content does not
         // change.
-        let _ = unsafe { madvise(start.as_ptr().cast(), length, Advice::LinuxPopulateRead) };
+        let _ = unsafe { advise(start.as_ptr().cast(), length, PageAdvice::MapToRead) };
         Some(())
     }
 

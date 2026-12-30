@@ -79,6 +79,7 @@ impl GuestMemory {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use kiln_units::{ByteSize, GuestAddress};

@@ -37,6 +37,7 @@ pub fn fill_small_gaps(file: &File, parts: &[Range<u64>]) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::MetadataExt;

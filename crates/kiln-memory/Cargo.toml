@@ -12,7 +12,7 @@ publish.workspace = true
 kiln-units.workspace = true
 libc.workspace = true
 log.workspace = true
-rustix = { workspace = true, features = ["fs", "mm", "system"] }
+rustix = { workspace = true, features = ["fs", "mm", "shm", "system"] }
 thiserror.workspace = true
 zerocopy.workspace = true
 

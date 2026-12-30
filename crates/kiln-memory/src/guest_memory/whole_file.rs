@@ -17,7 +17,7 @@ use rustix::fs::{SeekFrom, seek};
 use rustix::io::Errno;
 
 use super::{GuestMemory, Region};
-use crate::fault_file::address_range;
+use crate::address_range::address_range;
 use crate::{MemoryError, RamRange};
 pub use page_runs::PageRun;
 
@@ -466,5 +466,6 @@ fn for_each_data(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests;

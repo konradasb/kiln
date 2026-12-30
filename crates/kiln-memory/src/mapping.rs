@@ -26,13 +26,11 @@ pub(crate) use allocation::Pages;
 use file_transfer::{read_file, write_file};
 use kiln_units::ByteSize;
 use lost_pages::Watch;
-use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap, mmap_anonymous, munmap};
+use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous, munmap};
 use shared_copy::{WORD, copy_in, copy_out, is_zero};
 
+use crate::host::{PAGE_SIZE, PageAdvice, advise};
 use crate::present_pages::PresentPages;
-
-/// The page size of the host, and therefore the granularity of mappings.
-const PAGE_SIZE: usize = 4096;
 
 /// The alignment of huge pages, on x86-64 and on aarch64 with 4 KiB pages.
 const HUGE_PAGE: usize = 2 << 20;
@@ -87,11 +85,19 @@ impl Kind {
         self.pages().size()
     }
 
-    /// Returns the `madvise` advice that frees pages.
-    fn advice_to_forget(self) -> Advice {
+    /// Returns the advice that frees pages whose content is not needed.
+    fn advice_to_forget(self) -> PageAdvice {
         match self {
-            Self::Private(_) => Advice::LinuxDontNeed,
-            Self::Shared(_) => Advice::LinuxRemove,
+            Self::Private(_) => PageAdvice::Discard,
+            Self::Shared(_) => PageAdvice::RemoveFromFile,
+        }
+    }
+
+    /// Returns the advice that zeroes pages.
+    fn advice_to_clear(self) -> PageAdvice {
+        match self {
+            Self::Private(_) => PageAdvice::Clear,
+            Self::Shared(_) => PageAdvice::RemoveFromFile,
         }
     }
 }
@@ -153,10 +159,10 @@ impl Mapping {
         // SAFETY: this only changes the content of core dumps, and the range is the mapping of this
         // value.
         unsafe {
-            madvise(
+            advise(
                 self.start.as_ptr().cast(),
                 self.length,
-                Advice::LinuxDontDump,
+                PageAdvice::ExcludeFromCoreDumps,
             )
         }?;
         Ok(())
@@ -167,10 +173,10 @@ impl Mapping {
         // SAFETY: this does not affect the current process, and the range is the mapping of this
         // value.
         unsafe {
-            madvise(
+            advise(
                 self.start.as_ptr().cast(),
                 self.length,
-                Advice::LinuxDontFork,
+                PageAdvice::ExcludeFromForks,
             )
         }?;
         Ok(())
@@ -181,7 +187,7 @@ impl Mapping {
         let start = self.start.as_ptr().cast();
         // SAFETY: this does not affect the current process, and the range is the mapping of this
         // value.
-        unsafe { madvise(start, self.length, Advice::LinuxDoFork) }?;
+        unsafe { advise(start, self.length, PageAdvice::IncludeInForks) }?;
         Ok(())
     }
 
@@ -350,10 +356,10 @@ impl Mapping {
         if self.is_watched() {
             return self.replace_with_new_memory();
         }
-        let advice = self.kind.advice_to_forget();
+        let advice = self.kind.advice_to_clear();
         // SAFETY: the range is the mapping of this value, which remains mapped. The guest may also
         // change the content at any time, so no code relies on it.
-        unsafe { madvise(self.start.as_ptr().cast(), self.length, advice) }?;
+        unsafe { advise(self.start.as_ptr().cast(), self.length, advice) }?;
         Ok(())
     }
 
@@ -372,7 +378,7 @@ impl Mapping {
             // SAFETY: `pointer` checked that the range is in the mapping, which remains mapped. The
             // guest may also change the content at any time, so no code relies on it.
             let forgotten = unsafe {
-                madvise(
+                advise(
                     start.as_ptr().cast(),
                     last.abs_diff(first),
                     self.kind.advice_to_forget(),

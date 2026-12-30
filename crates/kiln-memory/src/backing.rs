@@ -1,12 +1,11 @@
 //! Sources of the host memory for guest RAM.
 
 use std::fs::File;
-use std::io;
 
 use kiln_units::ByteSize;
-use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
 
 use crate::MemoryError;
+use crate::host::create_memory_file;
 use crate::mapping::Pages;
 
 /// The source of the host memory for guest RAM.
@@ -72,7 +71,7 @@ impl Backing {
         match self {
             Self::Private | Self::SmallPages | Self::ReservedPages(_) | Self::Staging => Ok(None),
             Self::Memfd | Self::MemfdOfSmallPages | Self::MemfdOfReservedPages(_) => {
-                let file = create_memfd("kiln-guest-memory", size, pages);
+                let file = create_memory_file("kiln-guest-memory", size, pages);
                 file.map(Some).map_err(|source| MemoryError::Host {
                     action: "allocate",
                     size,
@@ -96,23 +95,4 @@ impl Backing {
             }
         }
     }
-}
-
-/// Creates a memfd with a sealed size, so that no process with access to it can cause a fault in
-/// another.
-pub(crate) fn create_memfd(name: &str, size: ByteSize, pages: Pages) -> io::Result<File> {
-    let pages = match pages {
-        Pages::Transparent | Pages::Small => MemfdFlags::empty(),
-        Pages::Reserved(ReservedPageSize::TwoMebibytes) => {
-            MemfdFlags::HUGETLB | MemfdFlags::HUGE_2MB
-        }
-        Pages::Reserved(ReservedPageSize::OneGibibyte) => {
-            MemfdFlags::HUGETLB | MemfdFlags::HUGE_1GB
-        }
-    };
-    let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | pages;
-    let file = File::from(memfd_create(name, flags)?);
-    file.set_len(size.as_u64())?;
-    fcntl_add_seals(&file, SealFlags::GROW | SealFlags::SHRINK)?;
-    Ok(file)
 }

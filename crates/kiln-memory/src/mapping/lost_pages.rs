@@ -250,6 +250,9 @@ mod tests {
         assert!(!has(0x1000));
     }
 
+    // macOS does not tell the handler whether a program sent the signal. The previous action then
+    // applies to the next loss, which ends the process.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_sent_signal_neither_marks_a_loss_nor_removes_the_handler() {
         let watch = Watch::new(0x5000..0x6000).unwrap();

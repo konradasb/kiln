@@ -16,7 +16,8 @@ use std::os::fd::OwnedFd;
 use kiln_units::ByteSize;
 use rustix::fs::{Mode, OFlags};
 
-use crate::fault_file::{Origin, Watched, address_range, has_feature, open, register};
+use crate::address_range::address_range;
+use crate::fault_file::{Origin, Watched, has_feature, open, register};
 use crate::written_pages::PAGE;
 use crate::{GuestMemory, MemoryError};
 

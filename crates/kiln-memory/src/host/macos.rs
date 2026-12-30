@@ -1,0 +1,170 @@
+//! The operations of macOS on Apple silicon.
+//!
+//! macOS has no huge pages that a program can request. A request for them returns an error.
+
+use std::ffi::{c_int, c_void};
+use std::fs::File;
+use std::io;
+use std::process;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use kiln_units::ByteSize;
+use rustix::fs::{Mode, fstatfs};
+use rustix::io::Errno;
+use rustix::mm::MapFlags;
+use rustix::shm;
+
+use super::PageAdvice;
+use crate::ReservedPageSize;
+use crate::mapping::Pages;
+
+/// The page size of the host, and therefore the granularity of mappings.
+pub(crate) const PAGE_SIZE: usize = 16384;
+
+/// Gives advice on `length` bytes from `start`.
+///
+/// # Safety
+///
+/// The conditions are those of [`super::advise`].
+pub(super) unsafe fn advise(
+    start: *mut c_void,
+    length: usize,
+    advice: PageAdvice,
+) -> rustix::io::Result<()> {
+    let of_pages = |advice| {
+        // SAFETY: the caller guarantees the conditions.
+        successful(unsafe { libc::madvise(start, length, advice) })
+    };
+    let of_forks = |inheritance| {
+        // SAFETY: this only affects later processes. The caller owns the range.
+        successful(unsafe { libc::minherit(start, length, inheritance) })
+    };
+    match advice {
+        PageAdvice::Discard => of_pages(libc::MADV_FREE),
+        PageAdvice::Clear => of_pages(libc::MADV_ZERO),
+        PageAdvice::MapToRead => of_pages(libc::MADV_WILLNEED),
+        PageAdvice::ExcludeFromForks => of_forks(libc::VM_INHERIT_NONE),
+        PageAdvice::IncludeInForks => of_forks(libc::VM_INHERIT_COPY),
+        // macOS cannot exclude a part of a process. Its default limit for core dumps is zero.
+        PageAdvice::ExcludeFromCoreDumps => Ok(()),
+        PageAdvice::RemoveFromFile
+        | PageAdvice::PreferHugePages
+        | PageAdvice::RequireSmallPages
+        | PageAdvice::Allocate => Err(Errno::INVAL),
+    }
+}
+
+/// Converts the result of a system call.
+fn successful(result: c_int) -> rustix::io::Result<()> {
+    if result == 0 {
+        return Ok(());
+    }
+    Err(Errno::from_io_error(&io::Error::last_os_error()).unwrap_or(Errno::INVAL))
+}
+
+/// Creates a shared memory object, and removes its name at once. macOS cannot seal its size, but
+/// allows only the first change of it. The object cannot be read or written like a file.
+///
+/// macOS limits the name to 31 bytes, so it does not contain `_name`.
+pub(crate) fn create_memory_file(_name: &str, size: ByteSize, pages: Pages) -> io::Result<File> {
+    /// The number of objects that this process has created.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    if let Pages::Reserved(_) = pages {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("/kiln-{}-{count}", process::id());
+    let flags = shm::OFlags::RDWR | shm::OFlags::CREATE | shm::OFlags::EXCL;
+    let file = File::from(shm::open(&name, flags, Mode::RUSR | Mode::WUSR)?);
+    shm::unlink(&name)?;
+    file.set_len(size.as_u64())?;
+    Ok(file)
+}
+
+/// Fails, because macOS has no pool of huge pages.
+pub(crate) fn flags_for_reserved_pages(_size: ReservedPageSize) -> io::Result<MapFlags> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// Returns whether the file is on a network file system. A request for the size of such a file can
+/// block for as long as the server does not respond.
+pub(crate) fn is_remote(file: &File) -> io::Result<bool> {
+    /// The flag `MNT_LOCAL` of a file system whose data is on this host.
+    const IS_LOCAL: u32 = 0x1000;
+    Ok(fstatfs(file)?.f_flags & IS_LOCAL == 0)
+}
+
+/// Returns true, because macOS creates its swap space when it needs some.
+pub(crate) fn has_swap_space() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use kiln_units::GuestAddress;
+
+    use crate::{Backing, GuestMemory, RamRange};
+
+    use super::*;
+
+    /// Returns 1 MiB of guest memory.
+    fn memory(backing: Backing) -> (GuestMemory, RamRange) {
+        let range = RamRange {
+            start: GuestAddress::new(1 << 32),
+            size: ByteSize::from_mib(1),
+        };
+        (GuestMemory::new(&[range], backing).unwrap(), range)
+    }
+
+    #[test]
+    fn cleared_memory_is_zero_and_reusable() {
+        let (memory, range) = memory(Backing::Private);
+        memory.write_bytes(range.start, &[7; 10_000]).unwrap();
+        memory.clear().unwrap();
+        let mut content = [1; 10_000];
+        memory.read_bytes(range.start, &mut content).unwrap();
+        assert!(content.iter().all(|byte| *byte == 0));
+        memory.write(range.start, &5_u64).unwrap();
+        assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
+    }
+
+    #[test]
+    fn memory_can_be_touched_forgotten_and_excluded_from_forks() {
+        let (memory, range) = memory(Backing::Private);
+        memory.touch(range).unwrap();
+        memory.forget(range).unwrap();
+        memory.write(range.start, &5_u64).unwrap();
+        assert_eq!(memory.read::<u64>(range.start).unwrap(), 5);
+        // SAFETY: the function does not fork.
+        unsafe { memory.exclude_from_forks(|| ()) }.unwrap();
+    }
+
+    #[test]
+    fn a_memory_file_can_be_mapped_again() {
+        let (memory, range) = memory(Backing::Memfd);
+        memory.write(range.start, &5_u64).unwrap();
+        let file = memory.file().unwrap().try_clone().unwrap();
+        let again = GuestMemory::new(&[range], Backing::File(file)).unwrap();
+        assert_eq!(again.read::<u64>(range.start).unwrap(), 5);
+    }
+
+    #[test]
+    fn reserved_pages_are_refused() {
+        let size = ReservedPageSize::TwoMebibytes;
+        let range = RamRange {
+            start: GuestAddress::new(0),
+            size: size.size(),
+        };
+        for backing in [
+            Backing::ReservedPages(size),
+            Backing::MemfdOfReservedPages(size),
+        ] {
+            assert!(GuestMemory::new(&[range], backing).is_err());
+        }
+    }
+
+    #[test]
+    fn a_local_file_is_not_remote() {
+        assert!(!is_remote(&File::open("/usr/lib/dyld").unwrap()).unwrap());
+    }
+}

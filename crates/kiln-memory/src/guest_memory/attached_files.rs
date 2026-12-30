@@ -136,6 +136,7 @@ impl AttachedFile {
     }
 
     /// Returns the number of users of the mapping, including this one.
+    #[cfg(target_os = "linux")]
     #[cfg(test)]
     pub(super) fn user_count(&self) -> usize {
         Arc::strong_count(&self.0)

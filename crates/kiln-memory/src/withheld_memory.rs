@@ -15,9 +15,8 @@ use kiln_units::{ByteSize, GuestAddress};
 use rustix::io::Errno;
 use rustix::ioctl::{Updater, ioctl, opcode};
 
-use crate::fault_file::{
-    AddressRange, Origin, VERSION, Watched, address_range, has_feature, open, register,
-};
+use crate::address_range::{AddressRange, address_range};
+use crate::fault_file::{Origin, VERSION, Watched, has_feature, open, register};
 use crate::written_pages::{BYTES_IN_PAGE, PAGE};
 use crate::{GuestMemory, MemoryError, RamRange};
 

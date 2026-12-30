@@ -7,9 +7,9 @@ use std::io;
 use std::ops::Range;
 
 use kiln_units::ByteSize;
-use rustix::system::sysinfo;
 
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
+use crate::host::has_swap_space;
 
 /// The number of pages for one call. The kernel writes one byte for each.
 const PAGES_AT_ONCE: usize = 4096;
@@ -80,7 +80,7 @@ impl Mapping {
             // SAFETY: the range is mapped, as `pointer` checked. The kernel writes one byte for
             // each page of the range, of which there are at most as many as `pages` has bytes.
             let result =
-                unsafe { libc::mincore(address.as_ptr().cast(), size, pages.as_mut_ptr()) };
+                unsafe { libc::mincore(address.as_ptr().cast(), size, pages.as_mut_ptr().cast()) };
             if result != 0 {
                 return Some(Err(io::Error::last_os_error()));
             }
@@ -99,9 +99,4 @@ impl Mapping {
         }
         Some(Ok(found))
     }
-}
-
-/// Returns whether the host has swap space.
-fn has_swap_space() -> bool {
-    sysinfo().totalswap > 0
 }

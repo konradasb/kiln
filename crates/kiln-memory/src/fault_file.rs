@@ -7,13 +7,12 @@ use std::ffi::c_void;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::ptr;
 
-use kiln_units::ByteSize;
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 use rustix::ioctl::{Ioctl, IoctlOutput, Opcode, Updater, ioctl, opcode};
 use rustix::mm::{UserfaultfdFlags, userfaultfd};
 
-use crate::{GuestMemory, MemoryError, RamRange};
+use crate::address_range::AddressRange;
 
 /// The device that opens a userfaultfd for processes without permission for the system call.
 const DEVICE: &str = "/dev/userfaultfd";
@@ -53,16 +52,6 @@ struct Greeting {
     features: u64,
     /// The supported ioctls.
     requests: u64,
-}
-
-/// A range of addresses in this process: `struct uffdio_range`.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub(crate) struct AddressRange {
-    /// The first address.
-    pub(crate) start: u64,
-    /// The size in bytes.
-    pub(crate) length: u64,
 }
 
 /// The registration of a range: `struct uffdio_register`.
@@ -163,18 +152,4 @@ fn open_file(origin: Origin) -> Result<OwnedFd, Errno> {
     let device = rustix::fs::open(DEVICE, OFlags::RDWR | OFlags::CLOEXEC, Mode::empty())?;
     // SAFETY: the ioctl takes the flags of the system call, and returns the same kind of file.
     unsafe { ioctl(&device, Open(flags)) }
-}
-
-/// Returns the location of a range of guest memory in this process. Parts of the range may be
-/// unplugged.
-pub(crate) fn address_range(
-    memory: &GuestMemory,
-    range: RamRange,
-) -> Result<AddressRange, MemoryError> {
-    let host = memory.mapped_range(range)?;
-    let address = ByteSize::from_usize(host.as_ptr().expose_provenance());
-    Ok(AddressRange {
-        start: address.as_u64(),
-        length: range.size.as_u64(),
-    })
 }

@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use kiln_units::ByteSize;
 use rustix::io::Errno;
-use rustix::mm::{Advice, MapFlags, ProtFlags, madvise, mmap, mmap_anonymous};
+use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous};
 
 use super::{HUGE_PAGE, Kind, Mapping, PAGE_SIZE};
 use crate::ReservedPageSize;
+use crate::host::{PageAdvice, advise, flags_for_reserved_pages};
 use crate::present_pages::PresentPages;
 
 /// The pages of new memory.
@@ -57,11 +58,7 @@ impl Mapping {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let protection = ProtFlags::READ | ProtFlags::WRITE;
-        let size = match size {
-            ReservedPageSize::TwoMebibytes => MapFlags::HUGE_2MB,
-            ReservedPageSize::OneGibibyte => MapFlags::HUGE_1GB,
-        };
-        let private = MapFlags::PRIVATE | MapFlags::HUGETLB | size;
+        let private = MapFlags::PRIVATE | flags_for_reserved_pages(size)?;
         let anywhere = ptr::null_mut();
         // SAFETY: without a fixed address, the kernel chooses a range without other mappings.
         let start = unsafe {
@@ -123,13 +120,13 @@ impl Mapping {
     /// Requests these pages from the kernel for the whole mapping, unless they are reserved ones.
     pub(super) fn advise_page_size(&self, pages: Pages) {
         let advice = match pages {
-            Pages::Transparent => Advice::LinuxHugepage,
-            Pages::Small => Advice::LinuxNoHugepage,
+            Pages::Transparent => PageAdvice::PreferHugePages,
+            Pages::Small => PageAdvice::RequireSmallPages,
             Pages::Reserved(_) => return,
         };
         // Kernels without huge pages do not know this advice.
         // SAFETY: this only changes the size of the pages in the mapping.
-        let _ = unsafe { madvise(self.start.as_ptr().cast(), self.length, advice) };
+        let _ = unsafe { advise(self.start.as_ptr().cast(), self.length, advice) };
     }
 
     /// Allocates the pages of `length` bytes from `offset`, as a write would. Returns `None` if the
@@ -191,6 +188,6 @@ impl Mapping {
         let start = self.pointer(first, length).ok_or(Errno::INVAL)?;
         // SAFETY: `pointer` checked that the range is in the mapping, and the content does not
         // change.
-        unsafe { madvise(start.as_ptr().cast(), length, Advice::LinuxPopulateWrite) }
+        unsafe { advise(start.as_ptr().cast(), length, PageAdvice::Allocate) }
     }
 }

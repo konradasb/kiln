@@ -5,7 +5,7 @@
 //! page table of the process provides the same information in 20 µs.
 //!
 //! This is only valid for memory that is private to this process. A page of shared memory can have
-//! content that this process has not accessed yet.
+//! content that this process has not accessed yet. The file with the page table exists only on Linux.
 #![expect(unsafe_code, reason = "the kernel writes to a list that it is given")]
 
 use std::fs::File;
@@ -15,7 +15,7 @@ use std::process;
 
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
-use rustix::ioctl::{Updater, ioctl, opcode};
+use rustix::ioctl::{Opcode, Updater, ioctl, opcode};
 
 /// The page table file of the kernel.
 const PAGE_TABLE: &str = "/proc/self/pagemap";
@@ -118,7 +118,7 @@ struct FoundRange {
 }
 
 /// The ioctl number `PAGEMAP_SCAN`.
-const SCAN: u32 = opcode::read_write::<Scan>(b'f', 16);
+const SCAN: Opcode = opcode::read_write::<Scan>(b'f', 16);
 
 /// The page table of this process.
 #[derive(Debug)]
@@ -245,6 +245,7 @@ impl PresentPages {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -192,6 +192,7 @@ memory copy.
 | `mapping/allocation.rs` | the pages of private memory |
 | `mapping/instruction_cache.rs` | instruction caches of aarch64 after a write of a debugger |
 | `mapping.rs`, `mapping/` | `mmap`, file mappings and the signal handler |
+| `host.rs`, `host/linux.rs`, `host/macos.rs` | the operations that differ between the systems: advice on pages, memory files and page sizes |
 | `mapping/shared_copy.rs` | copies with atomic accesses |
 | `host_range.rs`, `io_buffers.rs` | validated ranges for system calls |
 | `device_memory.rs` | the mapping of registers of a passed-through device |

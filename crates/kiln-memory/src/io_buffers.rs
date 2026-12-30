@@ -455,5 +455,6 @@ fn transferred(result: libc::ssize_t) -> io::Result<ByteSize> {
         .map_err(|_| io::Error::last_os_error())
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests;

@@ -511,5 +511,6 @@ fn check_u16_alignment(address: GuestAddress) -> Result<(), MemoryError> {
 #[cfg(kani)]
 mod proofs;
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests;

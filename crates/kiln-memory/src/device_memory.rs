@@ -97,6 +97,7 @@ impl Drop for DeviceMemory {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use std::fs::File;

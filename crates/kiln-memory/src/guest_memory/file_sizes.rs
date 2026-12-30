@@ -9,21 +9,11 @@ use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rustix::fs::{FsWord, fstat, fstatfs};
+use rustix::fs::fstat;
 
 use super::{AttachedFile, GuestMemory};
 use crate::MemoryError;
-
-/// The types of network file systems and of FUSE in `statfs`. A request for the size of a file can
-/// block for as long as their server does not respond.
-const REMOTE: [FsWord; 6] = [
-    0x6969,      // NFS
-    0xff53_4d42, // CIFS
-    0xfe53_4d42, // SMB2
-    0x00c3_6400, // Ceph
-    0x0102_1997, // 9P
-    0x6573_5546, // FUSE
-];
+use crate::host::is_remote;
 
 /// A file and its size at the time of the mapping.
 #[derive(Debug)]
@@ -38,7 +28,7 @@ impl SizedFile {
     /// Returns a file with its current size, or `None` if the file system can block a later
     /// comparison.
     pub(super) fn new(file: &File) -> io::Result<Option<Self>> {
-        if REMOTE.contains(&fstatfs(file)?.f_type) {
+        if is_remote(file)? {
             return Ok(None);
         }
         Ok(Some(Self {
