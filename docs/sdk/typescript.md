@@ -1491,7 +1491,7 @@ is not read. `await using` ends the command at the end of the block.
 | Property | Modifier | Type | Description |
 | ------ | ------ | ------ | ------ |
 | <a id="property-stderr"></a> `stderr` | `readonly` | `Readable` | The standard error. |
-| <a id="property-stdin"></a> `stdin` | `readonly` | `Writable` | The standard input. The command sees its end after `stdin.end()`. |
+| <a id="property-stdin"></a> `stdin` | `readonly` | `Writable` | The standard input. The command sees its end after `stdin.end()` or `stdin.destroy()`. |
 | <a id="property-stdout"></a> `stdout` | `readonly` | `Readable` | The standard output. With a terminal it includes the standard error. |
 
 #### Methods

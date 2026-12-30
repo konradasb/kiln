@@ -13,12 +13,15 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import type { Socket } from "node:net";
 import { join } from "node:path";
+import { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
 import { describe, type TestContext, test } from "node:test";
-
+import { GuestConnection as Connection } from "../src/guest-connection.js";
 import {
-  type Agent,
+  Agent,
   AgentError,
   AgentTooOldError,
   CommandError,
@@ -32,7 +35,7 @@ import {
   OutputTooLargeError,
   PortClosedError,
 } from "../src/index.js";
-import { MAX_CONTENT_SIZE } from "../src/messages.js";
+import { type AgentConnection, MAX_CONTENT_SIZE } from "../src/messages.js";
 import { type FakeGuest, fakeAgent, MessageKind, newDirectory, serve } from "./fakes.js";
 
 const { Connected, Control, Ended, Entry, ErrorOutput, Input, Output, Refused, Request } =
@@ -149,6 +152,30 @@ describe("servers", () => {
     );
   });
 
+  test("a read directly after a full buffer receives more", async (t) => {
+    const pieces = [Buffer.alloc(MAX_CONTENT_SIZE, "a"), Buffer.from("b"), Buffer.alloc(0)];
+    const receive = async () => {
+      const content = pieces.shift();
+      return content ? { kind: Output, content } : new Promise(() => {});
+    };
+    const connection = new Connection({ receive, close() {} } as unknown as AgentConnection);
+    let received = "";
+    const push = connection.push.bind(connection);
+    connection.push = (content) => {
+      const hasRoom = push(content);
+      // This is the first moment at which a program can read.
+      queueMicrotask(() => {
+        received += connection.read() ?? "";
+      });
+      return hasRoom;
+    };
+    connection.read(0);
+    const timeLimit = setTimeout(() => connection.destroy(new Error("no more data")), 2000);
+    t.after(() => clearTimeout(timeLimit));
+    await once(connection, "end");
+    assert.equal(received.length, MAX_CONTENT_SIZE + 1);
+  });
+
   test("a destroyed connection is not the end of the data", async (t) => {
     const guests = new EventEmitter();
     const received = once(guests, "received");
@@ -255,6 +282,50 @@ describe("commands", () => {
     const agent = await fakeAgent(t, (guest) => guest.untilItLeaves());
     const signal = AbortSignal.timeout(100);
     await assert.rejects(agent.run(["sleep"], { signal }), { name: "TimeoutError" });
+  });
+
+  test("the start of a command ends with its signal", async (t) => {
+    // The guest accepts the connection, and does not read the request.
+    let interrupt: (error?: Error | null) => void = () => {};
+    const connection = new Duplex({
+      read() {},
+      write(content, _encoding, done) {
+        if (content.toString() === "connect 1023\n") {
+          this.push("connected\n");
+          done();
+        } else {
+          interrupt = done;
+        }
+      },
+      // A socket also reports the write that its end interrupts.
+      destroy(error, done) {
+        done(error);
+        interrupt(error);
+      },
+    });
+    t.after(() => connection.destroy());
+    const agent = new Agent({ open: async () => connection as Socket, intervalMs: 1 });
+    const controller = new AbortController();
+    const reason = new Error("enough");
+    setTimeout(() => controller.abort(reason), 50);
+    await assert.rejects(agent.start(["cat"], { signal: controller.signal }), reason);
+  });
+
+  test("a command sees the end of an input that failed", async (t) => {
+    const agent = await fakeAgent(t, async (guest) => {
+      await guest.expect(Request, { run: { program: "cat" } });
+      await guest.expect(Input, "half");
+      await guest.expect(Input, "");
+      await guest.say(Ended, { exited: 0 });
+    });
+    await using command = await agent.start(["cat"], { signal: AbortSignal.timeout(2000) });
+    const failure = new Error("the source failed");
+    const source = async function* () {
+      yield "half";
+      throw failure;
+    };
+    await assert.rejects(pipeline(source, command.stdin), failure);
+    assert.equal((await command.wait()).exitCode, 0);
   });
 
   test("a closed command leaves the guest", async (t) => {
@@ -400,6 +471,14 @@ describe("copies", () => {
     await agent.copyIn(site, "/srv");
   });
 
+  test("a link whose target is not UTF-8 is not copied", async (t) => {
+    const site = join(await newDirectory(t), "site");
+    await mkdir(site);
+    await symlink(Buffer.from([0x61, 0xff]), join(site, "link"));
+    const agent = await fakeAgent(t, (guest) => guest.untilItLeaves());
+    await assert.rejects(agent.copyIn(site, "/srv"), /target of .*link is not valid UTF-8/);
+  });
+
   test("a file is written", async (t) => {
     const agent = await fakeAgent(t, async (guest) => {
       await guest.expect(Request, { write_files: { path: "/srv/job", name: "" } });
@@ -429,6 +508,14 @@ describe("copies", () => {
     assert.equal(await readFile(page, "utf8"), "hello");
     assert.equal((await stat(page)).mode & 0o7000, 0);
     assert.equal(await readlink(join(directory, "site/link")), "/etc");
+  });
+
+  test("an invalid target of a link is an error of the agent", async (t) => {
+    const link = JSON.stringify({ path: [], kind: "link", mode: 0o777, target: "a\0b" });
+    const agent = await sending(t, link);
+    const directory = await newDirectory(t);
+    await assert.rejects(agent.copyOut("/srv/site", directory), AgentError);
+    assert.deepEqual(await readdir(directory), []);
   });
 
   test("the size of a copy is limited", async (t) => {

@@ -48,7 +48,6 @@ export async function connectToServer(
  */
 export class GuestConnection extends Duplex {
   readonly #connection: AgentConnection;
-  #isReceiving = false;
 
   /**
    * Takes over a connection whose request the agent has accepted.
@@ -72,14 +71,9 @@ export class GuestConnection extends Duplex {
 
   /** @internal */
   override _read(): void {
-    if (this.#isReceiving) {
-      return;
-    }
-    this.#isReceiving = true;
+    // Node.js calls this method again only after the `push`, so there is one call at a time.
     this.#receive().then(
-      () => {
-        this.#isReceiving = false;
-      },
+      (content) => this.push(content),
       (error) => this.destroy(error),
     );
   }
@@ -100,17 +94,13 @@ export class GuestConnection extends Duplex {
     done(error);
   }
 
-  /** Receives messages until the buffer of the stream is full. */
-  async #receive(): Promise<void> {
-    let hasRoom = true;
-    while (hasRoom) {
-      const message = await this.#connection.receive();
-      if (message.kind !== MessageKind.Output) {
-        throw refusal(message);
-      }
-      const isLast = message.content.length === 0;
-      hasRoom = this.push(isLast ? null : message.content) && !isLast;
+  /** Receives the next data, or null at its end. */
+  async #receive(): Promise<Buffer | null> {
+    const message = await this.#connection.receive();
+    if (message.kind !== MessageKind.Output) {
+      throw refusal(message);
     }
+    return message.content.length === 0 ? null : message.content;
   }
 
   async #send(content: Buffer): Promise<void> {

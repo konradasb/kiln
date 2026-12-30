@@ -56,7 +56,7 @@ export class CommandError extends KilnError {
  * is not read. `await using` ends the command at the end of the block.
  */
 export class Command {
-  /** The standard input. The command sees its end after `stdin.end()`. */
+  /** The standard input. The command sees its end after `stdin.end()` or `stdin.destroy()`. */
   readonly stdin: Writable;
   /** The standard output. With a terminal it includes the standard error. */
   readonly stdout: Readable;
@@ -80,12 +80,24 @@ export class Command {
     // The rest of an output that the caller has closed is dropped.
     this.stdout.on("close", () => waiting.stdout?.());
     this.stderr.on("close", () => waiting.stderr?.());
+    let hasEnded = false;
+    const endInput = () => {
+      hasEnded = true;
+      return connection.send(MessageKind.Input, Buffer.alloc(0));
+    };
     this.stdin = new Writable({
       write: (content: Buffer, _encoding, done) => {
         this.#sendInput(content).then(() => done(), done);
       },
       final: (done) => {
-        connection.send(MessageKind.Input, Buffer.alloc(0)).then(() => done(), done);
+        endInput().then(() => done(), done);
+      },
+      // A program sees the end of a pipe too if the process that writes to it fails.
+      destroy: (error, done) => {
+        if (!hasEnded) {
+          endInput().catch(() => {});
+        }
+        done(error);
       },
     });
     // Input fails once the command has ended, and `wait` returns how.

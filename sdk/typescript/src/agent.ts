@@ -184,12 +184,15 @@ export class Agent {
       user,
       terminal,
     };
+    const stopWaiting = onAbort(signal, (reason) => connection.close(reason));
     try {
       await connection.send(MessageKind.Request, { run: request });
     } catch (error) {
       connection.close();
       signal?.throwIfAborted();
       throw error;
+    } finally {
+      stopWaiting();
     }
     const running = new Command(connection, maxOutput);
     const stopWatching = onAbort(signal, () => void running.close());

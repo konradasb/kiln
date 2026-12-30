@@ -6,6 +6,7 @@
  * another place.
  */
 
+import { isUtf8 } from "node:buffer";
 import { constants, type Stats } from "node:fs";
 import {
   type FileHandle,
@@ -154,8 +155,12 @@ async function sendTree(
       await sendTree(connection, [...names, child], join(path, child));
     }
   } else if (status.isSymbolicLink()) {
-    const target = await readlink(path);
-    await connection.send(MessageKind.Entry, { ...entry, kind: "link", target });
+    const target = await readlink(path, { encoding: "buffer" });
+    if (!isUtf8(target)) {
+      // A message contains only Unicode, so the copy would lead to another place.
+      throw new TypeError(`the target of ${path} is not valid UTF-8`);
+    }
+    await connection.send(MessageKind.Entry, { ...entry, kind: "link", target: `${target}` });
   } else if (status.isFile()) {
     await sendFile(connection, entry, path);
   } else {
@@ -236,8 +241,11 @@ class Destination {
   }
 
   async close(): Promise<void> {
-    await this.#closeFile();
-    await this.#parent.close();
+    try {
+      await this.#closeFile();
+    } finally {
+      await this.#parent.close();
+    }
   }
 
   /** Writes the next bytes of the last file. */
@@ -291,11 +299,12 @@ class Destination {
     } else if (kind === "file") {
       await removeEntry(path);
       this.#file = await open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
-    } else if (kind === "link" && typeof target === "string") {
+    } else if (kind === "link" && typeof target === "string" && !target.includes("\0")) {
       await removeEntry(path);
       await symlink(target, path);
     } else {
-      throw new AgentError(`the guest agent sent the unknown file type ${JSON.stringify(kind)}`);
+      const type = String(JSON.stringify(kind)).slice(0, 80);
+      throw new AgentError(`the guest agent sent an invalid file of the type ${type}`);
     }
   }
 

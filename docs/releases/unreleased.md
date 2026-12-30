@@ -510,5 +510,12 @@ the release page on GitHub shows this text.
   keep running after a time limit, and keep the Node.js process alive.
 - In the TypeScript SDK, a request with files rejects with a `KilnError` that contains the cause if
   the process has too many open files. Previously, it rejected with a `TypeError`.
+- In the TypeScript SDK, a command sees the end of its input if `Command.stdin` is destroyed, for
+  example by `pipeline` after a failure of the source. Previously, the command waited forever.
+- In the TypeScript SDK, the signal of `Agent.start` also applies while the request is sent.
+- In the TypeScript SDK, a connection from `Agent.connect` cannot stall if the program reads at the
+  moment in which the buffer becomes full.
+- In the TypeScript SDK, `Agent.copyIn` refuses a link whose target is not valid UTF-8. Previously,
+  the guest received a different target.
 - The TypeScript SDK verifies the certificate of a remote host independently of the environment
   variable `NODE_TLS_REJECT_UNAUTHORIZED`.
