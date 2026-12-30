@@ -190,6 +190,31 @@ fn the_api_can_create_a_vm_from_the_spec_of_an_image() {
     user.kiln(&["rm", "web"]);
     // The file belongs to the user.
     assert!(initramfs.exists());
+
+    // Without a file from the failed command, the user can repeat it.
+    fs::remove_file(&initramfs).unwrap();
+    let invalid = ["image", "spec", &write, "--name=web", "--cpus=0", IMAGE];
+    user.expect_failure(&invalid, 2, "KILN-E02");
+    assert!(!initramfs.exists());
+}
+
+#[test]
+#[ignore = "needs a lab host"]
+fn a_snapshot_without_all_its_files_is_removed() {
+    let user = user_with_service();
+    user.kiln(&["run", "--detach", "--name=web", IMAGE]);
+    user.wait_for_output("web", "READY\n");
+    // The command cannot read this initramfs. The guest no longer needs it.
+    let initramfs = user.directory.join("images/vms/web/initramfs.cpio");
+    fs::remove_file(&initramfs).unwrap();
+    fs::create_dir(&initramfs).unwrap();
+    let snapshot = user.directory.join("snapshot");
+    let create = ["snapshot", "create", "web", snapshot.to_str().unwrap()];
+    user.expect_failure(&create, 3, "to add the initramfs");
+    assert!(!snapshot.exists());
+    fs::remove_dir(&initramfs).unwrap();
+    user.kiln(&create);
+    user.kiln(&["rm", "--force", "web"]);
 }
 
 /// Two hosts that share the image store, such as in a home directory on a network file system. A

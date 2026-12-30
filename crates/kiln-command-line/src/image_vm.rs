@@ -13,8 +13,7 @@ mod snapshot_files;
 mod vm_files;
 
 use std::fs::File;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::Args;
 use kiln_agent_protocol::{GuestConfiguration, NetworkConfiguration, ProgramInput, Start};
@@ -29,6 +28,7 @@ use crate::deferred_signals::DeferredSignals;
 use crate::exec::{Streams, WhenTerminal};
 use crate::failure::{Failure, host_failure};
 use crate::image::{self, PullPolicy};
+use crate::vm_description::complete;
 pub(crate) use attached::run_attached;
 pub(crate) use boot_files::BootFiles;
 use main_program::ProgramFlags;
@@ -319,19 +319,19 @@ impl ImageVm {
     }
 
     /// Writes the initramfs to a new file of the user, and returns the spec that refers to it. The
-    /// vsock socket is next to the file, because a client of the API must specify its path.
+    /// vsock socket is next to the file, because a client of the API must specify its path. An
+    /// invalid spec leaves no file.
     pub(crate) fn export(mut self, initramfs: &Path) -> Result<VmSpec, Failure> {
-        VmFiles::create_parent()?;
-        let path = std::path::absolute(initramfs);
-        let path: io::Result<PathBuf> =
-            path.and_then(|path| vm_files::write_private(&path, &self.initramfs).map(|()| path));
         let failed = |error| host_failure(&format!("to write {}", initramfs.display()), &error);
-        let path = path.map_err(failed)?;
+        let path = std::path::absolute(initramfs).map_err(failed)?;
         if let Some(vsock) = &mut self.spec.vsock {
             let socket = || path.with_extension(SOCKET_EXTENSION);
             vsock.socket.get_or_insert_with(socket);
         }
-        self.spec.boot.initramfs = Some(path);
+        self.spec.boot.initramfs = Some(path.clone());
+        complete(&mut self.spec, None)?;
+        VmFiles::create_parent()?;
+        vm_files::write_private(&path, &self.initramfs).map_err(failed)?;
         Ok(self.spec)
     }
 }

@@ -19,7 +19,7 @@ use crate::failure::Failure;
 use crate::image_vm::{ImageArguments, Purpose};
 use crate::output_format::{Format, write_document, write_rows};
 use crate::terminal_text::escape;
-use crate::vm_description::{VmDescription, complete};
+use crate::vm_description::VmDescription;
 use pull::Pull;
 pub(crate) use pull::{PullPolicy, find_or_pull};
 use users::DiskUsers;
@@ -250,9 +250,7 @@ impl Spec {
     /// Writes the initramfs, and prints the spec.
     fn run(&self, output: &mut dyn Write) -> Result<(), Error> {
         let vm = self.image.plan(self.description.spec()?, Purpose::Export)?;
-        let mut spec = vm.export(&self.write_initramfs)?;
-        complete(&mut spec, None)?;
-        write_document(output, &spec)?;
+        write_document(output, &vm.export(&self.write_initramfs)?)?;
         Ok(())
     }
 }

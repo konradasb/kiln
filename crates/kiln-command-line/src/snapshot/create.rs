@@ -1,5 +1,7 @@
 //! `kiln snapshot create`: saves a VM to a directory or to standard output.
 
+#[cfg(target_os = "linux")]
+use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -99,7 +101,8 @@ impl Create {
             drop(progress);
             #[cfg(target_os = "linux")]
             if let (NamedVm::Background(_), Some(store)) = (&vm, &store) {
-                save_initramfs(&spec, store, &self.directory)?;
+                save_initramfs(&spec, store, &self.directory)
+                    .inspect_err(|_| remove_incomplete(&self.directory))?;
             }
             writeln!(output, "{}", snapshot.id)?;
             return Ok(());
@@ -119,6 +122,15 @@ impl Create {
         drop(progress);
         writeln!(io::stderr(), "{}", snapshot.id)?;
         Ok(())
+    }
+}
+
+/// Removes a new snapshot without all its files. Otherwise, the user could mistake it for a complete
+/// one, and could not repeat the command.
+#[cfg(target_os = "linux")]
+fn remove_incomplete(directory: &Path) {
+    if let Err(error) = fs::remove_dir_all(directory) {
+        log::warn!("cannot remove {}: {error}", directory.display());
     }
 }
 

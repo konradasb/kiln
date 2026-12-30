@@ -221,7 +221,7 @@ fn create_directory(directory: &Path) -> io::Result<()> {
 }
 
 /// Writes a new file that only the current user can read. The environment of a program often
-/// contains secrets.
+/// contains secrets. No incomplete file remains after a failure.
 pub(super) fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut options = OpenOptions::new();
     let mut file = options
@@ -230,6 +230,14 @@ pub(super) fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
         .mode(0o600)
         .open(path)?;
     file.write_all(content)
+        .inspect_err(|_| remove_incomplete(path))
+}
+
+/// Removes a file that could not be written completely.
+fn remove_incomplete(file: &Path) {
+    if let Err(error) = fs::remove_file(file) {
+        log::warn!("cannot remove {}: {error}", file.display());
+    }
 }
 
 /// Removes a directory with its files, if it exists.
