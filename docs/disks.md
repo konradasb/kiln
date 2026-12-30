@@ -325,6 +325,11 @@ the guest wait in its queue. Frames for the guest wait on the host, which drops 
 too many. [`kiln_disk_throttled_seconds_total`](metrics.md#metric-reference) shows how long a limit
 held a disk back.
 
+**A frame counts as one operation before its segmentation.** With segmentation offload, a guest
+passes up to 64 KiB of TCP or UDP data in one frame, and the host divides the data into packets. The
+guest chooses the size of these packets, so `operations` does not limit the number of packets on the
+host network. To limit it, use a policer on the host.
+
 ## Failures
 
 A failed read or write of the storage is an I/O error in the guest, and a line in Kiln's log. The VM

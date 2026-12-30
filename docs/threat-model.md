@@ -89,6 +89,10 @@ Each layer assumes that the previous one has failed.
 - **Access that the thread needs for its work.** An attacker who takes over the worker can read and
   write that VM's own disks, packets and memory, use its shared directories, and connect to its
   vsock sockets. All of these belong to the guest anyway.
+- **Locks on shared images.** A VM process locks its images, and can still change these locks while
+  the guest runs. An attacker who has taken over the process can lock a read-only image exclusively
+  if no other VM uses it at that moment. No other VM can then start from the image until the process
+  ends. The content of the image does not change.
 - **Load.** A guest can use all the CPU time, memory and bandwidth that you give it. Limit them with
   a control group, and limit its disk and network traffic with `rate_limits`.
 

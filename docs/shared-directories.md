@@ -132,6 +132,10 @@ these rates (`fio` with direct I/O, median of 5 boots, [decision
 | 4 KiB random read, queue depth 1 | 45,510 IOPS |
 | 4 KiB random read, queue depth 32 | 150,311 IOPS |
 
+- **The file server uses memory for each file that the guest has in its cache**: about 350 bytes for
+  a file with a short name, and up to 850 bytes with the longest names. The maximum is 2²⁰ files, so
+  a guest can make the server of a directory use up to 900 MiB. A control group with a
+  `memory.max` should allow for this.
 - **Operations on names and attributes are slower**, because the file server handles them one after
   the other: a shell in the guest creates about 3,100 small files per second. For a build with many
   small files, use a [disk](disks.md), and share only the sources and the results.

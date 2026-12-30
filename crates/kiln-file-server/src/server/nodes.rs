@@ -30,8 +30,10 @@ use crate::saved::SavedIdentity;
 use identity::identity_of;
 use restored_names::RestoredNames;
 
-/// The maximum number of nodes. Each takes about 200 bytes of memory, and a restored one about 100
-/// more until its file is identified.
+/// The maximum number of nodes. A node with a short name takes about 350 bytes of memory. With the
+/// longest names, a node takes up to 850 bytes, because a renamed file or a file with several hard
+/// links keeps its previous name. A restored node with the longest name takes as much until its
+/// file is identified.
 pub(super) const MAX_NODES: usize = 1 << 20;
 
 /// The maximum depth of a directory.
