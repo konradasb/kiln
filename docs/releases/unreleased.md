@@ -533,3 +533,6 @@ the release page on GitHub shows this text.
   the limit of open files, no overlay is left behind.
 - `kiln disk merge --vm` leaves no merged file behind if the process of the VM ends before it has
   received the file.
+- The process of a VM no longer blocks if the reader of its log accepts no output, as in
+  `kiln run … 2>&1 | less`. Previously, the VM answered no requests, and SIGTERM had no effect. A
+  message is dropped after half a second.

@@ -17,7 +17,7 @@ use crate::Error;
 use crate::background::BackgroundVm;
 use crate::command_trace::CommandTrace;
 use crate::control_thread::{Turn, confine_control_thread, take_turns_until};
-use crate::diagnostics::tell;
+use crate::diagnostics::{limit_waits, tell};
 use crate::exec::distinguished;
 use crate::failure::{Failure, host_failure};
 use crate::image_vm::{ImageArguments, Purpose, StreamArguments, run_attached};
@@ -156,6 +156,7 @@ fn run_here(mut spec: VmSpec, trace: &mut CommandTrace) -> Result<(), Failure> {
         Err(failure) => return Err(failure),
     };
     raise_open_file_limit();
+    limit_waits();
     // This must precede the start of other threads, so that they inherit the blocked signals.
     let signals =
         EndSignals::block().map_err(|error| host_failure("to receive signals", &error))?;

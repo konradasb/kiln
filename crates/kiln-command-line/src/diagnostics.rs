@@ -5,6 +5,7 @@
 //! can neither fill the disk of the host nor hide other warnings.
 
 mod call_sites;
+mod destination;
 mod entry;
 
 use std::fmt;
@@ -20,6 +21,7 @@ use crate::failure::Failure;
 use crate::session_threads::start_thread;
 use crate::terminal;
 use call_sites::{CallSite, CallSites, Suppressed};
+use destination::Destination;
 use entry::Entry;
 #[cfg(target_os = "linux")]
 pub(crate) use entry::message_of_line;
@@ -56,6 +58,7 @@ impl LogFormat {
 /// The logger of this process.
 static LOGGER: StandardError = StandardError(Mutex::new(State {
     format: LogFormat::Text,
+    destination: Destination::Unlimited,
     vm: None,
     call_sites: CallSites::new(),
 }));
@@ -73,6 +76,8 @@ struct StandardError(Mutex<State>);
 struct State {
     /// The format.
     format: LogFormat,
+    /// How messages are written.
+    destination: Destination,
     /// The name of the VM in this process, if there is one.
     vm: Option<String>,
     /// The numbers of messages from each place in the code.
@@ -92,9 +97,9 @@ impl State {
     ///
     /// Unlike `eprintln!`, this does not panic on failure. The terminal may have been closed, and
     /// the VM must still shut down.
-    fn write(&self, output: &mut io::StderrLock<'_>, entry: &Entry<'_>) {
-        // One write for the whole line, because several processes can append to the file.
-        let _ = output.write_all(self.line(entry).as_bytes());
+    fn write(&mut self, output: &mut io::StderrLock<'_>, entry: &Entry<'_>) {
+        let line = self.line(entry);
+        self.destination.write(output, line.as_bytes());
     }
 
     /// Returns a message in the format of the log, with the end of the line.
@@ -108,7 +113,7 @@ impl State {
     }
 
     /// Writes how many messages were suppressed.
-    fn write_suppressed(&self, output: &mut io::StderrLock<'_>, suppressed: Suppressed) {
+    fn write_suppressed(&mut self, output: &mut io::StderrLock<'_>, suppressed: Suppressed) {
         self.write(output, &Entry::suppressed(suppressed));
     }
 }
@@ -152,6 +157,14 @@ pub(crate) fn start(level: LevelFilter, format: LogFormat) {
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(level);
     }
+}
+
+/// Limits the time for the reader of standard error to accept a message from now on. The process of
+/// a VM calls this at its start, and again after a change of standard error.
+#[cfg(target_os = "linux")]
+pub(crate) fn limit_waits() {
+    let output = io::stderr().lock();
+    LOGGER.state(&output).destination = Destination::limited(&output);
 }
 
 /// Returns the format of the log.
@@ -200,6 +213,6 @@ pub(crate) fn report(failure: &Failure) {
 /// Writes a message without a limit.
 fn write(entry: &Entry<'_>) {
     let mut output = io::stderr().lock();
-    let state = LOGGER.state(&output);
+    let mut state = LOGGER.state(&output);
     state.write(&mut output, entry);
 }

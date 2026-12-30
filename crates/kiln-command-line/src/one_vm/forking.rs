@@ -26,7 +26,7 @@ use rustix::stdio::{dup2_stderr, dup2_stdin, dup2_stdout};
 
 use super::{OneVm, document};
 use crate::control_thread::take_turns_until;
-use crate::diagnostics::report;
+use crate::diagnostics::{limit_waits, report};
 use crate::failure::{Failure, host_failure};
 use crate::signals::EndSignals;
 
@@ -214,6 +214,7 @@ fn console(new: &NewChild<OwnedFd>, parent: &VmSpec) -> Result<Option<ConsoleFil
         input: None,
         output,
         end_key: None,
+        written: None,
     }))
 }
 
@@ -362,6 +363,7 @@ impl ChildPlan<'_> {
             };
             replaced.map_err(|error| host_failure("to replace a standard file", &error.into()))?;
         }
+        limit_waits();
         // The child must not receive the signals of its parent's terminal.
         setsid().map_err(|error| host_failure("to create a session", &error.into()))?;
         let signals =
