@@ -93,12 +93,14 @@ fn write_command(page: &mut String, command: &Command, heading: &str) {
     }
 }
 
-/// Writes the paragraphs after the examples. Indented lines are code, except in a list.
+/// Writes the paragraphs after the examples. Indented lines are code, except in a list. The items of
+/// a numbered list are indented themselves.
 fn write_notes(page: &mut String, notes: &str) {
     let mut is_in_list = false;
     let mut is_in_code = false;
     for text in notes.lines() {
-        is_in_list = text.starts_with("- ") || is_in_list && text.starts_with(' ');
+        let is_item = text.starts_with("- ") || text.starts_with("  1. ");
+        is_in_list = is_item || is_in_list && text.starts_with(' ');
         let code = text.strip_prefix("  ").filter(|_| !is_in_list);
         if code.is_some() != is_in_code {
             line(
@@ -185,11 +187,12 @@ mod tests {
     #[test]
     fn indented_notes_are_code() {
         let mut page = String::new();
-        let notes =
-            "Run:\n\n  one\n    two\n\nEach is:\n  three\n\n- A point, which\n  continues.\n\nEnd.";
+        let notes = "Run:\n\n  one\n    two\n\nEach is:\n  three\n\n- A point, which\n  continues.\n\n\
+             Then:\n\n  1. Stop.\n  2. Start.\n\nEnd.";
         write_notes(&mut page, notes);
         let expected = "Run:\n\n```text\none\n  two\n```\n\nEach is:\n```text\nthree\n```\n\n\
-                        - A point, which\n  continues.\n\nEnd.\n";
+                        - A point, which\n  continues.\n\n\
+                        Then:\n\n  1. Stop.\n  2. Start.\n\nEnd.\n";
         assert_eq!(page, expected);
     }
 
