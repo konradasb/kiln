@@ -26,8 +26,6 @@ use super::pager::Pager;
 use super::workers::Workers;
 use super::working_set::{EarlyUse, ReadAhead};
 use super::{IoDevices, MachineError, MemoryDevices, PausedMachine};
-#[cfg(test)]
-use crate::MachineEvent;
 use crate::PausedVcpus;
 use crate::console::{AttachError, ConsoleClient};
 use crate::events::{EventSender, MachineEvents};
@@ -101,7 +99,8 @@ impl Parts {
 
     /// Reports an event as a device or a vCPU does.
     #[cfg(test)]
-    pub(crate) fn send_event(&self, event: MachineEvent) {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn send_event(&self, event: crate::MachineEvent) {
         self.sender.send(event);
     }
 

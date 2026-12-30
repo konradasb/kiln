@@ -5,11 +5,11 @@
 //! commands over vsock. With the argument `latency`, it measures network round trips instead.
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "linux")]
 mod commands;
-mod latency;
-
 #[cfg(target_os = "linux")]
 mod init;
+mod latency;
 
 use std::process::ExitCode;
 

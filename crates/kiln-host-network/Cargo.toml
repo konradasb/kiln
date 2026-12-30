@@ -10,10 +10,12 @@ publish.workspace = true
 
 [dependencies]
 kiln-tap.workspace = true
-kiln-units.workspace = true
 log.workspace = true
 rustix = { workspace = true, features = ["net", "thread"] }
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+kiln-units.workspace = true
 
 [lints]
 workspace = true

@@ -183,6 +183,7 @@ impl Parts {
 }
 
 #[cfg(test)]
+#[cfg(target_os = "linux")]
 impl Parts {
     /// Returns whether the hypervisor logs the writes of the guest.
     pub(crate) fn has_write_log(&self) -> bool {
