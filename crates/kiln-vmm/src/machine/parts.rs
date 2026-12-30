@@ -211,6 +211,9 @@ impl Parts {
             }
             result => result.map_err(|error| self.with_name(error))?,
         }
+        if let Some(vsock) = &self.io_devices.vsock {
+            vsock.forget_exit_code();
+        }
         self.memory_devices.reset()?;
         self.pager = None;
         self.stopped_clocks = None;

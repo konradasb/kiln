@@ -157,6 +157,21 @@ fn the_guest_can_report_an_exit_code() {
 }
 
 #[test]
+fn an_exit_code_can_be_forgotten_without_a_driver() {
+    let directory = Directory::new();
+    let mut guest = Guest::start(&directory);
+    let ports = Ports {
+        host: FIRST_EXIT_PORT + 3,
+        guest: PORT,
+    };
+    guest.send(ports, Operation::Request);
+    guest.expect(Operation::Reset);
+    assert_eq!(guest.reported_exit_code(), Some(3));
+    guest.device.device.forget_exit_code();
+    assert_eq!(guest.reported_exit_code(), None);
+}
+
+#[test]
 fn a_host_program_that_does_not_accept_blocks_no_others() {
     let directory = Directory::new();
     let path = directory.path("host");

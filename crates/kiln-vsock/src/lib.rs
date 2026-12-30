@@ -151,6 +151,12 @@ impl Vsock {
     pub fn reported_exit_code(&self) -> Option<u8> {
         self.host_side.counters.exit_report.exit_code()
     }
+
+    /// Discards the reported exit code. This method must be called before each boot, because a
+    /// guest can power off before its driver starts the device.
+    pub fn forget_exit_code(&self) {
+        self.host_side.counters.exit_report.clear();
+    }
 }
 
 impl Device for Vsock {
