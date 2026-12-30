@@ -73,9 +73,6 @@ impl From<Answer> for Secret {
         if answer.username == TOKEN_USER {
             return Self::IdentityToken(answer.secret);
         }
-        Self::Password {
-            name: answer.username,
-            password: answer.secret,
-        }
+        Self::of_user(answer.username, answer.secret)
     }
 }

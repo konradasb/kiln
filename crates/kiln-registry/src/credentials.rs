@@ -47,6 +47,18 @@ pub(crate) enum Secret {
     RegistryToken(String),
 }
 
+impl Secret {
+    /// Returns the secret with a user name and a password. Without both, there is no account: a
+    /// script has probably stored the values of unset variables.
+    fn of_user(name: String, password: String) -> Self {
+        if name.is_empty() && password.is_empty() {
+            Self::None
+        } else {
+            Self::Password { name, password }
+        }
+    }
+}
+
 /// Without the values, which must not appear in a log.
 impl fmt::Debug for Secret {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -121,11 +133,9 @@ impl Entry {
         let pair = base64::decode(self.auth.trim()).and_then(|pair| String::from_utf8(pair).ok());
         let pair = pair.as_deref().and_then(|pair| pair.split_once(':'));
         let (name, password) = pair.ok_or("its value `auth` is invalid")?;
-        Ok(Secret::Password {
-            name: name.to_owned(),
-            // Older versions of Docker append a zero.
-            password: password.trim_end_matches('\0').to_owned(),
-        })
+        // Older versions of Docker append a zero.
+        let password = password.trim_end_matches('\0');
+        Ok(Secret::of_user(name.to_owned(), password.to_owned()))
     }
 }
 

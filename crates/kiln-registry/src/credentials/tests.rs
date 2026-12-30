@@ -31,7 +31,8 @@ fn a_registry_has_an_entry() {
         "https://quay.io/v2/": {"username": "quay", "password": "d"},
         "a.example:5000": {"identitytoken": "e"},
         "b.example": {"registrytoken": "f"},
-        "c.example": {}
+        "c.example": {},
+        "d.example": {"auth": "Og=="}
     }, "HttpHeaders": {"a": "b"}}"#;
     let find = |registry| secret(configuration, registry);
     // The password can contain a colon.
@@ -40,7 +41,8 @@ fn a_registry_has_an_entry() {
     assert_eq!(find("quay.io"), user("quay", "d"));
     assert_eq!(find("a.example:5000"), Secret::IdentityToken("e".into()));
     assert_eq!(find("b.example"), Secret::RegistryToken("f".into()));
-    for unknown in ["c.example", "a.example", "io", "ghcr.io.example"] {
+    // The last one has an empty name and an empty password.
+    for unknown in ["c.example", "a.example", "io", "ghcr.io.example", "d.example"] {
         assert_eq!(find(unknown), Secret::None, "{unknown}");
     }
 }
