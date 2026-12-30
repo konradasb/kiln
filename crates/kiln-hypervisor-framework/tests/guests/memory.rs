@@ -1,8 +1,11 @@
 //! Memory of the guest that is read-only, small, or removed later.
 
+use std::fs::{self, File};
+
 use kiln_hypervisor::{Hypervisor, RegisterId};
 use kiln_hypervisor_framework::HypervisorFramework;
-use kiln_memory::{Backing, GuestMemory, RamRange};
+use kiln_memory::{Backing, FileAccess, FileToAttach, GuestMemory, RamRange};
+use kiln_test_files::TestDirectory;
 use kiln_units::{ByteSize, GuestAddress};
 
 use crate::guest::{Access, DEVICE, Guest, RAM, Recorder, guest_code, power_off, write};
@@ -26,10 +29,24 @@ guest_code! {
         "str x1, [x9, #0x7000]"
         "ldr x1, [x9, #0x2000]"
     }
+
+    /// Writes to the file, and reports the previous content.
+    fn write_and_read_file() {
+        "mov x9, #0x20000000"
+        "mov x10, #0x40000000"
+        "movk x10, #1, lsl #32"
+        "mov x1, #7"
+        "str x1, [x10, #8]"
+        "ldr x1, [x10, #8]"
+        "str x1, [x9, #0x7000]"
+    }
 }
 
 /// The address of the report, which has no memory in any test.
 const RESULT: u64 = DEVICE + 0x7000;
+
+/// The address of the attached file, which must be behind the RAM.
+const FILE: u64 = 0x1_4000_0000;
 
 /// Returns memory at the address of the device, whose second word is 5.
 fn memory_at_device() -> GuestMemory {
@@ -79,6 +96,26 @@ fn memory_can_be_added_and_removed() {
     guest.vm.unplug_memory(range).unwrap();
     assert!(guest.vm.unplug_memory(range).is_err());
     assert_eq!(run_again(&mut guest).len(), 3);
+}
+
+/// The file is open for reading only, like the image of a read-only pmem device.
+#[test]
+#[ignore = "needs Hypervisor.framework"]
+fn a_file_can_be_attached_for_reading() {
+    let size = GuestMemory::ATTACHED_FILE_UNIT;
+    let directory = TestDirectory::new("attached");
+    let path = directory.join("image");
+    fs::write(&path, vec![5; size.as_usize()]).unwrap();
+    let mut guest = Guest::new(&[write_and_read_file(), power_off()]);
+    let attached = guest.memory.attach_files(&[FileToAttach {
+        file: &File::open(&path).unwrap(),
+        size,
+        access: FileAccess::ReadOnly,
+        start: Some(GuestAddress::new(FILE)),
+    }]);
+    guest.vm.add_attached_files(&attached.unwrap()).unwrap();
+    let expected = [write(FILE + 8, 7), write(RESULT, 0x0505_0505_0505_0505)];
+    assert_eq!(guest.run(), expected);
 }
 
 #[test]

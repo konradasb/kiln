@@ -92,6 +92,9 @@ pub(crate) fn is_remote(file: &File) -> io::Result<bool> {
 /// such bit.
 pub(crate) const PAGED_OUT: u8 = 0;
 
+/// How a file is mapped that the guest only reads.
+pub(crate) const READ_ONLY_FILE: MapFlags = MapFlags::SHARED;
+
 /// Whether [`file_ranges`] knows the pages of files.
 pub(crate) const KNOWS_FILE_RANGES: bool = false;
 

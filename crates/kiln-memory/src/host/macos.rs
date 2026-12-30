@@ -101,6 +101,10 @@ pub(crate) fn is_remote(file: &File) -> io::Result<bool> {
 /// in swap space.
 pub(crate) const PAGED_OUT: u8 = 0x20;
 
+/// How a file is mapped that the guest only reads. Hypervisor.framework refuses mappings that can
+/// never become writable, such as a shared one of a file that is open for reading only.
+pub(crate) const READ_ONLY_FILE: MapFlags = MapFlags::PRIVATE;
+
 /// Whether [`file_ranges`] knows the pages of files.
 pub(crate) const KNOWS_FILE_RANGES: bool = true;
 

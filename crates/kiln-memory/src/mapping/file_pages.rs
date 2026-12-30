@@ -14,7 +14,7 @@ use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous};
 use super::lost_pages::Watch;
 use super::{Kind, Mapping, PAGE_SIZE, Pages};
 use crate::FileAccess;
-use crate::host::{PageAdvice, advise};
+use crate::host::{PageAdvice, READ_ONLY_FILE, advise};
 
 impl Mapping {
     /// Maps a file of `content` bytes at the start of a new mapping of `size` bytes. The writes of
@@ -33,26 +33,17 @@ impl Mapping {
         let content = pages.filter(|content| *content > 0).ok_or_else(invalid)?;
         let mapping = Self::reserve(size.as_usize(), Kind::Shared(Pages::Transparent))?;
         let rest = mapping.length.checked_sub(content).ok_or_else(invalid)?;
-        let protection = match access {
-            FileAccess::ReadOnly => ProtFlags::READ,
+        let (protection, sharing) = match access {
+            FileAccess::ReadOnly => (ProtFlags::READ, READ_ONLY_FILE),
             // Writes behind the end of the file would be lost.
             FileAccess::ReadWrite if rest > 0 => return Err(invalid()),
-            FileAccess::ReadWrite => ProtFlags::READ | ProtFlags::WRITE,
+            FileAccess::ReadWrite => (ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED),
         };
         let start = mapping.start.as_ptr().cast();
         let flags = MapFlags::FIXED | MapFlags::NORESERVE;
         // SAFETY: this replaces the start of the range that was just reserved, which nothing uses
         // yet. The check above ensures that `content` does not exceed the range.
-        unsafe {
-            mmap(
-                start,
-                content,
-                protection,
-                flags | MapFlags::SHARED,
-                file,
-                0,
-            )
-        }?;
+        unsafe { mmap(start, content, protection, flags | sharing, file, 0) }?;
         if rest > 0 {
             let start = mapping.pointer(content, rest).ok_or_else(invalid)?;
             let flags = flags | MapFlags::PRIVATE;
