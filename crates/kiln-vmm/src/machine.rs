@@ -98,7 +98,7 @@ use crate::vcpus::RELEASE_TIMEOUT;
 use crate::{PauseProgress, PausedVcpus, RunningVcpus};
 #[cfg(target_arch = "aarch64")]
 use aarch64 as architecture;
-use architecture::end_pause;
+use architecture::{PauseStart, end_pause};
 #[cfg(target_arch = "x86_64")]
 use x86_64 as architecture;
 
@@ -386,9 +386,8 @@ impl RunningMachine {
             }
         };
         self.parts.report_halt();
-        let now = Instant::now();
-        self.parts.paused_at = Some(now);
-        self.parts.io_devices.begin_pause(now);
+        self.parts.paused_at = Some(PauseStart::now());
+        self.parts.io_devices.begin_pause(Instant::now());
         Ok(PausedMachine {
             vcpus,
             parts: self.parts,

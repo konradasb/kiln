@@ -376,3 +376,24 @@ fn a_guest_sees_only_a_part_of_a_long_pause() {
     assert!((took - ran - 5.0).abs() < TOLERANCE_SECONDS, "{ran}");
     drop(running);
 }
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+#[ignore = "needs a lab host"]
+fn a_pause_before_a_snapshot_and_its_age_are_one_jump() {
+    let socket = ScratchFile::new("pause-and-age");
+    let machine = PausedMachine::new(listening(socket.path(), ""), None).unwrap();
+    let running = machine.resume().unwrap();
+    let (uptime_before, _) = times(socket.path());
+    let paused = running.pause().unwrap();
+    thread::sleep(Duration::from_secs(4));
+    let (mut state, memory) = save(paused);
+    make_old(&mut state);
+    let restored = restore(&state, memory, SavedClock::CatchUp).unwrap();
+    let running = restored.wake().resume().unwrap();
+    let (uptime, _) = times(socket.path());
+    let ran = uptime - uptime_before;
+    println!("the clock advanced by {ran:.2} s");
+    assert!((ran - LONGEST_JUMP.as_secs_f64()).abs() < TOLERANCE_SECONDS);
+    drop(running);
+}

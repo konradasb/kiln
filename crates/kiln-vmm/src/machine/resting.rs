@@ -285,11 +285,13 @@ impl RestingMachine {
         // port is harmless, but a byte without its interrupt is not. The interrupts are therefore
         // saved last.
         let board = parts.board.state(&self.devices)?;
+        // The length is measured first, so that it never exceeds the time that the clocks include.
+        let paused = parts.pause_length();
         let now = parts.board.vm.clock()?;
         let (states, clocks) = self.vcpus.states(now)?;
         let clocks = match &parts.stopped_clocks {
             Some(clocks) => clocks.saved.clone(),
-            None => SavedClocks::new(&now, &parts.processors, clocks, parts.pause_length()),
+            None => SavedClocks::new(&now, &parts.processors, clocks, paused),
         };
         Ok(MachineState {
             spec: parts.spec.clone(),

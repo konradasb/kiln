@@ -10,7 +10,9 @@
 
 use std::time::Duration;
 
-use kiln_hypervisor::{ClockReading, HypervisorError, VcpuClock, VcpuState, Vm, counter_frequency};
+use kiln_hypervisor::{
+    ClockReading, HypervisorError, VcpuClock, VcpuState, Vm, counter_frequency, host_counter,
+};
 use kiln_memory::GuestMemory;
 use kiln_spec::SavedClock;
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,18 @@ pub(in crate::machine) struct SavedClocks {
     vcpus: Vec<VcpuClock>,
 }
 
+/// The start of a pause, as a value of the counter of the host.
+///
+/// The counters of the guest are set back by the length of the pause. The monotonic clock of the
+/// host is not suitable to measure it: Linux corrects the rate of this clock, and stops it while
+/// the host is suspended. After a pause of some days, the counters could be behind the last value
+/// that the guest has read.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machine) struct PauseStart {
+    /// The counter of the host.
+    counter: u64,
+}
+
 /// The clocks of a guest that has not run since it was saved.
 #[derive(Clone, Debug)]
 pub(in crate::machine) struct StoppedClocks {
@@ -47,17 +61,21 @@ pub(in crate::machine) struct StoppedClocks {
 impl SavedClocks {
     /// Returns the values for the counters of the vCPUs, read together with the wall clock after a
     /// pause of this length.
+    ///
+    /// The values are those at the start of the pause. The restore can thus limit the time of the
+    /// pause and the time until the restore together.
     pub(in crate::machine) fn new(
         at: &ClockReading,
         _processors: &GuestProcessors,
         vcpus: Vec<VcpuClock>,
         paused: Duration,
     ) -> Self {
+        let wall = at.wall.saturating_sub(paused);
         Self {
             // The limit of a `u64` is more than five centuries after the epoch.
-            wall_ns: u64::try_from(at.wall.as_nanos()).unwrap_or(u64::MAX),
+            wall_ns: u64::try_from(wall.as_nanos()).unwrap_or(u64::MAX),
             counter_hz: counter_frequency(),
-            vcpus: hide_pause(vcpus, paused, counter_frequency()),
+            vcpus: set_back(vcpus, paused, counter_frequency()),
         }
     }
 
@@ -115,14 +133,42 @@ pub(in crate::machine) fn end_pause(
     }
     let now = vm.clock()?;
     let (_, clocks) = vcpus.states(now)?;
-    let clocks = hide_pause(clocks, paused, counter_frequency());
+    let hidden = paused.saturating_sub(LONGEST_JUMP);
+    let clocks = set_back(clocks, hidden, counter_frequency());
     Ok(vcpus.set_clocks(clocks, now)?)
 }
 
-/// Returns counters that were read at the end of a pause, without the part of the pause that
-/// exceeds [`LONGEST_JUMP`].
-fn hide_pause(clocks: Vec<VcpuClock>, paused: Duration, counter_hz: u64) -> Vec<VcpuClock> {
-    let ticks = ticks(paused.saturating_sub(LONGEST_JUMP), counter_hz);
+impl PauseStart {
+    /// Returns the start of a pause that starts now.
+    pub(in crate::machine) fn now() -> Self {
+        Self {
+            counter: host_counter(),
+        }
+    }
+
+    /// Returns the length of the pause until now.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type for x86-64 is `Instant`, whose method has the same signature"
+    )]
+    pub(in crate::machine) fn elapsed(&self) -> Duration {
+        time_of(
+            host_counter().saturating_sub(self.counter),
+            counter_frequency(),
+        )
+    }
+}
+
+/// Returns the time of this number of ticks, rounded down.
+fn time_of(ticks: u64, counter_hz: u64) -> Duration {
+    let nanoseconds = u128::from(ticks).saturating_mul(1_000_000_000);
+    let nanoseconds = nanoseconds.checked_div(counter_hz.into());
+    Duration::from_nanos_u128(nanoseconds.unwrap_or(0))
+}
+
+/// Returns counters that are earlier by this time.
+fn set_back(clocks: Vec<VcpuClock>, time: Duration, counter_hz: u64) -> Vec<VcpuClock> {
+    let ticks = ticks(time, counter_hz);
     change(clocks, |counter| counter.wrapping_sub(ticks))
 }
 
@@ -174,7 +220,7 @@ impl StoppedClocks {
 mod tests {
     use super::*;
 
-    /// Returns the clocks of two vCPUs with these virtual counters.
+    /// Returns the clocks of two vCPUs with these virtual counters, at 1000 s and with 24 MHz.
     fn saved(counters: [u64; 2]) -> SavedClocks {
         let clock = |virtual_counter| VcpuClock {
             virtual_counter,
@@ -222,13 +268,45 @@ mod tests {
     }
 
     #[test]
-    fn only_a_part_of_a_long_pause_is_visible() {
-        let clocks = saved([1_000_000_000, 5]).vcpus;
-        let after = |paused| hide_pause(clocks.clone(), paused, 24_000_000);
-        assert_eq!(after(LONGEST_JUMP), clocks);
-        let longer = after(LONGEST_JUMP + Duration::from_secs(2));
-        assert_eq!(longer[0].virtual_counter, 1_000_000_000 - 48_000_000);
-        assert_eq!(after(Duration::MAX).len(), 2);
+    fn a_pause_before_a_snapshot_is_a_part_of_the_time_until_the_restore() {
+        let hz = counter_frequency();
+        let clock = VcpuClock {
+            virtual_counter: 100 * hz,
+            physical_counter: None,
+        };
+        let at = ClockReading {
+            wall: Duration::from_secs(1000),
+            host_counter: 5,
+        };
+        let paused = Duration::from_secs(30);
+        let saved = SavedClocks::new(&at, &GuestProcessors::default(), vec![clock], paused);
+        assert_eq!(saved.vcpus[0].virtual_counter, 70 * hz);
+        assert_eq!(saved.wall_ns, 970_000_000_000);
+        // A longer pause than the uptime of the host is impossible, but causes no panic.
+        let processors = GuestProcessors::default();
+        let odd = SavedClocks::new(&at, &processors, vec![clock], Duration::MAX);
+        assert_eq!(odd.wall_ns, 0);
+    }
+
+    #[test]
+    fn a_guest_never_reads_an_earlier_counter_after_a_pause() {
+        let day = 24 * 60 * 60;
+        for (hz, ticks) in [
+            (24_000_000, 30 * day * 24_000_000 + 1),
+            (1_000_000_000, 7),
+            (1_050_000_000, 365 * day * 1_050_000_000 + 13),
+        ] {
+            let paused = time_of(ticks, hz);
+            let hidden = super::ticks(paused, hz);
+            assert!(
+                hidden <= ticks && ticks - hidden <= 2,
+                "{hidden} of {ticks}"
+            );
+        }
+        assert_eq!(time_of(5, 0), Duration::ZERO);
+        let start = PauseStart::now();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(start.elapsed() >= Duration::from_millis(19));
     }
 
     #[test]

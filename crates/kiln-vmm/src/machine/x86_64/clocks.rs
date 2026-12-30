@@ -3,7 +3,7 @@
 //! The clocks stop at the save, and start only when the guest runs again. A restored machine that
 //! has not run can therefore be saved again with the same clocks.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kiln_hypervisor::{ClockReading, VcpuClock, VcpuState, Vm};
 use kiln_memory::GuestMemory;
@@ -32,6 +32,10 @@ pub(in crate::machine) struct SavedClocks {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paused_ns: Option<u64>,
 }
+
+/// The start of a pause. The guest only learns the length of the pause, so the clock can be another
+/// one than those of the guest.
+pub(in crate::machine) type PauseStart = Instant;
 
 /// The clocks of a guest that has not run since it was saved.
 #[derive(Clone, Debug)]

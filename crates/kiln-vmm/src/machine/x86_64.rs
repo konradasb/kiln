@@ -16,7 +16,7 @@ pub(super) use kiln_cpu::HostProcessor;
 pub(crate) use kiln_cpu::ProcessorDescription;
 pub(super) use kiln_memory::x86_64_layout as boot_memory_layout;
 
-pub(super) use clocks::{SavedClocks, StoppedClocks, end_pause};
+pub(super) use clocks::{PauseStart, SavedClocks, StoppedClocks, end_pause};
 pub(crate) use core_file::MACHINE;
 pub(super) use core_file::registers_of;
 pub(super) use debugged_registers::{

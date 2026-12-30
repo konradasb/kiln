@@ -6,7 +6,7 @@ use std::fmt;
 use std::mem;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use kiln_block::{ChangesSince, DiskWriter};
 use kiln_host_network::HostRules;
@@ -16,7 +16,7 @@ use kiln_rate_limit::RateLimit;
 use kiln_spec::VmSpec;
 
 use super::address_limit::AddressLimit;
-use super::architecture::{GuestProcessors, StoppedClocks};
+use super::architecture::{GuestProcessors, PauseStart, StoppedClocks};
 use super::board::Board;
 use super::connected_console::ConnectedConsole;
 use super::hotplug::EjectedDisks;
@@ -45,7 +45,7 @@ pub(crate) struct Parts {
     /// The saved clocks of a restored guest, until it runs.
     pub(super) stopped_clocks: Option<StoppedClocks>,
     /// The start of the current pause, if the guest has run.
-    pub(super) paused_at: Option<Instant>,
+    pub(super) paused_at: Option<PauseStart>,
     /// The receiver of machine events.
     pub(super) events: MachineEvents,
     /// The sender of machine events, for new devices.
@@ -146,7 +146,7 @@ impl Parts {
     /// Returns the length of the current pause.
     pub(super) fn pause_length(&self) -> Duration {
         let since = self.paused_at.as_ref();
-        since.map_or(Duration::ZERO, Instant::elapsed)
+        since.map_or(Duration::ZERO, PauseStart::elapsed)
     }
 
     /// Returns the time limit for the pause of the vCPUs, if this pause has already waited for some

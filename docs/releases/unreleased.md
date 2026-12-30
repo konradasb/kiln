@@ -645,3 +645,6 @@ the release page on GitHub shows this text.
 - If a guest shuts down or reboots at the moment at which a snapshot or a migration pauses it, the
   request fails with `KILN-E0504`, as at any earlier time. Previously, a shutdown at this moment
   resulted in `KILN-E0301`, and a snapshot after a reboot contained the new, empty guest.
+- The time of an aarch64 guest no longer advances by up to 20 s at once if the VM was paused before
+  its snapshot, which could cause a soft lockup report. Its time also no longer runs
+  backwards after a pause of several days.

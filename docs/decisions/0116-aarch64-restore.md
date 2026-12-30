@@ -20,7 +20,10 @@ A long pause of a VM has the same effect, because the counter of the host contin
    pause. This is half the limit of the watchdogs. A shorter gap passes completely, so the wall
    clock remains correct after a fork or a fast restore. After a longer gap, the wall clock is
    behind by the rest until the guest sets it, for example from the real-time clock, which always
-   has the time of the host.
+   has the time of the host. *Update:* a pause before a snapshot and the time until its restore are
+   one gap. Previously, they were limited separately, so a guest could advance by 20 s at once. The
+   length of a pause is measured with the counter itself, because the monotonic clock of the host
+   can differ from it by more than 10 s after a pause of some days.
 2. **The guest agent corrects the wall clock after a longer gap.** It compares the uptime every 5 s.
    A jump of 10 s ends the sleep between two comparisons immediately, so the agent detects it
    without a notification from the host. The agent then sets the wall clock from the real-time
