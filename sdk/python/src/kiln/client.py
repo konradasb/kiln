@@ -985,5 +985,5 @@ def _socket_of(upgraded: Connection) -> socket.socket:
 
 
 def _path(name: str, *rest: str) -> str:
-    # The name is untrusted, and must not become more than one segment of the path.
-    return "/".join(["/v1/vms", quote(name, safe=""), *rest])
+    # Names and IDs are untrusted, and must not become more than one segment of the path.
+    return "/".join(["/v1/vms", *(quote(part, safe="") for part in (name, *rest))])

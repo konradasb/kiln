@@ -144,7 +144,7 @@ describe("Client", () => {
     );
   });
 
-  test("a problem has its code, and a name is one path segment", async (t) => {
+  test("a problem has its code, and a name or an ID is one path segment", async (t) => {
     const { client, requests } = await fakeKiln(t, () => [404, NOT_FOUND]);
     await assert.rejects(client.stop("../a b?c"), (error) => {
       assert(error instanceof ProblemError);
@@ -154,6 +154,8 @@ describe("Client", () => {
       return true;
     });
     assert.equal(requests[0]?.line, "POST /v1/vms/..%2Fa%20b%3Fc/stop");
+    await assert.rejects(client.removeShare("web", "../a b?c"), ProblemError);
+    assert.equal(requests[1]?.line, "DELETE /v1/vms/web/shares/..%2Fa%20b%3Fc");
   });
 
   test("a refusal arrives although the request was not read", async (t) => {

@@ -654,7 +654,7 @@ export class Client {
     try {
       const document = await device.disk({ ...disk, id });
       isSent = true;
-      const path = pathOf(name, "disks", encodeURIComponent(id));
+      const path = pathOf(name, "disks", id);
       const request: HttpRequest = { method: "PUT", path, document, files: device.files };
       return await this.#fetch<Vm>("Vm", request, options);
     } catch (error) {
@@ -737,7 +737,7 @@ export class Client {
     try {
       const request: HttpRequest = {
         method: "PUT",
-        path: pathOf(name, "disks", encodeURIComponent(disk), "merged-layer"),
+        path: pathOf(name, "disks", disk, "merged-layer"),
         document: { count, path: resolve(merged), layer: { fd: 0 } },
         files: [{ descriptor: file.fd }],
       };
@@ -772,7 +772,7 @@ export class Client {
     const counts = await withNewFile(merged, (file) => {
       const request: HttpRequest = {
         method: "POST",
-        path: pathOf(name, "disks", encodeURIComponent(disk), "unlisted-layers"),
+        path: pathOf(name, "disks", disk, "unlisted-layers"),
         document: { file: { fd: 0 } },
         files: [{ descriptor: file.fd }],
       };
@@ -801,7 +801,7 @@ export class Client {
     const device = new NewDevice();
     try {
       const document = await device.network({ ...network, id }, options.backend);
-      const path = pathOf(name, "networks", encodeURIComponent(id));
+      const path = pathOf(name, "networks", id);
       const request: HttpRequest = { method: "PUT", path, document, files: device.files };
       return await this.#fetch<Vm>("Vm", request, options);
     } finally {
@@ -822,7 +822,7 @@ export class Client {
     const device = new NewDevice();
     try {
       const document = await device.share({ ...share, tag });
-      const path = pathOf(name, "shares", encodeURIComponent(tag));
+      const path = pathOf(name, "shares", tag);
       const request: HttpRequest = { method: "PUT", path, document, files: device.files };
       return await this.#fetch<Vm>("Vm", request, options);
     } finally {
@@ -842,7 +842,7 @@ export class Client {
     const id = given.id ?? freeId(await this.vm(name, options), "vhost");
     const device = new NewDevice();
     const document = device.vhostUser({ ...given, id });
-    const path = pathOf(name, "vhost-user", encodeURIComponent(id));
+    const path = pathOf(name, "vhost-user", id);
     const request: HttpRequest = { method: "PUT", path, document, files: device.files };
     return this.#fetch<Vm>("Vm", request, options);
   }
@@ -860,7 +860,7 @@ export class Client {
     const device = new NewDevice();
     try {
       const document = await device.pmem({ ...pmem, id });
-      const path = pathOf(name, "pmem", encodeURIComponent(id));
+      const path = pathOf(name, "pmem", id);
       const request: HttpRequest = { method: "PUT", path, document, files: device.files };
       return await this.#fetch<Vm>("Vm", request, options);
     } finally {
@@ -888,7 +888,7 @@ export class Client {
     const device = new NewDevice();
     try {
       const document = await device.hostDevice({ ...hostDevice, id });
-      const path = pathOf(name, "host-devices", encodeURIComponent(id));
+      const path = pathOf(name, "host-devices", id);
       const request: HttpRequest = { method: "PUT", path, document, files: device.files };
       return await this.#fetch<Vm>("Vm", request, options);
     } finally {
@@ -950,7 +950,7 @@ export class Client {
     id: string,
     options?: RequestOptions,
   ): Promise<void> {
-    const path = pathOf(name, kind, encodeURIComponent(id));
+    const path = pathOf(name, kind, id);
     let vm = await this.#fetch<Vm>("Vm", { method: "DELETE", path }, options);
     // A tag can be the same as the ID of another device.
     const isPresent = kind === "shares" ? hasShare : hasDevice;
@@ -999,9 +999,9 @@ function forwardAbort(signal: AbortSignal | undefined, controller: AbortControll
   return onAbort(signal, (reason) => controller.abort(reason));
 }
 
-/** Returns the path of a VM, or of something in it. A name can contain any characters. */
+/** Returns the path of a VM, or of something in it. Names and IDs can contain any characters. */
 function pathOf(name: string, ...rest: string[]): string {
-  return ["/v1/vms", encodeURIComponent(name), ...rest].join("/");
+  return ["/v1/vms", ...[name, ...rest].map(encodeURIComponent)].join("/");
 }
 
 /** Makes the paths that are the keys of an object absolute. */

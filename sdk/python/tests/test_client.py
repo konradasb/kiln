@@ -149,6 +149,13 @@ class ClientTest(FakeTest):
         self.assertEqual(str(raised.exception), "There is no VM `web`. (Look.) [KILN-E0302]")
         self.assertEqual(self.requests[0].line, "POST /v1/vms/..%2Fa%20b%3Fc/stop")
 
+    def test_the_id_of_a_device_is_one_part_of_the_path(self) -> None:
+        client = self.kiln(lambda _: (404, NOT_FOUND))
+        with self.assertRaises(kiln.ProblemError):
+            client.remove_share("web", "../a b?c\r\nX: y")
+        line = "DELETE /v1/vms/web/shares/..%2Fa%20b%3Fc%0D%0AX%3A%20y"
+        self.assertEqual(self.requests[0].line, line)
+
     def test_a_refusal_arrives_although_the_request_was_not_read(self) -> None:
         connections: list[socket.socket] = []
 

@@ -72,6 +72,16 @@ func TestANameIsOnePartOfThePath(t *testing.T) {
 	}
 }
 
+func TestTheIDOfADeviceIsOnePartOfThePath(t *testing.T) {
+	client, requests := fakeKiln(t, func(fakeRequest) (int, string) { return 404, notFound })
+	if err := client.RemoveShare(t.Context(), "web", "../a b?c"); !errors.Is(err, ErrVMNotFound) {
+		t.Error(err)
+	}
+	if line := requests()[0].line; line != "DELETE /v1/vms/web/shares/..%2Fa%20b%3Fc" {
+		t.Error(line)
+	}
+}
+
 func TestAProblemHasItsCodeAndItsFix(t *testing.T) {
 	client, _ := fakeKiln(t, func(fakeRequest) (int, string) { return 404, notFound })
 	err := fmt.Errorf("while testing: %w", client.Delete(t.Context(), "web"))

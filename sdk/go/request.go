@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -72,10 +71,14 @@ type request struct {
 	connected func(net.Conn)
 }
 
-// vmPath returns the URL path of a VM or a part of it. The name is untrusted,
-// and must not become more than one segment of the path.
+// vmPath returns the URL path of a VM or a part of it. Names and IDs are
+// untrusted, and must not become more than one segment of the path.
 func vmPath(name string, rest ...string) string {
-	return strings.Join(append([]string{"/v1/vms", url.PathEscape(name)}, rest...), "/")
+	path := "/v1/vms/" + url.PathEscape(name)
+	for _, part := range rest {
+		path += "/" + url.PathEscape(part)
+	}
+	return path
 }
 
 // do sends a request, and parses the response into a T.
