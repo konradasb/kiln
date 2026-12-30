@@ -478,11 +478,13 @@ fn a_fork_waits_for_the_overlays_of_all_released_disks() {
     let directory = Directory::new("both-released-disks");
     let at = |name: &str| directory.0.join(name);
     let vm = with_two_overlays(&directory, base.path());
-    let write_all = format!(
-        "busybox dd if=/dev/urandom of=/dev/vdb bs=1M count={UNWRITTEN_MEBIBYTES} oflag=direct 2>&1"
-    );
-    let answer = ask(&at("vsock"), &write_all);
-    assert!(answer.ends_with("exit 0\n"), "{answer}");
+    for (disk, mebibytes) in [("vdb", UNWRITTEN_MEBIBYTES), ("vdc", 64)] {
+        let write_all = format!(
+            "busybox dd if=/dev/urandom of=/dev/{disk} bs=1M count={mebibytes} oflag=direct 2>&1"
+        );
+        let answer = ask(&at("vsock"), &write_all);
+        assert!(answer.ends_with("exit 0\n"), "{answer}");
+    }
 
     let overlays = ["of-second", "of-third"].map(|name| NewOverlay::create(&at(name)).unwrap());
     let socket = at("vsock");
