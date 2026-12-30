@@ -266,6 +266,7 @@ all threads, as medians of 5 boots. `virtiofsd` supports more of a file system, 
 | `server/nodes.rs`, `server/handles.rs` | the files that the guest knows, and those that it has open |
 | `server/nodes/changed_names.rs` | the names of nodes after a creation, a rename or a removal |
 | `server/nodes/state.rs`, `server/nodes/restored_names.rs` | the nodes in a snapshot, and the restored ones without a known inode |
+| `server/nodes/identity.rs` | the inode number and creation time that identify a file in a snapshot |
 | `server/entries.rs`, `server/attributes.rs`, `server/content.rs`, `server/directories.rs` | the operations |
 | `server/extended_attributes.rs`, `server/attribute_names.rs` | extended attributes, and their names on the host |
 | `server/arguments.rs`, `server/names.rs`, `server/reply.rs` | parsing of requests, checks of names, and assembly of replies |
