@@ -48,6 +48,7 @@ flowchart LR
   | 08xx | the jail |
   | 09xx | a running guest |
   | 10xx | remote access |
+  | 11xx | container images |
   | 99xx | bugs in Kiln |
 
 - **Only errors that a user can act on have a code.** The library crates have their own detailed

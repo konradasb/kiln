@@ -2,8 +2,8 @@
 
 Tap devices of the host.
 
-**Used by** `kiln-net`, `kiln-host-network`, `kiln-sdk` · **Linux only** · **`unsafe`** in `tap.rs`,
-for ioctls
+**Used by** `kiln-net`, `kiln-host-network`, `kiln-sdk` · **Linux only** · **`unsafe`** in
+`tap/requests.rs`, for ioctls
 
 ## The problem
 

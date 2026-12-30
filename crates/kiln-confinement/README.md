@@ -3,7 +3,8 @@
 Seccomp filters, Landlock rules and capabilities for each kind of thread.
 
 **Used by** `kiln-vmm`, `kiln-event-loop`, `kiln-file-server`, `kiln-trace-exporter`,
-`kiln-image-store`, `kiln-command-line` · **Linux only** · **No `unsafe`**
+`kiln-image-store`, `kiln-command-line`, `kiln-block`, `kiln-served-image`, `kiln-shared-directory`,
+`kiln-vhost-user` · **Linux only** · **No `unsafe`**
 
 ## The problem
 

@@ -2,7 +2,8 @@
 
 Protocol between the host and the guest agent, over vsock.
 
-**Used by** `kiln-agent`, `kiln-file-copy`, `kiln-sdk` · **Any operating system** · **No `unsafe`**
+**Used by** `kiln-agent`, `kiln-file-copy`, `kiln-sdk`, `kiln-command-line` · **Any operating
+system** · **No `unsafe`**
 
 ## The problem
 

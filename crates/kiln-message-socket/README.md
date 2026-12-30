@@ -2,8 +2,8 @@
 
 Connections for JSON messages and open files to programs on the same host.
 
-**Used by** `kiln-paging`, `kiln-served-image`, `kiln-content-server`, `kiln-memory-protocol` and
-`kiln-disk-protocol` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-paging`, `kiln-served-image`, `kiln-content-server`, `kiln-memory-protocol`,
+`kiln-disk-protocol` and `kiln-block` · **Linux only** · **No `unsafe`**
 
 ## The problem
 
@@ -27,9 +27,10 @@ have to find the end of a message.
   queue, and can attach a file.
 - **Receiving never blocks.** `receive` returns nothing if no message has arrived.
 
-Only `connect` and `wait_within` wait. The timeout of `connect` limits the wait for a program that listens, but does not accept
-connections. `connect_now` fails immediately in this case. It needs fewer system calls, so a
-confined thread can use it to connect again.
+Only `connect`, `wait_within` and `flush_within` wait, each with a time limit. That of `connect`
+limits the wait for a program that listens, but does not accept connections. `connect_now` fails
+immediately in this case. It needs fewer system calls, so a confined thread can use it to connect
+again.
 
 ## How it fails
 
@@ -41,8 +42,8 @@ confined thread can use it to connect again.
 | A packet is too long, or the socket fails | `Connection` |
 | A passed descriptor is not a connection | `NotAConnection` |
 
-An error message from the other program can reach a terminal. `displayable` removes its control
-characters, and truncates it to 500 characters.
+An error message from the other program can reach a terminal. `displayable` replaces its
+control characters with spaces, and truncates it to 500 characters.
 
 ## Code map
 

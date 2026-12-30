@@ -2,8 +2,8 @@
 
 Process fork for live VM forks, with an explicit list of what the child inherits.
 
-**Used by** `kiln-vmm`, `kiln-block`, `kiln-file-server` · **Uses** `kiln-unix-socket` ·
-**Linux only** · **`unsafe`** in `process.rs`
+**Used by** `kiln-vmm`, `kiln-block`, `kiln-file-server`, `kiln-image-store`,
+`kiln-trace-exporter` · **Uses** `kiln-unix-socket` · **Linux only** · **`unsafe`** in `process.rs`
 
 ## The problem
 

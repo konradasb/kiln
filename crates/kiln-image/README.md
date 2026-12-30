@@ -2,7 +2,8 @@
 
 Locked image files and block devices for the disks and pmem devices of a VM.
 
-**Used by** `kiln-block`, `kiln-vmm` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-block`, `kiln-vmm`, `kiln-pmem`, `kiln-served-image` · **Linux only** · **No
+`unsafe`**
 
 ## The problem
 

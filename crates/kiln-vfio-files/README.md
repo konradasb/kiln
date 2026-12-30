@@ -2,7 +2,8 @@
 
 VFIO files of PCI devices of the host.
 
-**Used by** `kiln-passthrough`, `kiln-vmm`, `kiln-sdk` · **Linux and macOS** · **no `unsafe`**
+**Used by** `kiln-passthrough`, `kiln-vmm`, `kiln-sdk`, `kiln-command-line` · **Linux and macOS** ·
+**no `unsafe`**
 
 ## The problem
 

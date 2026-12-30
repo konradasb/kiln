@@ -2,7 +2,7 @@
 
 Userspace networking with passt, without host privileges.
 
-**Used by** `kiln-vmm` · **Linux only** · **No `unsafe`**
+**Used by** `kiln-vmm`, `kiln-command-line` · **Linux only** · **No `unsafe`**
 
 ## The problem
 

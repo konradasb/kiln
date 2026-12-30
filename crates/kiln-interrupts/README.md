@@ -2,8 +2,8 @@
 
 Interrupt delivery: messages, MSI routes and a userspace I/O APIC.
 
-**Used by** `kiln-pci`, `kiln-virtio`, `kiln-vmm` · **Uses** `kiln-hypervisor`, `kiln-bus` · **Linux
-only**, the I/O APIC on x86-64 only · **No `unsafe`**
+**Used by** `kiln-pci`, `kiln-virtio`, `kiln-vmm`, `kiln-passthrough` · **Uses** `kiln-hypervisor`,
+`kiln-bus` · **Linux only**, the I/O APIC on x86-64 only · **No `unsafe`**
 
 ## The problem
 

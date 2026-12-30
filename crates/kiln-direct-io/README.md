@@ -2,8 +2,8 @@
 
 Direct I/O to disk images, without the page cache of the host.
 
-**Used by** `kiln-block`, `kiln-image`, `kiln-image-formats`, `kiln-overlay` · **Any operating
-system**, with the queries of open files only on Linux · **No `unsafe`**
+**Used by** `kiln-block`, `kiln-image`, `kiln-image-formats`, `kiln-overlay`, `kiln-sdk` · **Any
+operating system**, with the queries of open files only on Linux · **No `unsafe`**
 
 ## The problem
 

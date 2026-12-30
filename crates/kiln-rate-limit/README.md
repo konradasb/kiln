@@ -2,8 +2,8 @@
 
 Rate limiter for the bandwidth and operations of a device.
 
-**Used by** `kiln-block`, `kiln-net`, `kiln-vmm` · **Uses** `kiln-units` · **Any operating system**
-· **No `unsafe`**
+**Used by** `kiln-block`, `kiln-net`, `kiln-vmm`, `kiln-pmem` · **Uses** `kiln-units` · **Any
+operating system** · **No `unsafe`**
 
 ## The problem
 

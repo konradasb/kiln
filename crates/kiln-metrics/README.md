@@ -3,7 +3,7 @@
 VM metrics in the Prometheus text format.
 
 **Used by** `kiln-api`, `kiln-block`, `kiln-command-line`, `kiln-net`, `kiln-shared-directory`,
-`kiln-vsock` · **Any operating system** · **No `unsafe`**
+`kiln-vsock`, `kiln-pmem` · **Any operating system** · **No `unsafe`**
 
 ## The problem
 
@@ -42,8 +42,8 @@ flowchart LR
 
 - **`Counter`** only increases. **`Gauge`** can also decrease. **`TrafficCounter`** counts items and
   their total size, for example network frames.
-- **`Exposition`** writes the text format: counters, gauges and histograms. It escapes label values, so the ID of a disk cannot break
-  the document.
+- **`Exposition`** writes the text format: counters, gauges and histograms. It escapes label values,
+  so the ID of a disk cannot break the document.
 - **`merge`** combines the documents of several VMs. The format requires that all samples of a
   metric are together, so the documents cannot be concatenated.
 

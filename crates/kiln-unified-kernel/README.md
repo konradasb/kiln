@@ -2,7 +2,7 @@
 
 Parser for unified kernel images.
 
-**Used by** `kiln-boot` and `kiln-compressed-kernel` · **No `unsafe`**
+**Used by** `kiln-boot`, `kiln-compressed-kernel` and `kiln-command-line` · **No `unsafe`**
 
 ## The problem
 

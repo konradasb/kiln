@@ -2,8 +2,8 @@
 
 virtio-pmem device: tells the guest where an image file is in its memory, and makes writes durable.
 
-**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-image`, `kiln-event-loop` · **Linux only** ·
-**No `unsafe`**
+**Used by** `kiln-vmm` · **Uses** `kiln-virtio`, `kiln-memory`, `kiln-image`, `kiln-event-loop`,
+`kiln-rate-limit`, `kiln-metrics` · **Linux only** · **No `unsafe`**
 
 ## The problem
 

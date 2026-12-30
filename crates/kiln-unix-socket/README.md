@@ -3,8 +3,8 @@
 Unix domain sockets with file descriptor passing.
 
 **Used by** `kiln-api`, `kiln-vsock`, `kiln-sdk`, `kiln-command-line`, `kiln-file-server`,
-`kiln-message-socket`, `kiln-content-server`, `kiln-vhost-user`, `kiln-block` and `kiln-fork` ·
-**Linux and macOS** · **No `unsafe`**
+`kiln-message-socket`, `kiln-content-server`, `kiln-bench`, `kiln-block`, `kiln-fork`,
+`kiln-shared-directory` and `kiln-vhost-user` · **Linux and macOS** · **No `unsafe`**
 
 ## The problem
 
