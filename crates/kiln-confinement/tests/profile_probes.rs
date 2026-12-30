@@ -354,11 +354,15 @@ const REACHABLE_UNCONFINED: &[&str] = &[
 /// device, without its properties.
 const OBSERVED_ONLY: &[&str] = &["iokit match IOPlatformExpertDevice"];
 
+/// The profiles that permit forks. A child inherits the profile, which refuses all other probes.
+const FORKABLE: &[&str] = &["forking", "file-server"];
+
 /// Returns the kind of thread whose profile a name selects.
 fn kind_of(name: &str) -> Option<ThreadKind> {
     Some(match name {
         "vm" => ThreadKind::Control,
         "hotplug" => ThreadKind::HotplugControl,
+        "forking" => ThreadKind::ForkingControl,
         "gateway" => ThreadKind::Gateway,
         "file-server" => ThreadKind::FileServer,
         "image-converter" => ThreadKind::ImageConverter,
@@ -384,9 +388,11 @@ fn probe_in_child() {
         println!("{name:16} {probe:42} {outcome:?}");
         if confined {
             if !OBSERVED_ONLY.contains(&probe.as_str()) {
-                assert!(
-                    matches!(outcome, Outcome::Refused(_)),
-                    "the {name} profile permitted: {probe}"
+                let is_permitted = probe == "fork" && FORKABLE.contains(&name.as_str());
+                assert_eq!(
+                    outcome == Outcome::Reached,
+                    is_permitted,
+                    "the {name} profile: {probe}"
                 );
             }
         } else if REACHABLE_UNCONFINED.contains(&probe.as_str()) {
@@ -420,6 +426,7 @@ fn the_profiles_deny_every_route_out_of_the_sandbox() {
     for name in [
         "vm",
         "hotplug",
+        "forking",
         "gateway",
         "file-server",
         "image-converter",

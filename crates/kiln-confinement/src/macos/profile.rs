@@ -66,8 +66,9 @@ impl Scope {
     }
 }
 
-/// The additional rule for the process of a forkable VM. A new process inherits the profile, and
-/// no rule permits the start of another program.
+/// The additional rule for the process of a forkable VM, and for its file servers, which fork for
+/// each child of the VM. A new process inherits the profile, and no rule permits the start of
+/// another program.
 const FORKS: &str = "(allow process-fork)\n";
 
 /// A sandbox profile.
@@ -93,7 +94,7 @@ impl Profile {
     /// Returns the profile for a file server without a directory. It uses only names in open
     /// directories, and no paths.
     pub(super) fn of_file_server() -> Self {
-        Self([MINIMUM, SYNCHRONIZATION].concat().into())
+        Self([MINIMUM, SYNCHRONIZATION, FORKS].concat().into())
     }
 
     /// Returns a profile that denies everything except the minimum, for a process that uses only
@@ -110,7 +111,11 @@ impl Profile {
     /// Returns the profile for the process of a VM that can be forked, and for its children. The
     /// devices of this VM may be able to change too.
     pub(super) fn of_forkable_vm() -> Self {
-        Self([MINIMUM, PATHS, TERMINAL, FIXED_FLAGS, FORKS].concat().into())
+        Self(
+            [MINIMUM, PATHS, TERMINAL, FIXED_FLAGS, FORKS]
+                .concat()
+                .into(),
+        )
     }
 
     /// Returns the profile with this text.

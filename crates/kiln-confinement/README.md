@@ -199,7 +199,8 @@ their own. [`tests/profile_probes.rs`](tests/profile_probes.rs) tests this for e
 
 **File servers.** The process of a file server has a profile of its own. It can read and change the
 files below the path of its directory, and nothing outside, also not with a descriptor of another
-directory, a symbolic link, `..`, a hard link or a rename. The rule contains the path that the
+directory, a symbolic link, `..`, a hard link or a rename. It can fork, as on Linux, because each
+child of a forked VM needs a server, but it cannot start another program. The rule contains the path that the
 directory has at the start of the server, so the server loses its access if the directory is moved.
 A process has at most one profile. The process that starts the file servers of directories which are
 added later is therefore not confined, because its servers could not install their profiles.
