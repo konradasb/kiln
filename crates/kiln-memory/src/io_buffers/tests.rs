@@ -278,6 +278,24 @@ fn only_written_pages_are_marked() {
 }
 
 #[test]
+fn every_read_from_a_file_marks_its_pages() {
+    let memory = memory();
+    let mut buffers = IoBuffers::new(memory.clone());
+    for page in [2, 4, 6] {
+        add(&mut buffers, page * 0x1000, 0x1000).unwrap();
+    }
+    let file = memfd_create("kiln-test", MemfdFlags::CLOEXEC).unwrap();
+    pwrite(&file, &[1; 0x1001], 0).unwrap();
+    memory.track_written_pages();
+    let written = || memory.take_written_pages()[0].pages[0];
+    buffers.read_from_position(&file, 0).unwrap();
+    assert_eq!(written(), 0b1_0100);
+    // The content of the header is not in guest memory.
+    buffers.read_after(&mut [0; 1], &file).unwrap();
+    assert_eq!(written(), 0b100);
+}
+
+#[test]
 fn a_buffer_outside_ram_is_refused() {
     let mut buffers = IoBuffers::new(memory());
     assert!(add(&mut buffers, 0xf_ffff, 2).is_err());

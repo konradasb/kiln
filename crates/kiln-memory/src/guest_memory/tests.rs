@@ -1,11 +1,12 @@
 //! Tests of access by guest address.
 
+use std::fs;
 use std::num::NonZeroUsize;
 
 use proptest::prelude::*;
 
 use super::*;
-use crate::{Backing, pluggable_range, x86_64_layout};
+use crate::{Backing, MemoryState, pluggable_range, x86_64_layout};
 
 mod attached_files;
 mod mapped_files;
@@ -72,6 +73,16 @@ fn a_ring_index_must_be_aligned() {
 }
 
 #[test]
+fn a_word_must_be_aligned_to_be_taken() {
+    let memory = memory();
+    memory.write(GuestAddress::new(8), &7_u64).unwrap();
+    let mapping = &memory.shared.regions[0].mapping;
+    assert_eq!(mapping.take_u64(4), None);
+    assert_eq!(mapping.take_u64(0x2000), None);
+    assert_eq!([(); 2].map(|()| mapping.take_u64(8)), [Some(7), Some(0)]);
+}
+
+#[test]
 fn every_kind_of_write_is_tracked() {
     let memory = memory();
     memory.write(GuestAddress::new(0), &1_u8).unwrap();
@@ -131,6 +142,50 @@ fn a_range_in_flight_at_the_start_of_tracking_is_marked() {
     memory.track_written_pages();
     drop(in_flight);
     assert_eq!(memory.take_written_pages()[0].pages, [0b10]);
+}
+
+#[test]
+fn the_size_of_the_missing_content_becomes_smaller() {
+    let memory = memory();
+    assert_eq!(memory.state(), MemoryState::Resident);
+    let page = ByteSize::from_kib(4);
+    memory.declare_missing(ByteSize::from_kib(12));
+    for missing in [12, 8, 4].map(ByteSize::from_kib) {
+        assert_eq!(memory.state(), MemoryState::Restoring { missing });
+        memory.declare_provided(page);
+    }
+    assert_eq!(memory.state(), MemoryState::Resident);
+}
+
+/// Returns whether a forked process would inherit the first region.
+fn is_inherited(memory: &GuestMemory) -> bool {
+    let range = memory.host_range(LAYOUT[0].start, LAYOUT[0].size).unwrap();
+    let start = range.as_ptr().addr();
+    let mappings = fs::read_to_string("/proc/self/smaps").unwrap();
+    let contains_start = |line: &str| {
+        let addresses = line.split(' ').next()?.split_once('-')?;
+        let first = usize::from_str_radix(addresses.0, 16).ok()?;
+        let end = usize::from_str_radix(addresses.1, 16).ok()?;
+        Some((first..end).contains(&start))
+    };
+    let mut lines = mappings.lines();
+    lines
+        .find(|line| contains_start(line) == Some(true))
+        .unwrap();
+    let flags = lines.find_map(|line| line.strip_prefix("VmFlags:"));
+    // The kernel calls this flag `VM_DONTCOPY`.
+    !flags.unwrap().split(' ').any(|flag| flag == "dc")
+}
+
+#[test]
+fn memory_is_excluded_only_from_the_forks_of_one_function() {
+    let memory = memory();
+    assert!(is_inherited(&memory));
+    #[expect(unsafe_code, reason = "the function does not fork")]
+    // SAFETY: the function does not fork.
+    let during = unsafe { memory.exclude_from_forks(|| is_inherited(&memory)) };
+    assert!(!during.unwrap());
+    assert!(is_inherited(&memory));
 }
 
 #[test]
@@ -360,6 +415,11 @@ fn only_used_pages_are_resident() {
             ..ram
         };
         assert!(memory.resident_size(beyond).is_err());
+        let within_a_page = RamRange {
+            start: GuestAddress::new(0x1800),
+            size: page,
+        };
+        assert!(memory.resident_size(within_a_page).is_err());
     }
 }
 
