@@ -129,7 +129,7 @@ impl StartingThread {
             if !is_ready {
                 return;
             }
-            // This takes 0.1 ms, for which no other thread needs to wait.
+            // This takes 0.1 ms, for which the first vCPU does not need to wait.
             let initial_state = match vcpu.state() {
                 Ok(state) => state,
                 Err(error) => {

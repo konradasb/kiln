@@ -8,6 +8,8 @@
 
 mod begun_pause;
 mod error;
+#[cfg(all(test, target_arch = "aarch64"))]
+mod tests;
 mod thread;
 
 use std::sync::Arc;
@@ -396,6 +398,10 @@ impl PausedVcpus {
         self.start_threads()?;
         let mut threads = self.threads.iter_mut();
         threads.try_for_each(VcpuThread::wait_until_ready)?;
+        // The first vCPU can start the others, whose threads must have read their initial state by
+        // then. Otherwise, they would start again at each reboot, in the middle of the new guest.
+        let mut others = self.threads.iter_mut().skip(1);
+        others.try_for_each(VcpuThread::wait_until_started)?;
         let mut vcpus = RunningVcpus {
             threads: self.threads,
             pause_begun: None,
