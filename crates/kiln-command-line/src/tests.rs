@@ -154,34 +154,61 @@ fn commands(document: &str) -> String {
     commands
 }
 
-/// All commands are available only on Linux on x86-64.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn the_commands_in_the_documentation_are_valid() {
+    // Some commands and options exist only on Linux on x86-64.
+    let is_complete = cfg!(all(target_os = "linux", target_arch = "x86_64"));
     let documents = [
         include_str!("../../../README.md"),
-        include_str!("../../../docs/INTERFACE.md"),
         include_str!("../../../docs/api.md"),
+        include_str!("../../../docs/ARCHITECTURE.md"),
+        include_str!("../../../docs/commands.md"),
+        include_str!("../../../docs/concepts.md"),
         include_str!("../../../docs/console.md"),
-        include_str!("../../../docs/cpu-profiles.md"),
-        include_str!("../../../docs/disks.md"),
-        include_str!("../../../docs/errors.md"),
         include_str!("../../../docs/cookbook.md"),
+        include_str!("../../../docs/cpu-profiles.md"),
+        include_str!("../../../docs/crash-dumps.md"),
+        include_str!("../../../docs/deadlines.md"),
+        include_str!("../../../docs/debugging.md"),
+        include_str!("../../../docs/disk-server-protocol.md"),
+        include_str!("../../../docs/disks.md"),
+        include_str!("../../../docs/DX-COMPARISON.md"),
+        include_str!("../../../docs/errors.md"),
+        include_str!("../../../docs/firecracker-and-cloud-hypervisor.md"),
+        include_str!("../../../docs/firmware.md"),
         include_str!("../../../docs/forks.md"),
         include_str!("../../../docs/guest-agent.md"),
+        include_str!("../../../docs/guest-distributions.md"),
+        include_str!("../../../docs/hotplug.md"),
+        include_str!("../../../docs/INTERFACE.md"),
         include_str!("../../../docs/jail.md"),
+        include_str!("../../../docs/memory-server-protocol.md"),
         include_str!("../../../docs/memory.md"),
         include_str!("../../../docs/metadata.md"),
         include_str!("../../../docs/metrics.md"),
+        include_str!("../../../docs/migration.md"),
+        include_str!("../../../docs/monitoring.md"),
+        include_str!("../../../docs/nested-virtualization.md"),
         include_str!("../../../docs/networks.md"),
+        include_str!("../../../docs/oci-images.md"),
         include_str!("../../../docs/operations.md"),
+        include_str!("../../../docs/pci-passthrough.md"),
+        include_str!("../../../docs/pmem.md"),
         include_str!("../../../docs/remote-access.md"),
         include_str!("../../../docs/shared-directories.md"),
+        include_str!("../../../docs/snapshot-format.md"),
         include_str!("../../../docs/snapshots.md"),
+        include_str!("../../../docs/tracing.md"),
+        include_str!("../../../docs/verifying-releases.md"),
+        include_str!("../../../docs/vhost-user.md"),
+        include_str!("../../../docs/vsock.md"),
+        include_str!("../../../docs/writing-a-device.md"),
     ];
     for document in documents {
         for call in calls(&commands(document)) {
-            assert_is_valid(&call);
+            if is_complete || is_available(&call) {
+                assert_is_valid(&call);
+            }
         }
     }
 }
