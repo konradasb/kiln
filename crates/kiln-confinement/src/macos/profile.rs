@@ -12,10 +12,15 @@ use std::path::{Path, PathBuf};
 use crate::{FileAccess, Removal};
 
 /// The rules of every process. It can do nothing except read the size of a page, which the C
-/// library requests from the kernel each time.
+/// library requests from the kernel each time, and information about itself, such as the number of
+/// its threads before a fork. The default does not cover information about other processes, or the
+/// properties of devices, such as the serial number of the Mac, so other rules deny both.
 const MINIMUM: &str = r#"(version 1)
 (deny default)
 (allow sysctl-read (sysctl-name "hw.pagesize" "hw.pagesize_compat"))
+(deny process-info*)
+(allow process-info* (target self))
+(deny iokit-get-properties)
 "#;
 
 /// The additional rule for each process that uses paths. The system reads the target of each

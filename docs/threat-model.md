@@ -128,7 +128,7 @@ sockets and files in its root directory, and its own network namespace.
 A Mac has no jail, no filter for system calls and no Landlock. A [sandbox
 profile](../crates/kiln-confinement/README.md#macos) confines the VM process instead, before the
 guest runs. An attacker who has taken over the process cannot open files, start programs, use the
-network or signal other processes. The process can connect only to the Unix sockets in
+network, signal other processes or list them. The process can connect only to the Unix sockets in
 `vsock.host_ports`, and can remove only the VM's own files.
 
 The network card of a guest leads to [gvproxy](macos.md#networks), a separate process with the

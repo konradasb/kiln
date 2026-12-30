@@ -187,7 +187,12 @@ own. Everything is denied, except for:
   expose` to the API socket of the VM;
 - the restoration of the terminal's settings. The request that simulates input for the shell stays
   denied;
-- the target of symbolic links and the size of a page, which the C library reads.
+- the target of symbolic links and the size of a page, which the C library reads;
+- information about the process itself, such as the number of its threads.
+
+`(deny default)` does not cover the list of processes, information about them, and the properties of
+devices, such as the serial number of the Mac. Every profile therefore denies them with rules of
+their own. [`tests/profile_probes.rs`](tests/profile_probes.rs) tests this for each profile.
 
 **File servers.** The process of a file server has a profile of its own. It can read and change the
 files below the path of its directory, and nothing outside, also not with a descriptor of another
@@ -287,16 +292,19 @@ cargo test -p kiln-confinement    # on Linux, for the musl target, or on macOS
 - `tests/violations.rs` runs each forbidden action in a separate process, for each kind of thread of
   a VM, and expects `SIGSYS`.
 - `tests/confined_vm.rs` creates, saves and runs a VM on aarch64 in confined threads.
-- `src/linux/system_calls/program/tests.rs` executes the filter programs in an interpreter, and compares
-  their decisions with the rules.
+- `src/linux/system_calls/program/tests.rs` executes the filter programs in an interpreter, and
+  compares their decisions with the rules.
 - `src/linux/paths/tests.rs` tests the Landlock rules without a filter.
 - `tests/confined_process.rs` runs on macOS. A thread that exists before the confinement attempts to
   read, change and remove files, start a program, use the network, connect to sockets and signal
   another process. The same attempts succeed without the confinement.
-- `tests/file_servers_on_macos.rs` confines a process to a directory. The process attempts to reach a
-  file next to it with paths, `..`, links, renames and a descriptor of the parent directory.
-- `tests/images_on_macos.rs` attempts to open files, start programs and use the network in the processes
-  for container images. The process for downloads connects to a server and resolves a name.
+- `tests/profile_probes.rs` tries to reach services, devices and other processes under each profile
+  of macOS, and without one.
+- `tests/file_servers_on_macos.rs` confines a process to a directory. The process attempts to reach
+  a file next to it with paths, `..`, links, renames and a descriptor of the parent directory.
+- `tests/images_on_macos.rs` attempts to open files, start programs and use the network in the
+  processes for container images. The process for downloads connects to a server and resolves a
+  name.
 - All tests with guests run confined. After each run on the lab host, the kernel log shows whether
   any thread violated its rules.
 - `crates/kiln/tests/background/narrow_filters.rs` runs each API operation on VMs without forks and

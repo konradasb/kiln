@@ -2,6 +2,10 @@
 ; configuration. It can use the network, and nothing else.
 (version 1)
 (deny default)
+; The default covers neither other processes nor the properties of devices.
+(deny process-info*)
+(allow process-info* (target self))
+(deny iokit-get-properties)
 (allow process-exec (literal (param "PROGRAM")))
 (allow file-read* (literal (param "PROGRAM")) (subpath (param "SETTINGS")))
 ; The dynamic linker and the libraries of the system.
