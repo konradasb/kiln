@@ -140,13 +140,9 @@ impl Blocks {
         answer.unwrap_or(Answer::Invalid)
     }
 
-    /// Unplugs all blocks, unless they are held. No vCPU may run, and no driver may be active. The
-    /// requested size remains the same, for the next driver.
+    /// Unplugs all blocks. No vCPU may run, and no driver may be active. The requested size remains
+    /// the same, for the next driver.
     pub(crate) fn unplug_all(&self) -> Result<(), HypervisorError> {
-        let holds = self.holds.lock();
-        if holds.are_held() {
-            return Ok(());
-        }
         for block in self.memory.plugged_blocks() {
             self.unplug_one(block)?;
         }

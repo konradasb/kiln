@@ -5,13 +5,12 @@
 
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kiln_spec::OnReboot;
 use kiln_units::ByteSize;
-use kiln_vmm::{MigrationTarget, Vm};
+use kiln_vmm::{MigrationTarget, SnapshotError, Vm};
 
 use crate::growing_memory::{fill, request, resize, spec_that_grows, sum, wait_for_size};
 use crate::migration::{LONG_PAUSE, connection, migrate_during, moved, receive, slow_connection};
@@ -76,11 +75,10 @@ fn a_guest_changes_its_memory_after_a_cancelled_migration() {
 
 #[test]
 #[ignore = "needs a lab host"]
-fn a_guest_moves_while_it_reboots() {
+fn a_reboot_ends_a_migration() {
     let files = Directory::new("rebooted-migration");
     let (mut spec, first) = spec_that_grows(&files);
     spec.lifecycle.on_reboot = OnReboot::Restart;
-    let second = files.0.join("second");
     let mut source = start(spec);
     resize(&mut source, 512);
     fill(&first, 100);
@@ -89,29 +87,17 @@ fn a_guest_moves_while_it_reboots() {
     let (relayed, connection) = UnixStream::pair().unwrap();
     let slow = OwnedFd::from(slow_connection(relayed, 0, Duration::from_millis(5)));
     let target = MigrationTarget::new(slow.into(), LONG_PAUSE).unwrap();
-    let overrides = moved(&second);
+    let overrides = moved(&files.0.join("second"));
     let destination = thread::spawn(|| receive(connection, overrides));
     source.save(target).unwrap();
-    reboot(&mut source, &first);
-    assert_eq!(source.memory_size(), ByteSize::from_mib(512));
-    outcome(&mut source).unwrap();
-    let mut destination = destination.join().unwrap().unwrap();
-    // The new driver has unplugged all memory first.
-    ask(&second, "echo");
-    resize(&mut destination, 768);
-}
-
-/// Reboots the guest, and waits until it starts again.
-fn reboot(vm: &mut Vm, socket: &Path) {
-    let count = vm.reboot_count();
-    let socket = socket.to_owned();
     // The guest reboots without a response, so the test does not wait for one.
+    let socket = first.clone();
     thread::spawn(move || ask(&socket, "busybox reboot -f"));
-    let started = Instant::now();
-    while vm.reboot_count() == count {
-        assert!(started.elapsed() < REPETITION, "the guest does not restart");
-        assert!(vm.take_snapshot_outcome().is_none());
-        thread::sleep(Duration::from_millis(1));
-        vm.take_events();
-    }
+    let error = outcome(&mut source).unwrap_err();
+    assert!(matches!(error, SnapshotError::Interrupted), "{error}");
+    destination.join().unwrap().unwrap_err();
+    assert_eq!(source.reboot_count(), 1);
+    // The memory of the guest can change again.
+    wait_for_repetition(&mut source, 512);
+    resize(&mut source, 768);
 }

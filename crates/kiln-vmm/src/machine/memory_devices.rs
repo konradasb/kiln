@@ -48,8 +48,7 @@ impl MemoryDevices {
         Some(growth.device.hold_blocks())
     }
 
-    /// Unplugs all hotplug memory, unless it is [held](Self::hold). The guest must be paused and
-    /// must not continue.
+    /// Unplugs all hotplug memory. The guest must be paused and must not continue.
     pub(super) fn reset(&self) -> Result<(), MachineError> {
         match &self.growth {
             Some(growth) => Ok(growth.device.take_all()?),

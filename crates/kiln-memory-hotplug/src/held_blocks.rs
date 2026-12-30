@@ -67,7 +67,7 @@ pub(crate) struct HoldCount {
 }
 
 impl Holds {
-    /// Locks the number. Every change of the blocks happens under this lock.
+    /// Locks the number. The guest changes the blocks only under this lock.
     pub(crate) fn lock(&self) -> MutexGuard<'_, HoldCount> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

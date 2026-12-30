@@ -106,8 +106,7 @@ impl MemoryHotplug {
 
     /// Unplugs all blocks, before a reboot. The device must be stopped, and no vCPU may run.
     ///
-    /// Has no effect on [held blocks](Self::hold_blocks). The next driver finds them plugged, and
-    /// unplugs them itself before it uses the device.
+    /// The blocks must not be [held](Self::hold_blocks). A reboot ends a migration.
     ///
     /// # Errors
     ///

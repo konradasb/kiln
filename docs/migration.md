@@ -184,10 +184,12 @@ a failure during the handover, the process exits.
 - Until the migration ends, Kiln refuses requests to resize a disk, to add or remove a device, to
   merge layers, to fork the VM or to create a snapshot.
 - While the guest is paused for the migration, Kiln also refuses all other changes of the VM with
-  `KILN-E0502`, because the destination would not receive them. For a VM that was paused before, this
-  is the whole time of the copy.
+  `KILN-E0502`, because the destination would not receive them. For a VM that was paused before,
+  this is the whole time of the copy.
 - The size of the [hotplug memory](memory.md#memory-hotplug) does not change during a migration. A
   guest with a new requested size reaches it afterwards, on the destination.
+- If the guest shuts down or reboots before its final pause, the migration fails with
+  [KILN-E0504](errors.md#kiln-e0504). After a reboot, the VM continues on the source.
 - Kiln does not announce the MAC address of a vhost-user network card. Switches learn its new
   location from the next frame that the guest sends.
 

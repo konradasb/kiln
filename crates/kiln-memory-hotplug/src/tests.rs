@@ -379,8 +379,6 @@ fn held_blocks_do_not_change() {
         assert_eq!(guest.ask(UNPLUG, 0, 1), BUSY);
         assert_eq!(guest.ask(UNPLUG_ALL, 0, 0), BUSY);
         assert_eq!(guest.ask(STATE, 0, 3), [0, 0]);
-        // A reboot leaves the blocks to the next driver.
-        guest.device.device.take_all().unwrap();
         assert_eq!(guest.blocks(), [0, 1, 2]);
         assert_eq!(guest.device.configuration_generation(), changes);
         drop(one);
