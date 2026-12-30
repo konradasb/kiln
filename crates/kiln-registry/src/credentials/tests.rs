@@ -114,6 +114,15 @@ fn a_helper_comes_before_an_entry() {
 }
 
 #[test]
+fn the_name_of_a_helper_is_not_a_path() {
+    let error = helper::secret_from("a/../../../bin/echo", "a.example").unwrap_err();
+    assert!(
+        error.ends_with("is not the name of a credential helper"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_secret_is_not_in_a_log() {
     let text = format!("{:?}", user("name", "password"));
     assert_eq!(text, "Password");

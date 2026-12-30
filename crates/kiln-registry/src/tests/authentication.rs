@@ -70,6 +70,19 @@ fn only_the_token_server_receives_the_password() {
 }
 
 #[test]
+fn an_interrupted_response_of_the_token_server_is_retried() {
+    let count = AtomicUsize::new(0);
+    let tokens = TestRegistry::start(move |_| TestResponse {
+        sent: (count.fetch_add(1, Ordering::Relaxed) == 0).then_some(10),
+        ..TestResponse::new(200, r#"{"token":"secret-token"}"#)
+    });
+    let registry = registry(&tokens);
+    let reference = reference(&registry);
+    download(&client(&reference, Secret::None), &reference).unwrap();
+    assert_eq!(tokens.requests().len(), 2);
+}
+
+#[test]
 fn an_identity_token_is_exchanged() {
     let tokens =
         TestRegistry::start(|_| TestResponse::new(200, r#"{"access_token":"secret-token"}"#));

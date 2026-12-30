@@ -70,6 +70,22 @@ fn a_path_on_the_same_server_keeps_the_secret() {
     download(&client(&reference, secret()), &reference).unwrap();
 }
 
+#[test]
+fn an_expired_address_of_a_storage_service_is_replaced() {
+    let image = image();
+    let content = image.clone();
+    let count = AtomicUsize::new(0);
+    let storage = TestRegistry::start(move |request| {
+        if count.fetch_add(1, Ordering::Relaxed) == 0 {
+            return TestResponse::new(403, "expired");
+        }
+        serve_image(&content, request)
+    });
+    let registry = redirecting(&image, &format!("http://{}", storage.host()));
+    let reference = reference(&registry);
+    download(&client(&reference, secret()), &reference).unwrap();
+}
+
 /// Otherwise, the other server could choose the request that carries the secret.
 #[test]
 fn a_return_to_the_registry_does_not_restore_the_secret() {

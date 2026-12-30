@@ -63,5 +63,8 @@ mod tests {
         for token in ["", "a b", "a\r\nHost: b", "ä"] {
             assert_eq!(Authorization::of_token(token), None, "{token}");
         }
+        let longest = "a".repeat(48 << 10);
+        assert!(Authorization::of_token(&longest).is_some());
+        assert_eq!(Authorization::of_token(&(longest + "a")), None);
     }
 }
