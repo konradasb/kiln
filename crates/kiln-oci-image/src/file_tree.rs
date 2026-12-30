@@ -26,6 +26,17 @@ const IMPLICIT_PERMISSIONS: u16 = 0o755;
 /// The approximate memory for a file without its variable parts, in bytes.
 const NODE_MEMORY: usize = size_of::<Node>() + 64;
 
+/// The approximate memory for a name without its characters, in bytes. About half of the space in
+/// the map of a large directory is unused, and each name is an allocation of its own.
+const NAME_MEMORY: usize = 2 * MAP_ENTRY_SIZE + 16;
+
+/// The approximate memory for the map of a directory with one file, in bytes. The map allocates
+/// space for several files at once.
+const MAP_MEMORY: usize = 11 * MAP_ENTRY_SIZE + 16;
+
+/// The size of an entry in the map of a directory, in bytes.
+const MAP_ENTRY_SIZE: usize = size_of::<Box<[u8]>>() + size_of::<DirectoryEntry>();
+
 /// The number of a layer. The lowest layer has the number 0.
 pub(crate) type LayerNumber = u16;
 
@@ -355,7 +366,10 @@ impl FileTree {
             return Err(TreeError::Root);
         };
         let entry = DirectoryEntry { node, layer };
-        self.reserve(name.len().saturating_add(size_of::<DirectoryEntry>()))?;
+        let parent = self.directory(*directory);
+        let is_empty = parent.is_some_and(|parent| parent.entries.is_empty());
+        let map_memory = if is_empty { MAP_MEMORY } else { 0 };
+        self.reserve(name.len().saturating_add(NAME_MEMORY + map_memory))?;
         let entries = self
             .directory_mut(*directory)
             .ok_or(TreeError::NotADirectory)?;
@@ -401,4 +415,45 @@ impl Node {
 fn implicit_directory() -> Node {
     let content = NodeContent::Directory(Directory::default());
     Node::new(IMPLICIT_PERMISSIONS, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns the memory that a tree reserves for `count` files that `add` adds.
+    fn reserved(count: usize, add: impl Fn(&mut FileTree, usize)) -> usize {
+        let mut tree = FileTree::new();
+        for number in 0..count {
+            add(&mut tree, number);
+        }
+        MAX_TREE_MEMORY - tree.free_memory
+    }
+
+    /// Adds a named pipe, or another name for the first one.
+    fn add(tree: &mut FileTree, path: &str, is_link: bool) {
+        let place = tree.place(path.as_bytes(), 0).unwrap();
+        if is_link {
+            let target = tree.existing_place(b"0").unwrap().unwrap();
+            tree.link(&place, &target, 0).unwrap();
+        } else {
+            tree.insert(&place, Node::new(0, NodeContent::Pipe), 0)
+                .unwrap();
+        }
+    }
+
+    /// Otherwise, an image with millions of short names could use several times the limit. The
+    /// expected numbers are the growth of a process with 3,000,000 names.
+    #[test]
+    fn the_memory_limit_covers_names_and_directories() {
+        const COUNT: usize = 1000;
+        let names = reserved(COUNT, |tree, number| {
+            add(tree, &format!("{number:x}"), number > 0);
+        });
+        assert!(names >= 65 * COUNT, "{names}");
+        let directories = reserved(COUNT, |tree, number| {
+            add(tree, &format!("{number:x}/a"), false);
+        });
+        assert!(directories >= (420 + 150) * COUNT, "{directories}");
+    }
 }

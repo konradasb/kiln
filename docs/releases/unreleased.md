@@ -454,3 +454,5 @@ the release page on GitHub shows this text.
 - A new disk of a running or forked VM can use `io_uring` even if the kernel interrupts the ring
   server while it returns the ring. Previously, the addition of the disk could fail with
   "Interrupted system call" in rare cases.
+- The conversion of a container image with millions of short file names or nested directories stays
+  within the memory limit of 1 GiB. Previously, it could use up to five times as much.
